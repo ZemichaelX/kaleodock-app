@@ -27,6 +27,8 @@
 //! asks for it explicitly (`popup::take_foreground`); a click never gives
 //! it.
 
+use tracing::{debug, info};
+use windows::Win32::Foundation::COLORREF;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMWA_ALLOW_NCPAINT, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
@@ -34,7 +36,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, DCX_CACHE, DCX_WINDOW, FillRect, GetDCEx, GetStockObject, HBRUSH, ReleaseDC,
+    BLACK_BRUSH, CLR_INVALID, DCX_CACHE, DCX_WINDOW, FillRect, GetDCEx, GetPixel, GetStockObject,
+    HBRUSH, HDC, ReleaseDC,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -145,15 +148,67 @@ pub fn adopt(hwnd: HWND) -> windows::core::Result<()> {
     }
     reshape(hwnd);
     no_dwm_frame(hwnd);
-    clear_surface(hwnd);
+    clear_surface(hwnd, Moment::Adopted);
     Ok(())
+}
+
+/// When the surface is cleared, for the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Moment {
+    /// Right after `adopt`.
+    Adopted,
+    /// Windows asked for the caption's active or inactive look.
+    Activation,
+    /// A theme or composition change (the builder's theme call included).
+    Theme,
+    /// The style changed.
+    Style,
+    /// Shown.
+    Shown,
+    /// Resized or its frame recomputed.
+    Moved,
+}
+
+impl Moment {
+    /// Moments seen rarely enough to log at info every time, painted or
+    /// not. A show comes with every popup, so an empty surface then is
+    /// logged at debug (CI's glitch job runs at debug).
+    const fn always_logged(self) -> bool {
+        matches!(self, Self::Adopted | Self::Theme)
+    }
+}
+
+/// How many of ten points along the window's top edge (where a caption
+/// would be) hold anything but transparent black, out of how many
+/// could be read. The web view draws in its own window and the surface is
+/// cleared after every change, so paint found here is most likely Windows'
+/// caption (KD-007).
+fn painted_top(dc: HDC, width: i32, height: i32) -> (u32, u32) {
+    let (mut painted, mut read) = (0, 0);
+    // Two rows inside the top 7 px, where the bar was: ten reads, cheap
+    // enough for the popups' window, which moves on every hover.
+    for y in [2, 5].into_iter().filter(|y| *y < height) {
+        for x in [1, width / 4, width / 2, width * 3 / 4, width - 2] {
+            // SAFETY: `dc` is valid for the caller's whole use of it.
+            let colour = unsafe { GetPixel(dc, x, y) };
+            if colour == COLORREF(CLR_INVALID) {
+                continue;
+            }
+            read += 1;
+            if colour.0 & 0x00FF_FFFF != 0 {
+                painted += 1;
+            }
+        }
+    }
+    (painted, read)
 }
 
 /// Clears the whole window's own surface, under the web view too (no
 /// clipping of children), to transparent black (GDI writes alpha 0). A
 /// hidden window has nothing on screen to clear: it is cleared again when
-/// shown.
-fn clear_surface(hwnd: HWND) {
+/// shown. Logs whether Windows had painted in it, and when, so it is known
+/// when a caption gets painted.
+fn clear_surface(hwnd: HWND, when: Moment) {
     let mut rect = RECT::default();
     // SAFETY: our own window; `rect` outlives the call.
     if unsafe { GetWindowRect(hwnd, &raw mut rect) }.is_err() {
@@ -169,6 +224,17 @@ fn clear_surface(hwnd: HWND) {
     let dc = unsafe { GetDCEx(Some(hwnd), None, DCX_WINDOW | DCX_CACHE) };
     if dc.is_invalid() {
         return;
+    }
+    let (painted, read) = painted_top(dc, whole.right, whole.bottom);
+    if painted > 0 {
+        info!(
+            ?when,
+            painted, read, "frameless: Windows had painted in the surface; cleared"
+        );
+    } else if when.always_logged() {
+        info!(?when, read, "frameless: the surface was empty; cleared");
+    } else {
+        debug!(?when, read, "frameless: the surface was empty; cleared");
     }
     // SAFETY: a stock object; never deleted.
     let black = HBRUSH(unsafe { GetStockObject(BLACK_BRUSH) }.0);
@@ -265,7 +331,7 @@ unsafe extern "system" fn frameless_proc(
         WM_NCACTIVATE => {
             // SAFETY: as below, with only the repaint turned off.
             let result = unsafe { DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)) };
-            clear_surface(hwnd);
+            clear_surface(hwnd, Moment::Activation);
             return result;
         }
         // A click never activates: the keyboard stays with the app in
@@ -313,11 +379,11 @@ unsafe extern "system" fn frameless_proc(
         // frame and corners: off again.
         WM_THEMECHANGED | WM_DWMCOMPOSITIONCHANGED => {
             no_dwm_frame(hwnd);
-            clear_surface(hwnd);
+            clear_surface(hwnd, Moment::Theme);
             result
         }
         WM_STYLECHANGED => {
-            clear_surface(hwnd);
+            clear_surface(hwnd, Moment::Style);
             result
         }
         WM_WINDOWPOSCHANGED => {
@@ -326,7 +392,12 @@ unsafe extern "system" fn frameless_proc(
             if let Some(pos) = unsafe { (lparam.0 as *const WINDOWPOS).as_ref() }
                 && clears_after(pos.flags)
             {
-                clear_surface(hwnd);
+                let when = if pos.flags.0 & SWP_SHOWWINDOW.0 != 0 {
+                    Moment::Shown
+                } else {
+                    Moment::Moved
+                };
+                clear_surface(hwnd, when);
             }
             result
         }

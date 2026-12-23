@@ -28,6 +28,8 @@
 # Open: the 2 px accent ring, the glyph in ink). Frames that fail are saved as PNGs and printed into
 # the log (PNG64 lines) beside the frame before them. Frames are grabbed
 # from the band the dock and its panels use, as fast as the runner allows.
+# -Expect corners: only the dock's top corners on six starts, failing
+# unless the pale bar (KD-007) is seen: run on 5b3b640, which has it.
 # -Expect clean: fail on any glitch. -Expect caught: fail unless glitches 1,
 # 3 and 4 are seen (run on the build the owner recorded, to show the
 # watcher sees them); glitch 2 is judged the same way, and a warning says so
@@ -37,7 +39,7 @@ param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Name,
     [Parameter(Mandatory)] [string]$OutDir,
-    [Parameter(Mandatory)] [ValidateSet('clean', 'caught')] [string]$Expect
+    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners')] [string]$Expect
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -49,6 +51,7 @@ Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int cmd);
 [DllImport("user32.dll")] public static extern bool MoveWindow(System.IntPtr hwnd, int x, int y, int w, int h, bool repaint);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr SendMessageTimeoutW(System.IntPtr hwnd, uint msg, System.UIntPtr wparam, string lparam, uint flags, uint timeout, out System.UIntPtr result);
 '@
 
 $OutDir = Join-Path $OutDir ($Name -replace '\W+', '-')
@@ -294,6 +297,83 @@ function Test-Corners([string]$Scenario) {
             Write-Host "corners in $Scenario`: clear (largest step over the backdrop $worst)"
         }
     } finally { $bitmap.Dispose() }
+}
+
+# The pale bar of KD-007 on any of Kaleo's windows: what Windows painted
+# across the top of the window's own surface. Every surface is rounded by
+# at least 8 px, so the 3x3 px at each top corner of its window are
+# outside it and show the backdrop. Brighter than the backdrop there is
+# Windows' painting.
+function Test-SurfaceCorners([IntPtr]$Hwnd, [string]$Scenario) {
+    if ($Hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($Hwnd)) {
+        $found.Add([pscustomobject]@{ Kind = 'watcher stopped'; Scenario = $Scenario; What = 'the window was not showing' })
+        Note "  - $Scenario`: the window was not showing"
+        return
+    }
+    $w = Get-WindowRect $Hwnd
+    $left = [Math]::Max(0, $w.Left); $top = [Math]::Max(0, $w.Top)
+    $right = [Math]::Min($script:screenW, $w.Right)
+    $width = $right - $left
+    if ($width -lt 8) { return }
+    $bitmap = Get-ScreenBitmap $left $top $width 3
+    try {
+        $bright = 0; $worst = 0; $at = ''
+        foreach ($x0 in @(0, ($width - 3))) {
+            for ($y = 0; $y -lt 3; $y++) {
+                for ($x = $x0; $x -lt $x0 + 3; $x++) {
+                    $p = $bitmap.GetPixel($x, $y)
+                    $d = [math]::Max([int]$p.R - $script:backdropColour.R, [math]::Max([int]$p.G - $script:backdropColour.G, [int]$p.B - $script:backdropColour.B))
+                    if ($d -gt 24) { $bright++ }
+                    if ($d -gt $worst) { $worst = $d; $at = "$($left + $x),$($top + $y) $(Format-Colour $p)" }
+                }
+            }
+        }
+    } finally { $bitmap.Dispose() }
+    if ($bright -ge 3) {
+        $found.Add([pscustomobject]@{ Kind = 'corner'; Scenario = $Scenario; What = "$bright px at the top corners brighter than the backdrop, by up to $worst (at $at)" })
+        Note "  - corner in $Scenario`: $bright px brighter than the backdrop by up to $worst (at $at)"
+    } else {
+        Write-Host "corners in $Scenario`: clear (largest step over the backdrop $worst)"
+    }
+}
+
+function Send-Cue([string]$Name) {
+    $script:cue = $null
+    Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+        try { $script:cue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+    } | Out-Null
+    try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
+}
+
+function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
+    $script:shownHwnd = [IntPtr]::Zero
+    Wait-Until -TimeoutMs $TimeoutMs -What "the window $Title showing" -Condition {
+        $script:shownHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+        $script:shownHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:shownHwnd)
+    } | Out-Null
+    return $script:shownHwnd
+}
+
+# A menu opened on File Explorer's icon, checked, and closed.
+function Test-MenuCorners([string]$Scenario) {
+    $icon = Get-DockButton '^File Explorer'
+    Send-Click $icon.X $icon.Y $true
+    $menu = Wait-Shown 'Kaleo Dock menu'
+    # Its open animation is opacity and scale: the window's corners are
+    # judged once it has settled.
+    Start-Sleep -Milliseconds 500
+    Test-SurfaceCorners $menu $Scenario
+    Send-Keys @(0x1B)
+    Start-Sleep -Milliseconds 400
+}
+
+function Set-AppTone([string]$Tone) {
+    $light = if ($Tone -eq 'light') { 1 } else { 0 }
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    Set-ItemProperty -Path $key -Name AppsUseLightTheme -Value $light -Type DWord
+    Set-ItemProperty -Path $key -Name SystemUsesLightTheme -Value $light -Type DWord
+    $result = [UIntPtr]::Zero
+    [void][KaleoCi.Keys]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'ImmersiveColorSet', 2, 5000, [ref]$result)
 }
 
 function Watch-Crossing([string]$Scenario, [int]$X) {
@@ -588,7 +668,9 @@ try {
     $env:KALEO_BLUR = 'off'
     $env:KALEO_LOG = 'debug'
     $at = Get-LogLength
-    $run = Start-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'renderer-limit'
+    # quiet-auto and toast-cue let the surfaces' corners be checked on the
+    # Island and a toast; a build without them ignores them.
+    $run = Start-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'renderer-limit,quiet-auto,toast-cue'
     Remove-Item Env:\KALEO_TRAY_SAMPLE, Env:\KALEO_CONTROL_SAMPLE, Env:\KALEO_BLUR, Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
     Move-Pointer 5 5
@@ -618,6 +700,15 @@ try {
     }
     Note "Reference caption: $($script:captions[0].Top) px tall over a $($script:captions[0].Width) px window, inactive and active (PNGs reference-caption-*)"
 
+    if ($Expect -eq 'corners') {
+        # Only the dock's top corners, on six starts.
+        Test-Corners 'corners, right after a start'
+        for ($n = 0; $n -lt 5; $n++) {
+            Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+            $run = Start-Watched
+            Test-Corners 'corners, right after a start'
+        }
+    } else {
     try {
         # 1. Hover: 20 crossings of the top edge.
         Note ''
@@ -897,6 +988,68 @@ try {
             }
         }
     } catch { Stopped 'tiles' $_ }
+
+    # 7. The pale bar (KD-007) on the other surfaces: a menu, a toast and
+    # the Island, then again after a theme change and a scale change.
+    try {
+        Note ''
+        Note "### $Name, the top corners of every surface"
+        Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+        $at = Get-LogLength
+        $run = Start-Watched
+        $script:frame = Get-DockWindowFrame
+        $script:band = Get-DockWindowRect
+        Test-Corners 'corners, dock'
+        Test-MenuCorners 'corners, menu'
+        Send-Cue 'KaleoBench.Toast'
+        $toast = Wait-Shown 'Kaleo Dock toast'
+        Start-Sleep -Milliseconds 500
+        Test-SurfaceCorners $toast 'corners, toast'
+        # The dock drops a Do Not Disturb switch made before Windows has
+        # said how it stands; on a runner that has taken 40 s.
+        Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+        Send-Cue 'KaleoBench.QuietAuto.On'
+        $island = Wait-Shown 'Kaleo Dock Island' 30000
+        Start-Sleep -Milliseconds 800
+        Test-SurfaceCorners $island 'corners, Island'
+        Send-Cue 'KaleoBench.QuietAuto.Off'
+        Start-Sleep -Milliseconds 800
+
+        Note '- theme change: apps and Windows dark'
+        $toneWas = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+        try {
+            Set-AppTone 'dark'
+            Start-Sleep -Seconds 2
+            Test-Corners 'corners, dock after a theme change'
+            Test-MenuCorners 'corners, menu after a theme change'
+        } finally { Set-AppTone $(if ($toneWas -eq 0) { 'dark' } else { 'light' }) }
+        Start-Sleep -Seconds 1
+
+        Note '- scale change: 100% to 125%, live'
+        try {
+            Set-DisplayScale 125
+            Start-Sleep -Seconds 4
+            # The system DPI of this process stays what it was at its start;
+            # the dock window's own is the live one.
+            $script:scale = [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) / 96.0
+            $script:frame = Get-DockWindowFrame
+            $script:band = Get-DockWindowRect
+            Note "  dock window $($frame.Left),$($frame.Top)-$($frame.Right),$($frame.Bottom) at $([int]($script:scale * 100))%"
+            Test-Corners 'corners, dock after a scale change'
+            Test-MenuCorners 'corners, menu after a scale change'
+        } finally {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 3
+            # The system DPI of this process stays what it was at its start;
+            # the dock window's own is the live one.
+            $script:scale = [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) / 96.0
+            $script:frame = Get-DockWindowFrame
+            $script:band = Get-DockWindowRect
+        }
+        $clears = @((Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'frameless: ' } | ForEach-Object { if ($_ -match 'frameless: (.*)') { $Matches[1].Trim() } })
+        Note "- what the clear found ($($clears.Count) logged): $((@($clears | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" })) -join '; ')"
+    } catch { Stopped 'surface corners' $_ }
+    }
 } catch {
     Note "watcher stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
     $found.Add([pscustomobject]@{ Kind = 'watcher stopped'; Scenario = 'setup'; What = $_.Exception.Message })
@@ -938,6 +1091,14 @@ foreach ($g in $groups.Keys) {
 }
 $summary -join "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 $summary -join "`n" | Out-File (Join-Path $OutDir 'report.md')
+if ($Expect -eq 'corners') {
+    $corners = '5. pale bar at the top corners (KD-007)'
+    if ($seen[$corners] -eq 0 -or $seen['other']) {
+        Write-Host "::error::the corner check did not see the pale bar on $Name$(if ($seen['other']) { ' (and it stopped early)' })"
+        exit 1
+    }
+    exit 0
+}
 if ($Expect -eq 'clean' -and $found.Count) {
     Write-Host "::error::$Name shows $($found.Count) glitch frames"
     exit 1
