@@ -269,6 +269,15 @@ interface AppsProps {
 }
 
 /**
+ * How long a slot is, whatever moves or magnifies it, with its part of a
+ * pixel: at S that is 0.06 px each, so a whole one for 16 apps.
+ */
+function slotLength(slot: HTMLElement, vertical: boolean): number {
+  const { width, height } = getComputedStyle(slot);
+  return parseFloat(vertical ? height : width) || (vertical ? slot.offsetHeight : slot.offsetWidth);
+}
+
+/**
  * The Start button, then the apps in the order the user left them (pinned
  * and running, as on the taskbar): icons, open-app dots, the app in front.
  * Any app can be dragged to a new place.
@@ -410,7 +419,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       // comes from the others at once (KD-087).
       const gap = parseFloat(vertical ? getComputedStyle(element).rowGap : getComputedStyle(element).columnGap) || 0;
       const first = element.querySelector<HTMLElement>("li");
-      const slot = (vertical ? first?.offsetHeight : first?.offsetWidth) ?? 0;
+      const slot = first ? slotLength(first, vertical) : 0;
       const slots = 2 + apps.length;
       const need = slots * slot + (slots - 1) * gap;
       let free = room - padding;

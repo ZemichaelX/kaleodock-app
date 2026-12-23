@@ -979,6 +979,21 @@ describe("more apps than the dock has room for (KD-072)", () => {
     expect(keyboard).toBe(false);
   });
 
+  it.each(["bottom", "left"] as const)("counts a slot's part of a pixel, or 60 apps end past the glass, on the %s edge", async (edge) => {
+    glassOf(1450);
+    // offsetWidth says 34 for the slot of a small dock.
+    for (const side of ["offsetWidth", "offsetHeight"] as const) vi.spyOn(HTMLElement.prototype, side, "get").mockReturnValue(34);
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = "li[data-slot] { width: 34.45px; height: 34.45px }";
+    const { core } = fakeCore(Array.from({ length: 60 }, (_, at) => ({ ...notepad, key: `app${String(at)}`, name: `App ${String(at)}` })));
+    render(<Apps core={core} edge={edge} />);
+    await settle();
+    sheet.remove();
+    const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+    expect(slots().length).toBeGreaterThan(50);
+    expect(scale * 34.45 * slots().length).toBeLessThanOrEqual(1450.001);
+  });
+
   it("has no button while all of them fit", async () => {
     glassOf(1600);
     const { core } = fakeCore(many);
