@@ -187,6 +187,11 @@ pub fn open_library(app: &AppHandle) {
     open_page(app, Some("widgets".to_owned()));
 }
 
+/// Opens the window at the Scenes.
+pub fn open_scenes(app: &AppHandle) {
+    open_page(app, Some("scenes".to_owned()));
+}
+
 /// `page` is a page's address, from this file only: it goes into a script.
 ///
 /// A task of its own, never run where it is asked: a menu's choice arrives

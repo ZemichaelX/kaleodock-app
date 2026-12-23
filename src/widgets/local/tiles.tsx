@@ -79,6 +79,8 @@ import { devServers, fullName, nameOf, usePorts } from "./ports";
 import { clipOf, useClips } from "./clips";
 import { useDocker } from "./docker";
 import { sizeWords } from "./ruler";
+import { NotificationsTile } from "../../notifications/NotificationsTile";
+import { UNREAD } from "../../notifications/widgetCore";
 import { useHeard } from "./useHeard";
 import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import "./tiles.css";
@@ -1171,6 +1173,7 @@ const TILES = {
   referenceImage: ReferenceTile,
   exportProgress: ExportTile,
   micLevel: MicLevelTile,
+  notifications: ({ core, frame }) => <NotificationsTile core={core.notifications ?? UNREAD} frame={frame} />,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;
