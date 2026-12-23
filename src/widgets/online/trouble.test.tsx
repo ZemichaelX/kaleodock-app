@@ -4,7 +4,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
-import { useMinute } from "../useMinute";
 import { useOnline } from "./core";
 import type { OnlineCore, Reading } from "./core";
 import type { OnlineKind } from "./kinds";
@@ -176,7 +175,6 @@ describe("a clock that is put right", () => {
 
   function Two({ ask }: { ask: () => Promise<Reading<string>> }) {
     const reading = useOnline(ask, nothing);
-    useMinute(undefined);
     return <p>{reading?.value}</p>;
   }
   const nothing = () => Promise.resolve();

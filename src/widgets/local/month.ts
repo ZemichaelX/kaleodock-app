@@ -5,6 +5,7 @@ import type { AgendaView, CalendarView, LinkLeft } from "../../ipc/bindings";
 import { eventsOf, span, wordsFor } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import type { MonthCore } from "./core";
+import { onClockMoved } from "../useMinute";
 import { calendarOld, calendarWait, linkGone } from "../online/calendarState";
 import { daysBetween, midnight, timeText, weekday, written } from "./when";
 
@@ -116,9 +117,12 @@ export function useMonth(core: MonthCore | undefined, fixed: AgendaView | undefi
       );
     };
     const stop = core.listen(read);
+    // The PC's clock was put right: "PC clock is wrong" is over.
+    const deaf = onClockMoved(read);
     read();
     return () => {
       live = false;
+      deaf();
       void stop.then((end) => {
         end();
       });

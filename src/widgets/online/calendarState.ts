@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { AgendaView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
-import { CLOCK_MOVED } from "../useMinute";
+import { onClockMoved } from "../useMinute";
 import type { Reading } from "./core";
 import { stale, told } from "./words";
 import type { Told } from "./words";
@@ -70,15 +70,13 @@ export function useCalendar(
   listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>,
 ): AgendaView | null {
   const [asked, setAsked] = useState(0);
-  useEffect(() => {
-    const again = () => {
-      setAsked((count) => count + 1);
-    };
-    window.addEventListener(CLOCK_MOVED, again);
-    return () => {
-      window.removeEventListener(CLOCK_MOVED, again);
-    };
-  }, []);
+  useEffect(
+    () =>
+      onClockMoved(() => {
+        setAsked((count) => count + 1);
+      }),
+    [],
+  );
   // A new question for each time the clock moved.
   const ask = useMemo(() => (asked === 0 ? read : () => read()), [asked, read]);
   return useCoreValue(ask, listen);

@@ -13,7 +13,10 @@ import { JoinWidget } from "./JoinWidget";
 import { TodayWidget } from "./TodayWidget";
 import { WeekAgendaWidget } from "./WeekAgendaWidget";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -132,5 +135,24 @@ describe("every calendar widget and tile", () => {
     });
     expect(read).toHaveBeenCalledTimes(2);
     expect(screen.queryByText("PC clock is wrong")).toBeNull();
+  });
+
+  it.each(["M", "L"] as const)("Month %s, alone on the desktop, sees by itself that the clock was put right (KD-112)", async (size) => {
+    vi.useFakeTimers({ now: NOW });
+    const read = vi.fn(() => Promise.resolve<AgendaView>(old({ health: "good", failed: false, clockWrong: true })));
+    const no = () => undefined;
+    const month = { read, listen: () => Promise.resolve(no), connect: () => Promise.resolve("notLoaded" as const), paste: () => Promise.resolve(null), remove: () => Promise.resolve() };
+    render(<MonthWidget size={size} calendar={gb} core={{ takeKeyboard: no, month }} />);
+    await act(() => vi.advanceTimersByTimeAsync(2 * MINUTE));
+    expect(screen.getByText(/PC clock is wrong$/)).toBeTruthy();
+    expect(read).toHaveBeenCalledOnce();
+    vi.setSystemTime(NOW + 3 * HOUR);
+    read.mockResolvedValue({ ...agenda, updatedMs: NOW + 3 * HOUR });
+    await act(() => vi.advanceTimersByTimeAsync(MINUTE));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/PC clock is wrong/)).toBeNull();
+    // Gone, it leaves no timer behind.
+    cleanup();
+    expect(vi.getTimerCount()).toBe(0);
   });
 });
