@@ -124,6 +124,11 @@ export const commands = {
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
+	 *  The strip at the dock's far end: every window out of the way, and with
+	 *  a second click back, as Win+D does.
+	 */
+	showDesktop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("show_desktop", undefined, options),
+	/**
 	 *  The dock's Search button (or Enter on it): Start search opens above
 	 *  the dock, lined up with the Start button (`start`, its slot in the dock
 	 *  window), and takes the keyboard; or closes if it is open.
@@ -270,6 +275,16 @@ export const commands = {
 	 */
 	islandLive: (live: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_live", { live }, options),
 	/**
+	 *  The Island's page has drawn with the look it was last told
+	 *  (`IslandLook`): its window may show.
+	 */
+	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
+	/**
+	 *  The toast's page has drawn with the look it was last told
+	 *  (`ToastLook`): its window may show.
+	 */
+	toastLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_look_drawn", undefined, options),
+	/**
 	 *  The Island's page says on which parts of its window the pointer may
 	 *  be taken (none while nothing shows): what it draws of its surface now
 	 *  and will still draw once it has settled. The sensor takes the pointer
@@ -289,6 +304,14 @@ export const commands = {
 	 *  app. Only a plain `https://` address is opened.
 	 */
 	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
+	 *  A timer, a Focus round or a break ran out by itself (not stopped,
+	 *  skipped or reset): Kaleo's toast for it. `key` names the timer
+	 *  ("quick", "focus:4") and `ended_at` when it ran out, ms since 1970;
+	 *  together they name one end, so two pages that tell the same end get
+	 *  one toast. The words are written here, not by the page.
+	 */
+	sessionEnded: (kind: SessionKind, key: string, minutes: number, endedAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("session_ended", { kind, key, minutes, endedAt }, options),
 	/**  The toast that shows now, for its page when it loads. */
 	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote | null>("toast_now", undefined, options),
 	/**
@@ -379,7 +402,12 @@ export const commands = {
 	 */
 	activateLicense: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivateOutcome>("activate_license", { key }, options),
 	/**
-	 *  Frees this PC from the key ("Free this PC"). `false` when the site
+	 *  "Try again": checks the saved key with the site now. Then
+	 *  `LicenseChanged` says how it stands.
+	 */
+	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
+	/**
+	 *  Frees this PC from the key ("Release this PC"). `false` when the site
 	 *  wasn't reached, and the key stays.
 	 */
 	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
@@ -640,6 +668,13 @@ export const commands = {
 	 *  seconds.
 	 */
 	watchWave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_wave", undefined, options),
+	/**
+	 *  This window can see a Mic level: it hears `MixChanged` for the next few
+	 *  seconds. Or, with `on` false, it can't any more.
+	 */
+	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
+	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
+	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
 	/**  Do not disturb until `to`, ms since 1970. */
@@ -807,6 +842,13 @@ export const commands = {
 	closeSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_settings", undefined, options),
 	/**  "Copy diagnostics", as in the dock's menu. */
 	copyDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_diagnostics", undefined, options),
+	/**  "Quit Kaleo Dock", as in the dock's menu: the taskbar comes back. */
+	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
+	/**
+	 *  "Send feedback": an email to support in the user's own mail app, with
+	 *  this version and Windows' filled in. Nothing is sent from here.
+	 */
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<void>("write_feedback", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */
@@ -847,6 +889,7 @@ export const events = {
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
@@ -854,6 +897,7 @@ export const events = {
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -868,6 +912,7 @@ export const events = {
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
+	toastLook: makeEvent<ToastLook, ToastLook>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
@@ -878,7 +923,11 @@ export const events = {
 
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
-export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline";
+export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline" | 
+/**  Activated and kept, but this PC's clock is wrong. */
+"clockWrong" | 
+/**  Activated, but not saved yet. It is saved again by itself. */
+"notSaved";
 
 /**  The calendar was read again, set or removed. */
 export type AgendaChanged = AgendaChanged_Serialize | AgendaChanged_Deserialize;
@@ -2713,6 +2762,14 @@ export type IslandInput = {
 
 export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
 
+/**
+ *  The Island's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `island_look_drawn`; a show waits for that.
+ */
+export type IslandLook = GlassLook;
+
 /**  "Next event on the Island" was switched in Settings: on or off. */
 export type IslandNextEventChanged = boolean;
 
@@ -2960,6 +3017,27 @@ export type LicenseStanding = "trial" |
  */
 "check";
 
+/**  What is in the way of a saved key, or why it went. */
+export type LicenseTrouble = 
+/**  The last check didn't reach the site. */
+"offline" | 
+/**  The site's token is good by the site's time, not by this PC's clock. */
+"clockWrong" | 
+/**  Other PCs have every spot of the key. */
+"deviceLimit" | 
+/**
+ *  The license isn't in its file (a full disk, a locked file). It is
+ *  saved again by itself.
+ */
+"notSaved" | 
+/**  The site took this PC off the key, and the key is forgotten here. */
+"takenOff" | 
+/**
+ *  Neither license file can be read (a Windows password reset by an
+ *  administrator does that), so whether there is a key isn't known.
+ */
+"unreadable";
+
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
 
@@ -2985,8 +3063,8 @@ export type LicenseView_Deserialize = {
 	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
-	/**  The last check of the key didn't reach the site. */
-	unreached: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble?: LicenseTrouble | null,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -3011,8 +3089,8 @@ export type LicenseView_Serialize = {
 	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
-	/**  The last check of the key didn't reach the site. */
-	unreached: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble: LicenseTrouble | null,
 };
 
 /**  What came of a pasted calendar link. Only `Connected` changes anything. */
@@ -3295,6 +3373,47 @@ export type MirroredIcon_Serialize = {
 	picture: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+};
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged = MixChanged_Serialize | MixChanged_Deserialize;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Deserialize = MixView_Deserialize | null;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Serialize = MixView_Serialize | null;
+
+/**  One of OBS' sources on Mic level. */
+export type MixSourceView = {
+	/**  Its name in OBS. */
+	name: string,
+	muted: boolean,
+	/**  The loudest of the last half second, -60 to 0. */
+	db: number,
+	/**  How far its meter goes, 0 to 100. */
+	lit: number,
+	/**  It was as loud as OBS goes in the last seconds. */
+	clips: boolean,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView = MixView_Serialize | MixView_Deserialize;
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Deserialize = {
+	mic?: MixSourceView | null,
+	desktop?: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other?: MixSourceView | null,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Serialize = {
+	mic: MixSourceView | null,
+	desktop: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other: MixSourceView | null,
 };
 
 /**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
@@ -4238,6 +4357,9 @@ export type SearchWindowHit = {
 	icon: string,
 };
 
+/**  What ran out (`kaleo_core::notifications::SessionKind`). */
+export type SessionKind = "timer" | "focus" | "break";
+
 /**  One setting and its new value. */
 export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
@@ -4550,6 +4672,14 @@ export type ToastAction = {
  *  a sensor cut to the toast does, as for the Island.
  */
 export type ToastInput = IslandInput;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook = GlassLook;
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
 export type ToastNote = {
@@ -4953,7 +5083,7 @@ export type WeatherView_Serialize = {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

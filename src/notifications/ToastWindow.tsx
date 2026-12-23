@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lookAttributes } from "../design/look";
 import type { Part } from "../island/shape";
+import { useLook, type LookCore } from "./look";
 import { boxParts, usePointerRelay, type PointerInput } from "./pointer";
 import { Toast } from "./Toast";
 import type { Note } from "./types";
@@ -19,7 +21,7 @@ const RADIUS = 20;
 /** A toast that goes fades out this long (notifications.css keeps the same number). */
 export const LEAVE_MS = 150;
 
-export interface ToastCore {
+export interface ToastCore extends LookCore {
   /** The toast that shows now, if any: for a page that loads meanwhile. */
   read: () => Promise<Note | null>;
   /** The toast to show, or none. */
@@ -135,9 +137,12 @@ export function ToastWindow({ core }: { core: ToastCore }) {
       void core.done(id).catch(() => undefined);
     },
   };
+  // The toast's tone is its own: from what is behind it on screen (a
+  // light window, say), not the dock's, which comes from the wallpaper.
+  const look = useLook(core);
   const drawn = note ?? leaving;
   return (
-    <div className="note-toast-stage" onKeyDown={onKeyDown}>
+    <div className="note-toast-stage" onKeyDown={onKeyDown} {...(look ? lookAttributes(look) : {})}>
       {drawn ? (
         <div className="note-toast-place" data-leaving={note === null} key={drawn.id} ref={note ? box : null}>
           <Toast note={drawn} actions={actions} held={held} />

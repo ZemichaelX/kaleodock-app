@@ -341,6 +341,12 @@
   min-width: 0;
 }
 
+.kd-clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .kd-clock-place {
   display: flex;
   align-items: center;
@@ -661,6 +667,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-mem-apps,
@@ -865,6 +872,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-cpu-l-load {
@@ -1267,6 +1275,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-awake-l-now {
@@ -1318,6 +1327,11 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.kd-awake-l-words > .kd-w-label,
+.kd-batt-none > .kd-w-label {
+  white-space: normal;
 }
 
 .kd-awake-options {
@@ -1486,6 +1500,7 @@
   gap: 8px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-watch-laps {
@@ -1559,7 +1574,8 @@
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-bin-body .kd-bin-figure {
@@ -1685,8 +1701,10 @@
   gap: 4px;
 }
 
+/* Clipped at its sides only: the display styles' box ends at the baseline,
+   and the tails of g, p and y hang below it. */
 .kd-np-title {
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--kd-ink-primary);
@@ -2385,9 +2403,11 @@
   flex-direction: column;
   gap: 4px;
   min-height: 0;
+  container-type: size;
 }
 
 .kd-agenda-title {
+  flex: none;
   display: -webkit-box;
   overflow: hidden;
   white-space: normal;
@@ -2397,11 +2417,26 @@
   line-clamp: 3;
 }
 
-/* These are trimmed to their letters: room for a g's tail and an É's accent. */
-.kd-agenda-title[class*="kd-w-display"],
+/* A display line is only as high as its capitals, and these hide what is
+   outside them: room for the tail of a "g" and an accent, at the same place.
+   Less for the title of three lines, or its fourth would show. */
 .kd-agenda-clamp[class*="kd-w-display"] {
-  margin-block: -0.25em;
-  padding-block: 0.25em;
+  margin-block: -0.4em;
+  padding-block: 0.4em;
+}
+
+.kd-agenda-title {
+  margin-block: -5px -4px;
+  padding-block: 5px 4px;
+}
+
+/* Where the line at the bottom takes two rows, a third line of the title has
+   no room: it ends in an ellipsis on the second. */
+@container (height < 76px) {
+  .kd-agenda-title {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
 }
 
 .kd-agenda-grow {

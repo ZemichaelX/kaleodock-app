@@ -75,7 +75,7 @@ export function Widget({ item, calendar, core }: { item: WidgetView; calendar: C
     case "recycleBin":
       return <RecycleBinWidget size={item.size} locale={calendar.locale} core={core.recycleBin} />;
     case "focus":
-      return <FocusWidget id={item.id} size={item.size} calendar={calendar} />;
+      return <FocusWidget id={item.id} size={item.size} calendar={calendar} onEnded={core.sessionEnded} />;
     case "weather":
       return <WeatherWidget id={item.id} size={item.size} calendar={calendar} core={core.weather} />;
     case "stopwatch":
