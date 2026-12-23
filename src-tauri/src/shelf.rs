@@ -12,11 +12,12 @@
     reason = "called by the shelf's commands, which the lead adds (docs/file-shelf.md)"
 )]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kaleo_core::shelf::{Found, Shelf, ShelfView, view as shelf_view};
+use kaleo_core::shelf::{Found, Glyph, Shelf, ShelfView, view as shelf_view};
+use kaleo_core::win::shelf::{Dragged, drag_out, picture};
 use tauri::AppHandle;
 use tracing::{info, warn};
 
@@ -135,6 +136,50 @@ pub fn clear() {
         shelf.clear();
         had
     });
+}
+
+/// The shell's small picture is read for this many images at most: the
+/// faces never show more thumbnails than that at once.
+const PICTURES: usize = 12;
+/// The side of a picture, in pixels (twice the largest thumbnail drawn,
+/// for a sharp one at 200% scale).
+const PICTURE_PX: u32 = 64;
+
+/// The shell's picture of each image in `view`, as a `data:` URL, in the
+/// items' order; `None` for every other file, for a missing one, and for
+/// an image the shell has no thumbnail of. Call it off the UI thread: the
+/// shell may have to make a thumbnail. The pictures are not kept or
+/// written anywhere.
+pub fn pictures(view: &ShelfView) -> Vec<Option<String>> {
+    let mut left = PICTURES;
+    view.items
+        .iter()
+        .map(|item| {
+            if left == 0 || item.missing || item.glyph != Glyph::Image {
+                return None;
+            }
+            left -= 1;
+            picture(Path::new(&item.path), PICTURE_PX)
+                .map(|png| format!("data:image/png;base64,{}", crate::apps::base64(&png)))
+        })
+        .collect()
+}
+
+/// Carries a parked file out as a drag: a row was dragged. Only a file
+/// that is on the shelf and still there is carried (`drag_path`), offered
+/// as a copy or a link, never a move. Call it on the UI thread; it returns
+/// when the drag has ended. The log says how it ended, never which file.
+pub fn drag(path: &str) {
+    let Some(file) = drag_path(path) else {
+        warn!("shelf: a drag was asked for a file that is not parked, or is gone");
+        return;
+    };
+    match drag_out(&file) {
+        Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
+        Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
+        Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
+        Err(err) => warn!(code = ?err.code(), "shelf: a file could not be dragged out"),
+    }
 }
 
 /// The file to carry when a row is dragged out: `path` only if it is on

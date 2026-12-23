@@ -40,9 +40,10 @@ In the PR for the tile and the flyout, as a "For the lead" commit (`ipc.rs`, `bu
 | `shelf_add` (async) | `paths: Vec<String>` | how many are new | `shelf::add(&paths)` |
 | `shelf_remove` | `path: String` | | `shelf::remove(&path)` |
 | `shelf_clear` | | | `shelf::clear()` |
+| `shelf_drag` | `path: String` | | `shelf::drag(&path)`, on the UI thread |
 | event `ShelfChanged` | | | `start`'s `tell`, to every page that listens |
 
-`ShelfContents` has the shape of `ShelfView` in `src/shelf/types.ts` (without `thumb`, until the shell's picture is read).
+`ShelfContents` has the shape of `ShelfView` in `src/shelf/types.ts`, each image with its `thumb`.
 
 In `src/shelf`, each on a `ShelfCore` (`shelfCore.ts`: `read`, `listen`, `add`, `remove`, `clearAll`, `dragOut`):
 
@@ -59,10 +60,16 @@ They read the shelf when they are made and again on `ShelfChanged`. Before the f
 - **The flyout's window**: a press on the tile opens `<ShelfPanel core />` in the popups' window, like the other panels. It is the first flyout of a dock tile.
 - **A drop of files on the tile** (and on the widget): its paths go to `core.add(paths)`. The dock's window already accepts files; a drop anywhere else on the dock stays what it is today.
 
-### 4. Two Windows calls still to write (`crates/core/src/win/`)
+### 4. Written, not yet run on Windows: the two Windows calls (`crates/core/src/win/shelf.rs`)
 
-- **Dragging a file out** (then a `shelf_drag(path)` command and `core.dragOut`; until then a row can't be dragged out, and the faces don't offer it). An OLE drag (`DoDragDrop`) that carries the one file as `CF_HDROP`, so any app takes it as it would from Explorer. Only `shelf::drag_path` decides which file: a page can't make the dock hand out a file that was not parked.
-- **Thumbnails.** The shell's picture for a path (`IShellItemImageFactory`, 64 px), as a `data:` URL in `Item.thumb`, for images. Without it every file shows its kind's icon, which is how it looks now.
+Both are in the same "For the lead" commit as the commands, type-checked and linted for Windows. Neither has run on a real PC.
+
+- **Dragging a file out**: `drag_out(path)`, an OLE drag (`DoDragDrop`) with the shell's own data object for the file, which carries it as `CF_HDROP`, so any app takes it as it would from Explorer. It is offered as a copy or a link, never a move: the file stays where it is whatever takes it. It runs on the UI thread, as Windows needs, and returns when the button is let go or Esc is pressed. If the button is already up when it is called, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer.
+  - The command is `shelf_drag(path)`, and the page's `core.dragOut(path)`. Only `shelf::drag_path` decides which file: the path is checked against the shelf, so a page can't make the dock hand out a file that was not parked.
+  - The log says how a drag ended ("taken", "let go or cancelled", "not begun"), never which file.
+- **Thumbnails**: `picture(path, 64)`, the shell's thumbnail for an image (`IShellItemImageFactory`, thumbnails only), as a PNG. `shelf_read` puts it in each image's `thumb` as a `data:` URL, for the first 12 images on the shelf; every other file, and an image the shell has no thumbnail of, shows its kind's icon. The pictures are read off the UI thread and are not kept or written anywhere.
+
+What to look at on its first run: that a drag from the flyout's panel starts while the web view still has the mouse (the page's `dragstart` is cancelled and the command sent; Windows' drag then takes the mouse over), and that the page does not think the button is still down afterwards.
 
 ## Decisions
 
