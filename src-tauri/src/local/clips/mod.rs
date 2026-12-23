@@ -291,7 +291,7 @@ pub fn copy(id: u32) -> bool {
         return false;
     };
     // The error says what Windows answered, never the text.
-    match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text.0.as_str())) {
+    match crate::local::clipboard::put(text.0.as_str()) {
         Ok(()) => true,
         Err(err) => {
             warn!(%err, "clipboard history: not copied");

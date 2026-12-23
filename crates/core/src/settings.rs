@@ -30,8 +30,10 @@ use known::Known;
 pub use store::SettingsStore;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
-/// shape changes.
-pub const SETTINGS_VERSION: u32 = 14;
+/// shape changes. Tonight's numbers (docs/lanes.md): glass 13, Scenes 14,
+/// wallpapers 15, dock edges 16, in the way 17. A version this build skips
+/// is one of those: a field it doesn't know is never in a file it reads.
+pub const SETTINGS_VERSION: u32 = 17;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -108,6 +110,11 @@ pub struct DockSettings {
     pub tray_order: TrayOrder,
     /// "Hide the dock automatically" (Figma "Dock - Auto-hide").
     pub hide: DockHide,
+    /// The last hiding choice other than Never: what the dock menu's row
+    /// turns hiding back on to, after a restart too (KD-068). Kept by
+    /// [`Self::set_hide`].
+    #[serde(default = "DockHide::first_choice")]
+    pub last_hide: DockHide,
 }
 
 /// When the dock hides itself.
@@ -120,6 +127,44 @@ pub enum DockHide {
     /// Slides off the screen edge whenever the pointer leaves it, reserves
     /// no space, and comes back when the pointer rests at the edge.
     Always,
+    /// The same, but only while a window overlaps the dock's place.
+    InTheWay,
+}
+
+impl DockHide {
+    /// Every choice, in [`Self::index`]'s order. A new choice gets an index
+    /// (the match below won't build without one) and a place here; the
+    /// auto-hide tests then check it is connected to something that hides.
+    pub const ALL: [Self; 3] = [Self::Never, Self::Always, Self::InTheWay];
+
+    /// What "Hide the dock automatically" in the dock's menu sets when
+    /// clicked: Never for either hiding choice (the row is ticked for both),
+    /// else the user's `last` hiding choice, "Always" if there was none.
+    #[must_use]
+    pub const fn toggled(self, last: Self) -> Self {
+        match (self, last) {
+            (Self::Never, Self::Never) => Self::Always,
+            (Self::Never, last) => last,
+            _ => Self::Never,
+        }
+    }
+
+    /// The hiding choice the menu's row turns on before the user has made
+    /// one.
+    #[must_use]
+    pub const fn first_choice() -> Self {
+        Self::Always
+    }
+
+    /// Its place in [`Self::ALL`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Never => 0,
+            Self::Always => 1,
+            Self::InTheWay => 2,
+        }
+    }
 }
 
 /// One of our tray tiles.
@@ -207,6 +252,7 @@ impl Default for DockSettings {
             clock_seconds: false,
             tray_order: TrayOrder::DEFAULT,
             hide: DockHide::Never,
+            last_hide: DockHide::first_choice(),
         }
     }
 }
@@ -218,9 +264,26 @@ impl DockSettings {
     /// With the taskbar always shown, the defaults stay as they are.
     pub fn like_the_taskbar(&mut self, taskbar_auto_hides: bool) {
         if taskbar_auto_hides {
-            self.hide = DockHide::Always;
+            self.set_hide(DockHide::Always);
             self.reserve_space = false;
         }
+    }
+
+    /// Sets when the dock hides, keeping the last choice other than Never
+    /// so the menu's row can come back to it.
+    pub const fn set_hide(&mut self, hide: DockHide) {
+        self.hide = hide;
+        if !matches!(hide, DockHide::Never) {
+            self.last_hide = hide;
+        }
+    }
+
+    /// What the dock menu's "Hide the dock automatically" sets when clicked
+    /// (KD-068): Never while the dock hides, by either choice, else the
+    /// user's last hiding choice.
+    #[must_use]
+    pub const fn toggled_hide(&self) -> DockHide {
+        self.hide.toggled(self.last_hide)
     }
 }
 
@@ -453,6 +516,11 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("scenes").or_insert(scenes);
     }
+    // v17 hides the dock while a window is in the way ("inTheWay", which
+    // an older build can't read, hence the version) and keeps the last
+    // hiding choice ("lastHide", Always until the user picks one): both
+    // come with their defaults, so no step is needed. 15 and 16 are the
+    // wallpapers' and the dock edges'.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
@@ -884,6 +952,7 @@ mod tests {
             clock_seconds: true,
             tray_order: TrayOrder::new([TrayTile::Clock, TrayTile::Sound]),
             hide: DockHide::Always,
+            last_hide: DockHide::Always,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -1135,6 +1204,66 @@ mod tests {
         Ok(())
     }
 
+    /// KD-068: the menu's row turned "When a window is in the way" into
+    /// "Always" when clicked twice.
+    #[test]
+    fn the_menu_row_turns_hiding_off_and_back_to_the_last_choice() {
+        use DockHide::{Always, InTheWay, Never};
+        assert_eq!(Always.toggled(Always), Never);
+        assert_eq!(InTheWay.toggled(InTheWay), Never);
+        assert_eq!(Never.toggled(InTheWay), InTheWay);
+        assert_eq!(Never.toggled(Always), Always);
+        assert_eq!(Never.toggled(Never), Always);
+    }
+
+    /// KD-068, round 1L: the last hiding choice was only in memory, so
+    /// after a restart the menu's row turned "When a window is in the way"
+    /// into "Always".
+    #[test]
+    fn the_last_hiding_choice_is_kept_over_a_restart() -> TestResult {
+        use DockHide::{Always, InTheWay, Never};
+        let (_dir, store) = store()?;
+        let mut settings = Settings::default();
+        assert_eq!(settings.dock.toggled_hide(), Always, "before any choice");
+        settings.dock.set_hide(InTheWay);
+        settings.dock.set_hide(settings.dock.toggled_hide());
+        assert_eq!(settings.dock.hide, Never);
+        store.save(&settings)?;
+        let (mut loaded, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(loaded.dock.last_hide, InTheWay);
+        let back = loaded.dock.toggled_hide();
+        loaded.dock.set_hide(back);
+        assert_eq!(loaded.dock.hide, InTheWay);
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_without_the_last_hiding_choice_reads_as_always() -> TestResult {
+        let (_dir, store) = store()?;
+        let mut doc = serde_json::to_value(Settings::default())?;
+        doc["dock"]
+            .as_object_mut()
+            .ok_or("no dock")?
+            .remove("lastHide");
+        std::fs::write(store.path(), serde_json::to_vec(&doc)?)?;
+        let (loaded, _) = store.load();
+        assert_eq!(loaded.dock.last_hide, DockHide::Always);
+        Ok(())
+    }
+
+    #[test]
+    fn hiding_when_a_window_is_in_the_way_is_kept() -> TestResult {
+        let (_dir, store) = store()?;
+        let mut settings = Settings::default();
+        settings.dock.hide = DockHide::InTheWay;
+        store.save(&settings)?;
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        let text = std::fs::read_to_string(store.path())?;
+        assert!(text.contains(r#""hide": "inTheWay""#), "{text}");
+        Ok(())
+    }
+
     #[test]
     fn version_12_starts_with_clear_glass_and_the_wallpapers_tone() -> TestResult {
         let (_dir, store) = store()?;
@@ -1196,7 +1325,7 @@ mod tests {
                 "scenes":{"on":null,"keys":true}}"#,
         )?;
         let (settings, outcome) = store.load();
-        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 14 });
         assert_eq!(
             settings.dock.tray_order.tiles(),
             [
@@ -1346,12 +1475,15 @@ mod tests {
     const V12: &str = include_str!("settings/v12.json");
 
     /// Real files, each written by the version it is of: v12 by the first
-    /// combined build, v13 by the glass (#131), v14 with Scenes in use. Each
-    /// has pins and widgets of the user's.
-    const FILES: [(u32, &str); 3] = [
+    /// combined build, v13 by the glass (#131), v14 with Scenes in use, v17
+    /// hiding while a window is in the way. Each has pins and widgets of the
+    /// user's. 15 and 16 are the wallpapers' and the dock edges', each with
+    /// its own file on its branch.
+    const FILES: [(u32, &str); 4] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
+        (17, include_str!("settings/v17.json")),
     ];
 
     /// Whether `now` has all of `was`, as it was. A field added since is fine.
@@ -1449,7 +1581,7 @@ mod tests {
     /// test above would see it reset.
     #[test]
     fn the_kept_files_hold_choices() -> TestResult {
-        let [_, (_, v13), (_, v14)] = FILES;
+        let [_, (_, v13), (_, v14), _] = FILES;
         let glass = GlassSettings {
             style: GlassStyle::Frost,
             tone: ToneChoice::Dark,
