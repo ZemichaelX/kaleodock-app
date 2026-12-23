@@ -178,6 +178,11 @@ describe("the widgets", () => {
     expect(screen.getByRole("textbox")).toBeTruthy();
   });
 
+  it("says when a removed calendar's link will come back", async () => {
+    await show(<WeekAgendaWidget size="M" calendar={gb} core={meetings({ ...agenda, connected: false, events: [], linkLeft: "returns" })} now={NOW} />);
+    expect(screen.getByRole("status").textContent).toMatch(/comes back at the next start/);
+  });
+
   it("says when the calendar was never read", async () => {
     await show(<TodayWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: 0, failed: true, events: [] })} now={NOW} />);
     expect(screen.getByText("Calendar not reached. Trying again soon.")).toBeTruthy();

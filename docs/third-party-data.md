@@ -88,7 +88,7 @@ What the app carries or fetches that someone else made, and the terms.
 
 - What it is: the secret iCal address of the user's own calendar, which they paste. Google Calendar and Outlook both offer one. No sign-in, no key, no API.
 - What the app reads: the events of the next week, with their titles, times, places, notes, call links, and the names and answers of the people who were asked. All of it stays on the PC. The address and the events are never logged.
-- How often: every 15 minutes, and only while something shows the events: a calendar widget, Do Not Disturb at M or L ("until the event ends"), the Island's Next event or the meeting Smart moment. Once nothing does, nothing is asked and the events are forgotten; the address stays until the user removes the calendar.
+- How often: every 15 minutes, and only while something shows the events: a calendar widget, Do Not Disturb at M or L ("until the event ends"), the Island's Next event or the meeting Smart moment. Once nothing does, nothing is asked and the events are forgotten; the address stays until the user removes the calendar. If its file can't be deleted then, the widgets say so, the address isn't used again, and every start tries again.
 - Calls: the app looks for a link of a known call service (Google Meet, Zoom, Teams, Webex and others) in the event, and opens it in the browser when the user presses Join. It calls none of those services, shows no logo of theirs, and doesn't know who is in a call.
 
 ## Wikipedia (On this day)

@@ -136,6 +136,23 @@ describe("Next event", () => {
     ).toBeTruthy();
   });
 
+  it("says when a removed calendar's link could not be deleted", async () => {
+    const left = fakeCore({ ...none, linkLeft: "unused" });
+    for (const size of ["S", "M", "L"] as const) {
+      const view = render(
+        <NextEventWidget size={size} calendar={gb} core={left} now={now} />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(view.getByRole("status").textContent).toMatch(
+        /emoved, but its link could not be deleted/,
+      );
+      expect(view.getByRole("button", { name: /^Paste/ })).toBeTruthy();
+      view.unmount();
+    }
+  });
+
   it("reads a link pasted off the clipboard at once", async () => {
     const link =
       "https://calendar.google.com/calendar/ical/a/private-b/basic.ics";

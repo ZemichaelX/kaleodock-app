@@ -1,4 +1,4 @@
-import type { AgendaGuest, AgendaView } from "../ipc/bindings";
+import type { AgendaGuest, AgendaView, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
@@ -21,6 +21,17 @@ export interface AgendaEvent {
   /** The page that joins its video call. */
   link: string | null;
   guests: AgendaGuest[];
+}
+
+/** What a calendar widget says after Remove, when the link's file could not be deleted. */
+export function leftText(left: LinkLeft, size: WidgetSize): string {
+  if (left === "unused")
+    return size === "S"
+      ? "Removed, but its link could not be deleted."
+      : "Calendar removed, but its link could not be deleted from this PC. Kaleo Dock won’t use it.";
+  return size === "S"
+    ? "The link could not be deleted. It comes back at the next start."
+    : "The link could not be deleted from this PC. The calendar comes back at the next start: remove it again then.";
 }
 
 /** The calendar's events with their times; one without a start is dropped. */

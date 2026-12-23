@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
-import type { AgendaView, CalendarView, WidgetSize } from "../ipc/bindings";
+import type { AgendaView, CalendarView, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent, Words } from "./agenda";
 import { useMinute } from "./useMinute";
@@ -11,6 +11,7 @@ import {
   eventsOf,
   freeAfter,
   laterEvents,
+  leftText,
   nextEvent,
   span,
   untilWord,
@@ -178,15 +179,19 @@ export function AddCalendar({
   size,
   icon,
   head,
+  left,
   onPaste,
 }: {
   size: WidgetSize;
   icon: IconName;
   head: string;
+  /** The removed calendar's link, when it could not be deleted. */
+  left: LinkLeft | null | undefined;
   onPaste: () => void;
 }) {
-  const body =
-    size === "S"
+  const body = left
+    ? leftText(left, size)
+    : size === "S"
       ? "Paste your secret iCal link from Google or Outlook."
       : size === "M"
         ? "Paste the secret iCal address from your Google Calendar or Outlook settings."
@@ -207,6 +212,7 @@ export function AddCalendar({
           </>
         )}
         <span
+          role={left ? "status" : undefined}
           className={
             size === "L"
               ? "kd-w-body kd-agenda-quiet"
@@ -472,6 +478,7 @@ export function NextEventWidget({
           size={size}
           icon="calendar-clock"
           head={size === "S" ? "Next" : "Next event"}
+          left={view?.linkLeft}
           onPaste={paste}
         />
       </div>
