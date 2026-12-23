@@ -324,6 +324,9 @@
   flex-direction: column;
   gap: 12px;
   width: 340px;
+  /* In the dock's panel it is never taller than the room beside the dock
+     (`--panel-room`, src/control/ControlCenter.tsx): the rows give way. */
+  max-height: var(--panel-room, none);
   padding: 16px;
   border-radius: 20px;
   /* Its own type, so it reads the same wherever it is placed: on a page
@@ -355,10 +358,24 @@
   background: var(--kd-line-divider);
 }
 
+/* The flyout itself is no tab stop; it holds the focus only when no
+   control can (an empty shelf), and shows no ring for that. */
+.shelf-flyout:focus {
+  outline: none;
+}
+
+/* The head, the lines and the foot keep their height at the limit. */
+.shelf-flyout > :not(.shelf-rows) {
+  flex: none;
+}
+
+/* Six rows show; more scroll, and on a short screen fewer show. */
 .shelf-rows {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 4px;
+  min-height: 0;
   max-height: 284px;
   margin: 0;
   padding: 0;
@@ -369,6 +386,7 @@
 /* A row: 44 tall. The grip and the remove button show while the pointer
    is on it, or the keyboard is in it. */
 .shelf-flyout-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 8px;
