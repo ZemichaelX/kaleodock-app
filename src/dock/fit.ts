@@ -25,6 +25,9 @@ export interface Room {
   /** Other programs' tray icons in the dock, and what each takes with its gap. */
   icons: number;
   icon: number;
+  /** The whole tray with those icons in it, and one of its tiles, in CSS px. */
+  tray: number;
+  tile: number;
 }
 
 export interface Fit {
@@ -34,6 +37,8 @@ export interface Fit {
   shown: number;
   /** How many tray icons show; the ones after them are behind the Hidden icons arrow. */
   icons: number;
+  /** What the tray shrinks to, 1 at full size: only when it has no room alone. */
+  tray: number;
 }
 
 /** `slots` slots and the gaps between them at full size. */
@@ -43,12 +48,15 @@ const length = (slots: number, { slot, gap }: Room) => slots * slot + (slots - 1
  * More than the dock has room for: the slots shrink; at their smallest the
  * tray icons over four go behind the Hidden icons arrow, last first; then
  * the last apps go behind "More apps"; and then the last four tray icons.
- * The arrow, the tray and the clock keep their room.
+ * The arrow, the tray and the clock keep their room, and so do the dots of
+ * a sensor in use, the input language and the bell. Where they alone are
+ * longer than the dock (a side of a small screen, or one at 200%), the
+ * whole tray shrinks until they are on it.
  */
 export function fitApps(room: Room): Fit {
   const { slot, gap, apps, icon } = room;
   let { free, icons } = room;
-  if (slot <= 0) return { scale: 1, shown: apps, icons };
+  if (slot <= 0) return { scale: 1, shown: apps, icons, tray: 1 };
   const least = Math.min(1, Math.max(0.5, LEAST_SLOT_PX / slot));
   /** Gives icons' room to the apps until `slots` slots fit, `kept` icons at least. */
   const makeRoom = (slots: number, kept: number) => {
@@ -60,10 +68,15 @@ export function fitApps(room: Room): Fit {
     return free >= need;
   };
   const scaled = (slots: number) => Math.min(1, Math.max(least, free / length(slots, room)));
-  if (makeRoom(OWN_SLOTS + apps, KEPT_ICONS)) return { scale: scaled(OWN_SLOTS + apps), shown: apps, icons };
+  if (makeRoom(OWN_SLOTS + apps, KEPT_ICONS)) return { scale: scaled(OWN_SLOTS + apps), shown: apps, icons, tray: 1 };
   makeRoom(OWN_SLOTS + (apps > 0 ? MORE_SLOT : 0), 0);
   const slots = Math.floor((free / least + gap) / (slot + gap));
   const shown = Math.min(apps, Math.max(0, slots - OWN_SLOTS - MORE_SLOT));
+  const left = OWN_SLOTS + shown + (shown < apps ? MORE_SLOT : 0);
+  const short = least * length(left, room) - free;
+  // The tray as long as it is with the icons that are left.
+  const long = room.tray - (room.icons - icons) * icon;
+  const tray = short > 0 && long > 0 ? Math.max(Math.min(1, LEAST_SLOT_PX / room.tile), 1 - short / long) : 1;
   // The slots that are left take the room there is.
-  return { scale: scaled(OWN_SLOTS + shown + (shown < apps ? MORE_SLOT : 0)), shown, icons };
+  return { scale: scaled(left), shown, icons, tray };
 }

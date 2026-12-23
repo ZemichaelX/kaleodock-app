@@ -9,11 +9,11 @@ function taken(room: Room) {
   return scale * (slots * room.slot + (slots - 1) * room.gap);
 }
 
-const medium = { slot: 44, gap: 6, icons: 0, icon: 48 };
+const medium = { slot: 44, gap: 6, icons: 0, icon: 48, tray: 0, tile: 40 };
 
 describe("fitting the apps", () => {
   it("keeps full size while there is room", () => {
-    expect(fitApps({ ...medium, free: 1200, apps: 16 })).toEqual({ scale: 1, shown: 16, icons: 0 });
+    expect(fitApps({ ...medium, free: 1200, apps: 16 })).toEqual({ scale: 1, shown: 16, icons: 0, tray: 1 });
   });
 
   it("shrinks the slots before it hides any app", () => {
@@ -26,7 +26,7 @@ describe("fitting the apps", () => {
     for (const slot of [34, 44, 54]) {
       for (let free = 110; free <= 2000; free += 7) {
         for (let apps = 0; apps <= 60; apps += 3) {
-          const room = { slot, gap: slot / 11, icons: 0, icon: 48, free, apps };
+          const room = { slot, gap: slot / 11, icons: 0, icon: 48, tray: 0, tile: 40, free, apps };
           expect(taken(room), JSON.stringify(room)).toBeLessThanOrEqual(free + 0.001);
           expect(fitApps(room).scale * slot).toBeGreaterThanOrEqual(Math.min(LEAST_SLOT_PX, slot) - 0.001);
         }
@@ -53,7 +53,12 @@ describe("fitting the apps", () => {
   });
 
   it("shows every app and icon where nothing has a size", () => {
-    expect(fitApps({ slot: 0, gap: 0, free: 0, apps: 5, icons: 3, icon: 0 })).toEqual({ scale: 1, shown: 5, icons: 3 });
+    expect(fitApps({ slot: 0, gap: 0, free: 0, apps: 5, icons: 3, icon: 0, tray: 0, tile: 0 })).toEqual({
+      scale: 1,
+      shown: 5,
+      icons: 3,
+      tray: 1,
+    });
   });
 });
 
@@ -67,6 +72,7 @@ describe("other programs' tray icons", () => {
     free: long - 20 - tray(icons),
     apps,
     icons,
+    tray: tray(icons),
   });
 
   it("keeps the arrow, the tray and the clock on the glass, whatever there is", () => {
@@ -110,5 +116,30 @@ describe("other programs' tray icons", () => {
     const one = 18 * room.slot + 17 * room.gap;
     // With one more icon the slots would be too small to click.
     expect(room.free + (12 - icons - 1) * room.icon).toBeLessThan(least * one);
+  });
+
+  // KD-098: a video call's dots pushed the clock off. Three sensors on a
+  // side dock take 94 px, the language and the bell 48 each.
+  it("shrinks the tray itself only where it is longer than the dock alone", () => {
+    const calls = 102 + 48 + 48;
+    const long = (icons: number) => tray(icons) + calls;
+    const on = (glass: number, apps: number, icons: number) =>
+      fitApps({ ...dock(glass - calls, apps, icons), tray: long(icons) });
+    for (const glass of [508, 540, 720, 1216]) {
+      for (const apps of [0, 1, 16, 60]) {
+        for (const icons of [0, 1, 8, 24]) {
+          const fit = on(glass, apps, icons);
+          const slots = 2 + fit.shown + (fit.shown < apps ? 1 : 0);
+          const all = fit.scale * (slots * 44 + (slots - 1) * 6) + fit.tray * long(fit.icons) + 20;
+          const at = JSON.stringify({ glass, apps, with: icons, ...fit });
+          expect(all, at).toBeLessThanOrEqual(glass + 0.001);
+          expect(fit.tray * 40, at).toBeGreaterThanOrEqual(LEAST_SLOT_PX);
+          // Every app and icon goes behind its button first.
+          if (fit.tray < 1) expect([fit.shown, fit.icons], at).toEqual([0, 0]);
+        }
+      }
+    }
+    expect(on(508, 16, 8).tray).toBeLessThan(1);
+    expect(on(720, 16, 8).tray).toBe(1);
   });
 });

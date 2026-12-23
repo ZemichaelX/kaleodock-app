@@ -248,6 +248,9 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   event.stopPropagation();
 }
 
+/** The tray's tiles, to know the shortest: the sensors' dots are longer than the rest on a side. */
+const tilesOf = (tray: HTMLElement | null) => (tray ? [...tray.querySelectorAll(".tile")] : []);
+
 /** What a tray icon takes along the dock with the gap to the next one, in CSS px. */
 function iconPitch(icons: readonly HTMLElement[], vertical: boolean): number {
   const arrow = icons[0]?.parentElement?.querySelector(".overflow");
@@ -384,7 +387,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   // whenever there is room"), then pinned widgets drop from the right, then
   // the slots shrink to fit what is left, and at their smallest what still
   // has no room goes behind "More apps" and the Hidden icons arrow (fit.ts):
-  // the arrow, the tray and the clock always stay.
+  // the arrow, the tray and the clock always stay, with the dots of a sensor
+  // in use, the input language and the bell, smaller if they must be.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -423,21 +427,34 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       for (const tile of tiles) delete tile.dataset.dropped;
       const icons = tray ? [...tray.querySelectorAll<HTMLElement>("[data-icon-id]")] : [];
       for (const icon of icons) delete icon.dataset.dropped;
+      let long = 0;
       const widgetsNeed = () => (widgets && !vertical ? along(widgets) : 0);
       if (tray) {
         delete tray.dataset.layout;
+        tray.style.removeProperty("--tray-fit");
         if (!vertical && need + widgetsNeed() + along(tray) > free) tray.dataset.layout = "icon";
-        free -= along(tray);
+        long = along(tray);
+        free -= long;
       }
       while (tiles.length > 0 && need + widgetsNeed() > free) {
         const last = tiles.pop();
         if (last) last.dataset.dropped = "";
       }
       free -= widgetsNeed();
-      const fitted = fitApps({ free, slot, gap, apps: apps.length, icons: icons.length, icon: iconPitch(icons, vertical) });
+      const fitted = fitApps({
+        free,
+        slot,
+        gap,
+        apps: apps.length,
+        icons: icons.length,
+        icon: iconPitch(icons, vertical),
+        tray: long,
+        tile: Math.min(...tilesOf(tray).map(along)),
+      });
       element.style.setProperty("--app-fit", String(fitted.scale));
       const behind = icons.slice(fitted.icons);
       for (const icon of behind) icon.dataset.dropped = "";
+      if (tray && fitted.tray < 1) tray.style.setProperty("--tray-fit", String(fitted.tray));
       setRoom(fitted.shown);
       const ids = behind.map((icon) => Number(icon.dataset.iconId));
       setIconsBehind((before) => (before.join() === ids.join() ? before : ids));

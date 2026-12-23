@@ -1075,6 +1075,72 @@ describe("more apps than the dock has room for (KD-072)", () => {
     expect(core.reportBehind.mock.lastCall?.[1]).toEqual(ids.slice(shown().length, -1));
   });
 
+  // KD-098: the dots of a sensor in use, the input language and the bell are
+  // whole tiles of the tray that aren't the user's to order.
+  it.each([
+    ["bottom", 900, false],
+    ["left", 656, false],
+    ["left", 508, true],
+  ] as const)("keeps the clock on the %s edge (%i px) when a video call's dots come", async (edge, long, shrinks) => {
+    let changed: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(told: () => void) {
+          changed = told;
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    glassOf(long);
+    const side = edge === "left";
+    const { core } = fakeCore(many);
+    const Glass = ({ call }: { call: boolean }) => (
+      <nav>
+        <Apps core={core} edge={edge} />
+        <div className="tray">
+          {call ? <button className="tile tile-privacy" /> : null}
+          <button className="tile tile-language" />
+          <button className="tile tile-clock" />
+          <button className="tile tile-bell" />
+        </div>
+      </nav>
+    );
+    // The dots 150 px long, the rest of the tray 340.
+    const whole = () => (document.querySelector(".tile-privacy") ? 490 : 340);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const size = this.classList.contains("tray") ? whole() : this.classList.contains("tile-privacy") ? 142 : 40;
+      return side ? new DOMRect(0, 0, 40, size) : new DOMRect(0, 0, size, 40);
+    });
+    const taken = () => {
+      const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+      const own = document.querySelector<HTMLElement>(".tray")?.style.getPropertyValue("--tray-fit");
+      const tray = own ? Number(own) : 1;
+      return { all: slots().length * 44 * scale + whole() * tray, tray };
+    };
+    const { rerender } = render(<Glass call={false} />);
+    await settle();
+    const before = slots().length;
+    expect(taken()).toMatchObject({ tray: 1 });
+    rerender(<Glass call />);
+    act(() => {
+      changed();
+    });
+    expect(taken().all).toBeLessThanOrEqual(long + 0.001);
+    expect(taken().tray < 1).toBe(shrinks);
+    expect(slots().length).toBeLessThan(before);
+    // The call ends: the apps are back, and the tray is its own size.
+    rerender(<Glass call={false} />);
+    act(() => {
+      changed();
+    });
+    expect(slots()).toHaveLength(before);
+    expect(taken().tray).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
   it("shows what the apps behind it want", async () => {
     glassOf(400);
     const { core, emitApps } = fakeCore(many);
