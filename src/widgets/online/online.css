@@ -4,24 +4,48 @@
    their State=Connect frames; Live timer 251:20102, Bitrate 251:21058,
    Dropped frames 251:21778, Recording 251:25546. */
 .kd-on {
+  --kd-on-gap: 12px;
+  --kd-on-head-gap: 12px;
+
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--kd-on-gap);
   min-height: 0;
   color: var(--kd-ink-primary);
 }
 
 .kd-on[data-size="M"] {
-  gap: 8px;
-}
-
-.kd-on[data-gap="12"] {
-  gap: 12px;
+  --kd-on-gap: 8px;
 }
 
 .kd-on[data-size="L"] {
-  gap: 16px;
+  --kd-on-gap: 16px;
+  --kd-on-head-gap: 16px;
+}
+
+.kd-on[data-gap="8"] {
+  --kd-on-gap: 8px;
+}
+
+.kd-on[data-gap="12"] {
+  --kd-on-gap: 12px;
+}
+
+/* Numbers that change while you look: they keep their width, so the words
+   beside them stay still. */
+.kd-on[data-live] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Header to body is 12 at S and M and 16 at L, however close the rest is
+   (docs/widget-layout-rules.md). */
+.kd-on > .kd-on-head:first-child {
+  margin-bottom: calc(var(--kd-on-head-gap) - var(--kd-on-gap));
+}
+
+.kd-on-stack > .kd-on-head:first-child {
+  margin-bottom: 4px;
 }
 
 /* The heading: a mark and a label; pressing it opens what is behind it. */
@@ -161,14 +185,6 @@
 
 /* Connect (State=Connect): the heading, why, and the button at the bottom;
    L centres its words between them. */
-.kd-on-connect {
-  gap: 12px;
-}
-
-.kd-on-connect[data-size="M"] {
-  gap: 8px;
-}
-
 .kd-on-say {
   display: flex;
   flex: 1 0 0;
@@ -189,6 +205,7 @@
   height: 40px;
   border-radius: var(--kd-radius-inner);
   background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
 }
 
 .kd-on-connect > .kd-wbtn {
@@ -311,6 +328,13 @@
   gap: 8px;
 }
 
+/* "1,000 to review" takes two rows at S. */
+.kd-on-review {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  row-gap: 4px;
+}
+
 /* Streak: GitHub's own greens, in the squares and nowhere else. */
 .kd-on-streak-s {
   display: flex;
@@ -390,7 +414,8 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 12px;
+  /* "5.8 Mbps" is wider than Figma's 12 px either side leave it. */
+  padding: 12px 8px 12px 12px;
   border-radius: var(--kd-radius-inner);
   background: var(--kd-fill-well);
 }
@@ -667,7 +692,6 @@
   flex: none;
   flex-direction: column;
   gap: 4px;
-  width: 191px;
 }
 
 .kd-on-curve {
@@ -699,27 +723,18 @@
   color: var(--kd-ink-secondary);
 }
 
+/* What is under a large figure is measured from the figure, not its unit. */
+.kd-on-stack > .kd-on-number > .kd-on-figure {
+  height: 32px;
+}
+
 .kd-on-clock,
 .kd-on-figure > :first-child {
   font-variant-numeric: tabular-nums;
 }
 
-.kd-on-stat-low {
-  padding: 10px;
-}
-
-.kd-on-stat-low > .kd-w-title {
+.kd-on-stat > .kd-w-title {
   color: var(--kd-ink-primary);
-}
-
-.kd-on-stats-tall {
-  flex: 1 0 0;
-}
-
-/* As wide as its words and an equal share more: "Dropped frames" fits whole. */
-.kd-on-stats-tall > .kd-on-stat {
-  flex: 1 1 auto;
-  justify-content: center;
 }
 
 .kd-on-stay {
@@ -849,10 +864,6 @@
 
 /* The forecasts (MET Norway): Hourly 175:986, 5-day 175:2032, UV index
    176:1471, Wind 176:2213. */
-.kd-on[data-gap="8"] {
-  gap: 8px;
-}
-
 /* What stands across from the city; a long city gives way first. */
 .kd-on-head > .kd-on-aside.kd-w-label {
   flex: none;
@@ -918,6 +929,7 @@
 
 .kd-on-curve-mid {
   align-self: center;
+  margin-block: 6px;
 }
 
 .kd-on-columns {
@@ -946,17 +958,19 @@
   color: var(--kd-ink-secondary);
 }
 
+/* The first day's icon, not its row, stands 16 under the header. */
 .kd-on-week {
   display: flex;
   flex: none;
   flex-direction: column;
+  margin-block: -12px;
 }
 
 .kd-on-day {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 42px;
+  height: 44px;
 }
 
 .kd-on-day + .kd-on-day {
@@ -1031,6 +1045,15 @@
 .kd-on-uv-l {
   flex: none;
   gap: 12px;
+}
+
+/* What is ahead stands over the credit. */
+.kd-on-uv-l + .kd-on-line {
+  margin-top: auto;
+}
+
+.kd-on-uv-l + .kd-on-line + .kd-on-credit {
+  margin-top: 0;
 }
 
 .kd-on-uv-l > .kd-on-uv-now {
@@ -1413,7 +1436,7 @@ input.kd-on-amount[class*="kd-w-display"] {
   align-items: center;
   gap: 12px;
   box-sizing: border-box;
-  height: 78px;
+  height: 74px;
   padding: 10px 12px;
   border-radius: var(--kd-radius-inner);
   background: var(--kd-fill-well);
@@ -1423,7 +1446,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 
@@ -1547,6 +1569,32 @@ input.kd-on-amount[class*="kd-w-display"] {
   outline-offset: 1px;
 }
 
+/* A title in Arabic or Hebrew runs, and is cut, its own way, but stays at
+   the dot or the time it belongs to. */
+.kd-on [dir="auto"],
+.dock-w [dir="auto"] {
+  text-align: left;
+}
+
+/* One of two lines keeps to its own side, or its last line loses its "...". */
+.kd-on .kd-on-lines[dir="auto"] {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: start;
+}
+
+/* Whole lines, or the third one's tops show under the second: the margins
+   take what the trim took, so the title stands at the same place. */
+.kd-on-lines[class*="kd-w-display"] {
+  margin-block: -5px;
+  padding-block: 0;
+  text-box: normal;
+}
+
+.kd-on-lines.kd-w-display-m {
+  margin-block: -6.5px -6px;
+}
+
 .kd-on-lines[data-lines="2"] {
   -webkit-line-clamp: 2;
 }
@@ -1600,10 +1648,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   border-radius: var(--kd-radius-pill);
   background: var(--kd-accent-mark);
   content: "";
-}
-
-.kd-on-foot[data-top] {
-  align-items: flex-start;
 }
 
 .kd-on-whole {
@@ -1747,6 +1791,10 @@ input.kd-on-amount[class*="kd-w-display"] {
   color: var(--kd-ink-primary);
 }
 
+.kd-on-coming > .kd-w-label {
+  color: inherit;
+}
+
 .kd-on-coming > .kd-w-caption {
   color: var(--kd-ink-secondary);
 }
@@ -1757,11 +1805,17 @@ input.kd-on-amount[class*="kd-w-display"] {
 }
 
 .kd-on-week-s {
-  display: flex;
+  display: grid;
   flex: 1 0 0;
-  flex-direction: column;
-  gap: 12px;
+  align-content: start;
+  /* 12 between the two, 8 where both titles take two lines. */
+  grid-template-rows: auto minmax(8px, 12px) auto;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 0;
+}
+
+.kd-on-week-s > :nth-child(2) {
+  grid-row: 3;
 }
 
 .kd-on-week-m {
@@ -1783,14 +1837,16 @@ input.kd-on-amount[class*="kd-w-display"] {
   gap: 4px;
   box-sizing: border-box;
   min-width: 0;
-  height: 32px;
-  padding-top: 5px;
+  height: 30px;
+  padding-top: 4px;
   border-radius: var(--kd-radius-inner-s);
   background: var(--kd-fill-well);
   color: var(--kd-ink-primary);
 }
 
 .kd-on-cell > .kd-w-caption {
+  max-width: 100%;
+  overflow: hidden;
   color: inherit;
   white-space: nowrap;
 }
@@ -1824,25 +1880,32 @@ input.kd-on-amount[class*="kd-w-display"] {
   gap: 8px 16px;
 }
 
+/* The days' column is as wide as its longest name, 44 at least. */
 .kd-on-week-l {
-  display: flex;
+  display: grid;
   flex: none;
-  flex-direction: column;
-  gap: 4px;
+  grid-template-columns: minmax(44px, max-content) minmax(0, 1fr);
+  gap: 4px 8px;
 }
 
 .kd-on-week-row {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
   height: 28px;
 }
 
 .kd-on-week-row > .kd-w-label {
-  flex: none;
-  width: 44px;
+  max-width: 88px;
   color: var(--kd-ink-secondary);
-  white-space: nowrap;
+}
+
+.kd-on-week-day {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .kd-on-week-event {
@@ -1889,8 +1952,8 @@ input.kd-on-amount[class*="kd-w-display"] {
   min-width: 0;
 }
 
-.kd-on[data-size="S"] > .kd-on-call {
-  gap: 8px;
+.kd-on[data-size="M"] > .kd-on-call {
+  margin-bottom: -4px;
 }
 
 .kd-on[data-size="S"] > .kd-on-call + .kd-wbtn {
@@ -1899,8 +1962,11 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-call + .kd-wbtn,
 .kd-on-join-l > .kd-wbtn {
-  justify-content: center;
   width: 100%;
+}
+
+.kd-on-call + .kd-on-people {
+  margin-top: -4px;
 }
 
 .kd-on-guests {
@@ -1981,8 +2047,9 @@ input.kd-on-amount[class*="kd-w-display"] {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex: 1 0 0;
   gap: 16px;
-  height: 60px;
+  min-height: 0;
 }
 
 .kd-on-latency-m > .kd-on-figure {
@@ -2035,8 +2102,12 @@ input.kd-on-amount[class*="kd-w-display"] {
   outline-offset: 1px;
 }
 
-.kd-on-past > .kd-on-lines {
+.kd-on-past > .kd-on-lines:not(.kd-w-caption) {
   color: var(--kd-ink-primary);
+}
+
+.kd-on-past > .kd-w-caption {
+  color: var(--kd-ink-secondary);
 }
 
 .kd-on-past-s,
@@ -2052,7 +2123,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 }
 
 .kd-on-past-l {
-  gap: 12px;
+  gap: 4px;
 }
 
 .kd-on-past-row {
@@ -2103,10 +2174,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   color: var(--kd-ink-primary);
 }
 
-.kd-on-build > .kd-w-display-xl {
-  margin-bottom: 4px;
-}
-
 .kd-on-build-s {
   flex: 1 0 0;
 }
@@ -2136,6 +2203,9 @@ input.kd-on-amount[class*="kd-w-display"] {
   flex: none;
   flex-direction: column;
   gap: 4px;
+}
+
+.kd-on[data-size="M"] > .kd-on-recents {
   margin-top: auto;
 }
 
@@ -2291,7 +2361,6 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-deploy-text > .kd-w-title {
   color: var(--kd-ink-primary);
-  line-height: 16px;
 }
 
 .kd-on-about {
@@ -2302,6 +2371,15 @@ input.kd-on-amount[class*="kd-w-display"] {
   padding: 12px;
   border-radius: var(--kd-radius-inner);
   background: var(--kd-fill-well);
+}
+
+/* Under its chip 8, and past the line's own room for a "g". */
+.kd-on-about > .kd-on-foot + .kd-on-clip {
+  margin-top: calc(4px - 0.4em);
+}
+
+.kd-on-about > .kd-on-way {
+  margin-top: 4px;
 }
 
 .kd-on-about-buttons {
