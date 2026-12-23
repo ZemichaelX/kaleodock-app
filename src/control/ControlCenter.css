@@ -68,8 +68,10 @@
 }
 
 /* Not the notifications list's buttons: it brings its own (it is drawn
-   the same on a page by itself), and the panel's type would resize them. */
-.cc:not(.cc-notifications) button {
+   the same on a page by itself), and the panel's type would resize them.
+   In :where, or it would win from what a tile that is on says of its own
+   colour. */
+.cc:where(:not(.cc-notifications)) button {
   margin: 0;
   border: 0;
   color: inherit;
