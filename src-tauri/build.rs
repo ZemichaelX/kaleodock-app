@@ -78,6 +78,7 @@ const COMMANDS: &[&str] = &[
     "netlify_deploys",
     "read_license",
     "activate_license",
+    "check_license",
     "free_license",
     "license_size",
     "close_license",

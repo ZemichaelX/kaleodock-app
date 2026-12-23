@@ -2405,8 +2405,25 @@ pub struct LicenseView {
     /// waits for the site): closing the window quits, and an activated or
     /// confirmed key starts the dock.
     pub gated: bool,
-    /// The last check of the key didn't reach the site.
-    pub unreached: bool,
+    /// What is in the way of the key, for the window to say.
+    pub trouble: Option<LicenseTrouble>,
+}
+
+/// What is in the way of a saved key, or why it went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LicenseTrouble {
+    /// The last check didn't reach the site.
+    Offline,
+    /// The site's token is good by the site's time, not by this PC's clock.
+    ClockWrong,
+    /// Other PCs have every spot of the key.
+    DeviceLimit,
+    /// The license isn't in its file (a full disk, a locked file). It is
+    /// saved again by itself.
+    NotSaved,
+    /// The site took this PC off the key, and the key is forgotten here.
+    TakenOff,
 }
 
 /// "On 2 of 3 PCs".
@@ -2429,6 +2446,10 @@ pub enum ActivateOutcome {
     WrongKey,
     DeviceLimit,
     Offline,
+    /// Activated and kept, but this PC's clock is wrong.
+    ClockWrong,
+    /// Activated, but not saved yet. It is saved again by itself.
+    NotSaved,
 }
 
 /// The links at the foot of the license window.
@@ -2468,6 +2489,17 @@ async fn activate_license(key: String) -> ActivateOutcome {
     {
         let _ = key;
         ActivateOutcome::Offline
+    }
+}
+
+/// "Try again": checks the saved key with the site now. Then
+/// `LicenseChanged` says how it stands.
+#[tauri::command]
+#[specta::specta]
+async fn check_license() {
+    #[cfg(windows)]
+    if let Err(err) = tauri::async_runtime::spawn_blocking(crate::license::check_now).await {
+        tracing::warn!(%err, "license: not checked");
     }
 }
 
@@ -6326,6 +6358,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         remove_calendar,
         read_license,
         activate_license,
+        check_license,
         free_license,
         license_size,
         close_license,

@@ -22,7 +22,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
-  unreached: false,
+  trouble: null,
 };
 const licensed: LicenseView = {
   ...trial,

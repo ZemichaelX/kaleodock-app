@@ -1099,6 +1099,7 @@ export const tauriLicenseCore: LicenseCore = {
     next(event.payload);
   }),
   activate: (key) => commands.activateLicense(key),
+  check: () => commands.checkLicense(),
   free: () => commands.freeLicense(),
   size: (height) => {
     void commands.licenseSize(height).catch(() => undefined);
