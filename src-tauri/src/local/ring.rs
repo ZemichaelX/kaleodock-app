@@ -545,6 +545,12 @@ fn run(asked: &Receiver<Ask>) {
             kept = new;
         }
         tell(&plan, answer);
+        // An alarm or a timer is armed: the window of Kaleo's toast is
+        // made ahead, so its toast is on time.
+        #[cfg(windows)]
+        if plan.rings.iter().any(|(_, rings)| !rings.is_empty()) {
+            crate::notifications::expect();
+        }
     }
 }
 
