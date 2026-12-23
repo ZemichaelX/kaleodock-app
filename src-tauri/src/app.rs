@@ -189,9 +189,7 @@ fn load_settings() -> Settings {
     if outcome == LoadOutcome::CreatedDefaults {
         first_settings(&store, &mut settings);
     }
-    if outcome == LoadOutcome::UnreadableKept {
-        crate::settings_write::shut();
-    }
+    crate::settings_write::started(&outcome);
     match &outcome {
         LoadOutcome::Loaded => {}
         // First run, or an older file brought up to date: nothing is wrong.
@@ -473,6 +471,7 @@ fn start_notifications(app: &tauri::AppHandle) {
         Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
         sensor,
     );
+    crate::settings_write::say_if_shut();
 }
 
 /// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,

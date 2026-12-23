@@ -16,6 +16,7 @@ const base: WidgetsView = {
   held: [],
   waiting: [],
   away: [],
+  forget: true,
 };
 
 function fakeCore(view: WidgetsView) {
@@ -173,6 +174,19 @@ it("keeps what a widget held back or waiting for room chose, and forgets a remov
   expect(window.localStorage.getItem("kaleo.online.4")).toBe('{"site":"waiting"}');
   expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
   expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
+  window.localStorage.clear();
+});
+
+it("forgets nothing while the user's widgets can't be read", async () => {
+  window.localStorage.setItem("kd.sticky.1", '{"text":"Call Sam"}');
+  window.localStorage.setItem("kaleo.online.3", '{"site":"theirs"}');
+  const { core } = fakeCore({ ...base, items: [], forget: false });
+  render(<Desktop core={core} />);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(window.localStorage.getItem("kd.sticky.1")).toBe('{"text":"Call Sam"}');
+  expect(window.localStorage.getItem("kaleo.online.3")).toBe('{"site":"theirs"}');
   window.localStorage.clear();
 });
 
