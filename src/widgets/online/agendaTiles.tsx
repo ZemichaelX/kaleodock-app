@@ -60,6 +60,8 @@ export function WeekAgendaTile({ calendar, core, frame, now: fixed }: TileProps)
 /** Next event (Figma 196:89): "22:15 Release notes", and the day when it isn't today. */
 export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TileProps, "id">) {
   const { view, now, events, time, days } = useAgenda(core.meetings, calendar, fixed);
+  if (view?.linkLeft === "unread")
+    return plain(frame, "calendar-clock", "Next event, can’t read your calendar link", "Can’t read calendar");
   if (view && !view.connected) return plain(frame, "calendar-clock", "Next event, no calendar yet", "No calendar");
   if (!view?.updatedMs) return plain(frame, "calendar-clock", "Next event");
   const event = nextEvent(events, now);

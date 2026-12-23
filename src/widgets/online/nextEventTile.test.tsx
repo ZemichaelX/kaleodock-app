@@ -63,6 +63,13 @@ describe("Next event in the dock", () => {
     expect((await screen.findByRole("group", { name: "Next event, no calendar yet" })).textContent).toBe("No calendar");
   });
 
+  it("doesn't say there is no calendar when the link can't be read", async () => {
+    show({ connected: false, updatedMs: 0, linkLeft: "unread" });
+    expect((await screen.findByRole("group", { name: "Next event, can’t read your calendar link" })).textContent).toBe(
+      "Can’t read calendar",
+    );
+  });
+
   it("before the first read it shows only its icon", async () => {
     show({ updatedMs: 0 });
     expect((await screen.findByRole("group", { name: "Next event" })).textContent).toBe("");
