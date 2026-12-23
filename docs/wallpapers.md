@@ -9,8 +9,8 @@ until the watchdog can put it back.
 ## What Kaleo changes in Windows, and what goes back
 
 Through Windows' documented `IDesktopWallpaper` only
-(`crates/core/src/wallpapers/back.rs`, tested on every OS;
-`back/windows.rs` makes the calls).
+(`crates/taskbar-guard/src/wallpaper.rs`, tested on every OS;
+`wallpaper/windows.rs` makes the calls).
 
 - **Picked for the desktop**, from the library or the user's own folder: the
   user's change. It stays after quit, and Kaleo never sets one by itself. A

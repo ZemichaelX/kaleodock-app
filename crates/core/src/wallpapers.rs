@@ -1,20 +1,21 @@
 //! Wallpapers (docs/wallpapers.md): the launch library, the user's own
 //! folder and how it turns, and which of them is up. [`back`] is the one
-//! part that changes Windows' wallpaper, and the one that puts it back.
+//! part that changes Windows' wallpaper, and the one that puts it back; it
+//! lives in `taskbar-guard`, as the watchdog needs it too.
 //!
-//! No Windows in these files but `back/windows.rs`, so they are tested on
-//! any OS.
+//! No Windows in these files, so they are tested on any OS.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-pub mod back;
 pub mod desk;
 pub mod fetch;
 pub mod folder;
 pub mod library;
 pub mod picks;
+
+pub use taskbar_guard::wallpaper as back;
 
 use folder::Every;
 use library::Library;

@@ -10,14 +10,14 @@
 //!   the next put-back returns to.
 //!
 //! The rules are here and pure; [`windows`] is Windows' documented
-//! `IDesktopWallpaper`. Neither uses the rest of this crate, only
-//! `taskbar_guard`, so the watchdog can have them too.
+//! `IDesktopWallpaper`. The app has them as `kaleo_core::wallpapers::back`.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use taskbar_guard::atomic;
+
+use crate::atomic;
 
 #[cfg(windows)]
 pub mod windows;
@@ -241,7 +241,7 @@ pub struct Keeper<W> {
 /// only after the put-back.
 #[must_use]
 pub fn journal_dir() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("wallpapers")
+    crate::paths::data_dir().join("wallpapers")
 }
 
 /// Whether there may be something to put back, without asking Windows.
