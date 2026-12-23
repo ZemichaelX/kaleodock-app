@@ -757,12 +757,27 @@ mod tests {
     #[test]
     fn a_start_waits_for_a_file_held_for_two_seconds() -> TestResult {
         let (_dir, store) = store()?;
-        std::fs::create_dir(store.path())?;
         let path = store.path().to_owned();
+        // Held for real, by a program that shares it with nobody.
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::write(&path, V12)?;
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).share_mode(0).open(&path)?
+        };
+        // Elsewhere a link to a folder, which can't be read as a file. The
+        // file takes its place in one step: a start that finds nothing there
+        // in between would rightly begin anew.
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(std::env::temp_dir(), &path)?;
         let freed = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
-            std::fs::remove_dir(&path)?;
-            atomic::write(&path, V12.as_bytes())
+            #[cfg(windows)]
+            drop(held);
+            #[cfg(not(windows))]
+            atomic::write(&path, V12.as_bytes())?;
+            io::Result::Ok(())
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));
