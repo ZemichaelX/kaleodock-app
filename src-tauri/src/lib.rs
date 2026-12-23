@@ -135,6 +135,11 @@ const EXIT_STEPS_AT_MOST: std::time::Duration = std::time::Duration::from_secs(1
 #[cfg(windows)]
 const EXIT_STALLED: u32 = 3;
 
+/// How long a quit waits for the user's own wallpaper to come back from a
+/// Scene's. Nothing is waited for when no Scene changed it.
+#[cfg(windows)]
+const WALLPAPER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// Every quit goes through here.
 ///
 /// Do Not Disturb's exit rule runs first (Kaleo's own change put back, a
@@ -161,6 +166,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .name("quit".into())
             .spawn(move || {
                 quiet::restore("quit");
+                wallpapers::put_back(WALLPAPER_WAIT);
                 local::sleep::settle();
                 local::clips::end();
                 let asked = std::time::Instant::now();

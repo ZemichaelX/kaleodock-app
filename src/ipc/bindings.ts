@@ -3977,8 +3977,13 @@ export type ScenePick = ScenePick_Serialize | ScenePick_Deserialize;
 /**  What a Scene shows. */
 export type ScenePick_Deserialize = {
 	scene: WallpaperScene,
-	/**  The library's wallpaper; none for the user's folder. */
+	/**
+	 *  The library's wallpaper; none for the user's folder, and for a
+	 *  desktop with what the user chose in Windows.
+	 */
 	id?: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
 	/**  The one it came with. */
 	own?: string | null,
 	/**  The one it shows once that has downloaded. */
@@ -3988,8 +3993,13 @@ export type ScenePick_Deserialize = {
 /**  What a Scene shows. */
 export type ScenePick_Serialize = {
 	scene: WallpaperScene,
-	/**  The library's wallpaper; none for the user's folder. */
+	/**
+	 *  The library's wallpaper; none for the user's folder, and for a
+	 *  desktop with what the user chose in Windows.
+	 */
 	id: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
 	/**  The one it came with. */
 	own: string | null,
 	/**  The one it shows once that has downloaded. */
@@ -4664,9 +4674,14 @@ export type WallpaperChange =
 ({ pick: {
 	scene: WallpaperScene,
 	id: string,
-} }) & { every?: never; folder?: never; shuffle?: never } | 
+} }) & { every?: never; folder?: never; inScenes?: never; shuffle?: never } | 
 /**  The folder that was chosen before, for one Scene. */
-({ folder: WallpaperScene }) & { every?: never; pick?: never; shuffle?: never } | ({ every: FolderEvery }) & { folder?: never; pick?: never; shuffle?: never } | ({ shuffle: boolean }) & { every?: never; folder?: never; pick?: never };
+({ folder: WallpaperScene }) & { every?: never; inScenes?: never; pick?: never; shuffle?: never } | ({ every: FolderEvery }) & { folder?: never; inScenes?: never; pick?: never; shuffle?: never } | ({ shuffle: boolean }) & { every?: never; folder?: never; inScenes?: never; pick?: never } | 
+/**
+ *  Whether Scenes change the wallpaper. Yes is also the answer to
+ *  `asks`.
+ */
+({ inScenes: boolean }) & { every?: never; folder?: never; pick?: never; shuffle?: never };
 
 /**  Why a wallpaper didn't download. */
 export type WallpaperFailure = "offline" | "busy" | "wrong" | "disk";
@@ -4709,6 +4724,9 @@ export type WallpaperState = "onPc" |
 /**  The last try. It is tried again when it is picked again. */
 ({ failed: WallpaperFailure }) & { coming?: never };
 
+/**  Why the wallpaper a Scene would replace can't be put back as it was. */
+export type WallpaperTrouble = "spotlight" | "fileGone";
+
 /**  Something about the wallpapers changed. */
 export type WallpapersChanged = WallpapersChanged_Serialize | WallpapersChanged_Deserialize;
 
@@ -4726,6 +4744,18 @@ export type WallpapersView_Deserialize = {
 	folder?: WallpaperFolder_Deserialize | null,
 	every: FolderEvery,
 	shuffle: boolean,
+	/**  Scenes change the wallpaper. */
+	inScenes: boolean,
+	/**
+	 *  A Scene waits for the user's word: what is there now can't be put
+	 *  back as it was.
+	 */
+	asks?: WallpaperTrouble | null,
+	/**
+	 *  Windows didn't take the last one, as on a PC whose organisation
+	 *  chooses the wallpaper.
+	 */
+	refused: boolean,
 };
 
 export type WallpapersView_Serialize = {
@@ -4734,6 +4764,18 @@ export type WallpapersView_Serialize = {
 	folder: WallpaperFolder_Serialize | null,
 	every: FolderEvery,
 	shuffle: boolean,
+	/**  Scenes change the wallpaper. */
+	inScenes: boolean,
+	/**
+	 *  A Scene waits for the user's word: what is there now can't be put
+	 *  back as it was.
+	 */
+	asks: WallpaperTrouble | null,
+	/**
+	 *  Windows didn't take the last one, as on a PC whose organisation
+	 *  chooses the wallpaper.
+	 */
+	refused: boolean,
 };
 
 /**  Kaleo's warm tint now. */
