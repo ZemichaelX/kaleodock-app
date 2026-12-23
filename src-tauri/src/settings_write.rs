@@ -14,6 +14,8 @@ use tracing::{info, warn};
 
 const NOT_READ: &str = "Kaleo Dock can\u{2019}t read your settings right now";
 const NOT_READ_DO: &str = "Quit and start it again. Nothing you change now is kept.";
+const NEWER: &str = "Your settings are from a newer Kaleo Dock";
+const NEWER_DO: &str = "Update to change them.";
 const SAY_AFTER_START: Duration = Duration::from_secs(5);
 const SAY_AGAIN: Duration = Duration::from_mins(1);
 
@@ -39,16 +41,31 @@ pub fn not_all_known() -> bool {
     NOT_ALL.load(Ordering::SeqCst)
 }
 
-/// Says once that this run doesn't have the user's settings, if so. Once
-/// the dock is there, and not over a full-screen app or while Do Not
-/// Disturb is on: a toast nobody sees says nothing.
-pub fn say_if_shut() {
-    if !is_shut() {
-        return;
+/// What a run that keeps nothing says, if anything: a title, a line, and
+/// what the log says once it is said. An unreadable file comes first: that
+/// run saves nothing at all. A newer file's run (KD-064) saves nothing
+/// either, but has the user's settings, so it says only how to change them.
+fn word(shut: bool, not_all: bool) -> Option<(&'static str, &'static str, &'static str)> {
+    if shut {
+        Some((NOT_READ, NOT_READ_DO, "they couldn't be read"))
+    } else if not_all {
+        Some((NEWER, NEWER_DO, "they are from a newer version"))
+    } else {
+        None
     }
+}
+
+/// Says once that this run keeps none of the user's changes, if so: the
+/// file couldn't be read, or a newer Kaleo Dock wrote it. Once the dock is
+/// there, and not over a full-screen app or while Do Not Disturb is on: a
+/// toast nobody sees says nothing.
+pub fn say_if_not_kept() {
+    let Some((title, line, why)) = word(is_shut(), not_all_known()) else {
+        return;
+    };
     let told = std::thread::Builder::new()
         .name("settings-toast".into())
-        .spawn(|| {
+        .spawn(move || {
             std::thread::sleep(SAY_AFTER_START);
             while crate::tray::current().is_some_and(|tray| tray.quiet.on)
                 || cover::shell_sees_fullscreen()
@@ -56,11 +73,11 @@ pub fn say_if_shut() {
                 std::thread::sleep(SAY_AGAIN);
             }
             // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
-            crate::notifications::post(Source::Trial, NOT_READ, NOT_READ_DO, Vec::new());
-            info!("settings: the user was told that they couldn't be read");
+            crate::notifications::post(Source::Trial, title, line, Vec::new());
+            info!("settings: the user was told that {why}");
         });
     if let Err(err) = told {
-        warn!(%err, "settings: the user wasn't told that they couldn't be read");
+        warn!(%err, "settings: the user wasn't told that {why}");
     }
 }
 
@@ -87,5 +104,28 @@ pub fn change(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 's
 pub fn finish() {
     if let Some(Some(writer)) = WRITER.get() {
         writer.finish();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_keeps_nothing_says_why_once() {
+        assert_eq!(word(false, false), None);
+        assert_eq!(
+            word(true, true).map(|(title, ..)| title),
+            Some(NOT_READ),
+            "an unreadable file is the stronger word"
+        );
+        assert_eq!(
+            word(false, true),
+            Some((NEWER, NEWER_DO, "they are from a newer version"))
+        );
+        assert_eq!(
+            format!("{NEWER}. {NEWER_DO}"),
+            "Your settings are from a newer Kaleo Dock. Update to change them."
+        );
     }
 }

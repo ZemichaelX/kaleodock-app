@@ -510,7 +510,7 @@ fn start_notifications(app: &tauri::AppHandle) {
         Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
         sensor,
     );
-    crate::settings_write::say_if_shut();
+    crate::settings_write::say_if_not_kept();
 }
 
 /// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
