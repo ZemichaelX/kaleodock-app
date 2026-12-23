@@ -21,16 +21,19 @@ use windows::Win32::Security::Credentials::{
     CredReadW, CredWriteW,
 };
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::core::{AgileReference, HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{AgileReference, HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::answer::{Answer, Body, Request, text};
-use super::{Net, Vault};
+use super::{Net, Vault, time};
 
 /// The longest a service may take, to the end of its answer.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Reading stops here, and the answer is dropped: no widget needs one this
 /// long.
 const LONGEST: usize = 4 * 1024 * 1024;
+/// `WININET_E_SEC_CERT_DATE_INVALID`: the certificate isn't valid on the
+/// PC's date.
+const OUT_OF_DATE: HRESULT = HRESULT(0x8007_2F05_u32.cast_signed());
 /// An answer is read in pieces of this size.
 const PIECE: u32 = 64 * 1024;
 
@@ -60,14 +63,30 @@ pub struct WindowsNet;
 impl Net for WindowsNet {
     fn send(&self, request: &Request) -> Option<Answer> {
         match send(request) {
-            Ok(answer) => answer,
+            Ok(answer) => {
+                if let Some(answer) = &answer {
+                    time::answered(host(&request.url), answer);
+                }
+                answer
+            }
             Err(err) => {
+                if err.code() == OUT_OF_DATE {
+                    time::out_of_date(host(&request.url), now_ms());
+                }
                 // The host only: a path can name a private repository.
                 debug!(host = host(&request.url), %err, "online: not reached");
                 None
             }
         }
     }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 fn host(url: &str) -> &str {
@@ -334,6 +353,31 @@ mod tests {
         assert_eq!(
             answer.map(|answer| (answer.status, answer.body)),
             Some((200, "én more".into()))
+        );
+    }
+
+    /// The headers that say when to ask again, as Windows hands them over.
+    #[test]
+    fn the_times_in_an_answer_read() {
+        let answer = asked(PATIENCE, |page| {
+            let _ = page.write_all(
+                b"HTTP/1.1 200 OK\r\nDate: Mon, 21 Dec 2026 21:00:00 GMT\r\n\
+                  Expires: Mon, 21 Dec 2026 21:32:00 GMT\r\nAge: 7\r\nContent-Length: 0\r\n\r\n",
+            );
+        });
+        let read = answer.map(|answer| {
+            let expires = answer
+                .header("expires")
+                .and_then(crate::weather::http_or_iso_ms);
+            (
+                expires.map(|at| answer.until(at, 0)),
+                answer.date_ms(),
+                answer.header("age").map(str::to_owned),
+            )
+        });
+        assert_eq!(
+            read,
+            Some((Some(32 * 60_000), Some(1_797_886_800_000), Some("7".into())))
         );
     }
 

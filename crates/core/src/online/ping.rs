@@ -7,7 +7,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::account::Clock;
 use super::desk::Reading;
-use super::poll::Health;
+use super::poll::{Health, early};
 
 /// How often a server is asked.
 const EVERY: i64 = 5_000;
@@ -74,6 +74,8 @@ struct Track {
     health: Health,
     updated_ms: i64,
     next_ms: i64,
+    /// When `next_ms` was set.
+    set_ms: i64,
     used_ms: i64,
 }
 
@@ -91,6 +93,7 @@ impl Track {
     }
 
     fn note(&mut self, pinged: Pinged, network: Option<String>, now: i64) {
+        self.set_ms = now;
         let ms = match pinged {
             Pinged::Back(ms) => Some(ms),
             Pinged::Lost => None,
@@ -104,6 +107,10 @@ impl Track {
                 return;
             }
         };
+        // The PC's clock was put back: these are from no time any more.
+        if self.samples.back().is_some_and(|last| last.at > now) {
+            self.samples.clear();
+        }
         self.samples.push_back(Sample { at: now, ms });
         while self.samples.front().is_some_and(|s| s.at <= now - KEPT) {
             self.samples.pop_front();
@@ -153,10 +160,11 @@ impl Pings {
             }
             let track = all.entry(host.clone()).or_default();
             track.used_ms = now;
-            if now < track.next_ms {
+            if early(now, track.set_ms, track.next_ms) {
                 return Some(track.reading());
             }
             // Another widget that asks meanwhile gets what there is.
+            track.set_ms = now;
             track.next_ms = now + EVERY;
         }
         let pinged = self.pinger.ping(&host);
@@ -262,7 +270,7 @@ mod tests {
     impl Fake {
         const fn new() -> Self {
             Self {
-                now: AtomicI64::new(1_000_000),
+                now: AtomicI64::new(100_000_000),
                 next: AtomicU32::new(24),
                 asked: AtomicU32::new(0),
             }
@@ -351,6 +359,22 @@ mod tests {
             unknown.map(|r| (r.value, r.health)),
             Some((None, Health::Refused))
         );
+    }
+
+    #[test]
+    fn a_clock_that_is_put_back_starts_the_trend_over() {
+        static FAKE: Fake = Fake::new();
+        let pings = Pings::new(&FAKE, &FAKE);
+        for _ in 0..3 {
+            pings.read("example.com");
+            FAKE.later(EVERY);
+        }
+        FAKE.later(-3 * 3_600_000);
+        let read = pings.read("example.com");
+        assert_eq!(FAKE.asked.load(Ordering::SeqCst), 4, "asked at once");
+        assert_eq!(read.and_then(|r| r.value).map(|v| v.samples.len()), Some(1));
+        pings.read("example.com");
+        assert_eq!(FAKE.asked.load(Ordering::SeqCst), 4);
     }
 
     #[test]

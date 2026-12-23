@@ -48,7 +48,6 @@ pub struct Tokens {
     /// When the access token ends, ms since 1970; `None` never.
     pub access_until_ms: Option<i64>,
     pub refresh: Option<String>,
-    pub refresh_until_ms: Option<i64>,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -62,27 +61,16 @@ impl std::fmt::Debug for Tokens {
 /// A token this close to its end is renewed first.
 const MARGIN_MS: i64 = 5 * 60_000;
 
-/// What to do about the tokens before a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
-    Good,
-    /// Ask for a new pair first.
-    Renew,
-    /// Nothing left to renew with: the user signs in again.
-    Ended,
-}
-
 impl Tokens {
+    /// Whether to ask for a new pair before a request. Only the service
+    /// says that a sign-in is over: a PC whose clock runs ahead must not
+    /// throw one away that is still good.
     #[must_use]
-    pub fn standing(&self, now_ms: i64) -> Standing {
-        let ends = |until: Option<i64>, margin: i64| until.is_some_and(|at| at - margin <= now_ms);
-        if !ends(self.access_until_ms, MARGIN_MS) {
-            Standing::Good
-        } else if self.refresh.is_some() && !ends(self.refresh_until_ms, 0) {
-            Standing::Renew
-        } else {
-            Standing::Ended
-        }
+    pub fn needs_renewal(&self, now_ms: i64) -> bool {
+        self.refresh.is_some()
+            && self
+                .access_until_ms
+                .is_some_and(|at| at.saturating_sub(MARGIN_MS) <= now_ms)
     }
 }
 
@@ -183,7 +171,6 @@ struct TokenAnswer {
     access_token: Option<String>,
     expires_in: Option<i64>,
     refresh_token: Option<String>,
-    refresh_token_expires_in: Option<i64>,
     error: Option<String>,
     interval: Option<i64>,
 }
@@ -202,7 +189,6 @@ pub fn read_tokens(answer: &Answer, every_ms: i64, now_ms: i64) -> Asked {
             access,
             access_until_ms: until(read.expires_in),
             refresh: read.refresh_token.filter(|token| !token.is_empty()),
-            refresh_until_ms: until(read.refresh_token_expires_in),
         });
     }
     match read.error.as_deref() {
@@ -318,15 +304,13 @@ mod tests {
             unreachable!("the tokens read")
         };
         assert!(!format!("{tokens:?}").contains("gh"));
-        assert_eq!(tokens.standing(NOW), Standing::Good);
-        assert_eq!(tokens.standing(NOW + 28_600_000), Standing::Renew);
-        assert_eq!(tokens.standing(NOW + 15_897_600_000), Standing::Ended);
+        assert!(!tokens.needs_renewal(NOW));
+        assert!(tokens.needs_renewal(NOW + 28_600_000));
         let forever = Tokens {
             access: "a".into(),
             access_until_ms: None,
             refresh: None,
-            refresh_until_ms: None,
         };
-        assert_eq!(forever.standing(i64::MAX), Standing::Good);
+        assert!(!forever.needs_renewal(i64::MAX));
     }
 }

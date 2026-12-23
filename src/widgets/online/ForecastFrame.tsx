@@ -5,12 +5,14 @@ import type { IconSize } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../../tray/clock";
-import { Picker, useWeather } from "../WeatherWidget";
+import { Picker, noWeather, useWeather } from "../WeatherWidget";
 import type { WeatherCore } from "../WeatherWidget";
 import { current } from "../weather";
 import type { Place } from "../weather";
 import { Head, Quiet } from "./parts";
 import { usePlace } from "./usePlace";
+import { stale } from "./words";
+import { useMinute } from "../useMinute";
 
 export interface ForecastProps {
   id: number;
@@ -20,9 +22,6 @@ export interface ForecastProps {
   /** For tests and the design shots. */
   now?: number | undefined;
 }
-
-/** MET answers anew about every half hour: past this the forecast is an old one. */
-const OLD = 90 * 60_000;
 
 /** Times and weekdays in the user's own way of writing them. */
 export function useWords(calendar: CalendarView) {
@@ -44,7 +43,7 @@ export interface Ready {
   now: number;
   hour: WeatherHour;
   place: Place;
-  /** "Read at 14:02" once the forecast is an old one. */
+  /** "Offline, 2 h old" once the forecast is an old one. */
   old: string | null;
   words: ReturnType<typeof useWords>;
   head: (children?: ReactNode) => ReactNode;
@@ -75,7 +74,8 @@ export function Forecast({
 }) {
   const [place, pick] = usePlace(id);
   const [picking, setPicking] = useState(false);
-  const reading = useWeather(core, place, undefined);
+  const reading = useWeather(core, place);
+  const now = useMinute(fixed);
   const words = useWords(calendar);
   if (picking) {
     return (
@@ -107,19 +107,16 @@ export function Forecast({
       {extra}
     </Head>
   );
-  const view = reading?.view ?? null;
-  const now = fixed ?? reading?.at ?? 0;
+  const view = reading?.value ?? null;
   const hour = view && current(view, now);
-  if (!view || !hour) {
+  if (!reading || !view || !hour) {
     return (
       <Quiet size={size} head={head()}>
-        {reading ? "Weather not reached. Trying again soon." : "Reading the weather"}
+        {noWeather(reading)}
       </Quiet>
     );
   }
-  const read = view.updatedMs ?? 0;
-  const old = now - read > OLD ? `Read at ${words.time(new Date(read))}` : null;
-  return children({ view, now, hour, place, old, words, head });
+  return children({ view, now, hour, place, old: stale(reading, now), words, head });
 }
 
 /** MET's credit at the foot of every L, as its licence asks. */
