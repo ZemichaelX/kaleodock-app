@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import type { Day } from "../widgets/calendar";
 import { AppIcon } from "../widgets/local/AppIcon";
-import type { LocalCore } from "../widgets/local/core";
 import { Glyph } from "../widgets/local/Glyph";
 import { Chip, Head, TextButton } from "../widgets/local/parts";
 import { useToday } from "../widgets/useToday";
 import { SOURCE_ICON } from "./types";
-import type { ItemKey, WidgetRow, WidgetView } from "./types";
+import type { WidgetRow, WidgetView } from "./types";
+import { useNotifications } from "./widgetCore";
+import type { NotificationsCore } from "./widgetCore";
 import "./widget.css";
 
 // The Notifications widget (Figma "Notifications" 332:37556): the
@@ -21,35 +22,15 @@ import "./widget.css";
 // It is not a live mirror. Windows is read when a face comes into sight
 // (it is made, or its page is shown again after being covered) and after
 // Clear all: never on a timer, never as notifications arrive. Kaleo's own
-// show at once, since they are ours.
-
-/** What the widget asks of the core. */
-export interface NotificationsWidgetCore {
-  /**
-   * The view. With `fresh`, Windows is read now; without, the view is
-   * what the last read found, with Kaleo's own as they are now.
-   */
-  read: (fresh: boolean) => Promise<WidgetView | null>;
-  /**
-   * What the widget shows may have changed without a read of its own: one
-   * of Kaleo's came or went, Do Not Disturb switched, or another face
-   * read Windows. Returns how to stop listening.
-   */
-  onChanged?: (listener: () => void) => () => void;
-  /** Clears these: Kaleo's own, and Windows' from Windows' own list too. */
-  clear: (keys: ItemKey[]) => Promise<void> | void;
-  /** Windows' own page for notification access. Kaleo never flips the switch. */
-  openAccess: () => void;
-  /** The apps' icons, read by id. */
-  apps?: LocalCore["apps"];
-}
+// show at once, since they are ours (widgetCore.ts keeps that rule). The
+// dock's tile is NotificationsTile.tsx: the dock loads tiles only.
 
 export type Clock = Pick<CalendarView, "locale" | "hour12">;
 
 interface NotificationsWidgetProps {
   size: WidgetSize;
   calendar: Clock;
-  core: NotificationsWidgetCore;
+  core: NotificationsCore;
   /** For tests and the design shots: a fixed view and a fixed today. */
   view?: WidgetView;
   today?: Day;
@@ -61,63 +42,6 @@ const LISTED: Record<WidgetSize, number> = { S: 0, M: 2, L: 4 };
 const FACES = 3;
 /** M names this many apps among those it does not list. */
 const NAMED = 3;
-
-/**
- * The view, read by the rule above. `clear` clears what the view held
- * when it was pressed, then reads Windows again.
- */
-export function useNotifications(
-  core: NotificationsWidgetCore,
-  fixed?: WidgetView,
-): { view: WidgetView | null; clear: () => void } {
-  const [read, setRead] = useState<WidgetView | null>(null);
-  const asked = useRef(0);
-  const view = fixed ?? read;
-
-  const ask = useCallback(
-    (fresh: boolean) => {
-      const mine = ++asked.current;
-      void core.read(fresh).then((next) => {
-        // An answer that a later ask overtook is dropped.
-        if (next !== null && mine === asked.current) setRead(next);
-      });
-    },
-    [core],
-  );
-
-  useEffect(() => {
-    if (fixed) return undefined;
-    // In sight now: the widget was made (Kaleo started, the widget was
-    // added, the dock tile's flyout opened).
-    if (document.visibilityState === "visible") ask(true);
-    // In sight again: the desktop was uncovered.
-    const seen = () => {
-      if (document.visibilityState === "visible") ask(true);
-    };
-    document.addEventListener("visibilitychange", seen);
-    const stop = core.onChanged?.(() => {
-      ask(false);
-    });
-    return () => {
-      // Nothing that is still on its way is shown.
-      asked.current += 1;
-      document.removeEventListener("visibilitychange", seen);
-      stop?.();
-    };
-  }, [ask, core, fixed]);
-
-  const clear = useCallback(() => {
-    // Only what was on the widget at the press: nothing that came to
-    // Windows since is cleared unseen.
-    const keys = (view?.rows ?? []).map((row) => row.key);
-    if (keys.length === 0) return;
-    void Promise.resolve(core.clear(keys)).then(() => {
-      ask(true);
-    });
-  }, [ask, core, view]);
-
-  return { view, clear };
-}
 
 /** "21:24" for one of today's, "12 Dec" for an older one, the user's way. */
 export function timeWords(calendar: Clock): (atMs: number, today: Day) => string {
@@ -157,7 +81,7 @@ export function moreText(rest: readonly WidgetRow[]): string {
 }
 
 /** Whose notification it is: the app's own icon, one of Kaleo's, or the name's first letter. */
-function Face({ core, row, px }: { core: NotificationsWidgetCore; row: WidgetRow; px: 22 | 24 }) {
+function Face({ core, row, px }: { core: NotificationsCore; row: WidgetRow; px: 22 | 24 }) {
   if (row.source !== null) {
     return (
       <span className="nw-face" style={{ width: px, height: px }} aria-hidden="true">
@@ -176,7 +100,7 @@ function Rows({
   calendar,
   today,
 }: {
-  core: NotificationsWidgetCore;
+  core: NotificationsCore;
   rows: readonly WidgetRow[];
   calendar: Clock;
   today: Day;
@@ -201,7 +125,7 @@ function Rows({
 }
 
 /** Notification access is off: one line and the way to Windows' own page. */
-function AccessOff({ size, core }: { size: WidgetSize; core: NotificationsWidgetCore }) {
+function AccessOff({ size, core }: { size: WidgetSize; core: NotificationsCore }) {
   const say = <span className="kd-w-body kl-quiet kl-say">Windows notifications show here once access is on.</span>;
   return (
     <div className="kl nw" data-size={size} data-state="access-off">
@@ -338,29 +262,5 @@ function Quiet({
         {until === null ? "Do Not Disturb holds alerts" : `Do Not Disturb holds alerts until ${words(until, today)}`}
       </span>
     </span>
-  );
-}
-
-/**
- * The dock tile's inside (332:37030): the bell, the count and "new". The
- * dock draws the pill, its menu and its press; the words use the dock
- * sheet's own styles.
- */
-export function NotificationsDockTile({ core, view: fixed }: { core: NotificationsWidgetCore; view?: WidgetView }) {
-  const { view } = useNotifications(core, fixed);
-  const off = view?.access === "denied";
-  return (
-    <>
-      <Icon name="bell" size={20} />
-      {view === null ? null : off ? (
-        <span className="dock-w-label">Access off</span>
-      ) : (
-        <>
-          {/* The count is in the label's size here (332:37033), not the dock's large figure. */}
-          <span className="dock-w-track">{view.rows.length}</span>
-          <span className="dock-w-label">new</span>
-        </>
-      )}
-    </>
   );
 }

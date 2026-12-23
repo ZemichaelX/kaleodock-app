@@ -127,23 +127,30 @@ The notifications that wait, on the desktop and in the dock: S is the count and 
 - **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do Not Disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
 - **Nothing is stored or logged.** What the last read found is held in memory (`HELD` in `src-tauri/src/notifications.rs`) and replaced by the next read. The log has counts only: `notifications: the widget was read access=… read=… count=…`.
 
-Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget`, `NotificationsDockTile`, `useNotifications`), on the local widgets' sheet and parts.
+Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget({ size, calendar, core })`), on the local widgets' sheet and parts; the dock's tile in `src/notifications/NotificationsTile.tsx` (`NotificationsTile({ core, frame })`, which imports none of the faces: the dock loads tiles only); what both ask of the core, and when, in `src/notifications/widgetCore.ts` (`NotificationsCore`, `useNotifications`).
 
-### What is left, in shared files (lane 2 and the lead)
+### The commands (shared files, as a "For the lead" commit on the branch)
+
+| Command or event | Arguments | Returns | Calls |
+|---|---|---|---|
+| `notifications_widget` (async, off the UI thread) | `read: bool` | `NotificationsView` | `notifications::widget(read)` |
+| `notifications_clear` (async, off the UI thread) | `keys: Vec<NotificationKey>` | | `notifications::dismiss(&keys)` |
+| `notifications_open_access` | | | `notifications::open_access()` |
+| event `NotificationsChanged` | | | `Told::Widget`, to every page that listens |
+
+`NotificationsView` and `NotificationsRow` in the bindings have the shape of `WidgetView` and `WidgetRow` in `src/notifications/types.ts`. The three commands are granted to the widgets' window (`capabilities/widgets.json`).
+
+### What is left (lane 2)
 
 Nothing shows in the app until these are placed:
 
 | What | Where | Note |
 |---|---|---|
-| The widget's kind, its sizes (S, M, L), that it docks, its place in the library | the widgets' registry | Its name is "Notifications", its icon `bell`. |
-| `notifications_widget(read: bool) -> WidgetView` (async: Windows can take a moment) | IPC | Calls `notifications::widget(read)`. The view mirrors `kaleo_core::notifications::WidgetView` and `WidgetRow`; `src/notifications/types.ts` has them for the page. |
-| Clear all | IPC | The existing `dismiss_notifications(keys)`; the page sends the keys it held. |
-| The access button | IPC | The existing `open_notification_access`. |
-| An event for `Told::Widget` | `app.rs`, IPC | To every page that shows the widget; the page's core calls its `onChanged` listener. Today `app.rs` ignores it. |
-| `apps.icon(id)` | the page's core | The Quick launcher's reader; the rows' `appId` is already in its form. |
-| `pnpm kitset` | after the dock imports `NotificationsDockTile` | The bell is in the later set today; the dock is start-up code. |
-
-The page's core is `NotificationsWidgetCore` in `NotificationsWidget.tsx`: `read(fresh)`, `onChanged`, `clear(keys)`, `openAccess`, `apps`.
+| The widget's kind (`notifications`), its sizes (S, M, L), that it docks, its place in the library | the widgets' registry | Its name is "Notifications", its icon `bell`. |
+| The page's core | `src/ipc/core.ts` | `NotificationsCore`: `read(fresh)` is `notifications_widget`, `listen` the `NotificationsChanged` event, `clear(keys)` is `notifications_clear`, `openAccess` is `notifications_open_access`, `apps` the Quick launcher's icon reader (the rows' `appId` is already in its form). |
+| The dock's grant | `capabilities/dock.json` | `notifications_widget` for the tile; the flyout's window if it is another one. |
+| `pnpm kitset` | after the dock imports `NotificationsTile` | The bell is in the later icon set today; the dock is start-up code. |
+| Sample data for the preview, and the tests that list every kind | lane 2's | |
 
 ## Decisions
 

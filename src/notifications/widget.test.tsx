@@ -1,14 +1,10 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Frame } from "../widgets/local/tiles";
 import { forgetIcons } from "../widgets/local/useIcon";
-import {
-  moreText,
-  namesText,
-  NotificationsDockTile,
-  NotificationsWidget,
-  timeWords,
-  type NotificationsWidgetCore,
-} from "./NotificationsWidget";
+import { NotificationsTile } from "./NotificationsTile";
+import { moreText, namesText, NotificationsWidget, timeWords } from "./NotificationsWidget";
+import type { NotificationsCore } from "./widgetCore";
 import type { WidgetRow, WidgetView } from "./types";
 
 const CALENDAR = { locale: "en-GB", hour12: false };
@@ -39,15 +35,15 @@ function core(first: WidgetView | null = view()) {
   let changed: (() => void) | undefined;
   const made = {
     read: vi.fn<(fresh: boolean) => Promise<WidgetView | null>>(() => Promise.resolve(first)),
-    onChanged: vi.fn((listener: () => void) => {
-      changed = listener;
-      return () => {
+    listen: vi.fn((hear: () => void) => {
+      changed = hear;
+      return Promise.resolve(() => {
         changed = undefined;
-      };
+      });
     }),
     clear: vi.fn(() => Promise.resolve()),
     openAccess: vi.fn(),
-  } satisfies NotificationsWidgetCore;
+  } satisfies NotificationsCore;
   return {
     core: made,
     change: () => {
@@ -190,14 +186,33 @@ describe("Notifications widget, the faces", () => {
     expect(container.querySelector("img.kl-app-face")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
   });
 
-  it("the dock tile is the bell, the count and new", () => {
+  it("the dock tile is the bell, the count and new, in the shell's frame", () => {
     const { core: made } = core();
-    const { container, rerender } = render(<NotificationsDockTile core={made} view={view()} />);
+    const labels: string[] = [];
+    const frame: Frame = ({ label, children }) => {
+      labels.push(label);
+      return <span data-testid="pill">{children}</span>;
+    };
+    const { container, rerender } = render(<NotificationsTile core={made} frame={frame} view={view()} />);
     expect(container.querySelector(".dock-w-track")?.textContent).toBe("7");
-    expect(container.querySelector(".dock-w-label")?.textContent).toContain("new");
-    rerender(<NotificationsDockTile core={made} view={view({ access: "denied", rows: [] })} />);
+    expect(container.querySelector(".dock-w-label")?.textContent).toBe("new");
+    rerender(<NotificationsTile core={made} frame={frame} view={view({ access: "denied", rows: [] })} />);
     expect(container.querySelector(".dock-w-track")).toBeNull();
-    expect(container.querySelector(".dock-w-label")?.textContent).toContain("Access off");
+    expect(container.querySelector(".dock-w-label")?.textContent).toBe("Access off");
+    expect(labels).toEqual(["Notifications, 7 new", "Notifications, access is off"]);
+  });
+
+  it("the dock tile reads as the widget does", async () => {
+    const { core: made, change } = core();
+    const frame: Frame = ({ children }) => <span>{children}</span>;
+    const { container } = render(<NotificationsTile core={made} frame={frame} />);
+    await settle();
+    expect(made.read.mock.calls).toEqual([[true]]);
+    made.read.mockResolvedValueOnce(view({ rows: ROWS.slice(0, 3) }));
+    act(change);
+    await settle();
+    expect(made.read.mock.calls).toEqual([[true], [false]]);
+    expect(container.querySelector(".dock-w-track")?.textContent).toBe("3");
   });
 });
 
