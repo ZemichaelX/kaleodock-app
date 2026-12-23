@@ -502,6 +502,11 @@ pub struct WidgetLayout {
     pub waiting: Vec<u32>,
 }
 
+/// Above any number the user's own widgets have: where new ones begin in a
+/// run that doesn't know all of those (its settings couldn't be read, or are
+/// from a newer version). That run saves no widgets.
+pub const FAR_ABOVE: u32 = 1_000_000;
+
 /// A widget just added, by id: whether it is out, or waits for room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Added {
@@ -720,12 +725,19 @@ impl WidgetLayout {
     /// top-right corner of an `area` (width, height in DIP). With none free
     /// it waits for room.
     pub fn add(&mut self, kind: WidgetKind, size: WidgetSize, area: (i32, i32)) -> Added {
-        let id = self
-            .items
-            .iter()
-            .map(|item| item.id)
-            .max()
-            .map_or(1, |max| max + 1);
+        self.add_above(0, kind, size, area)
+    }
+
+    /// As [`Self::add`], with a number above `above` too.
+    pub fn add_above(
+        &mut self,
+        above: u32,
+        kind: WidgetKind,
+        size: WidgetSize,
+        area: (i32, i32),
+    ) -> Added {
+        let known = self.items.iter().map(|item| item.id).max();
+        let id = known.unwrap_or_default().max(above) + 1;
         let (width, height) = size.dip();
         let mut item = PlacedWidget {
             id,

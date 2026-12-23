@@ -642,5 +642,116 @@ static class NameProbe {
     Write-Shots
 }
 
+# KD-062: another program holds settings.json, alarms.json or both, or
+# calendar.json (KD-076), as the dock starts. For a moment: the dock waits for it. For longer: that run says
+# so once, whichever files it is, and writes nothing to them, and the next
+# start has everything back.
+Write-Host '== settings.json, alarms.json and calendar.json held by another program at the start'
+$settingsFile = Join-Path $script:DataDir 'settings.json'
+$alarmsFile = Join-Path $script:DataDir 'alarms.json'
+$calendarFile = Join-Path $script:DataDir 'calendar.json'
+# alarms.json as the dock writes it, with alarms of widget 5, which no
+# settings here have. $At is in seconds from now.
+function Set-Alarms([int[]]$At) {
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+    $id = 0
+    $coming = @($At | ForEach-Object { $id++; @{ at = $now + 1000 * [long]$_; widget = 5; id = $id; name = 'Test' } })
+    [IO.File]::WriteAllText($alarmsFile, (@{ coming = $coming; missed = @() } | ConvertTo-Json -Depth 4 -Compress))
+}
+$run = $null
+$settingsBefore = $null
+try {
+    $hash = (Get-FileHash $settingsFile).Hash
+    $pins = @((Get-Content $settingsFile -Raw | ConvertFrom-Json).apps.pinned).Count
+    Write-Host "  $pins pinned apps in the file"
+    $cases = @(
+        @{ Name = 'settings for 2 s'; Files = @($settingsFile); Seconds = 2; Told = 0; Rings = $false }
+        @{ Name = 'settings for the whole start'; Files = @($settingsFile); Seconds = 90; Told = 1; Rings = $true; Says = 'Settings'; Shot = '7-settings-not-read' }
+        @{ Name = 'alarms for the whole start'; Files = @($alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Alarms'; Shot = '7-alarms-not-read' }
+        @{ Name = 'both for the whole start'; Files = @($settingsFile, $alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Settings, Alarms|Alarms, Settings'; Shot = '7-both-not-read' }
+        @{ Name = 'calendar for the whole start'; Files = @($calendarFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Calendar'; Shot = '7-calendar-not-read' }
+    )
+    # Nothing answers there: no address ends in .example.
+    [IO.File]::WriteAllText($calendarFile, '{"link":"https://fieldnote.example/a.ics"}')
+    $calendarHash = (Get-FileHash $calendarFile).Hash
+    foreach ($case in $cases) {
+        # With both other files read, an alarm no widget has is let go.
+        $alarmsStay = $case.Told -and $case.Says -ne 'Calendar'
+        if ($alarmsStay) {
+            Set-Alarms 40
+            $alarmsHash = (Get-FileHash $alarmsFile).Hash
+        }
+        $since = Get-LogLength
+        # Nobody else can open it, as while a backup or a virus scan runs.
+        # A process of its own holds it: Start-Dock waits for the dock.
+        $free = Join-Path $OutDir 'free.txt'
+        Remove-Item $free, "$free.held", "$free.go" -ErrorAction SilentlyContinue
+        $holder = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`"`$f = @($(($case.Files | ForEach-Object { "'$_'" }) -join ', ')) | ForEach-Object { [IO.File]::Open(`$_, 'Open', 'Read', 'None') }; Set-Content '$free.held' x; while (-not (Test-Path '$free.go')) { Start-Sleep -Milliseconds 20 }; `$t = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path '$free') -and `$t.Elapsed.TotalSeconds -lt $($case.Seconds)) { Start-Sleep -Milliseconds 20 }; `$f | ForEach-Object { `$_.Dispose() }`""
+        try {
+            Wait-Until -TimeoutMs 20000 -What 'the file held' -Condition { Test-Path "$free.held" } | Out-Null
+            # The time counts from here, right before the dock starts.
+            Set-Content "$free.go" x
+            $run = Start-Dock $dock
+            if ($case.Rings) {
+                # An alarm that was set still rings, and says so (KD-063).
+                Wait-Until -TimeoutMs 60000 -What 'the alarm' -Condition { (Read-LogSince $since) -match 'ringing=1' } | Out-Null
+                Start-Sleep -Milliseconds 700
+                $screen = Get-DisplayResolution
+                Save-Region 0 0 $screen.Width $screen.Height '7-alarm-settings-not-read'
+            }
+            if ($case.Told) {
+                Wait-Until -TimeoutMs 20000 -What 'the toast' -Condition { (Read-LogSince $since) -match "the user was told that they couldn't be read" } | Out-Null
+                Start-Sleep -Milliseconds 700
+                $screen = Get-DisplayResolution
+                Save-Region 0 0 $screen.Width $screen.Height $case.Shot
+                # A second toast would come within seconds of the first.
+                Start-Sleep -Seconds 6
+            } else { Start-Sleep -Seconds 8 }
+        } finally {
+            Set-Content $free, "$free.go" x
+            if (-not $holder.WaitForExit(5000)) { $holder.Kill() }
+        }
+        Stop-Dock $dock $run.Process
+        $run = $null
+        $log = Read-LogSince $since
+        $told = [regex]::Matches($log, "the user was told that they couldn't be read").Count
+        Assert ($told -eq $case.Told) "held $($case.Name): the toast shows $($case.Told) time(s), not $told"
+        if ($case.Told) { Assert ($log -match "files=\[($($case.Says))\]") "held $($case.Name): it is about $($case.Says)" }
+        Assert ((Get-FileHash $settingsFile).Hash -eq $hash) "held $($case.Name): settings.json is as it was"
+        Assert ((Get-FileHash $calendarFile).Hash -eq $calendarHash) "held $($case.Name): calendar.json is as it was"
+        Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*').Count -eq 0) "held $($case.Name): it isn't put aside as damaged"
+        Assert (Test-TaskbarVisible) "held $($case.Name): the taskbar is back after quitting"
+        if ($alarmsStay) {
+            Assert ((Test-Path $alarmsFile) -and (Get-FileHash $alarmsFile).Hash -eq $alarmsHash) "held $($case.Name): alarms.json is as it was"
+        }
+    }
+
+    Write-Host '== settings.json from a newer version, with an alarm of a widget this one cannot see'
+    $settingsBefore = [IO.File]::ReadAllBytes($settingsFile)
+    $newer = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    $newer.version = 99
+    $newer | Add-Member later 'x'
+    [IO.File]::WriteAllText($settingsFile, ($newer | ConvertTo-Json -Depth 20))
+    # One was due an hour ago: noting it as missed writes the file anew.
+    Set-Alarms -3600, 86400
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    Wait-Until -TimeoutMs 20000 -What 'the missed alarm' -Condition { (Read-LogSince $since) -match 'missed=1' } | Out-Null
+    Start-Sleep -Seconds 1
+    Stop-Dock $dock $run.Process
+    $run = $null
+    $kept = if (Test-Path $alarmsFile) { Get-Content $alarmsFile -Raw | ConvertFrom-Json } else { $null }
+    Assert (@($kept.coming).Count -eq 1 -and $kept.coming[0].widget -eq 5) 'newer settings: the alarm to come is still kept'
+    Assert (@($kept.missed).Count -eq 1 -and $kept.missed[0].widget -eq 5) 'newer settings: the one that was missed is kept as missed'
+    Assert (Test-TaskbarVisible) 'newer settings: the taskbar is back after quitting'
+} catch {
+    Write-Host "  FAIL $($_.Exception.Message)"
+    $script:failures++
+} finally {
+    if ($run) { Stop-Dock $dock $run.Process }
+    if ($settingsBefore) { [IO.File]::WriteAllBytes($settingsFile, $settingsBefore) }
+    Remove-Item $alarmsFile, $calendarFile, (Join-Path $script:DataDir 'settings.v99.json') -ErrorAction SilentlyContinue
+}
+
 if ($script:failures -gt 0) { throw "$script:failures apps check(s) failed" }
 Write-Host 'All apps checks passed.'

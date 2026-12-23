@@ -128,8 +128,11 @@ pub struct FocusApps;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum KeysTo {
-    /// Win+T: the first app, or the app after the one focused by the last
-    /// Win+T.
+    /// Win+T with another window in front: the first app, as the taskbar's
+    /// does.
+    FirstApp,
+    /// Win+T with the dock still in front from the last one: the app after
+    /// the one the keyboard is on, or the one the last Win+T focused.
     NextApp,
     /// Win+B: the tray's Hidden icons chevron, else its first tile.
     Tray,
@@ -1566,6 +1569,48 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
+    /// What a widget that isn't here kept can go. `false` when the user may
+    /// have widgets this run doesn't know of: their settings couldn't be read.
+    pub forget: bool,
+}
+
+impl WidgetsView {
+    /// What `layout` has on screen. `all_known` is whether it is all the
+    /// user has ([`kaleo_core::settings::LoadOutcome::all_known`]).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn new(
+        layout: &kaleo_core::widgets::WidgetLayout,
+        calendar: CalendarView,
+        all_known: bool,
+    ) -> Self {
+        let shown = layout.shown();
+        Self {
+            items: shown
+                .items
+                .iter()
+                .map(|item| WidgetView {
+                    id: item.id,
+                    kind: item.kind.into(),
+                    size: item.size.into(),
+                    x: item.x,
+                    y: item.y,
+                })
+                .collect(),
+            calendar,
+            dock: shown.dock,
+            held: layout.held(),
+            waiting: layout
+                .waiting_items()
+                .iter()
+                .map(|item| WaitingWidget {
+                    id: item.id,
+                    kind: item.kind.into(),
+                    size: item.size.into(),
+                })
+                .collect(),
+            forget: all_known,
+        }
+    }
 }
 
 /// A widget no place on the desktop is free for. It comes back by itself.
@@ -2250,12 +2295,42 @@ pub enum AgendaReply {
     None,
 }
 
+/// What came of a pasted calendar link. Only `Connected` changes anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkAnswer {
+    Connected,
+    /// Not a link, not reached, or no calendar there.
+    NotLoaded,
+    /// The calendar read fine, but its link couldn't be kept.
+    NotSaved,
+    /// The user removed the calendar, or pasted another link, while this one
+    /// was being read: that stands.
+    Overtaken,
+}
+
+/// A calendar link that is on the PC and not in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkLeft {
+    /// Removed, but not deleted. It isn't used again; every start tries to
+    /// delete it.
+    Unused,
+    /// Removed, but not deleted, and the next start would use it again.
+    Returns,
+    /// The link's file couldn't be read at the start, so this run can't say
+    /// whether there is a calendar, and changes nothing.
+    Unread,
+}
+
 /// The calendar behind Next event: whether a link is set, its name, and
 /// its events from a day back to a week ahead, in order.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
+    /// Why there may be a link although none is connected.
+    pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
     pub updated_ms: f64,
@@ -2300,10 +2375,13 @@ async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
 /// The calendar as it stands; then it follows `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-fn read_agenda() -> AgendaView {
+async fn read_agenda() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::read()
+        tauri::async_runtime::spawn_blocking(crate::calendar::read_loaded)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2314,10 +2392,13 @@ fn read_agenda() -> AgendaView {
 /// The events around this month, for the Month widget.
 #[tauri::command]
 #[specta::specta]
-fn read_month() -> AgendaView {
+async fn read_month() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::month()
+        tauri::async_runtime::spawn_blocking(crate::calendar::month)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2325,22 +2406,21 @@ fn read_month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and keeps the link if it is one. `null`
-/// when it didn't load, and nothing changed.
+/// Reads the calendar at `link` and keeps the link if it is one. The events
+/// come with `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-async fn connect_calendar(link: String) -> Option<AgendaView> {
+async fn connect_calendar(link: String) -> LinkAnswer {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(move || crate::calendar::connect(&link))
             .await
-            .ok()
-            .flatten()
+            .unwrap_or(LinkAnswer::NotLoaded)
     }
     #[cfg(not(windows))]
     {
         let _ = link;
-        None
+        LinkAnswer::NotLoaded
     }
 }
 
@@ -2366,9 +2446,9 @@ async fn paste_calendar_link() -> Option<String> {
 /// Forgets the calendar link and its events.
 #[tauri::command]
 #[specta::specta]
-fn remove_calendar() {
+async fn remove_calendar() {
     #[cfg(windows)]
-    crate::calendar::remove();
+    let _ = tauri::async_runtime::spawn_blocking(crate::calendar::remove).await;
 }
 
 /// Where the trial and the key stand.
@@ -2380,6 +2460,9 @@ pub enum LicenseStanding {
     /// The trial is over and no key is active: the dock didn't start.
     Ended,
     Licensed,
+    /// A saved key whose token ran out is being checked with the site;
+    /// the dock starts by itself once it is confirmed. Never "ended".
+    Check,
 }
 
 /// The license window's and the dock menu's view of the license.
@@ -2398,9 +2481,12 @@ pub struct LicenseView {
     /// (after an activation, a check, freeing this PC or a refusal for 3
     /// PCs). Kept, so it shows when the window opens again.
     pub devices: Option<LicenseDevices>,
-    /// The dock didn't start (the trial ended with no key): closing the
-    /// window quits, and an activated key starts the dock.
+    /// The dock didn't start (the trial ended with no key, or a saved key
+    /// waits for the site): closing the window quits, and an activated or
+    /// confirmed key starts the dock.
     pub gated: bool,
+    /// The last check of the key didn't reach the site.
+    pub unreached: bool,
 }
 
 /// "On 2 of 3 PCs".
@@ -6548,6 +6634,37 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// KD-063, the whole way: a settings file from a newer version, loaded,
+    /// gives the page this view, and the page's own test
+    /// (src/widgets/Desktop.test.tsx) starts from the same one.
+    #[test]
+    fn a_newer_settings_file_tells_the_page_to_forget_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kaleo_core::settings::{LoadOutcome, SettingsStore};
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../src/widgets/fixtures/newer-settings.json"
+        ))?;
+        let calendar: CalendarView = serde_json::from_value(file["view"]["calendar"].clone())?;
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::in_dir(dir.path());
+        std::fs::write(store.path(), file["settings"].to_string())?;
+        let (settings, outcome) = store.load();
+        assert!(matches!(
+            outcome,
+            LoadOutcome::NewerVersionKept { version: 99, .. }
+        ));
+        let view = WidgetsView::new(&settings.widgets, calendar.clone(), outcome.all_known());
+        assert_eq!(serde_json::to_value(&view)?, file["view"]);
+        assert!(!view.forget);
+
+        // One of this version's own: what a removed widget kept can go.
+        store.save(&settings)?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert!(WidgetsView::new(&settings.widgets, calendar, outcome.all_known()).forget);
+        Ok(())
+    }
 
     const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
 

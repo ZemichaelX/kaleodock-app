@@ -1,0 +1,117 @@
+//! One toast for the user's files that couldn't be read at the start
+//! (KD-062): another program held them for longer than
+//! [`kaleo_core::patient`] waits. Whoever reads a file says so here, at most
+//! a few seconds after the start; what they say is one toast, once.
+
+#[cfg(windows)]
+use std::sync::{Mutex, PoisonError};
+#[cfg(windows)]
+use std::time::Duration;
+
+/// A file this run goes without, and writes nothing to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum File {
+    Settings,
+    Alarms,
+    Calendar,
+}
+
+/// The toast's title and text for `files`. It is headed "Kaleo Dock", and a
+/// title has one line of 282 px. Without the settings nothing is
+/// kept, so that says it all. Without the alarms' file the Alarm widgets
+/// still have their own list and ring: only what was missed isn't known.
+/// Without the calendar's link no event is known.
+fn words(files: &[File]) -> (&'static str, &'static str) {
+    if files.contains(&File::Settings) {
+        (
+            "Can\u{2019}t read your settings right now",
+            "Quit and start it again. Nothing you change now is kept.",
+        )
+    } else if files.contains(&File::Calendar) {
+        if files.contains(&File::Alarms) {
+            (
+                "Can\u{2019}t read two of your files right now",
+                "Quit and start it again to see your events and missed alarms. Alarms still ring.",
+            )
+        } else {
+            (
+                "Can\u{2019}t read your calendar link right now",
+                "Quit and start it again to see your events.",
+            )
+        }
+    } else {
+        (
+            "Can\u{2019}t read your missed alarms right now",
+            "Alarms still ring. Quit and start it again to see any you missed.",
+        )
+    }
+}
+
+#[cfg(windows)]
+const AFTER_THE_FIRST: Duration = Duration::from_secs(5);
+#[cfg(windows)]
+const SAY_AGAIN: Duration = Duration::from_mins(1);
+/// The files so far.
+#[cfg(windows)]
+static FILES: Mutex<Vec<File>> = Mutex::new(Vec::new());
+
+/// `file` couldn't be read. Any thread. The toast waits a moment for others
+/// like it, and doesn't come over a full-screen app or while Do Not Disturb
+/// is on: a toast nobody sees says nothing.
+#[cfg(windows)]
+pub fn tell(file: File) {
+    let first = {
+        let mut files = FILES.lock().unwrap_or_else(PoisonError::into_inner);
+        if files.contains(&file) {
+            return;
+        }
+        files.push(file);
+        files.len() == 1
+    };
+    tracing::warn!(?file, "a file couldn't be read: this run leaves it alone");
+    if !first {
+        return;
+    }
+    let told = std::thread::Builder::new()
+        .name("not-read-toast".into())
+        .spawn(|| {
+            std::thread::sleep(AFTER_THE_FIRST);
+            while crate::tray::current().is_some_and(|tray| tray.quiet.on)
+                || kaleo_core::win::cover::shell_sees_fullscreen()
+            {
+                std::thread::sleep(SAY_AGAIN);
+            }
+            let files = FILES.lock().unwrap_or_else(PoisonError::into_inner).clone();
+            let (title, text) = words(&files);
+            // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
+            let source = kaleo_core::notifications::Source::Trial;
+            crate::notifications::post(source, title, text, Vec::new());
+            tracing::info!(?files, "the user was told that they couldn't be read");
+        });
+    if let Err(err) = told {
+        tracing::warn!(%err, "the user wasn't told which files couldn't be read");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_toast_says_what_is_true_of_the_files() {
+        let settings = words(&[File::Settings]);
+        assert!(settings.0.ends_with("your settings right now"));
+        assert_eq!(words(&[File::Alarms, File::Settings]), settings);
+        // With the settings read, what is changed now is kept.
+        let alarms = words(&[File::Alarms]);
+        assert!(alarms.0.contains("missed alarms"));
+        assert!(!alarms.1.contains("kept"));
+        let calendar = words(&[File::Calendar]);
+        assert!(calendar.0.contains("calendar") && !calendar.1.contains("ring"));
+        let both = words(&[File::Calendar, File::Alarms]);
+        assert_eq!(words(&[File::Alarms, File::Calendar]), both);
+        assert!(both.1.contains("events") && both.1.contains("missed alarms"));
+        assert!(both.1.contains("still ring"));
+        assert_eq!(words(&[File::Calendar, File::Settings]), settings);
+    }
+}

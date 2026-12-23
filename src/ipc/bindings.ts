@@ -361,10 +361,10 @@ export const commands = {
 	/**  The events around this month, for the Month widget. */
 	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
 	/**
-	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
-	 *  when it didn't load, and nothing changed.
+	 *  Reads the calendar at `link` and keeps the link if it is one. The events
+	 *  come with `AgendaChanged`.
 	 */
-	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize | null>("connect_calendar", { link }, options),
+	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkAnswer>("connect_calendar", { link }, options),
 	/**  The link on the clipboard, if it holds one ("Paste calendar link"). */
 	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
 	/**  Forgets the calendar link and its events. */
@@ -923,6 +923,8 @@ export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
  */
 export type AgendaView_Deserialize = {
 	connected: boolean,
+	/**  Why there may be a link although none is connected. */
+	linkLeft?: LinkLeft | null,
 	name?: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -937,6 +939,8 @@ export type AgendaView_Deserialize = {
  */
 export type AgendaView_Serialize = {
 	connected: boolean,
+	/**  Why there may be a link although none is connected. */
+	linkLeft: LinkLeft | null,
 	name: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -2734,8 +2738,13 @@ export type KeyFailure =
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
- *  Win+T: the first app, or the app after the one focused by the last
- *  Win+T.
+ *  Win+T with another window in front: the first app, as the taskbar's
+ *  does.
+ */
+"firstApp" | 
+/**
+ *  Win+T with the dock still in front from the last one: the app after
+ *  the one the keyboard is on, or the one the last Win+T focused.
  */
 "nextApp" | 
 /**  Win+B: the tray's Hidden icons chevron, else its first tile. */
@@ -2864,7 +2873,12 @@ export type LicenseLink = "buy" | "support";
 /**  Where the trial and the key stand. */
 export type LicenseStanding = "trial" | 
 /**  The trial is over and no key is active: the dock didn't start. */
-"ended" | "licensed";
+"ended" | "licensed" | 
+/**
+ *  A saved key whose token ran out is being checked with the site;
+ *  the dock starts by itself once it is confirmed. Never "ended".
+ */
+"check";
 
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
@@ -2886,10 +2900,13 @@ export type LicenseView_Deserialize = {
 	 */
 	devices?: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -2909,11 +2926,41 @@ export type LicenseView_Serialize = {
 	 */
 	devices: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
+
+/**  What came of a pasted calendar link. Only `Connected` changes anything. */
+export type LinkAnswer = "connected" | 
+/**  Not a link, not reached, or no calendar there. */
+"notLoaded" | 
+/**  The calendar read fine, but its link couldn't be kept. */
+"notSaved" | 
+/**
+ *  The user removed the calendar, or pasted another link, while this one
+ *  was being read: that stands.
+ */
+"overtaken";
+
+/**  A calendar link that is on the PC and not in use. */
+export type LinkLeft = 
+/**
+ *  Removed, but not deleted. It isn't used again; every start tries to
+ *  delete it.
+ */
+"unused" | 
+/**  Removed, but not deleted, and the next start would use it again. */
+"returns" | 
+/**
+ *  The link's file couldn't be read at the start, so this run can't say
+ *  whether there is a calendar, and changes nothing.
+ */
+"unread";
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;
@@ -4804,6 +4851,11 @@ export type WidgetsView = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**

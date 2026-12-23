@@ -9,21 +9,22 @@
 //! and times only. Once nothing shows it, nothing is read and the events
 //! are forgotten; the link stays until the user removes it.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::Duration;
 
 use kaleo_core::ical;
+use kaleo_core::online::kept_link::{Kept, KeptLink, Left, Linked};
 use kaleo_core::online::meeting;
 use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 use kaleo_core::win::{http, zones::WindowsZones};
-use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView};
+use crate::ipc::{
+    AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView, LinkAnswer, LinkLeft,
+};
 
 const USER_AGENT: &str = concat!(
     "KaleoDock/",
@@ -59,10 +60,8 @@ pub enum For {
     Moments = 4,
 }
 
-#[derive(Default)]
 struct State {
-    link: Option<String>,
-    loaded: bool,
+    linked: Linked,
     /// Who shows it, one bit for each [`For`].
     needs: u8,
     name: Option<String>,
@@ -75,14 +74,48 @@ struct State {
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
+/// Rung once the link's file was looked at.
+static LOADED: Condvar = Condvar::new();
+/// Longer than [`KeptLink::load`] takes at most.
+const LOADS_WITHIN: Duration = Duration::from_secs(10);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static READER: OnceLock<Thread> = OnceLock::new();
 
 fn state() -> MutexGuard<'static, State> {
     STATE
-        .get_or_init(|| Mutex::new(State::default()))
+        .get_or_init(|| {
+            let kept = KeptLink::in_dir(taskbar_guard::paths::data_dir());
+            Mutex::new(State::new(Linked::new(kept)))
+        })
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// As [`state`], once the link's file was looked at: until then nobody can
+/// say whether there is a calendar. That can take seconds, so never on the
+/// UI thread.
+fn loaded_state() -> MutexGuard<'static, State> {
+    LOADED
+        .wait_timeout_while(state(), LOADS_WITHIN, |state| !state.linked.is_loaded())
+        .unwrap_or_else(PoisonError::into_inner)
+        .0
+}
+
+/// Looks at the link's file, which another program may hold for a while,
+/// and tells whoever asked meanwhile. The state is free all that time.
+fn load() {
+    let kept = state().linked.kept();
+    let found = kept.load();
+    if found.1 == Some(Left::Unread) {
+        crate::not_read::tell(crate::not_read::File::Calendar);
+    }
+    let view = {
+        let mut state = state();
+        state.linked.loaded(found);
+        view(&state)
+    };
+    LOADED.notify_all();
+    tell(view);
 }
 
 fn now_ms() -> i64 {
@@ -91,26 +124,6 @@ fn now_ms() -> i64 {
         .map_or(0, |since| {
             i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
         })
-}
-
-#[derive(Serialize, Deserialize)]
-struct Stored {
-    link: String,
-}
-
-fn path() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("calendar.json")
-}
-
-fn load(state: &mut State) {
-    if state.loaded {
-        return;
-    }
-    state.loaded = true;
-    state.link = std::fs::read(path())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok())
-        .map(|stored| stored.link);
 }
 
 /// The link as Windows can fetch it: `webcal://` is `https://`. Anything
@@ -177,7 +190,10 @@ pub fn start(app: &AppHandle) {
         Ok(handle) => {
             let _ = READER.set(handle.thread().clone());
         }
-        Err(err) => warn!(%err, "calendar: no thread"),
+        Err(err) => {
+            warn!(%err, "calendar: no thread");
+            load();
+        }
     }
 }
 
@@ -203,8 +219,7 @@ pub fn needed(who: For, yes: bool) {
         if !state.need(who, yes) {
             return;
         }
-        load(&mut state);
-        state.link.is_some().then(|| view(&state))
+        state.linked.link().is_some().then(|| view(&state))
     };
     let Some(view) = told else {
         return;
@@ -217,6 +232,29 @@ pub fn needed(who: For, yes: bool) {
 }
 
 impl State {
+    fn new(linked: Linked) -> Self {
+        Self {
+            linked,
+            needs: 0,
+            name: None,
+            events: Vec::new(),
+            month: Vec::new(),
+            updated_ms: 0,
+            next_ms: 0,
+            failed: false,
+        }
+    }
+
+    /// Forgets what was read, not the link or who shows it.
+    fn forget(&mut self) {
+        self.name = None;
+        self.events = Vec::new();
+        self.month = Vec::new();
+        self.updated_ms = 0;
+        self.next_ms = 0;
+        self.failed = false;
+    }
+
     /// Notes who shows it. True when that starts or ends the reading.
     fn need(&mut self, who: For, yes: bool) -> bool {
         let before = self.needs;
@@ -227,11 +265,7 @@ impl State {
         }
         let turned = (before == 0) != (self.needs == 0);
         if turned && self.needs == 0 {
-            *self = Self {
-                link: self.link.take(),
-                loaded: self.loaded,
-                ..Self::default()
-            };
+            self.forget();
         }
         turned
     }
@@ -239,22 +273,20 @@ impl State {
     /// The link to read next and how long from now; none while there is
     /// nothing to read or nobody to show it.
     fn due(&self, now: i64) -> Option<(&str, i64)> {
-        let link = self.link.as_deref().filter(|_| self.needs != 0)?;
+        let link = self.linked.link().filter(|_| self.needs != 0)?;
         Some((link, self.next_ms - now))
     }
 }
 
-/// Sleeps until the next read is due, reads, tells the pages, again. A
-/// change of link, or of who shows it, wakes it at once.
+/// Looks at the link's file, then sleeps until the next read is due, reads,
+/// tells the pages, again. A change of link, or of who shows it, wakes it at
+/// once.
 fn reader() {
+    load();
     loop {
-        let due = {
-            let mut state = state();
-            load(&mut state);
-            state
-                .due(now_ms())
-                .map(|(link, wait)| (link.to_owned(), wait))
-        };
+        let due = state()
+            .due(now_ms())
+            .map(|(link, wait)| (link.to_owned(), wait));
         let Some((link, wait)) = due else {
             std::thread::park();
             continue;
@@ -308,7 +340,8 @@ fn tell(view: AgendaView) {
 fn view(state: &State) -> AgendaView {
     let now = now_ms();
     AgendaView {
-        connected: state.link.is_some(),
+        connected: state.linked.link().is_some(),
+        link_left: link_left(state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
         failed: state.failed,
@@ -331,6 +364,16 @@ fn view(state: &State) -> AgendaView {
     }
 }
 
+fn link_left(state: &State) -> Option<LinkLeft> {
+    // Not looked at yet: as little is known then.
+    let unread = (!state.linked.is_loaded()).then_some(Left::Unread);
+    state.linked.left().or(unread).map(|left| match left {
+        Left::Unused => LinkLeft::Unused,
+        Left::Returns => LinkLeft::Returns,
+        Left::Unread => LinkLeft::Unread,
+    })
+}
+
 fn guest(guest: &ical::Guest) -> AgendaGuest {
     AgendaGuest {
         name: guest.name.clone(),
@@ -343,23 +386,31 @@ fn guest(guest: &ical::Guest) -> AgendaGuest {
     }
 }
 
-/// The calendar as it stands, for a page that (re)loads.
+/// The calendar as it stands. For any thread: at the start, before the
+/// link's file was looked at, it says that the link is unread, and
+/// `AgendaChanged` follows.
+#[allow(dead_code, reason = "lane 4's moments and Settings call it")]
 pub fn read() -> AgendaView {
-    let mut state = state();
-    load(&mut state);
-    view(&state)
+    view(&state())
 }
 
-/// The events around this month, their names and times and no more.
+/// As [`read`], for a page that (re)loads: waits until the link's file was
+/// looked at, so never on the UI thread.
+pub fn read_loaded() -> AgendaView {
+    view(&loaded_state())
+}
+
+/// The events around this month, their names and times and no more. Waits
+/// as [`read_loaded`] does.
 #[expect(
     clippy::cast_precision_loss,
     reason = "times well inside f64's whole numbers"
 )]
 pub fn month() -> AgendaView {
-    let mut state = state();
-    load(&mut state);
+    let state = loaded_state();
     AgendaView {
-        connected: state.link.is_some(),
+        connected: state.linked.link().is_some(),
+        link_left: link_left(&state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
         failed: state.failed,
@@ -380,46 +431,48 @@ pub fn month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and, if it is one, keeps the link. `None`
-/// when it didn't load: nothing changes then.
-pub fn connect(link: &str) -> Option<AgendaView> {
-    let link = normalise(link)?;
-    let read = fetch(&link)?;
-    let bytes = serde_json::to_vec(&Stored { link: link.clone() }).ok()?;
-    if let Err(err) = taskbar_guard::atomic::write(&path(), &bytes) {
-        warn!(%err, "calendar: link not saved");
-        return None;
-    }
-    info!("calendar: connected");
+/// Reads the calendar at `link` and, if it is one, keeps the link and tells
+/// the pages. Otherwise nothing changes.
+pub fn connect(link: &str) -> LinkAnswer {
+    let Some(link) = normalise(link) else {
+        return LinkAnswer::NotLoaded;
+    };
+    let asked = loaded_state().linked.ask();
+    let Some(read) = fetch(&link) else {
+        return LinkAnswer::NotLoaded;
+    };
     let view = {
         let mut state = state();
-        state.loaded = true;
-        state.link = Some(link);
+        match state.linked.keep(asked, link) {
+            Kept::Saved => {}
+            Kept::NotSaved(err) => {
+                warn!(%err, "calendar: link not saved");
+                return LinkAnswer::NotSaved;
+            }
+            Kept::Overtaken => {
+                info!("calendar: removed or changed while this one was read");
+                return LinkAnswer::Overtaken;
+            }
+        }
         keep(&mut state, Some(read), now_ms());
         view(&state)
     };
+    info!("calendar: connected");
     if let Some(reader) = READER.get() {
         reader.unpark();
     }
-    tell(view.clone());
-    Some(view)
+    tell(view);
+    LinkAnswer::Connected
 }
 
-/// Forgets the link and the events read with it.
+/// Forgets the link and the events read with it. If the link can't be
+/// deleted, the pages hear that ([`AgendaView::link_left`]).
 pub fn remove() {
-    if let Err(err) = std::fs::remove_file(path())
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        warn!(%err, "calendar: link file kept");
-    }
-    info!("calendar: removed");
     let view = {
-        let mut state = state();
-        *state = State {
-            loaded: true,
-            needs: state.needs,
-            ..State::default()
-        };
+        let mut state = loaded_state();
+        state.linked.remove();
+        info!(left = ?state.linked.left(), "calendar: removed");
+        state.forget();
         view(&state)
     };
     if let Some(reader) = READER.get() {
@@ -432,14 +485,20 @@ pub fn remove() {
 mod tests {
     use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 
-    use super::{EVERY_MS, For, Read, State, keep, normalise, shown_by};
+    use super::{
+        EVERY_MS, For, KeptLink, Left, LinkLeft, Linked, Read, State, keep, normalise, shown_by,
+        view,
+    };
+
+    /// None of these tests writes the link's file.
+    fn state(link: Option<&str>, left: Option<Left>) -> State {
+        let mut linked = Linked::new(KeptLink::in_dir("nowhere".into()));
+        linked.loaded((link.map(str::to_owned), left));
+        State::new(linked)
+    }
 
     fn connected() -> State {
-        State {
-            link: Some("https://example.com/a.ics".into()),
-            loaded: true,
-            ..State::default()
-        }
+        state(Some("https://example.com/a.ics"), None)
     }
 
     fn read() -> Read {
@@ -462,10 +521,20 @@ mod tests {
         assert!(state.need(For::Widgets, false));
         assert_eq!(state.due(i64::MAX), None);
         assert_eq!((state.updated_ms, &state.name), (0, &None));
-        assert!(state.link.is_some());
+        assert!(state.linked.link().is_some());
         // Back again: read at once, not when the old wait ends.
         assert!(state.need(For::Widgets, true));
         assert_eq!(state.due(2_000).map(|(_, wait)| wait), Some(-2_000));
+    }
+
+    #[test]
+    fn a_link_left_is_said_until_a_new_one_is_set() {
+        let mut state = state(None, Some(Left::Unused));
+        assert!(state.need(For::Widgets, true));
+        assert_eq!(state.due(0), None);
+        assert!(state.need(For::Widgets, false));
+        assert_eq!(state.linked.left(), Some(Left::Unused));
+        assert_eq!(view(&state).link_left, Some(LinkLeft::Unused));
     }
 
     #[test]

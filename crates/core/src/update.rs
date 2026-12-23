@@ -33,6 +33,8 @@ use taskbar_guard::{WATCHDOG_EXE, atomic};
 use thiserror::Error;
 use tracing::{error, info, warn};
 
+use crate::online::kept_link;
+
 /// The app looks for a newer version by itself at most this often, however
 /// often it is started (the owner's rule, docs/decisions.md).
 pub const LOOK_EVERY: Duration = Duration::from_hours(24);
@@ -46,7 +48,14 @@ const UNINSTALL_EXE: &str = "uninstall.exe";
 /// What a newer version may rewrite in a form this one can't read, which it
 /// would take for missing: settings, a license, a linked calendar gone. Not
 /// the taskbar's and Do Not Disturb's journals: they say how Windows is now.
-const USER_FILES: [&str; 3] = ["settings.json", "license.json", "calendar.json"];
+/// The mark of a removed calendar goes with its link, and before it: on its
+/// own, the link would be used again.
+const USER_FILES: [&str; 4] = [
+    "settings.json",
+    "license.json",
+    kept_link::MARK,
+    kept_link::FILE,
+];
 
 #[derive(Debug, Error)]
 pub enum UpdateError {
@@ -904,6 +913,25 @@ mod tests {
             assert_eq!(pc.guard(), Outcome::RolledBack);
             pc.assert_old_version_is_back(true)?;
             assert_eq!(pc.updates.ready("0.1.0"), None);
+            Ok(())
+        }
+
+        /// KD-075: the link of a removed calendar that couldn't be deleted
+        /// has a mark beside it. The new version deletes both, then crashes.
+        #[test]
+        fn a_removed_calendar_does_not_come_back_with_the_old_version() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 3", "rm \"${0%/update/*}\"/calendar.*; exit 0")?;
+            let data = &pc.updates.data;
+            fs::write(data.join(kept_link::MARK), "")?;
+            fs::write(
+                data.join(kept_link::FILE),
+                r#"{"link":"https://fieldnote.example/a.ics"}"#,
+            )?;
+            assert_eq!(pc.guard(), Outcome::RolledBack);
+            assert!(data.join(kept_link::MARK).exists());
+            let kept = kept_link::KeptLink::in_dir(data.clone());
+            assert_eq!(kept.load(), (None, None));
+            assert!(!data.join(kept_link::FILE).exists());
             Ok(())
         }
 

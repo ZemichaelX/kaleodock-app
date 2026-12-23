@@ -39,6 +39,8 @@ mod library;
 mod license;
 #[cfg(windows)]
 mod menu;
+#[cfg(any(windows, test))]
+mod not_read;
 #[cfg(windows)]
 mod notifications;
 #[cfg(windows)]
@@ -49,6 +51,8 @@ mod page_crash;
 mod panel;
 #[cfg(windows)]
 mod popups;
+#[cfg(windows)]
+mod preload;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]

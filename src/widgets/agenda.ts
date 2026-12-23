@@ -1,4 +1,4 @@
-import type { AgendaGuest, AgendaView } from "../ipc/bindings";
+import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
@@ -21,6 +21,32 @@ export interface AgendaEvent {
   /** The page that joins its video call. */
   link: string | null;
   guests: AgendaGuest[];
+}
+
+/** Why a pasted calendar link wasn't kept. */
+export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notSaved">;
+
+/** What the form says then. */
+export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
+  if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  return size === "S"
+    ? "That link did not load. Use the secret address that ends in .ics."
+    : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
+}
+
+/** What a calendar widget says when the link's file couldn't be deleted after Remove, or read at the start. */
+export function leftText(left: LinkLeft, size: WidgetSize): string {
+  if (left === "unread")
+    return size === "S"
+      ? "Can’t read your calendar link. Quit Kaleo Dock and start it again."
+      : "Kaleo Dock can’t read your calendar link right now. Quit and start it again.";
+  if (left === "unused")
+    return size === "S"
+      ? "Removed, but its link couldn’t be deleted."
+      : "Calendar removed, but its link couldn’t be deleted from this PC. Kaleo Dock won’t use it.";
+  return size === "S"
+    ? "The link couldn’t be deleted. It comes back at the next start."
+    : "The link couldn’t be deleted from this PC. The calendar comes back at the next start: remove it again then.";
 }
 
 /** The calendar's events with their times; one without a start is dropped. */
