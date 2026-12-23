@@ -124,6 +124,11 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         .theme(Some(crate::tone::window_theme()))
         .data_directory(data)
         .additional_browser_args(&args)
+        // No redirection surface (KD-007): a web view window has nothing of
+        // its own for Windows to paint a caption into, so no pale bar can
+        // show at its top. WebView2 draws through DirectComposition, which
+        // doesn't need one.
+        .no_redirection_bitmap(true)
 }
 
 /// Builds the window and makes it frameless. Returns it with its handle.

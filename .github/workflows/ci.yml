@@ -900,6 +900,28 @@ jobs:
           path: recorded/bench-build
           run-id: 49346026005
           github-token: ${{ github.token }}
+      # A build with the pale bar at the dock's top corners (KD-007):
+      # 8fb183a, the last build before every web view window lost its
+      # redirection surface (run 51383440448).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: barred/installer
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: barred/bench-build
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - name: The corner check sees the pale bar on 8fb183a
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem barred/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $old -BenchDir (Resolve-Path barred/bench-build) -Name '8fb183a' -OutDir "$env:RUNNER_TEMP/glitches" -Expect corners
+          exit $LASTEXITCODE
       - name: The watcher sees all four glitches on 787ee74
         shell: pwsh
         run: |
