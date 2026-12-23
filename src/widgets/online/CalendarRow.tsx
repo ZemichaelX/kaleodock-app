@@ -28,10 +28,12 @@ export function CalendarRow({ core }: { core: CalendarRowCore }) {
             ? "Calendar removed, but Windows couldn’t delete its link from this PC. Kaleo Dock won’t use it, and tries again at each start."
             : left === "returns"
               ? "Windows couldn’t delete the calendar link from this PC, so the calendar would come back at the next start. Another program may be using the file."
-              : "No calendar. Add yours in a calendar widget, like Next event."
+              : left === "unread"
+                ? "Kaleo Dock can’t read your calendar link right now. Quit and start it again."
+                : "No calendar. Add yours in a calendar widget, like Next event."
       }
       control={({ describedby }) =>
-        (view.connected || left) && (
+        (view.connected || (left && left !== "unread")) && (
           <Button describedby={describedby} onClick={core.remove}>
             {left ? "Try again" : "Remove calendar"}
           </Button>

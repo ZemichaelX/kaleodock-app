@@ -642,13 +642,14 @@ static class NameProbe {
     Write-Shots
 }
 
-# KD-062: another program holds settings.json, alarms.json or both as the
-# dock starts. For a moment: the dock waits for it. For longer: that run says
+# KD-062: another program holds settings.json, alarms.json or both, or
+# calendar.json (KD-076), as the dock starts. For a moment: the dock waits for it. For longer: that run says
 # so once, whichever files it is, and writes nothing to them, and the next
 # start has everything back.
-Write-Host '== settings.json and alarms.json held by another program at the start'
+Write-Host '== settings.json, alarms.json and calendar.json held by another program at the start'
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $alarmsFile = Join-Path $script:DataDir 'alarms.json'
+$calendarFile = Join-Path $script:DataDir 'calendar.json'
 # alarms.json as the dock writes it, with alarms of widget 5, which no
 # settings here have. $At is in seconds from now.
 function Set-Alarms([int[]]$At) {
@@ -668,9 +669,15 @@ try {
         @{ Name = 'settings for the whole start'; Files = @($settingsFile); Seconds = 90; Told = 1; Rings = $true; Says = 'Settings'; Shot = '7-settings-not-read' }
         @{ Name = 'alarms for the whole start'; Files = @($alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Alarms'; Shot = '7-alarms-not-read' }
         @{ Name = 'both for the whole start'; Files = @($settingsFile, $alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Settings, Alarms|Alarms, Settings'; Shot = '7-both-not-read' }
+        @{ Name = 'calendar for the whole start'; Files = @($calendarFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Calendar'; Shot = '7-calendar-not-read' }
     )
+    # Nothing answers there: no address ends in .example.
+    [IO.File]::WriteAllText($calendarFile, '{"link":"https://fieldnote.example/a.ics"}')
+    $calendarHash = (Get-FileHash $calendarFile).Hash
     foreach ($case in $cases) {
-        if ($case.Told) {
+        # With both other files read, an alarm no widget has is let go.
+        $alarmsStay = $case.Told -and $case.Says -ne 'Calendar'
+        if ($alarmsStay) {
             Set-Alarms 40
             $alarmsHash = (Get-FileHash $alarmsFile).Hash
         }
@@ -711,9 +718,10 @@ try {
         Assert ($told -eq $case.Told) "held $($case.Name): the toast shows $($case.Told) time(s), not $told"
         if ($case.Told) { Assert ($log -match "files=\[($($case.Says))\]") "held $($case.Name): it is about $($case.Says)" }
         Assert ((Get-FileHash $settingsFile).Hash -eq $hash) "held $($case.Name): settings.json is as it was"
+        Assert ((Get-FileHash $calendarFile).Hash -eq $calendarHash) "held $($case.Name): calendar.json is as it was"
         Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*').Count -eq 0) "held $($case.Name): it isn't put aside as damaged"
         Assert (Test-TaskbarVisible) "held $($case.Name): the taskbar is back after quitting"
-        if ($case.Told) {
+        if ($alarmsStay) {
             Assert ((Test-Path $alarmsFile) -and (Get-FileHash $alarmsFile).Hash -eq $alarmsHash) "held $($case.Name): alarms.json is as it was"
         }
     }
@@ -753,7 +761,7 @@ try {
 } finally {
     if ($run) { Stop-Dock $dock $run.Process }
     if ($settingsBefore) { [IO.File]::WriteAllBytes($settingsFile, $settingsBefore) }
-    Remove-Item $alarmsFile, (Join-Path $script:DataDir 'settings.v99.json') -ErrorAction SilentlyContinue
+    Remove-Item $alarmsFile, $calendarFile, (Join-Path $script:DataDir 'settings.v99.json') -ErrorAction SilentlyContinue
 }
 
 if ($script:failures -gt 0) { throw "$script:failures apps check(s) failed" }

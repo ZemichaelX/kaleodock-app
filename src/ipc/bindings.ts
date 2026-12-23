@@ -958,7 +958,7 @@ export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
  */
 export type AgendaView_Deserialize = {
 	connected: boolean,
-	/**  A calendar the user removed whose link couldn't be deleted. */
+	/**  Why there may be a link although none is connected. */
 	linkLeft?: LinkLeft | null,
 	name?: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
@@ -974,7 +974,7 @@ export type AgendaView_Deserialize = {
  */
 export type AgendaView_Serialize = {
 	connected: boolean,
-	/**  A calendar the user removed whose link couldn't be deleted. */
+	/**  Why there may be a link although none is connected. */
 	linkLeft: LinkLeft | null,
 	name: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
@@ -2978,14 +2978,27 @@ export type LinkAnswer = "connected" |
 /**  Not a link, not reached, or no calendar there. */
 "notLoaded" | 
 /**  The calendar read fine, but its link couldn't be kept. */
-"notSaved";
+"notSaved" | 
+/**
+ *  The user removed the calendar, or pasted another link, while this one
+ *  was being read: that stands.
+ */
+"overtaken";
 
-/**  A removed calendar link that is still on the PC. */
+/**  A calendar link that is on the PC and not in use. */
 export type LinkLeft = 
-/**  It isn't used again; every start tries to delete it. */
+/**
+ *  Removed, but not deleted. It isn't used again; every start tries to
+ *  delete it.
+ */
 "unused" | 
-/**  The next start would use it again. */
-"returns";
+/**  Removed, but not deleted, and the next start would use it again. */
+"returns" | 
+/**
+ *  The link's file couldn't be read at the start, so this run can't say
+ *  whether there is a calendar, and changes nothing.
+ */
+"unread";
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;
