@@ -6951,6 +6951,21 @@ fn report_motion(reduced: bool) {
     }
 }
 
+/// How far from the dock's end its tray begins, in physical pixels: what the
+/// wallpaper is judged under. Sent at start and when the tray's length
+/// changes.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_tray(app: AppHandle, px: i32) {
+    #[cfg(windows)]
+    if crate::glass::tray_begins(px) {
+        crate::tone::settle_dock(&app, None);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, px);
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -7096,6 +7111,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
+        report_tray,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,

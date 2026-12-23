@@ -27,7 +27,7 @@ use tauri_specta::Event;
 #[cfg(windows)]
 pub use win::{
     SCENE, ask_dark, choose_style, choose_tone, dock_tone, looked, settings, settle_dock, start,
-    widget_looks,
+    tray_begins, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -226,6 +226,8 @@ mod win {
         /// The dock's glass, in physical pixels, and the widgets in it.
         dock_area: Rect,
         docked: Vec<WidgetKind>,
+        /// How far from the dock's end the tray begins, as its page says.
+        tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
         widgets: Looks,
@@ -247,6 +249,7 @@ mod win {
             bottom: 0,
         },
         docked: Vec::new(),
+        tray: None,
         dock: Looks::new(),
         dock_look: None,
         widgets: Looks::new(),
@@ -407,7 +410,7 @@ mod win {
             let last = state.dock_look;
             if let Some((desk, _)) = &state.desk {
                 let dock = Surface {
-                    shows: Shows::Dock(state.docked.clone()),
+                    shows: Shows::Dock(state.docked.clone(), state.tray),
                     area: state.dock_area,
                 };
                 let looks = state.dock.of(vec![dock], |dock| desk.look(dock));
@@ -424,6 +427,11 @@ mod win {
             tell(app, after);
         }
         toned
+    }
+
+    /// The tray begins `px` from the dock's end. `true` if that is news.
+    pub fn tray_begins(px: i32) -> bool {
+        with(|state| state.tray.replace(px) != Some(px))
     }
 
     /// The tone the dock has for itself, once it was looked at.

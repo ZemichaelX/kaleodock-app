@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import type { GlassLook } from "../ipc/core";
+import { readFileSync } from "node:fs";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";

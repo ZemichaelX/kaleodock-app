@@ -8,7 +8,9 @@ export default defineConfig({
   test: {
     ...base.test,
     include: ["src/{clock,control,flyout,library,menu,notifications,preview,readable,search,settings,tray,widgets}/**/*.test.tsx", "src/dock/DockWidgets.test.tsx"],
-    // Before the usual one, whose clean-up then runs after it.
+    // Its last look comes before the usual one's clean-up, and before a
+    // test's own.
     setupFiles: ["src/readable/states.setup.ts", "src/test/setup.ts"],
+    sequence: { hooks: "list" },
   },
 });
