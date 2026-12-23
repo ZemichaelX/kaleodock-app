@@ -1,7 +1,9 @@
 # Walks the installer the way a person would, on a real Windows desktop:
 # Welcome, Installing, Finish, at every display scale we make images for
 # (the first time a fresh install, then over the installed copy), then the
-# uninstaller. Checks each page says and does what it should, that the side
+# uninstaller. All of it without administrator rights, as on a PC, though
+# everything on a runner has them; then the installer once more with them
+# (it skips the warm-up then). Checks each page says and does what it should, that the side
 # and header images are shown pixel for pixel (never stretched), and takes a
 # screenshot of each page. Screenshots go to $OutDir and into the log as
 # KALEO_SHOT lines (base64 PNG in chunks). KALEO_IMAGE_SIZE lines give the
@@ -84,6 +86,61 @@ public static class Pages {
             }
         }
         return count;
+    }
+
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int length, out int needed);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, int disable, IntPtr sidsToDisable, int delete, IntPtr privilegesToDelete, int restrict, IntPtr sidsToRestrict, out IntPtr limited);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref IntPtr info, int length);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct STARTUPINFO {
+        public int cb; public string lpReserved; public string lpDesktop; public string lpTitle;
+        public int dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+        public short wShowWindow, cbReserved2; public IntPtr lpReserved2, hStdInput, hStdOutput, hStdError;
+    }
+    [StructLayout(LayoutKind.Sequential)] struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    static extern bool CreateProcessAsUserW(IntPtr token, string app, StringBuilder command, IntPtr processAttributes, IntPtr threadAttributes, bool inherit, uint flags, IntPtr environment, string directory, ref STARTUPINFO startup, out PROCESS_INFORMATION made);
+
+    // Starts `exe` as this user without administrator rights: with the
+    // token Windows' account control gives an administrator's ordinary
+    // programs (LUA_TOKEN). The installer reads "not elevated" from it; the
+    // token of `runas /trustlevel` still reads "elevated" on a runner. What
+    // it makes belongs to the user and is open to the user, as on a PC: this
+    // process's own defaults name only the administrators, which would shut
+    // the app out of its own helper processes. Its process id; throws if
+    // Windows refuses, or still calls it elevated.
+    public static int StartWithoutAdmin(string exe) {
+        IntPtr own, limited;
+        if (!OpenProcessToken(GetCurrentProcess(), 0xF01FF, out own)) throw new System.ComponentModel.Win32Exception(); // TOKEN_ALL_ACCESS
+        try {
+            if (!CreateRestrictedToken(own, 0x4, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, IntPtr.Zero, out limited)) throw new System.ComponentModel.Win32Exception(); // LUA_TOKEN
+            try {
+                int elevated, needed;
+                if (!GetTokenInformation(limited, 20, out elevated, 4, out needed)) throw new System.ComponentModel.Win32Exception(); // TokenElevation
+                if (elevated != 0) throw new InvalidOperationException("Windows still calls the limited token elevated");
+                IntPtr user, descriptor, dacl;
+                bool present, defaulted;
+                string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+                if (!ConvertStringSidToSidW(sid, out user)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 4, ref user, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenOwner
+                if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;" + sid + ")", 1, out descriptor, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+                if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted)) throw new System.ComponentModel.Win32Exception();
+                if (!SetTokenInformation(limited, 6, ref dacl, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenDefaultDacl
+                var startup = new STARTUPINFO();
+                startup.cb = Marshal.SizeOf(startup);
+                PROCESS_INFORMATION made;
+                if (!CreateProcessAsUserW(limited, null, new StringBuilder("\"" + exe + "\""), IntPtr.Zero, IntPtr.Zero, false, 0, IntPtr.Zero, null, ref startup, out made)) throw new System.ComponentModel.Win32Exception();
+                CloseHandle(made.hThread);
+                CloseHandle(made.hProcess);
+                return made.dwProcessId;
+            } finally { CloseHandle(limited); }
+        } finally { CloseHandle(own); }
     }
 }
 }
@@ -229,8 +286,12 @@ $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for y
 # the generic setup wording the owner asked us to drop.
 $banned = 'Install Location|Destination Folder|Choose Install|already installed|close all other applications|system files|uninstall before installing'
 
-function Test-InstallerPages([string]$Prefix) {
-    $proc = Start-Process -FilePath $Installer -PassThru
+# One walk. With -AsAdmin the installer has administrator rights: it must
+# then skip the warm-up and say so in install.log, so there is no
+# "Getting Kaleo Dock ready" to look at.
+function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
+    $proc = if ($AsAdmin) { Start-Process -FilePath $Installer -PassThru } else { Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer)) }
+    [void]$proc.Handle # so that HasExited can be read once it has gone
     Wait-Until -TimeoutMs 30000 -What 'installer window' -Condition {
         $script:setup = Find-Window 'Kaleo Dock Setup'
         $script:setup -ne [IntPtr]::Zero -and (Get-MainButton $script:setup).Enabled
@@ -269,7 +330,14 @@ function Test-InstallerPages([string]$Prefix) {
         Start-Sleep -Milliseconds 40
     }
     $all = $seen -join "`n"
-    Assert $shotTaken "status line 'Getting Kaleo Dock ready' shown while it gets ready"
+    $skipped = Test-WarmUpSkipped (Find-InstalledDock)
+    if ($AsAdmin) {
+        Assert $skipped 'with administrator rights the warm-up is skipped, and install.log says so'
+        Assert (-not $shotTaken) "with administrator rights 'Getting Kaleo Dock ready' is not shown"
+    } else {
+        Assert $shotTaken "status line 'Getting Kaleo Dock ready' shown while it gets ready"
+        Assert (-not $skipped) 'without administrator rights the warm-up is not skipped'
+    }
     Assert ($all -notmatch $banned) 'no folder or reinstall page on the way'
     Assert ((Get-MainButton $hwnd).Text -eq 'Finish') 'moves on to Finish by itself'
 
@@ -294,6 +362,10 @@ function Test-InstallerPages([string]$Prefix) {
 
     $dock = Find-InstalledDock
     $running = Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue | Select-Object -First 1
+    # Hidden first, so that giving it back below means something.
+    $hidden = $true
+    try { Wait-Until -TimeoutMs 10000 -What 'taskbar hidden' -Condition { -not (Test-TaskbarVisible) } | Out-Null } catch { $hidden = $false }
+    Assert $hidden 'the dock hides the taskbar'
     Stop-Dock $dock $running
     Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
     Assert $true 'quit restores the taskbar'
@@ -302,7 +374,7 @@ function Test-InstallerPages([string]$Prefix) {
 function Test-UninstallerPages {
     $dock = Find-InstalledDock
     $dir = Split-Path $dock
-    Start-Process -FilePath (Join-Path $dir 'uninstall.exe') | Out-Null
+    [void][KaleoCi.Pages]::StartWithoutAdmin((Join-Path $dir 'uninstall.exe'))
     # The uninstaller runs from a copy of itself in %TEMP%, so look for its
     # window by title in any process.
     try {
@@ -384,6 +456,8 @@ try {
     [void](Set-DisplayResolution $original.Width $original.Height)
     Start-Sleep -Seconds 2
 }
+Write-Host '== 100%, the installer with administrator rights'
+Test-InstallerPages 'admin' -AsAdmin
 try { Test-UninstallerPages } finally { Write-Shots }
 
 if ($script:failures.Count -gt 0) {
