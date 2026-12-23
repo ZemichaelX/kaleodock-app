@@ -71,8 +71,8 @@ pub enum ShellEvent {
     /// Esc was pressed while an app was being dragged (see
     /// [`catch_escape`]).
     DragEscape,
-    /// A taskbar change the UI stopped waiting for (Explorer was slow) has
-    /// now finished: watch the taskbar and place the dock again.
+    /// A taskbar change sent to Explorer (the UI never waits for one) has
+    /// finished: watch the taskbar and place the dock again.
     TaskbarSettled,
     /// The session was locked (`true`) or unlocked (see [`watch_screen`]).
     Locked(bool),
@@ -88,6 +88,9 @@ pub enum ShellEvent {
     /// Windows brought its own taskbar to the front (its Win+T or Win+B,
     /// with the taskbar hidden), told by the window tracker ([`tell`]).
     TaskbarInFront,
+    /// Explorer answered a band request with a band other than the one the
+    /// dock was placed by (`appbar::AppBar::reserve`): place it again.
+    BandAnswered,
 }
 
 impl ShellEvent {
@@ -110,6 +113,7 @@ impl ShellEvent {
             Self::Display(true) => 15,
             Self::QuitNow => 16,
             Self::TaskbarInFront => 17,
+            Self::BandAnswered => 18,
         }
     }
 
@@ -132,6 +136,7 @@ impl ShellEvent {
             15 => Self::Display(true),
             16 => Self::QuitNow,
             17 => Self::TaskbarInFront,
+            18 => Self::BandAnswered,
             _ => return None,
         })
     }
@@ -431,6 +436,9 @@ mod tests {
             ShellEvent::Locked(true),
             ShellEvent::Display(false),
             ShellEvent::Display(true),
+            ShellEvent::QuitNow,
+            ShellEvent::TaskbarInFront,
+            ShellEvent::BandAnswered,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

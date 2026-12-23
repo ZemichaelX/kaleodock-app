@@ -116,6 +116,38 @@ fn install_panic_hook() {
     }));
 }
 
+/// The longest the end of the app waits for the taskbar to come back: a
+/// hung Explorer can't hold a quit or a sign-out, and the watchdog puts the
+/// taskbar back if this didn't.
+const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Puts the taskbar back as the app ends (quit, sign-out or shutdown). The
+/// calls still queued for Explorer are dropped, and the restore runs at
+/// once on a thread of its own, never behind one stuck on a hung Explorer.
+/// If a taskbar change is still running (it holds the service), a fresh
+/// guard restores from the journal, as the panic hook does.
+pub fn restore_at_the_end(taskbar: &SharedTaskbar) {
+    kaleo_core::win::shell_calls::close();
+    let taskbar = Arc::clone(taskbar);
+    let _ = kaleo_core::win::shell_calls::call_first(
+        "put the taskbar back",
+        RESTORE_WAIT,
+        move || match taskbar.try_lock() {
+            Ok(mut taskbar) => {
+                let _ = taskbar.restore();
+            }
+            Err(std::sync::TryLockError::Poisoned(taskbar)) => {
+                let _ = taskbar.into_inner().restore();
+            }
+            Err(std::sync::TryLockError::WouldBlock) => {
+                warn!("exit: a taskbar change is still running; restoring from the journal");
+                let _ = new_guard().restore();
+            }
+        },
+        drop,
+    );
+}
+
 /// Locks a shared service even if a panicking thread poisoned it: the data
 /// is still valid, and restoring the taskbar must never be blocked.
 pub fn lock(taskbar: &SharedTaskbar) -> std::sync::MutexGuard<'_, Taskbar> {
@@ -586,22 +618,14 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     // Peek is a topmost window over everything: it goes first.
     crate::preview::end_peek_now();
     info!("exit: the dock and its band");
+    // From here no call into Explorer waits behind one already queued (a
+    // hung Explorer): the band and the taskbar go back at once.
+    kaleo_core::win::shell_calls::close();
     // The taskbar and the reserved band are handed back first, so a new
     // copy never sees our band or has its hide undone by us.
     dock::stop(handle);
     info!("exit: the taskbar");
-    // From the Explorer thread, waited for at most 3 s: a hung Explorer
-    // can't hold the quit, and the watchdog puts the taskbar back if this
-    // didn't.
-    let taskbar = parts.taskbar;
-    let _ = kaleo_core::win::shell_calls::call(
-        "put the taskbar back",
-        std::time::Duration::from_secs(3),
-        move || {
-            let _ = lock(&taskbar).restore();
-        },
-        drop,
-    );
+    restore_at_the_end(&parts.taskbar);
     // Do Not Disturb's exit rule ran before the exit began (`quit`); any
     // other ending leaves it to the watchdog.
     info!("exit: settings");

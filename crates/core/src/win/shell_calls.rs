@@ -2,17 +2,21 @@
 //!
 //! A call into Explorer (`SHAppBarMessage`, the taskbar's state) waits until
 //! Explorer answers, and a hung Explorer would freeze the dock with it. These
-//! calls run on one thread of their own instead, in order. The UI thread
-//! either waits a bounded time for the answer, handling the messages other
-//! programs send it meanwhile as the blocking call itself would, or doesn't
-//! wait at all.
+//! calls run on one thread of their own instead, in order, and the UI thread
+//! doesn't wait for them ([`send`]).
+//!
+//! At the very end the taskbar must be back before the process goes. There
+//! [`close`] drops every call still queued, and [`call_first`] runs the
+//! restore on a thread of its own, never behind a call stuck on a hung
+//! Explorer, waiting a bounded time while it handles the messages other
+//! programs send the UI thread, as the blocking call itself would.
 
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
-use tracing::warn;
+use tracing::{error, info, warn};
 use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateEventW, SetEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -23,68 +27,102 @@ use windows::core::PCWSTR;
 
 type Job = Box<dyn FnOnce() + Send>;
 
-struct Worker {
-    jobs: mpsc::Sender<(&'static str, Job)>,
-    epoch: Instant,
-    /// When the job running now started (ms since `epoch`, plus one), or 0.
-    busy_since: Arc<AtomicU64>,
-    /// What it is.
-    running: Arc<Mutex<&'static str>>,
+/// The Explorer thread's queue, or `None` if the thread couldn't be made
+/// (calls are then made where they are asked for).
+static WORKER: OnceLock<Option<mpsc::Sender<(&'static str, Job)>>> = OnceLock::new();
+/// Set by [`close`]: the app is ending.
+static CLOSING: AtomicBool = AtomicBool::new(false);
+/// Told if the Explorer thread ever ends while the app runs ([`on_lost`]).
+static LOST: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
+
+/// Runs [`LOST`] when the Explorer thread's loop ends. A panic there ends
+/// the whole process instead (`panic = "abort"`), after the panic hook has
+/// put the taskbar back.
+struct Ended;
+
+impl Drop for Ended {
+    fn drop(&mut self) {
+        if CLOSING.load(Ordering::SeqCst) {
+            return;
+        }
+        error!("the Explorer thread ended; calls into Explorer are made where they are asked for");
+        if let Some(lost) = LOST.get() {
+            lost();
+        }
+    }
 }
 
-static WORKER: OnceLock<Option<Worker>> = OnceLock::new();
-
-fn worker() -> Option<&'static Worker> {
+fn worker() -> Option<&'static mpsc::Sender<(&'static str, Job)>> {
     WORKER
         .get_or_init(|| {
             let (jobs, queue) = mpsc::channel::<(&'static str, Job)>();
-            let epoch = Instant::now();
-            let busy_since = Arc::new(AtomicU64::new(0));
-            let running = Arc::new(Mutex::new(""));
-            let (busy, now_running) = (Arc::clone(&busy_since), Arc::clone(&running));
             std::thread::Builder::new()
                 .name("shell-calls".into())
                 .spawn(move || {
+                    let _ended = Ended;
+                    let dropped = AtomicUsize::new(0);
                     for (what, job) in queue {
-                        if let Ok(mut running) = now_running.lock() {
-                            *running = what;
+                        if CLOSING.load(Ordering::SeqCst) {
+                            if dropped.fetch_add(1, Ordering::SeqCst) == 0 {
+                                info!(what, "exit: calls still queued for Explorer are dropped");
+                            }
+                            continue;
                         }
-                        let ms = u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
-                        busy.store(ms.saturating_add(1), Ordering::SeqCst);
                         job();
-                        busy.store(0, Ordering::SeqCst);
                     }
                 })
                 .inspect_err(|err| warn!(%err, "no thread for Explorer calls; making them inline"))
                 .ok()?;
-            Some(Worker {
-                jobs,
-                epoch,
-                busy_since,
-                running,
-            })
+            Some(jobs)
         })
         .as_ref()
 }
 
-impl Worker {
-    /// How long the job running now has run, if one is.
-    fn busy_for(&self) -> Option<Duration> {
-        let since = self.busy_since.load(Ordering::SeqCst);
-        let now = u64::try_from(self.epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
-        (since != 0).then(|| Duration::from_millis(now.saturating_sub(since - 1)))
-    }
+/// `lost` runs, on the Explorer thread, if that thread's loop ever ends
+/// while the app runs: the dock then treats it as a lost watchdog and puts
+/// the taskbar back. Later calls are made where they are asked for. The
+/// first `lost` set stays.
+pub fn on_lost(lost: impl Fn() + Send + Sync + 'static) {
+    let _ = LOST.set(Box::new(lost));
+}
 
-    fn running(&self) -> &'static str {
-        self.running.lock().map_or("", |running| *running)
+/// The app is ending: calls queued for Explorer and not yet started are
+/// dropped, and calls sent from now on each run on a thread of their own,
+/// so none waits behind one stuck on a hung Explorer.
+pub fn close() {
+    CLOSING.store(true, Ordering::SeqCst);
+}
+
+/// Runs `job` on a thread of its own, or where it is asked for if no
+/// thread can be made.
+fn spawn(what: &'static str, job: Job) {
+    let job = Arc::new(Mutex::new(Some(job)));
+    let mine = Arc::clone(&job);
+    let spawned = std::thread::Builder::new()
+        .name("shell-call-now".into())
+        .spawn(move || {
+            if let Some(job) = mine.lock().ok().and_then(|mut job| job.take()) {
+                job();
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, what, "no thread for an Explorer call; making it inline");
+        if let Some(job) = job.lock().ok().and_then(|mut job| job.take()) {
+            job();
+        }
     }
 }
 
-/// Runs `job` on the Explorer thread without waiting for it.
+/// Runs `job` on the Explorer thread without waiting for it. Once the app
+/// is ending ([`close`]), on a thread of its own instead.
 pub fn send(what: &'static str, job: impl FnOnce() + Send + 'static) {
+    if CLOSING.load(Ordering::SeqCst) {
+        spawn(what, Box::new(job));
+        return;
+    }
     match worker() {
         Some(worker) => {
-            if let Err(mpsc::SendError((_, job))) = worker.jobs.send((what, Box::new(job))) {
+            if let Err(mpsc::SendError((_, job))) = worker.send((what, Box::new(job))) {
                 job();
             }
         }
@@ -116,29 +154,16 @@ enum Slot<T> {
     GaveUp,
 }
 
-/// Runs `job` on the Explorer thread and waits at most `wait` for its
-/// answer, handling the messages sent to this thread meanwhile. `None` if
-/// it didn't answer in time; its answer then goes to `late`, on the
-/// Explorer thread. A call queued behind one that has already run longer
-/// than `wait` isn't waited for at all.
-pub fn call<T: Send + 'static>(
+/// Runs `job` at once on a thread of its own, never behind the calls
+/// queued for Explorer, and waits at most `wait` for its answer, handling
+/// the messages sent to this thread meanwhile. `None` if it didn't answer
+/// in time; its answer then goes to `late`. Logs how long it took.
+pub fn call_first<T: Send + 'static>(
     what: &'static str,
     wait: Duration,
     job: impl FnOnce() -> T + Send + 'static,
     late: impl FnOnce(T) + Send + 'static,
 ) -> Option<T> {
-    let Some(worker) = worker() else {
-        return Some(job());
-    };
-    if let Some(busy) = worker.busy_for()
-        && busy > wait
-    {
-        warn_slow(what, worker.running(), busy);
-        // Its answer still comes, late.
-        let (job, late) = (job, late);
-        send(what, move || late(job()));
-        return None;
-    }
     // SAFETY: plain call; manual-reset, unset, unnamed.
     let Ok(event) = (unsafe { CreateEventW(None, true, false, PCWSTR::null()) }) else {
         return Some(job());
@@ -147,22 +172,30 @@ pub fn call<T: Send + 'static>(
     let done = Arc::new(unsafe { OwnedHandle::from_raw_handle(event.0) });
     let slot = Arc::new(Mutex::new(Slot::Waiting));
     let (answer, signal) = (Arc::clone(&slot), Arc::clone(&done));
-    send(what, move || {
-        let result = job();
-        let Ok(mut slot) = answer.lock() else { return };
-        if matches!(*slot, Slot::GaveUp) {
-            drop(slot);
-            late(result);
-        } else {
-            *slot = Slot::Answered(result);
-            // SAFETY: the event is open while `signal` lives.
-            let _ = unsafe { SetEvent(HANDLE(signal.as_raw_handle())) };
-        }
-    });
+    let started = Instant::now();
+    spawn(
+        what,
+        Box::new(move || {
+            let result = job();
+            let Ok(mut slot) = answer.lock() else { return };
+            if matches!(*slot, Slot::GaveUp) {
+                drop(slot);
+                late(result);
+            } else {
+                *slot = Slot::Answered(result);
+                // SAFETY: the event is open while `signal` lives.
+                let _ = unsafe { SetEvent(HANDLE(signal.as_raw_handle())) };
+            }
+        }),
+    );
     let answered = wait_handling_sent(&done, wait);
+    let explorer_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     let mut slot = slot.lock().ok()?;
     match std::mem::replace(&mut *slot, Slot::GaveUp) {
-        Slot::Answered(result) => Some(result),
+        Slot::Answered(result) => {
+            info!(what, explorer_ms, "Explorer answered");
+            Some(result)
+        }
         Slot::Waiting | Slot::GaveUp => {
             if answered {
                 // Set without an answer: can't happen; treat as late.
@@ -204,22 +237,50 @@ fn wait_handling_sent(event: &OwnedHandle, wait: Duration) -> bool {
     }
 }
 
-/// Says, at most every 10 s, that a call was skipped behind a slow one.
-fn warn_slow(what: &'static str, running: &'static str, busy: Duration) {
-    static LAST: AtomicU64 = AtomicU64::new(0);
-    static EPOCH: OnceLock<Instant> = OnceLock::new();
-    let now = EPOCH.get_or_init(Instant::now).elapsed().as_secs() + 10;
-    let last = LAST.load(Ordering::SeqCst);
-    if now >= last + 10
-        && LAST
-            .compare_exchange(last, now, Ordering::SeqCst, Ordering::SeqCst)
-            .is_ok()
-    {
-        warn!(
-            what,
-            running,
-            busy_ms = busy.as_millis(),
-            "Explorer hasn't answered an earlier call; not waiting for this one"
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A call stuck on a hung Explorer holds the queue; the restore at the
+    /// end still runs at once, beside it.
+    #[test]
+    fn the_restore_never_waits_behind_a_stuck_call() {
+        let (release, stuck) = mpsc::channel::<()>();
+        let (started, has_started) = mpsc::channel::<()>();
+        send("a call Explorer never answers", move || {
+            let _ = started.send(());
+            let _ = stuck.recv_timeout(Duration::from_secs(10));
+        });
+        assert!(has_started.recv_timeout(Duration::from_secs(5)).is_ok());
+        send("a call queued behind it", || {});
+        let asked = Instant::now();
+        let answer = call_first("put the taskbar back", Duration::from_secs(3), || 7, drop);
+        assert_eq!(answer, Some(7));
+        assert!(asked.elapsed() < Duration::from_millis(500));
+        let _ = release.send(());
+    }
+
+    /// A restore that outlasts its wait gives up in time; its answer goes
+    /// to `late`.
+    #[test]
+    fn a_restore_that_hangs_is_given_up_in_time() {
+        let (release, stuck) = mpsc::channel::<()>();
+        let (told, late) = mpsc::channel::<u8>();
+        let asked = Instant::now();
+        let answer = call_first(
+            "put the taskbar back",
+            Duration::from_millis(200),
+            move || {
+                let _ = stuck.recv_timeout(Duration::from_secs(10));
+                9
+            },
+            move |late| {
+                let _ = told.send(late);
+            },
         );
+        assert_eq!(answer, None);
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        let _ = release.send(());
+        assert_eq!(late.recv_timeout(Duration::from_secs(5)), Ok(9));
     }
 }

@@ -3,13 +3,17 @@
 //! Windows also drops the band by itself if our window is destroyed.
 //!
 //! Every AppBar message goes to Explorer and waits for it to answer, so they
-//! are sent from the Explorer thread ([`shell_calls`]): a hung Explorer
-//! costs the dock at most [`ANSWER_WAIT`], then it goes on with the band it
-//! had.
+//! are sent from the Explorer thread ([`shell_calls`]), and the UI thread
+//! never waits for one: it places the dock by the band it asked for (or the
+//! one Explorer granted that same request before), and Explorer's answer,
+//! when it comes, is posted to the dock window ([`ShellEvent::BandAnswered`])
+//! with how long Explorer took.
 
-use std::cell::Cell;
-use std::sync::atomic::AtomicBool;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use tracing::{debug, info, warn};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Shell::{
@@ -23,12 +27,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::monitor::{from_win, to_win};
 use super::shell_calls;
+use super::shell_window::{self, ShellEvent};
 use crate::appbar::{Edge, Rect, fit_band, proposed_band};
 
 #[derive(Debug, thiserror::Error)]
 pub enum AppBarError {
-    #[error("Windows refused the AppBar registration")]
-    Register,
     #[error("could not move the dock window")]
     Move(#[source] windows::core::Error),
 }
@@ -41,9 +44,6 @@ fn edge_code(edge: Edge) -> u32 {
         Edge::Right => ABE_RIGHT,
     }
 }
-
-/// The longest the UI waits for Explorer to answer an AppBar message.
-pub const ANSWER_WAIT: Duration = Duration::from_millis(500);
 
 /// A window handle that can go to the Explorer thread. Window handles are
 /// global: any thread may name our window to Explorer.
@@ -58,6 +58,61 @@ impl Window {
     fn hwnd(self) -> HWND {
         HWND(self.0 as *mut core::ffi::c_void)
     }
+}
+
+fn millis(since: Instant) -> u64 {
+    u64::try_from(since.elapsed().as_millis()).unwrap_or(u64::MAX)
+}
+
+/// On the Explorer thread: asks for the newest band requested and, if the
+/// answer changes where the dock goes, tells the dock window. Every
+/// `ABM_SETPOS` makes the shell tell AppBars their position changed, so an
+/// unchanged band isn't sent again: that would answer our own echo forever.
+fn ask_explorer(shared: &Shared, window: Window) {
+    let Some(request) = shared
+        .request
+        .lock()
+        .ok()
+        .and_then(|mut request| request.take())
+    else {
+        return;
+    };
+    let last = shared.granted.lock().ok().and_then(|granted| *granted);
+    let started = Instant::now();
+    let mut msg = data(window.hwnd());
+    msg.uEdge = request.code;
+    msg.rc = to_win(request.asked);
+    // SAFETY: `msg` is valid; QUERYPOS adjusts `msg.rc` in place.
+    unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut msg) };
+    let wanted = fit_band(from_win(msg.rc), request.edge, request.thickness_px);
+    let answer = match last {
+        Some(last) if last.code == request.code && last.sent == wanted => Granted {
+            asked: request.asked,
+            ..last
+        },
+        _ => {
+            msg.rc = to_win(wanted);
+            // SAFETY: as above; SETPOS reserves the (possibly adjusted)
+            // `msg.rc`.
+            unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
+            Granted {
+                code: request.code,
+                asked: request.asked,
+                sent: wanted,
+                band: from_win(msg.rc),
+            }
+        }
+    };
+    let explorer_ms = millis(started);
+    if let Ok(mut granted) = shared.granted.lock() {
+        *granted = Some(answer);
+    }
+    if Some(answer) == last {
+        debug!(explorer_ms, "dock band: Explorer answered, unchanged");
+        return;
+    }
+    info!(explorer_ms, granted = ?answer.band, "dock band: Explorer answered");
+    shell_window::post(window.hwnd(), ShellEvent::BandAnswered);
 }
 
 fn data(hwnd: HWND) -> APPBARDATA {
@@ -96,85 +151,115 @@ pub enum Notify {
     WindowPosChanged,
 }
 
+/// A band Explorer granted: for which edge and which band asked for, the
+/// band sent with `ABM_SETPOS` and the band Windows gave (`band`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Granted {
+    code: u32,
+    asked: Rect,
+    sent: Rect,
+    band: Rect,
+}
+
+/// The latest band asked for. Requests made while Explorer is busy are
+/// answered as one: only the newest counts.
+#[derive(Debug, Clone, Copy)]
+struct Request {
+    code: u32,
+    edge: Edge,
+    asked: Rect,
+    thickness_px: i32,
+}
+
+/// What the UI thread and the Explorer thread share.
+#[derive(Debug, Default)]
+struct Shared {
+    granted: Mutex<Option<Granted>>,
+    request: Mutex<Option<Request>>,
+    /// A request is queued on the Explorer thread and hasn't started.
+    queued: AtomicBool,
+}
+
 #[derive(Debug)]
 pub struct AppBar {
     hwnd: HWND,
-    /// The band last sent with `ABM_SETPOS` and what Windows granted. Every
-    /// `ABM_SETPOS` makes the shell tell AppBars their position changed,
-    /// so sending an unchanged band again would answer our own echo forever.
-    last: Cell<Option<(u32, Rect, Rect)>>,
+    shared: Arc<Shared>,
 }
 
 impl AppBar {
-    /// Registers `hwnd` as an AppBar. Shell notifications arrive at the
-    /// window as `callback_message`.
-    pub fn register(hwnd: HWND, callback_message: u32) -> Result<Self, AppBarError> {
+    /// Registers `hwnd` as an AppBar, without waiting for Explorer. Shell
+    /// notifications arrive at the window as `callback_message`. A refusal
+    /// is logged; the band requests that follow it are then ignored by
+    /// Explorer, and the dock floats.
+    #[must_use]
+    pub fn register(hwnd: HWND, callback_message: u32) -> Self {
         let window = Window::of(hwnd);
-        let registered = shell_calls::call(
-            "register the dock with Explorer",
-            ANSWER_WAIT,
-            move || {
-                let mut msg = data(window.hwnd());
-                // A registration that answered too late to be waited for
-                // may stand: it goes first, or Explorer refuses this one.
-                // SAFETY: `msg` is a valid APPBARDATA; removing an unknown
-                // AppBar is a no-op.
-                unsafe { SHAppBarMessage(ABM_REMOVE, &raw mut msg) };
-                msg.uCallbackMessage = callback_message;
-                // SAFETY: as above.
-                unsafe { SHAppBarMessage(ABM_NEW, &raw mut msg) }
-            },
-            drop,
-        );
-        if registered.unwrap_or(0) == 0 {
-            return Err(AppBarError::Register);
-        }
-        Ok(Self {
+        shell_calls::send("register the dock with Explorer", move || {
+            let started = Instant::now();
+            let mut msg = data(window.hwnd());
+            // A registration from before (a copy that ended, or Explorer
+            // restarted) may stand: it goes first, or Explorer refuses this
+            // one.
+            // SAFETY: `msg` is a valid APPBARDATA; removing an unknown
+            // AppBar is a no-op.
+            unsafe { SHAppBarMessage(ABM_REMOVE, &raw mut msg) };
+            msg.uCallbackMessage = callback_message;
+            // SAFETY: as above.
+            let registered = unsafe { SHAppBarMessage(ABM_NEW, &raw mut msg) };
+            let explorer_ms = millis(started);
+            if registered == 0 {
+                warn!(
+                    explorer_ms,
+                    "Explorer refused the dock's AppBar registration"
+                );
+            } else {
+                info!(explorer_ms, "dock: registered with Explorer");
+            }
+        });
+        Self {
             hwnd,
-            last: Cell::new(None),
-        })
+            shared: Arc::default(),
+        }
     }
 
-    /// Reserves a band `thickness_px` deep on `edge` of `monitor` (0 keeps
-    /// the AppBar registered, so we still hear about full-screen apps, but
-    /// takes no space) and returns the band Windows granted. If Explorer
-    /// doesn't answer in time, the band it granted last (or, before it ever
-    /// answered, the band asked for).
+    /// Asks Explorer for a band `thickness_px` deep on `edge` of `monitor`
+    /// (0 keeps the AppBar registered, so we still hear about full-screen
+    /// apps, but takes no space), without waiting. Returns the band to place
+    /// the dock by now: the one Explorer granted this same request before,
+    /// or else the band asked for. If Explorer grants another, the dock is
+    /// told ([`ShellEvent::BandAnswered`]) and reads it with [`Self::granted`].
     pub fn reserve(&self, edge: Edge, monitor: Rect, thickness_px: i32) -> Rect {
-        let window = Window::of(self.hwnd);
-        let last = self.last.get();
         let code = edge_code(edge);
-        let proposed = proposed_band(monitor, edge, thickness_px);
-        let answer = shell_calls::call(
-            "reserve the dock band",
-            ANSWER_WAIT,
-            move || {
-                let mut msg = data(window.hwnd());
-                msg.uEdge = code;
-                msg.rc = to_win(proposed);
-                // SAFETY: `msg` is valid; QUERYPOS adjusts `msg.rc` in place.
-                unsafe { SHAppBarMessage(ABM_QUERYPOS, &raw mut msg) };
-                let wanted = fit_band(from_win(msg.rc), edge, thickness_px);
-                if let Some((last_code, sent, granted)) = last
-                    && last_code == code
-                    && sent == wanted
-                {
-                    return (code, wanted, granted);
-                }
-                msg.rc = to_win(wanted);
-                // SAFETY: as above; SETPOS reserves the (possibly adjusted)
-                // `msg.rc`.
-                unsafe { SHAppBarMessage(ABM_SETPOS, &raw mut msg) };
-                (code, wanted, from_win(msg.rc))
-            },
-            drop,
-        );
-        match answer {
-            Some(answer) => {
-                self.last.set(Some(answer));
-                answer.2
-            }
-            None => last.map_or_else(|| fit_band(proposed, edge, thickness_px), |last| last.2),
+        let asked = proposed_band(monitor, edge, thickness_px);
+        if let Ok(mut request) = self.shared.request.lock() {
+            *request = Some(Request {
+                code,
+                edge,
+                asked,
+                thickness_px,
+            });
+        }
+        if !self.shared.queued.swap(true, Ordering::SeqCst) {
+            let (shared, window) = (Arc::clone(&self.shared), Window::of(self.hwnd));
+            shell_calls::send("reserve the dock band", move || {
+                shared.queued.store(false, Ordering::SeqCst);
+                ask_explorer(&shared, window);
+            });
+        }
+        self.granted(edge, monitor, thickness_px)
+    }
+
+    /// The band to place the dock by for this request, without asking
+    /// Explorer: the one it granted the same request last, or else the band
+    /// asked for, fitted.
+    #[must_use]
+    pub fn granted(&self, edge: Edge, monitor: Rect, thickness_px: i32) -> Rect {
+        let code = edge_code(edge);
+        let asked = proposed_band(monitor, edge, thickness_px);
+        let granted = self.shared.granted.lock().ok().and_then(|granted| *granted);
+        match granted {
+            Some(granted) if granted.code == code && granted.asked == asked => granted.band,
+            _ => fit_band(asked, edge, thickness_px),
         }
     }
 
