@@ -1555,6 +1555,47 @@ mod tests {
         Ok(())
     }
 
+    /// A start, a lock or a recycle writes nothing unless the user changed
+    /// something: not for a v17 file without wallpapers, which gets them on
+    /// every load, and not on the load after an upgrade.
+    #[test]
+    fn a_second_load_writes_nothing() -> TestResult {
+        let long_ago = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1);
+        for (version, file) in FILES {
+            let (_dir, store) = store()?;
+            std::fs::write(store.path(), file)?;
+            store.load();
+            if version == SETTINGS_VERSION {
+                assert_eq!(std::fs::read_to_string(store.path())?, file, "v{version}");
+            }
+            let both = [store.path().to_path_buf(), store.good_copy()];
+            for path in &both {
+                let open = std::fs::File::options().write(true).open(path)?;
+                open.set_modified(long_ago)?;
+            }
+            // The first load's copy is of the file before an upgrade, so
+            // the second renews it, and the file itself is left alone.
+            assert_eq!(store.load().1, LoadOutcome::Loaded);
+            assert_eq!(
+                std::fs::metadata(&both[0])?.modified()?,
+                long_ago,
+                "v{version}"
+            );
+            if version == SETTINGS_VERSION {
+                assert_eq!(std::fs::metadata(&both[1])?.modified()?, long_ago);
+            }
+            std::fs::File::options()
+                .write(true)
+                .open(&both[1])?
+                .set_modified(long_ago)?;
+            store.load();
+            for path in &both {
+                assert_eq!(std::fs::metadata(path)?.modified()?, long_ago, "v{version}");
+            }
+        }
+        Ok(())
+    }
+
     /// One bad value in a Scene costs that value: not the Scene, nor the
     /// others.
     #[test]
