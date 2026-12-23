@@ -45,6 +45,7 @@ pub mod preview;
 pub mod ram;
 pub mod recycle;
 pub mod recycle_bin;
+pub mod scenes;
 pub mod search;
 pub mod settings;
 pub mod shadow;

@@ -100,6 +100,16 @@ interface Drag {
 }
 
 /**
+ * Whether another Scene came on between two views: a widget that was out is
+ * put away now, or one that was put away is out.
+ */
+function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
+  const both = (out: WidgetsView, away: WidgetsView) =>
+    out.items.some((item) => away.away.some((other) => other.id === item.id));
+  return both(before, after) || both(after, before);
+}
+
+/**
  * The desktop widgets' page (src-tauri/src/widgets.rs): every widget at its
  * place over the work area. A widget is moved by dragging it anywhere on
  * its face and has its menu on a right-click.
@@ -112,12 +122,21 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // a frame.
   const [dropped, setDropped] = useState<{ id: number; x: number; y: number; on: WidgetsView } | null>(null);
   const told = useRef(false);
+  // The widgets of a Scene that just came on arrive one after the other
+  // (widgets.css). Not at the start, and not one the user adds.
+  const [seen, setSeen] = useState(view);
+  const [arriving, setArriving] = useState<readonly number[]>([]);
+  if (view !== seen) {
+    setSeen(view);
+    if (view && seen && sceneSwitched(seen, view)) setArriving(view.items.map((item) => item.id));
+  }
 
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view?.forget) {
-      // One waiting for room keeps what it had, and so does one held back.
-      const saved = [...view.items, ...view.waiting];
+      // One waiting for room or put away with another Scene keeps what it
+      // had, and so does one held back.
+      const saved = [...view.items, ...view.waiting, ...view.away];
       pruneLocal(saved);
       pruneOnline(saved, view.held);
       prune(saved.filter((item) => item.kind === "stopwatch").map((item) => item.id));
@@ -160,6 +179,8 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     const dy = event.clientY - drag.startY;
     const moving = drag.moving || Math.hypot(dx, dy) >= DRAG_AFTER;
     if (moving && !drag.moving) {
+      // Dropped, it must not arrive a second time.
+      setArriving(arriving.filter((id) => id !== drag.id));
       event.currentTarget.setPointerCapture(event.pointerId);
       void core.dragging(true);
     }
@@ -186,6 +207,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     <div className="kd-desktop">
       {view.items.map((item) => {
         const place = dropped?.id === item.id && dropped.on === view ? dropped : item;
+        const turn = arriving.indexOf(item.id);
         const dragging = drag?.id === item.id && drag.moving ? drag : null;
         return (
           <div
@@ -195,6 +217,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-tone={item.look ? (item.look.dark ? "dark" : "light") : undefined}
             data-guarded={item.look?.guard ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
+            data-arriving={turn >= 0 ? "" : undefined}
             role="group"
             aria-label={`${nameOf(item.kind)} widget`}
             style={{
@@ -202,6 +225,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               ...guardOf(item.look),
               left: place.x,
               top: place.y,
+              animationDelay: turn >= 0 ? `calc(${String(turn)} * var(--kd-dur-scene-widget-stagger))` : undefined,
               transform: dragging ? `translate(${String(dragging.dx)}px, ${String(dragging.dy)}px)` : undefined,
             }}
             onPointerDown={(event) => {
@@ -222,8 +246,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
           </div>
         );
       })}
-      {view.waiting.map((item) =>
-        // Waiting for room, it isn't drawn, but its alarms still ring.
+      {[...view.waiting, ...view.away].map((item) =>
+        // Waiting for room or put away with another Scene, it isn't drawn,
+        // but its alarms still ring.
         isLocal(item.kind) && worksUnseen(item.kind) ? (
           <div key={item.id} hidden>
             <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />

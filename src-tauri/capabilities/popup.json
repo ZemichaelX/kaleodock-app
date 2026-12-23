@@ -24,6 +24,7 @@
     "allow-get-preview",
     "allow-get-solid",
     "allow-read-glass",
+    "allow-read-scenes",
     "allow-get-switcher",
     "allow-get-tray",
     "allow-get-tray-icons",

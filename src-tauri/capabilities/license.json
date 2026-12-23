@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "license",
-  "description": "The license window: listen to core events, read the trial and the key, activate, check or free a key, size and close its window, start the dock, open the buy page or support's email, and read solid or glass. Nothing else.",
+  "description": "The license window: listen to core events, read the trial and the key, activate, check or free a key, size and close its window, start the dock, open the buy page or support's email, and read solid or glass and which Scene is on. Nothing else.",
   "windows": [
     "license"
   ],
@@ -14,6 +14,7 @@
     "allow-free-license",
     "allow-get-solid",
     "allow-read-glass",
+    "allow-read-scenes",
     "allow-license-size",
     "allow-open-license-link",
     "allow-read-license",

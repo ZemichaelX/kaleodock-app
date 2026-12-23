@@ -1,0 +1,109 @@
+/* The Notifications widget (Figma 332:37556), on the local widgets' sheet
+   (src/widgets/local/local.css): only what its lines add. */
+
+.nw-rows {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl[data-size="L"] .nw-rows {
+  gap: 12px;
+}
+
+/* A line: who it is from (24), then its title with the time, over its text. */
+.nw-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nw-words {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.nw-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.nw-title,
+.nw-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nw-title {
+  color: var(--kd-ink-primary);
+}
+
+.nw-time {
+  flex: none;
+}
+
+/* One of Kaleo's own: its Kitset icon on a small tile, where an app has its icon. */
+.nw-face {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.nw-faces {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.nw-keep {
+  flex: none;
+}
+
+/* L's foot: how many more on the left, Clear all on the right. */
+.nw-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Access off at L: the bell in a well and the line, in the middle. */
+.nw-off {
+  justify-content: center;
+  gap: 8px;
+}
+
+.kl[data-size="L"] > .kl-body.nw-off {
+  gap: 8px;
+}
+
+.nw-off-well {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+  color: var(--kd-ink-primary);
+}

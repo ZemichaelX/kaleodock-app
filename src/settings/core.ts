@@ -2,6 +2,7 @@
 // live here so its pages and tests don't depend on how the core is reached
 // (src/ipc/core.ts fills this in).
 import type { LibraryCore } from "../library/core";
+import type { ScenesCore } from "../scenes/core";
 import type { LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always";
@@ -75,6 +76,7 @@ export interface SettingsCore {
   /** Opens an email to support with the versions in it. Sends nothing. */
   writeFeedback: () => void;
   library: LibraryCore;
+  scenes: ScenesCore;
   update: {
     read: () => Promise<UpdateView>;
     listen: (next: (view: UpdateView) => void) => Promise<() => void>;

@@ -973,7 +973,7 @@ loads none of them, and closed, none of them wakes the thread.
 | Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is) | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only) | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only) | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 
@@ -1348,9 +1348,63 @@ defaults (Desktop, Light or Dark as Windows says, Glass, App) sit on
 primitive is written out; an alias into another collection stays a `var()`.
 Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
-with its own `data-tone`. The Scene goes on the root element only: the app
-sets `data-scene="focus"` there today, which keeps the teal it had before
-Scenes, until the Scenes step switches it.
+with its own `data-tone`. The Scene goes on the root element: every page
+follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+
+## Scenes
+
+`kaleo_core::scenes` has the rules, `src-tauri/src/scenes/win.rs` puts one
+on. What is on screen is always the settings' own `apps.pinned` and
+`widgets`, so few other parts need to know about Scenes, and a change made
+while one is on is that Scene's. A switch puts both away under the Scene
+that was on (or as the user's Desktop) and takes out the next one's, in one
+write of settings.json by its one writer. Only once that is saved is it
+given to the apps service, the widgets, Do Not Disturb and the pages
+(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so.
+
+- **A change carries its Scene.** Pins are changed on the apps thread and
+  widgets on the main thread, and both hear of a switch a moment after it is
+  saved. A list to save says which Scene it is of (`save_pins`,
+  `save_widgets`), and one for another Scene than the one that is on changes
+  that one only. Shown again before its last change was saved, a Scene keeps
+  the change (`scenes::Changes`).
+- **Widgets put away aren't removed.** Their numbers are never given to
+  another widget (`WidgetLayout::above`), what they keep stays, and those
+  that ring, remind or tint the screen go on, unseen, as one that waits for
+  room does.
+- **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
+  puts it back. Leaving the Scene does too, unless it was on before or the
+  user has switched it since (`SceneQuiet`), or a Smart moment still wants
+  it: then it stays on and is the moment's (`moments::holds_quiet`). A
+  moment that ends in a Scene that wants it leaves it to the Scene in turn.
+  Switched off by hand in a Scene, it stays off until that Scene is left,
+  also after a restart (`quietOff`). Windows' first good answer after the
+  start, which can take minutes, is not taken for the user's switch.
+- **The first time** a Scene turns on it gets what the site shows for it
+  (`scenes/begin.rs`): its widgets, and in the dock its apps that the Start
+  menu lists, with the user's own pin of one where there is one. An app is
+  found by its name, by its name with something in brackets behind it ("OBS
+  Studio (64bit)"), or else by its program or AUMID. The Start menu is listed
+  on a thread of its own; until the list is there, the Scene has a copy of the
+  Desktop's apps and remembers it (`Scene::given`), also over a restart. It
+  gets its own once the list comes, unless the user has changed its pins by
+  then. With none of its apps installed it keeps the copy.
+- **Widget numbers** are given out by `widgets::take_numbers` alone, for the
+  user's new widgets and for those a Scene starts with, so two made at the
+  same moment never share one.
+- **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
+  which sleeps until a press. They are given back while a full-screen app
+  is in front. One that another app has is shown as such in Settings.
+- **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
+  Game with a full-screen game, until the game closes. A game goes before an
+  app and an app before a time. What was on before is saved
+  (`ScenesSettings::back`) and comes back after the last reason ends, also
+  after a restart. A switch by hand wins until the reason has ended and
+  begun again. One thread sleeps until the dock's list of apps changes or a
+  full-screen app comes or goes; it looks at the clock, once a minute, only
+  while a Scene has a time. A game is one that a store or Windows' own game
+  list on this PC knows, or one that Windows says draws the whole screen.
 
 ## Files on disk
 
@@ -1361,7 +1415,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out one piece at a time (an unknown field, an unknown value back to its default, one unreadable pin or widget dropped, not the list). Each version step is checked against `crates/core/src/settings/v12.json` (KD-048). |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start or clean Quit that read all of it (at a Quit after the last write, and never by a run that couldn't read it). Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). Such a run saves as ever: only `LoadOutcome::not_kept` says that one doesn't, for the toast (KD-090). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |
