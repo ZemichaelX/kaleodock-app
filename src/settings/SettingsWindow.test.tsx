@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LicenseView } from "../ipc/bindings";
+import type { ScenesView } from "../scenes/core";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -30,6 +31,13 @@ const licensed: LicenseView = {
   daysLeft: 0,
   keyHint: "KD-7Q4M-••••-••••-LW3B",
   max: 3,
+};
+
+const scenes: ScenesView = {
+  on: null,
+  scenes: [{ id: "focus", quiet: false }],
+  keys: true,
+  taken: [],
 };
 
 const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
@@ -72,6 +80,13 @@ function fakeCore(
         alarm: undefined,
       },
       Face: () => null,
+    },
+    scenes: {
+      read: vi.fn(() => Promise.resolve(scenes)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      turnOn: vi.fn(),
+      setQuiet: vi.fn(),
+      setKeys: vi.fn(),
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
@@ -122,6 +137,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
+        away: [],
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
           { id: 7, kind: "weather", size: "M" },
@@ -179,6 +195,14 @@ describe("Settings window", () => {
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(screen.getByRole("heading", { name: "Dock" })).toBeTruthy();
+  });
+
+  it("goes to the Scenes page the Island's tile asks for", async () => {
+    window.history.replaceState(null, "", "#scenes");
+    const { core } = await open();
+    expect(screen.getByRole("heading", { name: "Scenes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Focus" }));
+    expect(core.scenes.turnOn).toHaveBeenCalledWith("focus");
   });
 
   it("takes the tone the core picked", async () => {
