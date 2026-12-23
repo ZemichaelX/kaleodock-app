@@ -351,7 +351,9 @@ fn reveal() {
     };
     // `popup::show` put it on screen without tao knowing, so tao's first
     // `show` takes it off for a moment and puts it back. Behind the veil
-    // nobody sees that; after it, the window would blink.
+    // nobody sees that; after it, the window would blink. Veiled here too:
+    // the page can draw before `create` got to it.
+    popup::veil(hwnd);
     if let Err(err) = window.show() {
         warn!(%err, "settings window: not shown");
     }
