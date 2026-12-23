@@ -207,7 +207,13 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     pub fn restore(&self) -> Result<RestoreReport, GuardError> {
         let begun = Instant::now();
         // Visible first: it matters most and must not wait on anything else.
-        let shown = self.shell.show_all();
+        // It is judged before auto-hide is put back, because that call
+        // (`ABM_SETSTATE`) waits on Explorer for as long as Explorer doesn't
+        // answer: judged after it, a frozen Explorer's taskbar was counted
+        // seen the moment Explorer woke (9,666 ms in, on a runner), and the
+        // watchdog never knew it had not been on screen.
+        let asked = self.shell.show_all();
+        let seen = asked.is_ok().then(|| self.wait_shown(begun));
         let (target, journal_was_corrupt) = match self.journal.read() {
             JournalRead::Missing => (None, false),
             JournalRead::Valid(journal) => (Some(journal.original_autohide), false),
@@ -220,8 +226,8 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
                 .write(&Journal::restored(autohide))
                 .map_err(GuardError::Journal)?;
         }
-        shown?;
-        let shown = self.wait_shown(begun);
+        asked?;
+        let shown = seen.unwrap_or(Shown::NoTaskbar);
         if target.is_none() && matches!(shown, Shown::Visible { .. }) {
             // The safety net is only needed while a journal exists, or while
             // the taskbar has not been seen on screen.
@@ -369,6 +375,9 @@ mod tests {
         available: Cell<bool>,
         /// How many shows Explorer drops before it acts on one.
         late_shows: Cell<u32>,
+        /// Explorer frozen: the auto-hide call waits until it wakes, and
+        /// then it acts on the shows it was sent.
+        frozen_until_setstate: Cell<bool>,
         calls: RefCell<Vec<&'static str>>,
     }
 
@@ -398,6 +407,10 @@ mod tests {
         }
         fn set_autohide(&self, on: bool) -> Result<(), GuardError> {
             self.check("set_autohide")?;
+            if self.frozen_until_setstate.take() {
+                self.late_shows.set(0);
+                self.primary_visible.set(true);
+            }
             self.autohide.set(on);
             Ok(())
         }
@@ -555,6 +568,29 @@ mod tests {
             "{:?}",
             report.shown
         );
+        Ok(())
+    }
+
+    /// Explorer frozen: the auto-hide call waits until it wakes. The
+    /// taskbar is judged before that call, so the restore knows it was not
+    /// on screen, and doesn't count it seen once Explorer wakes.
+    #[test]
+    fn a_frozen_explorer_is_judged_before_the_auto_hide_call_waits() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        shell.late_shows.set(u32::MAX);
+        shell.frozen_until_setstate.set(true);
+        let report = guard.restore()?;
+        assert!(
+            matches!(report.shown, Shown::NotVisible { .. }),
+            "{:?}",
+            report.shown
+        );
+        assert!(shell.primary_visible.get());
+        assert!(!shell.autohide.get());
         Ok(())
     }
 

@@ -543,6 +543,17 @@ Record 'Both processes killed: the sign-in safety net restores' {
     Assert-Restored
 }
 
+# The trial (docs/app-kickoff.md item 14): once it is over with no key the
+# dock doesn't start, the taskbar never hides, and only the license window
+# shows. The trial's start is written as if it began days ago.
+function Write-TrialStart([long]$AgoMs) {
+    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
+    # Run alone (-Only), this can come before anything has made the folder.
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
+}
+function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
+
 # KD-034: the dock and its watchdog both killed (the taskbar left hidden),
 # and by the next start the trial is over. That start shows no dock, so it
 # must put the taskbar back itself before anything else.
@@ -1297,16 +1308,6 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
 
-# The trial (docs/app-kickoff.md item 14): once it is over with no key the
-# dock doesn't start, the taskbar never hides, and only the license window
-# shows. The trial's start is written as if it began days ago.
-function Write-TrialStart([long]$AgoMs) {
-    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
-    # Run alone (-Only), this can come before anything has made the folder.
-    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
-    Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
-}
-function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
 function Assert-TaskbarStaysOn([int]$Ms) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $Ms) {
@@ -1549,8 +1550,17 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
     Wait-Until -TimeoutMs 300000 -What 'the uninstaller finished' -Condition { $uninstall.HasExited } | Out-Null
     $look = Wait-TaskbarSeen 10000
     Assert $look.Seen "the taskbar is not on screen after the uninstall: $($look.Said)"
-    # Seen once Explorer answered: then, and only then, the net may go.
-    Assert (-not (Test-RunOnceArmed)) 'the taskbar was seen, so no RunOnce entry should be left'
+    if (Test-RunOnceArmed) {
+        # The uninstaller gave up before Explorer woke, so it kept the net
+        # and its program. They must still be whole, and what Windows runs at
+        # the next sign-in must see the taskbar and take the net away.
+        Write-Host 'The uninstaller kept the safety net (Explorer was still frozen when it gave up)'
+        Assert (Test-Path $watchdogExe) 'the safety net was kept but its program was removed'
+        Start-Process -FilePath $watchdogExe -ArgumentList '--restore' -Wait -NoNewWindow
+        Assert (-not (Test-RunOnceArmed)) 'the sign-in restore saw the taskbar but left the safety net'
+    } else {
+        Write-Host 'The uninstaller saw the taskbar once Explorer woke and took the safety net away'
+    }
     Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
 }
 
