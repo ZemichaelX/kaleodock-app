@@ -260,8 +260,6 @@ pub use capture::watch;
 
 #[cfg(windows)]
 mod capture {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, PoisonError};
     use std::time::Duration;
 
     use tauri::AppHandle;
@@ -276,11 +274,10 @@ mod capture {
     use windows::core::{GUID, Result};
 
     use super::super::com::Com;
-    use super::super::{ring, sound};
+    use super::super::pages::Pages;
+    use super::super::sound;
     use super::{Meter, STEPS, Step};
 
-    /// A page that asks no more gets no more. It asks every two seconds.
-    const LEASE: i64 = 5_000;
     /// The sound Windows keeps for us between two steps, in 100 ns.
     const HELD: i64 = 5_000_000;
     /// `KSDATAFORMAT_SUBTYPE_IEEE_FLOAT`, and its tag in the older form.
@@ -288,47 +285,12 @@ mod capture {
     const TAG_FLOAT: u16 = 3;
     const TAG_LONG: u16 = 0xFFFE;
 
-    #[derive(Debug, Default)]
-    struct Pages {
-        /// By the window's label, until when.
-        until: Option<HashMap<String, i64>>,
-        runs: bool,
-    }
-
-    static PAGES: Mutex<Pages> = Mutex::new(Pages {
-        until: None,
-        runs: false,
-    });
+    static PAGES: Pages = Pages::new();
 
     /// The window `label` can see a Waveform, for the next few seconds.
     pub fn watch(app: &AppHandle, label: String) {
-        let mut pages = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
-        pages
-            .until
-            .get_or_insert_default()
-            .insert(label, ring::now() + LEASE);
-        if pages.runs {
-            return;
-        }
         let app = app.clone();
-        let started = std::thread::Builder::new()
-            .name("waveform".into())
-            .spawn(move || run(&app));
-        match started {
-            Ok(_) => pages.runs = true,
-            Err(err) => warn!(%err, "waveform: no thread"),
-        }
-    }
-
-    /// The windows to tell; none ends the thread.
-    fn watching() -> Vec<String> {
-        let mut pages = PAGES.lock().unwrap_or_else(PoisonError::into_inner);
-        let now = ring::now();
-        let until = pages.until.get_or_insert_default();
-        until.retain(|_, until| *until > now);
-        let labels: Vec<String> = until.keys().cloned().collect();
-        pages.runs = !labels.is_empty();
-        labels
+        PAGES.watch(label, "waveform", move || run(&app));
     }
 
     fn run(app: &AppHandle) {
@@ -337,7 +299,7 @@ mod capture {
         let mut ear: Option<Ear> = None;
         let mut steps = 0_u32;
         loop {
-            let labels = watching();
+            let labels = PAGES.watching();
             if labels.is_empty() {
                 break;
             }
