@@ -65,12 +65,27 @@ They read the shelf when they are made and again on `ShelfChanged`. Before the f
 Both are in the same "For the lead" commit as the commands, type-checked and linted for Windows. Neither has run on a real PC.
 
 - **Dragging a file out**: `drag_out(path)`, an OLE drag (`DoDragDrop`) with the shell's own data object for the file, which carries it as `CF_HDROP`, so any app takes it as it would from Explorer. It is offered as a copy or a link, never a move: the file stays where it is whatever takes it. It runs on a thread of its own (`shelf-drag`), never the UI thread, so the app goes on answering for as long as the file is held; OLE is started on that thread and ended when the drag is over. `shelf_drag` returns at once. One drag at a time: a second one asked for while one runs is dropped.
-  - Two guards against a drop nobody meant. If the button is already up when the drag would start, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer. And since Windows asks the dragging thread's own key state whether the button is still held, the drag's thread shares the UI thread's input (`AttachThreadInput`) for the length of the drag; if that can't be had, nothing is begun.
+  - Two guards against a drop nobody meant. If the button is already up when the drag would start, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer. And while the drag runs, whether the button is still held is read from the mouse itself (`GetAsyncKeyState`), not from the key state Windows passes to the drop source: that one is the dragging thread's own, and a thread made for the drag has never seen the button go down. Nothing is shared with the UI thread.
+  - The button is the mouse's main one: the right one where the user swapped the buttons in Windows (`GetSystemMetrics(SM_SWAPBUTTON)`), since Windows reports a held button by its physical side.
+  - The disk is asked again when the drag is asked for. A file that is gone is not carried, and the pages are told, so its row reads "Moved or deleted".
   - The command is `shelf_drag(path)`, and the page's `core.dragOut(path)`. Only `shelf::drag_path` decides which file: the path is checked against the shelf, so a page can't make the dock hand out a file that was not parked.
   - The log says how a drag ended ("taken", "let go or cancelled", "not begun"), never which file.
 - **Thumbnails**: `picture(path, 64)`, the shell's thumbnail for an image (`IShellItemImageFactory`, thumbnails only), as a PNG. `shelf_read` puts it in each image's `thumb` as a `data:` URL, for the first 12 images on the shelf; every other file, and an image the shell has no thumbnail of, shows its kind's icon. The pictures are read off the UI thread and are not kept or written anywhere.
 
 What to look at on its first run: that a drag from the flyout's panel starts while the web view still has the mouse (the page's `dragstart` is cancelled and the command sent; Windows' drag then takes the mouse over), that the page does not think the button is still down afterwards, and that `ui-stalls.log` stays empty across a long drag.
+
+### 5. A file moved or deleted in Explorer
+
+Nothing tells Kaleo when a parked file is moved or deleted, and it does not watch folders. The core asks the disk on every read of the shelf, and the page reads when a face is made, when the shelf changed, when its page comes back into sight, when the dock tile is pressed, and when a drag is refused because the file is gone. Never on a timer.
+
+### 6. The shelf's file is never written over unread
+
+`shelf.json` is read once at start-up.
+
+- Not there: an empty shelf.
+- There, and it can't be read just now (in use, no access, a slow drive): it is tried again every half second for three seconds, off the UI thread. What is parked meanwhile is kept in memory and joined to it when it is read. Nothing is written meanwhile.
+- Read, and not a shelf this build knows (damaged, or from another version), or still unreadable after the tries: it is moved to `shelf.set-aside-<time>.json` beside it, and the shelf starts empty.
+- If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is.
 
 ## Decisions
 

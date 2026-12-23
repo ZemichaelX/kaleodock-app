@@ -102,6 +102,43 @@ describe("the File shelf on the core", () => {
     expect(shelfLabel(ONE)).toBe("File shelf, 1 file");
   });
 
+  it("reads again when its page comes back into sight, so a file deleted meanwhile says so", async () => {
+    // KD-055: a parked file deleted in Explorer kept its name and size.
+    const { core } = shelfCore();
+    render(<ShelfWidget size="M" core={core} />);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(1);
+    const gone: ShelfView = {
+      ...FULL,
+      items: FULL.items.map((item, at) =>
+        at === 0 ? { ...item, size: "", detail: "Moved or deleted", glyph: "missing", missing: true } : item,
+      ),
+    };
+    core.read.mockImplementation(() => Promise.resolve(gone));
+    const sight = vi.spyOn(document, "visibilityState", "get");
+    sight.mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(core.read).toHaveBeenCalledTimes(1);
+    sight.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Moved or deleted")).toBeTruthy();
+    sight.mockRestore();
+  });
+
+  it("the dock's tile reads again when it is pressed", async () => {
+    const { core } = shelfCore();
+    const open = vi.fn();
+    render(<ShelfDockTile core={core} frame={frame} onOpen={open} />);
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button"));
+    await settle();
+    expect(core.read).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
   it("the flyout removes one link and clears all through the core", async () => {
     const { core } = shelfCore();
     render(<ShelfPanel core={core} />);

@@ -16,8 +16,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kaleo_core::shelf::{Found, Glyph, Shelf, ShelfView, view as shelf_view};
-use kaleo_core::win::shelf::{Dragged, drag_out, picture, this_thread};
+use kaleo_core::shelf::{
+    Carry, Found, Glyph, Loaded, Shelf, ShelfView, carry, loaded, view as shelf_view,
+};
+use kaleo_core::win::shelf::{Dragged, drag_out, picture};
 use tauri::AppHandle;
 use tracing::{info, warn};
 
@@ -27,7 +29,27 @@ struct Run {
     tell: fn(&AppHandle),
     file: PathBuf,
     shelf: Shelf,
+    saving: Saving,
 }
+
+/// Whether the shelf may be written to its file. The file is never
+/// written over unless it was read, was not there, or has been set aside
+/// under another name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Saving {
+    On,
+    /// The file could not be read yet and is being tried again. What is
+    /// parked meanwhile is kept in memory and joined to it.
+    Waiting,
+    /// The file could be neither read nor set aside. Nothing is written
+    /// while the dock runs, so the file stays as it is.
+    Off,
+}
+
+/// How often the file is tried again when it can't be read, and how long
+/// between tries: three seconds in all.
+const TRIES: u32 = 6;
+const BETWEEN_TRIES: std::time::Duration = std::time::Duration::from_millis(500);
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
 
@@ -46,28 +68,128 @@ fn now_ms() -> u64 {
         })
 }
 
-/// Loads the shelf from its file (a missing or damaged one is an empty
-/// shelf). `tell` is how the pages hear of a change. Called once at
-/// start-up, on the UI thread.
+/// One read of the shelf's file.
+fn read_file(file: &Path) -> Loaded {
+    match std::fs::read_to_string(file) {
+        Ok(text) => loaded(Ok(&text)),
+        Err(err) => loaded(Err(err.kind())),
+    }
+}
+
+/// Moves a file that could not be read out of the way, under a name that
+/// says when, so nothing is written over it. True when it is out of the
+/// way.
+fn set_aside(file: &Path) -> bool {
+    let aside = file.with_extension(format!("set-aside-{}.json", now_ms()));
+    match std::fs::rename(file, &aside) {
+        Ok(()) => {
+            warn!("shelf: its file could not be read and was set aside beside it");
+            true
+        }
+        Err(err) => {
+            warn!(%err, "shelf: its file could not be read or set aside; nothing is saved this run");
+            false
+        }
+    }
+}
+
+/// Loads the shelf from its file. `tell` is how the pages hear of a
+/// change. Called once at start-up.
+///
+/// Only a file that is not there is an empty shelf. One that is there
+/// and can't be read just now is tried again for a few seconds, off this
+/// thread; one that is not a shelf this build knows, or still can't be
+/// read after that, is set aside under another name. It is never written
+/// over.
 pub fn start(app: &AppHandle, tell: fn(&AppHandle)) {
     let file = taskbar_guard::paths::data_dir().join("shelf.json");
-    let shelf = std::fs::read_to_string(&file)
-        .map(|text| Shelf::from_json(&text))
-        .unwrap_or_default();
-    info!(files = shelf.entries().len(), "shelf: loaded");
-    // Start-up runs on the UI thread: a drag out shares its input.
-    let _ = UI_THREAD.set(this_thread());
+    let (shelf, saving) = match read_file(&file) {
+        Loaded::Shelf(shelf) => (shelf, Saving::On),
+        Loaded::SetAside => (
+            Shelf::default(),
+            if set_aside(&file) {
+                Saving::On
+            } else {
+                Saving::Off
+            },
+        ),
+        Loaded::TryAgain => (Shelf::default(), Saving::Waiting),
+    };
+    info!(files = shelf.entries().len(), ?saving, "shelf: loaded");
     *run() = Some(Run {
         app: app.clone(),
         tell,
-        file,
+        file: file.clone(),
         shelf,
+        saving,
     });
+    if saving == Saving::Waiting {
+        let spawned = std::thread::Builder::new()
+            .name("shelf-load".into())
+            .spawn(move || try_again(&file));
+        if let Err(err) = spawned {
+            warn!(%err, "shelf: no thread to try its file again; nothing is saved this run");
+            if let Some(run) = run().as_mut() {
+                run.saving = Saving::Off;
+            }
+        }
+    }
+}
+
+/// The file could not be read at start-up: tries again for a few seconds.
+/// Read, it is joined with what was parked meanwhile. Still unreadable,
+/// it is set aside.
+fn try_again(file: &Path) {
+    let mut read = Loaded::TryAgain;
+    for _ in 0..TRIES {
+        std::thread::sleep(BETWEEN_TRIES);
+        read = read_file(file);
+        if read != Loaded::TryAgain {
+            break;
+        }
+    }
+    let told = {
+        let mut guard = run();
+        let Some(run) = guard.as_mut() else {
+            return;
+        };
+        match read {
+            Loaded::Shelf(saved) => {
+                let parked = !run.shelf.entries().is_empty();
+                run.shelf = saved.joined(&run.shelf);
+                run.saving = Saving::On;
+                info!(
+                    files = run.shelf.entries().len(),
+                    "shelf: its file was read on a later try"
+                );
+                if parked {
+                    save(run);
+                }
+            }
+            Loaded::TryAgain | Loaded::SetAside => {
+                if set_aside(file) {
+                    run.saving = Saving::On;
+                    if !run.shelf.entries().is_empty() {
+                        save(run);
+                    }
+                } else {
+                    run.saving = Saving::Off;
+                }
+            }
+        }
+        (run.app.clone(), run.tell)
+    };
+    (told.1)(&told.0);
 }
 
 /// Writes the shelf beside its file and swaps it in, so a crash mid-way
-/// leaves the old file whole.
+/// leaves the old file whole. Nothing is written while the file on disk
+/// has not been read or set aside.
 fn save(run: &Run) {
+    if run.saving != Saving::On {
+        tracing::debug!(saving = ?run.saving, "shelf: not saved, its file was not read");
+        return;
+    }
     let beside = run.file.with_extension("json.new");
     let written = std::fs::write(&beside, run.shelf.to_json())
         .and_then(|()| std::fs::rename(&beside, &run.file));
@@ -167,9 +289,6 @@ pub fn pictures(view: &ShelfView) -> Vec<Option<String>> {
         .collect()
 }
 
-/// The UI thread's id, kept when the shelf starts there: a drag runs on a
-/// thread of its own and shares that thread's input for its length.
-static UI_THREAD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
 /// A drag out is under way. There is one mouse: one drag at a time.
 static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -192,13 +311,26 @@ impl Drop for DragOver {
 /// for while one is under way is dropped.
 pub fn drag(path: &str) {
     use std::sync::atomic::Ordering;
-    let Some(file) = drag_path(path) else {
-        warn!("shelf: a drag was asked for a file that is not parked, or is gone");
-        return;
+    let (decided, told) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        (carry(&run.shelf, path, find), (run.app.clone(), run.tell))
     };
-    let Some(ui_thread) = UI_THREAD.get().copied() else {
-        warn!("shelf: a drag was asked for before the shelf started");
-        return;
+    let file = match decided {
+        Carry::Yes => PathBuf::from(path),
+        Carry::Gone => {
+            // The page showed it as it last read it. It reads again, and
+            // the row says "Moved or deleted".
+            info!("shelf: a drag was asked for a file that is gone; the pages read again");
+            (told.1)(&told.0);
+            return;
+        }
+        Carry::NotParked => {
+            warn!("shelf: a drag was asked for a file that is not parked");
+            return;
+        }
     };
     if DRAGGING.swap(true, Ordering::SeqCst) {
         tracing::debug!("shelf: a drag is under way already; this one is dropped");
@@ -208,7 +340,7 @@ pub fn drag(path: &str) {
         .name("shelf-drag".into())
         .spawn(move || {
             let _over = DragOver;
-            match drag_out(&file, ui_thread) {
+            match drag_out(&file) {
                 Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
                 Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
                 Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
@@ -225,6 +357,8 @@ pub fn drag(path: &str) {
 /// the shelf and still there. A page can never make the dock hand out a
 /// file that was not parked.
 pub fn drag_path(path: &str) -> Option<PathBuf> {
-    let held = run().as_ref().is_some_and(|run| run.shelf.holds(path));
-    (held && find(path).is_some()).then(|| PathBuf::from(path))
+    let decided = run()
+        .as_ref()
+        .map_or(Carry::NotParked, |run| carry(&run.shelf, path, find));
+    (decided == Carry::Yes).then(|| PathBuf::from(path))
 }

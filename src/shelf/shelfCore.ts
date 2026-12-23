@@ -3,9 +3,13 @@ import type { ShelfActions, ShelfView } from "./types";
 
 // What the File shelf's widget, its dock tile and its flyout ask of the
 // core, and how they keep up with it: the shelf is read when a face is
-// made and again each time the core says it changed (a file parked, a
-// link taken off, Clear all). The links are Kaleo's own, kept by the
-// core; nothing here reads the disk.
+// made, each time the core says it changed (a file parked, a link taken
+// off, Clear all), when its page comes back into sight, and when the dock
+// tile is pressed. A file can be moved or deleted in Explorer at any time
+// and nothing says so: the core asks the disk on each read, so a file
+// that is gone reads "Moved or deleted" as soon as the shelf is looked at
+// again. The links are Kaleo's own, kept by the core; nothing here reads
+// the disk, and nothing reads on a timer.
 
 /** What the shelf asks of the core. */
 export interface ShelfCore {
@@ -45,6 +49,12 @@ export function useShelf(
   useEffect(() => {
     if (fixed) return undefined;
     ask();
+    // In sight again (the desktop was uncovered): what the disk holds
+    // may have changed meanwhile.
+    const seen = () => {
+      if (document.visibilityState === "visible") ask();
+    };
+    document.addEventListener("visibilitychange", seen);
     let gone = false;
     let stop: (() => void) | undefined;
     void core.listen(ask).then((unlisten) => {
@@ -54,6 +64,7 @@ export function useShelf(
     return () => {
       gone = true;
       asked.current += 1;
+      document.removeEventListener("visibilitychange", seen);
       stop?.();
     };
   }, [ask, core, fixed]);
@@ -63,9 +74,16 @@ export function useShelf(
       remove: core.remove,
       clearAll: core.clearAll,
       dragOut: core.dragOut,
-      open,
+      // The tile is looked at when it is pressed: it reads again, as the
+      // flyout it opens does when it is made.
+      open: open
+        ? () => {
+            if (!fixed) ask();
+            open();
+          }
+        : undefined,
     }),
-    [core, open],
+    [ask, core, fixed, open],
   );
   return { view: fixed ?? read, actions };
 }

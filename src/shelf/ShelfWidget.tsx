@@ -40,10 +40,10 @@ export function ShelfDockTile({
   onOpen?: () => void;
   view?: ShelfView;
 }) {
-  const { view } = useShelf(core, fixed);
+  const { view, actions } = useShelf(core, fixed, onOpen);
   return frame({
     label: shelfLabel(view),
-    ...(onOpen ? { onPress: onOpen } : {}),
+    ...(actions.open ? { onPress: actions.open } : {}),
     children: view ? <ShelfTile view={view} /> : null,
   });
 }

@@ -148,14 +148,24 @@ impl Shelf {
     /// The shelf from its saved file. A file that is damaged, from a
     /// newer version, or holds what is not a full path gives what can be
     /// read of it, never an error: an empty shelf is always a safe start.
+    /// Such a start must not be saved over the file: see [`loaded`].
     #[must_use]
     pub fn from_json(text: &str) -> Self {
-        let Ok(saved) = serde_json::from_str::<Saved>(text) else {
-            return Self::default();
-        };
+        Self::read_json(text).unwrap_or_default()
+    }
+
+    /// The shelf from its saved file, or `None` if the text is not a
+    /// shelf this build can read: damaged, or from another version.
+    #[must_use]
+    pub fn read_json(text: &str) -> Option<Self> {
+        let saved = serde_json::from_str::<Saved>(text).ok()?;
         if saved.v != VERSION {
-            return Self::default();
+            return None;
         }
+        Some(Self::from_saved(saved))
+    }
+
+    fn from_saved(saved: Saved) -> Self {
         let mut entries: Vec<Entry> = Vec::new();
         for entry in saved.files {
             if is_full_path(&entry.path)
@@ -168,6 +178,92 @@ impl Shelf {
         }
         entries.truncate(MAX);
         Self { entries }
+    }
+
+    /// The saved shelf, read late, with what was parked while it could
+    /// not be read: the saved links keep their places and the new ones go
+    /// on top, as if they had been parked on it.
+    #[must_use]
+    pub fn joined(mut self, parked_meanwhile: &Self) -> Self {
+        // Oldest first, so the newest ends on top.
+        for entry in parked_meanwhile.entries.iter().rev() {
+            self.add([entry.path.as_str()], entry.added_ms);
+        }
+        self
+    }
+}
+
+/// What reading the shelf's file at start-up came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Loaded {
+    /// The shelf: what the file held, or an empty one where there is no
+    /// file yet. It may be saved over the file.
+    Shelf(Shelf),
+    /// The file is there and could not be read just now (in use, no
+    /// access, a drive that is slow to wake). Try again for a few
+    /// seconds; nothing is written meanwhile.
+    TryAgain,
+    /// The file was read and is not a shelf this build knows: damaged, or
+    /// from another version. It is set aside under another name before
+    /// anything is saved, never written over.
+    SetAside,
+}
+
+/// What to make of one read of the shelf's file. Only a file that is not
+/// there is an empty shelf: any other failure leaves the file alone.
+#[must_use]
+pub fn loaded(read: Result<&str, std::io::ErrorKind>) -> Loaded {
+    match read {
+        Ok(text) => Shelf::read_json(text).map_or(Loaded::SetAside, Loaded::Shelf),
+        Err(std::io::ErrorKind::NotFound) => Loaded::Shelf(Shelf::default()),
+        Err(_) => Loaded::TryAgain,
+    }
+}
+
+/// Whether a row may be dragged out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carry {
+    /// It is on the shelf and the disk has it.
+    Yes,
+    /// It is on the shelf and the disk no longer has it: nothing is
+    /// carried, and the pages are told so the row reads "Moved or
+    /// deleted".
+    Gone,
+    /// It is not on the shelf: a page can never make the dock hand out a
+    /// file that was not parked.
+    NotParked,
+}
+
+/// Decides a drag out of `path`, asking the disk now (`find`), not what a
+/// page last read.
+#[must_use]
+pub fn carry(shelf: &Shelf, path: &str, find: impl Fn(&str) -> Option<Found>) -> Carry {
+    if !shelf.holds(path) {
+        Carry::NotParked
+    } else if find(path).is_some() {
+        Carry::Yes
+    } else {
+        Carry::Gone
+    }
+}
+
+/// A mouse button, as Windows names the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+}
+
+/// The physical button that does a drag: the left one, or the right one
+/// where the user swapped the buttons in Windows' mouse settings.
+/// `swapped` is that setting. Windows reports a held button by its
+/// physical side, so the side has to be asked for.
+#[must_use]
+pub fn drag_button(swapped: bool) -> MouseButton {
+    if swapped {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
     }
 }
 
@@ -478,6 +574,72 @@ mod tests {
         assert!(!shelf.remove(SHOT));
         shelf.clear();
         assert!(shelf.entries().is_empty());
+    }
+
+    #[test]
+    fn only_a_missing_file_is_an_empty_shelf() {
+        // KD-057: every read error was an empty shelf, and the next drop
+        // wrote over the list.
+        use std::io::ErrorKind;
+        assert_eq!(
+            loaded(Err(ErrorKind::NotFound)),
+            Loaded::Shelf(Shelf::default())
+        );
+        for kind in [
+            ErrorKind::PermissionDenied,
+            ErrorKind::TimedOut,
+            ErrorKind::Other,
+            ErrorKind::InvalidData,
+        ] {
+            assert_eq!(loaded(Err(kind)), Loaded::TryAgain, "{kind:?}");
+        }
+        // Read, but not a shelf this build knows: set aside, never
+        // written over.
+        assert_eq!(loaded(Ok("")), Loaded::SetAside);
+        assert_eq!(loaded(Ok("not json")), Loaded::SetAside);
+        assert_eq!(loaded(Ok(r#"{"v":2,"files":[]}"#)), Loaded::SetAside);
+        let saved = shelf(&[DECK, SHOT]);
+        assert_eq!(loaded(Ok(&saved.to_json())), Loaded::Shelf(saved));
+    }
+
+    #[test]
+    fn what_was_parked_while_the_file_could_not_be_read_joins_it() {
+        let saved = shelf(&[DECK, SHOT]);
+        let mut meanwhile = Shelf::default();
+        meanwhile.add([ZIP], NOW + 10);
+        meanwhile.add([DECK], NOW + 11);
+        let joined = saved.joined(&meanwhile);
+        // The new ones on top, newest first, and nothing twice.
+        assert_eq!(paths(&joined), [DECK, ZIP, SHOT]);
+    }
+
+    #[test]
+    fn a_file_that_is_gone_is_not_carried_and_one_not_parked_never_is() {
+        // KD-055: a parked file deleted in Explorer could still be dragged.
+        let shelf = shelf(&[DECK, SHOT]);
+        let disk = |path: &str| (path == DECK).then_some(Found::File(1));
+        assert_eq!(carry(&shelf, DECK, disk), Carry::Yes);
+        assert_eq!(carry(&shelf, SHOT, disk), Carry::Gone);
+        assert_eq!(
+            carry(&shelf, ZIP, |_| Some(Found::File(1))),
+            Carry::NotParked
+        );
+        // And the view says so for the one that is gone.
+        let view = view(&shelf, disk);
+        let gone = view.items.iter().find(|item| item.path == SHOT);
+        assert_eq!(
+            gone.map(|item| item.detail.as_str()),
+            Some("Moved or deleted")
+        );
+        assert_eq!(gone.map(|item| item.missing), Some(true));
+        assert_eq!(gone.map(|item| item.size.as_str()), Some(""));
+    }
+
+    #[test]
+    fn the_drag_s_button_follows_swapped_mouse_buttons() {
+        // KD-056: with the buttons swapped no drag started.
+        assert_eq!(drag_button(false), MouseButton::Left);
+        assert_eq!(drag_button(true), MouseButton::Right);
     }
 
     #[test]
