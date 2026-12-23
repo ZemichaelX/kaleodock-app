@@ -21,8 +21,9 @@ use std::cell::RefCell;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
+use kaleo_core::glass::{Shows, Surface, TextLook};
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -30,7 +31,9 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{CalendarView, WaitingWidget, WidgetView, WidgetsChanged, WidgetsView};
+use crate::ipc::{
+    CalendarView, WaitingWidget, WidgetLook, WidgetView, WidgetsChanged, WidgetsView,
+};
 
 pub const LABEL: &str = "widgets";
 
@@ -147,6 +150,7 @@ fn read_calendar() -> CalendarView {
 pub fn view() -> Option<WidgetsView> {
     with(|state| {
         let shown = state.layout.shown();
+        let mut looks = looks(&shown.items, state.area).into_iter();
         WidgetsView {
             items: shown
                 .items
@@ -157,6 +161,7 @@ pub fn view() -> Option<WidgetsView> {
                     size: item.size.into(),
                     x: item.x,
                     y: item.y,
+                    look: looks.next().flatten(),
                 })
                 .collect(),
             calendar: state.calendar.clone().unwrap_or_else(read_calendar),
@@ -174,6 +179,51 @@ pub fn view() -> Option<WidgetsView> {
                 .collect(),
         }
     })
+}
+
+/// Whether each of `items` can be read over the wallpaper where it is.
+fn looks(items: &[PlacedWidget], area: Option<(Rect, f64)>) -> Vec<Option<WidgetLook>> {
+    let Some((area, scale)) = area else {
+        return Vec::new();
+    };
+    let surfaces = items.iter().map(|item| {
+        let (left, top) = (
+            area.left + to_px(item.x, scale),
+            area.top + to_px(item.y, scale),
+        );
+        let (width, height) = item.size.dip();
+        Surface {
+            shows: Shows::Widget(item.kind, item.size),
+            area: Rect {
+                left,
+                top,
+                right: left + to_px(width, scale),
+                bottom: top + to_px(height, scale),
+            },
+        }
+    });
+    let looks = crate::glass::widget_looks(surfaces.collect());
+    let drawn = |look: TextLook| WidgetLook {
+        dark: look.tone.is_dark(),
+        guard: look.guard.unwrap_or(0),
+    };
+    looks.into_iter().map(|look| look.map(drawn)).collect()
+}
+
+/// The widgets whose tiles the dock shows.
+fn docked() -> Vec<WidgetKind> {
+    with(|state| {
+        let shown = state.layout.shown();
+        let docked = shown.items.iter().filter(|item| shown.docked(item.id));
+        docked.map(|item| item.kind).collect()
+    })
+    .unwrap_or_default()
+}
+
+/// The wallpaper, the glass or the tone changed: each widget looks again
+/// whether it can be read.
+pub fn desk_changed() {
+    publish();
 }
 
 /// Whether a widget of `kind` can be seen, on the desktop or in the dock.
@@ -690,7 +740,8 @@ fn publish() {
     crate::local::exports::wanted(&app, out(WidgetKind::ExportProgress));
     crate::local::ruler::wanted(out(WidgetKind::Ruler));
     crate::local::reference::wanted(&app, out(WidgetKind::ReferenceImage));
-    // The dock draws the pinned widgets' tiles.
+    // The dock draws the pinned widgets' tiles, and has to be read with them.
+    crate::tone::settle_dock(&app, Some(docked()));
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");
     }

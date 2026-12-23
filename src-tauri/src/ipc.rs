@@ -1536,6 +1536,20 @@ pub struct WidgetView {
     pub size: WidgetSize,
     pub x: i32,
     pub y: i32,
+    /// Where it can't be read as the desk is. Without one it is as the desk.
+    #[specta(optional)]
+    pub look: Option<WidgetLook>,
+}
+
+/// How a widget is drawn where the wallpaper behind it calls for more than
+/// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetLook {
+    pub dark: bool,
+    /// How much of glass/guard's colour lies over the wallpaper, in percent;
+    /// 0 is the style's own fill.
+    pub guard: u8,
 }
 
 /// How the user's regional format counts the calendar.

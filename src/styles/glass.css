@@ -87,8 +87,8 @@
   --kd-glass-fill: var(--kd-glass-guard);
 }
 
-/* In a tone the user asked for, against a wallpaper that calls for the other:
-   the guard lies over the style's own fill, since Dark guard alone leaves
+/* The same in a tone the user asked for, and for the Island and the toast
+   against a wallpaper that calls for the other: the guard lies over the style's own fill, since Dark guard alone leaves
    its ink at 3.8:1 over a bright wallpaper (kaleo_core::glass,
    Fills::guarded). */
 [data-asked] .kd-glass[data-guard],
@@ -97,6 +97,24 @@
   --kd-glass-under: var(--kd-glass-style);
 
   background: linear-gradient(var(--kd-glass-fill) 0 0), linear-gradient(var(--kd-glass-under) 0 0);
+}
+
+/* The dock, or a widget, whose texts can't be read on the style's own glass
+   where it is, in either tone: as much of glass/guard's colour as they need
+   (`--kd-guard`, from the token's 62% and 55% up), in place of the style's
+   fill. The core works it out for each one (kaleo_core::glass, text_look).
+   A widget in the other tone than the desk has `data-tone`. */
+[data-guarded] .kd-glass,
+.kd-glass[data-guarded] {
+  --kd-glass-fill: rgb(from var(--kd-glass-guard) r g b / var(--kd-guard));
+}
+
+.kd-widget[data-tone="light"] {
+  color-scheme: light;
+}
+
+.kd-widget[data-tone="dark"] {
+  color-scheme: dark;
 }
 
 /* Frost over the wallpaper: a small, already blurred picture of the whole

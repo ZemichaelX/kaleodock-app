@@ -1,7 +1,7 @@
 import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { frostAt } from "../glass/place";
+import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
@@ -192,11 +192,14 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             key={item.id}
             className="kd-widget kd-glass kd-glass-drop"
             data-size={item.size}
+            data-tone={item.look ? (item.look.dark ? "dark" : "light") : undefined}
+            data-guarded={item.look?.guard ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
             role="group"
             aria-label={`${nameOf(item.kind)} widget`}
             style={{
               ...frostAt(place.x + (dragging?.dx ?? 0), place.y + (dragging?.dy ?? 0)),
+              ...guardOf(item.look),
               left: place.x,
               top: place.y,
               transform: dragging ? `translate(${String(dragging.dx)}px, ${String(dragging.dy)}px)` : undefined,

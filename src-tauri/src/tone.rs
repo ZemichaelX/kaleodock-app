@@ -7,7 +7,8 @@
 //! when Windows broadcasts a settings change, which is how a new wallpaper,
 //! a slideshow step or a new app theme arrives. No polling. The picked tone
 //! goes to every web view as its `prefers-color-scheme` and to the native
-//! shadow.
+//! shadow. It is the desk's: the dock and each widget that can't be read in it
+//! where they are take the other one, or thicker glass (`crate::glass`).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
@@ -24,8 +25,9 @@ use std::time::Instant;
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::glass::{desk_look, popup_look};
 use kaleo_core::tone::Tone;
+use kaleo_core::widgets::WidgetKind;
 use kaleo_core::win::{screen, theme, wallpaper::Sampler};
-use tauri::{AppHandle, Manager, Theme};
+use tauri::{AppHandle, Manager, Theme, WebviewWindow};
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
@@ -111,34 +113,66 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         let behind = sampler.behind(request.monitor, request.area);
         let apps_dark = theme::apps_use_dark();
         let look = desk_look(crate::glass::settings(), behind, apps_dark);
-        crate::glass::looked(app, &sampler, request.monitor, look.guard, apps_dark);
         let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
+        let Request { monitor, area } = request;
+        let again = crate::glass::looked(app, &sampler, monitor, area, tone, apps_dark);
         let code = if tone.is_dark() { 2 } else { 1 };
-        if CURRENT.swap(code, Ordering::SeqCst) == code {
+        let toned = CURRENT.swap(code, Ordering::SeqCst) != code;
+        if toned {
+            info!(
+                ?tone,
+                ?reason,
+                light_contrast = contrast[0],
+                dark_contrast = contrast[1],
+                apps_dark,
+                "tone: picked"
+            );
+        } else {
             debug!(?tone, ?reason, ?contrast, "tone: unchanged");
-            continue;
         }
-        info!(
-            ?tone,
-            ?reason,
-            light_contrast = contrast[0],
-            dark_contrast = contrast[1],
-            apps_dark,
-            "tone: picked"
-        );
-        let handle = app.clone();
-        let _ = app.run_on_main_thread(move || apply(&handle, tone));
+        if toned || again {
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || apply(&handle, toned.then_some(tone)));
+        }
     }
 }
 
-/// Gives every web view the tone, and redraws the dock's shadow for it.
-fn apply(app: &AppHandle, tone: Tone) {
-    for window in app.webview_windows().values() {
-        if let Err(err) = window.set_theme(Some(theme_for(tone))) {
-            warn!(%err, label = window.label(), "tone: a window kept its old tone");
+/// Gives every web view a new `tone`, and lets the dock and the widgets see
+/// whether they can be read where they are.
+fn apply(app: &AppHandle, tone: Option<Tone>) {
+    if let Some(tone) = tone {
+        for window in app.webview_windows().values() {
+            if window.label() != crate::dock::LABEL {
+                give(window, tone);
+            }
         }
     }
+    settle_dock(app, None);
+    crate::widgets::desk_changed();
+}
+
+fn give(window: &WebviewWindow, tone: Tone) {
+    if let Err(err) = window.set_theme(Some(theme_for(tone))) {
+        warn!(%err, label = window.label(), "tone: a window kept its old tone");
+    }
+}
+
+/// The dock looks whether it can be read, with the widgets `docked` in it
+/// (`None`: the ones it had). Its page and its shadow take its tone. Main
+/// thread.
+pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
+    if !crate::glass::settle_dock(app, docked) {
+        return;
+    }
+    if let Some(window) = app.get_webview_window(crate::dock::LABEL) {
+        give(&window, dock());
+    }
     crate::dock::tone_changed();
+}
+
+/// The dock's own tone.
+pub fn dock() -> Tone {
+    crate::glass::dock_tone().unwrap_or_else(current)
 }
 
 fn theme_for(tone: Tone) -> Theme {
@@ -149,7 +183,7 @@ fn theme_for(tone: Tone) -> Theme {
     }
 }
 
-/// The tone now: the picked one, or Windows' app theme before the first
+/// The desk's tone now: the picked one, or Windows' app theme before the first
 /// pick or if the thread could not start.
 pub fn current() -> Tone {
     match CURRENT.load(Ordering::SeqCst) {
@@ -163,9 +197,14 @@ pub fn current() -> Tone {
     }
 }
 
-/// The theme a window made later (the previews, a menu) starts with.
-pub fn window_theme() -> Theme {
-    theme_for(current())
+/// The theme the window `label` starts with, if it is made later (the
+/// previews, a menu, the dock's page after it was lost).
+pub fn window_theme(label: &str) -> Theme {
+    theme_for(if label == crate::dock::LABEL {
+        dock()
+    } else {
+        current()
+    })
 }
 
 /// The look for a popup about to show at `rect` (physical pixels): read

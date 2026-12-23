@@ -1309,7 +1309,7 @@ impl DockController {
             glass.width(),
             glass.height(),
             placed.scale,
-            crate::tone::current().is_dark(),
+            crate::tone::dock().is_dark(),
         );
         match shadow.update(spec, glass) {
             Ok(Some(redraw)) => info!(

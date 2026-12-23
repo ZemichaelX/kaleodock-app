@@ -268,7 +268,7 @@ export const commands = {
 	 *  either.
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
-	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView | null>("get_widgets", undefined, options),
+	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView_Serialize | null>("get_widgets", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -797,7 +797,7 @@ export const commands = {
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */
-	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
+	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView_Serialize | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
 	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
 	/**
@@ -860,7 +860,7 @@ export const events = {
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
 	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
 	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
-	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
+	widgetsChanged: makeEvent<WidgetsChanged_Serialize, WidgetsChanged_Deserialize>("widgets-changed"),
 };
 
 /* Types */
@@ -2474,16 +2474,18 @@ export type GlassName = "clear" | "prism" | "frost" | "solid";
 export type GlassView = {
 	style: GlassName,
 	/**
-	 *  The user picked the tone: where it needs glass/guard, the guard lies
-	 *  over the style's own fill (`Fills::guarded`).
+	 *  The user picked the tone: where a popup, the Island or the toast needs
+	 *  glass/guard, the guard lies over the style's own fill
+	 *  (`Fills::guarded`).
 	 */
 	asked: boolean,
 	/**
-	 *  The dock needs glass/guard. The popups say for themselves
-	 *  (`GlassLook`).
+	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
+	 *  style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
+	 *  says for itself.
 	 */
-	guardDock: boolean,
-	/**  The widgets, the Island and the toast do. */
+	guardDock: number,
+	/**  The Island and the toast need glass/guard. */
 	guardDesk: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
@@ -2880,11 +2882,20 @@ export type LibraryAdded =
 /**  Where a widget goes: the desktop at a size, or the dock. */
 export type LibraryPlace = "s" | "m" | "l" | "dock";
 
-export type LibraryView = {
+export type LibraryView = LibraryView_Serialize | LibraryView_Deserialize;
+
+export type LibraryView_Deserialize = {
 	/**  Every kind on offer, in the registry's order. */
 	widgets: LibraryWidget[],
 	/**  The widgets that are out now. */
-	out: WidgetsView,
+	out: WidgetsView_Deserialize,
+};
+
+export type LibraryView_Serialize = {
+	/**  Every kind on offer, in the registry's order. */
+	widgets: LibraryWidget[],
+	/**  The widgets that are out now. */
+	out: WidgetsView_Serialize,
 };
 
 /**  A kind the app can draw. */
@@ -4834,27 +4845,87 @@ export type WebSearch = "google" | "bing" | "duckDuckGo";
 /**  A widget kind, as the UI sees it. */
 export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress";
 
+/**
+ *  How a widget is drawn where the wallpaper behind it calls for more than
+ *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+ */
+export type WidgetLook = {
+	dark: boolean,
+	/**
+	 *  How much of glass/guard's colour lies over the wallpaper, in percent;
+	 *  0 is the style's own fill.
+	 */
+	guard: number,
+};
+
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
 
 /**  One widget on the desktop, at DIP from the work area's top-left. */
-export type WidgetView = {
+export type WidgetView = WidgetView_Serialize | WidgetView_Deserialize;
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Deserialize = {
 	id: number,
 	kind: WidgetKind,
 	size: WidgetSize,
 	x: number,
 	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
+};
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Serialize = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+	x: number,
+	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
 };
 
 /**
  *  The desktop's widgets changed (one added, moved, resized or removed),
  *  or the regional format did.
  */
-export type WidgetsChanged = WidgetsView;
+export type WidgetsChanged = WidgetsChanged_Serialize | WidgetsChanged_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Deserialize = WidgetsView_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Serialize = WidgetsView_Serialize;
 
 /**  The desktop's widgets, back to front, and the calendar they count with. */
-export type WidgetsView = {
-	items: WidgetView[],
+export type WidgetsView = WidgetsView_Serialize | WidgetsView_Deserialize;
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Deserialize = {
+	items: WidgetView_Deserialize[],
+	calendar: CalendarView,
+	/**  Widgets pinned to the dock, by id, left to right. */
+	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
+	/**
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
+	 */
+	waiting: WaitingWidget[],
+};
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Serialize = {
+	items: WidgetView_Serialize[],
 	calendar: CalendarView,
 	/**  Widgets pinned to the dock, by id, left to right. */
 	dock: number[],
