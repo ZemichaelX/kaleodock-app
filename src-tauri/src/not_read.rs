@@ -13,20 +13,35 @@ use std::time::Duration;
 pub enum File {
     Settings,
     Alarms,
+    Calendar,
 }
 
-/// The toast's title and text for `files`. Without the settings nothing is
+/// The toast's title and text for `files`. It is headed "Kaleo Dock", and a
+/// title has one line of 282 px. Without the settings nothing is
 /// kept, so that says it all. Without the alarms' file the Alarm widgets
 /// still have their own list and ring: only what was missed isn't known.
+/// Without the calendar's link no event is known.
 fn words(files: &[File]) -> (&'static str, &'static str) {
     if files.contains(&File::Settings) {
         (
-            "Kaleo Dock can\u{2019}t read your settings right now",
+            "Can\u{2019}t read your settings right now",
             "Quit and start it again. Nothing you change now is kept.",
         )
+    } else if files.contains(&File::Calendar) {
+        if files.contains(&File::Alarms) {
+            (
+                "Can\u{2019}t read two of your files right now",
+                "Quit and start it again to see your events and missed alarms. Alarms still ring.",
+            )
+        } else {
+            (
+                "Can\u{2019}t read your calendar link right now",
+                "Quit and start it again to see your events.",
+            )
+        }
     } else {
         (
-            "Kaleo Dock can\u{2019}t read your missed alarms right now",
+            "Can\u{2019}t read your missed alarms right now",
             "Alarms still ring. Quit and start it again to see any you missed.",
         )
     }
@@ -91,5 +106,12 @@ mod tests {
         let alarms = words(&[File::Alarms]);
         assert!(alarms.0.contains("missed alarms"));
         assert!(!alarms.1.contains("kept"));
+        let calendar = words(&[File::Calendar]);
+        assert!(calendar.0.contains("calendar") && !calendar.1.contains("ring"));
+        let both = words(&[File::Calendar, File::Alarms]);
+        assert_eq!(words(&[File::Alarms, File::Calendar]), both);
+        assert!(both.1.contains("events") && both.1.contains("missed alarms"));
+        assert!(both.1.contains("still ring"));
+        assert_eq!(words(&[File::Calendar, File::Settings]), settings);
     }
 }
