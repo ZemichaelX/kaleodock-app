@@ -47,6 +47,11 @@ const TAKEN_OFF = {
   text: "Enter your license key to use Kaleo Dock here again.",
 };
 
+const UNREADABLE = {
+  title: "Kaleo Dock can’t read your license on this PC",
+  text: "Enter your license key to save it again.",
+};
+
 const PROBLEMS: Record<
   Notice,
   {
@@ -62,7 +67,7 @@ const PROBLEMS: Record<
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Remove a PC in Kaleo Dock settings on one of them, or contact support.`,
+      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Release a PC in its Kaleo Dock Settings, then try again.`,
   },
   offline: {
     icon: "alert-triangle",
@@ -80,6 +85,10 @@ const PROBLEMS: Record<
   takenOff: {
     icon: "alert-triangle",
     text: () => `${TAKEN_OFF.title}. ${TAKEN_OFF.text}`,
+  },
+  unreadable: {
+    icon: "alert-triangle",
+    text: () => `${UNREADABLE.title}. ${UNREADABLE.text}`,
   },
   misread: {
     icon: "close-circle",
@@ -319,7 +328,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
             disabled={busy}
             onClick={free}
           >
-            Free this PC
+            Release this PC
           </button>
         </div>
       </div>
@@ -384,7 +393,7 @@ function days(left: number): string {
 /**
  * The license window (Figma 640:46671 and 687:63742): the trial's days and
  * the key field while the trial runs, "Your 7 days are up" once it ended
- * with no key, "You’re all set" after activation, and the key with "Free
+ * with no key, "You’re all set" after activation, and the key with "Release
  * this PC" once licensed. What is in the way of a saved key (no
  * connection, a wrong clock, a full disk, too many PCs, or this PC taken
  * off it) has its own words, never "the trial is over". It tells the window its height so the window
@@ -460,6 +469,24 @@ export function LicenseWindow({
     content = (
       <Success core={core} max={view.max} devices={view.devices ?? null} />
     );
+  } else if (view.trouble === "unreadable") {
+    // Perhaps a paid key, and nobody can tell: no trial days, no "your 7
+    // days are up", with the dock on or off.
+    state = "unreadable";
+    content = (
+      <>
+        <h1 className="kd-lic-title">{UNREADABLE.title}</h1>
+        <p className="kd-lic-body">{UNREADABLE.text}</p>
+        <KeyForm
+          core={core}
+          label="License key"
+          problem={problem}
+          devices={null}
+          onProblem={setProblem}
+          onDone={done}
+        />
+      </>
+    );
   } else if (view.gated && view.trouble === "notSaved") {
     // Activated, but a new copy of the app wouldn't find the key yet. It is
     // saved again by itself, and then the dock starts.
@@ -479,8 +506,8 @@ export function LicenseWindow({
           Your key is on {view.devices?.used ?? 3} other PCs
         </h1>
         <p className="kd-lic-body">
-          Remove a PC in Kaleo Dock settings on one of them, then try again. Or
-          enter another key.
+          Release a PC in its Kaleo Dock Settings, then try again. Or enter
+          another key.
         </p>
         <KeyForm
           core={core}
@@ -550,7 +577,7 @@ export function LicenseWindow({
               setEntering(true);
             }}
           >
-            Enter key
+            Enter license key
           </button>
         </div>
       </>

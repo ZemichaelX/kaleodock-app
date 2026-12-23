@@ -631,6 +631,15 @@ pub const AFTER_ARG: &str = "--after";
 /// closed: frees this PC's spot on the key, if there is a key.
 pub const RELEASE_ARG: &str = "--release-license";
 
+/// The argument a copy started by the trial's end gets when the trial ran
+/// from memory: no file says that it is over, so the new copy is told.
+pub const TRIAL_OVER_ARG: &str = "--trial-over";
+
+/// The start of a trial that is just over at `now_ms`.
+pub fn trial_over_start(now_ms: i64) -> i64 {
+    now_ms.saturating_sub(i64::from(TRIAL_DAYS).saturating_mul(DAY_MS))
+}
+
 /// The value that goes with [`AFTER_ARG`].
 pub fn after_value(pid: u32, created: u64) -> String {
     format!("{pid}:{created}")
@@ -1542,6 +1551,20 @@ mod tests {
         ] {
             assert_eq!(http_date_ms(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_new_copy_told_the_trial_is_over_starts_with_it_over() {
+        let now = NOW_S * 1000;
+        let start = trial_start(Some(trial_over_start(now)), now);
+        assert_eq!(
+            standing_with_key(false, false, start, now),
+            Standing::TrialEnded
+        );
+        assert_eq!(
+            standing_with_key(false, false, start, now + DAY_MS),
+            Standing::TrialEnded
+        );
     }
 
     #[test]

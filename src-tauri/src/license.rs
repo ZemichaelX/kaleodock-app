@@ -152,9 +152,9 @@ struct State {
     trouble: Option<LicenseTrouble>,
     /// The state isn't in the file: when the last save failed.
     unsaved: Option<Instant>,
-    /// Neither file can be read: when they were last tried. The trial runs
-    /// from memory and nothing is written, until one can be read or a key
-    /// is typed.
+    /// Neither file can be read: when they were last tried. A trial runs
+    /// from memory, the license window asks for the key at every start, and
+    /// nothing is written until a file can be read or a key is typed.
     unread: Option<Instant>,
     /// When the trial's reminder was last put off, and for how long.
     remind: (Instant, Duration),
@@ -223,6 +223,13 @@ fn in_file(state: &State) -> bool {
         }
         Found::Nothing | Found::Unreadable => false,
     }
+}
+
+/// Whether the trial that just ended is one no file knows, so a new copy
+/// has to be told ([`license::TRIAL_OVER_ARG`]). Never with a key here or in
+/// a file: that is only safe to restart with once it is saved.
+fn from_memory(state: &State) -> bool {
+    state.stored.key.is_none() && !matches!(read(Duration::ZERO), Found::Saved { .. })
 }
 
 /// What is left of `pause` since `at`, in ms; 0 when it is over or never
@@ -339,14 +346,21 @@ fn prepare(stored: &mut Stored, now: i64) -> (String, bool) {
 /// with no key, or with a saved key the site has to check first.
 pub fn load() -> bool {
     let now = now_ms();
+    // A file that can be read knows better than what the last copy said.
+    let unsaved = || Stored {
+        trial_started_ms: std::env::args()
+            .any(|arg| arg == license::TRIAL_OVER_ARG)
+            .then(|| license::trial_over_start(now)),
+        ..Stored::default()
+    };
     let (mut stored, rewrite, unread) = match read(READ_PATIENCE) {
         Found::Saved { state, rewrite } => (state, rewrite, None),
-        Found::Nothing => (Stored::default(), true, None),
+        Found::Nothing => (unsaved(), true, None),
         Found::Unreadable => {
             warn!(
-                "license: the trial runs from memory and nothing is written until the saved state can be read"
+                "license: the saved state can't be read; the license window asks for the key, and nothing is written until it is typed or a file can be read"
             );
-            (Stored::default(), false, Some(Instant::now()))
+            (unsaved(), false, Some(Instant::now()))
         }
     };
     let (device, changed) = prepare(&mut stored, now);
@@ -433,12 +447,12 @@ pub fn gated() -> bool {
 /// Keeps the app's handle and starts the watcher: with the dock running
 /// it ends the trial on time and checks the key daily; with the dock held
 /// back for a saved key, it checks that key until the site answers. With
-/// the dock off, the license window opens. Returns whether the dock stays
-/// off.
+/// the dock off, or with license files that can't be read, the license
+/// window opens. Returns whether the dock stays off.
 pub fn start(app: &AppHandle) -> bool {
     let _ = APP.set(app.clone());
     let gated = gated();
-    if gated {
+    if gated || state().is_some_and(|state| state.unread.is_some()) {
         open(app);
     }
     match std::thread::Builder::new()
@@ -507,6 +521,9 @@ fn view_of(state: &State, now: i64) -> LicenseView {
 
 /// What the license window has to say about the key.
 fn trouble(state: &State) -> Option<LicenseTrouble> {
+    if state.unread.is_some() {
+        return Some(LicenseTrouble::Unreadable);
+    }
     if state.stored.key.is_none() {
         return state.stored.taken_off.then_some(LicenseTrouble::TakenOff);
     }
@@ -756,7 +773,7 @@ pub fn release_for_uninstall() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// "Free this PC": the site takes this PC off the key, and the key is
+/// "Release this PC": the site takes this PC off the key, and the key is
 /// forgotten here. `false` when the site wasn't reached: the key stays.
 pub fn free() -> bool {
     let Some(key) = state().and_then(|state| state.stored.key.clone()) else {
@@ -886,6 +903,8 @@ enum Next {
         days_left: u32,
     },
     End,
+    /// The same for a trial that no file knows.
+    EndFromMemory,
     /// A saved key the dock was held back for checked out.
     StartDock,
     Wait(i64),
@@ -903,6 +922,10 @@ fn next(now: i64) -> Next {
         restart @ (Next::End | Next::StartDock) => {
             if in_file(state) || (state.unsaved.is_none() && save(state)) {
                 return restart;
+            }
+            // Its save may never happen, and the trial has to end.
+            if matches!(restart, Next::End) && from_memory(state) {
+                return Next::EndFromMemory;
             }
             info!("license: the file doesn't have this license yet; no restart until it does");
             Next::Wait(LONGEST_WAIT_MS)
@@ -939,6 +962,9 @@ fn upkeep(now: i64) -> bool {
                 if let Found::Saved { state: stored, .. } = found {
                     state.stored = stored;
                     state.device = prepare(&mut state.stored, now).0;
+                    // With the dock off, it starts by itself if this license
+                    // allows it.
+                    state.rechecking = state.gated;
                 }
                 save(state);
             }
@@ -962,6 +988,10 @@ fn plan(state: &State, now: i64) -> Next {
             Some(key) => plan_key_check(key, state.gated, state.tried.map(|tried| tried.elapsed())),
             None => Next::Wait(LONGEST_WAIT_MS),
         },
+        // A trial: the files can be read again, and theirs still runs.
+        Standing::Trial { .. } | Standing::Licensed if state.gated && state.rechecking => {
+            Next::StartDock
+        }
         Standing::Trial {
             day,
             days_left,
@@ -990,7 +1020,6 @@ fn plan(state: &State, now: i64) -> Next {
                 license::next_reminder_ms(start, day).map_or(ends, |next| (next - at).min(ends)),
             )
         }
-        Standing::Licensed if state.gated && state.rechecking => Next::StartDock,
         Standing::Licensed => {
             let due =
                 state.stored.uninstalled || license::revalidate_due(state.stored.checked_ms, now);
@@ -1056,7 +1085,7 @@ fn remind(day: u32, days_left: u32) {
         text,
         vec![
             button("Buy a license", REMIND_BUY),
-            button("Enter key", REMIND_KEY),
+            button("Enter license key", REMIND_KEY),
         ],
     );
     if let Some(mut state) = state() {
@@ -1089,15 +1118,15 @@ fn watcher() {
             Next::Check(key) => check(&key),
             Next::StartDock => {
                 info!("license: the site confirmed the key; the dock starts");
-                restart();
+                restart(false);
                 return;
             }
             Next::Remind { day, days_left } => remind(day, days_left),
-            Next::End => {
+            end @ (Next::End | Next::EndFromMemory) => {
                 info!(
                     "license: no usable license (the trial is over, or the key couldn't be checked); the taskbar comes back"
                 );
-                restart();
+                restart(matches!(end, Next::EndFromMemory));
                 return;
             }
             Next::Wait(ms) => {
@@ -1111,8 +1140,9 @@ fn watcher() {
 /// Quits, which puts the taskbar back, and starts a new copy. The new
 /// copy is told which process this is (`--after pid:created`), and waits
 /// for it to finish quitting, taskbar back, before it shows anything: then
-/// it starts the dock or, with no key, only the license window.
-fn restart() {
+/// it starts the dock or, with no key, only the license window. `trial_over`
+/// tells it what no file says ([`license::TRIAL_OVER_ARG`]).
+fn restart(trial_over: bool) {
     static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let Some(app) = APP.get() else {
         return;
@@ -1130,6 +1160,9 @@ fn restart() {
                     .arg(license::after_value(std::process::id(), created));
             } else {
                 warn!("license: the new copy can't be told to wait for this one");
+            }
+            if trial_over {
+                command.arg(license::TRIAL_OVER_ARG);
             }
             if let Err(err) = command.spawn() {
                 warn!(%err, "license: no new copy; the taskbar comes back with the quit");
@@ -1233,7 +1266,7 @@ pub fn close() {
 pub fn start_dock() {
     if gated() {
         info!("license: activated; the dock starts");
-        restart();
+        restart(false);
     } else {
         close();
     }

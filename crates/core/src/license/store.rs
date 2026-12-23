@@ -255,6 +255,21 @@ mod tests {
     }
 
     #[test]
+    fn a_write_over_two_unreadable_files_makes_both_good_again() -> TestResult {
+        let dir = tempfile::tempdir()?;
+        let store = store(&dir);
+        store.write(&state("one"))?;
+        halve(&store.main)?;
+        halve(&store.copy)?;
+        assert_eq!(read(&store), Found::Unreadable);
+        store.write(&state("typed"))?;
+        assert_eq!(read(&store), saved("typed", false));
+        fs::remove_file(&store.main)?;
+        assert_eq!(read(&store), saved("typed", true), "the copy has it too");
+        Ok(())
+    }
+
+    #[test]
     fn a_missing_file_takes_a_key_from_the_copy_but_not_a_bare_trial() -> TestResult {
         let dir = tempfile::tempdir()?;
         let store = store(&dir);

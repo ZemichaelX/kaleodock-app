@@ -78,10 +78,10 @@ describe("LicenseWindow", () => {
     expect(document.activeElement).toBe(screen.getByLabelText("License key"));
     unmount();
 
-    // The trial over: the box comes with "Enter key", and so does the cursor.
+    // The trial over: the box comes with "Enter license key", and so does the cursor.
     render(<LicenseWindow core={fakeCore(ended)} view={ended} />);
     expect(document.activeElement).toBe(document.body);
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     expect(document.activeElement).toBe(screen.getByLabelText("License key"));
   });
 
@@ -115,7 +115,7 @@ describe("LicenseWindow", () => {
     expect(
       screen.getByText(/Your Windows taskbar is already back/),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     expect(screen.getByRole("heading").textContent).toBe(
       "Enter your license key",
     );
@@ -133,7 +133,7 @@ describe("LicenseWindow", () => {
     ],
     [
       "deviceLimit",
-      "This key is already active on 3 PCs. Remove a PC in Kaleo Dock settings on one of them, or contact support.",
+      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
     ],
     [
       "offline",
@@ -177,7 +177,7 @@ describe("LicenseWindow", () => {
         "The license check sends only your key and an anonymous device ID.",
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Free this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     await settle();
     expect(core.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toMatch(
@@ -234,7 +234,7 @@ describe("LicenseWindow", () => {
     render(<LicenseWindow core={core} view={full} />);
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("alert").textContent).toBe(
-      "This key is already active on 3 of 3 PCs. Remove a PC in Kaleo Dock settings on one of them, or contact support.",
+      "This key is already active on 3 of 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
     );
   });
 
@@ -242,7 +242,7 @@ describe("LicenseWindow", () => {
     const after = { ...ended, devices: { used: 2, max: 3 } };
     const core = fakeCore(after);
     render(<LicenseWindow core={core} view={after} />);
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByText("Your key is on 2 of 3 PCs.")).toBeTruthy();
   });
@@ -358,6 +358,39 @@ describe("a PC taken off its key", () => {
       screen.getByLabelText("License key").getAttribute("aria-invalid"),
     ).toBe("false");
     await activate("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /That key didn’t work/,
+    );
+  });
+});
+
+describe("a license that can't be read", () => {
+  const title = "Kaleo Dock can’t read your license on this PC";
+
+  it.each([
+    ["with the dock running", trial],
+    ["after the 7 days in memory", ended],
+  ])("asks for the key, %s", async (_, base) => {
+    const view = { ...base, trouble: "unreadable" as const };
+    const core = fakeCore(view);
+    render(<LicenseWindow core={core} view={view} />);
+    expect(screen.getByRole("heading").textContent).toBe(title);
+    expect(
+      screen.getByText("Enter your license key to save it again."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/Day \d of 7|7 days are up/)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+    fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
+    expect(core.open).toHaveBeenCalledWith("buy");
+    await activate("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("heading").textContent).toBe("You’re all set");
+  });
+
+  it("says why a typed key didn't work", async () => {
+    const view = { ...trial, trouble: "unreadable" as const };
+    render(<LicenseWindow core={fakeCore(view, "wrongKey")} view={view} />);
+    await activate("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("heading").textContent).toBe(title);
     expect(screen.getByRole("alert").textContent).toMatch(
       /That key didn’t work/,
     );

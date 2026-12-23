@@ -2424,6 +2424,9 @@ pub enum LicenseTrouble {
     NotSaved,
     /// The site took this PC off the key, and the key is forgotten here.
     TakenOff,
+    /// Neither license file can be read (a Windows password reset by an
+    /// administrator does that), so whether there is a key isn't known.
+    Unreadable,
 }
 
 /// "On 2 of 3 PCs".
@@ -2503,7 +2506,7 @@ async fn check_license() {
     }
 }
 
-/// Frees this PC from the key ("Free this PC"). `false` when the site
+/// Frees this PC from the key ("Release this PC"). `false` when the site
 /// wasn't reached, and the key stays.
 #[tauri::command]
 #[specta::specta]

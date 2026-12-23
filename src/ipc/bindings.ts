@@ -382,7 +382,7 @@ export const commands = {
 	 */
 	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
 	/**
-	 *  Frees this PC from the key ("Free this PC"). `false` when the site
+	 *  Frees this PC from the key ("Release this PC"). `false` when the site
 	 *  wasn't reached, and the key stays.
 	 */
 	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
@@ -2894,7 +2894,12 @@ export type LicenseTrouble =
  */
 "notSaved" | 
 /**  The site took this PC off the key, and the key is forgotten here. */
-"takenOff";
+"takenOff" | 
+/**
+ *  Neither license file can be read (a Windows password reset by an
+ *  administrator does that), so whether there is a key isn't known.
+ */
+"unreadable";
 
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
