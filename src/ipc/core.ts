@@ -19,6 +19,7 @@ import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
+import type { WallpapersCore } from "../wallpapers/core";
 import type {
   AlarmAnswer_Serialize,
   WidgetsView,
@@ -1118,6 +1119,22 @@ export const tauriLicenseCore: LicenseCore = {
 function send(command: Promise<unknown>) {
   void command.catch(() => undefined);
 }
+
+/** The Wallpapers page of the Settings window. */
+export const tauriWallpapersCore: WallpapersCore = {
+  read: () => commands.readWallpapers(),
+  listen: (next) =>
+    events.wallpapersChanged.listen((event) => {
+      next(event.payload);
+    }),
+  change: (change) => {
+    send(commands.changeWallpapers(change));
+  },
+  chooseFolder: (scene) => {
+    send(commands.chooseWallpaperFolder(scene));
+  },
+  picture: (id) => commands.wallpaperPicture(id).catch(() => null),
+};
 
 export const tauriSettingsCore: SettingsCore = {
   read: () => commands.readSettings(),

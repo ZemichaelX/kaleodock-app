@@ -280,6 +280,7 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    crate::wallpapers::configure(settings.wallpapers);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
     match build_and_run(
         &taskbar,
@@ -587,6 +588,7 @@ fn build_and_run(
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
             crate::update::start(app.handle());
+            crate::wallpapers::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);
             }

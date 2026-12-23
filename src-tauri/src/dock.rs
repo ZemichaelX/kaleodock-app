@@ -855,6 +855,8 @@ impl DockController {
                 self.place();
                 // A Keep awake whose time ran out while the PC slept ends now.
                 crate::keep_awake::check();
+                // A wallpaper that was due meanwhile comes up now.
+                crate::wallpapers::woke();
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}

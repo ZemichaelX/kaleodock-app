@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, show whether Keep awake and Warm screen are on, when Sleep timer and Do not disturb end and whether Clipboard history is paused (never what was copied), and stop an alarm that rings. Read, check for and restart to an update. Nothing else.",
+  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, show whether Keep awake and Warm screen are on, when Sleep timer and Do not disturb end and whether Clipboard history is paused (never what was copied), and stop an alarm that rings. Read, check for and restart to an update. Read and pick wallpapers, choose the folder they come from, and get a small picture of one. Nothing else.",
   "windows": [
     "settings"
   ],
@@ -34,6 +34,10 @@
     "allow-alarm-stop",
     "allow-read-update",
     "allow-check-update",
-    "allow-restart-to-update"
+    "allow-restart-to-update",
+    "allow-read-wallpapers",
+    "allow-change-wallpapers",
+    "allow-choose-wallpaper-folder",
+    "allow-wallpaper-picture"
   ]
 }

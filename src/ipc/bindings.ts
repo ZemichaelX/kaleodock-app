@@ -804,6 +804,19 @@ export const commands = {
 	checkUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_update", undefined, options),
 	/**  "Restart to update". */
 	restartToUpdate: (options?: InvokeOptions) => __TAURI_INVOKE<void>("restart_to_update", undefined, options),
+	/**
+	 *  The wallpapers as they are now; then the page follows
+	 *  [`WallpapersChanged`].
+	 */
+	readWallpapers: (options?: InvokeOptions) => __TAURI_INVOKE<WallpapersView_Serialize | null>("read_wallpapers", undefined, options),
+	changeWallpapers: (change: WallpaperChange, options?: InvokeOptions) => __TAURI_INVOKE<void>("change_wallpapers", { change }, options),
+	/**  Lets the user choose a folder in Windows' own dialog, for one Scene. */
+	chooseWallpaperFolder: (scene: WallpaperScene, options?: InvokeOptions) => __TAURI_INVOKE<void>("choose_wallpaper_folder", { scene }, options),
+	/**
+	 *  A small picture of one of the library's, or of the one that is up in the
+	 *  user's folder, as a `data:` URL.
+	 */
+	wallpaperPicture: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("wallpaper_picture", { id }, options),
 };
 
 /** Events */
@@ -851,6 +864,7 @@ export const events = {
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
 	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
+	wallpapersChanged: makeEvent<WallpapersChanged_Serialize, WallpapersChanged_Deserialize>("wallpapers-changed"),
 	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
 };
@@ -2023,6 +2037,16 @@ export type FlyoutView_Serialize = {
  */
 export type FocusApps = null;
 
+/**  How often the folder's next picture comes up. */
+export type FolderEvery = "never" | "halfHour" | "hour" | "day";
+
+/**  How the user's folder is doing. */
+export type FolderState = "reading" | "gone" | { pictures: {
+	count: number,
+	/**  Left out: only in the cloud, and showing one would download it. */
+	online: number,
+} };
+
 export type FoundKind = "app" | "file" | "folder" | 
 /**  A page of Windows Settings. */
 "setting";
@@ -2833,6 +2857,14 @@ export type LibraryView = {
 	widgets: LibraryWidget[],
 	/**  The widgets that are out now. */
 	out: WidgetsView,
+};
+
+export type LibraryWallpaper = {
+	id: string,
+	name: string,
+	set: WallpaperSet,
+	bytes: number,
+	state: WallpaperState,
 };
 
 /**  A kind the app can draw. */
@@ -3939,6 +3971,27 @@ export type RouterView_Serialize = {
 /**  The user measured something. */
 export type RulerChanged = MeasureView;
 
+/**  What a Scene shows. */
+export type ScenePick = ScenePick_Serialize | ScenePick_Deserialize;
+
+/**  What a Scene shows. */
+export type ScenePick_Deserialize = {
+	scene: WallpaperScene,
+	/**  The library's wallpaper; none for the user's folder. */
+	id?: string | null,
+	/**  The one it shows once that has downloaded. */
+	waitsFor?: string | null,
+};
+
+/**  What a Scene shows. */
+export type ScenePick_Serialize = {
+	scene: WallpaperScene,
+	/**  The library's wallpaper; none for the user's folder. */
+	id: string | null,
+	/**  The one it shows once that has downloaded. */
+	waitsFor: string | null,
+};
+
 /**  A screen whose brightness can be set (Brightness). */
 export type ScreenView = {
 	id: number,
@@ -4600,6 +4653,76 @@ export type WaitingWidget = {
 	id: number,
 	kind: WidgetKind,
 	size: WidgetSize,
+};
+
+export type WallpaperChange = 
+/**  One of the library's for one Scene; it downloads if it isn't here. */
+({ pick: {
+	scene: WallpaperScene,
+	id: string,
+} }) & { every?: never; folder?: never; shuffle?: never } | 
+/**  The folder that was chosen before, for one Scene. */
+({ folder: WallpaperScene }) & { every?: never; pick?: never; shuffle?: never } | ({ every: FolderEvery }) & { folder?: never; pick?: never; shuffle?: never } | ({ shuffle: boolean }) & { every?: never; folder?: never; pick?: never };
+
+/**  Why a wallpaper didn't download. */
+export type WallpaperFailure = "offline" | "busy" | "wrong" | "disk";
+
+export type WallpaperFolder = WallpaperFolder_Serialize | WallpaperFolder_Deserialize;
+
+export type WallpaperFolder_Deserialize = {
+	path: string,
+	state: FolderState,
+	/**  The file name of the picture that is up. */
+	picture?: string | null,
+};
+
+export type WallpaperFolder_Serialize = {
+	path: string,
+	state: FolderState,
+	/**  The file name of the picture that is up. */
+	picture: string | null,
+};
+
+/**  Whose wallpaper it is: a Scene's, or the desktop's with no Scene on. */
+export type WallpaperScene = "desktop" | "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
+
+/**  The set a wallpaper belongs to. */
+export type WallpaperSet = "desktop" | "focus" | "game" | "stream" | "chill" | "night" | "code" | "create" | "abstract" | "glass" | "nature" | "cities" | "space" | "minimal" | "classics";
+
+/**  Where a wallpaper is. */
+export type WallpaperState = "onPc" | 
+/**  In the release: it downloads when it is picked. */
+"away" | 
+/**  Downloading, 0 to 100. */
+({ coming: number }) & { failed?: never } | 
+/**  The last try. It is tried again when it is picked again. */
+({ failed: WallpaperFailure }) & { coming?: never };
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged = WallpapersChanged_Serialize | WallpapersChanged_Deserialize;
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged_Deserialize = WallpapersView_Deserialize;
+
+/**  Something about the wallpapers changed. */
+export type WallpapersChanged_Serialize = WallpapersView_Serialize;
+
+export type WallpapersView = WallpapersView_Serialize | WallpapersView_Deserialize;
+
+export type WallpapersView_Deserialize = {
+	library: LibraryWallpaper[],
+	scenes: ScenePick_Deserialize[],
+	folder?: WallpaperFolder_Deserialize | null,
+	every: FolderEvery,
+	shuffle: boolean,
+};
+
+export type WallpapersView_Serialize = {
+	library: LibraryWallpaper[],
+	scenes: ScenePick_Serialize[],
+	folder: WallpaperFolder_Serialize | null,
+	every: FolderEvery,
+	shuffle: boolean,
 };
 
 /**  Kaleo's warm tint now. */

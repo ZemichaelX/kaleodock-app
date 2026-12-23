@@ -17,11 +17,12 @@ use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::tray_places::TrayPlaces;
+use crate::wallpapers::WallpaperSettings;
 use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 12;
+pub const SETTINGS_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,6 +41,8 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// What each Scene shows, and the user's own folder.
+    pub wallpapers: WallpaperSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +220,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            wallpapers: WallpaperSettings::default(),
         }
     }
 }
@@ -335,6 +339,12 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v12 can look for updates by itself: on, to start.
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
+    }
+    if from < 13 {
+        // v13 keeps the wallpapers: each Scene's own, to start.
+        let wallpapers = serde_json::to_value(WallpaperSettings::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("wallpapers").or_insert(wallpapers);
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -923,13 +933,14 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":13,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true}}"#,
+                "updates":{"check":true},
+                "wallpapers":{"picks":{},"folder":null,"every":"day","shuffle":false}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
@@ -1011,6 +1022,21 @@ mod tests {
         assert_eq!(store.read()?.dock, DockSettings::default());
         assert_eq!(std::fs::read(store.path())?, old);
         assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_v12_file_gets_the_wallpapers_and_keeps_the_rest() -> TestResult {
+        let mut old = serde_json::to_value(Settings::default())?;
+        old["version"] = 12.into();
+        old["dock"]["size"] = "l".into();
+        old.as_object_mut()
+            .and_then(|old| old.remove("wallpapers"))
+            .ok_or("no wallpapers")?;
+        let (settings, from) = migrate(old)?;
+        assert_eq!(from, 12);
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert_eq!(settings.wallpapers, WallpaperSettings::default());
         Ok(())
     }
 
