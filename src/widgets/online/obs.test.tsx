@@ -186,7 +186,7 @@ describe("the widgets", () => {
 
   it("says when the longest one can't be read (KD-092)", async () => {
     draw("liveTimer", "L", fake(reading({ ...status, longestMs: null })).core);
-    expect(await screen.findByText(/Can't read the longest one right now\.$/)).toBeTruthy();
+    expect(await screen.findByText(/Longest one can't be read\.$/)).toBeTruthy();
   });
 
   it("pauses, and says so when OBS can't", async () => {

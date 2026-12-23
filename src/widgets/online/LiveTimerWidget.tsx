@@ -135,7 +135,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
           <span className="kd-w-caption kd-on-clip">
             {`Started ${since}.`}
             {longest === null
-              ? " Can't read the longest one right now."
+              ? " Longest one can't be read."
               : longest !== undefined && longest > going
                 ? ` Longest stream ${took(Math.floor(longest / 1000))}`
                 : ""}
