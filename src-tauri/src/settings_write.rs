@@ -4,20 +4,21 @@
 //! at a time and in the order they were made.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use kaleo_core::settings::{LoadOutcome, Settings, SettingsStore, SettingsWriter};
+use kaleo_core::widgets::FAR_ABOVE;
 use tracing::warn;
 
 static WRITER: OnceLock<Option<SettingsWriter>> = OnceLock::new();
 static SHUT: AtomicBool = AtomicBool::new(false);
-static NOT_ALL: AtomicBool = AtomicBool::new(false);
+static UNSEEN: AtomicU32 = AtomicU32::new(0);
 
 /// After the file's first read, before the first change: whether this run
-/// has the user's own settings.
-pub fn started(outcome: &LoadOutcome) {
+/// has the user's own settings, and all of them.
+pub fn started(outcome: &LoadOutcome, settings: &Settings) {
     SHUT.store(*outcome == LoadOutcome::UnreadableKept, Ordering::SeqCst);
-    NOT_ALL.store(!outcome.all_known(), Ordering::SeqCst);
+    UNSEEN.store(outcome.unseen(settings), Ordering::SeqCst);
 }
 
 /// This run started without the user's settings, so it saves none.
@@ -25,10 +26,31 @@ pub fn is_shut() -> bool {
     SHUT.load(Ordering::SeqCst)
 }
 
-/// The user may have widgets this run doesn't know of
-/// ([`LoadOutcome::all_known`]).
+/// The user may have widgets this run doesn't know of, numbered up to this
+/// one ([`LoadOutcome::unseen`]). 0 when it knows them all.
+pub fn unseen() -> u32 {
+    UNSEEN.load(Ordering::SeqCst)
+}
+
+/// The user may have widgets this run doesn't know of.
 pub fn not_all_known() -> bool {
-    NOT_ALL.load(Ordering::SeqCst)
+    unseen() > 0
+}
+
+/// Widget `id` was removed. While not all are known, what it kept stays on
+/// the PC, unseen, so its number is never another widget's.
+pub fn never_again(id: u32) {
+    let unseen = unseen();
+    if unseen == 0 || id <= unseen {
+        return;
+    }
+    UNSEEN.fetch_max(id, Ordering::SeqCst);
+    // Further up nothing of the run is saved.
+    if unseen < FAR_ABOVE {
+        change("widget numbers", move |settings| {
+            settings.lost_widgets = settings.lost_widgets.max(id);
+        });
+    }
 }
 
 /// Says once that this run keeps none of the user's changes, if so: the
