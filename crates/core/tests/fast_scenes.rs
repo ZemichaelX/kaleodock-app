@@ -85,10 +85,13 @@ impl App {
         self.writer.change_then(
             "scene",
             move |settings| {
-                let above = numbers
-                    .fetch_max(settings.highest_widget(), Ordering::SeqCst)
-                    .max(settings.highest_widget());
-                numbers.fetch_add(2, Ordering::SeqCst);
+                // As `widgets::take_numbers`: in one step, or a widget added
+                // between two would get a number the Scene takes.
+                let known = settings.highest_widget();
+                let taken = numbers.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |highest| {
+                    Some(highest.max(known) + 2)
+                });
+                let above = taken.unwrap().max(known);
                 settings.switch_scene(to, AREA, above)
             },
             move |saved| {
