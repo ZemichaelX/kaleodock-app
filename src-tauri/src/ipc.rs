@@ -4064,6 +4064,9 @@ pub struct ShelfContents {
     pub total: String,
     /// "3 files here, 1 missing", or empty with none.
     pub summary: String,
+    /// The shelf's file could be neither read nor set aside: what is
+    /// parked now is not kept after a restart, and the shelf says so.
+    pub not_kept: bool,
 }
 
 #[cfg(windows)]
@@ -4097,6 +4100,7 @@ impl ShelfContents {
             count: view.count,
             total: view.total,
             summary: view.summary,
+            not_kept: view.not_kept,
         }
     }
 }

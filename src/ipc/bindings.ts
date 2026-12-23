@@ -4201,6 +4201,11 @@ export type ShelfContents_Deserialize = {
 	total: string,
 	/**  "3 files here, 1 missing", or empty with none. */
 	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
 };
 
 /**
@@ -4216,6 +4221,11 @@ export type ShelfContents_Serialize = {
 	total: string,
 	/**  "3 files here, 1 missing", or empty with none. */
 	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
 };
 
 /**
