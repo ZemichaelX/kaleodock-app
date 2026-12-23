@@ -101,6 +101,30 @@ impl Desk {
         shown.or_else(|| self.file(self.library.own(scene)?))
     }
 
+    /// The downloads that [`Self::up`] may answer with for `scene`: each is
+    /// checked before one is set, away from the desk, as that reads them
+    /// whole. Never a file of the user's, nor one the installer brought.
+    #[must_use]
+    pub fn downloads(&self, scene: Scene) -> Vec<Download> {
+        let picked = match self.settings().shown(&self.library, scene) {
+            Some(Shown::Library(one)) => Some(one),
+            _ => None,
+        };
+        let own = self.library.own(scene).filter(|own| {
+            scene != Scene::Desktop && picked.is_none_or(|picked| picked.id != own.id)
+        });
+        picked
+            .into_iter()
+            .chain(own)
+            .flat_map(|one| [Shape::Wide, Shape::Ultrawide].map(|shape| one.file(shape)))
+            .map(|file| Download {
+                file: file.clone(),
+                path: self.downloaded.join(&file.file),
+            })
+            .filter(|download| download.path.is_file())
+            .collect()
+    }
+
     /// The picture that is up in the user's folder.
     #[must_use]
     pub fn folder_picture(&self) -> Option<PathBuf> {
@@ -218,6 +242,28 @@ impl Desk {
     /// A download ended.
     pub fn ended(&mut self, id: &str, how: Result<(), Failure>) {
         self.picks.ended(&self.library, id, how);
+    }
+}
+
+/// A file in the downloads' folder under a name from the list.
+#[derive(Debug)]
+pub struct Download {
+    pub file: File,
+    path: PathBuf,
+}
+
+impl Download {
+    /// Whether it still is what the list says. One that isn't is deleted,
+    /// so the page has it as not downloaded.
+    ///
+    /// # Errors
+    /// It can't be read, or not deleted. Nothing may set it then.
+    pub fn check(&self) -> io::Result<bool> {
+        let right = fetch::right(&self.file, &self.path)?;
+        if !right {
+            std::fs::remove_file(&self.path)?;
+        }
+        Ok(right)
     }
 }
 
@@ -350,41 +396,88 @@ mod tests {
         assert!(bench.desk.file(one).is_none());
     }
 
-    /// One that is on the PC is picked without a download, also after a
-    /// restart.
-    #[test]
-    fn a_download_is_made_once() {
+    /// A bench whose list has `picture` as the ultrawide [`AWAY`], downloaded
+    /// and shown by Focus. Also that file's path.
+    fn downloaded(picture: &[u8]) -> (Bench, PathBuf) {
         let mut bench = Bench::new();
         bench.desk.shape = Shape::Ultrawide;
-        let picture = vec![7; 100];
         let mut list: serde_json::Value =
             serde_json::from_str(include_str!("library.json")).unwrap();
         let mut name = String::new();
         for one in list["wallpapers"].as_array_mut().unwrap() {
             if one["id"] == AWAY {
                 let jpg = &mut one["variants"]["21:9"]["jpg"];
-                jpg["bytes"] = 100.into();
-                jpg["sha256"] = fetch::hash(&picture).into();
+                jpg["bytes"] = picture.len().into();
+                jpg["sha256"] = fetch::hash(picture).into();
                 name = jpg["file"].as_str().unwrap().into();
             }
         }
-        let library = Library::parse(&list.to_string()).unwrap();
-        bench.desk.library = library.clone();
+        bench.desk.library = Library::parse(&list.to_string()).unwrap();
         bench.desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
         let how = bench
             .desk
             .next_job()
             .unwrap()
-            .run(&mut Hands(picture), &mut |_| ());
+            .run(&mut Hands(picture.to_vec()), &mut |_| ());
         assert_eq!(how, Ok(()));
         bench.desk.ended(AWAY, how);
         assert_eq!(bench.up(Scene::Focus), name);
+        let path = bench.dir.path().join("wallpapers").join(name);
+        (bench, path)
+    }
 
+    fn checked(desk: &Desk, scene: Scene) -> Vec<bool> {
+        let downloads = desk.downloads(scene);
+        downloads.iter().map(|one| one.check().unwrap()).collect()
+    }
+
+    /// One that is on the PC is picked without a download, also after a
+    /// restart.
+    #[test]
+    fn a_download_is_made_once() {
+        let (bench, _) = downloaded(&[7; 100]);
         let mut again = open(&bench.dir, bench.desk.settings().clone());
-        again.library = library;
+        again.library = bench.desk.library.clone();
         again.pick(Scene::Code, Pick::Library(AWAY.into()));
         assert!(again.next_job().is_none());
         assert_eq!(again.up(Scene::Code), again.up(Scene::Focus));
+        assert_eq!(checked(&again, Scene::Code), [true]);
+        assert_eq!(again.up(Scene::Code), again.up(Scene::Focus));
+    }
+
+    /// Changed on the disk since: as long as before, shorter, or empty.
+    #[test]
+    fn a_download_that_is_another_file_now_is_deleted_and_can_come_again() {
+        for changed in [&[8; 100][..], &[7; 99], &[]] {
+            let (mut bench, path) = downloaded(&[7; 100]);
+            fs::write(&path, changed).unwrap();
+            assert_eq!(checked(&bench.desk, Scene::Focus), [false]);
+            assert!(!path.exists());
+            let desk = &mut bench.desk;
+            assert!(desk.file(desk.library.find(AWAY).unwrap()).is_none());
+            let own = desk.library.own(Scene::Focus).unwrap();
+            assert_eq!(desk.up(Scene::Focus), desk.file(own));
+            assert!(checked(desk, Scene::Focus).is_empty());
+            desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
+            assert_eq!(desk.next_job().unwrap().id, AWAY);
+        }
+    }
+
+    /// The user's folder and the installer's are never looked at, also with
+    /// a file of the same name.
+    #[test]
+    fn only_the_downloads_folder_is_checked() {
+        let (mut bench, path) = downloaded(&[7; 100]);
+        let mine = Path::new(&bench.mine()).join(path.file_name().unwrap());
+        fs::write(&mine, "x").unwrap();
+        let folder = bench.mine();
+        bench.desk.choose_folder(Scene::Focus, folder.clone());
+        bench.desk.choose_folder(Scene::Desktop, folder);
+        bench.read(0);
+        for scene in Scene::ALL {
+            assert!(checked(&bench.desk, scene).is_empty(), "{scene:?}");
+        }
+        assert!(mine.exists() && path.exists());
     }
 
     #[test]

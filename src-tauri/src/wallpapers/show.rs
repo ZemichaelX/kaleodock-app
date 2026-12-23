@@ -12,7 +12,7 @@ use kaleo_core::wallpapers::back::{Back, Keeper, Shown, journal_dir, owes};
 use kaleo_core::wallpapers::{InScenes, Pick, Scene};
 use tracing::{info, warn};
 
-use super::win::{run, with_run};
+use super::win::{run, tell, with_run};
 use crate::local::com::Com;
 
 /// What the thread is asked, one after the other.
@@ -127,18 +127,58 @@ fn answer(what: Do) {
 
 type Walls = Keeper<WindowsWalls>;
 
+/// Reads the downloads `scene` may show in full, once before one is set.
+/// Whether they may be: a wrong one is deleted by now, and one that can't be
+/// read or deleted is not to be set.
+fn sound(scene: Scene) -> bool {
+    let downloads = run()
+        .as_ref()
+        .map(|run| run.desk.downloads(scene))
+        .unwrap_or_default();
+    let mut gone = false;
+    let mut fine = true;
+    for one in downloads {
+        match one.check() {
+            Ok(true) => {}
+            Ok(false) => {
+                warn!(file = one.file.file, "wallpapers: a wrong file is deleted");
+                gone = true;
+            }
+            Err(err) => {
+                warn!(%err, file = one.file.file, "wallpapers: can't be checked, so not set");
+                fine = false;
+            }
+        }
+    }
+    if gone {
+        tell();
+    }
+    fine
+}
+
 /// Shows what the user picked for the desktop, or notes it for after the
 /// Scene. A folder that isn't read yet comes up once it is.
 fn desktop(keeper: &Walls) {
+    if !run().as_ref().is_some_and(|run| run.due) {
+        return;
+    }
+    let sound = sound(Scene::Desktop);
     let (file, folder) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {
             return;
         };
         let folder = run.desk.settings().picks.get(&Scene::Desktop) == Some(&Pick::Folder);
-        (run.desk.up(Scene::Desktop).filter(|_| run.due), folder)
+        (run.desk.up(Scene::Desktop), folder)
     };
+    if !sound {
+        with_run(|run| (run.due, run.refused) = (false, true));
+        return;
+    }
     let Some(file) = file else {
+        // A folder is still to be read; a deleted download is to be picked
+        // again.
+        with_run(|run| run.due &= folder);
         return;
     };
     let before = keeper.picked();
@@ -160,13 +200,21 @@ fn desktop(keeper: &Walls) {
 }
 
 fn in_scene(keeper: &Walls) {
+    let Some(on) = run().as_ref().map(|run| run.on) else {
+        return;
+    };
+    let sound = sound(on);
     let (file, ask_first) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {
             return;
         };
+        if run.on != on {
+            // Another came on meanwhile, and has asked for itself.
+            return;
+        }
         let may = run.desk.settings().in_scenes;
-        let file = (run.on != Scene::Desktop && may != InScenes::No)
+        let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
             .then(|| run.desk.up(run.on))
             .flatten();
         (file, may == InScenes::Ask)

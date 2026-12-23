@@ -71,8 +71,9 @@ impl File {
         format!("{RELEASE}/{}", self.file)
     }
 
-    /// Its path in `dir`, if it is there. A download is checked in full
-    /// before it gets its name, so its size is enough here.
+    /// Its path in `dir`, if it is there. Only its size is looked at, so
+    /// that the whole list is quick: a download is read in full before it
+    /// gets its name, and again before it is set ([`super::desk::Download`]).
     fn within(&self, dir: &Path) -> Option<PathBuf> {
         let path = dir.join(&self.file);
         fs::metadata(&path)
