@@ -441,6 +441,36 @@ describe("Apps", () => {
     expect(document.activeElement).toBe(first);
   });
 
+  it("forgets its place once the keyboard leaves the page, even for one of Kaleo's menus", async () => {
+    const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
+    const clock = { ...notepad, key: "aumid:clock", name: "Clock" };
+    const { core, emitKeys } = fakeCore([notepad, paint, clock]);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const first = screen.getByRole("button", { name: "Notepad, not running" });
+    const second = screen.getByRole("button", { name: "Paint, not running" });
+    act(() => {
+      emitKeys("firstApp");
+    });
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(second);
+    // A menu window takes the keyboard: the page loses it.
+    const hasFocus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    second.blur();
+    fireEvent.blur(window);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+    hasFocus.mockRestore();
+    // Back on the dock with no app focused: the first app, not the next.
+    act(() => {
+      emitKeys("nextApp");
+    });
+    expect(document.activeElement).toBe(first);
+  });
+
   it("opens the app's menu from the keyboard on Win+Alt+N", async () => {
     const paint = { ...notepad, key: "aumid:paint", name: "Paint" };
     const { core, emitKeys } = fakeCore([notepad, paint]);
