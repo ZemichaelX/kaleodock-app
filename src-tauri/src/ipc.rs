@@ -128,8 +128,11 @@ pub struct FocusApps;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum KeysTo {
-    /// Win+T: the first app, or the app after the one focused by the last
-    /// Win+T.
+    /// Win+T with another window in front: the first app, as the taskbar's
+    /// does.
+    FirstApp,
+    /// Win+T with the dock still in front from the last one: the app after
+    /// the one the keyboard is on, or the one the last Win+T focused.
     NextApp,
     /// Win+B: the tray's Hidden icons chevron, else its first tile.
     Tray,
