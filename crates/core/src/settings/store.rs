@@ -1,8 +1,8 @@
 //! settings.json on disk: read at the start, saved whole, and the copies
 //! beside it.
 //!
-//! - `settings.last-good.json`: the file as it was at the last start that
-//!   read all of it. Used when settings.json is damaged (KD-079).
+//! - `settings.last-good.json`: the file as it was at the last start or
+//!   Quit that read all of it. Used when settings.json is damaged (KD-079).
 //! - `settings.corrupt-<time>.json`: a damaged file, for support.
 //! - `settings.v<version>.json`: a newer version's file.
 
@@ -146,6 +146,22 @@ impl SettingsStore {
         self.path.with_file_name("settings.last-good.json")
     }
 
+    /// At a Quit, after the last change: copies the file, so that one
+    /// damaged later costs nothing of this run. Only when all of it can be
+    /// read, and never in a run that started without it ([`Self::shut`]).
+    pub fn keep_good_at_quit(&self) {
+        if self.is_shut() {
+            return;
+        }
+        match patiently(|| std::fs::read(&self.path)) {
+            Ok(bytes) if parse(&bytes).is_ok_and(|(known, _)| !known.given_up) => {
+                self.keep_good(&bytes);
+            }
+            Ok(_) => tracing::info!("settings: not all of it is readable, so no copy at the Quit"),
+            Err(err) => tracing::warn!(%err, "settings: no copy at the Quit"),
+        }
+    }
+
     fn keep_newer(&self, bytes: &[u8], version: u32) {
         let copy = self.newer_copy(version);
         if !copy.exists() && atomic::write(&copy, bytes).is_err() {
@@ -170,7 +186,7 @@ impl SettingsStore {
     }
 
     /// Keeps `bytes`, a settings file that was read whole. Written only when
-    /// it changed since the last start.
+    /// it changed since the last copy.
     fn keep_good(&self, bytes: &[u8]) {
         let copy = self.good_copy();
         let old = std::fs::read(&copy).unwrap_or_default();
