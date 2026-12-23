@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, FAR_ABOVE, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -60,6 +60,8 @@ struct State {
     watch: u32,
     dragging: bool,
     calendar: Option<CalendarView>,
+    /// The kinds the user removed one of in this run.
+    removed: Vec<WidgetKind>,
 }
 
 thread_local! {
@@ -213,11 +215,7 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let above = if crate::settings_write::not_all_known() {
-            FAR_ABOVE
-        } else {
-            0
-        };
+        let above = crate::settings_write::unseen();
         let added = state
             .layout
             .add_above(above, kind, size, dip_size(area, scale));
@@ -318,8 +316,15 @@ fn resize(id: u32, size: WidgetSize) {
 /// does.
 pub fn remove(id: u32) {
     let removed = with(|state| {
+        let kind = state
+            .layout
+            .items
+            .iter()
+            .find(|item| item.id == id)
+            .map(|item| item.kind);
         let removed = state.layout.remove(id);
         if removed {
+            state.removed.extend(kind);
             settle_and_save(state);
         }
         removed
@@ -328,6 +333,7 @@ pub fn remove(id: u32) {
     if removed {
         info!(id, "widgets: removed");
         crate::local::forget(id);
+        crate::settings_write::never_again(id);
         // Only removing the last one stops it: one that waits for room
         // goes on.
         if !with(|state| state.layout.works(WidgetKind::KeepAwake)).unwrap_or(false) {
@@ -650,6 +656,35 @@ fn clip() {
     }
 }
 
+/// Starts what the widgets that are out need, and ends the rest: what is
+/// kept for it (the games' times, the screen time) goes with its last
+/// widget. Not while the user may have one this run doesn't know of, unless
+/// they removed one of the kind.
+fn tell_wanted(app: &AppHandle) {
+    use crate::local::{claude, clips, exports, games, git, played, reference, ruler, usage};
+    let known = !crate::settings_write::not_all_known();
+    let removed = with(|state| state.removed.clone()).unwrap_or_default();
+    let tell = |kinds: &[WidgetKind], hear: &dyn Fn(bool)| {
+        if let Some(yes) = wanted(kinds, out, known, &removed) {
+            hear(yes);
+        }
+    };
+    tell(&[WidgetKind::RecentlyPlayed], &played::wanted);
+    let games = [WidgetKind::GameLibrary, WidgetKind::SessionTimer];
+    tell(&games, &games::wanted);
+    let times = [WidgetKind::ScreenTime, WidgetKind::QuickLauncher];
+    tell(&times, &usage::wanted);
+    tell(&[WidgetKind::ClaudeCode], &claude::wanted);
+    tell(&[WidgetKind::GitBranch], &git::wanted);
+    let clipboard = [WidgetKind::ClipboardHistory];
+    tell(&clipboard, &|yes| clips::wanted(app, yes));
+    let exporting = [WidgetKind::ExportProgress];
+    tell(&exporting, &|yes| exports::wanted(app, yes));
+    tell(&[WidgetKind::Ruler], &ruler::wanted);
+    let picture = [WidgetKind::ReferenceImage];
+    tell(&picture, &|yes| reference::wanted(app, yes));
+}
+
 fn publish() {
     let Some(app) = with(|state| state.app.clone()).flatten() else {
         return;
@@ -674,15 +709,7 @@ fn publish() {
         crate::calendar::For::Widgets,
         with(|state| crate::calendar::shown_by(&state.layout.items)).unwrap_or(false),
     );
-    crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
-    crate::local::games::wanted(out(WidgetKind::GameLibrary) || out(WidgetKind::SessionTimer));
-    crate::local::usage::wanted(out(WidgetKind::ScreenTime) || out(WidgetKind::QuickLauncher));
-    crate::local::claude::wanted(out(WidgetKind::ClaudeCode));
-    crate::local::git::wanted(out(WidgetKind::GitBranch));
-    crate::local::clips::wanted(&app, out(WidgetKind::ClipboardHistory));
-    crate::local::exports::wanted(&app, out(WidgetKind::ExportProgress));
-    crate::local::ruler::wanted(out(WidgetKind::Ruler));
-    crate::local::reference::wanted(&app, out(WidgetKind::ReferenceImage));
+    tell_wanted(&app);
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");

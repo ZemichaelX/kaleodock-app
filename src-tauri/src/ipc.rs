@@ -1584,7 +1584,7 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen. `all_known` is whether it is all the
-    /// user has ([`kaleo_core::settings::LoadOutcome::all_known`]).
+    /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
         layout: &kaleo_core::widgets::WidgetLayout,
@@ -6992,7 +6992,11 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept { version: 99, .. }
         ));
-        let view = WidgetsView::new(&settings.widgets, calendar.clone(), outcome.all_known());
+        let view = WidgetsView::new(
+            &settings.widgets,
+            calendar.clone(),
+            outcome.unseen(&settings) == 0,
+        );
         assert_eq!(serde_json::to_value(&view)?, file["view"]);
         assert!(!view.forget);
 
@@ -7000,7 +7004,39 @@ mod tests {
         store.save(&settings)?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert!(WidgetsView::new(&settings.widgets, calendar, outcome.all_known()).forget);
+        assert!(
+            WidgetsView::new(&settings.widgets, calendar, outcome.unseen(&settings) == 0).forget
+        );
+        Ok(())
+    }
+
+    /// KD-079: a damaged settings file costs no sticky note its text, at
+    /// that start or at the ones after it, with a good copy or without.
+    #[test]
+    fn a_damaged_settings_file_tells_the_page_to_forget_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kaleo_core::settings::{LoadOutcome, SettingsStore};
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../src/widgets/fixtures/newer-settings.json"
+        ))?;
+        let calendar: CalendarView = serde_json::from_value(file["view"]["calendar"].clone())?;
+        for good in [true, false] {
+            let dir = tempfile::tempdir()?;
+            let store = SettingsStore::in_dir(dir.path());
+            store.load();
+            if good {
+                store.load();
+            }
+            assert_eq!(store.good_copy().exists(), good);
+            std::fs::write(store.path(), b"{\"version\": 1, \"widg")?;
+            for start in 0..3 {
+                let (settings, outcome) = store.load();
+                let damaged = matches!(outcome, LoadOutcome::RecoveredFromCorrupt { .. });
+                assert_eq!(damaged, start == 0);
+                let known = outcome.unseen(&settings) == 0;
+                assert!(!WidgetsView::new(&settings.widgets, calendar.clone(), known).forget);
+            }
+        }
         Ok(())
     }
 

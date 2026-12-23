@@ -1154,6 +1154,47 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Assert-Restored
 }
 
+# KD-077 to KD-079. A start that reads the whole file keeps a copy; a
+# damaged file is replaced by it, and what widgets kept stays: here the
+# games' times, which an ordinary start without a games widget deletes.
+Record 'A damaged settings file costs neither the settings nor what widgets kept' {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $good = Join-Path $script:DataDir 'settings.last-good.json'
+    $games = Join-Path $script:DataDir 'games.json'
+    $before = if (Test-Path $file) { [IO.File]::ReadAllBytes($file) } else { $null }
+    try {
+        # A field from another build, one it doesn't know, and a choice it
+        # can't read: only the last is lost.
+        $json = '{"version": 12, "dock": {"size": "s", "hide": "sometimes", "later": 5}, "later": {"n": 1}, "widgets": {"items": []}, "apps": {"pinned": [], "importedTaskbarPins": true}}'
+        [IO.File]::WriteAllText($file, $json)
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        $saved = Get-Content $file -Raw | ConvertFrom-Json
+        Assert ($saved.dock.size -eq 's' -and $saved.later.n -eq 1) 'an odd field costs only itself'
+
+        [IO.File]::WriteAllText($file, $json.Replace('sometimes', 'never'))
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        Assert (Test-Path $good) 'a file read whole is copied'
+
+        [IO.File]::WriteAllBytes($file, [byte[]]::new(700))
+        [IO.File]::WriteAllText($games, '{}')
+        foreach ($start in 'the start with the damaged file', 'the one after it') {
+            $run = Start-Dock $dock
+            Start-Sleep -Seconds 2
+            Stop-Dock $dock $run.Process
+            $saved = Get-Content $file -Raw | ConvertFrom-Json
+            Assert ($saved.dock.size -eq 's') "the last good settings are used at $start"
+            Assert ($saved.lostWidgets -gt 0) "the file says that widgets may be missing at $start"
+            Assert (Test-Path $games) "what a widget kept is still there at $start"
+        }
+        Assert-Restored
+    } finally {
+        Remove-Item $good, $games -ErrorAction SilentlyContinue
+        if ($before) { [IO.File]::WriteAllBytes($file, $before) }
+    }
+}
+
 # "Hide the dock automatically" (dock.hide = "always"): the dock reserves
 # nothing and, once it has taken over, slides away until the pointer rests
 # at the screen edge. Hidden, its window keeps only a strip of at most
