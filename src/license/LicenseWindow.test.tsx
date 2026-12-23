@@ -283,6 +283,10 @@ describe("a saved key the site has to check", () => {
     const away = { ...check, trouble: "offline" as const };
     render(<LicenseWindow core={fakeCore(away)} view={away} />);
     expect(title()).toBe("Connect once to check your license");
+    // A wrong date can be why it can't connect.
+    expect(
+      screen.getByText(/Connect to the internet once and check this PC’s date/),
+    ).toBeTruthy();
     onlyWaits();
   });
 

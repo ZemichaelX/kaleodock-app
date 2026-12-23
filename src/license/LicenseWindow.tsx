@@ -503,7 +503,7 @@ export function LicenseWindow({
       ) : view.trouble === "offline" ? (
         <Waiting
           title="Connect once to check your license"
-          text="Kaleo Dock hasn’t been online for a while. Connect this PC to the internet once so it can check your key. The dock starts by itself when it’s done."
+          text="Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. The dock starts by itself when it’s done."
           keyHint={view.keyHint ?? null}
         />
       ) : (
