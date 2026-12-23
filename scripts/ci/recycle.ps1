@@ -111,6 +111,13 @@ function Get-SavedState {
     return ($files | ForEach-Object { "$($_.FullName.Substring($script:DataDir.Length)) $((Get-FileHash $_.FullName).Hash)" }) -join "`n"
 }
 
+# A saved state without license.json: the license watcher saves the latest
+# time it has seen each time it wakes (clock-rollback check), which is
+# neither a setting nor the app order. A change to it is still printed.
+function Get-UserState([string]$State) {
+    return (($State -split "`n") | Where-Object { $_ -notmatch '^\\?license\.json ' }) -join "`n"
+}
+
 # Which saved files differ between two states: each file's name, and for a
 # JSON file the names of the top-level keys whose values differ (names
 # only, never the values).
@@ -181,7 +188,11 @@ $timer.Start()
 [Windows.Forms.Application]::Run($form)
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-    $cover = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -PassThru
+    # Its own console window stays hidden: shown, it sat under the cover,
+    # and as the cover was ended it closed too, animating behind the dock
+    # for a few grabs (#0C0C0C behind the glass, runs 5 and 6 of the hidden
+    # job on d76db1b), which read as the dock not drawn.
+    $cover = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
     Wait-Until -TimeoutMs 15000 -What 'the cover window' -Condition {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI cover')
         $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
@@ -345,8 +356,8 @@ try {
         $stillAlive = @($old | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         $changed = $new.Count -gt 0 -and $old.Count -gt 0 -and @($new | Where-Object { $old -contains $_ }).Count -eq 0 -and $stillAlive.Count -eq 0
         $stateNow = Get-SavedState
-        $sameState = $stateNow -eq $stateBefore
-        if (-not $sameState) { Write-Host "  run ${n}: saved files changed: $(Compare-SavedState $stateBefore $stateNow)" }
+        $sameState = (Get-UserState $stateNow) -eq (Get-UserState $stateBefore)
+        if ($stateNow -ne $stateBefore) { Write-Host "  run ${n}: saved files changed: $(Compare-SavedState $stateBefore $stateNow)" }
 
         $problems = @()
         if (-not $recycled) {

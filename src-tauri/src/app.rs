@@ -137,25 +137,29 @@ const RESTORE_WAIT: std::time::Duration = std::time::Duration::from_secs(3);
 /// Puts the taskbar back as the app ends (quit, sign-out or shutdown). The
 /// calls still queued for Explorer are dropped, and the restore runs at
 /// once on a thread of its own, never behind one stuck on a hung Explorer.
+/// The restore returns once the taskbar is seen on screen (`Shown`).
+///
 /// If a taskbar change is still running (it holds the service), a fresh
-/// guard restores from the journal, as the panic hook does.
+/// guard restores from the journal at once, as the panic hook does; that
+/// change could still post its hide after, so once it has finished the
+/// service restores again, for good (`TaskbarService::end`). A change
+/// stuck on a hung Explorer runs past [`RESTORE_WAIT`]: the app ends
+/// without it, and the watchdog puts the taskbar back.
 pub fn restore_at_the_end(taskbar: &SharedTaskbar) {
     kaleo_core::win::shell_calls::close();
     let taskbar = Arc::clone(taskbar);
     let _ = kaleo_core::win::shell_calls::call_first(
         "put the taskbar back",
         RESTORE_WAIT,
-        move || match taskbar.try_lock() {
-            Ok(mut taskbar) => {
-                let _ = taskbar.restore();
-            }
-            Err(std::sync::TryLockError::Poisoned(taskbar)) => {
-                let _ = taskbar.into_inner().restore();
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                warn!("exit: a taskbar change is still running; restoring from the journal");
+        move || {
+            if matches!(taskbar.try_lock(), Err(std::sync::TryLockError::WouldBlock)) {
+                warn!(
+                    "exit: a taskbar change is still running; restoring from the journal, \
+                     then again once it has finished"
+                );
                 let _ = new_guard().restore();
             }
+            let _ = lock(&taskbar).end();
         },
         drop,
     );
