@@ -377,8 +377,8 @@ export const commands = {
 	 */
 	dragWidget: (dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_widget", { dragging }, options),
 	/**
-	 *  A right-click on a widget (or the menu key on it): its menu, at the
-	 *  pointer.
+	 *  A right-click on a widget: its menu, at the pointer. From the menu key,
+	 *  on the widget.
 	 */
 	openWidgetMenu: (id: number, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_widget_menu", { id, keyboard }, options),
 	/**
