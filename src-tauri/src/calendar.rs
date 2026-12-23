@@ -22,7 +22,9 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView, LinkLeft};
+use crate::ipc::{
+    AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView, LinkAnswer, LinkLeft,
+};
 
 const USER_AGENT: &str = concat!(
     "KaleoDock/",
@@ -383,14 +385,16 @@ pub fn month() -> AgendaView {
     }
 }
 
-/// Reads the calendar at `link` and, if it is one, keeps the link. `None`
-/// when it didn't load: nothing changes then.
-pub fn connect(link: &str) -> Option<AgendaView> {
-    let link = normalise(link)?;
-    let read = fetch(&link)?;
+/// Reads the calendar at `link` and, if it is one, keeps the link and tells
+/// the pages. Otherwise nothing changes.
+pub fn connect(link: &str) -> LinkAnswer {
+    let Some((link, read)) = normalise(link).and_then(|link| fetch(&link).map(|read| (link, read)))
+    else {
+        return LinkAnswer::NotLoaded;
+    };
     if let Err(err) = kept().save(&link) {
         warn!(%err, "calendar: link not saved");
-        return None;
+        return LinkAnswer::NotSaved;
     }
     info!("calendar: connected");
     let view = {
@@ -404,8 +408,8 @@ pub fn connect(link: &str) -> Option<AgendaView> {
     if let Some(reader) = READER.get() {
         reader.unpark();
     }
-    tell(view.clone());
-    Some(view)
+    tell(view);
+    LinkAnswer::Connected
 }
 
 /// Forgets the link and the events read with it. If the link can't be

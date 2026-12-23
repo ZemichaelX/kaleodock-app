@@ -172,6 +172,18 @@ mod tests {
     }
 
     #[test]
+    fn a_link_that_can_t_be_saved_leaves_no_copy() -> io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        // A folder in the file's place: nothing can be moved over it.
+        fs::create_dir(dir.path().join("calendar.json"))?;
+        let kept = KeptLink::at(dir.path().join("calendar.json"));
+        assert!(kept.save(LINK).is_err());
+        assert_eq!(fs::read_dir(dir.path())?.count(), 1);
+        assert_eq!(kept.load(), (None, None));
+        Ok(())
+    }
+
+    #[test]
     fn a_link_that_can_t_be_marked_is_said_to_return() -> io::Result<()> {
         let (dir, kept) = kept()?;
         // A folder in the mark's place: no file can be written there.
