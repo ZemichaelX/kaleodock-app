@@ -15,8 +15,9 @@
 //! "When a window is in the way" is the same, but only while a window's box
 //! overlaps the dock's ([`Event::Overlap`], from `win::in_the_way`):
 //!
-//! - One does: the dock hides at once, unless the pointer is on it or
-//!   something holds it. Then it waits as above.
+//! - One does for [`IN_THE_WAY_FOR`]: the dock hides, unless the pointer is
+//!   on it or something holds it. Then it waits as above. A window that is
+//!   gone again sooner leaves the dock where it is.
 //! - None does any more: [`RETURN_AFTER`] later a hidden dock comes back.
 //! - The edge and the shortcut bring it in over the window, and it hides
 //!   again as above.
@@ -30,6 +31,8 @@ use crate::settings::DockHide;
 pub const REVEAL_REST: Duration = Duration::from_millis(120);
 /// How long after the pointer leaves the dock it hides.
 pub const HIDE_AFTER: Duration = Duration::from_millis(800);
+/// How long a window is in the way before the dock hides.
+pub const IN_THE_WAY_FOR: Duration = Duration::from_millis(120);
 /// How long after the last window left the dock's place it comes back.
 pub const RETURN_AFTER: Duration = Duration::from_millis(800);
 /// The first hide after start: a little longer, so the dock is seen.
@@ -220,8 +223,7 @@ impl AutoHide {
         self.overlapped = over;
         if over {
             self.return_armed = None;
-            // Checked at once, as only the controller knows what holds it.
-            self.arm_hide(Duration::ZERO)
+            self.arm_hide(IN_THE_WAY_FOR)
         } else {
             self.hide_armed = None;
             self.arm_return()
@@ -596,14 +598,14 @@ mod tests {
         }
     }
 
-    /// Figma: "Hides as soon as any window's box overlaps the dock's box."
+    /// Not sooner: a window there for 40 ms must not take the dock away.
     #[test]
-    fn in_the_way_it_hides_as_soon_as_a_window_overlaps() -> TestResult {
+    fn in_the_way_it_hides_once_a_window_overlaps_for_120_ms() -> TestResult {
         let mut dock = clear();
         dock.step(Event::PointerEntered);
         assert_eq!(dock.step(Event::PointerLeft), Action::None);
         let timer = armed_hide(dock.step(Event::Overlap(true)))?;
-        assert_eq!(timer.after, Duration::ZERO);
+        assert_eq!(timer.after, Duration::from_millis(120));
         assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
         // Told again, nothing starts anew.
         assert_eq!(dock.step(Event::Overlap(true)), Action::None);
@@ -635,14 +637,18 @@ mod tests {
         Ok(())
     }
 
-    /// A window that only passes over never hides the dock late.
+    /// Gone before the 120 ms are over; the next one has its own 120 ms.
     #[test]
-    fn in_the_way_a_window_gone_again_leaves_a_held_dock() -> TestResult {
+    fn in_the_way_a_window_that_only_passes_leaves_the_dock() -> TestResult {
         let mut dock = clear();
         let timer = armed_hide(dock.step(Event::Overlap(true)))?;
         assert_eq!(dock.step(Event::Overlap(false)), Action::None);
         assert!(!dock.hide_pending(timer.token));
+        let next = armed_hide(dock.step(Event::Overlap(true)))?;
+        assert_eq!(next.after, IN_THE_WAY_FOR);
         assert_eq!(dock.step(hide_check(timer.token)), Action::None);
+        assert!(!dock.hidden());
+        assert_eq!(dock.step(hide_check(next.token)), Action::Hide);
         Ok(())
     }
 
