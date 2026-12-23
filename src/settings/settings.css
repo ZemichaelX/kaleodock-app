@@ -13,6 +13,12 @@ body:has(.kd-set) {
   --kd-surface-cover: var(--kd-glass-guard);
 }
 
+/* It can be moved over anything, and Dark guard's own 55% leaves its captions
+   at 3.4:1 over a bright window. */
+.kd-set[data-tone="dark"] {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 70%);
+}
+
 .kd-set {
   display: flex;
   flex-direction: column;

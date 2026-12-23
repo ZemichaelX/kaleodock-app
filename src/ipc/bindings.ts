@@ -2458,13 +2458,13 @@ export type GithubStreakReading_Serialize = {
 export type GlassChanged = GlassView;
 
 /**
- *  How a popup draws its glass: the tone picked from what is behind it,
- *  and whether that patch is mixed enough to need the guard fill (the
- *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
  */
 export type GlassLook = {
 	dark: boolean,
-	guard: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
 };
 
 /**  A glass style, as the pages name it. */

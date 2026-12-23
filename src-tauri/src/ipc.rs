@@ -1150,14 +1150,14 @@ pub enum FlyoutContent {
     Ghost { name: String, icon: Option<String> },
 }
 
-/// How a popup draws its glass: the tone picked from what is behind it,
-/// and whether that patch is mixed enough to need the guard fill (the
-/// Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+/// How a popup draws its glass: the tone picked from what is behind it, and
+/// the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GlassLook {
     pub dark: bool,
-    pub guard: bool,
+    /// As [`WidgetLook`] has it.
+    pub guard: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with

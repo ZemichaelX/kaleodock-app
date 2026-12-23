@@ -13,9 +13,9 @@
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
 //! before it shows: `look_behind` reads the screen where it will be, cell
-//! by cell, and `kaleo_core::glass::popup_look` chooses its tone and, on a
-//! mixed patch, glass/guard. Its UI sets it on its root (`data-tone`,
-//! `data-guard`), over the default above.
+//! by cell, and `kaleo_core::glass::popup_look` chooses its tone and, where
+//! its texts can't be read otherwise, how much glass/guard. Its UI sets it on
+//! its root (`data-tone`, `data-guarded`), over the default above.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -23,7 +23,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::glass::{desk_look, popup_look};
+use kaleo_core::glass::{PopupLook, desk_look, popup_look};
 use kaleo_core::tone::Tone;
 use kaleo_core::widgets::WidgetKind;
 use kaleo_core::win::{screen, theme, wallpaper::Sampler};
@@ -211,30 +211,35 @@ pub fn window_theme(label: &str) -> Theme {
 /// from the screen there, which must not hold the popup itself (it is
 /// hidden or veiled). While the surfaces are solid the popup is too, and
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
-/// with guard. `what` names the popup in the log.
+/// with guard. `what` is the popup's name: its own texts are the ones that
+/// have to be read there.
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     if crate::solid::wanted() {
         return GlassLook {
             dark: current().is_dark(),
-            guard: false,
+            guard: 0,
         };
     }
     let started = Instant::now();
     let cell = u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1);
     let cells = screen::cells_in(rect, cell);
-    let look = popup_look(crate::glass::settings(), &cells, theme::apps_use_dark());
+    let settings = crate::glass::settings();
+    let apps_dark = theme::apps_use_dark();
+    let PopupLook { look, worst } =
+        popup_look(settings, &cells, apps_dark, what, crate::glass::SCENE);
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,
         tone = ?look.tone,
-        guard = look.guard,
-        worst = look.worst,
+        guard = look.guard.is_some(),
+        worst,
+        percent = look.guard,
         cells = cells.len(),
         read_us,
         "popup tone: picked"
     );
     GlassLook {
         dark: look.tone.is_dark(),
-        guard: look.guard,
+        guard: look.guard.unwrap_or(0),
     }
 }

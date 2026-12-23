@@ -55,7 +55,7 @@ pub fn settings_changed(app: &AppHandle) {
         // behind it would be itself.
         let look = crate::ipc::GlassLook {
             dark: crate::tone::current().is_dark(),
-            guard: false,
+            guard: 0,
         };
         crate::menu::retone(look);
         crate::preview::retone(look);
