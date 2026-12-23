@@ -18,6 +18,8 @@ import type { IslandCore } from "../island/Island";
 import type { NotificationsListCore } from "../notifications/BellPanel";
 import type { BellCore } from "../notifications/bellCore";
 import type { ShelfCore } from "../shelf/shelfCore";
+import type { PrivacyCore } from "../privacy/privacyCore";
+import type { LanguageCore, LanguageListCore } from "../language/languageCore";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
@@ -238,6 +240,19 @@ export interface TrayCore extends IconCore {
    */
   bell?: BellCore;
   openBell?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The "in use" dots (Figma 462:27378): which app uses the camera, the
+   * microphone or location. Missing where they can't be read: the tray
+   * then has no such tile.
+   */
+  privacy?: PrivacyCore;
+  /**
+   * The input language (Figma 462:27428): the installed keyboard layouts,
+   * and a click on the tile, which opens their list above it or closes
+   * it. Missing where there is none: the tray then has no language tile.
+   */
+  language?: LanguageCore;
+  openLanguage?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -289,6 +304,8 @@ export interface ControlCore extends IconCore {
   notifications?: NotificationsListCore;
   /** The File shelf, for its flyout. Missing where there is none. */
   shelf?: ShelfCore;
+  /** The keyboard layouts, for the language tile's list. Missing where there is none. */
+  language?: LanguageListCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -477,6 +494,23 @@ export const tauriTray: TrayCore = {
       }),
   },
   openBell: (anchor, keyboard) => commands.openBell(anchor, keyboard),
+  privacy: {
+    read: () => commands.privacyView(),
+    listen: (hear) =>
+      events.privacyChanged.listen((event) => {
+        hear(event.payload);
+      }),
+    showFlyout: (anchor) => commands.showPrivacyFlyout(anchor),
+    openSettings: () => commands.privacyOpenSettings(),
+  },
+  language: {
+    read: () => commands.languageView(),
+    listen: (hear) =>
+      events.languageChanged.listen((event) => {
+        hear(event.payload);
+      }),
+  },
+  openLanguage: (anchor, keyboard) => commands.openLanguage(anchor, keyboard),
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -563,9 +597,21 @@ const tauriNotificationsList: NotificationsListCore = {
   },
 };
 
+/** The keyboard layouts (src/language), for the list in the popups' window. */
+const tauriLanguageList: LanguageListCore = {
+  read: () => commands.languageView(),
+  listen: (hear) =>
+    events.languageChanged.listen((event) => {
+      hear(event.payload);
+    }),
+  pick: (id) => commands.languageSwitch(id),
+  openSettings: () => commands.languageOpenSettings(),
+};
+
 export const tauriControlCore: ControlCore = {
   notifications: tauriNotificationsList,
   shelf: tauriShelf,
+  language: tauriLanguageList,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,

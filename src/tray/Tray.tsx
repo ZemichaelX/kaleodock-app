@@ -7,6 +7,8 @@ import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { BellIcon, bellLabel } from "../notifications/BellIcon";
 import { useBell, type BellCore } from "../notifications/bellCore";
+import { PrivacyTile } from "../privacy/PrivacyTile";
+import { LanguageTile } from "../language/LanguageTile";
 import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
@@ -547,7 +549,18 @@ export function Tray({ core }: TrayProps) {
       data-dragging={order.dragging ? "" : undefined}
       {...order.handlers}
     >
+      {/* Figma "Dock - taskbar parts" 461:27193: the dots for a sensor in
+          use come first, the input language after other apps' icons. Like
+          the bell, neither is one of the tiles the user orders. */}
+      {core.privacy ? <PrivacyTile core={core.privacy} hideTooltip={core.hideTooltip} /> : null}
       <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
+      {core.language && core.openLanguage ? (
+        <LanguageTile
+          core={core.language}
+          open={panel?.kind === "language" && panel.stage !== "leave"}
+          onOpen={core.openLanguage}
+        />
+      ) : null}
       {order.shown.map(tile)}
       {core.bell && core.openBell ? (
         <BellTile

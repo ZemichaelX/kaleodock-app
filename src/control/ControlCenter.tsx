@@ -16,6 +16,8 @@ import "./ControlCenter.css";
 const BellPanel = lazy(() => import("../notifications/BellPanel"));
 // And the File shelf's flyout, when its tile first opens it.
 const ShelfPanel = lazy(() => import("../shelf/ShelfWidget"));
+// And the keyboard layouts, when the language tile first opens them.
+const LanguagePanel = lazy(() => import("../language/LanguagePanel"));
 
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
@@ -516,6 +518,8 @@ const PANELS = {
   notifications: { className: "cc cc-notifications", label: "Notifications" },
   // The File shelf's flyout, from its tile in the dock: its own card too.
   shelf: { className: "cc cc-shelf", label: "File shelf" },
+  // The keyboard layouts, from the tray's language tile: its own card too.
+  language: { className: "cc cc-language", label: "Keyboard" },
 } as const;
 
 /** The tray's panels; Start search draws itself (src/search). */
@@ -592,6 +596,11 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "shelf" && core.shelf ? (
         <Suspense fallback={null}>
           <ShelfPanel core={core.shelf} inPanel />
+        </Suspense>
+      ) : null}
+      {panel.kind === "language" && core.language ? (
+        <Suspense fallback={null}>
+          <LanguagePanel core={core.language} onPicked={close} />
         </Suspense>
       ) : null}
     </section>

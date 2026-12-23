@@ -164,6 +164,29 @@ export const commands = {
 	 *  moment and the page only says "mine". Gives how many are new.
 	 */
 	shelfTakeDropped: (options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_take_dropped", undefined, options),
+	/**  The dots now, for the dock's page when it loads. */
+	privacyView: (options?: InvokeOptions) => __TAURI_INVOKE<PrivacyView>("privacy_view", undefined, options),
+	/**
+	 *  The pointer rested on the dots: "In use now" beside `anchor`, the tile
+	 *  in the dock window. `hide_tooltip` takes it away.
+	 */
+	showPrivacyFlyout: (anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_privacy_flyout", { anchor }, options),
+	/**  A click on the dots: Windows' own privacy settings. */
+	privacyOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("privacy_open_settings", undefined, options),
+	/**  The layouts now, for a page that loads. */
+	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
+	/**
+	 *  A layout was picked in the list: the app in front is asked to type in
+	 *  it, as Win + Space does. Only a layout Windows lists is asked for.
+	 */
+	languageSwitch: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("language_switch", { id }, options),
+	/**  "Language settings" in the list: Windows' own page. */
+	languageOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("language_open_settings", undefined, options),
+	/**
+	 *  A click on the language tile (or Enter on it): the list of layouts
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 */
+	openLanguage: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_language", { anchor, keyboard }, options),
 	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
@@ -911,6 +934,7 @@ export const events = {
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
+	languageChanged: makeEvent<LanguageChanged_Serialize, LanguageChanged_Deserialize>("language-changed"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
@@ -921,6 +945,7 @@ export const events = {
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
+	privacyChanged: makeEvent<PrivacyChanged, PrivacyChanged>("privacy-changed"),
 	referenceChanged: makeEvent<ReferenceChanged, ReferenceChanged>("reference-changed"),
 	rulerChanged: makeEvent<RulerChanged, RulerChanged>("ruler-changed"),
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
@@ -2062,7 +2087,12 @@ export type FlyoutContent_Deserialize =
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
-{ kind: "ghost"; name: string; icon?: string | null };
+{ kind: "ghost"; name: string; icon?: string | null } | 
+/**
+ *  "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+ *  camera, the microphone or location, over the tray's dots.
+ */
+{ kind: "inUse"; rows: PrivacyRow[] };
 
 /**  What the flyout window shows. */
 export type FlyoutContent_Serialize = 
@@ -2080,7 +2110,12 @@ export type FlyoutContent_Serialize =
  *  An app dragged off the dock: its icon (a data URL, when Windows gave
  *  one) in a faded tile, with "Let go to cancel" under it.
  */
-{ kind: "ghost"; name: string; icon: string | null };
+{ kind: "ghost"; name: string; icon: string | null } | 
+/**
+ *  "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+ *  camera, the microphone or location, over the tray's dots.
+ */
+{ kind: "inUse"; rows: PrivacyRow[] };
 
 /**
  *  `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -2844,6 +2879,54 @@ export type KeysTo =
  *  front: the UI puts keyboard focus where it says.
  */
 export type KeysToDock = KeysTo;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged = LanguageChanged_Serialize | LanguageChanged_Deserialize;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged_Deserialize = LanguageView_Deserialize;
+
+/**  The input language or the installed layouts changed. */
+export type LanguageChanged_Serialize = LanguageView_Serialize;
+
+/**  One installed keyboard layout (`kaleo_core::language::Layout`). */
+export type LanguageLayout = {
+	id: number,
+	/**  "ENG". */
+	short: string,
+	/**  "US", or empty. */
+	region: string,
+	/**  "EN". */
+	badge: string,
+	/**  "English (United States)". */
+	name: string,
+	/**  "US keyboard". */
+	keyboard: string,
+};
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView = LanguageView_Serialize | LanguageView_Deserialize;
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView_Deserialize = {
+	layouts: LanguageLayout[],
+	active?: number | null,
+};
+
+/**
+ *  The installed layouts, in Windows' order, and the one the app in front
+ *  types in. With one layout the tray has no language tile.
+ */
+export type LanguageView_Serialize = {
+	layouts: LanguageLayout[],
+	active: number | null,
+};
 
 /**  Whether an address the user typed can be followed. */
 export type LatencyFound = { result: "host"; host: string } | 
@@ -3778,7 +3861,12 @@ export type PanelKind =
 /**  The notifications list (Figma 463:27308), from the tray's bell. */
 "notifications" | 
 /**  The File shelf's flyout (Figma 932:41930), from its tile in the dock. */
-"shelf";
+"shelf" | 
+/**
+ *  The keyboard layouts (Figma "Language flyout" 462:27482), from the
+ *  tray's language tile.
+ */
+"language";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -3790,7 +3878,9 @@ export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" |
 /**  The tray's bell. */
 "bell" | 
 /**  The File shelf's tile in the dock. */
-"shelf";
+"shelf" | 
+/**  The tray's language tile. */
+"language";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
@@ -3967,6 +4057,26 @@ export type PreviewTile = {
 	 *  peeking in at a side) shows the app's icon in its place.
 	 */
 	shown: boolean,
+};
+
+/**  A sensor came into use, or the last app let go of one 3 s ago. */
+export type PrivacyChanged = PrivacyView;
+
+/**  One sensor in use and the apps that use it ("Google Meet, Zoom"). */
+export type PrivacyRow = {
+	sensor: PrivacySensor,
+	apps: string,
+};
+
+/**  What an app can be using: the tray shows a dot for each. */
+export type PrivacySensor = "camera" | "microphone" | "location";
+
+/**
+ *  The tray's "in use" dots (`kaleo_core::privacy::View`): one per row.
+ *  No rows: the tile is not there.
+ */
+export type PrivacyView = {
+	rows: PrivacyRow[],
 };
 
 /**

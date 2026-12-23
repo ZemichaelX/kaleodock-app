@@ -34,6 +34,8 @@ mod icon_drag;
 mod island;
 #[cfg(windows)]
 mod keep_awake;
+#[cfg(windows)]
+mod language;
 mod library;
 #[cfg(windows)]
 mod license;
@@ -53,6 +55,8 @@ mod popups;
 mod preload;
 #[cfg(windows)]
 mod preview;
+#[cfg(windows)]
+mod privacy;
 #[cfg(windows)]
 mod quiet;
 #[cfg(windows)]

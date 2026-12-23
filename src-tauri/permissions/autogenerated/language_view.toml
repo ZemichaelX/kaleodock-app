@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-language-view"
+description = "Enables the language_view command without any pre-configured scope."
+commands.allow = ["language_view"]
+
+[[permission]]
+identifier = "deny-language-view"
+description = "Denies the language_view command without any pre-configured scope."
+commands.deny = ["language_view"]
