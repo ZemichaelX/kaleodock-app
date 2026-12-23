@@ -2681,6 +2681,20 @@ pub struct AgendaView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgendaChanged(pub AgendaView);
 
+/// A Scene that starts with a timer came on (Focus and Create). The
+/// Island's page hears it and starts the timer (src/island/startTimer.ts):
+/// that Scene's Focus widget's when `focus_widget` names one, so the
+/// widget on the desk and the Island count the same timer, else the
+/// Island's own, `minutes` long. A timer that already runs is left alone.
+/// Sent where Scenes are switched (lane 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandStartTimer {
+    pub minutes: u32,
+    /// The id of the Scene's Focus widget; `None` when the user took it off.
+    pub focus_widget: Option<u32>,
+}
+
 /// "Next event on the Island" was switched in Settings: on or off.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandNextEventChanged(pub bool);
@@ -7107,6 +7121,7 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         IslandNextEventChanged,
+        IslandStartTimer,
         AlarmAnswered,
         AlarmsRinging,
         AlarmsMissed,

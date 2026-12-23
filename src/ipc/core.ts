@@ -1200,6 +1200,11 @@ export const tauriIslandCore: IslandCore = {
   minutesToFull: () => commands.readMinutesToFull(),
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
+  // A Scene that starts with a timer came on: the Island's page starts it.
+  onStartTimer: (listener) =>
+    events.islandStartTimer.listen((event) => {
+      listener({ minutes: event.payload.minutes, focusWidget: event.payload.focusWidget ?? null });
+    }),
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {

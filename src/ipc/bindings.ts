@@ -934,6 +934,7 @@ export const events = {
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
@@ -2820,6 +2821,44 @@ export type IslandPanelClosed = null;
  *  hidden.
  */
 export type IslandShown = boolean;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent where Scenes are switched (lane 5).
+ */
+export type IslandStartTimer = IslandStartTimer_Serialize | IslandStartTimer_Deserialize;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent where Scenes are switched (lane 5).
+ */
+export type IslandStartTimer_Deserialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget?: number | null,
+};
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent where Scenes are switched (lane 5).
+ */
+export type IslandStartTimer_Serialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget: number | null,
+};
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;
