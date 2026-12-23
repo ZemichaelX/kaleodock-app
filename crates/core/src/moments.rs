@@ -170,8 +170,8 @@ pub struct Moments {
     meeting: Option<Meeting>,
     /// Do Not Disturb as Windows last said. `None` until it has.
     quiet: Option<bool>,
-    /// The value Kaleo asked for and Windows has not confirmed yet.
-    asked: Option<bool>,
+    /// What Kaleo asked for and Windows has not confirmed yet.
+    asked: Option<Asked>,
     /// Do Not Disturb is on because Kaleo turned it on, and the user has
     /// not switched it since.
     ours: bool,
@@ -186,6 +186,16 @@ pub struct Moments {
     /// Kaleo's last switch did not land.
     missed: bool,
     player: Player,
+}
+
+/// What Kaleo asked Windows for and has no answer to yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Asked {
+    on: bool,
+    /// An earlier ask of Kaleo's for the other value was still unanswered
+    /// when this one was made: Windows may yet say that one landed. That
+    /// is Kaleo's own doing arriving late, not the user's hand (KD-106).
+    earlier: bool,
 }
 
 /// The call and the music, for "Pause music when a call starts".
@@ -219,12 +229,29 @@ impl Moments {
                 self.settle(&mut actions);
             }
             Event::Quiet(on) => {
-                let echo = self.asked == Some(on);
+                let echo = self.asked.is_some_and(|asked| asked.on == on);
                 let changed = self.quiet.is_some_and(|was| was != on);
                 self.quiet = Some(on);
                 if echo {
                     self.asked = None;
                     self.missed = false;
+                } else if let Some(Asked {
+                    on: wanted,
+                    earlier: true,
+                }) = self.asked
+                {
+                    // Kaleo's own earlier ask landing late: a moment
+                    // began and ended before Windows answered to its
+                    // beginning. Not the user's hand. What Kaleo wants
+                    // now is asked for once more, in case the first time
+                    // was dropped while Windows was still busy; asked
+                    // twice, it lands once.
+                    self.asked = Some(Asked {
+                        on: wanted,
+                        earlier: false,
+                    });
+                    actions.push(Action::SetQuiet(wanted));
+                    return actions;
                 } else if changed {
                     // Not what Kaleo asked for: the user switched it by
                     // hand. It is theirs from here.
@@ -319,7 +346,7 @@ impl Moments {
     /// Do Not Disturb is on, or about to be: what Kaleo asked for counts
     /// before Windows has confirmed it.
     fn is_on(&self) -> bool {
-        self.asked.or(self.quiet) == Some(true)
+        self.asked.map(|asked| asked.on).or(self.quiet) == Some(true)
     }
 
     fn holds_meeting(&self) -> bool {
@@ -373,7 +400,12 @@ impl Moments {
 
     fn ask(&mut self, on: bool, actions: &mut Vec<Action>) {
         self.missed = false;
-        self.asked = Some(on);
+        // The ask before this one, for the other value, has no answer
+        // yet: its answer may still come, after this ask.
+        let earlier = self
+            .asked
+            .is_some_and(|asked| asked.on != on || asked.earlier);
+        self.asked = Some(Asked { on, earlier });
         actions.push(Action::SetQuiet(on));
     }
 
@@ -386,7 +418,7 @@ impl Moments {
         let meeting = self.holds_meeting();
         let wanted = meeting || self.holds_hours();
         // What it is, or is about to be.
-        let on = self.asked.unwrap_or(quiet);
+        let on = self.asked.map_or(quiet, |asked| asked.on);
         if wanted && !on {
             self.ours = true;
             self.ask(true, actions);
@@ -752,6 +784,117 @@ mod tests {
         let mut moments = afternoon();
         assert_eq!(quiet(&moments.on(clock(14 * 60, Some(review())))), [true]);
         assert_eq!(quiet(&moments.on(Event::Exit)), [false]);
+    }
+
+    #[test]
+    fn a_moment_that_ends_before_windows_answered_to_its_beginning_still_ends() {
+        // KD-106. Quiet hours begin: Kaleo asks for Do Not Disturb.
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        // The user sets the hours to end now, before Windows answered.
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+        // Windows answers to the beginning: on. That is Kaleo's own ask
+        // landing late, not the user's hand. Off is asked for once more,
+        // in case the first time was dropped while Windows was busy.
+        assert_eq!(quiet(&moments.on(Event::Quiet(true))), [false]);
+        assert_eq!(moments.until(), None);
+        // It lands; nothing more is asked.
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        // And the next night is not taken for one the user left.
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    /// Windows' Do Not Disturb as the app reaches it: one call at a time,
+    /// each answered some time later. A switch asked for while one waits
+    /// is kept as the last one wanted and sent after the answer (the
+    /// app's `quiet.rs`), or, as it was before KD-106, dropped.
+    struct Windows {
+        on: bool,
+        waiting: Option<bool>,
+        wanted: Option<bool>,
+        keeps_the_last: bool,
+    }
+
+    impl Windows {
+        fn set(&mut self, on: bool) {
+            if self.waiting.is_none() {
+                self.waiting = Some(on);
+            } else if self.keeps_the_last {
+                self.wanted = Some(on);
+            }
+        }
+
+        /// The call that waits is answered. What the moments are then
+        /// told: nothing while another switch is sent at once, else the
+        /// state as it is.
+        fn answer(&mut self) -> Option<bool> {
+            self.on = self.waiting.take()?;
+            self.waiting = self.wanted.take();
+            self.waiting.is_none().then_some(self.on)
+        }
+    }
+
+    fn act(windows: &mut Windows, actions: &[Action]) {
+        for on in quiet(actions) {
+            windows.set(on);
+        }
+    }
+
+    /// A run of quiet hours beginning and ending and Windows answering,
+    /// in an order drawn from `seed`. Nobody switches by hand. Returns
+    /// whether Do Not Disturb is off once the hours are over and Windows
+    /// has answered everything.
+    fn ends_off(seed: u64, keeps_the_last: bool) -> bool {
+        let mut state = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        let mut draw = |upto: u64| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (state >> 33) % upto
+        };
+        let mut windows = Windows {
+            on: false,
+            waiting: None,
+            wanted: None,
+            keeps_the_last,
+        };
+        // An afternoon with Do Not Disturb off: nothing is asked yet.
+        let mut moments = afternoon();
+        for _ in 0..(4 + draw(8)) {
+            match draw(3) {
+                0 => act(&mut windows, &moments.on(clock(22 * 60, None))),
+                1 => act(&mut windows, &moments.on(clock(7 * 60, None))),
+                _ => {
+                    if let Some(on) = windows.answer() {
+                        act(&mut windows, &moments.on(Event::Quiet(on)));
+                    }
+                }
+            }
+        }
+        // The hours are over, and Windows answers all that is asked.
+        act(&mut windows, &moments.on(clock(7 * 60, None)));
+        for _ in 0..16 {
+            if let Some(on) = windows.answer() {
+                act(&mut windows, &moments.on(Event::Quiet(on)));
+            }
+        }
+        !windows.on && windows.waiting.is_none() && moments.until().is_none()
+    }
+
+    #[test]
+    fn do_not_disturb_never_stays_on_after_a_moment_however_slowly_windows_answers() {
+        // KD-106: the tester's race, 52 runs of 13,038 left it on.
+        for keeps_the_last in [false, true] {
+            let left_on: Vec<u64> = (0..13_038)
+                .filter(|seed| !ends_off(*seed, keeps_the_last))
+                .collect();
+            assert!(
+                left_on.is_empty(),
+                "left on in {} of 13038 runs (keeps the last: {keeps_the_last}), first seeds {:?}",
+                left_on.len(),
+                &left_on[..left_on.len().min(5)]
+            );
+        }
     }
 
     #[test]
