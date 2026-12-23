@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
@@ -14,6 +15,7 @@ const base: WidgetsView = {
   dock: [],
   held: [],
   waiting: [],
+  away: [],
 };
 
 function fakeCore(view: WidgetsView) {
@@ -172,6 +174,86 @@ it("keeps what a widget held back or waiting for room chose, and forgets a remov
   expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
   expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
   window.localStorage.clear();
+});
+
+describe("A widget put away with another Scene", () => {
+  it("isn't drawn, keeps what it had, and its alarm still rings", async () => {
+    const list = [{ id: 1, at: 420, days: [0, 1, 2, 3, 4, 5, 6], name: "", on: true, once: null }];
+    window.localStorage.setItem("kd.alarms.7", JSON.stringify({ list, stopped: 0, snoozed: null }));
+    window.localStorage.setItem("kaleo.online.4", '{"site":"away"}');
+    const fake = fakeCore({
+      ...base,
+      items: [],
+      away: [
+        { id: 7, kind: "alarm", size: "L" },
+        { id: 4, kind: "githubChecks", size: "M" },
+      ],
+    });
+    const setRings = vi.fn(() => Promise.resolve());
+    render(<Desktop core={{ ...fake.core, local: { ...fake.core.local, setRings } }} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("group")).toBeNull();
+    expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([expect.objectContaining({ alarm: true })]));
+    expect(window.localStorage.getItem("kaleo.online.4")).toBe('{"site":"away"}');
+    window.localStorage.clear();
+  });
+
+  it("makes way for the Scene's own, which arrive one after the other", async () => {
+    const note = { id: 1, kind: "date", size: "M" } as const;
+    const { publish } = await mounted();
+    const all = () => screen.getAllByRole("group").filter((node) => node.classList.contains("kd-widget"));
+    const arriving = () => all().map((node) => node.dataset.arriving !== undefined);
+    expect(arriving()).toEqual([false]);
+
+    // One the user adds is just there.
+    const added = { id: 2, kind: "date", size: "S", x: 24, y: 24 } as const;
+    act(() => {
+      publish({ ...base, items: [...base.items, added] });
+    });
+    expect(arriving()).toEqual([false, false]);
+
+    // Another Scene: both of its widgets arrive, the second a moment later.
+    const scene: WidgetsView = {
+      ...base,
+      items: [
+        { id: 3, kind: "date", size: "S", x: 24, y: 24 },
+        { id: 4, kind: "date", size: "M", x: 600, y: 24 },
+      ],
+      away: [note, { id: 2, kind: "date", size: "S" }],
+    };
+    act(() => {
+      publish(scene);
+    });
+    expect(arriving()).toEqual([true, true]);
+    expect(all().map((node) => node.style.animationDelay)).toEqual([
+      "calc(0 * var(--kd-dur-scene-widget-stagger))",
+      "calc(1 * var(--kd-dur-scene-widget-stagger))",
+    ]);
+
+    // Dragged, and dropped: it doesn't arrive again.
+    const [first] = all();
+    if (!first) throw new Error("no widget");
+    fireEvent.pointerDown(first, { button: 0, pointerId: 1, clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(first, { pointerId: 1, clientX: 40, clientY: 10 });
+    fireEvent.pointerUp(first, { pointerId: 1, clientX: 40, clientY: 10 });
+    expect(arriving()).toEqual([false, true]);
+
+    // One added in the Scene is just there.
+    act(() => {
+      publish({ ...scene, items: [...scene.items, { id: 5, kind: "date", size: "S", x: 24, y: 220 }] });
+    });
+    expect(arriving()).toEqual([false, true, false]);
+  });
+
+  it("has its page kept by the core for the same kinds as here", () => {
+    const rust = readFileSync("crates/core/src/widgets.rs", "utf8");
+    const list = /fn works_unseen[\s\S]*?matches!\(([\s\S]*?)\)/.exec(rust)?.[1] ?? "";
+    const kept = [...list.matchAll(/Self::(\w+)/g)].map(([, kind = ""]) => kind.charAt(0).toLowerCase() + kind.slice(1));
+    const working = (Object.keys(LOCAL) as LocalKind[]).filter(worksUnseen);
+    expect(kept.sort()).toEqual(working.sort());
+  });
 });
 
 describe("A widget waiting for room", () => {

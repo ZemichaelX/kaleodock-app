@@ -14,6 +14,7 @@ import {
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriScenes,
   tauriSearchCore,
   tauriSettingsCore,
   tauriSwitcherCore,
@@ -23,6 +24,7 @@ import {
 } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
+import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
@@ -122,7 +124,8 @@ function render() {
   }
 }
 
-// Solid or glass is known before the first frame (one call to the core,
-// about a millisecond), so a page never shows the wrong one first. If the
-// core can't say, the page starts as glass and still follows changes.
-void followSolid(tauriSolid).catch(() => undefined).then(render);
+// Solid or glass, and which Scene is on, are known before the first frame
+// (a call to the core each, about a millisecond), so a page never shows the
+// wrong look first. If the core can't say, the page starts as glass and as
+// the Desktop, and still follows changes.
+void Promise.allSettled([followSolid(tauriSolid), followScene(tauriScenes)]).then(render);

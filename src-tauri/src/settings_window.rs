@@ -17,7 +17,7 @@ use crate::ipc::DockSizeName;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{LABEL, open, open_library, open_waiting};
+pub use win::{LABEL, open, open_library, open_scenes, open_waiting};
 
 /// When the dock hides itself, as the page names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

@@ -5,6 +5,7 @@ import { Icon } from "../design/Icon";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { WidgetLibrary } from "../library/WidgetLibrary";
 import fan from "../license/fan.svg";
+import { ScenesPage } from "../scenes/ScenesPage";
 import type { SettingsCore } from "./core";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
@@ -37,13 +38,19 @@ function WidgetsPage({ core, item }: PageProps & { item: number | null }) {
   );
 }
 
+function Scenes({ core, view }: PageProps) {
+  return <ScenesPage core={core.scenes} dark={view.dark} />;
+}
+
 /**
- * The sidebar, in Figma's order (653:47347). Scenes, Glass, Wallpapers, Smart moments and Send feedback join it with the parts of the
- * app they set: a page that changes nothing never shows.
+ * The sidebar, in Figma's order (653:47347). Glass, Wallpapers, Smart
+ * moments and Send feedback join it with the parts of the app they set: a
+ * page that changes nothing never shows.
  */
 const PAGES: readonly [Page, ...Page[]] = [
   { id: "general", label: "General", icon: "sliders", Content: GeneralPage },
   { id: "dock", label: "Dock", icon: "monitor", Content: DockPage },
+  { id: "scenes", label: "Scenes", icon: "palette", Content: Scenes },
   { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },

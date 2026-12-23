@@ -6,6 +6,7 @@ import key from "../../design/kitset/svg/kitset-key-line-16.svg";
 import keyboard from "../../design/kitset/svg/kitset-keyboard-line-16.svg";
 import minus from "../../design/kitset/svg/kitset-minus-line-16.svg";
 import monitor from "../../design/kitset/svg/kitset-monitor-line-16.svg";
+import palette from "../../design/kitset/svg/kitset-palette-line-16.svg";
 import search from "../../design/kitset/svg/kitset-search-line-16.svg";
 import sliders from "../../design/kitset/svg/kitset-sliders-line-16.svg";
 import widgets from "../../design/kitset/svg/kitset-apps-line-16.svg";
@@ -19,6 +20,7 @@ const FILES = {
   keyboard,
   minus,
   monitor,
+  palette,
   search,
   sliders,
   widgets,

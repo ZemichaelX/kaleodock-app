@@ -221,6 +221,25 @@ impl WidgetKind {
         }
     }
 
+    /// Whether the kind does its job without being seen: it rings, reminds
+    /// or tints the screen. Its page runs for that, hidden, while it waits
+    /// for room or is put away with another Scene. The same kinds as
+    /// `works` in `src/widgets/local/registry.tsx`, which a test there
+    /// compares.
+    #[must_use]
+    pub const fn works_unseen(self) -> bool {
+        matches!(
+            self,
+            Self::Timer
+                | Self::Alarm
+                | Self::BreakReminder
+                | Self::Water
+                | Self::StandUp
+                | Self::EyeRest
+                | Self::WarmScreen
+        )
+    }
+
     /// Whether the kind has a dock tile (Figma's Size=Dock) yet, so its
     /// menu offers "Pin to dock". Step 7 brings the core set's live
     /// readings; the clock and battery are already the tray's.
@@ -494,6 +513,16 @@ pub struct WidgetLayout {
     /// while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<u32>,
+    /// A new widget's number is above this one: widgets put away with
+    /// another Scene have those up to it (`crate::scenes`). Left out of the
+    /// file while 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub above: u32,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref, reason = "serde asks for it so")]
+const fn is_zero(number: &u32) -> bool {
+    *number == 0
 }
 
 /// A widget just added, by id: whether it is out, or waits for room.
@@ -554,6 +583,7 @@ impl WidgetLayout {
             items,
             held_back: Vec::new(),
             waiting: Vec::new(),
+            above: self.above,
         }
     }
 
@@ -719,7 +749,9 @@ impl WidgetLayout {
             .iter()
             .map(|item| item.id)
             .max()
-            .map_or(1, |max| max + 1);
+            .unwrap_or_default()
+            .max(self.above)
+            + 1;
         let (width, height) = size.dip();
         let mut item = PlacedWidget {
             id,

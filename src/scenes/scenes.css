@@ -1,0 +1,70 @@
+/* Settings > Scenes: the window's own rows, with the Scene's colour in
+   front and its options under it. */
+
+.kd-scene {
+  border-bottom: 1px solid var(--kd-line-divider);
+}
+
+.kd-scene-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: 72px;
+  padding: 14px 0;
+}
+
+.kd-scene-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--kd-accent-mark);
+}
+
+.kd-scene-key {
+  margin-left: 8px;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) /
+    var(--kd-type-text-caption-line) var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+/* As wide as "Turn on", so the column of buttons keeps its edge. */
+.kd-scene-row > :last-child {
+  justify-content: center;
+  min-width: 76px;
+}
+
+.kd-scene-options {
+  padding-left: 24px;
+}
+
+.kd-scene-options > .kd-set-row {
+  border-top: 1px solid var(--kd-line-divider);
+  border-bottom: 0;
+}
+
+.kd-scene-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-scene-field {
+  box-sizing: border-box;
+  height: 32px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  color: inherit;
+  color-scheme: light;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+}
+
+[data-tone="dark"] .kd-scene-field {
+  color-scheme: dark;
+}

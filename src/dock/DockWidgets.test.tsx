@@ -87,6 +87,7 @@ function layout(dock: number[]): WidgetsView {
     dock,
     held: [],
     waiting: [],
+    away: [],
   };
 }
 
