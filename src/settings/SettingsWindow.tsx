@@ -5,6 +5,7 @@ import { Icon } from "../design/Icon";
 import { GlassPage } from "../glass/GlassPage";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { WidgetLibrary } from "../library/WidgetLibrary";
+import { SmartMomentsPage } from "../moments/MomentsPage";
 import fan from "../license/fan.svg";
 import { ScenesPage } from "../scenes/ScenesPage";
 import type { SettingsCore } from "./core";
@@ -54,6 +55,7 @@ const PAGES: readonly [Page, ...Page[]] = [
   { id: "scenes", label: "Scenes", icon: "palette", Content: Scenes },
   { id: "glass", label: "Glass", icon: "drop", Content: GlassPage },
   { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
+  { id: "moments", label: "Smart moments", icon: "sparkle", Content: SmartMomentsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },
   { id: "about", label: "About", icon: "about", Content: AboutPage },

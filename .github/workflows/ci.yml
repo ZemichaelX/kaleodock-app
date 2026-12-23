@@ -3,11 +3,13 @@ name: CI
 # Two tiers, so several chats' PRs fit the runners (docs/lanes.md).
 # Fast, on every PR and push: quality gates, the Windows build and
 # installer, and a short taskbar smoke test on a real Windows desktop.
-# Full, on pushes to `next` (once per batch of merged PRs) or by hand:
-# every other job below, from the safety matrix to the hour-long memory
-# runs. The 5.5-hour memory runs are not in a landing's run: they go by
-# hand with long_memory (docs/lanes.md), in a queue of their own, so a
-# landing never cancels them and never waits behind them.
+# Full, on pushes to `next` (once per group of merged PRs) or by hand:
+# every other job below, from the safety matrix to Performance. The memory
+# runs are not in a landing's run (the orchestrator, 23 Dec 2026: the
+# runners are the limit): the hour-long soaks and the probes go by hand
+# with memory, and the 5.5-hour runs with long_memory (docs/lanes.md), in
+# a queue of their own, so a landing never cancels them and never waits
+# behind them.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -19,15 +21,19 @@ on:
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
     inputs:
+      memory:
+        description: "Also run the memory soaks and probes (a group that touches memory)"
+        type: boolean
+        default: false
       long_memory:
-        description: "Also run the 5.5-hour memory runs (a build close to final)"
+        description: "Also run every memory run, the 5.5-hour ones too (a build close to final)"
         type: boolean
         default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
-  group: ci-${{ github.ref }}${{ inputs.long_memory && '-long-memory' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -325,7 +331,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/safety-asked-stalls.txt"
 
   installer-pages:
     name: Installer pages (checks and screenshots)
@@ -682,7 +688,8 @@ jobs:
     # be met never left alone and once at most in use.
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Only by hand: a landing's run on `next` doesn't wait for them.
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:

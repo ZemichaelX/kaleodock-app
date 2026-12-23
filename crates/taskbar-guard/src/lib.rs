@@ -30,6 +30,16 @@ pub use guard::{
 pub use journal::{Journal, JournalRead, JournalStore};
 pub use quiet::{Origin, QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
 
+/// What the user is told when Kaleo Dock couldn't start, once the taskbar
+/// is back: by the app when its dock couldn't be made, by the watchdog
+/// when the dock never drew (KD-065).
+pub const COULD_NOT_START: &str = "Kaleo Dock couldn\u{2019}t start. Your Windows taskbar is back.";
+
+/// How long a start may take before the watchdog takes it as hung: no dock
+/// drawn and no license window by then (KD-065). The slowest start the
+/// performance job measures, elevated with no warm-up, is about 9 s.
+pub const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Name of the mutex the running app owns. Restorers check it so they never
 /// undo the hide of a live instance. See [`windows::instance`].
 pub const INSTANCE_MUTEX_NAME: &str = "Local\\KaleoDock.Instance";

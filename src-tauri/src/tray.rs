@@ -167,9 +167,10 @@ pub fn set_quiet(on: bool) {
     send(Message::SetQuiet(on, Origin::Manual));
 }
 
-/// A change Kaleo makes on its own, which an exit puts back: Do not disturb
-/// with an end (`local/quiet_until.rs`), a Scene's (`scenes`), and the measurement build's cue
-/// (`bench`).
+/// A change Kaleo makes on its own, which an exit puts back unless the
+/// user has switched it by hand since: Do not disturb with an end
+/// (`local/quiet_until.rs`), a Scene's (`scenes`), Smart moments
+/// (`crate::moments`) and the measurement build's cue (`bench`).
 pub fn set_quiet_auto(on: bool) {
     send(Message::SetQuiet(on, Origin::Auto));
 }
@@ -676,6 +677,9 @@ fn log_change(before: &TrayView, after: &TrayView) {
 }
 
 fn publish(app: &AppHandle, view: &TrayView) {
+    crate::moments::quiet_changed(view.quiet);
+    // Kaleo's own toasts wait while it is quiet.
+    crate::notifications::set_quiet(view.quiet.on);
     if let Ok(mut current) = CURRENT.lock() {
         *current = Some(view.clone());
     }
