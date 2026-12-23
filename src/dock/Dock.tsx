@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
+import { dockFrostAt } from "../glass/place";
 import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
 import { Tray } from "../tray/Tray";
 import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
+import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
-import { glassStyle, hiddenStyle } from "./glassLayout";
+import { atScreenEdge, glassStyle, hiddenStyle } from "./glassLayout";
 import { openerOf } from "./opener";
 import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
@@ -87,6 +89,7 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         aria-label="Kaleo Dock"
         style={{
           ...glassStyle(placement, window.devicePixelRatio, moving || hovering, page),
+          ...dockFrostAt(placement, window.devicePixelRatio, atScreenEdge(placement, moving || hovering)),
           ...hiddenStyle(placement, window.devicePixelRatio, reduced),
         }}
         onContextMenu={(event) => {
@@ -108,6 +111,7 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         <Apps core={core} edge={placement.edge} onRaised={onRaised} />
         {widgets && <DockWidgets core={widgets} />}
         {tray && <Tray core={tray} />}
+        <ShowDesktop core={core} />
       </nav>
     </div>
   );

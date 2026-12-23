@@ -10,11 +10,15 @@
     "core:event:allow-unlisten",
     "allow-drag-widget",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
+    "allow-read-scenes",
     "allow-get-widgets",
     "allow-move-widget",
     "allow-open-settings-tile",
     "allow-open-widget-menu",
     "allow-read-battery",
+    "allow-session-ended",
     "allow-read-keep-awake",
     "allow-read-recycle-bin",
     "allow-read-now-playing",
@@ -107,6 +111,8 @@
     "allow-stop-sleep-timer",
     "allow-read-played",
     "allow-watch-wave",
+    "allow-watch-mix",
+    "allow-mute-in-obs",
     "allow-read-quiet-until",
     "allow-set-quiet-until",
     "allow-read-games",
@@ -175,6 +181,9 @@
     "allow-set-keep-awake-options",
     "allow-read-cpu",
     "allow-read-memory",
-    "allow-widgets-drawn"
+    "allow-widgets-drawn",
+    "allow-notifications-widget",
+    "allow-notifications-clear",
+    "allow-notifications-open-access"
   ]
 }

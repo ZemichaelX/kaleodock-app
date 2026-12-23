@@ -5,22 +5,29 @@ import { commands, events } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
+import type { GlassSource } from "../glass/follow";
+import type { ScenesCore, ScenesView } from "../scenes/core";
+import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
+import type { CommandCore } from "../widgets/local/commands";
 import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { FocusTimers } from "../island/timer";
+import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
 import type { ToastCore } from "../notifications/ToastWindow";
-import type { Note } from "../notifications/types";
+import type { Note, SessionEnded } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
+  ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
   WidgetsView,
   FileList,
@@ -176,6 +183,8 @@ export interface DockCore extends IconSource {
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
+  /** Show desktop: every window out of the way, or back. */
+  showDesktop: () => Promise<void>;
   /**
    * The Search button: Start search opens lined up with the Start button
    * (`start`, physical px) and takes the keyboard, or closes if open.
@@ -292,6 +301,8 @@ export interface SearchCore extends PanelCore, IconSource {
   onSearchIcons: (listener: (icons: AppIcon[]) => void) => Promise<() => void>;
   /** Enter or a click: search closes and this happens. */
   choose: (choice: SearchChoice) => Promise<void>;
+  /** What the Commands widget's commands do, for the same ones in search. */
+  commands?: CommandCore;
 }
 
 /** What a menu's card asks of the core. */
@@ -378,6 +389,7 @@ export const tauriCore: DockCore = {
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
   openStart: () => commands.openStart(),
+  showDesktop: () => commands.showDesktop(),
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
@@ -400,6 +412,48 @@ export const tauriSolid: SolidSource = {
     events.solidChanged.listen((event) => {
       listener(event.payload);
     }),
+};
+
+/** The user's glass, for every page. */
+export const tauriGlass: GlassSource = {
+  readGlass: () => commands.readGlass(),
+  onGlass: (listener) =>
+    events.glassChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  readFrost: () => commands.readFrost(),
+};
+
+/** The core leaves nothing out, but the event's type says it may. */
+const scenesView = (view: BoundScenes): ScenesView => ({
+  ...view,
+  on: view.on ?? null,
+  scenes: view.scenes.map((scene) => ({ ...scene, when: scene.when ?? null })),
+});
+
+/** The Scene that is on, for every page. */
+export const tauriScenes: ScenesCore = {
+  read: async () => scenesView(await commands.readScenes()),
+  listen: (next) =>
+    events.scenesChanged.listen((event) => {
+      next(scenesView(event.payload));
+    }),
+  turnOn: (scene) => {
+    send(commands.switchScene(scene));
+  },
+  setQuiet: (scene, on) => {
+    send(commands.setSceneQuiet(scene, on));
+  },
+  setKeys: (on) => {
+    send(commands.setSceneKeys(on));
+  },
+  setWhen: (scene, when) => {
+    send(commands.setSceneWhen(scene, when));
+  },
+  setGames: (on) => {
+    send(commands.setSceneGames(on));
+  },
+  apps: () => commands.readSceneApps(),
 };
 
 export const tauriPreviewCore: PreviewCore = {
@@ -540,6 +594,8 @@ export interface WidgetsCore {
   nowPlaying: NowPlayingCore;
   weather: WeatherCore;
   agenda: AgendaCore;
+  /** A Focus round or break ran out by itself: Kaleo's toast for it. */
+  sessionEnded?: (session: SessionEnded) => void;
   local: LocalCore;
   online: OnlineCore;
 }
@@ -552,13 +608,31 @@ export interface DockWidgetsCore {
   openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
+  readBattery: WidgetsCore["readBattery"];
+  keepAwake: Pick<KeepAwakeCore, "read" | "listen" | "start" | "stop">;
+  recycleBin: Pick<RecycleBinCore, "read" | "open">;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
   weather: Pick<WeatherCore, "read">;
   local: LocalCore;
   online: OnlineCore;
 }
 
+/** The apps Windows' Start menu lists. */
+const startApps: NonNullable<LocalCore["apps"]> = {
+  list: () => commands.readApps(),
+  icon: (id) => commands.readAppIcon(id),
+  open: (id) => {
+    void commands.launchApp(id);
+  },
+};
+
+/** A timer ran out: Kaleo's toast for it, posted once however many pages tell it. */
+const sessionEnded = ({ kind, key, minutes, endedAt }: SessionEnded) => {
+  void commands.sessionEnded(kind, key, minutes, endedAt);
+};
+
 export const tauriWidgetsCore: WidgetsCore = {
+  sessionEnded,
   getWidgets: () => commands.getWidgets(),
   onWidgets: (listener) =>
     events.widgetsChanged.listen((event) => {
@@ -766,6 +840,21 @@ export const tauriWidgetsCore: WidgetsCore = {
       const { tracks, times } = await commands.readPlayed();
       return { tracks: tracks.map((one) => ({ ...one, at: one.at ?? 0 })), times: times.map(({ from, to }) => ({ from: from ?? 0, to: to ?? 0 })) };
     },
+    mixer: {
+      obs: tauriOnlineCore.obs,
+      watch: async () => {
+        await commands.watchMix(true);
+        return null;
+      },
+      leave: () => {
+        void commands.watchMix(false);
+      },
+      listen: (listener) =>
+        events.mixChanged.listen((event) => {
+          listener(event.payload);
+        }),
+      mute: (name, muted) => commands.muteInObs(name, muted),
+    },
     wave: {
       watch: async () => {
         await commands.watchWave();
@@ -811,12 +900,25 @@ export const tauriWidgetsCore: WidgetsCore = {
       const all = await commands.readDownloads();
       return all.map((one) => ({ ...one, had: one.had ?? 0, wanted: one.wanted ?? 0 }));
     },
-    apps: {
-      list: () => commands.readApps(),
-      icon: (id) => commands.readAppIcon(id),
-      open: (id) => {
-        void commands.launchApp(id);
+    apps: startApps,
+    notifications: {
+      read: async (fresh) => {
+        const view = await commands.notificationsWidget(fresh);
+        return (
+          view && {
+            ...view,
+            rows: view.rows.map((row) => ({ ...row, atMs: row.atMs ?? 0 })),
+          }
+        );
       },
+      listen: (hear) => events.notificationsChanged.listen(hear),
+      clear: async (keys) => {
+        await commands.notificationsClear(keys);
+      },
+      openAccess: () => {
+        void commands.notificationsOpenAccess();
+      },
+      apps: startApps,
     },
     readUsage: async () => {
       const { apps, slots } = await commands.readUsage();
@@ -1004,6 +1106,9 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
   readMemory: tauriWidgetsCore.readMemory,
   readCpu: tauriWidgetsCore.readCpu,
+  readBattery: tauriWidgetsCore.readBattery,
+  keepAwake: tauriWidgetsCore.keepAwake,
+  recycleBin: tauriWidgetsCore.recycleBin,
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
   local: tauriWidgetsCore.local,
@@ -1031,6 +1136,11 @@ export const tauriToastCore: ToastCore = {
   dismiss: (id) => commands.toastDismiss(id),
   done: () => commands.toastDone(),
   surface: (parts, resting) => commands.toastHit(physical(parts, window.devicePixelRatio || 1), resting),
+  onLook: (listener) =>
+    events.toastLook.listen((event) => {
+      listener(event.payload);
+    }),
+  lookDrawn: () => commands.toastLookDrawn(),
   onInput: (listener) =>
     events.toastInput.listen((event) => {
       // The core speaks in the window's physical pixels.
@@ -1039,6 +1149,9 @@ export const tauriToastCore: ToastCore = {
     }),
   leave: () => commands.toastLeave(),
 };
+
+/** The Focus timers as the Island reads and acts on them: lane 2's own functions. */
+const focusTimers: FocusTimers = { runningEntry, entry, addMinute, toggle };
 
 /** "Next event on the Island", the row in Settings (src/island/NextEventRow.tsx). */
 export const tauriNextEventRowCore: NextEventRowCore = {
@@ -1085,11 +1198,18 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // A timer the Island shows ran out: Kaleo's toast for it, posted once.
+  sessionEnded,
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  onLook: (listener) =>
+    events.islandLook.listen((event) => {
+      listener(event.payload);
+    }),
+  lookDrawn: () => commands.islandLookDrawn(),
   controls: {
     surface: (parts, resting) =>
       commands.islandHit(physical(parts, window.devicePixelRatio || 1), resting),
@@ -1103,12 +1223,24 @@ export const tauriIslandCore: IslandCore = {
     volume: (percent) => commands.setVolume(percent),
     quietOff: () => commands.setQuiet(false),
     quietOn: () => commands.setQuiet(true),
+    // Lane 2's Focus timers, by their own functions: the Island shows a
+    // paused one, acts on them (+1 min, pause), and names each by its
+    // widget, as the widget itself does when it tells its end.
+    timers: focusTimers,
     panel: (open) => commands.islandPanel(open),
     onPanelClosed: (listener) =>
       events.islandPanelClosed.listen(() => {
         listener();
       }),
     open: (link) => commands.islandOpenLink(link),
+    scene: {
+      read: async () => sceneTile(await tauriScenes.read()),
+      listen: (next) =>
+        tauriScenes.listen((view) => {
+          next(sceneTile(view));
+        }),
+      open: () => commands.openScenes(),
+    },
   },
 };
 
@@ -1119,6 +1251,7 @@ export const tauriLicenseCore: LicenseCore = {
     next(event.payload);
   }),
   activate: (key) => commands.activateLicense(key),
+  check: () => commands.checkLicense(),
   free: () => commands.freeLicense(),
   size: (height) => {
     void commands.licenseSize(height).catch(() => undefined);
@@ -1165,6 +1298,13 @@ export const tauriSettingsCore: SettingsCore = {
   },
   copyDiagnostics: () => {
     send(commands.copyDiagnostics());
+  },
+  scenes: tauriScenes,
+  quit: () => {
+    send(commands.quitFromSettings());
+  },
+  writeFeedback: () => {
+    send(commands.writeFeedback());
   },
   library: {
     read: () => commands.readLibrary(),
@@ -1239,4 +1379,5 @@ export const tauriSearchCore: SearchCore = {
       listener(event.payload);
     }),
   choose: (choice) => commands.searchChoose(choice),
+  commands: tauriWidgetsCore.local,
 };

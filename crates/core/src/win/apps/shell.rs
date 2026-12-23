@@ -16,11 +16,11 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellItem, IShellItem2,
+    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellDispatch4, IShellItem, IShellItem2,
     IShellItemImageFactory, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
     SHCreateItemFromIDList, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
     SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
-    SIIGBF_ICONONLY, SLGP_RAWPATH, ShellExecuteExW, ShellLink,
+    SIIGBF_ICONONLY, SLGP_RAWPATH, Shell, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
@@ -90,6 +90,15 @@ impl AppIndex {
     }
 }
 
+/// Shows the desktop, or brings the windows back: what Win+D does, asked
+/// of Explorer itself, so the two stay in step.
+pub fn toggle_desktop() -> windows::core::Result<()> {
+    // SAFETY: COM is set up on this thread; Explorer's own object.
+    let shell: IShellDispatch4 = unsafe { CoCreateInstance(&Shell, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a live interface; takes no arguments.
+    unsafe { shell.ToggleDesktop() }
+}
+
 /// An app the Start menu lists: its name, its ID in `shell:AppsFolder`
 /// and, for a shortcut to a program, the program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,27 +110,42 @@ pub struct StartApp {
     pub exe: Option<PathBuf>,
 }
 
+impl StartApp {
+    /// A pin for it.
+    pub fn pin(self) -> PinnedApp {
+        PinnedApp::listed(self.name, self.app_id, self.exe)
+    }
+}
+
 /// Every app the Start menu lists (`shell:AppsFolder`), in the folder's
 /// order. Needs COM on the calling thread; takes the shell some
 /// milliseconds per hundred apps.
 pub fn start_apps() -> Vec<StartApp> {
+    list_start_apps().0
+}
+
+/// As [`start_apps`], and whether that is all of them: false when Windows
+/// failed before the end.
+pub fn list_start_apps() -> (Vec<StartApp>, bool) {
     let mut apps = Vec::new();
     let Ok(folder) = parse_item::<IShellItem>("shell:AppsFolder") else {
-        return apps;
+        return (apps, false);
     };
     // SAFETY: plain COM call on a valid item.
     let Ok(items) = (unsafe { folder.BindToHandler::<_, IEnumShellItems>(None, &BHID_EnumItems) })
     else {
-        return apps;
+        return (apps, false);
     };
     loop {
         let mut batch = [None];
         let mut fetched = 0u32;
         // SAFETY: `batch` and `fetched` are valid out-buffers.
-        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() || fetched == 0 {
-            break;
+        if unsafe { items.Next(&mut batch, Some(&raw mut fetched)) }.is_err() {
+            return (apps, false);
         }
-        let Some(item) = batch[0].take() else { break };
+        let Some(item) = batch[0].take().filter(|_| fetched > 0) else {
+            return (apps, true);
+        };
         let Some(name) = display_name(&item, SIGDN_NORMALDISPLAY) else {
             continue;
         };
@@ -136,7 +160,6 @@ pub fn start_apps() -> Vec<StartApp> {
             .map(PathBuf::from);
         apps.push(StartApp { name, app_id, exe });
     }
-    apps
 }
 
 /// Shows `path` selected in a File Explorer window ("Open file location").

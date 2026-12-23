@@ -54,3 +54,18 @@ it.each([
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(core.remove).toHaveBeenCalledOnce();
 });
+
+it("doesn't say there is no calendar when the link can't be read", async () => {
+  const core = {
+    read: () => Promise.resolve({ ...view(false), linkLeft: "unread" as const }),
+    listen: () => Promise.resolve(() => undefined),
+    remove: vi.fn(),
+  };
+  await act(async () => {
+    render(<CalendarRow core={core} />);
+    await Promise.resolve();
+  });
+  expect(screen.getByRole("status").textContent).toMatch(/^Kaleo Dock can’t read your calendar link right now\./);
+  // This run changes nothing in it.
+  expect(screen.queryByRole("button")).toBeNull();
+});

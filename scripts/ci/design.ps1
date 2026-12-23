@@ -485,6 +485,18 @@ function Watch-ClickAbove([double]$Scale) {
 $script:blurCheck = "$(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'blur-check.ps1'))".Trim()
 Write-Host "blur behind a plain window on this machine: $script:blurCheck"
 
+# Where this machine draws no blur, the dock starts solid whatever the
+# switch (KD-071), and every shot here would be of solid surfaces, with
+# nothing for transparency effects off to change. The shots are of the
+# glass, so on such a machine they ask for it without the blur
+# (KALEO_BLUR=off), as Test-TransparencyOff does. That the dock is solid
+# here is KD-071's own case (Test-NoBlurSolid), started without it.
+function Restore-Blur {
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
+    else { Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue }
+}
+Restore-Blur
+
 # The card shows its glass over what is behind it. The fill is
 # translucent, so over a backdrop that isn't dark the card can't be much
 # darker than that backdrop: a card drawn without its blur shows the fill
@@ -887,7 +899,7 @@ function Test-PopupTone {
     } finally {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
-        Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Restore-Blur
         Move-Pointer 0 0
         if ($run) { Stop-Dock $dock $run.Process }
     }
@@ -949,6 +961,251 @@ function Test-NoBlurSolid($Mail) {
         Move-Pointer 0 0
         Stop-Dock $dock $run.Process
     }
+}
+
+# The Island takes its tone from what is behind it, not from the dock. The
+# dock reads the wallpaper behind it; the Island sits at the top of the
+# screen over other programs' windows. The owner's case: Windows in Light
+# mode, a dark wallpaper (so the dock is Dark), and the Island over a
+# light window came out light grey with white text. Here, in Windows
+# Light with a dark wallpaper and in Windows Dark with a light one, the
+# Island shows Do Not Disturb over a white window and then over a black
+# one. Each time the core's log says which tone it picked and the least
+# contrast its ink keeps, and the shot is measured too. Windows' blur is
+# off for these (KALEO_BLUR), as for the popups.
+function Test-IslandTone {
+    if (-not $BenchDir) { Write-Host '== Island tone: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    Set-DisplayScale 100
+    Write-Host '== The Island picks its tone from what is behind it'
+    $themeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $appsWere = (Get-ItemProperty -Path $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    $wallWas = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+    $env:KALEO_BLUR = 'off'
+    $cue = {
+        param([string]$Name)
+        $handle = $null
+        Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+            try { $script:islandCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+        } | Out-Null
+        try { [void]$script:islandCue.Set() } finally { $script:islandCue.Dispose() }
+    }
+    $modes = @(
+        @{ Windows = 'light'; Wallpaper = 'dark'; Letter = 'a' }
+        @{ Windows = 'dark'; Wallpaper = 'light'; Letter = 'b' }
+    )
+    foreach ($mode in $modes) {
+        $script:prefix = "100-island-$($mode.Letter)-windows-$($mode.Windows)"
+        Set-AppTheme $mode.Windows
+        Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
+        Start-Sleep -Seconds 2
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,quiet-auto'
+        $backdrop = $null
+        try {
+            # The dock drops a switch made before Windows has said how Do
+            # Not Disturb stands.
+            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
+                $backdrop = Start-Backdrop $step.Colour
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+                Start-Sleep -Milliseconds 800
+                # Shown with the window already there: read before it shows.
+                $since = Get-LogLength
+                & $cue 'KaleoBench.QuietAuto.On'
+                $islandHwnd = [IntPtr]::Zero
+                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition {
+                    $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                    $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd)
+                } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'the Island at rest' -Condition { (Read-LogSince $since) -match 'island: surface spans=' } | Out-Null
+                Start-Sleep -Milliseconds 900
+                $what = "over a $($step.Kind) window"
+                $look = Get-PopupLook $since 'island'
+                Assert ($null -ne $look) "$script:prefix $what`: the Island logged its look"
+                $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: surface spans=' })[-1]
+                if ($look -and "$line" -match 'spans=\[\((-?\d+), (-?\d+)\)\] top=(-?\d+) bottom=(-?\d+)') {
+                    $left = [int]$Matches[1]; $right = [int]$Matches[2]; $top = [int]$Matches[3]; $bottom = [int]$Matches[4]
+                    Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the Island is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
+                    Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
+                    Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
+                    # On the glass, clear of the icon and the words: just
+                    # inside the left end at mid-height, and just above the
+                    # bottom edge at the middle.
+                    $midY = [int](($top + $bottom) / 2)
+                    Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $bottom - 5 }) "the Island $what"
+                    Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)"
+                } else {
+                    Assert $false "$script:prefix $what`: the Island's surface in the log"
+                }
+                # Away again, so the next window is there before it shows.
+                & $cue 'KaleoBench.QuietAuto.Off'
+                Wait-Until -TimeoutMs 15000 -What 'the Island hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+                Stop-Backdrop $backdrop
+                $backdrop = $null
+            }
+            # And while it shows: the white window under it goes and a
+            # black one comes, and the Island turns Dark without being
+            # hidden and shown again.
+            $backdrop = Start-Backdrop '#FFFFFF'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Start-Sleep -Milliseconds 800
+            & $cue 'KaleoBench.QuietAuto.On'
+            Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+            Start-Sleep -Milliseconds 1500
+            $since = Get-LogLength
+            Stop-Backdrop $backdrop
+            $backdrop = Start-Backdrop '#000000'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            try {
+                Wait-Until -TimeoutMs 8000 -What 'the Island told of a new look' -Condition { (Read-LogSince $since) -match 'island: look dark=true' } | Out-Null
+            } catch { Write-Host "  $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 1200
+            $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: look' })
+            Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix a black window came under the Island while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no look was told' }))"
+            Assert ([KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and (Read-LogSince $since) -notmatch 'island: hidden') "$script:prefix the Island stayed on screen while its tone changed"
+            $island = Get-WindowRect $script:islandHwnd
+            Save-Region $island.Left $island.Top $island.Right ($island.Top + 140) "$script:prefix-a-black-window-came-under"
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'island|quiet|popup tone|WARN|ERROR' } | Select-Object -Last 60 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            try { & $cue 'KaleoBench.QuietAuto.Off' } catch { Write-Host '  Do Not Disturb was not switched back by cue; the exit puts it back.' }
+            if ($backdrop) { Stop-Backdrop $backdrop }
+            Move-Pointer 0 0
+            Start-Sleep -Seconds 1
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Restore-Blur
+    # As it was found.
+    if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
+    if ($wallWas) { Set-Wallpaper $wallWas }
+}
+
+# The toast lies over other programs' windows too (KD-070): over a light
+# window with a dark wallpaper it kept the dock's Dark tone, white words on
+# pale glass. It picks its tone from what is behind it, as the Island does:
+# over a white window Light and over a black one Dark, whatever the dock's
+# tone, with its ink at 4.5:1 on the glass and on its two buttons; and it
+# turns when the window under it changes while it shows.
+function Test-ToastTone {
+    if (-not $BenchDir) { Write-Host '== Toast tone: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    Set-DisplayScale 100
+    Write-Host '== The toast picks its tone from what is behind it'
+    $themeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $appsWere = (Get-ItemProperty -Path $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    $wallWas = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+    $env:KALEO_BLUR = 'off'
+    $cue = {
+        Wait-Until -TimeoutMs 5000 -What 'the bench cue KaleoBench.Toast' -Condition {
+            try { $script:toastCue = [Threading.EventWaitHandle]::OpenExisting('Local\KaleoBench.Toast'); $true } catch { $false }
+        } | Out-Null
+        try { [void]$script:toastCue.Set() } finally { $script:toastCue.Dispose() }
+    }
+    $toastShown = {
+        $script:toastHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
+        $script:toastHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:toastHwnd)
+    }
+    $modes = @(
+        @{ Windows = 'light'; Wallpaper = 'dark'; Letter = 'a' }
+        @{ Windows = 'dark'; Wallpaper = 'light'; Letter = 'b' }
+    )
+    foreach ($mode in $modes) {
+        $script:prefix = "100-toast-$($mode.Letter)-windows-$($mode.Windows)"
+        Set-AppTheme $mode.Windows
+        Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
+        Start-Sleep -Seconds 2
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,toast-cue'
+        $backdrop = $null
+        $under = $null
+        $script:toastHwnd = [IntPtr]::Zero
+        try {
+            Wait-Until -TimeoutMs 120000 -What 'the bench waiting for toast cues' -Condition { (Read-LogSince $at) -match 'bench: waiting for toast cues' } | Out-Null
+            foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
+                $backdrop = Start-Backdrop $step.Colour
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+                Start-Sleep -Milliseconds 800
+                # Shown with the window already there: read before it shows.
+                $since = Get-LogLength
+                & $cue
+                Wait-Until -TimeoutMs 30000 -What 'the toast on screen' -Condition $toastShown | Out-Null
+                Wait-Until -TimeoutMs 10000 -What "the toast's box in the log" -Condition { (Read-LogSince $since) -match 'toast: box' } | Out-Null
+                Start-Sleep -Milliseconds 700
+                $what = "over a $($step.Kind) window"
+                $look = Get-PopupLook $since 'toast'
+                Assert ($null -ne $look) "$script:prefix $what`: the toast logged its look"
+                $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: box' })[-1]
+                if ($look -and "$line" -match 'left=(-?\d+) top=(-?\d+) right=(-?\d+) bottom=(-?\d+)') {
+                    $left = [int]$Matches[1]; $top = [int]$Matches[2]; $right = [int]$Matches[3]; $bottom = [int]$Matches[4]
+                    Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the toast is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
+                    Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
+                    Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
+                    # On the glass, clear of the icon and the words: just
+                    # inside the left edge at mid-height, and just under the
+                    # top edge at the middle. Its lines are drawn there.
+                    $midY = [int](($top + $bottom) / 2)
+                    Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $top + 5 }) "the toast's glass $what"
+                    # On each of its two buttons (16 in from the box, 8
+                    # apart, in the bottom row), near its left end and
+                    # under its word.
+                    $half = [int](($right - $left - 32 - 8) / 2)
+                    $buttonY = $bottom - 16 - 5
+                    Assert-InkContrast $look.Tone @(@{ X = $left + 16 + 8; Y = $buttonY }, @{ X = $left + 16 + $half + 8 + 8; Y = $buttonY }) "the toast's buttons $what"
+                    Save-Region ($left - 24) ($top - 24) ($right + 24) ($bottom + 24) "$script:prefix-over-$($step.Kind)"
+                } else {
+                    Assert $false "$script:prefix $what`: the toast's box in the log"
+                }
+                # Gone again (its time runs out), so the next window is
+                # there before it shows.
+                Wait-Until -TimeoutMs 20000 -What 'the toast gone' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:toastHwnd) } | Out-Null
+                Stop-Backdrop $backdrop
+                $backdrop = $null
+            }
+            # And while it shows: the white window under it goes and a
+            # black one is there, and the toast turns Dark without being
+            # hidden and shown again. The toast stays 6 s, so the black
+            # window waits under the white one from the start: the white
+            # one only has to go.
+            $under = Start-Backdrop '#000000'
+            $backdrop = Start-Backdrop '#FFFFFF'
+            # The one made last is in front, and the first one found.
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Start-Sleep -Milliseconds 800
+            & $cue
+            Wait-Until -TimeoutMs 30000 -What 'the toast on screen' -Condition $toastShown | Out-Null
+            Start-Sleep -Milliseconds 800
+            $since = Get-LogLength
+            Stop-Backdrop $backdrop
+            $backdrop = $null
+            try {
+                Wait-Until -TimeoutMs 4000 -What 'the toast told of a new look' -Condition { (Read-LogSince $since) -match 'toast: look dark=true' } | Out-Null
+            } catch { Write-Host "  $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 600
+            $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: look' })
+            Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix a black window came under the toast while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no new look in the log' }))"
+            Assert ((Read-LogSince $since) -notmatch 'toast: hidden') "$script:prefix the toast stayed on screen while its tone changed"
+            $toast = Get-WindowRect $script:toastHwnd
+            Save-Region $toast.Left $toast.Top $toast.Right $toast.Bottom "$script:prefix-a-black-window-came-under"
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'toast|popup tone|WARN|ERROR' } | Select-Object -Last 60 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            if ($backdrop) { Stop-Backdrop $backdrop }
+            if ($under) { Stop-Backdrop $under }
+            Move-Pointer 0 0
+            Start-Sleep -Seconds 1
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Restore-Blur
+    # As it was found.
+    if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
+    if ($wallWas) { Set-Wallpaper $wallWas }
 }
 
 # --- Transparency effects off ----------------------------------------------
@@ -1125,7 +1382,7 @@ function Test-TransparencyOff {
             Stop-Dock $dock $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
 }
 
 # --- Tray tiles --------------------------------------------------------------
@@ -1561,6 +1818,32 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'nextEvent'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Mic level (Figma 251:24553) with a stand-in for OBS, which the
+        # runner doesn't have: not set up, set up from L, with levels, muted
+        # from M, then OBS forgotten again, so each run starts without it.
+        [pscustomobject]@{
+            Shot = 'n-mic-level'
+            Names = @('Mic level widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'micLevel'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'micLevel'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'micLevel'; size = 'L'; x = 564; y = 24 }
+            )
+            Dock = @(1)
+        }
+        # Notifications (Figma 332:37556): access off, on with two test
+        # notifications, one more that waits for a press on the tile, then
+        # Clear all. The user's access switch is the runner's, put back after.
+        [pscustomobject]@{
+            Shot = 'o-notifications'
+            Names = @('Notifications widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'notifications'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'notifications'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'notifications'; size = 'L'; x = 564; y = 24 }
+            )
+            Dock = @(1)
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1939,6 +2222,168 @@ function Test-Widgets {
                                 & $press 'Paste link'
                                 Wait-Until -TimeoutMs 30000 -What 'the calendar read again' -Condition $shown | Out-Null
                             }
+                        } elseif ($set.Shot -eq 'n-mic-level') {
+                            $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
+                            $buttons = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Sort-Object { $_.Current.BoundingRectangle.X }) }
+                            $click = {
+                                param($Element, [string]$What)
+                                Assert ($null -ne $Element) "$script:prefix $What"
+                                $box = $Element.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                            }
+                            $shoot = {
+                                param([string]$After)
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 500
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)$After"
+                            }
+                            $tile = { param([string]$Name) $Uia::FromHandle((Get-DockHwnd)).FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) }
+                            # The stand-in writes down each thing it is asked.
+                            $asked = Join-Path $env:TEMP 'kaleo-obs-asked.txt'
+                            Remove-Item $asked -ErrorAction SilentlyContinue
+                            $heard = { @(Get-Content $asked -ErrorAction SilentlyContinue) }
+                            $count = { param([string]$Line) @((& $heard) | Where-Object { $_ -eq $Line }).Count }
+                            $obs = Start-Process node -PassThru -WindowStyle Hidden -ArgumentList @("`"$(Join-Path $PSScriptRoot 'obs-stand-in.mjs')`"", '4455', 'kaleocheck', "`"$asked`"")
+                            try {
+                                Wait-Until -TimeoutMs 15000 -What 'the stand-in for OBS' -Condition { (& $count 'open') -eq 1 } | Out-Null
+                                Wait-Until -TimeoutMs 10000 -What 'Set up OBS in all three' -Condition { (& $buttons 'Set up OBS').Count -eq 3 } | Out-Null
+                                Assert ((& $heard).Count -eq 1) "$script:prefix nothing is asked of OBS before it is set up"
+                                & $shoot '-connect'
+                                & $click (& $buttons 'Set up OBS' | Select-Object -Last 1) "L's Set up OBS"
+                                Wait-Until -TimeoutMs 5000 -What 'the password field' -Condition { @((& $texts) | Where-Object { $_ -eq 'WebSocket server password' }).Count -eq 1 } | Out-Null
+                                Start-Sleep -Milliseconds 400
+                                Send-Text 'kaleocheck'
+                                # Enter.
+                                Send-Keys ([byte[]](0x0D))
+                                Wait-Until -TimeoutMs 15000 -What 'the levels from OBS' -Condition {
+                                    $all = & $texts
+                                    @($all | Where-Object { $_ -eq '-20 dB' }).Count -ge 1 -and @($all | Where-Object { $_ -eq '-28 dB' }).Count -ge 1 -and
+                                        @($all | Where-Object { $_ -eq '-12' }).Count -eq 2 -and $null -ne (& $tile 'Mic level, -12 dB')
+                                } | Out-Null
+                                Assert ((& $count 'levels asked for') -eq 1) "$script:prefix three widgets and the tile share one reading of the levels"
+                                & $shoot ''
+                                Save-Dock 'n-mic-level-dock' 24
+                                # M's switch mutes the mic in OBS. The widget
+                                # shows what OBS then says.
+                                $switch = { $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Studio mic in OBS'))) }
+                                & $click (& $switch) "M's mute switch"
+                                Wait-Until -TimeoutMs 5000 -What 'the mic muted' -Condition { @((& $texts) | Where-Object { $_ -eq 'Mic, muted' }).Count -ge 1 -and $null -ne (& $tile 'Mic level, Muted') } | Out-Null
+                                & $shoot '-muted'
+                                & $click (& $switch) "M's mute switch"
+                                Wait-Until -TimeoutMs 5000 -What 'the mic heard again' -Condition { $null -ne (& $tile 'Mic level, -12 dB') } | Out-Null
+                                $wrote = @((& $heard) | Where-Object { $_ -notmatch '^Get|^open$|^levels ' })
+                                Assert (($wrote -join ', ') -eq 'SetInputMute, SetInputMute') "$script:prefix OBS was told nothing but the two presses ($($wrote -join ', '))"
+                                & $click (& $buttons 'Studio mic. Your OBS setup' | Select-Object -First 1) "M's heading"
+                                Wait-Until -TimeoutMs 5000 -What 'Disconnect' -Condition { (& $buttons 'Disconnect').Count -eq 1 } | Out-Null
+                                & $click (& $buttons 'Disconnect' | Select-Object -First 1) 'Disconnect'
+                                Wait-Until -TimeoutMs 10000 -What 'OBS forgotten' -Condition { (& $buttons 'Set up OBS').Count -eq 3 -and (& $count 'levels let go of') -eq 1 } | Out-Null
+                            } finally {
+                                Stop-Process -Id $obs.Id -Force -ErrorAction SilentlyContinue
+                                Write-Host "  the stand-in for OBS was asked: $(((& $heard) | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')"
+                            }
+                        } elseif ($set.Shot -eq 'o-notifications') {
+                            $consent = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\userNotificationListener'
+                            $consentWas = (Get-ItemProperty $consent -ErrorAction SilentlyContinue).Value
+                            $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
+                            $times = { param([string]$Text) @((& $texts) | Where-Object { $_ -ceq $Text }).Count }
+                            $tile = { param([string]$Name) $Uia::FromHandle((Get-DockHwnd)).FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) }
+                            $shoot = {
+                                param([string]$After)
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 500
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)$After"
+                                Save-Dock "$($set.Shot)-dock$After" 24
+                            }
+                            # Windows PowerShell has the notifications' types.
+                            # Answers how many of its own wait in Windows' list.
+                            $windows = {
+                                param([string]$Do)
+                                $code = @"
+[void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime]
+[void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime]
+`$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
+function Post([string]`$Title, [string]`$Text) {
+    `$xml = New-Object Windows.Data.Xml.Dom.XmlDocument
+    `$xml.LoadXml("<toast><visual><binding template='ToastGeneric'><text>`$Title</text><text>`$Text</text></binding></visual></toast>")
+    [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier(`$app).Show((New-Object Windows.UI.Notifications.ToastNotification `$xml))
+    Start-Sleep -Milliseconds 700
+}
+$Do
+@([Windows.UI.Notifications.ToastNotificationManager]::History.GetHistory(`$app)).Count
+"@
+                                $said = @(powershell.exe -NoProfile -EncodedCommand ([Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($code))) 2>&1)
+                                $left = 0
+                                if (-not [int]::TryParse("$($said | Select-Object -Last 1)", [ref]$left)) { throw "Windows' notifications: $($said -join ' ')" }
+                                $left
+                            }
+                            $clear = "[Windows.UI.Notifications.ToastNotificationManager]::History.Clear(`$app)"
+                            $access = {
+                                param([string]$Value)
+                                if (-not (Test-Path $consent)) { New-Item -Force $consent | Out-Null }
+                                Set-ItemProperty $consent Value $Value
+                            }
+                            # A window over everything, then away again: the
+                            # widgets read Windows as they come back into sight.
+                            $coverUp = {
+                                $from = Get-LogLength
+                                $cover = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'opaque'
+                                try {
+                                    Wait-Until -TimeoutMs 30000 -What 'the widgets covered' -Condition { (Read-LogSince $from) -match 'widgets: page why=.* resting=true' } | Out-Null
+                                } finally {
+                                    $cover | Stop-Process -Force -ErrorAction SilentlyContinue
+                                    $cover.WaitForExit(5000) | Out-Null
+                                }
+                                Wait-Until -TimeoutMs 15000 -What 'the widgets in sight again' -Condition { (Read-LogSince $from) -match 'widgets: page why=.* resting=false' } | Out-Null
+                            }
+                            # Windows' notification platform has been down on
+                            # the runner before. The widget can't be judged on
+                            # that, so the output says so.
+                            $down = ''
+                            try { [void](& $windows $clear) } catch {
+                                if ("$_" -notmatch 'notification platform is unavailable') { throw }
+                                $down = "$_"
+                            }
+                            try {
+                                & $access 'Deny'
+                                & $coverUp
+                                Wait-Until -TimeoutMs 10000 -What 'access off in all three' -Condition {
+                                    (& $times 'Windows notifications show here once access is on.') -eq 3 -and $null -ne (& $tile 'Notifications, access is off. Open notification settings')
+                                } | Out-Null
+                                & $shoot '-off'
+                                if ($down) {
+                                    Write-Host "  NOT JUDGED: $script:prefix Notifications with access on. $down"
+                                } else {
+                                    & $access 'Allow'
+                                    Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
+                                    & $coverUp
+                                    # Whatever else Windows held is counted too.
+                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $times 'Daniel Okoye') -eq 2 -and (& $times 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
+                                    $chip = (& $texts) | Where-Object { $_ -match '^(\d+) new$' } | Select-Object -First 1
+                                    Assert ($null -ne $chip) "$script:prefix M and L say how many are new"
+                                    $count = [int]($chip -replace '\D')
+                                    Wait-Until -TimeoutMs 5000 -What "$count in the dock" -Condition { $null -ne (& $tile "Notifications, $count new. Look again") } | Out-Null
+                                    Start-Sleep -Seconds 6
+                                    & $shoot ''
+                                    # It is no live mirror: a new one waits.
+                                    [void](& $windows "Post 'Parcel desk' 'Your parcel is out for delivery'")
+                                    Start-Sleep -Seconds 3
+                                    Assert ((& $times 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
+                                    $press = (& $tile "Notifications, $count new. Look again").Current.BoundingRectangle
+                                    Send-Click ([int]($press.X + $press.Width / 2)) ([int]($press.Y + $press.Height / 2))
+                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $times 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
+                                    $button = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Clear all notifications, in Windows too')))
+                                    Assert ($null -ne $button) "$script:prefix L has Clear all"
+                                    $box = $button.Current.BoundingRectangle
+                                    Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                                    Wait-Until -TimeoutMs 15000 -What 'none left' -Condition { (& $times 'No new notifications.') -eq 2 -and $null -ne (& $tile 'Notifications, 0 new. Look again') } | Out-Null
+                                    Assert ((& $windows '') -eq 0) "$script:prefix Clear all cleared them in Windows too"
+                                    & $shoot '-none'
+                                    Assert (-not ((Read-LogSince $logAt) -match 'Okoye|Weekly review|Parcel desk|out for delivery')) "$script:prefix nothing a notification says is in the log"
+                                }
+                            } finally {
+                                if ($null -eq $consentWas) { Remove-ItemProperty $consent Value -ErrorAction SilentlyContinue } else { Set-ItemProperty $consent Value $consentWas }
+                                if (-not $down) { [void](& $windows $clear) }
+                            }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
                             # Live from MET Norway. Light 100% then moves M
@@ -2087,7 +2532,7 @@ function Test-Widgets {
                                 Write-Host "  Narrator saw ($($seen.Count)): $(($seen | Select-Object -First 80) -join ' | ')"
                             }
                         } catch { Write-Host "  Narrator saw: could not read the widgets window ($($_.Exception.Message))" }
-                        (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles' } |
+                        (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles|notifications' } |
                             Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                     } finally {
                         # Whatever the rest of the clean-up runs into, the
@@ -2694,6 +3139,19 @@ $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
 $logStart = Get-LogLength
+# The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
+# rolls over more than once: the popups' looks are gathered after every
+# part, not read back from the start at the end. A line read twice is
+# counted twice, which changes neither check.
+$script:looks = [Collections.Generic.List[string]]::new()
+$script:looksAt = $logStart
+function Save-Looks {
+    $now = Get-LogLength
+    foreach ($line in ((Read-LogSince $script:looksAt) -split "`n")) {
+        if ($line -match 'popup tone: picked') { $script:looks.Add($line) }
+    }
+    $script:looksAt = $now
+}
 # Shot as on a real PC: animation effects on, so the dock magnifies (the
 # runner has them off, which the dock follows as reduced motion).
 $animationWas = Get-AnimationEffects
@@ -2870,23 +3328,39 @@ try {
                 $apps | Stop-Process -Force -ErrorAction SilentlyContinue
                 Move-Pointer 0 0
                 Stop-Dock $dock $run.Process
+                Save-Looks
             }
         }
     }
     Test-WallpaperTone
+    Save-Looks
     Test-PopupTone
+    Save-Looks
+    Test-IslandTone
+    Save-Looks
+    Test-ToastTone
+    Save-Looks
     Test-TransparencyOff
+    Save-Looks
     Test-TrayTiles
+    Save-Looks
     Test-ControlCenter
+    Save-Looks
     Test-HiddenIcons
+    Save-Looks
     Test-Search
+    Save-Looks
     Test-Switcher
+    Save-Looks
     Test-Widgets
+    Save-Looks
     Test-License
+    Save-Looks
     Test-LiveScale
+    Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
-    $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
+    $looks = $script:looks
     Write-Host "Popup looks picked: $(@($looks).Count)"
     foreach ($line in $looks) {
         if ($line -match 'worst=([\d.]+)') { Assert ([double]$Matches[1] -ge 4.5) "a popup's ink at $($Matches[1]):1 ($($line.Trim()))" }

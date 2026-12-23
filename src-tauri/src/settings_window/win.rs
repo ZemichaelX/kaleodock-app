@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::appbar::Rect;
 use kaleo_core::settings::SettingsStore;
 use kaleo_core::win::shadow::SurfaceShadow;
-use kaleo_core::win::{autostart, monitor, popup, watch};
+use kaleo_core::win::{autostart, monitor, popup, theme, watch};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -76,7 +76,7 @@ pub fn view() -> Option<SettingsView> {
         .inspect_err(|err| warn!(%err, "settings window: the file can't be read"))
         .ok()?;
     Some(SettingsView {
-        dark: DARK.load(Ordering::SeqCst),
+        dark: crate::glass::ask_dark().unwrap_or_else(|| DARK.load(Ordering::SeqCst)),
         hide: settings.dock.hide.into(),
         size: settings.dock.size.into(),
         reserve: settings.dock.reserve_space,
@@ -84,6 +84,9 @@ pub fn view() -> Option<SettingsView> {
         alt_tab: settings.shortcuts.alt_tab,
         start_with_windows: autostart::is_on(),
         check_for_updates: settings.updates.check,
+        glass: settings.glass.style.into(),
+        tone: settings.glass.tone.into(),
+        transparency: theme::transparency_on(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
     })
 }
@@ -101,6 +104,14 @@ fn tell() {
         && let Err(err) = SettingsChanged(view).emit_to(app, LABEL)
     {
         warn!(%err, "settings window: the page wasn't told");
+    }
+}
+
+/// Windows' own settings changed, which the page also shows (light or dark
+/// apps, transparency effects): an open window is told.
+pub fn windows_changed() {
+    if OPEN.with_borrow(|open| open.made.is_some()) {
+        tauri::async_runtime::spawn_blocking(tell);
     }
 }
 
@@ -148,6 +159,8 @@ pub fn change(app: &AppHandle, change: SettingChange) {
                 crate::update::turned_on();
             }
         }
+        SettingChange::Glass(style) => crate::glass::choose_style(app, style.into()),
+        SettingChange::Tone(tone) => crate::glass::choose_tone(app, tone.into()),
         SettingChange::StartWithWindows(on) => {
             if let Err(err) = autostart::set(on) {
                 warn!(%err, on, "settings window: starting with Windows not changed");
@@ -168,11 +181,9 @@ pub fn open_library(app: &AppHandle) {
     open_page(app, Some("widgets".to_owned()));
 }
 
-/// Opens the widget library at a widget that waits for space, its Place
-/// button ready for the keyboard. In the address, so a window that is only
-/// now being made can't miss it.
-pub fn open_waiting(app: &AppHandle, id: u32) {
-    open_page(app, Some(format!("widgets/{id}")));
+/// Opens the window at the Scenes.
+pub fn open_scenes(app: &AppHandle) {
+    open_page(app, Some("scenes".to_owned()));
 }
 
 /// `page` is a page's address, from this file only: it goes into a script.
@@ -346,9 +357,17 @@ pub fn drawn() {
 
 /// Lifts the veil, once: the window is on screen, with the keyboard.
 fn reveal() {
-    let Some((_, hwnd)) = window() else {
+    let Some((window, hwnd)) = window() else {
         return;
     };
+    // `popup::show` put it on screen without tao knowing, so tao's first
+    // `show` takes it off for a moment and puts it back. Behind the veil
+    // nobody sees that; after it, the window would blink. Veiled here too:
+    // the page can draw before `create` got to it.
+    popup::veil(hwnd);
+    if let Err(err) = window.show() {
+        warn!(%err, "settings window: not shown");
+    }
     popup::stop_soon(hwnd, SHOW_TIMER);
     let made = OPEN.with_borrow_mut(|open| {
         open.shown = true;

@@ -16,6 +16,8 @@
 //!
 //! And the widgets' own, Ctrl+Alt with a letter ([`WidgetKey`]): off until
 //! the user switches one on in its widget.
+//!
+//! And the Scenes', Alt with 1 to 7 and with 0 ([`scene_key`]).
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -197,6 +199,12 @@ pub fn give_back_keys() {
 /// A taskbar shortcut, on the main thread. A hidden dock comes back for
 /// each, and an open menu or panel closes, as the taskbar's do.
 fn pressed(app: &AppHandle, shortcut: Shortcut) {
+    // Read before anything closes: a menu or panel that closes hands the
+    // keyboard back to the dock that owns it, and Win+T from an open menu
+    // then counted as a second Win+T and moved on from the last app (CI,
+    // win-keys-from-ours: 0 of 20). A menu having the keyboard is not the
+    // dock having it.
+    let dock_had_keys = dock_in_front(app);
     // A shortcut that sends the keyboard to the dock decides where it goes:
     // what it closes must not give the keyboard back as well. Opening an
     // app goes through the apps thread after the give-back, in order.
@@ -230,14 +238,14 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
         }
         Shortcut::App { slot, how } => crate::apps::shortcut(slot, how),
         Shortcut::Apps => {
-            info!("shortcuts: Win+T");
+            info!(dock_had_keys, "shortcuts: Win+T");
             // Whether this Win+T follows one with the dock still in front is
             // read here, from Windows, not guessed by the page from its own
             // focus: the dock focusing its web view again on a second Win+T
             // blurs the page for a moment, and the page took that as the
             // dock having been left (CI: the second Win+T went back to the
             // first app in every run).
-            let to = if dock_in_front(app) {
+            let to = if dock_had_keys {
                 KeysTo::NextApp
             } else {
                 KeysTo::FirstApp
@@ -334,11 +342,29 @@ impl WidgetKey {
     }
 }
 
+/// What the thread below can hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Key {
+    Widget(WidgetKey),
+    /// Alt with this number.
+    Scene(u8),
+}
+
+impl Key {
+    /// Its number to Windows, one of its own each.
+    const fn id(self) -> i32 {
+        match self {
+            Self::Widget(key) => key as i32,
+            Self::Scene(number) => 10 + number as i32,
+        }
+    }
+}
+
 type Press = Box<dyn Fn() + Send>;
 
 /// One key to hold or, without `press`, to give back.
 struct KeyAsk {
-    key: WidgetKey,
+    key: Key,
     press: Option<Press>,
     tell: Sender<Held>,
 }
@@ -349,7 +375,7 @@ struct Held {
     any: bool,
 }
 
-/// The thread that holds the widgets' shortcuts: Windows sends a press to
+/// The thread that holds the widgets' and the Scenes' shortcuts: Windows sends a press to
 /// the one that asked for it. It sleeps until then, and there is none while
 /// no such shortcut is on.
 struct WidgetKeys {
@@ -367,6 +393,16 @@ const WIDGET_KEY_WAIT: Duration = Duration::from_millis(500);
 /// works now: it doesn't when another program has it, or when it types a
 /// letter on one of the user's keyboards.
 pub fn widget_key(key: WidgetKey, press: Option<Press>) -> bool {
+    hold(Key::Widget(key), press)
+}
+
+/// Holds a Scene's shortcut, Alt with `number`, or gives it back without
+/// `press`. Whether it works now: it doesn't when another program has it.
+pub fn scene_key(number: u8, press: Option<Press>) -> bool {
+    hold(Key::Scene(number), press)
+}
+
+fn hold(key: Key, press: Option<Press>) -> bool {
     let mut keys = WIDGET_KEYS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -427,14 +463,14 @@ fn start_widget_keys() -> Option<WidgetKeys> {
 }
 
 fn hold_widget_keys(asked: &Receiver<KeyAsk>) {
-    let mut held: Vec<(WidgetKey, Press)> = Vec::new();
+    let mut held: Vec<(Key, Press)> = Vec::new();
     let mut message = MSG::default();
     // SAFETY: a local to fill. 0 is WM_QUIT and -1 an error: both end it.
     while unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0 > 0 {
         if message.message == WM_HOTKEY {
             let pressed = held
                 .iter()
-                .find(|(key, _)| usize::try_from(*key as i32) == Ok(message.wParam.0));
+                .find(|(key, _)| usize::try_from(key.id()) == Ok(message.wParam.0));
             if let Some((_, press)) = pressed {
                 press();
             }
@@ -450,7 +486,7 @@ fn hold_widget_keys(asked: &Receiver<KeyAsk>) {
                 (Some(at), None) => {
                     drop(held.remove(at));
                     // SAFETY: a hotkey of this thread.
-                    if let Err(err) = unsafe { UnregisterHotKey(None, key as i32) } {
+                    if let Err(err) = unsafe { UnregisterHotKey(None, key.id()) } {
                         warn!(?key, %err, "shortcuts: a widget's stayed");
                     }
                 }
@@ -466,15 +502,17 @@ fn hold_widget_keys(asked: &Receiver<KeyAsk>) {
     }
 }
 
-fn register(key: WidgetKey) -> bool {
-    let letter = u32::from(key.letter());
-    if types_a_letter(letter) {
+fn register(key: Key) -> bool {
+    let (how, press) = match key {
+        Key::Widget(widget) => (MOD_CONTROL | MOD_ALT, u32::from(widget.letter())),
+        Key::Scene(number) => (MOD_ALT, u32::from(b'0' + number.min(9))),
+    };
+    if matches!(key, Key::Widget(_)) && types_a_letter(press) {
         info!(?key, "shortcuts: a keyboard types a letter with it");
         return false;
     }
-    let how = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
     // SAFETY: a hotkey of this thread, with no window; freed with the thread.
-    unsafe { RegisterHotKey(None, key as i32, how, letter) }.is_ok()
+    unsafe { RegisterHotKey(None, key.id(), how | MOD_NOREPEAT, press) }.is_ok()
 }
 
 /// `AltGr` is Ctrl+Alt to Windows: German keyboards type µ with it and M.
@@ -510,14 +548,18 @@ mod tests {
     use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
     use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
 
-    use super::{WIDGET_KEYS, WidgetKey, register, widget_key};
+    use super::{Key, WIDGET_KEYS, WidgetKey, register, scene_key, widget_key};
 
     /// Whether another program could have the shortcut now.
     fn is_free(key: WidgetKey) -> bool {
+        is_free_key(Key::Widget(key))
+    }
+
+    fn is_free_key(key: Key) -> bool {
         let free = register(key);
         if free {
             // SAFETY: a hotkey of this thread.
-            let _ = unsafe { UnregisterHotKey(None, key as i32) };
+            let _ = unsafe { UnregisterHotKey(None, key.id()) };
         }
         free
     }
@@ -554,5 +596,16 @@ mod tests {
             assert!(asked.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(50));
         }
+
+        // A Scene's beside a widget's: each goes back by itself.
+        let scenes = [Key::Scene(0), Key::Scene(7)];
+        assert!(scenes.into_iter().all(is_free_key));
+        assert!(widget_key(WidgetKey::Ruler, Some(Box::new(|| {}))));
+        let held = [0, 7].map(|number| scene_key(number, Some(Box::new(|| {}))));
+        assert_eq!(held, [true; 2]);
+        assert!(!widget_key(WidgetKey::Ruler, None));
+        assert_eq!(scenes.map(is_free_key), [false; 2]);
+        assert!(![0, 7].map(|number| scene_key(number, None)).contains(&true));
+        assert!(scenes.into_iter().all(is_free_key));
     }
 }

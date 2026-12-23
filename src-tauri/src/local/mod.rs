@@ -21,9 +21,12 @@ pub mod games;
 pub mod git;
 pub mod gpu;
 pub mod launch;
+pub mod mixer;
 pub mod nearby;
 pub mod network;
 pub mod oneshot;
+#[cfg_attr(not(windows), allow(dead_code))]
+pub mod pages;
 pub mod played;
 pub mod ports;
 pub mod quiet_until;

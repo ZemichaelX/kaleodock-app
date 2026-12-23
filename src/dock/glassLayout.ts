@@ -68,7 +68,7 @@ export function glassStyle(
   const style: CSSProperties = horizontal
     ? { left: 0, right: css(beyond.right), height: px(placement.glassPx) }
     : { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) };
-  if (placement.reserve || holdEdge || placement.grownPx > 0) {
+  if (atScreenEdge(placement, holdEdge)) {
     const side = outerSide[placement.edge];
     style[side] = css(placement.gapPx / ratio + beyond[side]);
   } else {
@@ -76,6 +76,11 @@ export function glassStyle(
     style[side] = css(beyond[side]);
   }
   return style;
+}
+
+/** The glass is anchored to the window's screen-edge side (`glassStyle`). */
+export function atScreenEdge(placement: DockPlacement, holdEdge: boolean): boolean {
+  return placement.reserve || holdEdge || placement.grownPx > 0;
 }
 
 /** The transform that puts the glass back where it was before a move. */

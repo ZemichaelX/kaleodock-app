@@ -141,6 +141,21 @@ function ClockFace({ size, date, fixed }: { size: WidgetSize; date: Date; fixed:
   );
 }
 
+/** The time's figures, and "PM" apart from them on a 12-hour clock. */
+function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: string; half: string } {
+  const format = new Intl.DateTimeFormat(localesOf(locale), { hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", hour12 });
+  return (date) => {
+    const parts = format.formatToParts(date);
+    const text = (half: boolean) =>
+      parts
+        .filter((part) => (part.type === "dayPeriod") === half)
+        .map((part) => part.value)
+        .join("")
+        .trim();
+    return { figures: text(false), half: text(true) };
+  };
+}
+
 interface AnalogClockProps {
   size: WidgetSize;
   calendar: CalendarView;
@@ -160,10 +175,11 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
   const { locale, hour12 } = calendar;
   // Made once per format and time zone: a formatter keeps the zone it was
   // made in, so a change of zone in Windows needs new ones.
-  const { time, day } = useMemo(
+  const { time, split, day } = useMemo(
     () => ({
       zone: place,
       time: shortTimeFormatter({ locale, hour12, seconds: false }),
+      split: splitTime(locale, hour12),
       day: new Intl.DateTimeFormat(localesOf(locale), { weekday: "long", day: "numeric", month: "long" }),
     }),
     [locale, hour12, place],
@@ -180,6 +196,9 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
     );
   }
   if (size === "M") {
+    // "PM" stands beside the figures as a word, as on the Clock: all in the
+    // figures' size it is wider than the room next to the dial.
+    const { figures, half } = split(now);
     return (
       <div className="kd-clock-m">
         {face}
@@ -190,7 +209,10 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
               {city}
             </span>
           )}
-          <span className="kd-w-display-xl">{time(now)}</span>
+          <span className="kd-clock-time">
+            <span className="kd-w-display-xl">{figures}</span>
+            {half && <span className="kd-w-title">{half}</span>}
+          </span>
           <span className="kd-w-label">{day.format(now)}</span>
         </div>
       </div>

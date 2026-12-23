@@ -5,11 +5,14 @@
 //! The service starts with the watchdog, before the dock window exists, so
 //! its first list is usually ready when the UI asks for it.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use kaleo_core::apps::{AppsSettings, PinnedApp};
+use kaleo_core::apps::PinnedApp;
 use kaleo_core::jumplist::ItemKind;
+use kaleo_core::scenes::{Pins, SavePins, SceneId, ShowPins};
+use kaleo_core::settings::Settings;
 use kaleo_core::win::apps::{
     AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, WindowAction,
 };
@@ -45,7 +48,7 @@ const JUMP: u32 = 100;
 
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
-pub fn start(settings: &AppsSettings, icon_px: u32) {
+pub fn start(settings: &Settings, icon_px: u32) {
     #[cfg(feature = "bench")]
     if crate::bench::no_apps() {
         return;
@@ -58,6 +61,7 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
             }
             crate::local::games::apps_changed();
             crate::local::usage::apps_changed();
+            crate::scenes::apps_changed();
             if let Some(app) = HANDLE.get() {
                 let keys: Vec<String> = apps.iter().map(|app| app.key.clone()).collect();
                 crate::flyout::apps_changed(keys.clone());
@@ -97,8 +101,8 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
         }),
     };
     match AppsService::start(
-        settings.pinned.clone(),
-        !settings.imported_taskbar_pins,
+        Pins::new(settings.scenes.on, settings.apps.pinned.clone()),
+        !settings.apps.imported_taskbar_pins,
         icon_px,
         listener,
     ) {
@@ -165,6 +169,11 @@ pub fn open_start() {
     }
 }
 
+/// The Show desktop strip: every window out of the way, or back.
+pub fn show_desktop() {
+    send(Command::ShowDesktop);
+}
+
 /// Brings one window forward. `id` is its handle as the UI got it.
 pub fn focus_window(id: &str) {
     if let Ok(hwnd) = id.parse() {
@@ -179,9 +188,15 @@ pub fn close_window(id: &str) {
     }
 }
 
-/// The pins in the settings file changed (saved by us, or edited by hand).
-pub fn set_pins(pins: Vec<PinnedApp>) {
-    send(Command::SetPins(pins));
+/// `scene` is on (`None`: the Desktop) and has these pins in the settings
+/// file. On the settings writer's thread, so [`PINS_SAVED`] is what the
+/// file has.
+pub fn set_pins(scene: Option<SceneId>, pins: Vec<PinnedApp>) {
+    send(Command::SetPins(ShowPins {
+        place: scene,
+        pins,
+        saved: PINS_SAVED.load(Ordering::SeqCst),
+    }));
 }
 
 pub fn set_icon_px(px: u32) {
@@ -208,12 +223,30 @@ fn info(view: AppView) -> DockAppInfo {
     }
 }
 
-/// Saves pinned apps, keeping everything else in the file.
-fn save_pins(pins: Vec<PinnedApp>) {
-    crate::settings_write::change("pinned apps", move |settings| {
-        settings.apps.pinned = pins;
-        settings.apps.imported_taskbar_pins = true;
-    });
+/// The number of the last change to the pins that is in the file.
+static PINS_SAVED: AtomicU64 = AtomicU64::new(0);
+
+/// Saves pinned apps with the Scene they were changed in, which may not be
+/// on any more, keeping everything else in the file.
+fn save_pins(
+    SavePins {
+        place,
+        pins,
+        number,
+    }: SavePins,
+) {
+    crate::settings_write::change_then(
+        "pinned apps",
+        move |settings| {
+            settings.save_pins(place, pins);
+            settings.apps.imported_taskbar_pins = true;
+        },
+        move |saved| {
+            if saved.is_ok() {
+                PINS_SAVED.store(number, Ordering::SeqCst);
+            }
+        },
+    );
 }
 
 /// Opens an app's menu (Figma "App menu - jump list" 826:35045): its

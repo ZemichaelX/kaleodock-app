@@ -1,0 +1,26 @@
+/* What EarlyTiles.tsx needs beyond the dock's own tile styles
+   (dock/DockWidgets.css). */
+.dock-w-dial {
+  flex: none;
+  stroke: var(--kd-ink-primary);
+}
+
+.dock-w-dial-face {
+  fill: var(--kd-fill-well);
+  stroke: none;
+}
+
+.dock-w-dial-hub {
+  fill: var(--kd-ink-primary);
+  stroke: none;
+}
+
+/* The cup takes the accent while the PC is kept awake (Figma 101:864). */
+.dock-w-awake {
+  display: flex;
+  flex: none;
+}
+
+.dock-w-awake[data-on] {
+  color: var(--kd-accent-text);
+}

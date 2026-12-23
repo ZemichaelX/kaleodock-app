@@ -34,6 +34,22 @@ export interface ListView {
   groups: Group[];
 }
 
+/**
+ * A timer, a Focus round or a break that ran out by itself (not stopped,
+ * skipped or reset), as the page that saw it end tells the core, which
+ * posts Kaleo's toast for it. `key` names the timer ("quick" for the
+ * Island's own, "focus:4" for Focus widget 4's) and `endedAt` when it ran
+ * out, ms since 1970: together they name one end, so the same end told by
+ * two pages gets one toast.
+ */
+export interface SessionEnded {
+  kind: "timer" | "focus" | "break";
+  key: string;
+  /** How long it ran for, in minutes. */
+  minutes: number;
+  endedAt: number;
+}
+
 /** One of a toast's buttons. */
 export interface ToastAction {
   label: string;
@@ -78,3 +94,30 @@ export const SOURCE_NAME: Record<Source, string> = {
   trial: "Kaleo Dock",
   alarm: "Alarm",
 };
+
+/** One line of the Notifications widget (crates/core/src/notifications.rs, WidgetRow). */
+export interface WidgetRow {
+  /** What to send back to clear it. */
+  key: ItemKey;
+  /** The app's name, or a Kaleo source's. */
+  app: string;
+  /** One of Kaleo's sources, or null for a Windows app. */
+  source: Source | null;
+  /** What the app's own icon is read by; empty for Kaleo's own and for an app without an id. */
+  appId: string;
+  title: string;
+  body: string;
+  /** When it was posted, ms since 1970. */
+  atMs: number;
+}
+
+/** The Notifications widget, as its faces draw it. */
+export interface WidgetView {
+  access: "allowed" | "denied";
+  /** Do Not Disturb is on. */
+  quiet: boolean;
+  /** When Do Not Disturb ends by itself, where Kaleo knows; else null. */
+  quietUntilMs: number | null;
+  /** Every notification that waits, newest first. */
+  rows: WidgetRow[];
+}

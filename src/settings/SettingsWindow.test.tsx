@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LicenseView } from "../ipc/bindings";
+import type { ScenesView } from "../scenes/core";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -13,6 +14,9 @@ const saved: SettingsView = {
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,
+  glass: "clear",
+  tone: "auto",
+  transparency: true,
   version: "0.1.0",
 };
 const trial: LicenseView = {
@@ -22,7 +26,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
-  unreached: false,
+  trouble: null,
 };
 const licensed: LicenseView = {
   ...trial,
@@ -31,6 +35,16 @@ const licensed: LicenseView = {
   daysLeft: 0,
   keyHint: "KD-7Q4M-••••-••••-LW3B",
   max: 3,
+};
+
+const scenes: ScenesView = {
+  on: null,
+  byItself: false,
+  games: true,
+  scenes: [{ id: "focus", quiet: false, when: null }],
+  keys: true,
+  taken: [],
+  unsaved: null,
 };
 
 const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
@@ -55,6 +69,8 @@ function fakeCore(
     minimise: vi.fn(),
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
+    quit: vi.fn(),
+    writeFeedback: vi.fn(),
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -73,6 +89,16 @@ function fakeCore(
         alarm: undefined,
       },
       Face: () => null,
+    },
+    scenes: {
+      read: vi.fn(() => Promise.resolve(scenes)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      turnOn: vi.fn(),
+      setQuiet: vi.fn(),
+      setKeys: vi.fn(),
+    setWhen: vi.fn(),
+    setGames: vi.fn(),
+    apps: vi.fn(() => Promise.resolve([])),
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
@@ -123,6 +149,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
+        away: [],
         forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
@@ -181,6 +208,21 @@ describe("Settings window", () => {
       window.dispatchEvent(new HashChangeEvent("hashchange"));
     });
     expect(screen.getByRole("heading", { name: "Dock" })).toBeTruthy();
+  });
+
+  it("goes to the Scenes page the Island's tile asks for", async () => {
+    window.history.replaceState(null, "", "#scenes");
+    const { core } = await open();
+    expect(screen.getByRole("heading", { name: "Scenes" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Turn on Focus" }));
+    expect(core.scenes.turnOn).toHaveBeenCalledWith("focus");
+  });
+
+  it("has the Glass page after Scenes", async () => {
+    const { core } = await open("Glass");
+    expect(screen.getByRole("heading", { name: "Glass" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Frost" }));
+    expect(core.change).toHaveBeenCalledWith({ glass: "frost" });
   });
 
   it("takes the tone the core picked", async () => {
@@ -279,7 +321,7 @@ describe("Settings > License", () => {
     expect(screen.getByText("2 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     expect(core.license.open).toHaveBeenCalledWith("buy");
     expect(core.license.enterKey).toHaveBeenCalledTimes(1);
   });
@@ -295,7 +337,7 @@ describe("Settings > License", () => {
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, false);
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Free this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(
@@ -304,13 +346,23 @@ describe("Settings > License", () => {
   });
 });
 
+describe("Settings > General", () => {
+  it("quits, and says when the dock is back", async () => {
+    const { core } = await open("General");
+    expect(screen.getByText(/^Windows’ taskbar comes back until/)).toBeTruthy();
+    expect(core.quit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Quit Kaleo Dock" }));
+    expect(core.quit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Settings > About", () => {
-  it("has the version, support and diagnostics", async () => {
+  it("has the version, feedback and diagnostics", async () => {
     const { core } = await open("About");
     expect(screen.getByText("Kaleo Dock 0.1.0")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Write to support" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write an email" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
-    expect(core.license.open).toHaveBeenCalledWith("support");
+    expect(core.writeFeedback).toHaveBeenCalledTimes(1);
     expect(core.copyDiagnostics).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
@@ -349,11 +401,11 @@ describe("Settings > About", () => {
     const failed = { version: "0.2.0", installed: true };
     await withUpdate({ phase: "latest", failed });
     expect(
-      screen.getByText(/Version 0.2.0 didn't start, so 0.1.0 is back\./),
+      screen.getByText(/Version 0.2.0 didn’t start, so 0.1.0 is back\./),
     ).toBeTruthy();
     expect(screen.queryByText(/This is the latest version/)).toBeNull();
     cleanup();
     await withUpdate({ phase: "ready", version: "0.2.1", failed });
-    expect(screen.queryByText(/didn't start/)).toBeNull();
+    expect(screen.queryByText(/didn’t start/)).toBeNull();
   });
 });
