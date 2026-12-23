@@ -2304,16 +2304,23 @@ pub enum LinkAnswer {
     NotLoaded,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
+    /// The user removed the calendar, or pasted another link, while this one
+    /// was being read: that stands.
+    Overtaken,
 }
 
-/// A removed calendar link that is still on the PC.
+/// A calendar link that is on the PC and not in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum LinkLeft {
-    /// It isn't used again; every start tries to delete it.
+    /// Removed, but not deleted. It isn't used again; every start tries to
+    /// delete it.
     Unused,
-    /// The next start would use it again.
+    /// Removed, but not deleted, and the next start would use it again.
     Returns,
+    /// The link's file couldn't be read at the start, so this run can't say
+    /// whether there is a calendar, and changes nothing.
+    Unread,
 }
 
 /// The calendar behind Next event: whether a link is set, its name, and
@@ -2322,7 +2329,7 @@ pub enum LinkLeft {
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
-    /// A calendar the user removed whose link couldn't be deleted.
+    /// Why there may be a link although none is connected.
     pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
@@ -2368,10 +2375,13 @@ async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
 /// The calendar as it stands; then it follows `AgendaChanged`.
 #[tauri::command]
 #[specta::specta]
-fn read_agenda() -> AgendaView {
+async fn read_agenda() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::read()
+        tauri::async_runtime::spawn_blocking(crate::calendar::read_loaded)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2382,10 +2392,13 @@ fn read_agenda() -> AgendaView {
 /// The events around this month, for the Month widget.
 #[tauri::command]
 #[specta::specta]
-fn read_month() -> AgendaView {
+async fn read_month() -> AgendaView {
+    // Waits for the link's file at the start.
     #[cfg(windows)]
     {
-        crate::calendar::month()
+        tauri::async_runtime::spawn_blocking(crate::calendar::month)
+            .await
+            .unwrap_or_default()
     }
     #[cfg(not(windows))]
     {
@@ -2433,9 +2446,9 @@ async fn paste_calendar_link() -> Option<String> {
 /// Forgets the calendar link and its events.
 #[tauri::command]
 #[specta::specta]
-fn remove_calendar() {
+async fn remove_calendar() {
     #[cfg(windows)]
-    crate::calendar::remove();
+    let _ = tauri::async_runtime::spawn_blocking(crate::calendar::remove).await;
 }
 
 /// Where the trial and the key stand.
