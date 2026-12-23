@@ -39,6 +39,7 @@ export const sampleWallpapers: WallpapersView = {
   scenes: SCENES.map((scene) => ({
     scene,
     id: `${scene}/1`,
+    folder: false,
     own: `${scene}/1`,
     waitsFor: null,
   })),

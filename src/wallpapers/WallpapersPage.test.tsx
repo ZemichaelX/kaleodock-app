@@ -48,7 +48,7 @@ function withFolder(
     ...sampleWallpapers,
     folder: { ...folder, ...change },
     scenes: sampleWallpapers.scenes.map((one) =>
-      one.scene === "desktop" ? { ...one, id: null } : one,
+      one.scene === "desktop" ? { ...one, id: null, folder: true } : one,
     ),
   };
 }
@@ -115,6 +115,29 @@ describe("the Wallpapers page", () => {
     expect(core.change).toHaveBeenCalledWith({
       pick: { scene: "desktop", id: "desktop/1" },
     });
+  });
+
+  it("lists nothing made up in a build without wallpapers", async () => {
+    const none = {
+      ...sampleWallpapers,
+      library: [],
+      scenes: sampleWallpapers.scenes.map((one) => ({ ...one, id: null, own: null })),
+    };
+    const { core, tell } = await open(none);
+    expect(screen.queryByRole("radio", { name: "Library" })).toBeNull();
+    expect(screen.getByText("No wallpapers in this build")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Choose a folder" }));
+    expect(core.chooseFolder).toHaveBeenCalledWith("desktop");
+    // The desktop shows the folder; Focus can use it too.
+    tell({
+      ...none,
+      folder,
+      scenes: none.scenes.map((one) => ({ ...one, folder: one.scene === "desktop" })),
+    });
+    expect(screen.getByText("24 pictures.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Focus" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use Fieldnote" }));
+    expect(core.change).toHaveBeenCalledWith({ folder: "focus" });
   });
 
   it("sets how the folder turns", async () => {

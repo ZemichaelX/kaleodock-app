@@ -117,6 +117,7 @@ impl Picks {
 mod tests {
     use super::*;
     use crate::wallpapers::Shown;
+    use crate::wallpapers::library::test;
 
     const A: &str = "focus/test-2";
     const B: &str = "night/test-2";
@@ -134,7 +135,7 @@ mod tests {
 
     #[test]
     fn one_on_the_pc_is_up_at_once() {
-        let (mut picks, library) = (Picks::default(), Library::shipped().unwrap());
+        let (mut picks, library) = (Picks::default(), test::library());
         pick(&mut picks, &library, Scene::Focus, A, true);
         assert_eq!(shown(&picks, &library, Scene::Focus), A);
         assert_eq!(picks.next_id(), None);
@@ -142,7 +143,7 @@ mod tests {
 
     #[test]
     fn one_that_is_not_is_up_when_it_lands() {
-        let (mut picks, library) = (Picks::default(), Library::shipped().unwrap());
+        let (mut picks, library) = (Picks::default(), test::library());
         let own = shown(&picks, &library, Scene::Focus);
         pick(&mut picks, &library, Scene::Focus, A, false);
         pick(&mut picks, &library, Scene::Code, A, false);
@@ -161,7 +162,7 @@ mod tests {
 
     #[test]
     fn a_failure_keeps_what_was_there_and_can_be_tried_again() {
-        let (mut picks, library) = (Picks::default(), Library::shipped().unwrap());
+        let (mut picks, library) = (Picks::default(), test::library());
         let own = shown(&picks, &library, Scene::Focus);
         pick(&mut picks, &library, Scene::Focus, A, false);
         picks.next_id();
@@ -176,7 +177,7 @@ mod tests {
 
     #[test]
     fn a_newer_pick_wins_over_one_on_its_way() {
-        let (mut picks, library) = (Picks::default(), Library::shipped().unwrap());
+        let (mut picks, library) = (Picks::default(), test::library());
         let game = library.own(Scene::Game).unwrap().id.clone();
         pick(&mut picks, &library, Scene::Focus, A, false);
         assert_eq!(picks.next_id().as_deref(), Some(A));
@@ -192,7 +193,7 @@ mod tests {
 
     #[test]
     fn what_is_not_in_the_library_is_not_picked() {
-        let (mut picks, library) = (Picks::default(), Library::shipped().unwrap());
+        let (mut picks, library) = (Picks::default(), test::library());
         pick(&mut picks, &library, Scene::Focus, "../else", false);
         assert_eq!(picks.next_id(), None);
         assert!(picks.settings.picks.is_empty());

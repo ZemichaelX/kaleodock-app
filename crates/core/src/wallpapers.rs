@@ -108,7 +108,7 @@ mod tests {
     use super::*;
 
     fn library() -> Library {
-        Library::shipped().unwrap()
+        library::test::library()
     }
 
     fn id(shown: Option<Shown>) -> String {

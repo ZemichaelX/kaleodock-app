@@ -107,7 +107,7 @@ What the app carries or fetches that someone else made, and the terms.
 - A redirect is followed only to release-assets.githubusercontent.com or objects.githubusercontent.com, over https, three times at most.
 - What is sent: the file's address. The app adds no cookie, no key, no User-Agent and nothing about the user or the PC. GitHub sees the IP address, as with any download.
 - A file is kept only if its size and SHA-256 are those in the list the installer brought (crates/core/src/wallpapers/library.json). Downloads go to `%LOCALAPPDATA%\KaleoDock\wallpapers`, which uninstall removes.
-- The wallpapers in this repository are test gradients made by scripts/gen-test-wallpapers.py. The real ones never go in it.
+- The wallpapers in this repository are gradients for the tests only, made by scripts/gen-test-wallpapers.py. A build without the owner's pack has none, and the pack never goes in this repository.
 
 ## Pings (Latency)
 
