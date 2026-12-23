@@ -39,6 +39,7 @@ pub mod github_views;
 pub mod history;
 #[cfg(windows)]
 pub mod icmp;
+pub mod kept_link;
 pub mod key;
 pub mod kinds;
 pub mod link;

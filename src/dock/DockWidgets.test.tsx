@@ -101,6 +101,23 @@ function fakeCore(dock: number[]) {
     openMenu: vi.fn(() => Promise.resolve()),
     readCpu: vi.fn(() => Promise.resolve(cpu)),
     readMemory: vi.fn(() => Promise.resolve(memory)),
+    readBattery: vi.fn(() => Promise.resolve(null)),
+    keepAwake: {
+      read: vi.fn(() =>
+        Promise.resolve({
+          on: false,
+          minutes: 60,
+          startedMs: null,
+          untilMs: null,
+          switches: { screenOn: true, pluggedOnly: false, stopOnLock: true },
+          paused: false,
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      start: vi.fn(),
+      stop: vi.fn(),
+    },
+    recycleBin: { read: vi.fn(() => Promise.resolve(null)), open: vi.fn() },
     nowPlaying: {
       read: vi.fn(() => Promise.resolve(track)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -248,6 +265,13 @@ describe("dock widget tiles", () => {
     expect(
       getByRole("button", { name: "Stopwatch 03:41, Lap 4. Start" }),
     ).toBeTruthy();
+  });
+
+  it("draws the first widgets' tiles too, loaded with the first of them", async () => {
+    const { core } = fakeCore([7]);
+    const { findByRole } = render(<DockWidgets core={core} now={new Date(2026, 11, 5, 21, 27).getTime()} />);
+    const tile = await findByRole("group", { name: "Saturday 5 December" });
+    expect(tile.querySelector(".dock-w-figure")?.textContent).toBe("Sat 5 Dec");
   });
 
   it("a right-click or the menu key opens the tile's menu, not the dock's", async () => {

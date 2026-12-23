@@ -63,7 +63,7 @@ function fakeCore(view: WidgetsView) {
     agenda: {
       read: vi.fn(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
-      connect: vi.fn(() => Promise.resolve(null)),
+      connect: vi.fn(() => Promise.resolve("notLoaded" as const)),
       paste: vi.fn(() => Promise.resolve(null)),
       remove: vi.fn(() => Promise.resolve()),
       takeKeyboard: vi.fn(),

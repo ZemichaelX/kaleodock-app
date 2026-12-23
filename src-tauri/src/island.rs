@@ -29,7 +29,8 @@ use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::island::{Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
+use kaleo_core::island::{Choices, Input, Part, Sensor, Surface, meeting_link, on_screen, spans};
+use kaleo_core::win::behind::BehindWatch;
 use kaleo_core::win::{apps::shell, popup};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
@@ -37,7 +38,7 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::IslandShown;
+use crate::ipc::{GlassLook, IslandLook, IslandShown};
 
 pub const LABEL: &str = "island";
 
@@ -85,7 +86,46 @@ struct State {
     /// The surface across and down the screen, as last logged.
     spans: Vec<(i32, i32)>,
     rows: (i32, i32),
+    /// The look the page was last told: the tone of what is behind the
+    /// Island, and whether that patch is mixed enough to need the guard
+    /// fill. The Island sits over other programs' windows, not over the
+    /// wallpaper, so the dock's tone is not its own.
+    look: Told,
+    /// How many looks were told: a wait for an older one is over.
+    told: u32,
+    /// Tells when the window under the Island changes, while it shows.
+    behind: Option<BehindWatch>,
 }
+
+/// The look the page was last told, and whether it has drawn it: the
+/// window shows once it has.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Told {
+    /// The page knows no look yet.
+    #[default]
+    Nothing,
+    /// Told, not drawn yet.
+    Waiting(GlassLook),
+    Drawn(GlassLook),
+}
+
+impl Told {
+    fn look(self) -> Option<GlassLook> {
+        match self {
+            Self::Nothing => None,
+            Self::Waiting(look) | Self::Drawn(look) => Some(look),
+        }
+    }
+}
+
+/// How long the window waits for the page to draw a new look before it
+/// shows anyway: a page that is slow must not keep a live state away.
+const LOOK_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+/// What is behind is read this far under the surface while it shows, and
+/// this deep (about one cell of Windows' blur), in DIP: the nearest place
+/// the Island itself does not cover.
+const UNDER_GAP: f64 = 6.0;
+const UNDER_DEPTH: f64 = 16.0;
 
 /// Whether anything of the Island is moving.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -141,6 +181,65 @@ fn with<T>(work: impl FnOnce(&mut State) -> T) -> Option<T> {
 pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
     relay(|relay| relay.app = Some(app.clone()));
+    let file = taskbar_guard::paths::data_dir().join("island.json");
+    let choices = std::fs::read_to_string(&file)
+        .map(|text| Choices::from_json(&text))
+        .unwrap_or_default();
+    info!(next_event = choices.next_event, "island: choices loaded");
+    *choices_lock() = Some(Saved { file, choices });
+    // The calendar is read for the Island only while its Next event is
+    // on (and a link is set, which the reader knows).
+    crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
+}
+
+/// The Island's choices and the file they are kept in.
+struct Saved {
+    file: std::path::PathBuf,
+    choices: Choices,
+}
+
+static CHOICES: Mutex<Option<Saved>> = Mutex::new(None);
+
+fn choices_lock() -> std::sync::MutexGuard<'static, Option<Saved>> {
+    CHOICES
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether the Island shows the next event: the user's switch in
+/// Settings, on unless they turned it off.
+pub fn next_event() -> bool {
+    choices_lock()
+        .as_ref()
+        .map_or_else(Choices::default, |saved| saved.choices)
+        .next_event
+}
+
+/// The user switched "Next event on the Island". Kept, and the calendar
+/// is told: with it off the Island no longer needs the calendar read.
+/// True when it changed.
+pub fn set_next_event(on: bool) -> bool {
+    {
+        let mut guard = choices_lock();
+        let Some(saved) = guard.as_mut() else {
+            return false;
+        };
+        if saved.choices.next_event == on {
+            return false;
+        }
+        saved.choices.next_event = on;
+        // Written beside the file and swapped in, so a crash mid-way
+        // leaves the old file whole.
+        let beside = saved.file.with_extension("json.new");
+        let written = std::fs::write(&beside, saved.choices.to_json())
+            .and_then(|()| std::fs::rename(&beside, &saved.file));
+        if let Err(err) = written {
+            warn!(%err, "island: the choice was not saved; kept until the dock quits");
+        }
+    }
+    info!(next_event = on, "island: Next event switched");
+    crate::calendar::needed(crate::calendar::For::Island, on);
+    true
 }
 
 /// The work area is `area` now, the dock's glass at `glass`: the Island
@@ -245,9 +344,11 @@ fn place(app: &AppHandle) {
 /// Has the sensor cover what the page last said, where the window is now.
 /// `resting`: the surface is drawn where it rests, so its place is logged.
 fn cover(resting: bool) {
-    with(|state| {
+    let moved = with(|state| {
+        // The surface came to rest somewhere new while it shows.
+        let mut moved = false;
         let Some((left, top, width, height)) = state.frame else {
-            return;
+            return moved;
         };
         let on = on_screen(&state.parts, left, top, width, height);
         // Where the surface rests on screen, said when it changes (a new
@@ -262,6 +363,7 @@ fn cover(resting: bool) {
             info!(spans = ?across, top = rows.0, bottom = rows.1, "island: surface");
             state.spans = across;
             state.rows = rows;
+            moved = state.shown;
         }
         // Once as a morph starts, once (above, or here) as it ends.
         let pace = if resting { Pace::Resting } else { Pace::Moving };
@@ -276,7 +378,14 @@ fn cover(resting: bool) {
         if let Some(sensor) = state.sensor.as_mut() {
             sensor.cover(&parts);
         }
+        moved
     });
+    // What is behind it there may be something else: read again, and
+    // follow the window that is under it now.
+    if moved == Some(true) {
+        look_again(true);
+        watch_behind();
+    }
 }
 
 /// The app's sensor for the Island's pointer, and how the page is told
@@ -395,6 +504,8 @@ fn page_left() {
         // The new page's surface is said again, even if it is the same.
         state.spans.clear();
         state.rows = (0, 0);
+        // And its look is told again: the new page knows none.
+        state.look = Told::Nothing;
         if let Some(sensor) = state.sensor.as_mut() {
             sensor.cover(&[]);
         }
@@ -523,27 +634,153 @@ pub fn fullscreen(open: bool) {
     refresh();
 }
 
-/// Shows the window while something is live and no full-screen app is in
-/// front; hides it otherwise.
-fn refresh() {
-    let Some(Some((hwnd, show, changed))) = with(|state| {
-        let hwnd = state.hwnd?;
-        let show = state.live && !state.fullscreen;
-        let changed = show != state.shown;
-        state.shown = show;
-        Some((hwnd, show, changed))
+/// Where what is behind the Island is read, in physical pixels, and the
+/// scale. Hidden, it is the surface's own place: nothing of the Island is
+/// there. Shown, it is a strip just under the surface, which the Island
+/// does not cover (its shadow falls there, and darkens a light window a
+/// little: not enough to change which ink is read).
+fn behind_rect(state: &State, shown: bool) -> Option<(Rect, f64)> {
+    let (_, _, scale) = state.area?;
+    let (left, top, width, _) = state.frame?;
+    let (across, rows) = match (state.spans.first(), state.spans.last()) {
+        (Some(first), Some(last)) => ((first.0, last.1), state.rows),
+        // Nothing drawn yet: where the compact pill rests.
+        _ => (
+            (
+                left + width / 2 - px(100.0, scale),
+                left + width / 2 + px(100.0, scale),
+            ),
+            (top + px(16.0, scale), top + px(60.0, scale)),
+        ),
+    };
+    let rect = if shown {
+        let under = rows.1 + px(UNDER_GAP, scale);
+        Rect {
+            left: across.0,
+            top: under,
+            right: across.1,
+            bottom: under + px(UNDER_DEPTH, scale),
+        }
+    } else {
+        Rect {
+            left: across.0,
+            top: rows.0,
+            right: across.1,
+            bottom: rows.1,
+        }
+    };
+    Some((rect, scale))
+}
+
+/// Reads what is behind the Island and, if its look changed, tells the
+/// page. Returns whether it changed. `shown`: the window is on screen.
+fn look_again(shown: bool) -> bool {
+    let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
+        return false;
+    };
+    let look = crate::tone::look_behind(rect, scale, "island");
+    let Some(Some(app)) = with(|state| {
+        if state.look.look() == Some(look) {
+            return None;
+        }
+        state.look = Told::Waiting(look);
+        state.told = state.told.wrapping_add(1);
+        state.app.clone()
+    }) else {
+        return false;
+    };
+    info!(dark = look.dark, guard = look.guard, shown, "island: look");
+    if let Err(err) = IslandLook(look).emit_to(&app, LABEL) {
+        warn!(%err, "island: the page was not told its look");
+    }
+    true
+}
+
+/// The page has drawn with the look it was last told: a show that waited
+/// for it goes on.
+pub fn look_drawn() {
+    with(|state| {
+        if let Told::Waiting(look) = state.look {
+            state.look = Told::Drawn(look);
+        }
+    });
+    refresh();
+}
+
+/// Follows the window under the Island while it shows: when that one
+/// changes, what is behind is read again.
+fn watch_behind() {
+    let Some(Some((place, app))) = with(|state| {
+        let (place, _) = behind_rect(state, false)?;
+        if let Some(watch) = state.behind.as_ref() {
+            watch.set_place(place);
+            return None;
+        }
+        Some((place, state.app.clone()?))
     }) else {
         return;
     };
-    if !changed {
+    let watch = BehindWatch::start(
+        place,
+        Box::new(move || {
+            // On the main thread, where the Island's state lives.
+            let _ = app.run_on_main_thread(|| {
+                if with(|state| state.shown) == Some(true) {
+                    look_again(true);
+                }
+            });
+        }),
+    );
+    with(|state| state.behind = watch);
+}
+
+/// Shows the window while something is live and no full-screen app is in
+/// front; hides it otherwise. Before it shows, what is behind is read (the
+/// window is hidden, so nothing of the Island is in it), and if that gives
+/// a look the page has not drawn, the page draws it first: the Island
+/// never shows in one tone and turns to another.
+fn refresh() {
+    let Some(Some((hwnd, show, shown))) =
+        with(|state| Some((state.hwnd?, state.live && !state.fullscreen, state.shown)))
+    else {
+        return;
+    };
+    if show == shown {
         return;
     }
     if show {
+        let new = look_again(false);
+        let drawn = with(|state| matches!(state.look, Told::Drawn(_))).unwrap_or(true);
+        if new || !drawn {
+            // Shown anyway after a moment: a slow page must not keep a
+            // live state away.
+            if let Some(Some((app, told))) = with(|state| Some((state.app.clone()?, state.told))) {
+                std::thread::spawn(move || {
+                    std::thread::sleep(LOOK_WAIT);
+                    let _ = app.run_on_main_thread(move || {
+                        let waiting = with(|state| {
+                            state.told == told && matches!(state.look, Told::Waiting(_))
+                        }) == Some(true);
+                        if waiting {
+                            info!("island: shown without the page's word on its look");
+                            look_drawn();
+                        }
+                    });
+                });
+            }
+            return;
+        }
+    }
+    with(|state| state.shown = show);
+    if show {
         popup::show(hwnd);
         info!("island: shown");
+        watch_behind();
     } else {
         popup::hide(hwnd);
         info!("island: hidden");
+        // Nothing is behind a window that is not there.
+        drop(with(|state| state.behind.take()));
     }
     let Some(Some(app)) = with(|state| state.app.clone()) else {
         return;

@@ -73,6 +73,7 @@ const KINDS: Record<LocalKind, true> = {
   ruler: true,
   referenceImage: true,
   exportProgress: true,
+  micLevel: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {
