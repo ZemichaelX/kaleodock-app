@@ -17,4 +17,4 @@ jobs:
       - shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/settings-opens.ps1 -Installer $installer
+          ./scripts/ci/dock-menu.ps1 -Installer $installer
