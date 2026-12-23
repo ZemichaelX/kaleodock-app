@@ -188,7 +188,11 @@ $timer.Start()
 [Windows.Forms.Application]::Run($form)
 '@
     $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
-    $cover = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -PassThru
+    # Its own console window stays hidden: shown, it sat under the cover,
+    # and as the cover was ended it closed too, animating behind the dock
+    # for a few grabs (#0C0C0C behind the glass, runs 5 and 6 of the hidden
+    # job on d76db1b), which read as the dock not drawn.
+    $cover = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', $encoded -WindowStyle Hidden -PassThru
     Wait-Until -TimeoutMs 15000 -What 'the cover window' -Condition {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI cover')
         $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
