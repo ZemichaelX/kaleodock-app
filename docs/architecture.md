@@ -428,6 +428,13 @@ any browser process of its to end, and builds again, with a warning in
 the log. A Checks test (`src-tauri/tests/wry_version.rs`) fails when wry
 in Cargo.lock is no longer 0.58.2, to compare the two again.
 
+The dock's web view is built only once the preload is done, made or not,
+and at most 5 s after setup asks (`preload::after_ready`); the event loop
+runs meanwhile. Built while the preload was still inside WebView2, the UI
+thread waited on a lock in `CreateSharedWebViewEnvironmentInternal` for
+1,282 ms (the DND quit job of run 51361446310). The log says how long the
+dock waited, and warns if it was built before the preload was done.
+
 Before and after, on CI: measured on the preload's own run (to be filled in
 from that run before it lands).
 

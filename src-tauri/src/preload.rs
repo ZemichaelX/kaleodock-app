@@ -16,12 +16,16 @@
 //! same (a wry update, or the WebView2 runtime updating itself between the
 //! two calls), the dock's second try first lets the early environment go
 //! and waits for any browser process of its to end ([`let_go_and_wait`]).
+//! The dock's first web view waits for the preload to be done, up to five
+//! seconds ([`after_ready`]), with the event loop running meanwhile: built
+//! while the preload was still inside WebView2, it waited on WebView2's
+//! lock on the UI thread instead (1,282 ms in the DND quit job).
 //! A Checks test fails when wry in Cargo.lock moves from the version this
 //! copies, and the bench's `preload-differs` makes the options differ on
 //! purpose, to prove the dock still draws.
 
 use std::sync::mpsc;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
@@ -49,6 +53,72 @@ const HOLD_AT_MOST: Duration = Duration::from_secs(30);
 /// How long a let-go waits for the early browser process to end.
 const GONE_WITHIN: Duration = Duration::from_secs(5);
 
+/// The longest the dock's web view waits for the early environment. Made
+/// beside it, the UI thread waits on WebView2's lock while the preload is
+/// inside `CreateCoreWebView2EnvironmentWithOptions` (1,282 ms on a runner);
+/// past this the dock is built all the same.
+const READY_WITHIN: Duration = Duration::from_secs(5);
+
+/// Whether the preload is still making its environment.
+static MAKING: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
+
+fn set_making(making: bool) {
+    *MAKING.0.lock().unwrap_or_else(PoisonError::into_inner) = making;
+    MAKING.1.notify_all();
+}
+
+/// Waits up to `limit` for the preload to be done. Whether it was in time.
+fn wait_done(limit: Duration) -> bool {
+    let making = MAKING.0.lock().unwrap_or_else(PoisonError::into_inner);
+    let (making, _) = MAKING
+        .1
+        .wait_timeout_while(making, limit, |making| *making)
+        .unwrap_or_else(PoisonError::into_inner);
+    !*making
+}
+
+/// Runs `build` once the early environment is made, or couldn't be, and at
+/// most [`READY_WITHIN`] from now: at once when it is done already (or never
+/// began), else on the UI thread from a thread that waits, so the event loop
+/// runs meanwhile.
+pub fn after_ready<F: FnOnce() + Send + 'static>(app: &tauri::AppHandle, build: F) {
+    if wait_done(Duration::ZERO) {
+        build();
+        return;
+    }
+    let build = Arc::new(Mutex::new(Some(build)));
+    let later = Arc::clone(&build);
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("dock-after-preload".into())
+        .spawn(move || {
+            let begun = Instant::now();
+            let in_time = wait_done(READY_WITHIN);
+            let waited_ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+            if in_time {
+                info!(waited_ms, "webview preload: done; the dock is built");
+            } else {
+                warn!(
+                    waited_ms,
+                    "webview preload: not done in time; the dock is built all the same"
+                );
+            }
+            let build = later.lock().unwrap_or_else(PoisonError::into_inner).take();
+            if let Some(build) = build
+                && let Err(err) = app.run_on_main_thread(build)
+            {
+                warn!(%err, "webview preload: the dock could not be built (the app is ending)");
+            }
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "webview preload: no thread to wait on; the dock is built now");
+        let build = build.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(build) = build {
+            build();
+        }
+    }
+}
+
 /// Why the early environment is let go.
 enum Release {
     /// The first web view was built: it has joined the browser.
@@ -67,10 +137,12 @@ pub fn start() {
     if RELEASE.set(Mutex::new(Some(release))).is_err() {
         return;
     }
+    set_making(true);
     let spawned = std::thread::Builder::new()
         .name("webview-preload".into())
         .spawn(move || run(&wait));
     if let Err(err) = spawned {
+        set_making(false);
         warn!(%err, "webview preload: no thread; the first web view starts the browser");
     }
 }
@@ -113,6 +185,7 @@ fn run(release: &mpsc::Receiver<Release>) {
     // SAFETY: plain call on a fresh thread; balanced below on success.
     let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     if com.is_err() {
+        set_making(false);
         warn!(
             code = com.0,
             "webview preload: COM didn't start on its thread"
@@ -120,7 +193,10 @@ fn run(release: &mpsc::Receiver<Release>) {
         return;
     }
     let begun = Instant::now();
-    match environment() {
+    let made = environment();
+    // Done, made or not: the dock's web view may be built now.
+    set_making(false);
+    match made {
         Ok(environment) => {
             let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
             kaleo_core::win::startup::mark("webview_preloaded");
