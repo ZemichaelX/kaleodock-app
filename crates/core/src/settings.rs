@@ -271,6 +271,17 @@ pub enum LoadOutcome {
     UnreadableKept,
 }
 
+impl LoadOutcome {
+    /// Whether what was loaded is all the user has. If not, they may have
+    /// widgets this run doesn't know of (the file couldn't be read, or is
+    /// from a newer version), and nothing is saved: what a widget kept, its
+    /// text or its alarm, must not be forgotten.
+    #[must_use]
+    pub const fn all_known(&self) -> bool {
+        !matches!(self, Self::NewerVersionKept { .. } | Self::UnreadableKept)
+    }
+}
+
 /// Brings any older settings document up to [`SETTINGS_VERSION`].
 pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
     let from = doc

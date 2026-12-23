@@ -1579,6 +1579,61 @@ pub struct WidgetsView {
     pub forget: bool,
 }
 
+impl WidgetsView {
+    /// What `layout` has on screen, with what is `away`, put away with the
+    /// Desktop or another Scene. `all_known` is whether it is all the
+    /// user has ([`kaleo_core::settings::LoadOutcome::all_known`]).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub fn new(
+        layout: &kaleo_core::widgets::WidgetLayout,
+        away: &[kaleo_core::widgets::PlacedWidget],
+        calendar: CalendarView,
+        all_known: bool,
+    ) -> Self {
+        let shown = layout.shown();
+        Self {
+            items: shown
+                .items
+                .iter()
+                .map(|item| WidgetView {
+                    id: item.id,
+                    kind: item.kind.into(),
+                    size: item.size.into(),
+                    x: item.x,
+                    y: item.y,
+                })
+                .collect(),
+            calendar,
+            dock: shown.dock,
+            held: layout
+                .held()
+                .into_iter()
+                .chain(
+                    away.iter()
+                        .filter(|item| !item.kind.offered())
+                        .map(|item| item.id),
+                )
+                .collect(),
+            away: away
+                .iter()
+                .filter(|item| item.kind.offered())
+                .map(unplaced)
+                .collect(),
+            waiting: layout.waiting_items().iter().map(unplaced).collect(),
+            forget: all_known,
+        }
+    }
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
+fn unplaced(item: &kaleo_core::widgets::PlacedWidget) -> WaitingWidget {
+    WaitingWidget {
+        id: item.id,
+        kind: item.kind.into(),
+        size: item.size.into(),
+    }
+}
+
 /// A widget no place on the desktop is free for. It comes back by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -6574,6 +6629,45 @@ mod tests {
     use specta_typescript::Typescript;
 
     use super::*;
+
+    /// KD-063, the whole way: a settings file from a newer version, loaded,
+    /// gives the page this view, and the page's own test
+    /// (src/widgets/Desktop.test.tsx) starts from the same one.
+    #[test]
+    fn a_newer_settings_file_tells_the_page_to_forget_nothing()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use kaleo_core::settings::{LoadOutcome, SettingsStore};
+        let file: serde_json::Value = serde_json::from_str(include_str!(
+            "../../src/widgets/fixtures/newer-settings.json"
+        ))?;
+        let calendar: CalendarView = serde_json::from_value(file["view"]["calendar"].clone())?;
+        let dir = tempfile::tempdir()?;
+        let store = SettingsStore::in_dir(dir.path());
+        std::fs::write(store.path(), file["settings"].to_string())?;
+        let (settings, outcome) = store.load();
+        assert!(matches!(
+            outcome,
+            LoadOutcome::NewerVersionKept { version: 99, .. }
+        ));
+        let view_of = |settings: &kaleo_core::settings::Settings, outcome: &LoadOutcome| {
+            WidgetsView::new(
+                &settings.widgets,
+                &settings.scenes.elsewhere(),
+                calendar.clone(),
+                outcome.all_known(),
+            )
+        };
+        let view = view_of(&settings, &outcome);
+        assert_eq!(serde_json::to_value(&view)?, file["view"]);
+        assert!(!view.forget);
+
+        // One of this version's own: what a removed widget kept can go.
+        store.save(&settings)?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert!(view_of(&settings, &outcome).forget);
+        Ok(())
+    }
 
     const BINDINGS_PATH: &str = "../src/ipc/bindings.ts";
 

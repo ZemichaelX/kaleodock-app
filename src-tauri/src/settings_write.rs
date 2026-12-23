@@ -24,10 +24,8 @@ static NOT_ALL: AtomicBool = AtomicBool::new(false);
 /// After the file's first read, before the first change: whether this run
 /// has the user's own settings.
 pub fn started(outcome: &LoadOutcome) {
-    let shut = *outcome == LoadOutcome::UnreadableKept;
-    SHUT.store(shut, Ordering::SeqCst);
-    let newer = matches!(outcome, LoadOutcome::NewerVersionKept { .. });
-    NOT_ALL.store(shut || newer, Ordering::SeqCst);
+    SHUT.store(*outcome == LoadOutcome::UnreadableKept, Ordering::SeqCst);
+    NOT_ALL.store(!outcome.all_known(), Ordering::SeqCst);
 }
 
 /// This run started without the user's settings, so it saves none.
@@ -35,9 +33,8 @@ pub fn is_shut() -> bool {
     SHUT.load(Ordering::SeqCst)
 }
 
-/// The user may have widgets this run doesn't know of (the file couldn't
-/// be read, or is from a newer version), and nothing is saved: what a
-/// widget kept, its text or its city, isn't forgotten.
+/// The user may have widgets this run doesn't know of
+/// ([`LoadOutcome::all_known`]).
 pub fn not_all_known() -> bool {
     NOT_ALL.load(Ordering::SeqCst)
 }
