@@ -396,6 +396,35 @@ describe("Panel", () => {
     expect(shelf.clearAll).toHaveBeenCalledTimes(1);
   });
 
+  it("opened from the keyboard, the File shelf's flyout takes the focus once it is loaded", async () => {
+    const shelf = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            {
+              path: "C:\\Downloads\\Pitch deck v3.pdf",
+              name: "Pitch deck v3.pdf",
+              size: "4.8 MB",
+              detail: "PDF, 4.8 MB, Downloads",
+              glyph: "text" as const,
+              missing: false,
+            },
+          ],
+          count: "1 file",
+          total: "4.8 MB in 1 file",
+          summary: "1 file here",
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      remove: vi.fn(),
+      clearAll: vi.fn(),
+    };
+    const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
+    render(<Panel core={core} />);
+    await screen.findByText("Pitch deck v3.pdf");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+  });
+
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
     const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
     await mounted(core);

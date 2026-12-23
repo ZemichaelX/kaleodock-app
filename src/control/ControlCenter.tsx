@@ -593,7 +593,7 @@ export function Panel({ core }: PanelProps) {
       ) : null}
       {panel.kind === "shelf" && core.shelf ? (
         <Suspense fallback={null}>
-          <ShelfPanel core={core.shelf} inPanel />
+          <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
         </Suspense>
       ) : null}
     </section>
