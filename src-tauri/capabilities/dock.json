@@ -67,6 +67,7 @@
     "allow-netlify-deploys",
     "allow-icon-drop-slot",
     "allow-open-app-menu",
+    "allow-open-more-apps",
     "allow-open-clock-menu",
     "allow-open-dock-menu",
     "allow-open-dock-widget-menu",

@@ -9,6 +9,7 @@ const appMenu: MenuView = {
   seq: 7,
   keyboard: false,
   look: { dark: false, guard: false },
+  apps: [],
   sections: [
     {
       heading: "Recent",
@@ -223,5 +224,49 @@ describe("Menu", () => {
     expect(rule("\\.menu-divider")).toMatch(/height: 1px;\s+margin: 4px 0;/);
     expect(1 + 4 + 4).toBe(dip("DIVIDER_DIP"));
     expect(dip("WIDTH_DIP")).toBe(256);
+  });
+});
+
+describe("More apps", () => {
+  const more: MenuView = {
+    ...appMenu,
+    seq: 9,
+    sections: [
+      {
+        heading: null,
+        scrolls: true,
+        items: [
+          { id: 0, label: "Figma", icon: "none", hint: null },
+          { id: 1, label: "Telegram", icon: "none", hint: null },
+          { id: 2, label: "Slack", icon: "none", hint: null },
+        ],
+      },
+    ],
+    apps: [
+      { id: 0, icon: "data:image/png;base64,AA==", running: true, active: true, attention: false, menu: 1000 },
+      { id: 1, icon: null, running: true, active: false, attention: true, menu: 1001 },
+      { id: 2, icon: null, running: false, active: false, attention: false, menu: 1002 },
+    ],
+  };
+
+  it("lists each app as the dock would show it", async () => {
+    await mounted(more);
+    expect(screen.getAllByRole("menuitem").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Figma, running, in front",
+      "Telegram, running, wants attention",
+      "Slack",
+    ]);
+    const [figma, telegram, slack] = screen.getAllByRole("menuitem");
+    expect(figma?.querySelector("img")?.getAttribute("src")).toContain("data:image/png");
+    expect(telegram?.querySelector(".menu-app-blank")?.textContent).toBe("T");
+    expect(slack?.querySelector(".menu-dot")).toBeNull();
+  });
+
+  it("clicks an app, or opens its own menu with a right-click", async () => {
+    const { core } = await mounted(more);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Telegram/ }));
+    expect(core.choose).toHaveBeenLastCalledWith(9, 1);
+    fireEvent.contextMenu(screen.getByRole("menuitem", { name: "Slack" }));
+    expect(core.choose).toHaveBeenLastCalledWith(9, 1002);
   });
 });

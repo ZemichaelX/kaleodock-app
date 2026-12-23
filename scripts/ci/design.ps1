@@ -18,7 +18,8 @@
 # Hidden icons flyout holding a test app's tray icon, at both scales over
 # both wallpapers; Start search (empty, typing, keyboard selection, several
 # windows, no results, a calculation) likewise; Kaleo's Alt+Tab switcher
-# (default, filtering, no match) likewise; and the desktop widgets.
+# (default, filtering, no match) likewise; more apps than fit at 150%; and
+# the desktop widgets.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -2619,6 +2620,91 @@ function Test-Switcher {
     }
 }
 
+# --- More apps than fit ------------------------------------------------------
+
+# KD-072: at 150% with more apps than the dock has room for, the ones
+# without room are behind a "More apps" button at the end of the list, and
+# the tray and the clock are whole and inside the glass. 60 pins fill the
+# long edges (their slots used to stop shrinking at half size, and the
+# clock went off the end); on a side of a 1080 px screen 16 do. The side
+# edges join $edges with the dock.edge setting.
+function Test-MoreApps {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $edges = [ordered]@{ bottom = 60 }
+    try {
+        Set-Tone 'light'
+        Set-DisplayScale 150
+        foreach ($edge in $edges.Keys) {
+            $count = $edges[$edge]
+            $script:prefix = "150-light-more-$edge"
+            Write-Host "== $count apps at 150%, $edge edge"
+            $pins = @(1..$count | ForEach-Object {
+                    $name = 'Pin{0:00}' -f $_
+                    $exe = Join-Path $work "$name.exe"
+                    Copy-Item (Join-Path $env:SystemRoot 'System32\notepad.exe') $exe -Force
+                    @{ name = $name; identity = @{ exe = $exe }; launch = @{ kind = 'exe'; path = $exe } }
+                })
+            $settings = $was | ConvertFrom-Json
+            $settings.apps | Add-Member -NotePropertyName pinned -NotePropertyValue $pins -Force
+            $settings.apps | Add-Member -NotePropertyName importedTaskbarPins -NotePropertyValue $true -Force
+            Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+            $at = Get-LogLength
+            $run = Start-Dock $dock
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'display scale 150%' -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq 144 } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+                Move-Pointer 0 0
+                [void](Wait-Button '^Pin01, ')
+                [void](Wait-Button '^\d{1,2}:\d\d')
+                Start-Sleep -Milliseconds 500
+                Save-Dock 'a-rest'
+                $side = $edge -in 'left', 'right'
+                $near = { param($r) if ($side) { $r.Top } else { $r.Left } }
+                $far = { param($r) if ($side) { $r.Bottom } else { $r.Right } }
+                $glass = Get-DockGlassRect
+                $buttons = @(Get-DockButtons)
+                $shown = @($buttons | Where-Object { $_.Current.Name -match '^Pin\d\d, ' })
+                $more = $buttons | Where-Object { $_.Current.Name -match '^More apps, ' } | Select-Object -First 1
+                $clock = $buttons | Where-Object { $_.Current.Name -match '^\d{1,2}:\d\d' } | Select-Object -First 1
+                $c = $clock.Current.BoundingRectangle
+                Assert ((& $far $c) -le (& $far $glass) + 1) "$script:prefix the clock ends inside the glass ($(& $far $c); glass to $(& $far $glass))"
+                $lastApp = ($shown + $more | Where-Object { $_ } | ForEach-Object { & $far $_.Current.BoundingRectangle } | Measure-Object -Maximum).Maximum
+                # What comes after the apps: every other button but Start and Search.
+                $after = @($buttons | Where-Object { $_.Current.Name -notmatch '^(Pin\d\d, |More apps, |Start$|Search$)' })
+                $tray = ($after | ForEach-Object { & $near $_.Current.BoundingRectangle } | Measure-Object -Minimum).Minimum
+                Assert ($lastApp -le $tray + 1) "$script:prefix the apps end before the tray ($lastApp; tray from $tray)"
+                $slots = @($shown | ForEach-Object { $r = $_.Current.BoundingRectangle; if ($side) { $r.Height } else { $r.Width } })
+                $least = ($slots | Measure-Object -Minimum).Minimum
+                Assert ($least -ge 24 * 1.5 - 1) "$script:prefix every app is at least 24 px to click ($least physical px)"
+                Assert ($null -ne $more) "$script:prefix a More apps button ($($shown.Count) of $count apps in the dock)"
+                if ($more) {
+                    Assert ($more.Current.Name -match "^More apps, $($count - $shown.Count)\b") "$script:prefix it counts the rest ('$($more.Current.Name)')"
+                    $m = Get-Centre $more
+                    Send-Click $m.X $m.Y
+                    $rows = @(Wait-Menu)
+                    Assert ($rows.Count -eq $count - $shown.Count) "$script:prefix it lists each of them ($($rows.Count) rows: $($rows -join ' | '))"
+                    Assert ($rows[-1] -eq ('Pin{0:00}' -f $count)) "$script:prefix the last pin is the last row ('$($rows[-1])')"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Popup (Get-MenuWindow) 'b-open'
+                    Send-Keys ([byte[]](0x1B))
+                    Wait-Until -TimeoutMs 3000 -What 'the list closed by Esc' -Condition { -not (Test-MenuShown) } | Out-Null
+                }
+            } catch {
+                Assert $false "$script:prefix $($_.Exception.Message)"
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps|menu|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            } finally {
+                Move-Pointer 0 0
+                Stop-Dock $dock $run.Process
+            }
+        }
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -2813,6 +2899,7 @@ try {
     Test-HiddenIcons
     Test-Search
     Test-Switcher
+    Test-MoreApps
     Test-Widgets
     Test-License
     Test-LiveScale

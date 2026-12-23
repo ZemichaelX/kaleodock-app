@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
-import type { MenuCore, MenuIcon, MenuItem, MenuSection, MenuView } from "../ipc/core";
+import type { MenuApp, MenuCore, MenuIcon, MenuItem, MenuSection, MenuView } from "../ipc/core";
 import "./Menu.css";
 
 /**
@@ -122,6 +122,7 @@ export function Menu({ core }: MenuProps) {
   const choose = (id: number | null) => {
     void core.choose(menu.seq, id);
   };
+  const apps = new Map(menu.apps.map((app) => [app.id, app]));
   return (
     <div
       ref={card}
@@ -145,7 +146,7 @@ export function Menu({ core }: MenuProps) {
           return (
             <div className="menu-part" key={key}>
               {divider}
-              <Part section={block.section} choose={choose} />
+              <Part section={block.section} apps={apps} choose={choose} />
             </div>
           );
         }
@@ -154,7 +155,7 @@ export function Menu({ core }: MenuProps) {
             {divider}
             <div className="menu-scroll">
               {block.sections.map((section, at) => (
-                <Part key={String(at)} section={section} choose={choose} />
+                <Part key={String(at)} section={section} apps={apps} choose={choose} />
               ))}
             </div>
           </div>
@@ -166,17 +167,24 @@ export function Menu({ core }: MenuProps) {
 
 interface PartProps {
   section: MenuSection;
+  /** The app of each row that stands for one ("More apps"). */
+  apps: ReadonlyMap<number, MenuApp>;
   choose: (id: number | null) => void;
 }
 
 /** One part of a menu: its heading, if it has one, and its rows. */
-function Part({ section, choose }: PartProps) {
+function Part({ section, apps, choose }: PartProps) {
   return (
     <div role="group" aria-label={section.heading ?? undefined}>
       {section.heading && <div className="menu-heading">{section.heading}</div>}
-      {section.items.map((item) => (
-        <Row key={item.id} item={item} choose={choose} />
-      ))}
+      {section.items.map((item) => {
+        const app = apps.get(item.id);
+        return app ? (
+          <AppRow key={item.id} app={app} name={item.label} choose={choose} />
+        ) : (
+          <Row key={item.id} item={item} choose={choose} />
+        );
+      })}
     </div>
   );
 }
@@ -209,6 +217,56 @@ function Row({ item, choose }: RowProps) {
       )}
       <span className="menu-label">{item.label}</span>
       {item.hint && <span className="menu-hint">{item.hint}</span>}
+    </button>
+  );
+}
+
+interface AppRowProps {
+  app: MenuApp;
+  name: string;
+  choose: (id: number | null) => void;
+}
+
+/**
+ * An app without room in the dock, as its slot there would be: its icon,
+ * the dot while it runs, wider in front, in the accent when it wants
+ * attention. A right-click or the menu key opens the app's own menu.
+ */
+function AppRow({ app, name, choose }: AppRowProps) {
+  const states = [app.running && "running", app.active && "in front", app.attention && "wants attention"];
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="menu-row"
+      aria-label={[name, ...states.filter((state) => state !== false)].join(", ")}
+      onClick={() => {
+        choose(app.id);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        choose(app.menu);
+      }}
+      onPointerMove={(event) => {
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
+      }}
+    >
+      {app.icon ? (
+        <img className="menu-app" src={app.icon} alt="" draggable={false} />
+      ) : (
+        <span className="menu-app menu-app-blank" aria-hidden="true">
+          {name.slice(0, 1)}
+        </span>
+      )}
+      <span className="menu-label">{name}</span>
+      {app.running && (
+        <span
+          className="menu-dot"
+          data-active={app.active || undefined}
+          data-attention={app.attention || undefined}
+          aria-hidden="true"
+        />
+      )}
     </button>
   );
 }

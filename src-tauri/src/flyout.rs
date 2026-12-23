@@ -67,6 +67,8 @@ const TILE_PREFIX: &str = "tile:";
 pub const START_KEY: &str = "start";
 /// The key the dock asks the Search button's tooltip for.
 pub const SEARCH_KEY: &str = "search";
+/// The key the dock asks the "More apps" button's tooltip for.
+pub const MORE_KEY: &str = "moreApps";
 /// Timer id on the window ("KDFT").
 const GIVE_UP_TIMER: usize = 0x4B44_4654;
 
@@ -268,8 +270,7 @@ pub fn drawn(seq: u32, width: f64, height: f64) {
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
         if flyout.shown.as_ref().is_some_and(|shown| {
-            shown.key != START_KEY
-                && shown.key != SEARCH_KEY
+            ![START_KEY, SEARCH_KEY, MORE_KEY].contains(&shown.key.as_str())
                 && !shown.key.starts_with(TILE_PREFIX)
                 && !keys.contains(&shown.key)
         }) {
@@ -299,6 +300,8 @@ impl Flyout {
             ("Start".to_owned(), 0)
         } else if key == SEARCH_KEY {
             ("Search".to_owned(), 0)
+        } else if key == MORE_KEY {
+            ("More apps".to_owned(), 0)
         } else {
             let app = APPS
                 .lock()

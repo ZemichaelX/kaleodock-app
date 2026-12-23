@@ -25,7 +25,8 @@ export const commands = {
 	 */
 	peekPreview: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("peek_preview", { id }, options),
 	/**
-	 *  A press on the dock (not a right-click): an open menu closes, and an
+	 *  A press on the dock (not a right-click): an open menu closes (but not
+	 *  "More apps" for a press on its button, whose click closes it), and an
 	 *  open panel unless the press is on what opened it (`opener`, a tile or
 	 *  the chevron, whose click closes it), or on an app's icon (`on_icon`)
 	 *  while Hidden icons is open.
@@ -110,6 +111,12 @@ export const commands = {
 	 *  the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 	 */
 	openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_app_menu", { key, anchor, keyboard, windowMenu }, options),
+	/**
+	 *  The "More apps" button (or Enter on it): a menu of `keys`, the apps
+	 *  without room in the dock, opens beside `anchor`, its slot in the dock
+	 *  window; or closes if it is open.
+	 */
+	openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_more_apps", { keys, anchor, keyboard }, options),
 	/**
 	 *  A right-click on the clock (or the menu key on it): its menu beside
 	 *  the tile (`anchor`, in the dock window), with "Show seconds".
@@ -3051,6 +3058,44 @@ export type MemoryView_Serialize = {
 	apps: MemoryApp_Serialize[],
 };
 
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp = MenuApp_Serialize | MenuApp_Deserialize;
+
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp_Deserialize = {
+	/**  Its row's item. */
+	id: number,
+	/**  Its icon, as a `data:image/png` URL, once Windows gave one. */
+	icon?: string | null,
+	running: boolean,
+	active: boolean,
+	attention: boolean,
+	/**  What a right-click on the row chooses: the app's own menu. */
+	menu: number,
+};
+
+/**
+ *  What a row of the "More apps" menu shows of its app, as its slot in the
+ *  dock would.
+ */
+export type MenuApp_Serialize = {
+	/**  Its row's item. */
+	id: number,
+	/**  Its icon, as a `data:image/png` URL, once Windows gave one. */
+	icon: string | null,
+	running: boolean,
+	active: boolean,
+	attention: boolean,
+	/**  What a right-click on the row chooses: the app's own menu. */
+	menu: number,
+};
+
 /**  A menu opened, or closed (`None`). */
 export type MenuChanged = MenuChanged_Serialize | MenuChanged_Deserialize;
 
@@ -3134,6 +3179,8 @@ export type MenuView = MenuView_Serialize | MenuView_Deserialize;
 export type MenuView_Deserialize = {
 	seq: number,
 	sections: MenuSection_Deserialize[],
+	/**  The apps of "More apps", by row; empty in every other menu. */
+	apps: MenuApp_Deserialize[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
@@ -3146,6 +3193,8 @@ export type MenuView_Deserialize = {
 export type MenuView_Serialize = {
 	seq: number,
 	sections: MenuSection_Serialize[],
+	/**  The apps of "More apps", by row; empty in every other menu. */
+	apps: MenuApp_Serialize[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
@@ -3544,7 +3593,9 @@ export type PanelKind =
  */
 export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
 /**  The dock's Search button. */
-"search";
+"search" | 
+/**  The "More apps" button, which opens a menu. */
+"moreApps";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it

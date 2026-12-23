@@ -217,6 +217,7 @@ const COMMANDS: &[&str] = &[
     "menu_choose",
     "menu_drawn",
     "open_app_menu",
+    "open_more_apps",
     "open_clock_menu",
     "open_dock_menu",
     "open_hidden_icons",

@@ -18,8 +18,8 @@ use tauri_specta::Event;
 use tracing::warn;
 
 use crate::ipc::{
-    APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS, MenuIcon,
-    MenuItem, MenuSection, PxRect,
+    APPS, AppIcon, AppIconsAdded, AppsChanged, DockAppInfo, DockWindowInfo, ICONS, MenuApp,
+    MenuIcon, MenuItem, MenuSection, PxRect,
 };
 use crate::menu::{Anchor, Owner};
 
@@ -42,6 +42,8 @@ const END_TASK: u32 = 8;
 /// Jump list item `n` (pinned, then each group, then the tasks) is item
 /// `JUMP + n`.
 const JUMP: u32 = 100;
+/// In "More apps", app `n` is item `n`, and its own menu `OWN_MENU + n`.
+const OWN_MENU: u32 = 1000;
 
 /// Starts the service. Never fails the app: without it the dock shows no
 /// apps, and the log says why.
@@ -281,6 +283,70 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
                 }
             };
             send(command);
+        }),
+    );
+}
+
+/// The "More apps" menu: `keys`, the apps without room in the dock, as the
+/// dock would show them. A row does what a click on the app's icon does,
+/// its previews beside the button (`anchor`); a right-click or the menu key
+/// opens the app's own menu there.
+pub fn open_more(keys: &[String], anchor: PxRect, keyboard: bool) {
+    let Ok(all) = APPS.lock().map(|apps| apps.clone()) else {
+        return;
+    };
+    let icons = ICONS.lock().map(|icons| icons.clone()).unwrap_or_default();
+    let apps: Vec<DockAppInfo> = keys
+        .iter()
+        .filter_map(|key| all.iter().find(|app| app.key == *key).cloned())
+        .collect();
+    if apps.is_empty() {
+        return;
+    }
+    let items = apps.iter().zip(0..).map(|(app, id)| MenuItem {
+        id,
+        label: app.name.clone(),
+        icon: MenuIcon::None,
+        hint: None,
+    });
+    let rows = apps.iter().zip(0..).map(|(app, id)| MenuApp {
+        id,
+        icon: icons
+            .iter()
+            .find(|icon| icon.key == app.key)
+            .map(|icon| icon.url.clone()),
+        running: !app.windows.is_empty(),
+        active: app.active,
+        attention: app.attention,
+        menu: OWN_MENU + id,
+    });
+    crate::menu::open_more_apps(
+        items.collect(),
+        rows.collect(),
+        anchor,
+        keyboard,
+        Box::new(move |chosen| {
+            let Some(chosen) = chosen else {
+                return;
+            };
+            let own_menu = chosen >= OWN_MENU;
+            let at = usize::try_from(chosen % OWN_MENU).unwrap_or(usize::MAX);
+            let Some(app) = apps.get(at) else {
+                return;
+            };
+            if own_menu {
+                let key = app.key.clone();
+                // It waits for the apps service: not on the main thread.
+                drop(tauri::async_runtime::spawn_blocking(move || {
+                    open_menu(&key, anchor, keyboard, false);
+                }));
+                return;
+            }
+            let input = ClickInput {
+                seen_running: !app.windows.is_empty(),
+                ..ClickInput::default()
+            };
+            click(app.key.clone(), input, anchor);
         }),
     );
 }

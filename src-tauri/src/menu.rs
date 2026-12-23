@@ -33,7 +33,9 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
+use crate::ipc::{
+    GlassLook, MenuApp, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect,
+};
 use crate::popups::{self, Role};
 use kaleo_core::widgets::{Added, WidgetKind, WidgetSize};
 
@@ -76,6 +78,8 @@ pub type Chosen = Box<dyn FnOnce(Option<u32>) + Send>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {
     App(String),
+    /// The apps without room in the dock.
+    MoreApps,
     Dock,
     Clock,
     Widget(u32),
@@ -132,6 +136,7 @@ pub fn attach(app: &AppHandle) {
 struct Asked {
     owner: Owner,
     sections: Vec<MenuSection>,
+    apps: Vec<MenuApp>,
     anchor: Anchor,
     keyboard: bool,
     chosen: Chosen,
@@ -158,6 +163,7 @@ pub fn init(hwnd: HWND) {
             menus.open(
                 asked.owner,
                 asked.sections,
+                asked.apps,
                 asked.anchor,
                 asked.keyboard,
                 asked.chosen,
@@ -224,13 +230,43 @@ pub fn open(
     keyboard: bool,
     chosen: Chosen,
 ) {
+    open_with(owner, sections, Vec::new(), anchor, keyboard, chosen);
+}
+
+/// The "More apps" menu: a row each for `apps`, scrolling when they are
+/// more than the room beside the dock. A second click on its button closes
+/// it.
+pub fn open_more_apps(
+    items: Vec<MenuItem>,
+    apps: Vec<MenuApp>,
+    anchor: PxRect,
+    keyboard: bool,
+    chosen: Chosen,
+) {
+    let sections = vec![MenuSection {
+        heading: None,
+        scrolls: true,
+        items,
+    }];
+    let anchor = Anchor::Slot(anchor);
+    open_with(Owner::MoreApps, sections, apps, anchor, keyboard, chosen);
+}
+
+fn open_with(
+    owner: Owner,
+    sections: Vec<MenuSection>,
+    apps: Vec<MenuApp>,
+    anchor: Anchor,
+    keyboard: bool,
+    chosen: Chosen,
+) {
     let Some(app) = APP.get() else {
         return;
     };
     let _ = app.run_on_main_thread(move || {
         let made = MENUS.with(|cell| cell.try_borrow().is_ok_and(|menus| menus.is_some()));
         if made {
-            with_menus(|menus| menus.open(owner, sections, anchor, keyboard, chosen));
+            with_menus(|menus| menus.open(owner, sections, apps, anchor, keyboard, chosen));
         } else {
             // In the first second: shown once the window is made. Never
             // made here, inside another task (see `create`).
@@ -238,6 +274,7 @@ pub fn open(
             let asked = Asked {
                 owner,
                 sections,
+                apps,
                 anchor,
                 keyboard,
                 chosen,
@@ -265,10 +302,15 @@ pub fn choose(seq: u32, id: Option<u32>) {
 }
 
 /// A press on the dock (not a right-click): an open menu closes, as the
-/// taskbar's does. Main thread (an IPC command).
-pub fn dock_pressed() {
+/// taskbar's does. Not "More apps" for a press on its button (`on_more`):
+/// the click that follows closes it. Main thread (an IPC command).
+pub fn dock_pressed(on_more: bool) {
     with_menus(|menus| {
-        if menus.open.is_some() {
+        if menus
+            .open
+            .as_ref()
+            .is_some_and(|open| !(on_more && open.owner == Owner::MoreApps))
+        {
             debug!("menus: closed by a press on the dock");
             menus.close(None);
         }
@@ -351,6 +393,7 @@ impl Menus {
         &mut self,
         owner: Owner,
         sections: Vec<MenuSection>,
+        apps: Vec<MenuApp>,
         anchor: Anchor,
         keyboard: bool,
         chosen: Chosen,
@@ -360,7 +403,7 @@ impl Menus {
         let mut covered = self.open.is_some();
         if let Some(open) = &self.open {
             if open.owner == owner && !keyboard {
-                debug!("menus: closed by a second right-click");
+                debug!("menus: closed by a second click on what opened it");
                 self.close(None);
                 return;
             }
@@ -424,6 +467,7 @@ impl Menus {
         let view = MenuView {
             seq: self.seq,
             sections,
+            apps,
             keyboard,
             look,
         };
