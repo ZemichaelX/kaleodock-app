@@ -36,6 +36,7 @@ use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::TaskbarState;
 use kaleo_core::win::appbar::AppBar;
+use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::RehideHook;
 use kaleo_core::win::shadow::ShadowWindow;
@@ -239,6 +240,9 @@ struct DockController {
     clipped: Option<Clip>,
     /// "Hide the dock automatically": whether the dock is away now.
     autohide: AutoHide,
+    /// The watch for a window over the dock, while the choice is "When a
+    /// window is in the way" and the dock has taken over.
+    in_the_way: Option<InTheWay>,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
@@ -352,18 +356,27 @@ pub fn hide_mode() -> DockHide {
     hide
 }
 
+/// What "Hide the dock automatically" in the dock's menu sets when clicked:
+/// Never if the dock hides now, by either choice, else the user's last
+/// choice (KD-068). Main thread.
+pub fn toggled_hide() -> DockHide {
+    let mut hide = DockHide::Always;
+    with_dock(|dock| hide = dock.toggled_hide());
+    hide
+}
+
 /// "Hide the dock automatically" from the dock's menu: applied at once and
 /// saved to settings.json, keeping everything else in it.
 pub fn save_hide(app: &AppHandle, hide: DockHide) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
             let mut settings = dock.settings;
-            settings.hide = hide;
+            settings.set_hide(hide);
             dock.apply_settings(settings);
         });
     });
     crate::settings_write::change("dock: hide", move |settings| {
-        settings.dock.hide = hide;
+        settings.dock.set_hide(hide);
     });
 }
 
@@ -536,6 +549,7 @@ pub fn start(
         raised: Raised::default(),
         clipped: None,
         autohide: AutoHide::new(settings.hide),
+        in_the_way: None,
         slide: Slide::Still,
         slide_count: 0,
         holding: None,
@@ -765,6 +779,7 @@ impl DockController {
         // the band once the taskbar is gone.
         self.place();
         self.auto_hide(Event::Arrived);
+        self.watch_in_the_way();
         crate::shortcut::take_keys(&self.app);
         true
     }
@@ -979,9 +994,10 @@ impl DockController {
         let appbar = self
             .appbar
             .get_or_insert_with(|| AppBar::register(self.hwnd, APPBAR_CALLBACK));
-        // A dock that hides itself floats and reserves nothing, so windows
-        // keep their size when it comes and goes.
-        let hides = self.settings.hide == DockHide::Always;
+        // A dock that hides itself, by either choice, floats and reserves
+        // nothing, so windows keep their size when it comes and goes
+        // (KD-067: "When a window is in the way" kept its room).
+        let hides = self.settings.hide != DockHide::Never;
         let layout = DockLayout::new(
             self.settings.size,
             self.settings.reserve_space && !hides,
@@ -1047,6 +1063,9 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        if let Some(watch) = &self.in_the_way {
+            watch.set_glass(placed.glass);
+        }
         // The window was moved: give it its clip again, whatever it had.
         self.clipped = None;
         self.apply_reach();
@@ -1069,7 +1088,7 @@ impl DockController {
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
-        crate::island::area_changed(area, placed.glass, placed.scale);
+        crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
 
@@ -1128,6 +1147,7 @@ impl DockController {
         info!(?settings, "dock settings changed");
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
+        self.watch_in_the_way();
         let from = self
             .placed
             .filter(|_| gap_only && self.arrival != Arrival::Hidden && !self.fullscreen);
@@ -1183,6 +1203,9 @@ impl DockController {
         let window = self.window_for(&placed);
         self.move_window(window);
         self.placed = Some(placed);
+        if let Some(watch) = &self.in_the_way {
+            watch.set_glass(placed.glass);
+        }
         // The window was moved: give it its clip again, whatever it had.
         self.clipped = None;
         self.apply_reach();
@@ -1388,6 +1411,9 @@ impl DockController {
             Action::ArmHide(timer) => self.arm(timer, true),
             Action::Reveal(then) => {
                 let why = match event {
+                    Event::RestCheck { .. } if self.settings.hide == DockHide::InTheWay => {
+                        "edge rest or nothing in the way"
+                    }
                     Event::RestCheck { .. } => "edge rest",
                     Event::Shortcut => "shortcut",
                     _ => "setting",
@@ -1400,6 +1426,44 @@ impl DockController {
             }
             Action::Hide => self.slide(true),
         }
+    }
+
+    /// Starts the watch for a window in the way when the choice is that and
+    /// the dock has taken over; ends it for any other choice. Its answers
+    /// come back on the main thread as [`Event::Overlap`].
+    fn watch_in_the_way(&mut self) {
+        let wanted = self.settings.hide == DockHide::InTheWay && self.arrival == Arrival::TookOver;
+        if !wanted {
+            if self.in_the_way.take().is_some() {
+                info!("dock: the in-the-way watch ended");
+            }
+            return;
+        }
+        if self.in_the_way.is_some() {
+            return;
+        }
+        let Some(placed) = self.placed else {
+            return;
+        };
+        let app = self.app.clone();
+        let notify = move |over: bool| {
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| dock.auto_hide(Event::Overlap(over)));
+            });
+        };
+        match InTheWay::start(placed.glass, notify) {
+            Ok(watch) => {
+                info!("dock: the in-the-way watch started");
+                self.in_the_way = Some(watch);
+            }
+            Err(err) => warn!(%err, "dock: no in-the-way watch; the dock stays"),
+        }
+    }
+
+    /// The hiding choice the menu's row sets: Never if it hides now, else
+    /// the user's last choice, which settings.json keeps (KD-068).
+    const fn toggled_hide(&self) -> DockHide {
+        self.settings.toggled_hide()
     }
 
     /// Arms a one-shot check: the hide check (`hide`) or the reveal's rest

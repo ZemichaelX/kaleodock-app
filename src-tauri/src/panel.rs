@@ -62,12 +62,16 @@ pub const CLOCK_WIDTH_DIP: f64 = 320.0;
 pub const HIDDEN_WIDTH_DIP: f64 = 216.0;
 /// Start search's width (Figma 689:64611), in DIP.
 pub const SEARCH_WIDTH_DIP: f64 = 680.0;
+/// The notifications list (Figma 463:27308): its glass card's width.
+pub const NOTIFICATIONS_WIDTH_DIP: f64 = 380.0;
 /// Each panel's height before the UI has measured one, in DIP: about its
 /// main view.
 const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
 const FIRST_CLOCK_HEIGHT_DIP: f64 = 400.0;
 const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
 const FIRST_SEARCH_HEIGHT_DIP: f64 = 560.0;
+/// The list with nothing in it: its head, "All caught up" and its foot.
+const FIRST_NOTIFICATIONS_HEIGHT_DIP: f64 = 200.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to draw it. Past it, the page
@@ -106,6 +110,8 @@ pub enum Opener {
     Overflow,
     /// The dock's Search button.
     Search,
+    /// The tray's bell: the notifications list.
+    Bell,
 }
 
 impl Opener {
@@ -120,6 +126,7 @@ impl Opener {
             Pressed::Clock => Self::Tile(TrayTile::Clock),
             Pressed::Overflow => Self::Overflow,
             Pressed::Search => Self::Search,
+            Pressed::Bell => Self::Bell,
             Pressed::MoreApps => return None,
         })
     }
@@ -140,6 +147,10 @@ struct Open {
     focus: bool,
     revealed: bool,
     stage: PanelStage,
+    /// The most height it may take, in DIP: the room beside the dock.
+    room_dip: f64,
+    /// When the press that opened it was taken up.
+    opened: Instant,
 }
 
 /// A click that opens a panel, kept while the one on screen fades out.
@@ -184,7 +195,7 @@ struct Panels {
     open: Option<Open>,
     /// The heights the UI last measured (Control Center, clock, Hidden
     /// icons, search), so the next panel of that kind opens close to it.
-    last_height_dip: [f64; 4],
+    last_height_dip: [f64; 5],
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
@@ -233,6 +244,7 @@ pub fn init(hwnd: HWND) {
                     FIRST_CLOCK_HEIGHT_DIP,
                     FIRST_HIDDEN_HEIGHT_DIP,
                     FIRST_SEARCH_HEIGHT_DIP,
+                    FIRST_NOTIFICATIONS_HEIGHT_DIP,
                 ],
                 lost_keyboard: None,
                 painted: false,
@@ -539,6 +551,18 @@ fn kind_of(tile: Opener) -> PanelKind {
         Opener::Tile(_) => PanelKind::Control,
         Opener::Overflow => PanelKind::Hidden,
         Opener::Search => PanelKind::Search,
+        Opener::Bell => PanelKind::Notifications,
+    }
+}
+
+/// A height in DIP as the page is told it: whole, rounded down so the
+/// page never takes a part of a pixel more than there is.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn whole_dip(dip: f64) -> u32 {
+    if dip.is_finite() && dip > 0.0 {
+        dip.floor().min(f64::from(u32::MAX)) as u32
+    } else {
+        0
     }
 }
 
@@ -548,6 +572,7 @@ fn width_dip(kind: PanelKind) -> f64 {
         PanelKind::Clock => CLOCK_WIDTH_DIP,
         PanelKind::Hidden => HIDDEN_WIDTH_DIP,
         PanelKind::Search => SEARCH_WIDTH_DIP,
+        PanelKind::Notifications => NOTIFICATIONS_WIDTH_DIP,
     }
 }
 
@@ -557,6 +582,7 @@ fn window_name(kind: PanelKind) -> &'static str {
         PanelKind::Clock => "Kaleo Dock clock",
         PanelKind::Hidden => "Kaleo Dock hidden icons",
         PanelKind::Search => "Kaleo Dock search",
+        PanelKind::Notifications => "Kaleo Dock notifications",
     }
 }
 
@@ -575,12 +601,13 @@ fn center_of(kind: PanelKind, anchor: Rect, size_dip: (f64, f64), scale: f64) ->
 
 impl Panels {
     fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
-        let [control, clock, hidden, search] = &mut self.last_height_dip;
+        let [control, clock, hidden, search, notifications] = &mut self.last_height_dip;
         match kind {
             PanelKind::Control => control,
             PanelKind::Clock => clock,
             PanelKind::Hidden => hidden,
             PanelKind::Search => search,
+            PanelKind::Notifications => notifications,
         }
     }
 
@@ -611,10 +638,12 @@ impl Panels {
         let kind = kind_of(tile);
         popups::rename(Role::Panel, window_name(kind));
         let mut size_dip = (width_dip(kind), *self.last_height(kind));
+        // No panel is taller than the room beside the dock: its page is
+        // told the room and scrolls inside it.
+        let room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
+        size_dip.1 = size_dip.1.min(room_dip);
         if kind == PanelKind::Search {
-            let room = room(dock.edge, dock.glass, dock.monitor, dock.scale);
-            size_dip.1 = size_dip.1.min(room);
-            crate::search::opened(room);
+            crate::search::opened(room_dip);
         }
         let center = center_of(kind, tile_rect, size_dip, dock.scale);
         let rect = place(
@@ -646,6 +675,8 @@ impl Panels {
             focus,
             revealed: false,
             stage: PanelStage::Prepare,
+            room_dip,
+            opened: Instant::now(),
         });
         // The window is clipped to one clear pixel before the page is told
         // what to draw: whatever it drew before can't be seen.
@@ -690,11 +721,12 @@ impl Panels {
             kind: open.kind,
             tile: match open.tile {
                 Opener::Tile(tile) => Some(tile),
-                Opener::Overflow | Opener::Search => None,
+                Opener::Overflow | Opener::Search | Opener::Bell => None,
             },
             keyboard: open.keyboard,
             look: open.look,
             stage: open.stage,
+            room: Some(whole_dip(open.room_dip)),
         }));
     }
 
@@ -725,6 +757,10 @@ impl Panels {
         else {
             return;
         };
+        // The page keeps to the room it was told; a page that did not is
+        // cut at it, never drawn over the dock or off the screen.
+        let room_dip = self.open.as_ref().map_or(f64::MAX, |open| open.room_dip);
+        let size_dip = (size_dip.0, size_dip.1.min(room_dip));
         if size_dip.1.is_finite() && size_dip.1 > 0.0 {
             *self.last_height(kind) = size_dip.1;
         }
@@ -779,6 +815,7 @@ impl Panels {
             to_px(RADIUS_DIP, open.scale),
         );
         let (rect, scale, dark, focus) = (open.rect, open.scale, open.look.dark, open.focus);
+        let (kind, took) = (open.kind, open.opened.elapsed());
         self.shadow
             .show_faded(self.hwnd, rect, RADIUS_DIP, scale, dark, 0);
         self.fade_shadow(FADE_IN, 255);
@@ -786,7 +823,14 @@ impl Panels {
         if focus {
             take_keyboard(self.hwnd);
         }
-        debug!(seq, "panels: revealed");
+        // From the press to the panel on screen: a press must never look
+        // dead (the bell's list waits for Windows at most 300 ms).
+        info!(
+            seq,
+            ?kind,
+            ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
+            "panels: shown"
+        );
     }
 
     /// Fades the shadow from where it is to `to` over `length`, a step a

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import type {
   ActivateOutcome,
+  FreeOutcome,
   LicenseDevices,
   LicenseLink,
   LicenseTrouble,
@@ -10,6 +11,7 @@ import type {
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import fan from "./fan.svg";
+import { BUSY, OFFLINE, UNREADABLE } from "./words";
 import "./license.css";
 
 export interface LicenseCore {
@@ -18,7 +20,7 @@ export interface LicenseCore {
   activate: (key: string) => Promise<ActivateOutcome>;
   /** Checks the saved key with the site now ("Try again"). */
   check: () => Promise<unknown>;
-  free: () => Promise<boolean>;
+  free: () => Promise<FreeOutcome>;
   size: (height: number) => void;
   close: () => void;
   startDock: () => void;
@@ -37,6 +39,9 @@ export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
 const CLOCK_WRONG = {
   title: "This PC’s clock is wrong",
   text: "Set the date and time, then Kaleo Dock starts by itself.",
+  /** With the dock on: the key is checked again once an hour. */
+  running:
+    "Set the date and time, and Kaleo Dock activates your key within an hour. Your trial goes on until then.",
 };
 const NOT_SAVED = {
   title: "Kaleo Dock can’t save your license",
@@ -47,22 +52,21 @@ const TAKEN_OFF = {
   text: "Enter your license key to use Kaleo Dock here again.",
 };
 
-const UNREADABLE = {
-  title: "Kaleo Dock can’t read your license on this PC",
-  text: "Enter your license key to save it again.",
-};
-
 const PROBLEMS: Record<
   Notice,
   {
     icon: "close-circle" | "alert-triangle";
-    text: (devices: LicenseDevices | null) => string;
+    text: (devices: LicenseDevices | null, gated: boolean) => string;
   }
 > = {
   wrongKey: {
     icon: "close-circle",
     text: () =>
       "That key didn’t work. Check it against your email and try again.",
+  },
+  refunded: {
+    icon: "close-circle",
+    text: () => "This key was refunded, so it no longer works.",
   },
   deviceLimit: {
     icon: "close-circle",
@@ -71,12 +75,16 @@ const PROBLEMS: Record<
   },
   offline: {
     icon: "alert-triangle",
-    text: () =>
-      "Can’t reach the license server. Check your connection and try again. Your key stays here.",
+    text: () => `${OFFLINE} Your key stays here.`,
+  },
+  busy: {
+    icon: "alert-triangle",
+    text: () => BUSY,
   },
   clockWrong: {
     icon: "alert-triangle",
-    text: () => `${CLOCK_WRONG.title}. ${CLOCK_WRONG.text}`,
+    text: (_, gated) =>
+      `${CLOCK_WRONG.title}. ${gated ? CLOCK_WRONG.text : CLOCK_WRONG.running}`,
   },
   notSaved: {
     icon: "alert-triangle",
@@ -97,7 +105,12 @@ const PROBLEMS: Record<
 };
 
 /** Notes about the key itself; the others say nothing against it. */
-const KEY_PROBLEMS: readonly Notice[] = ["wrongKey", "deviceLimit", "misread"];
+const KEY_PROBLEMS: readonly Notice[] = [
+  "wrongKey",
+  "refunded",
+  "deviceLimit",
+  "misread",
+];
 
 /** "2 of 3 PCs". */
 export function pcs({ used, max }: LicenseDevices): string {
@@ -157,9 +170,11 @@ function LinkButton({
 function Note({
   problem,
   devices = null,
+  gated = false,
 }: {
   problem: Notice;
   devices?: LicenseDevices | null;
+  gated?: boolean;
 }) {
   const { icon, text } = PROBLEMS[problem];
   return (
@@ -169,7 +184,7 @@ function Note({
         size={16}
         tone={KEY_PROBLEMS.includes(problem) ? "down" : "warn"}
       />
-      <span>{text(devices)}</span>
+      <span>{text(devices, gated)}</span>
     </p>
   );
 }
@@ -181,6 +196,7 @@ function KeyForm({
   problem,
   trouble = null,
   devices,
+  gated,
   onProblem,
   onDone,
 }: {
@@ -190,6 +206,8 @@ function KeyForm({
   /** What is in the way of the key already here, until one is typed. */
   trouble?: LicenseTrouble | null;
   devices: LicenseDevices | null;
+  /** The dock is off until a key works. */
+  gated: boolean;
   onProblem: (problem: Problem | null) => void;
   onDone: () => void;
 }) {
@@ -236,7 +254,7 @@ function KeyForm({
           }}
         />
       </div>
-      {notice && <Note problem={notice} devices={devices} />}
+      {notice && <Note problem={notice} devices={devices} gated={gated} />}
       {!notice && devices && (
         <p className="kd-lic-devices">Your key is on {pcs(devices)}.</p>
       )}
@@ -294,16 +312,16 @@ function Success({
 
 function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
   const [busy, setBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
   const free = () => {
     setBusy(true);
-    setOffline(false);
+    setFailed(null);
     void core
       .free()
-      .catch(() => false)
-      .then((freed) => {
+      .catch((): FreeOutcome => "offline")
+      .then((outcome) => {
         setBusy(false);
-        setOffline(!freed);
+        setFailed(outcome === "done" ? null : outcome);
       });
   };
   return (
@@ -332,7 +350,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
           </button>
         </div>
       </div>
-      {offline && <Note problem="offline" />}
+      {failed && <Note problem={failed} />}
       <p className="kd-lic-privacy">
         <Icon name="lock" size={16} />
         <span>
@@ -482,6 +500,7 @@ export function LicenseWindow({
           label="License key"
           problem={problem}
           devices={null}
+          gated={view.gated}
           onProblem={setProblem}
           onDone={done}
         />
@@ -514,6 +533,7 @@ export function LicenseWindow({
           label="License key"
           problem={problem}
           devices={null}
+          gated={view.gated}
           onProblem={setProblem}
           onDone={done}
         />
@@ -526,7 +546,11 @@ export function LicenseWindow({
     state = "check";
     content =
       view.trouble === "clockWrong" ? (
-        <Waiting {...CLOCK_WRONG} keyHint={view.keyHint ?? null} />
+        <Waiting
+          title={CLOCK_WRONG.title}
+          text={CLOCK_WRONG.text}
+          keyHint={view.keyHint ?? null}
+        />
       ) : view.trouble === "offline" ? (
         <Waiting
           title="Connect once to check your license"
@@ -552,6 +576,7 @@ export function LicenseWindow({
           label="License key"
           problem={problem}
           devices={view.devices ?? null}
+          gated={view.gated}
           onProblem={setProblem}
           onDone={done}
         />
@@ -622,6 +647,7 @@ export function LicenseWindow({
           problem={problem}
           trouble={view.trouble === "offline" ? null : (view.trouble ?? null)}
           devices={view.devices ?? null}
+          gated={view.gated}
           onProblem={setProblem}
           onDone={done}
         />
@@ -647,6 +673,7 @@ export function LicenseWindow({
           label="License key"
           problem={problem}
           devices={view.devices ?? null}
+          gated={view.gated}
           onProblem={setProblem}
           onDone={done}
         />

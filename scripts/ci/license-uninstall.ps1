@@ -156,7 +156,7 @@ try {
     # The old copy's uninstaller, if the installer runs it, runs this build.
     Install-Bench
     Assert (@(Get-Requests).Count -eq 0) 'installing over the top asked the site nothing'
-    Assert ((Read-State).token) 'the license is as it was'
+    Assert (-not [string]::IsNullOrEmpty((Read-State).token)) 'the license is as it was'
 
     Write-Host '== uninstall while the dock runs'
     $run = Start-Dock $script:dock

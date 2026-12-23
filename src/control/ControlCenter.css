@@ -34,6 +34,15 @@
   transform-origin: 50% 100%;
 }
 
+/* The notifications list (Figma 463:27308) draws its own glass card,
+   380 wide with 24 px corners: the panel is only its place and its way
+   on and off the screen. */
+.cc-notifications {
+  width: 380px;
+  padding: 0;
+  border-radius: 24px;
+}
+
 .cc[data-stage="show"] {
   opacity: 1;
   transform: none;
@@ -58,7 +67,9 @@
     transform var(--panel-out) var(--kd-ease-exit);
 }
 
-.cc button {
+/* Not the notifications list's buttons: it brings its own (it is drawn
+   the same on a page by itself), and the panel's type would resize them. */
+.cc:not(.cc-notifications) button {
   margin: 0;
   border: 0;
   color: inherit;

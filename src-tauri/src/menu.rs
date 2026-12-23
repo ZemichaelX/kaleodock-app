@@ -633,7 +633,10 @@ impl Menus {
 /// "Hide the dock automatically" and "Use Kaleo's Alt+Tab", each ticked
 /// while it is on. "Widgets" opens the library, where every widget is added.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
-    let hides = crate::dock::hide_mode() == DockHide::Always;
+    // Ticked for either hiding choice; a click turns hiding off, or back
+    // on to the user's last choice (KD-068).
+    let hides = crate::dock::hide_mode() != DockHide::Never;
+    let toggled = crate::dock::toggled_hide();
     let alt_tab = crate::shortcut::alt_tab_on();
     let sections = vec![MenuSection {
         heading: None,
@@ -689,14 +692,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
             Some(SETTINGS) => crate::settings_window::open(&handle),
-            Some(HIDE_DOCK) => crate::dock::save_hide(
-                &handle,
-                if hides {
-                    DockHide::Never
-                } else {
-                    DockHide::Always
-                },
-            ),
+            Some(HIDE_DOCK) => crate::dock::save_hide(&handle, toggled),
             Some(ALT_TAB) => crate::shortcut::save_alt_tab(!alt_tab),
             Some(QUIT) => {
                 info!("quit from the menu");

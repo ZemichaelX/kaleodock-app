@@ -30,13 +30,14 @@
     reason = "called by the notification commands, which the lead adds (docs/notifications.md)"
 )]
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Session, Source,
-    Store, Toast, WidgetView, WindowsNote,
+    Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Ringing,
+    SNOOZE, Session, Source, Store, Toast, WidgetView, WindowsNote,
 };
 use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
@@ -89,6 +90,22 @@ static HELD: Mutex<(Option<Access>, Vec<WindowsNote>)> = Mutex::new((None, Vec::
 
 fn held() -> MutexGuard<'static, (Option<Access>, Vec<WindowsNote>)> {
     HELD.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Whether a Notifications widget is out (`widget_wanted`). While none
+/// is, the bell's list copies nothing of Windows' for the widget.
+static WIDGET_OUT: AtomicBool = AtomicBool::new(false);
+
+/// What Windows held when the bell's list was opened, and whether the
+/// user's access was on then: kept only while the list is open, in memory.
+static OPEN: Mutex<OpenList> = Mutex::new(OpenList::new());
+
+/// How many answers the bell's list has given (`Listed::made`).
+static MADE: AtomicU32 = AtomicU32::new(0);
+
+fn open_list() -> MutexGuard<'static, OpenList> {
+    OPEN.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
@@ -188,28 +205,123 @@ pub fn session_ended(session: &Session) {
     apply(toast, bell);
 }
 
-/// The bell's list, read now. Windows is asked each time, never ahead of
-/// time, and only with the user's access on. Call it off the UI thread:
-/// Windows can take a moment.
-pub fn list() -> ListView {
-    let listener = RUN.get().and_then(|run| run.listener.as_deref());
-    let access = listener.map_or(Access::Denied, Listener::access);
-    let theirs = match (access, listener) {
-        (Access::Allowed, Some(listener)) => listener.read(),
-        _ => Vec::new(),
-    };
-    let (view, bell) = {
+/// The bell's list as it was at one moment. `made` counts the answers in
+/// the order they were made, so a page keeps the newest whichever order
+/// they reach it in.
+pub struct Listed {
+    pub made: u32,
+    pub view: ListView,
+}
+
+/// The bell's list. With `read`, Windows is asked now, and only with the
+/// user's access on: the list was opened, or the user closed a group or
+/// pressed Clear all in it. Without, Windows is left alone: the list is
+/// what that read found, with Kaleo's own as they are now, so one of
+/// Kaleo's that arrives while the list is open shows without a new read.
+///
+/// Until Windows has answered the first read, a call without `read` gives
+/// Kaleo's own and says nothing about access (`access` is `None`): it is
+/// never "off" for want of an answer.
+///
+/// What Windows held is kept only while the list is open (`list_closed`
+/// drops it), and a read that comes back after the list closed is dropped
+/// whole. Never called on a timer. Call it off the UI thread: Windows can
+/// take a moment.
+pub fn list(read: bool) -> Listed {
+    let started = std::time::Instant::now();
+    if read {
+        let began = open_list().begin();
+        let listener = RUN.get().and_then(|run| run.listener.as_deref());
+        let access = listener.map_or(Access::Denied, Listener::access);
+        let theirs = match (access, listener) {
+            (Access::Allowed, Some(listener)) => listener.read(),
+            _ => Vec::new(),
+        };
+        let widget_out = WIDGET_OUT.load(Ordering::SeqCst);
+        let ended = open_list().finish(began, access, theirs, widget_out);
+        match ended {
+            ListReadEnd::Dropped => {
+                info!("notifications: a read that came back after the list closed was dropped");
+            }
+            // A Notifications widget that is out shows the same read,
+            // without one of its own. With none out, nothing is copied.
+            ListReadEnd::Kept {
+                for_widget: Some(theirs),
+            } => {
+                let changed = {
+                    let mut held = held();
+                    let changed = held.0 != Some(access) || held.1 != theirs;
+                    *held = (Some(access), theirs);
+                    changed
+                };
+                if changed {
+                    told(Told::Widget);
+                }
+            }
+            ListReadEnd::Kept { for_widget: None } => {}
+        }
+    }
+    let (listed, before, after) = {
+        let open = open_list();
+        let (access, theirs) = open.held();
         let mut store = store();
-        store.opened();
-        (store.list(access, &theirs, now_ms()), store.bell())
+        let before = store.bell();
+        // The list is in front of the user: nothing in it is unread.
+        if open.is_open() {
+            store.opened();
+        }
+        let view = store.list(access, theirs, now_ms());
+        // Counted while both are held: the count is the order the views
+        // were taken in.
+        let made = MADE.fetch_add(1, Ordering::SeqCst).wrapping_add(1);
+        (Listed { made, view }, before, store.bell())
     };
+    // Counts only: nothing of a notification's words reaches the log.
+    // `ms` is how long this answer took, Windows' read included: beside
+    // "panels: shown" it says what the list's opening waited for.
     info!(
-        ?access,
-        groups = view.groups.len(),
+        access = ?listed.view.access,
+        read,
+        groups = listed.view.groups.len(),
+        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "notifications: the list was read"
     );
-    told(Told::Bell(bell));
-    view
+    // Only when this changed the bell: a page that asks again on the
+    // bell's word would otherwise be told for ever.
+    if before != after {
+        told(Told::Bell(after));
+    }
+    listed
+}
+
+/// The bell's list was closed: what Windows held when it opened is
+/// dropped, and a read still on its way will be.
+pub fn list_closed() {
+    open_list().close();
+    info!("notifications: the list was closed");
+}
+
+/// A Notifications widget is out (on the desktop or in the dock), or the
+/// last one went. With none out, what Windows held for the widget is
+/// dropped, and the bell's list copies nothing for it. Called where the
+/// widgets are published (`widgets::publish`), as the other widgets'
+/// `wanted` are, once the Notifications widget's kind is in.
+pub fn widget_wanted(out: bool) {
+    let was = WIDGET_OUT.swap(out, Ordering::SeqCst);
+    if !out {
+        *held() = (None, Vec::new());
+    }
+    if was != out {
+        tracing::debug!(
+            out,
+            "notifications: whether a Notifications widget is out changed"
+        );
+    }
+}
+
+/// The bell's state now, for the tray's tile when its page loads.
+pub fn bell() -> Bell {
+    store().bell()
 }
 
 /// The Notifications widget's view. With `read`, Windows is asked now, and
@@ -284,8 +396,10 @@ pub fn dismiss(keys: &[ItemKey]) {
                 if let Some(listener) = listener {
                     listener.remove(id);
                 }
-                // The widget no longer shows it, before its next read.
+                // The widget no longer shows it, before its next read,
+                // nor does an open list.
                 held().1.retain(|note| note.id != id);
+                open_list().forget(id);
             }
         }
     }
@@ -302,6 +416,7 @@ pub fn clear_all() {
         listener.clear();
     }
     held().1.clear();
+    open_list().clear();
     let (toast, bell) = {
         let mut store = store();
         (store.clear(), store.bell())
