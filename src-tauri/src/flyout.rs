@@ -67,6 +67,8 @@ const TILE_PREFIX: &str = "tile:";
 pub const START_KEY: &str = "start";
 /// The key the dock asks the Search button's tooltip for.
 pub const SEARCH_KEY: &str = "search";
+/// The key the dock asks the "More apps" button's tooltip for.
+pub const MORE_KEY: &str = "moreApps";
 /// The key the dock asks the Show desktop strip's tooltip for.
 pub const DESKTOP_KEY: &str = "showDesktop";
 /// Timer id on the window ("KDFT").
@@ -270,9 +272,7 @@ pub fn drawn(seq: u32, width: f64, height: f64) {
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |flyout| {
         if flyout.shown.as_ref().is_some_and(|shown| {
-            shown.key != START_KEY
-                && shown.key != SEARCH_KEY
-                && shown.key != DESKTOP_KEY
+            ![START_KEY, SEARCH_KEY, MORE_KEY, DESKTOP_KEY].contains(&shown.key.as_str())
                 && !shown.key.starts_with(TILE_PREFIX)
                 && !keys.contains(&shown.key)
         }) {
@@ -302,6 +302,8 @@ impl Flyout {
             ("Start".to_owned(), 0)
         } else if key == SEARCH_KEY {
             ("Search".to_owned(), 0)
+        } else if key == MORE_KEY {
+            ("More apps".to_owned(), 0)
         } else if key == DESKTOP_KEY {
             ("Show desktop".to_owned(), 0)
         } else {
