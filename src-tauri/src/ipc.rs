@@ -2589,6 +2589,9 @@ impl From<MomentSwitches> for kaleo_core::moments::Switches {
 pub struct MomentsView {
     pub switches: MomentSwitches,
     pub calendar: bool,
+    /// The PC's clock is a 12 hour one: the page says quiet hours' times
+    /// the way the PC does (KD-111).
+    pub hour12: bool,
 }
 
 /// Smart moments as they are set, for the Settings page when it loads.
@@ -2600,6 +2603,7 @@ fn moments_switches() -> MomentsView {
         MomentsView {
             switches: crate::moments::switches().into(),
             calendar: crate::calendar::read().connected,
+            hour12: kaleo_core::win::clock::format().hour12,
         }
     }
     #[cfg(not(windows))]
@@ -2607,6 +2611,7 @@ fn moments_switches() -> MomentsView {
         MomentsView {
             switches: kaleo_core::moments::Switches::default().into(),
             calendar: false,
+            hour12: false,
         }
     }
 }
