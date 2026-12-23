@@ -5,6 +5,7 @@ import type { AgendaView, CalendarView, LinkLeft } from "../../ipc/bindings";
 import { eventsOf, span, wordsFor } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import type { MonthCore } from "./core";
+import { calendarOld, calendarWait, linkGone } from "../online/calendarState";
 import { daysBetween, midnight, timeText, weekday, written } from "./when";
 
 export type MonthEvent = AgendaEvent;
@@ -80,6 +81,10 @@ export interface Month {
   events: readonly MonthEvent[];
   /** What to say in place of the events, before the first reading. */
   waits: string | null;
+  /** The link stopped working before anything was read; `waits` says so. */
+  gone: boolean;
+  /** What is wrong with the calendar, once its events are old. */
+  old: (now: number) => string | null;
 }
 
 export function monthOf(view: AgendaView): Month {
@@ -88,7 +93,9 @@ export function monthOf(view: AgendaView): Month {
     connected: view.connected,
     linkLeft: view.linkLeft ?? null,
     events: eventsOf(view),
-    waits: read ? null : view.failed ? "Calendar not reached. Trying again soon." : "Reading the calendar",
+    waits: read ? null : calendarWait(view),
+    gone: linkGone(view),
+    old: (now) => (read ? calendarOld(view, now) : null),
   };
 }
 
