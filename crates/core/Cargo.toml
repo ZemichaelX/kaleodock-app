@@ -11,6 +11,7 @@ publish.workspace = true
 taskbar-guard.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+serde_path_to_error.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 # License tokens: Ed25519 signatures, base64url parts. base64 0.23 is
@@ -66,6 +67,7 @@ windows = { workspace = true, features = [
   "Win32_Foundation",
   "Win32_Globalization",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Imaging",
   "Win32_Media_Audio",
@@ -112,3 +114,8 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# The CI license job's stand-in for the site (scripts/ci/license-path.ps1).
+[[example]]
+name = "license_server"
+required-features = ["signing"]

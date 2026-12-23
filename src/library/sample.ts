@@ -553,7 +553,7 @@ const parts: Partial<WidgetsCore> = {
   agenda: {
     read: () => Promise.resolve(agenda()),
     listen: unheard,
-    connect: () => Promise.resolve(null),
+    connect: () => Promise.resolve("notLoaded"),
     paste: () => Promise.resolve(null),
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
@@ -604,7 +604,7 @@ const parts: Partial<WidgetsCore> = {
     month: {
       read: () => Promise.resolve(agenda()),
       listen: unheard,
-      connect: () => Promise.resolve(null),
+      connect: () => Promise.resolve("notLoaded"),
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
     },
@@ -814,6 +814,7 @@ export function sampleDock(
         dock: [PREVIEW_ID],
         held: [],
         waiting: [],
+        forget: true,
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),

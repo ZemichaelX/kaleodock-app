@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
@@ -207,5 +208,28 @@ describe("Clipboard history", () => {
     expect(core.pause).toHaveBeenCalledWith(true);
     // While it is paused nothing copied is shown in the dock.
     expect(screen.getByRole("button", { name: "Clipboard history is paused. Press to resume" }).textContent).toBe("Paused");
+  });
+});
+
+describe("the check on Windows (scripts/ci/clipboard.ps1)", () => {
+  it("looks for the buttons and words the widget has", async () => {
+    const script = readFileSync("scripts/ci/clipboard.ps1", "utf8");
+    const marker = "kaleo-marker-0123456789abcdef0123456789abcdef";
+    // In the order it presses them, each in the state the press before left.
+    const presses = [...script.matchAll(/Invoke-WidgetButton (['"])(.+?)\1/g)].map(([, , pattern = ""]) => new RegExp(pattern.replace("$marker", marker), "i"));
+    expect(presses).toHaveLength(5);
+    const { core } = clipsCore([clip(1, `${marker} resumed`), clip(2, `${marker} one`)]);
+    show("L", core);
+    await settle();
+    const search = /Wait-Shown '(Search .+?)'/.exec(script)?.[1] ?? "missing";
+    expect(screen.getByRole("textbox", { name: search })).toBeTruthy();
+    for (const pattern of presses) {
+      press(pattern);
+      await settle();
+      if (pattern.source === "^Pause$") expect(document.body.textContent).toContain("Paused");
+    }
+    expect(core.pause.mock.calls).toEqual([[true], [false]]);
+    expect(core.copy.mock.calls).toEqual([[2]]);
+    expect(core.clear).toHaveBeenCalledOnce();
   });
 });

@@ -8,6 +8,7 @@ import minus from "../../design/kitset/svg/kitset-minus-line-16.svg";
 import monitor from "../../design/kitset/svg/kitset-monitor-line-16.svg";
 import search from "../../design/kitset/svg/kitset-search-line-16.svg";
 import sliders from "../../design/kitset/svg/kitset-sliders-line-16.svg";
+import sparkle from "../../design/kitset/svg/kitset-sparkle-line-16.svg";
 import widgets from "../../design/kitset/svg/kitset-apps-line-16.svg";
 
 const FILES = {
@@ -21,6 +22,7 @@ const FILES = {
   monitor,
   search,
   sliders,
+  sparkle,
   widgets,
 } as const;
 

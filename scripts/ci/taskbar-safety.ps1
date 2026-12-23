@@ -14,13 +14,35 @@ param(
     # Runs only the tests whose name matches this wildcard, each -Repeat
     # times (chasing a race; the full suite runs everything once).
     [string]$Only = '',
-    [ValidateRange(1, 100)] [int]$Repeat = 1
+    [ValidateRange(1, 100)] [int]$Repeat = 1,
+    # Stalls this script asks for on purpose (a start that hangs, KD-065):
+    # one "from to why" line each, for ui-stalls.ps1 -Asked.
+    [string]$AskedStalls = (Join-Path $env:RUNNER_TEMP 'safety-asked-stalls.txt')
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\alongside.ps1"
 
 $results = [System.Collections.Generic.List[object]]::new()
+# The judge of "the taskbar is back" that doesn't ask Kaleo: a program of
+# its own that asks Windows what is on screen (TaskbarSeen.cs). Every case
+# ends with it, right after the case's own ending and before the harness
+# puts anything back itself (KD-032: a check after our own --restore
+# judged the harness, not the app).
+$script:TaskbarSeenExe = Join-Path $env:RUNNER_TEMP 'taskbar-seen.exe'
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$script:TaskbarSeenExe" (Join-Path $PSScriptRoot 'TaskbarSeen.cs') | Out-Host
+if (-not (Test-Path $script:TaskbarSeenExe)) { throw 'could not build taskbar-seen.exe' }
+# Waits up to $TimeoutMs for the taskbar to be seen on screen. Returns
+# what taskbar-seen.exe last said, and whether it was seen.
+function Wait-TaskbarSeen([int]$TimeoutMs = 20000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $said = & $script:TaskbarSeenExe
+        if ($LASTEXITCODE -eq 0) { return [pscustomobject]@{ Seen = $true; Said = "$said"; Ms = $clock.ElapsedMilliseconds } }
+        Start-Sleep -Milliseconds 250
+    } while ($clock.ElapsedMilliseconds -lt $TimeoutMs)
+    return [pscustomobject]@{ Seen = $false; Said = "$said"; Ms = $clock.ElapsedMilliseconds }
+}
 $smokeTests = @(
     'Clean quit restores the taskbar and the work area',
     'Killing the app (End task) restores the taskbar via the watchdog',
@@ -48,7 +70,27 @@ function Record-Once([string]$Name, [scriptblock]$Body) {
         # The uninstall test deletes the logs, so show them while they exist.
         if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 40 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
-        # Whatever happened, leave the runner with a taskbar for the next test.
+        # Whatever the case asserted, it fails if the taskbar is not on
+        # screen once it has ended, as a program that doesn't ask Kaleo sees
+        # it. Judged before the harness puts anything back: a dock the case
+        # left running is quit (an ending of its own), then the screen is
+        # looked at.
+        $left = @(Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue)
+        foreach ($exe in @($left | ForEach-Object { $_.Path } | Where-Object { $_ } | Sort-Object -Unique)) {
+            Start-Process -FilePath $exe -ArgumentList '--quit' -Wait -NoNewWindow
+        }
+        if ($left.Count) {
+            try { Wait-Until -TimeoutMs 15000 -What 'the dock quit' -Condition { @(Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue).Count -eq 0 } | Out-Null }
+            catch { Write-Host "::warning::a dock left by '$Name' didn't quit in 15 s" }
+        }
+        $look = Wait-TaskbarSeen
+        Write-Host "taskbar-seen after the case: $($look.Said) ($($look.Ms) ms)"
+        if (-not $look.Seen) {
+            $results[$results.Count - 1] = [pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "the taskbar was not on screen after the case: $($look.Said)" }
+            Write-Host "::error::FAIL $Name : the taskbar was not on screen after the case: $($look.Said)"
+        }
+        # Then, whatever happened, leave the runner with a taskbar for the
+        # next test.
         Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 500
         if (Test-Path $script:Watchdog) {
@@ -96,6 +138,8 @@ function Assert-Restored([bool]$ExpectAutoHide = $false) {
         throw "taskbar should be visible, auto-hide $ExpectAutoHide, journal gone: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
     }
     Assert (-not (Test-RunOnceArmed)) 'sign-in safety net should be removed after a restore'
+    $look = Wait-TaskbarSeen 5000
+    Assert $look.Seen "Kaleo says the taskbar is back, but it is not on screen: $($look.Said)"
 }
 
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
@@ -284,6 +328,55 @@ Record 'The dock shadow never takes a click' {
 }
 
 
+Add-Type -Namespace KaleoCi -Name Freeze -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr OpenProcess(uint access, bool inherit, uint pid);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr handle);
+[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr process);
+[DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr process);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+'@
+# Explorer that doesn't act on the show for 10 s (frozen, as when it hangs):
+# the dock is ended with the taskbar hidden, and Explorer only gets the
+# show when it answers again. Until the taskbar is seen on screen nothing
+# may count the restore as done: the journal and the sign-in safety net
+# stay the whole time. Then it must come back and the restore finish.
+Record 'Explorer frozen for 10 s when the dock ends: the journal and safety net stay until the taskbar is seen' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+    $explorerPid = 0
+    [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
+    $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
+    Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+    $journal = Join-Path $script:DataDir 'taskbar-journal.json'
+    $gone = @()
+    try {
+        [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Stop-Process -Id $run.Process.Id -Force
+        while ($clock.ElapsedMilliseconds -lt 9500) {
+            if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
+            if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
+            if ($gone.Count) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $said = & $script:TaskbarSeenExe
+        Write-Host "while Explorer was frozen: $said"
+    } finally {
+        [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
+        [void][KaleoCi.Freeze]::CloseHandle($explorer)
+    }
+    Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
+    Assert-Restored
+    $watchdogLog = (Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content) -join "`n"
+    Write-Host "watchdog: $(($watchdogLog -split "`n" | Select-Object -Last 12) -join ' | ')"
+    # The watchdog must have known it hadn't seen it (fails before bd9cca3,
+    # which counted the restore done at once).
+    Assert ($watchdogLog -match 'the taskbar is not on screen yet') "the watchdog never said the taskbar wasn't on screen yet"
+    Assert-KeysGivenBack $since $false
+}
+
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $since = Get-LogLength
     $run = Start-Dock $dock
@@ -453,12 +546,146 @@ Record 'Both processes killed: the sign-in safety net restores' {
     Assert-Restored
 }
 
+# The trial (docs/app-kickoff.md item 14): once it is over with no key the
+# dock doesn't start, the taskbar never hides, and only the license window
+# shows. The trial's start is written as if it began days ago.
+function Write-TrialStart([long]$AgoMs) {
+    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
+    # Run alone (-Only), this can come before anything has made the folder.
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
+    Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
+}
+function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
+
+# KD-034: the dock and its watchdog both killed (the taskbar left hidden),
+# and by the next start the trial is over. That start shows no dock, so it
+# must put the taskbar back itself before anything else.
+Record 'Both killed, then the trial is over: the next start restores the taskbar' {
+    try {
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Get-WatchdogProcesses | Stop-Process -Force
+        Stop-Process -Id $run.Process.Id -Force
+        Start-Sleep -Seconds 1
+        $s = Get-TaskbarStatus $script:Watchdog
+        Assert ($s.journal -eq 'present') "the taskbar should be left hidden for this case: $($s | ConvertTo-Json -Compress)"
+        Write-TrialStart (8 * 86400000)
+        $offset = Get-LogLength
+        $proc = Start-Process -FilePath $dock -PassThru
+        Wait-Until -TimeoutMs 30000 -What 'the restore at a start with no dock' -Condition {
+            (Read-LogSince $offset) -match 'the taskbar a copy left hidden is restored'
+        } | Out-Null
+        $look = Wait-TaskbarSeen 10000
+        Assert $look.Seen "a start with no dock left the taskbar off screen: $($look.Said)"
+        Wait-Until -TimeoutMs 30000 -What 'the license window showing' -Condition {
+            $w = Get-LicenseWindow
+            $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+        } | Out-Null
+        Stop-Dock $dock $proc
+        Assert-Restored
+    } finally {
+        Remove-Item (Join-Path $script:DataDir 'license.json') -ErrorAction SilentlyContinue
+    }
+}
+
 Record 'A panic restores the taskbar' {
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $run = Start-Dock $bench 'panic'
     Wait-Until -TimeoutMs 20000 -What 'panic exit' -Condition { $run.Process.HasExited } | Out-Null
     Assert-Restored
     Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
+}
+
+# The early WebView2 environment (src-tauri/src/preload.rs) copies wry's
+# options. The bench's preload-differs gives it one browser argument more:
+# the dock must still draw, whether WebView2 refuses its first web view
+# (the second try recovers) or not (no browser was running yet).
+Record 'The early environment was made with other options: the dock still draws' {
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $offset = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,preload-differs'
+    Assert-Hidden
+    $log = Read-LogSince $offset
+    Assert ($log -match 'surfaces: web view built label="dock"') "the dock's web view should be built"
+    $refused = $log -match 'the first web view was refused'
+    Write-Host "  the first web view was refused: $refused"
+    if ($refused) { Assert ($log -match 'the early browser process ended gone=true') 'the early browser process should have ended before the second try' }
+    Stop-Dock $bench $run.Process
+    Assert-Restored
+}
+
+# KD-065: a start whose dock never draws, WebView2 never answering, must not
+# leave the taskbar hidden behind nothing. A killed copy left it hidden
+# here, so nothing but the watchdog's 20 s limit brings it back: it ends the
+# stuck copy, restores, and says so in a message of its own.
+function Test-HungStart([string]$Exe, [string]$Bench, [string]$Why, [scriptblock]$Block = {}) {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Get-WatchdogProcesses | Stop-Process -Force
+    Stop-Process -Id $run.Process.Id -Force
+    Start-Sleep -Seconds 1
+    $s = Get-TaskbarStatus $script:Watchdog
+    Assert ($s.journal -eq 'present') "the taskbar should be left hidden for this case: $($s | ConvertTo-Json -Compress)"
+    & $Block
+    $from = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Add-Content $AskedStalls "$from $($from + 90) $Why"
+    $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+    $watchdogAt = if (Test-Path $watchdogLog) { (Get-Item $watchdogLog).Length } else { 0 }
+    $offset = Get-LogLength
+    $env:KALEO_BENCH = $Bench
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $proc = Start-Process -FilePath $Exe -PassThru
+    Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue
+    try {
+        $look = Wait-TaskbarSeen 30000
+        Write-Host "  taskbar seen after $($clock.ElapsedMilliseconds) ms: $($look.Said)"
+        Assert $look.Seen "the taskbar wasn't seen within 30 s of a start that hung: $($look.Said)"
+        # Who ended the start: the watchdog at 20 s, or the app itself
+        # once WebView2 refused it twice.
+        $script:why = $null
+        Wait-Until -TimeoutMs 30000 -What 'the start said why it ended' -Condition {
+            $dogSaid = if (Test-Path $watchdogLog) { Read-FileFrom $watchdogLog $watchdogAt } else { '' }
+            if ($dogSaid -match "the dock hadn't drawn 20 s after its start; ended it") { $script:why = 'watchdog'; return $true }
+            if ((Read-LogSince $offset) -match 'the taskbar is restored and Kaleo ends') { $script:why = 'app'; return $true }
+            return $false
+        } | Out-Null
+        Write-Host "  the start was ended by: $script:why"
+        # Each says so in a plain Windows message that waits for OK; the
+        # measurement build only logs it.
+        $owner = if ($script:why -eq 'watchdog') { 'kaleo-watchdog' } else { [IO.Path]::GetFileNameWithoutExtension($Exe) }
+        $showsBox = $script:why -eq 'watchdog' -or $Exe -eq $dock
+        if ($showsBox) {
+            Wait-Until -TimeoutMs 10000 -What "the message from $owner" -Condition {
+                @(Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' }).Count -eq 1
+            } | Out-Null
+            Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' } | Stop-Process -Force
+        }
+        Wait-Until -TimeoutMs 15000 -What 'the stuck copy ended' -Condition { $proc.HasExited } | Out-Null
+        Assert-Restored
+    } finally {
+        if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Record 'A start that hangs where the dock is built: the taskbar is back within 30 s' {
+    Test-HungStart (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'start-hang' 'start-hang: the dock never draws (KD-065)'
+}
+
+# The same with WebView2 itself blocked: its browser process is swapped for
+# one that only waits (the runner is a throwaway VM with admin rights).
+# Whether the start then hangs or gives up, the taskbar must be back.
+Record 'WebView2 blocked at start: the taskbar is back within 30 s' {
+    $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\msedgewebview2.exe'
+    try {
+        Test-HungStart $dock '' 'WebView2 blocked at start (KD-065)' {
+            New-Item -Force -Path $ifeo | Out-Null
+            Set-ItemProperty -Path $ifeo -Name Debugger -Value "$env:WINDIR\System32\cmd.exe /c ping -n 600 127.0.0.1 >nul & rem"
+            Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        Remove-Item -Force -Path $ifeo -ErrorAction SilentlyContinue
+        Get-Process ping -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # The running dock's page processes: the renderers WebView2's browser
@@ -826,6 +1053,30 @@ Record 'Auto-hide on is kept: menu Quit, twice' {
     }
 }
 
+# KD-080: another program (a backup, a scan) holding the journal at the
+# moment of a Quit once made the restore call it damaged and switch the
+# user's auto-hide off for good. Held with no sharing through the Quit and
+# 3 s more: the taskbar must come back, auto-hide must stay on meanwhile,
+# and once it is free the watchdog finishes the restore.
+Record 'Auto-hide on is kept: the journal held at Quit, twice (KD-080)' {
+    Test-AutoHideKept 'a Quit with the journal held' {
+        param($run)
+        $path = Join-Path $script:DataDir 'taskbar-journal.json'
+        $held = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+        try {
+            $since = Get-LogLength
+            Stop-Dock $dock $run.Process
+            Assert (Wait-Until -TimeoutMs 5000 -What 'the taskbar back' -Condition { Test-TaskbarVisible }) 'the taskbar should come back with its journal held'
+            Start-Sleep -Seconds 3
+            Assert (Get-TaskbarAutoHide) 'auto-hide should stay on while the journal is held'
+            Assert (Test-Path $path) 'the journal should stay while it is held'
+            Assert ((Read-LogSince $since) -match "the restore journal is there but can't be read") 'the dock should say why it left auto-hide alone'
+        } finally {
+            $held.Dispose()
+        }
+    }
+}
+
 Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
     Test-AutoHideKept 'a crash' {
         param($run)
@@ -1176,16 +1427,6 @@ function Test-UninstallWhileRunning([string]$Arguments) {
     Assert ($wa.Bottom -eq $fullWorkArea.Bottom) "work area restored ($($wa.Bottom))"
 }
 
-# The trial (docs/app-kickoff.md item 14): once it is over with no key the
-# dock doesn't start, the taskbar never hides, and only the license window
-# shows. The trial's start is written as if it began days ago.
-function Write-TrialStart([long]$AgoMs) {
-    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
-    # Run alone (-Only), this can come before anything has made the folder.
-    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
-    Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
-}
-function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
 function Assert-TaskbarStaysOn([int]$Ms) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt $Ms) {
@@ -1235,7 +1476,7 @@ Record 'The trial ends while the dock runs: the taskbar comes back, then the lic
         Assert-Hidden
         $offset = Get-LogLength
         Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
-            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+            (Read-LogSince $offset) -match 'license: no usable license \(the trial is over, or the key couldn''t be checked\); the taskbar comes back'
         } | Out-Null
         Wait-Until -TimeoutMs 15000 -What 'the first copy ending' -Condition { $run.Process.HasExited } | Out-Null
         Assert ($run.Process.ExitCode -eq 0) ('the trial ending should quit cleanly, not 0x{0:x8}' -f $run.Process.ExitCode)
@@ -1259,7 +1500,7 @@ Record 'The trial ends while the dock runs: the old copy is gone before the lice
         Assert-Hidden
         $offset = Get-LogLength
         Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
-            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+            (Read-LogSince $offset) -match 'license: no usable license \(the trial is over, or the key couldn''t be checked\); the taskbar comes back'
         } | Out-Null
         # Every 50 ms until the license window shows: never while the old
         # copy runs, and the taskbar visible once it has gone.
@@ -1391,6 +1632,68 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
         -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
     } | Out-Null
     Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
+}
+
+# The uninstaller's copy of itself: NSIS 3.11 and later (the build uses
+# 3.13) write it as Un.exe, 3.08 as Un_A.exe, in a ~nsu* folder under the
+# temp folder. Matched by that path, so the name NSIS picks can't hide it.
+function Get-UninstallerCopies {
+    # Not compared with the temp folder's own path: a runner's can be the
+    # short 8.3 form while a process's path is the long one.
+    @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+            $path = $_.Path
+            $path -and (Split-Path -Leaf (Split-Path -Parent $path)) -like '~nsu*' -and
+            (Split-Path -Leaf $path) -match '^Un(_[A-Z])?\.exe$'
+        })
+}
+
+# KD-032: uninstalled while Explorer can't answer for 15 s. The restore
+# can't see the taskbar meanwhile, so the uninstaller must keep the sign-in
+# safety net and the watchdog it runs until it is seen: never take a
+# restore still under way for a running dock.
+Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program stay until the taskbar is seen' {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $watchdogExe = Join-Path $installDir 'kaleo-watchdog.exe'
+    $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+    $explorerPid = 0
+    [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
+    $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
+    Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+    $gone = @()
+    $copies = @()
+    $uninstall = $null
+    try {
+        [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -PassThru
+        while ($clock.ElapsedMilliseconds -lt 15000) {
+            # uninstall.exe copies itself to the temp folder (Un.exe) and
+            # its first process ends at once: the copy is the uninstaller.
+            $copies += @(Get-UninstallerCopies | Where-Object { $_.Id -notin $copies.Id })
+            if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
+            if (-not (Test-Path $watchdogExe)) { $gone += "kaleo-watchdog.exe at $($clock.ElapsedMilliseconds) ms" }
+            if ($gone.Count) { break }
+            Start-Sleep -Milliseconds 250
+        }
+    } finally {
+        [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
+        [void][KaleoCi.Freeze]::CloseHandle($explorer)
+    }
+    Assert ($gone.Count -eq 0) "the uninstaller took the restore for done while the taskbar was not on screen: $($gone -join ', ') gone"
+    Assert ($copies.Count -gt 0) 'the uninstaller''s copy (Un.exe or Un_*.exe under the temp folder''s ~nsu*) was never seen running'
+    Write-Host "Explorer woke at $($clock.ElapsedMilliseconds) ms; the uninstaller's copy is still running: $(@($copies | Where-Object { -not $_.HasExited }).Count -gt 0)"
+    Wait-Until -TimeoutMs 300000 -What 'the uninstaller''s copy ended' -Condition {
+        $uninstall.HasExited -and -not ($copies | Where-Object { -not $_.HasExited })
+    } | Out-Null
+    $look = Wait-TaskbarSeen 10000
+    Assert $look.Seen "the taskbar is not on screen after the uninstall: $($look.Said)"
+    # Explorer woke while the uninstaller still waited, so it must have seen
+    # the taskbar and taken its safety net away itself.
+    Assert (-not (Test-RunOnceArmed)) 'the uninstaller ended with Explorer awake but left the safety net'
+    Wait-Until -TimeoutMs 30000 -What 'install folder removed' -Condition { -not (Test-Path $dock) } | Out-Null
 }
 
 Record 'Uninstall with "Also remove my settings" removes everything' {
