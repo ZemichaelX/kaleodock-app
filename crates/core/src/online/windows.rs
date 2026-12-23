@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 use windows::Foundation::Uri;
+use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions, UnicodeEncoding};
 use windows::Web::Http::Filters::{
     HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior,
@@ -31,11 +32,26 @@ const PATIENCE: Duration = Duration::from_secs(20);
 /// Reading stops here, and the answer is dropped: no widget needs one this
 /// long.
 const LONGEST: usize = 4 * 1024 * 1024;
+/// A calendar can hold years of events, and its server may be slow to
+/// write them all out.
+const CALENDAR: Limits = Limits {
+    patience: Duration::from_mins(1),
+    longest: 20 * 1024 * 1024,
+};
+/// A calendar's link may lead on to another this many times.
+const HOPS: usize = 5;
 /// `WININET_E_SEC_CERT_DATE_INVALID`: the certificate isn't valid on the
 /// PC's date.
 const OUT_OF_DATE: HRESULT = HRESULT(0x8007_2F05_u32.cast_signed());
 /// An answer is read in pieces of this size.
 const PIECE: u32 = 64 * 1024;
+
+/// How long an answer may take, and be.
+#[derive(Clone, Copy)]
+struct Limits {
+    patience: Duration,
+    longest: usize,
+}
 
 /// Waits for something Windows does, no longer than `until`: what `then`
 /// makes of its result, or `None` when it was called off.
@@ -62,7 +78,11 @@ pub struct WindowsNet;
 
 impl Net for WindowsNet {
     fn send(&self, request: &Request) -> Option<Answer> {
-        match send(request) {
+        let limits = Limits {
+            patience: PATIENCE,
+            longest: LONGEST,
+        };
+        match send(request, limits) {
             Ok(answer) => {
                 if let Some(answer) = &answer {
                     time::answered(host(&request.url), answer);
@@ -79,6 +99,50 @@ impl Net for WindowsNet {
             }
         }
     }
+}
+
+/// Asks for the user's calendar. Its link is a secret, the host too, so
+/// neither is logged. It may lead on to another address: iCloud's and some
+/// companies' do.
+#[must_use]
+pub fn calendar(link: &str, user_agent: &str) -> Option<Answer> {
+    let mut url = link.to_owned();
+    for _ in 0..=HOPS {
+        let request = Request {
+            url,
+            headers: vec![("User-Agent", user_agent.to_owned())],
+            body: Body::None,
+        };
+        let answer = match send(&request, CALENDAR) {
+            Ok(answer) => answer?,
+            Err(err) => {
+                if err.code() == OUT_OF_DATE {
+                    time::out_of_date(host(&request.url), now_ms());
+                }
+                // Its number only: Windows' words can hold the address.
+                debug!(code = err.code().0, "calendar: not reached");
+                return None;
+            }
+        };
+        time::answered(host(&request.url), &answer);
+        match answer.leads_to(&request.url) {
+            Some(next) => url = next,
+            None => return Some(answer),
+        }
+    }
+    warn!("calendar: led on without an end");
+    Some(Answer {
+        status: 508,
+        ..Answer::default()
+    })
+}
+
+/// Whether Windows has a connection to the internet now.
+#[must_use]
+pub fn is_connected() -> bool {
+    NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|profile| profile.GetNetworkConnectivityLevel())
+        .is_ok_and(|level| level == NetworkConnectivityLevel::InternetAccess)
 }
 
 fn now_ms() -> i64 {
@@ -118,16 +182,16 @@ fn content(body: &str, kind: &str) -> windows::core::Result<IHttpContent> {
     .cast()
 }
 
-fn send(request: &Request) -> windows::core::Result<Option<Answer>> {
+fn send(request: &Request, limits: Limits) -> windows::core::Result<Option<Answer>> {
     if !request.url.starts_with("https://") {
         warn!("online: only https addresses are asked");
         return Ok(None);
     }
-    ask(request, PATIENCE)
+    ask(request, limits)
 }
 
-/// The answer, or `None` when it took longer than `patience`.
-fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<Answer>> {
+/// The answer, or `None` when it took too long.
+fn ask(request: &Request, limits: Limits) -> windows::core::Result<Option<Answer>> {
     let url = Uri::CreateUri(&HSTRING::from(&request.url))?;
     let method = match request.body {
         Body::None => HttpMethod::Get()?,
@@ -145,14 +209,14 @@ fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<An
             message.SetContent(&content(body, "application/x-www-form-urlencoded")?)?;
         }
     }
-    let until = Instant::now() + patience;
+    let until = Instant::now() + limits.patience;
     let client = client()?;
     // Back once the headers are here: the body is read in pieces below, so
     // that one without an end is never held in memory.
     let asked =
         client.SendRequestWithOptionAsync(&message, HttpCompletionOption::ResponseHeadersRead)?;
     let answer = match finish!(asked, until, Ok) {
-        Some(response) => response.and_then(|response| read(&response, until)),
+        Some(response) => response.and_then(|response| read(&response, until, limits.longest)),
         None => Ok(None),
     };
     // Ends a body that wasn't read to its end, too.
@@ -161,7 +225,11 @@ fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<An
 }
 
 /// The answer, or `None` when it took too long.
-fn read(response: &HttpResponseMessage, until: Instant) -> windows::core::Result<Option<Answer>> {
+fn read(
+    response: &HttpResponseMessage,
+    until: Instant,
+    longest: usize,
+) -> windows::core::Result<Option<Answer>> {
     let status = u16::try_from(response.StatusCode()?.0).unwrap_or(0);
     let mut headers = Vec::new();
     for pair in response.Headers()? {
@@ -199,7 +267,7 @@ fn read(response: &HttpResponseMessage, until: Instant) -> windows::core::Result
             // character set it doesn't know.
             return answer(text(body));
         }
-        if body.len() + got.len() > LONGEST {
+        if body.len() + got.len() > longest {
             warn!("online: an answer too long to read");
             return answer(String::new());
         }
@@ -340,7 +408,11 @@ mod tests {
             headers: Vec::new(),
             body: Body::None,
         };
-        ask(&request, patience).ok().flatten()
+        let limits = Limits {
+            patience,
+            longest: LONGEST,
+        };
+        ask(&request, limits).ok().flatten()
     }
 
     #[test]
