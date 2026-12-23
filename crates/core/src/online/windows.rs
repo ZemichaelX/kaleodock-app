@@ -102,8 +102,7 @@ impl Net for WindowsNet {
 }
 
 /// Asks for the user's calendar. Its link is a secret, the host too, so
-/// neither is logged. It may lead on to another address: iCloud's and some
-/// companies' do.
+/// neither is logged. Its server may lead on to another address.
 #[must_use]
 pub fn calendar(link: &str, user_agent: &str) -> Option<Answer> {
     let mut url = link.to_owned();
