@@ -115,7 +115,15 @@ fn told(what: Told) {
 /// Tells the pages what `toast` asks for, and the bell's state after it.
 fn apply(toast: Toast, bell: Bell) {
     match toast {
-        Toast::Show(note) => told(Told::Toast(Some(note))),
+        Toast::Show(note) => {
+            // Its window is made for the first toast, unless an alarm or
+            // a timer had it made ahead. The page asks for the toast that
+            // shows when it loads, so this one is not lost.
+            if let Some(run) = RUN.get() {
+                window::want(&run.app, window::Why::Toast);
+            }
+            told(Told::Toast(Some(note)));
+        }
         Toast::Hide => told(Told::Toast(None)),
         Toast::Keep => {}
     }
@@ -240,6 +248,15 @@ pub fn alarms_missed(alarms: &[Ringing]) {
     apply(toast, bell);
 }
 
+/// An alarm or a timer is armed, so a toast is wanted at a time already
+/// set: its window is made now, and that toast is never late. Any thread;
+/// cheap to call again.
+pub fn expect() {
+    if let Some(run) = RUN.get() {
+        window::want(&run.app, window::Why::Armed);
+    }
+}
+
 /// The toast that shows now, for its page when it loads.
 pub fn toast() -> Option<Note> {
     store().toast()
@@ -351,6 +368,66 @@ mod window {
         sensor: Option<Box<dyn Sensor>>,
         /// Whether the user sent the keyboard here and it has not left.
         keys: Keys,
+        /// A toast was asked for and has not shown yet: since when, and
+        /// whether its window had to be made for it.
+        asked: Option<(std::time::Instant, bool)>,
+    }
+
+    /// Why the window is wanted.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Why {
+        /// A toast is to show now.
+        Toast,
+        /// An alarm or a timer is armed: a toast will be wanted on time.
+        Armed,
+    }
+
+    /// The window is wanted: by a toast, or ahead of one. Until then it is
+    /// not made: a web view kept hidden since start cost about 7 MB that
+    /// most sessions never use.
+    static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Makes the window if it is not made yet, and for a toast notes when
+    /// it was asked for. Any thread.
+    pub fn want(app: &AppHandle, why: Why) {
+        let first = !WANTED.swap(true, std::sync::atomic::Ordering::SeqCst);
+        if !first && why == Why::Armed {
+            return;
+        }
+        let asked = std::time::Instant::now();
+        let handle = app.clone();
+        // On the main thread, where the window lives.
+        let _ = app.run_on_main_thread(move || {
+            let Some((made, placed)) = with(|state| {
+                let made = state.hwnd.is_some();
+                if why == Why::Toast && state.asked.is_none() && !state.shown {
+                    state.asked = Some((asked, !made));
+                }
+                (made, state.area.is_some())
+            }) else {
+                return;
+            };
+            if made {
+                return;
+            }
+            info!(?why, "toast: its window is wanted");
+            // Before the dock is placed there is nowhere to put it:
+            // `area_changed` makes it then.
+            if placed {
+                make(&handle);
+            }
+        });
+    }
+
+    /// Makes the window, never inside another web view's making (see the
+    /// Island's).
+    fn make(app: &AppHandle) {
+        let handle = app.clone();
+        crate::surfaces::on_main_when_free(app, move || {
+            if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
+                create(&handle);
+            }
+        });
     }
 
     /// Where the keyboard is, as far as the toast knows.
@@ -383,7 +460,8 @@ mod window {
     }
 
     /// The work area is `area` now, the dock's glass at `glass`: the toast
-    /// goes to the dock's end, and its window is made the first time.
+    /// goes to the dock's end. Its window is made here only if it was
+    /// wanted before there was a place for it.
     pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
         let Some((app, made)) = with(|state| {
             state.area = Some((area, glass, scale));
@@ -394,14 +472,8 @@ mod window {
         };
         if made {
             place(&app);
-        } else {
-            let handle = app.clone();
-            // Never inside another web view's making (see the Island's).
-            crate::surfaces::on_main_when_free(&app, move || {
-                if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
-                    create(&handle);
-                }
-            });
+        } else if WANTED.load(std::sync::atomic::Ordering::SeqCst) {
+            make(&app);
         }
     }
 
@@ -653,7 +725,7 @@ mod window {
         }
         with(|state| state.hwnd = Some(hwnd));
         place(app);
-        info!("toast: window made, warm and hidden");
+        info!("toast: window made, hidden until a toast is drawn");
         refresh();
     }
 
@@ -674,7 +746,14 @@ mod window {
         }
         if show {
             popup::show(hwnd);
-            info!("toast: shown");
+            // How long a toast took from being asked for to its window
+            // on screen, and whether the window had to be made for it.
+            if let Some((asked, window_made_for_it)) = with(|state| state.asked.take()).flatten() {
+                let ms = u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX);
+                info!(ms, window_made_for_it, "toast: shown");
+            } else {
+                info!("toast: shown");
+            }
         } else {
             popup::hide(hwnd);
             info!("toast: hidden");
