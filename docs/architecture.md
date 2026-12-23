@@ -1297,3 +1297,25 @@ taskbar rather than hide it run alongside it.
   over 0.5 s, and the dock never has to pause its re-hide), and it stays
   hidden while TranslucentTB quits and starts again.
 
+
+## License: a saved key is never "the trial ended" (KD-017)
+
+A key's token is good for 30 days offline. Once it runs out, the saved key
+is its own state (`Standing::KeyToCheck`), never the trial's end:
+
+- At start, past the trial, the dock stays off and the license window says
+  Kaleo is checking the key. No Buy, no key box. The app asks the site
+  straight away, then every 30 s while the window is open, so a network
+  that comes back is noticed within half a minute. When the site confirms
+  the key (with a new token, or by activating this PC again if the site
+  no longer has it on the key) the dock starts by itself.
+- Offline, the window says to connect once so Kaleo can check the key.
+- While the dock runs, a token that runs out is checked once straight
+  away; if the site can't be reached, the dock quits to that window, with
+  the taskbar back.
+- Only the site's `revoked` or `invalid_key` makes a saved key go. Every
+  other answer keeps it and asks again.
+
+CI: the License path job runs the bench build against a stand-in for the
+site (`crates/core/examples/license_server.rs`, a test key) through four
+cases: online, offline then online, re-activation and revoked.
