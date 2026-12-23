@@ -27,7 +27,7 @@ use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
 use kaleo_core::settings::Settings;
 use kaleo_core::widgets::{
-    Added, FAR_ABOVE, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
+    Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
 };
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
