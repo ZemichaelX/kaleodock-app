@@ -121,10 +121,26 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
     Start-Sleep -Milliseconds 1500
     $before = Get-Look
     Save-Screen 'desktop'
-    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock'))) {
+    $desktopPins = @((Read-Settings).apps.pinned | ForEach-Object name)
+    $startMenu = @((New-Object -ComObject Shell.Application).NameSpace('shell:AppsFolder').Items() | ForEach-Object Name)
+    $apps = @{
+        focus  = 'Google Chrome', 'Visual Studio Code', 'Notion', 'Spotify'
+        chill  = 'Spotify', 'Google Chrome', 'Figma'
+        code   = 'Visual Studio Code', 'Google Chrome', 'Notion', 'Spotify'
+        create = 'Figma', 'Google Chrome', 'Spotify', 'Notion'
+    }
+    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock,githubPulls,githubChecks'), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
         Switch-Scene $scene[0] $scene[1]
         $kinds = @((Read-Settings).widgets.items | ForEach-Object kind) -join ','
         Assert ($kinds -eq $scene[2]) "$($scene[1]) should start with $($scene[2]), it has $kinds"
+        # Its apps the Start menu lists, or else the Desktop's.
+        $listed = @($apps[$scene[1]] | Where-Object { $_ -in $startMenu })
+        $wanted = if ($listed) { $listed } else { $desktopPins }
+        # They come a moment after the switch, once Windows has listed them.
+        try { Wait-Until -What "$($scene[1])'s own apps" -Condition { $null -eq (Read-Settings).scenes.scenes.($scene[1]).given } | Out-Null } catch { }
+        $pins = @((Read-Settings).apps.pinned | ForEach-Object name)
+        Write-Host "  $($scene[1]) has: $($pins -join ', ')"
+        Assert (($pins -join ',') -eq ($wanted -join ',')) "$($scene[1])'s dock should start with $($wanted -join ', ')"
         Start-Sleep -Milliseconds 1500
         Save-Screen $scene[1]
     }

@@ -10,12 +10,15 @@
 //! ([`SceneQuiet`]).
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
+use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::Source;
 use kaleo_core::scenes::auto::{Auto, Move, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
+use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -41,6 +44,12 @@ pub(super) struct Now {
     pub fullscreen: bool,
 }
 
+/// Listing the Start menu takes milliseconds. After this long the shell
+/// hangs, and the next switch may ask it again.
+const LIST_AGAIN: Duration = Duration::from_secs(30);
+
+/// Since when the Start menu is being listed.
+static LISTING: Mutex<Option<Instant>> = Mutex::new(None);
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -72,6 +81,7 @@ pub fn view() -> ScenesView {
 /// Once, after the tray has started.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    crate::settings_write::look("scene: its first apps", list_apps_if_waited_for);
     if let Some(scene) = on() {
         info!(?scene, "scenes: on since last time");
     }
@@ -102,11 +112,65 @@ pub(super) fn arrange() {
 }
 
 fn go(settings: &mut Settings, to: Option<SceneId>, area: (i32, i32)) -> bool {
+    let new = to.filter(|_| settings.scenes.first_time(to));
     // Its first widgets' numbers, taken now: one added on screen meanwhile
     // isn't in the file yet.
-    let many = if settings.scenes.first_time(to) { 2 } else { 0 };
+    let many = new.map_or(0, SceneId::starts_with_many);
     let above = crate::widgets::take_numbers(settings.highest_widget(), many);
     settings.switch_scene(to, area, above)
+}
+
+/// Lists the Start menu's apps while a Scene that turned on for the first
+/// time waits for its own, on a thread of its own however long Windows
+/// takes, and then gives them. A list that didn't come leaves the Scene
+/// waiting, for the next switch or the next start.
+fn list_apps_if_waited_for(settings: &Settings) {
+    if !settings.waits_for_apps() {
+        return;
+    }
+    {
+        let mut listing = LISTING.lock().unwrap_or_else(PoisonError::into_inner);
+        if listing.is_some_and(|since| since.elapsed() < LIST_AGAIN) {
+            return;
+        }
+        *listing = Some(Instant::now());
+    }
+    let spawned = std::thread::Builder::new()
+        .name("scene apps".into())
+        .spawn(|| {
+            let (apps, whole) = {
+                let _com = crate::local::com::Com::enter();
+                shell::list_start_apps()
+            };
+            *LISTING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            if whole {
+                give_apps(apps.into_iter().map(shell::StartApp::pin).collect());
+            } else {
+                warn!("scenes: the Start menu's apps weren't listed");
+            }
+        });
+    if let Err(err) = spawned {
+        *LISTING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        warn!(%err, "scenes: no thread to list the Start menu's apps");
+    }
+}
+
+/// Gives the Scenes that wait for them their own of `installed`.
+fn give_apps(installed: Vec<PinnedApp>) {
+    crate::settings_write::change_then(
+        "scene: its first apps",
+        move |settings| settings.start_pins(&installed),
+        |saved| match saved {
+            Ok((got, settings)) => {
+                info!(?got, "scenes: their first apps");
+                took(settings);
+                if got.iter().any(|(id, _)| settings.scenes.on == Some(*id)) {
+                    crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
+                }
+            }
+            Err(err) => warn!(%err, "scenes: their first apps weren't saved"),
+        },
+    );
 }
 
 /// Who wants another Scene.
@@ -294,6 +358,7 @@ fn show(settings: &Settings) {
     }
     took(settings);
     want_quiet();
+    list_apps_if_waited_for(settings);
 }
 
 /// settings.json changed, maybe by hand: the dock shows the pins it has for
@@ -362,6 +427,12 @@ pub fn heard_quiet(quiet: QuietView) {
     ask(heard.ask);
 }
 
+/// The Smart moment that turned Do Not Disturb on is over. Whether the
+/// Scene that is on wants it too: then it stays on, and is the Scene's.
+pub fn take_over_quiet() -> bool {
+    with(|now| now.quiet.take_over())
+}
+
 /// The user switched Do Not Disturb to `on`, or gave it an end: it is
 /// theirs, and leaving the Scene leaves it as it is.
 pub fn by_hand(on: bool) {
@@ -390,6 +461,12 @@ fn ask(what: Option<QuietAsk>) {
     let Some(what) = what else {
         return;
     };
+    if what == QuietAsk::Off && crate::moments::holds_quiet() {
+        info!("scenes: Do Not Disturb stays on for a Smart moment");
+        with(|now| now.quiet.kept_by_moment());
+        crate::moments::left_by_scene();
+        return;
+    }
     info!(?what, "scenes: Do Not Disturb");
     crate::tray::set_quiet_auto(what == QuietAsk::On);
 }

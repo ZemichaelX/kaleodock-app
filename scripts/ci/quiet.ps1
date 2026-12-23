@@ -470,6 +470,45 @@ if (-not $Stall) {
         Stop-Dock $dock $run.Process
         [KaleoCi.Quiet]::Set($Off)
     }
+
+    # KD-091: a journal another program holds is not a damaged one. Held while
+    # Kaleo switches on its own, nothing switches and nothing is journaled
+    # over it; held at Quit, Windows is left as it is and the journal stays,
+    # so the next start puts Kaleo's own on back.
+    Record 'Do Not Disturb: the journal held during a switch and at Quit is kept, and the next start puts Kaleo''s own on back (KD-091)' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock $script:BenchDock $script:AutoCue
+        Send-QuietCue $true
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should say Kaleo made the change'
+        $path = Join-Path $script:DataDir 'quiet-journal.json'
+        $at = Get-LogLength
+        $held = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+        try {
+            Send-QuietCue $false
+            Wait-Quiet 'the refused switch logged' 10000 { (Read-LogSince $at) -match 'quiet: Do Not Disturb not switched.*journal is there but can''t be read' }
+            Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "a switch with the journal held should change nothing (has $([KaleoCi.Quiet]::Get()))"
+            & $script:Quit $run
+            Start-Sleep -Seconds 3
+            Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "Quit with the journal held should leave Windows as it is (has $([KaleoCi.Quiet]::Get()))"
+            Assert (Test-Path $path) 'the journal should stay for the next try'
+            Assert ((Read-LogSince $at) -match 'quiet: could not put Do Not Disturb back.*journal is there but can''t be read') 'Quit should log that the journal could not be read'
+            # The watchdog tries once more after the dock has gone; it must be
+            # done before the journal is let go, so the next start is the one
+            # that finishes.
+            Wait-Until -TimeoutMs 20000 -What 'the watchdog gone' -Condition { -not (Get-WatchdogProcesses) } | Out-Null
+            Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "the watchdog should leave Windows as it is too (has $([KaleoCi.Quiet]::Get()))"
+        } finally {
+            $held.Dispose()
+        }
+        Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
+        $at = Get-LogLength
+        $run = Start-QuietDock
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the next start should put the user's off back (has $([KaleoCi.Quiet]::Get()))"
+        Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
+        Assert ((Read-LogSince $at) -match 'quiet: the user''s Do Not Disturb setting is back') 'the start should log the restore'
+        Stop-Dock $dock $run.Process
+    }
 }
 
 # Windows' service can take minutes to answer (seen on the CI runner). A

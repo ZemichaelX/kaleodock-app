@@ -97,6 +97,8 @@ pub enum WidgetKind {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    MicLevel,
+    Notifications,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -217,6 +219,8 @@ impl WidgetKind {
             Self::Ruler => "Ruler",
             Self::ReferenceImage => "Reference image",
             Self::ExportProgress => "Export progress",
+            Self::MicLevel => "Mic level",
+            Self::Notifications => "Notifications",
             _ => crate::online::kinds::name(self),
         }
     }
@@ -241,18 +245,24 @@ impl WidgetKind {
     }
 
     /// Whether the kind has a dock tile (Figma's Size=Dock) yet, so its
-    /// menu offers "Pin to dock". Step 7 brings the core set's live
-    /// readings; the clock and battery are already the tray's.
+    /// menu offers "Pin to dock".
     #[must_use]
     pub const fn docks(self) -> bool {
         crate::online::kinds::docks(self)
             || matches!(
                 self,
-                Self::Memory
+                Self::Date
+                    | Self::AnalogClock
+                    | Self::WeekNumber
+                    | Self::Memory
                     | Self::Cpu
+                    | Self::Battery
+                    | Self::KeepAwake
                     | Self::Stopwatch
+                    | Self::RecycleBin
                     | Self::NowPlaying
                     | Self::Focus
+                    | Self::NextEvent
                     | Self::Weather
                     | Self::Timer
                     | Self::WorldClock
@@ -323,6 +333,8 @@ impl WidgetKind {
                     | Self::Ruler
                     | Self::ReferenceImage
                     | Self::ExportProgress
+                    | Self::MicLevel
+                    | Self::Notifications
             )
     }
 
@@ -345,7 +357,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 107] = [
+    pub const ALL: [Self; 109] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -453,6 +465,8 @@ impl WidgetKind {
         Self::Ruler,
         Self::ReferenceImage,
         Self::ExportProgress,
+        Self::MicLevel,
+        Self::Notifications,
     ];
 }
 
@@ -529,6 +543,26 @@ const fn is_zero(number: &u32) -> bool {
 /// run that doesn't know all of those (its settings couldn't be read, or are
 /// from a newer version). That run saves no widgets.
 pub const FAR_ABOVE: u32 = 1_000_000;
+
+/// Whether what works for `kinds` is wanted: `Some(true)` with one of them
+/// out, `Some(false)` when it ends and what it kept for them goes, `None`
+/// when that isn't known: none is out, but the user may have one that this
+/// run can't see. One they removed themselves is gone either way.
+#[must_use]
+pub fn wanted(
+    kinds: &[WidgetKind],
+    out: impl Fn(WidgetKind) -> bool,
+    all_known: bool,
+    removed: &[WidgetKind],
+) -> Option<bool> {
+    if kinds.iter().any(|kind| out(*kind)) {
+        Some(true)
+    } else if all_known || kinds.iter().any(|kind| removed.contains(kind)) {
+        Some(false)
+    } else {
+        None
+    }
+}
 
 /// A widget just added, by id: whether it is out, or waits for room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1124,17 +1158,30 @@ mod tests {
         );
     }
 
+    /// KD-079: a run that can't see every widget deletes nothing that was
+    /// kept for one, unless the user removed it.
+    #[test]
+    fn nothing_kept_goes_while_a_widget_may_be_unseen() {
+        use WidgetKind::{QuickLauncher, ScreenTime};
+        let both = [ScreenTime, QuickLauncher];
+        let launcher = |kind| kind == QuickLauncher;
+        let none = |_| false;
+        assert_eq!(wanted(&both, launcher, true, &[]), Some(true));
+        assert_eq!(wanted(&both, launcher, false, &[ScreenTime]), Some(true));
+        assert_eq!(wanted(&both, none, true, &[]), Some(false));
+        assert_eq!(wanted(&both, none, false, &[]), None);
+        assert_eq!(wanted(&both, none, false, &[ScreenTime]), Some(false));
+    }
+
     #[test]
     fn pins_to_the_dock_in_order_and_forgets_removed_widgets() {
         let area = (1920, 1032);
         let mut layout = WidgetLayout::default();
         let weather = layout.add(WidgetKind::Weather, WidgetSize::M, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
         let cpu = layout.add(WidgetKind::Cpu, WidgetSize::S, area).id();
         assert!(layout.pin(cpu));
         assert!(layout.pin(weather));
         assert!(!layout.pin(weather), "already there");
-        assert!(!layout.pin(date), "Date has no dock tile yet");
         assert!(!layout.pin(99), "no such widget");
         assert_eq!(layout.dock, vec![cpu, weather]);
         assert!(layout.unpin(cpu));
@@ -1160,12 +1207,18 @@ mod tests {
     }
 
     #[test]
-    fn tidying_drops_unknown_twice_and_tileless_entries() {
+    fn every_kind_has_a_dock_tile() {
+        for kind in WidgetKind::ALL {
+            assert!(kind.docks(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn tidying_drops_unknown_and_twice_listed_entries() {
         let mut layout = WidgetLayout::default();
         let area = (1920, 1032);
         let focus = layout.add(WidgetKind::Focus, WidgetSize::S, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
-        layout.dock = vec![focus, 42, date, focus];
+        layout.dock = vec![focus, 42, focus];
         assert!(layout.tidy());
         assert_eq!(layout.dock, vec![focus]);
         assert!(!layout.tidy());

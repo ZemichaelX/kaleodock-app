@@ -148,3 +148,31 @@
 .kl-tile-dot[data-on] {
   background: var(--kd-state-up);
 }
+
+/* Mic level: eight bars, and a figure that keeps its width, so the dock
+   stands still while someone talks. */
+.kl-tile-gauge {
+  display: block;
+  flex: none;
+  width: 48px;
+  height: 14px;
+  background: var(--kd-fill-track);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6.2857' height='14'%3E%3Crect width='4' height='14' rx='1.5'/%3E%3C/svg%3E") 0 0 / 6.2857px 14px repeat-x;
+}
+
+.kl-tile-gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--kd-accent-mark);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.kl-tile-gauge[data-clips] > span {
+  background: var(--kd-state-down);
+}
+
+.dock-w-label.kl-tile-level {
+  min-width: 40px;
+  font-variant-numeric: tabular-nums;
+}
