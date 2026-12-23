@@ -361,11 +361,11 @@ describe("Settings > About", () => {
     const failed = { version: "0.2.0", installed: true };
     await withUpdate({ phase: "latest", failed });
     expect(
-      screen.getByText(/Version 0.2.0 didn't start, so 0.1.0 is back\./),
+      screen.getByText(/Version 0.2.0 didn’t start, so 0.1.0 is back\./),
     ).toBeTruthy();
     expect(screen.queryByText(/This is the latest version/)).toBeNull();
     cleanup();
     await withUpdate({ phase: "ready", version: "0.2.1", failed });
-    expect(screen.queryByText(/didn't start/)).toBeNull();
+    expect(screen.queryByText(/didn’t start/)).toBeNull();
   });
 });

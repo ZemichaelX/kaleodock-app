@@ -337,7 +337,7 @@ function updateText({ phase, version }: UpdateView): string {
     case "unreachable":
       return "No answer. Check that this PC is online and try again.";
     case "refused":
-      return "The update couldn't start. Nothing was changed.";
+      return "The update couldn’t start. Nothing was changed.";
     case "waiting":
     case "off":
       return "Not checked since the dock started.";
@@ -351,12 +351,12 @@ function updateRowText(update: UpdateView, current: string): string {
     return updateText(update);
   }
   if (!failed.installed) {
-    return `Version ${failed.version} couldn't be installed, so ${current} is back. ${updateText(update)}`;
+    return `Version ${failed.version} couldn’t be installed, so ${current} is back. ${updateText(update)}`;
   }
-  const back = `Version ${failed.version} didn't start, so ${current} is back.`;
+  const back = `Version ${failed.version} didn’t start, so ${current} is back.`;
   return phase === "looking" || phase === "unreachable"
     ? `${back} ${updateText(update)}`
-    : `${back} You get the next version once it's out.`;
+    : `${back} You get the next version once it’s out.`;
 }
 
 function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) {
