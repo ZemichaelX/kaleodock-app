@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../ipc/bindings";
 import { FocusWidget, status } from "./FocusWidget";
@@ -11,6 +11,7 @@ import {
   LONG_BREAK_MS,
   choose,
   dayKey,
+  endsOf,
   fresh,
   hoursMinutes,
   left,
@@ -245,5 +246,93 @@ describe("Focus timer widget", () => {
     expect(load(3, now)).toMatchObject({ since: null, left: FOCUS_MS - 5_000 });
     expect(getByText("Paused")).toBeTruthy();
     vi.useRealTimers();
+  });
+});
+
+describe("a round or a break that runs out by itself", () => {
+  const MIN = 60_000;
+  const open = (id: number, focus: Focus | null) => {
+    if (focus) save(id, focus);
+    const onEnded = vi.fn();
+    const view = render(<FocusWidget id={id} size="M" calendar={gb} onEnded={onEnded} />);
+    const press = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }));
+    };
+    const pass = (ms: number) => {
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+    };
+    return { onEnded, press, pass, view };
+  };
+  const at = (ms: number) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(ms);
+  };
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
+  });
+
+  it("has a round's end and its break's ahead of it, and none while paused", () => {
+    const on = start(fresh(now), now);
+    expect(endsOf(on)).toEqual([
+      { phase: "focus", minutes: 25, at: now + FOCUS_MS },
+      { phase: "break", minutes: 5, at: now + FOCUS_MS + BREAK_MS },
+    ]);
+    expect(endsOf(pause(on, now + MIN))).toEqual([]);
+    expect(endsOf({ ...on, round: 4 })[1]).toMatchObject({ minutes: 15 });
+  });
+
+  it("is told once, at its time, with its own key", () => {
+    at(now);
+    const { onEnded, pass } = open(4, start(fresh(now), now));
+    pass(FOCUS_MS - 1);
+    expect(onEnded).not.toHaveBeenCalled();
+    pass(1);
+    expect(onEnded.mock.calls).toEqual([[{ kind: "focus", key: "focus:4", minutes: 25, endedAt: now + FOCUS_MS }]]);
+    pass(BREAK_MS);
+    expect(onEnded).toHaveBeenLastCalledWith({
+      kind: "break",
+      key: "focus:4",
+      minutes: 5,
+      endedAt: now + FOCUS_MS + BREAK_MS,
+    });
+    // The next round waits for Start.
+    pass(60 * MIN);
+    expect(onEnded).toHaveBeenCalledTimes(2);
+  });
+
+  it("is not told when it was paused before its time", () => {
+    at(now);
+    const { onEnded, press, pass } = open(4, start(fresh(now), now));
+    pass(FOCUS_MS - 1000);
+    press(/pause/i);
+    pass(60 * MIN);
+    expect(onEnded).not.toHaveBeenCalled();
+  });
+
+  it("is told at the later time when a minute was added", () => {
+    at(now);
+    const { onEnded, pass } = open(4, start(fresh(now), now));
+    pass(MIN);
+    act(() => {
+      addMinute(4, Date.now());
+      window.dispatchEvent(new StorageEvent("storage", { key: "kaleo.focus.4" }));
+    });
+    pass(FOCUS_MS - MIN);
+    expect(onEnded).not.toHaveBeenCalled();
+    pass(MIN);
+    expect(onEnded.mock.calls[0]?.[0]).toMatchObject({ kind: "focus", minutes: 26 });
+  });
+
+  it("is not told when it ended before the page was there, or once the widget is gone", () => {
+    at(now + FOCUS_MS + 1000);
+    const late = open(4, start(fresh(now), now));
+    late.pass(1000);
+    expect(late.onEnded).not.toHaveBeenCalled();
+    late.view.unmount();
+    late.pass(BREAK_MS);
+    expect(late.onEnded).not.toHaveBeenCalled();
   });
 });
