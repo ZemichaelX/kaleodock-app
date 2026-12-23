@@ -1761,6 +1761,9 @@ function Test-Widgets {
                                 # An app's first window: the Island says it
                                 # launched, for 2.5 s, then closes again.
                                 # None open before, or it would not be a launch.
+                                # The words are there twice, as the Island's
+                                # name (a group) and as the text Narrator
+                                # announces: the name is what counts.
                                 Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                                 Start-Sleep -Milliseconds 1500
                                 $notepad = Start-Process notepad.exe -PassThru
@@ -1768,7 +1771,7 @@ function Test-Widgets {
                                     Wait-Until -TimeoutMs 8000 -What 'the Island saying Notepad launched' -Condition {
                                         [KaleoCi.Native]::IsWindowVisible($islandHwnd) -and
                                             @($Uia::FromHandle($islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                                Where-Object { $_.Current.Name -match '^Notepad launched$' }).Count -eq 1
+                                                Where-Object { $_.Current.Name -eq 'Notepad launched' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Group }).Count -eq 1
                                     } | Out-Null
                                     Start-Sleep -Milliseconds 500
                                     Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-launched"
