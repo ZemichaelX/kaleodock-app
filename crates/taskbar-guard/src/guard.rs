@@ -234,6 +234,21 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
         })
     }
 
+    /// Before a restore that wasn't verified ends: the sign-in safety net is
+    /// armed again while a journal is left or the taskbar isn't seen.
+    /// Windows deletes a `RunOnce` value before it runs it, so a sign-in
+    /// restore that failed would otherwise leave none.
+    ///
+    /// # Errors
+    /// When the safety net can't be written.
+    pub fn keep_net(&self) -> io::Result<()> {
+        if self.journal.read() == JournalRead::Missing && self.shell.primary_visible() == Some(true)
+        {
+            return Ok(());
+        }
+        self.recovery.arm()
+    }
+
     /// After a restore that did not see the taskbar: whether it is on
     /// screen now. If it is not, the show is asked for again. If it is and
     /// there is no journal, the sign-in safety net goes, as in `restore`.
@@ -776,6 +791,33 @@ mod tests {
         shell.late_shows.set(0);
         assert!(!guard.seen_now(), "this look asks; Explorer acts on it");
         assert!(guard.seen_now());
+        assert!(!recovery.armed.get());
+        Ok(())
+    }
+
+    #[test]
+    fn a_sign_in_restore_that_isnt_verified_arms_the_net_again() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        // Windows deletes the RunOnce value before it runs it.
+        recovery.armed.set(false);
+        shell.late_shows.set(u32::MAX);
+        guard.restore()?;
+        guard.keep_net()?;
+        assert!(recovery.armed.get(), "not seen: the net is back");
+        // Seen, but the journal is left (not verified yet): armed too.
+        shell.late_shows.set(0);
+        assert!(!guard.seen_now());
+        recovery.armed.set(false);
+        guard.keep_net()?;
+        assert!(recovery.armed.get(), "a journal is left: the net is back");
+        // Seen with no journal: nothing to keep.
+        fx.journal.remove()?;
+        recovery.armed.set(false);
+        guard.keep_net()?;
         assert!(!recovery.armed.get());
         Ok(())
     }

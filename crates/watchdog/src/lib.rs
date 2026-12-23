@@ -78,12 +78,6 @@ fn parse_target(pid: &str, created: &str) -> Result<(u32, u64), UsageError> {
     Ok((pid, created))
 }
 
-/// How many times a restore is tried while Explorer is unavailable (it may be
-/// restarting), and how long to wait between tries. Bounded, so a missing
-/// shell never keeps the watchdog alive.
-pub const RESTORE_ATTEMPTS: u32 = 20;
-pub const RESTORE_RETRY_DELAY_MS: u64 = 500;
-
 #[cfg(windows)]
 mod accounts;
 #[cfg(windows)]

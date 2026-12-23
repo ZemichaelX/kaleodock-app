@@ -25,18 +25,24 @@ Var KaleoTaskbarNotSeen
   DetailPrint "$(kaleoPuttingBack)"
   ; It fails if the taskbar was not seen on screen within a minute or so
   ; (kaleo-watchdog's ShowRetry): then once more, and if that fails too
-  ; the safety net and its program stay (KaleoTaskbarNotSeen).
+  ; the safety net and its program stay (KaleoTaskbarNotSeen). Its answer
+  ; is compared as text: nsExec gives "error" when the program can't be
+  ; started, and "error" read as a number is 0. Only "0" counts as seen.
+  ; A copy installed without its watchdog can't be checked: not seen.
   ${If} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
     Pop $0
-    ${If} $0 <> 0
+    ${If} $0 != "0"
       nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
       Pop $0
     ${EndIf}
-    ${If} $0 <> 0
+    ${If} $0 != "0"
       StrCpy $KaleoTaskbarNotSeen 1
       DetailPrint "$(kaleoTaskbarNotSeen)"
     ${EndIf}
+  ${ElseIf} ${FileExists} "$INSTDIR\kaleo-dock.exe"
+    StrCpy $KaleoTaskbarNotSeen 1
+    DetailPrint "$(kaleoTaskbarNotSeen)"
   ${EndIf}
   nsExec::Exec 'taskkill /F /IM kaleo-watchdog.exe'
   Pop $0
