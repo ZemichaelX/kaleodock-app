@@ -4070,8 +4070,13 @@ export type ScenePick = ScenePick_Serialize | ScenePick_Deserialize;
 /**  What a Scene shows. */
 export type ScenePick_Deserialize = {
 	scene: WallpaperScene,
-	/**  The library's wallpaper; none for the user's folder. */
+	/**
+	 *  The library's wallpaper; none for the user's folder, or in a build
+	 *  that came without wallpapers.
+	 */
 	id?: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
 	/**  The one it came with. */
 	own?: string | null,
 	/**  The one it shows once that has downloaded. */
@@ -4081,8 +4086,13 @@ export type ScenePick_Deserialize = {
 /**  What a Scene shows. */
 export type ScenePick_Serialize = {
 	scene: WallpaperScene,
-	/**  The library's wallpaper; none for the user's folder. */
+	/**
+	 *  The library's wallpaper; none for the user's folder, or in a build
+	 *  that came without wallpapers.
+	 */
 	id: string | null,
+	/**  It shows the user's folder. */
+	folder: boolean,
 	/**  The one it came with. */
 	own: string | null,
 	/**  The one it shows once that has downloaded. */

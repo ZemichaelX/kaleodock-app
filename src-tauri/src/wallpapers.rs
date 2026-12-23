@@ -90,8 +90,11 @@ pub struct WallpaperSet {
 #[serde(rename_all = "camelCase")]
 pub struct ScenePick {
     pub scene: WallpaperScene,
-    /// The library's wallpaper; none for the user's folder.
+    /// The library's wallpaper; none for the user's folder, or in a build
+    /// that came without wallpapers.
     pub id: Option<String>,
+    /// It shows the user's folder.
+    pub folder: bool,
     /// The one it came with.
     pub own: Option<String>,
     /// The one it shows once that has downloaded.

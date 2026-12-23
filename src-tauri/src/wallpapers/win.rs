@@ -348,6 +348,7 @@ fn view(desk: &Desk) -> WallpapersView {
                     Some(Shown::Library(one)) => Some(one.id.clone()),
                     _ => None,
                 },
+                folder: matches!(settings.shown(&desk.library, scene), Some(Shown::Folder(_))),
                 own: desk.library.own(scene).map(|own| own.id.clone()),
                 waits_for: desk.picks.waits_for(scene).map(str::to_owned),
             })

@@ -271,7 +271,8 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
   const now = view?.scenes.find((one) => one.scene === scene);
   if (!view || !now) return null;
   const { folder } = view;
-  const showsFolder = now.id === null;
+  const showsFolder = now.folder;
+  const none = view.library.length === 0;
   const pickSource = (source: "library" | "folder") => {
     if (source === "folder") {
       if (folder) core.change({ folder: scene });
@@ -293,23 +294,43 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
           value={scene}
           onChange={setScene}
         />
-        <Segments
-          label={`Where ${nameOf(scene)}’s wallpaper comes from`}
-          options={SOURCES}
-          value={showsFolder ? "folder" : "library"}
-          onChange={pickSource}
-        />
+        {/* With no library there is one place to pick from. */}
+        {!none && (
+          <Segments
+            label={`Where ${nameOf(scene)}’s wallpaper comes from`}
+            options={SOURCES}
+            value={showsFolder ? "folder" : "library"}
+            onChange={pickSource}
+          />
+        )}
       </div>
       <p className="kd-set-private">
         <Icon name="lock" size={16} />
         <span>
-          {showsFolder
+          {showsFolder || none
             ? "Your pictures stay in their folder. Nothing goes online."
             : "Kaleo downloads a wallpaper from GitHub the first time you pick it. GitHub sees what any download shows it, like your IP address."}
         </span>
       </p>
       {showsFolder && folder ? (
         <Folder core={core} view={view} folder={folder} scene={scene} />
+      ) : none ? (
+        <Rows>
+          <Row
+            title="No wallpapers in this build"
+            text={`${nameOf(scene)} can show pictures from a folder of yours.`}
+            control={({ describedby }) => (
+              <Button
+                describedby={describedby}
+                onClick={() => {
+                  pickSource("folder");
+                }}
+              >
+                {folder ? `Use ${lastPart(folder.path)}` : "Choose a folder"}
+              </Button>
+            )}
+          />
+        </Rows>
       ) : (
         <Library core={core} view={view} now={now} />
       )}
