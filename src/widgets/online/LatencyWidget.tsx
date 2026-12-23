@@ -133,7 +133,7 @@ export function LatencyWidget({
   const ping = <Figure value={figure(line.now)} {...(line.now !== null && { unit: "ms" })} big={size === "L"} />;
   if (size === "S") {
     return (
-      <div className="kd-on" data-size={size}>
+      <div className="kd-on" data-live="" data-size={size}>
         {head}
         {ping}
         <div className="kd-on-head kd-on-last" title={host}>
@@ -164,7 +164,7 @@ export function LatencyWidget({
   const loss = `${String(line.loss)}%`;
   if (size === "M") {
     return (
-      <div className="kd-on" data-size={size}>
+      <div className="kd-on" data-live="" data-size={size}>
         {head}
         <div className="kd-on-latency-m">
           {ping}
@@ -178,7 +178,7 @@ export function LatencyWidget({
     );
   }
   return (
-    <div className="kd-on" data-size={size}>
+    <div className="kd-on" data-live="" data-size={size}>
       {head}
       <div className="kd-on-stack">
         {ping}

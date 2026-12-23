@@ -1,28 +1,8 @@
-import { curvePath } from "./StarsWidget";
+import { Chart } from "./Chart";
 import { Figure, Stat, doing, mbps, useObs, without } from "./obs";
 import type { ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
 import { OBS, WithObs } from "./WithObs";
-
-/** A steady stream should look steady: the chart spans a tenth of the bitrate at least. */
-const LEAST = 0.1;
-
-function Chart({ curve, width, height, words }: { curve: number[]; width: number; height: number; words: string }) {
-  const { line, area } = curvePath(curve, width, height, Math.max(...curve, 1) * LEAST);
-  return (
-    <svg
-      className="kd-on-curve"
-      width={width}
-      height={height}
-      viewBox={`0 0 ${String(width)} ${String(height)}`}
-      role="img"
-      aria-label={words}
-    >
-      <path className="kd-on-curve-area" d={area} />
-      <path className="kd-on-curve-line" d={line} />
-    </svg>
-  );
-}
 
 function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAccount: () => void }) {
   const reading = useObs(core);
@@ -47,7 +27,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
 
   if (size === "S") {
     return (
-      <div className="kd-on" data-size="S">
+      <div className="kd-on" data-live="" data-size="S">
         {heading()}
         <Figure value={mbps(stream.kbps, calendar.locale)} unit="Mbps" />
         <div className="kd-on-meter kd-on-last">
@@ -71,7 +51,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
   const words = `${number.format(stream.kbps)} kbps now`;
   if (size === "M") {
     return (
-      <div className="kd-on" data-size="M">
+      <div className="kd-on" data-live="" data-size="M">
         {heading(chip)}
         <div className="kd-on-bitrate-m">
           {/* Beside the chart there is room for five figures. */}
@@ -92,7 +72,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
     );
   }
   return (
-    <div className="kd-on" data-size="L">
+    <div className="kd-on" data-live="" data-size="L">
       {heading(chip)}
       <div className="kd-on-stack">
         <Figure value={number.format(stream.kbps)} unit="kbps" big />

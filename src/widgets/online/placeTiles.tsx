@@ -1,7 +1,6 @@
-import { Icon } from "../../design/Icon";
 import { CREDIT, useHistory, yearWord } from "./history";
 import { figure, lineOf, useLatency } from "./latency";
-import { Figure, labelled } from "./tile";
+import { Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
@@ -17,7 +16,7 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
       label: labelled("On this day", say),
       children: (
         <>
-          <Icon name="calendar-today" size={20} />
+          <TileIcon name="calendar-today" />
           <Figure say={say} />
         </>
       ),
@@ -30,7 +29,7 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
     },
     children: (
       <>
-        <Icon name="calendar-today" size={20} />
+        <TileIcon name="calendar-today" />
         <span className="dock-w-label kd-on-ink">{yearWord(first.year)}</span>
         <span className="dock-w-label kd-on-dock-story">{first.text}</span>
       </>
@@ -46,9 +45,9 @@ export function LatencyTile({ id, core: { latency }, frame }: TileProps) {
     label: host === "" ? "Latency" : `Latency, ${host}, ${words ?? "no answer"}`,
     children: (
       <>
-        <Icon name="globe" size={20} />
+        <TileIcon name="globe" />
         {words !== null ? (
-          <Figure value={words} />
+          <Figure value={known === null ? null : figure(known)} tail=" ms" />
         ) : (
           <span className="dock-w-label">
             {host === "" ? "" : reading?.health === "offline" ? "Offline" : reading?.health === "refused" ? "Not found" : reading ? "No answer" : ""}

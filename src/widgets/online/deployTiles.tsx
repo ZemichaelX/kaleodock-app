@@ -75,7 +75,7 @@ function DeployTile({
         {logo}
         {about && dot ? (
           <>
-            <span className="dock-w-figure">{wordOf(about)}</span>
+            <span className="dock-w-figure kd-on-dock-word">{wordOf(about)}</span>
             {say ? (
               <span className="dock-w-label">{say.short}</span>
             ) : (
