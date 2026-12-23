@@ -67,7 +67,7 @@ const PROBLEMS: Record<
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Release a PC in its Kaleo Dock Settings, then try again.`,
+      `This key is already active on ${String(devices?.max ?? 3)} PCs. Release a PC in its Kaleo Dock Settings, then try again.`,
   },
   offline: {
     icon: "alert-triangle",

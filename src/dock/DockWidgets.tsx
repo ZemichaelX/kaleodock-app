@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore } from "../ipc/core";
@@ -110,11 +110,13 @@ interface TileProps {
   label: string;
   /** A press on the tile; left out, the tile only shows. */
   onPress?: () => void;
+  /** The wheel over the tile, a step at a time. */
+  onTurn?: (up: boolean) => void;
   children: ReactNode;
 }
 
 /** One pinned widget: a 40 px glass pill; its menu has "Unpin from dock". */
-function Tile({ id, core, label, onPress, children }: TileProps) {
+function Tile({ id, core, label, onPress, onTurn, children }: TileProps) {
   const openMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
     keyboard: boolean,
@@ -129,6 +131,9 @@ function Tile({ id, core, label, onPress, children }: TileProps) {
     "aria-label": label,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);
+    },
+    onWheel: ({ deltaY }: WheelEvent<HTMLElement>) => {
+      if (deltaY !== 0) onTurn?.(deltaY < 0);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (

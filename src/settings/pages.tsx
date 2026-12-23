@@ -143,8 +143,8 @@ export function DockPage({ core, view }: PageProps) {
 
 const SHORTCUTS: readonly { keys: string; does: string }[] = [
   {
-    keys: "Win+Alt+D",
-    does: "Go to the dock. Ctrl+Win+Alt+D where Windows keeps that one.",
+    keys: "Ctrl+Win+Alt+D",
+    does: "Go to the dock. Win+Alt+D too, where Windows leaves it free.",
   },
   { keys: "Win+1 to Win+0", does: "Open or switch to that app in the dock." },
   { keys: "Alt+1 to Alt+7", does: "Turn a Scene on. Alt+0 goes back to Desktop. Settings, Scenes switches them off." },

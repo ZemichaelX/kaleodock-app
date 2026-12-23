@@ -37,6 +37,8 @@ export interface Nudge {
   every: number;
   /** Minutes away that start it again. */
   rest: number;
+  /** Sounds again after each further `every` without that rest. */
+  again: boolean;
   /** Seconds of the pause it asks for, after which it starts over by itself; 0 waits for the user. */
   lasts: number;
   /** The last one the user took by hand, or 0. */

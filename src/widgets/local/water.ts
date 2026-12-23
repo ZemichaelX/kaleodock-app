@@ -63,7 +63,7 @@ export function nextGlass(water: Water, use: Use, now: number): number | null {
 export function waterNudge(water: Water, now: number): Nudge {
   const glasses = today(water, now);
   const from = glasses.length >= water.goal ? midnight(now, 1) : (glasses.at(-1) ?? 0);
-  return { every: EVERY, rest: NIGHT, lasts: 0, from, snoozed: null, sound: water.sound };
+  return { every: EVERY, rest: NIGHT, again: false, lasts: 0, from, snoozed: null, sound: water.sound };
 }
 
 const OUNCE = 29.5735;

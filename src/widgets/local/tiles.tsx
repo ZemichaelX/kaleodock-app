@@ -55,7 +55,7 @@ import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
-import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { mainOutput, nextOutput, outputIcon, REFUSED, turned, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
@@ -85,7 +85,7 @@ import { exportCount, exportSpeed, standing, useExports } from "./exports";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
-export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
+export type Frame = (tile: { label: string; onPress?: () => void; onTurn?: (up: boolean) => void; children: ReactNode }) => ReactNode;
 
 export interface TileProps {
   id: number;
@@ -369,10 +369,10 @@ function Base64Tile({ core, frame }: TileProps) {
 }
 
 function UuidTile({ id, core, frame }: TileProps) {
-  const { uuids, copy, copied } = useUuids(id, core.copyText, undefined);
+  const { uuids, copyFresh, copied } = useUuids(id, core.copyText, undefined);
   return frame({
-    label: `UUID ${uuids.id}. Copy`,
-    onPress: copy,
+    label: `UUID ${uuids.id}${uuids.copied === null ? ". Copy" : ", copied. Copy a new one"}`,
+    onPress: copyFresh,
     children: (
       <>
         <Glyph name="key" size={20} />
@@ -605,12 +605,15 @@ function PlayerTile({ core, frame }: TileProps) {
 }
 
 function VolumeTile({ core, frame }: TileProps) {
-  const { level, mute } = useVolume(core, undefined);
+  const { level, set, mute } = useVolume(core, undefined);
   if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="–" /> });
   return frame({
     label: `Volume, ${volumeText(level)}. ${level.muted ? "Unmute" : "Mute"}`,
     onPress: () => {
       mute(!level.muted);
+    },
+    onTurn: (up) => {
+      set(turned(level, up));
     },
     children: <Shown icon={volumeIcon(level)} figure={volumeText(level)} />,
   });

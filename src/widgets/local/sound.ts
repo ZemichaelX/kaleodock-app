@@ -10,6 +10,14 @@ const nothing = () => Promise.resolve(null);
 /** One widget that shows the mixer reads it for all. */
 const either = (a: boolean, b: boolean) => a || b;
 
+/** One step of the wheel, as on the sliders (parts.tsx). */
+const STEP = 2;
+
+/** The volume a step of the wheel up or down from `level`. */
+export function turned({ volume, muted }: Level, up: boolean): number {
+  return Math.min(100, Math.max(0, (muted ? 0 : volume) + (up ? STEP : -STEP)));
+}
+
 /** The PC's volume, and ways to change it. Raising it also unmutes, as in Windows. */
 export function useVolume(core: Pick<LocalCore, "volume">, fixed: Level | undefined): { level: Level | null; set: (percent: number) => void; mute: (muted: boolean) => void } {
   const [level, ask] = useAsked(useHeard(core.volume, fixed));
