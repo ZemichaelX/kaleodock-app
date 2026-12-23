@@ -724,14 +724,25 @@ try {
     $newer.version = 99
     $newer | Add-Member later 'x'
     [IO.File]::WriteAllText($settingsFile, ($newer | ConvertTo-Json -Depth 20))
+    $newerBytes = [IO.File]::ReadAllBytes($settingsFile)
     # One was due an hour ago: noting it as missed writes the file anew.
     Set-Alarms -3600, 86400
     $since = Get-LogLength
     $run = Start-Dock $dock
     Wait-Until -TimeoutMs 20000 -What 'the missed alarm' -Condition { (Read-LogSince $since) -match 'missed=1' } | Out-Null
-    Start-Sleep -Seconds 1
+    # KD-064: said once, a few seconds after the dock is there.
+    Wait-Until -TimeoutMs 20000 -What 'the newer-settings toast' -Condition { (Read-LogSince $since) -match 'the user was told that they are from a newer version' } | Out-Null
+    Start-Sleep -Milliseconds 700
+    $screen = Get-DisplayResolution
+    Save-Region 0 0 $screen.Width $screen.Height '7-settings-newer'
+    Start-Sleep -Seconds 6
     Stop-Dock $dock $run.Process
     $run = $null
+    $log = Read-LogSince $since
+    $told = [regex]::Matches($log, 'the user was told that they are from a newer version').Count
+    Assert ($told -eq 1) "newer settings: the toast shows once, not $told times"
+    Assert ([regex]::Matches($log, "the user was told that they couldn't be read").Count -eq 0) "newer settings: it isn't called unreadable"
+    Assert ([Convert]::ToBase64String([IO.File]::ReadAllBytes($settingsFile)) -eq [Convert]::ToBase64String($newerBytes)) 'newer settings: settings.json is as the newer version wrote it'
     $kept = if (Test-Path $alarmsFile) { Get-Content $alarmsFile -Raw | ConvertFrom-Json } else { $null }
     Assert (@($kept.coming).Count -eq 1 -and $kept.coming[0].widget -eq 5) 'newer settings: the alarm to come is still kept'
     Assert (@($kept.missed).Count -eq 1 -and $kept.missed[0].widget -eq 5) 'newer settings: the one that was missed is kept as missed'
