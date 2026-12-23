@@ -30,7 +30,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{CalendarView, WaitingWidget, WidgetView, WidgetsChanged, WidgetsView};
+use crate::ipc::{CalendarView, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
 
@@ -150,34 +150,11 @@ fn read_calendar() -> CalendarView {
 /// What the page draws.
 pub fn view() -> Option<WidgetsView> {
     with(|state| {
-        let shown = state.layout.shown();
-        WidgetsView {
-            items: shown
-                .items
-                .iter()
-                .map(|item| WidgetView {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                    x: item.x,
-                    y: item.y,
-                })
-                .collect(),
-            calendar: state.calendar.clone().unwrap_or_else(read_calendar),
-            dock: shown.dock,
-            held: state.layout.held(),
-            waiting: state
-                .layout
-                .waiting_items()
-                .iter()
-                .map(|item| WaitingWidget {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                })
-                .collect(),
-            forget: !crate::settings_write::not_all_known(),
-        }
+        WidgetsView::new(
+            &state.layout,
+            state.calendar.clone().unwrap_or_else(read_calendar),
+            !crate::settings_write::not_all_known(),
+        )
     })
 }
 
