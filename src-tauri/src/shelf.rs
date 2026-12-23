@@ -254,6 +254,48 @@ pub fn add(paths: &[String]) -> usize {
     new
 }
 
+/// What was just dropped on one of Kaleo's windows, and when: held for the
+/// File shelf under the drop to take. Paths never pass through a page.
+static DROPPED: Mutex<(u64, Vec<String>)> = Mutex::new((0, Vec::new()));
+/// How long a drop waits to be taken, in ms: the page answers within a
+/// frame or two, and nothing dropped earlier is taken by a later press.
+const DROP_WAIT_MS: u64 = 2000;
+
+/// Files were dropped on window `label`, at a place on its page (physical
+/// pixels). They are held, and that window alone is told where: a File
+/// shelf there takes them (`take_dropped`). The log counts, no names.
+pub fn dropped(app: &AppHandle, label: &str, paths: &[PathBuf], x: f64, y: f64) {
+    use tauri_specta::Event;
+    let paths: Vec<String> = paths
+        .iter()
+        .filter_map(|path| path.to_str().map(str::to_owned))
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
+    *DROPPED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = (now_ms(), paths);
+    let told = crate::ipc::ShelfDropped { x, y };
+    if let Err(err) = told.emit_to(app, label) {
+        warn!(%err, "shelf: the page was not told of a drop");
+    }
+}
+
+/// The File shelf under the drop takes what was dropped. Returns how many
+/// are new. Call it off the UI thread.
+pub fn take_dropped() -> usize {
+    let (at, paths) = std::mem::take(
+        &mut *DROPPED
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    if paths.is_empty() || now_ms().saturating_sub(at) > DROP_WAIT_MS {
+        return 0;
+    }
+    add(&paths)
+}
+
 /// Takes one link off the shelf. The file itself is never touched.
 pub fn remove(path: &str) {
     change(|shelf| shelf.remove(path));

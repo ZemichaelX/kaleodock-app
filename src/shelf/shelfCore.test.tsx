@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { Frame } from "../widgets/local/tiles";
 import { ShelfDockTile, shelfLabel, ShelfPanel, ShelfWidget } from "./ShelfWidget";
+import { NO_SHELF } from "./shelfCore";
 import type { ShelfCore } from "./shelfCore";
 import type { ShelfView } from "./types";
 
@@ -195,6 +196,77 @@ describe("the File shelf on the core", () => {
     await settle();
     expect(core.read).toHaveBeenCalledTimes(2);
     expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it("parks files dropped on its own face, and leaves a drop anywhere else alone", async () => {
+    // The paths never pass through the page: the core holds them, and
+    // the shelf under the drop only says it takes them.
+    const { core } = shelfCore();
+    let drop: ((x: number, y: number) => void) | undefined;
+    const takeDropped = vi.fn();
+    const withDrops = {
+      ...core,
+      dropped: (hear: (x: number, y: number) => void) => {
+        drop = hear;
+        return Promise.resolve(() => undefined);
+      },
+      takeDropped,
+    };
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function place(this: HTMLElement) {
+      return this.classList.contains("shelf-face") ? new DOMRect(100, 50, 344, 164) : new DOMRect();
+    });
+    render(<ShelfWidget size="M" core={withDrops} />);
+    await settle();
+    drop?.(20, 20);
+    drop?.(100 + 344, 60);
+    expect(takeDropped).not.toHaveBeenCalled();
+    drop?.(200, 100);
+    expect(takeDropped).toHaveBeenCalledTimes(1);
+    box.mockRestore();
+  });
+
+  it("the dock's tile opens its flyout above itself, names itself as its opener, and takes a drop on it", async () => {
+    const { core } = shelfCore();
+    let drop: ((x: number, y: number) => void) | undefined;
+    const openFlyout = vi.fn();
+    const takeDropped = vi.fn();
+    const withFlyout = {
+      ...core,
+      openFlyout,
+      dropped: (hear: (x: number, y: number) => void) => {
+        drop = hear;
+        return Promise.resolve(() => undefined);
+      },
+      takeDropped,
+    };
+    // The dock's own frame marks the tile with the widget's id and its opener.
+    const dockFrame: Frame = ({ label, onPress, opener, children }) => (
+      <button type="button" aria-label={label} data-widget-id={7} data-opener={opener} onClick={onPress}>
+        {children}
+      </button>
+    );
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function place(this: HTMLElement) {
+      return this.getAttribute("data-widget-id") === "7" ? new DOMRect(600, 10, 96, 40) : new DOMRect();
+    });
+    render(<ShelfDockTile core={withFlyout} frame={dockFrame} tileId={7} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "File shelf, 2 files" });
+    expect(tile.getAttribute("data-opener")).toBe("shelf");
+    fireEvent.click(tile);
+    expect(openFlyout).toHaveBeenCalledWith({ x: 600, y: 10, width: 96, height: 40 }, false);
+    // It read again on the press, as before.
+    expect(core.read).toHaveBeenCalledTimes(2);
+    drop?.(10, 10);
+    expect(takeDropped).not.toHaveBeenCalled();
+    drop?.(640, 30);
+    expect(takeDropped).toHaveBeenCalledTimes(1);
+    box.mockRestore();
+  });
+
+  it("a shelf with no core behind it shows as empty", async () => {
+    render(<ShelfWidget size="L" core={NO_SHELF} />);
+    await settle();
+    expect(screen.getByRole("group", { name: "File shelf, No files" })).toBeTruthy();
   });
 
   it("the flyout removes one link and clears all through the core", async () => {

@@ -326,6 +326,14 @@
   width: 340px;
   padding: 16px;
   border-radius: 20px;
+  /* Its own type, so it reads the same wherever it is placed: on a page
+     by itself, or in the dock's panel, whose own text is smaller. */
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: 400;
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: normal;
 }
 
 .shelf-flyout-head {

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { PxRect } from "../ipc/core";
 import type { ShelfActions, ShelfView } from "./types";
 
 // What the File shelf's widget, its dock tile and its flyout ask of the
@@ -24,6 +25,52 @@ export interface ShelfCore {
   clearAll: () => void;
   /** Carries the file to whatever app it is dropped on. Missing where the core can't. */
   dragOut?: (path: string) => void;
+  /**
+   * Files were dropped on this window, at this place on its page (CSS
+   * px). The core holds them for a moment; the shelf under the drop takes
+   * them with `takeDropped`. The paths never pass through the page.
+   */
+  dropped?: (hear: (x: number, y: number) => void) => Promise<() => void>;
+  takeDropped?: () => void;
+  /** A press on the dock's tile: its flyout opens above it (`anchor`, physical px), or closes. */
+  openFlyout?: (anchor: PxRect, keyboard: boolean) => void;
+}
+
+/** A shelf with nothing on it and no core behind it (a page without one): it shows as empty. */
+export const NO_SHELF: ShelfCore = {
+  read: () => Promise.resolve({ items: [], count: "No files", total: "", summary: "" }),
+  listen: () => Promise.resolve(() => undefined),
+  remove: () => undefined,
+  clearAll: () => undefined,
+};
+
+/**
+ * Parks files dropped on the shelf: when the core says files were dropped
+ * on this window, the shelf takes them if the drop was on its own face
+ * (`find` gives that element). A drop anywhere else stays what it was.
+ */
+export function useShelfDrop(core: ShelfCore, find: () => Element | null): void {
+  const where = useRef(find);
+  useEffect(() => {
+    where.current = find;
+  });
+  const { dropped, takeDropped } = core;
+  useEffect(() => {
+    if (!dropped || !takeDropped) return undefined;
+    let gone = false;
+    let stop: (() => void) | undefined;
+    void dropped((x, y) => {
+      const box = where.current()?.getBoundingClientRect();
+      if (box && x >= box.left && x < box.right && y >= box.top && y < box.bottom) takeDropped();
+    }).then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [dropped, takeDropped]);
 }
 
 /**

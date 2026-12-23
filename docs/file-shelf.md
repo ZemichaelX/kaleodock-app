@@ -53,12 +53,16 @@ In `src/shelf`, each on a `ShelfCore` (`shelfCore.ts`: `read`, `listen`, `add`, 
 
 They read the shelf when they are made and again on `ShelfChanged`. Before the first answer they draw nothing.
 
-### 3. What is left (the lead and lane 2)
+### 3. Placed in the app
 
-- **The registry entry**: kind `FileShelf`, name "File shelf", sizes S, M and L, and it docks; its place in the library.
-- **The core object** in `src/ipc/core.ts`: `read` is `shelf_read`, `listen` the `ShelfChanged` event, `add` is `shelf_add`, `remove` is `shelf_remove`, `clearAll` is `shelf_clear`.
-- **The flyout's window**: a press on the tile opens `<ShelfPanel core />` in the popups' window, like the other panels. It is the first flyout of a dock tile.
-- **A drop of files on the tile** (and on the widget): its paths go to `core.add(paths)`. The dock's window already accepts files; a drop anywhere else on the dock stays what it is today.
+The tester's comparison gave lane 4 the shelf's registry entry, its window and the drop on its tile. They are in, over the lead's and lane 2's files in commits marked for them.
+
+- **The registry entry**: kind `FileShelf`, "File shelf", S, M and L, and it docks. In the library under Files.
+- **The cores** in `src/ipc/core.ts`: one `tauriShelf` for the desktop widget, the dock's tile and the flyout.
+- **The flyout** is one of the dock's panels (the popups' window): a press on the tile opens it above the tile, a press again, Esc or a click elsewhere closes it. Its code is loaded when the tile first opens it. In the panel it is a group, the panel being the dialog.
+- **A drop of files** on the tile in the dock, or on the widget on the desktop, parks them. The app holds the dropped paths for two seconds and tells the window where the drop was; the shelf under it answers "mine" (`shelf_take_dropped`) and the links are kept. The paths never pass through a page. A drop anywhere else on the dock or the desktop stays what it was.
+- **The dock tile's code** is in files of its own (`ShelfDockTile.tsx`, `ShelfTile.tsx`), so the dock loads no widget with it.
+- A shelf on a page with no core behind it (the library's preview has a sample) shows as empty.
 
 ### 4. Written, not yet run on Windows: the two Windows calls (`crates/core/src/win/shelf.rs`)
 

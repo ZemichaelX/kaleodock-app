@@ -9,10 +9,24 @@ import "./shelf.css";
 // app (the grip shows on hover), Remove on hover or on a missing file,
 // and Clear all.
 
-export function ShelfFlyout({ view, actions }: { view: ShelfView; actions: ShelfActions }) {
+export function ShelfFlyout({
+  view,
+  actions,
+  inPanel = false,
+}: {
+  view: ShelfView;
+  actions: ShelfActions;
+  /** Inside the dock's panel, which is the dialog: the flyout is then a group in it. */
+  inPanel?: boolean;
+}) {
   const empty = view.items.length === 0;
   return (
-    <div className="shelf-flyout kd-glass" role="dialog" aria-label="File shelf" onPointerEnter={actions.look}>
+    <div
+      className="shelf-flyout kd-glass"
+      role={inPanel ? "group" : "dialog"}
+      aria-label="File shelf"
+      onPointerEnter={actions.look}
+    >
       <div className="shelf-flyout-head">
         <ShelfIcon name="tray-add" size={20} />
         <h2 className="shelf-name">File shelf</h2>
