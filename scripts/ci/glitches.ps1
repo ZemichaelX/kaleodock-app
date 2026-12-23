@@ -374,8 +374,18 @@ function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
 # A menu opened on File Explorer's icon, checked, and closed.
 function Test-MenuCorners([string]$Scenario) {
     $icon = Get-DockButton '^File Explorer'
+    $clickedAt = Get-LogLength
     Send-Click $icon.X $icon.Y $true
-    $menu = Wait-Shown 'Kaleo Dock menu'
+    try { $menu = Wait-Shown 'Kaleo Dock menu' }
+    catch {
+        # Whether the right-click reached the dock, so a red says whether
+        # it is the check or the app.
+        $dock = Get-WindowRect (Get-DockHwnd)
+        $under = Get-WindowAtPoint $icon.X $icon.Y
+        Note "  no menu in ${Scenario}: right-click at $($icon.X),$($icon.Y) on $($icon.Name) ($($icon.Left),$($icon.Top) $($icon.Width)x$($icon.Height)); dock window $($dock.Left),$($dock.Top)-$($dock.Right),$($dock.Bottom); the window there is the dock: $($under -eq (Get-DockHwnd))"
+        foreach ($line in ((Read-LogSince $clickedAt) -split "`n" | Where-Object { $_ -match 'menu|click|pointer|scale|dpi' } | Select-Object -First 20)) { Note "    $line" }
+        throw
+    }
     # Its open animation is opacity and scale: the window's corners are
     # judged once it has settled.
     Start-Sleep -Milliseconds 500
