@@ -247,13 +247,15 @@ fn startup_step(step: StartupStep) {
         StartupStep::Shown => "shown",
     });
     if before | bit == 3 {
-        if let Some(ms) = startup_age_ms() {
+        let ms = startup_age_ms();
+        if let Some(ms) = ms {
             tracing::info!(dock_visible_ms = ms, "startup");
         } else {
             tracing::info!("startup: dock visible");
         }
         #[cfg(windows)]
         {
+            kaleo_core::win::hang::first_shown(ms);
             // The previews' window, then the menus' (preview.rs).
             preview::create_later();
         }
