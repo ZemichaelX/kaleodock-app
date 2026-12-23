@@ -1,9 +1,10 @@
 """Makes the test wallpapers: plain gradients that stand in for the owner's
 pack, which never goes in this public repository (docs/wallpapers.md).
 
-Writes src-tauri/wallpapers/ (the eight the installer carries, and a small
-picture of every one for the list) and the list crates/core/src/wallpapers/library.json,
-in the form of the owner's own (branch design-handoff-wallpapers).
+Only the tests use them: a build without the pack has no wallpapers. Writes
+crates/core/src/wallpapers/test/: the eight an installer carries, a small
+picture of every one, and library.json in the form of the owner's own list
+(branch design-handoff-wallpapers).
 With a folder as argument, the rest go there at full size, as the files a
 test release would hold.
 
@@ -19,8 +20,8 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
-SHIPPED = ROOT / "src-tauri/wallpapers"
-LIST = ROOT / "crates/core/src/wallpapers/library.json"
+SHIPPED = ROOT / "crates/core/src/wallpapers/test"
+LIST = SHIPPED / "library.json"
 SHAPES = {"16:9": (1920, 1080), "21:9": (1920, 823)}
 SMALL = (480, 270)
 SCENES = ["desktop", "focus", "game", "stream", "chill", "night", "code", "create"]

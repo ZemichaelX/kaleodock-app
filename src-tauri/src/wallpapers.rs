@@ -102,8 +102,9 @@ pub struct WallpaperSet {
 #[serde(rename_all = "camelCase")]
 pub struct ScenePick {
     pub scene: WallpaperScene,
-    /// The library's wallpaper; none for the user's folder, and for a
-    /// desktop with what the user chose in Windows.
+    /// The library's wallpaper; none for the user's folder, for a desktop
+    /// with what the user chose in Windows, and in a build that came without
+    /// wallpapers.
     pub id: Option<String>,
     /// It shows the user's folder.
     pub folder: bool,

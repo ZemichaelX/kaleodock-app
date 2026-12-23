@@ -280,7 +280,7 @@ mod tests {
     use super::*;
 
     fn picture(name: &str) -> PathBuf {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/wallpapers");
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../core/src/wallpapers/test");
         let mut files: Vec<_> = std::fs::read_dir(folder.canonicalize().unwrap())
             .unwrap()
             .map(|file| file.unwrap().path())

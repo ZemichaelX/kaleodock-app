@@ -1,5 +1,5 @@
-// Puts the owner's wallpapers into a build, in place of the made-up ones in
-// this repository (it is public, so the real ones never go in it):
+// Puts the owner's wallpapers into a build. This repository has none: it is
+// public, so they never go in it.
 //
 //   node scripts/release/wallpapers.mjs          any build
 //   node scripts/release/wallpapers.mjs --must   a release
@@ -9,7 +9,7 @@
 // is kept only if its size and SHA-256 fit the owner's lists in
 // scripts/release/wallpapers/ (branch design-handoff-wallpapers).
 //
-// Until the owner has uploaded them, any build keeps the made-up ones and
+// Until the owner has uploaded them, any build has no library and
 // says so, and a release stops. Anything else that is wrong stops both.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -123,6 +123,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error(`wallpapers: ${err.message}`);
       process.exit(1);
     }
-    console.log(`wallpapers: the made-up ones stay, as ${err.message}`);
+    console.log(`wallpapers: none in this build, as ${err.message}`);
   }
 }

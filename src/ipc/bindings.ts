@@ -4071,8 +4071,9 @@ export type ScenePick = ScenePick_Serialize | ScenePick_Deserialize;
 export type ScenePick_Deserialize = {
 	scene: WallpaperScene,
 	/**
-	 *  The library's wallpaper; none for the user's folder, and for a
-	 *  desktop with what the user chose in Windows.
+	 *  The library's wallpaper; none for the user's folder, for a desktop
+	 *  with what the user chose in Windows, and in a build that came without
+	 *  wallpapers.
 	 */
 	id?: string | null,
 	/**  It shows the user's folder. */
@@ -4087,8 +4088,9 @@ export type ScenePick_Deserialize = {
 export type ScenePick_Serialize = {
 	scene: WallpaperScene,
 	/**
-	 *  The library's wallpaper; none for the user's folder, and for a
-	 *  desktop with what the user chose in Windows.
+	 *  The library's wallpaper; none for the user's folder, for a desktop
+	 *  with what the user chose in Windows, and in a build that came without
+	 *  wallpapers.
 	 */
 	id: string | null,
 	/**  It shows the user's folder. */

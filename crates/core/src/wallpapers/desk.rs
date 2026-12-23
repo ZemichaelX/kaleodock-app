@@ -293,6 +293,7 @@ mod tests {
 
     use super::super::fetch::{Answer, Unreached};
     use super::super::folder;
+    use super::super::library::test;
     use super::*;
 
     const HOUR: u64 = 60 * 60_000;
@@ -303,15 +304,11 @@ mod tests {
         desk: Desk,
     }
 
-    fn installed() -> PathBuf {
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/wallpapers")
-    }
-
     fn open(dir: &TempDir, settings: WallpaperSettings) -> Desk {
         Desk::open(
-            Library::shipped().unwrap(),
+            test::library(),
             settings,
-            installed(),
+            test::installed(),
             dir.path().join("wallpapers"),
         )
     }
@@ -401,8 +398,7 @@ mod tests {
     fn downloaded(picture: &[u8]) -> (Bench, PathBuf) {
         let mut bench = Bench::new();
         bench.desk.shape = Shape::Ultrawide;
-        let mut list: serde_json::Value =
-            serde_json::from_str(include_str!("library.json")).unwrap();
+        let mut list: serde_json::Value = serde_json::from_str(test::LIST).unwrap();
         let mut name = String::new();
         for one in list["wallpapers"].as_array_mut().unwrap() {
             if one["id"] == AWAY {

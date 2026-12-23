@@ -54,7 +54,7 @@ function zipped(files) {
   return Buffer.concat([...parts, ...central, end]);
 }
 
-/** A repository with made-up pictures, and the release that has the real. */
+/** A repository without wallpapers, a picture an earlier build left, and the release. */
 function bench() {
   const root = mkdtempSync(join(dir, "repo-"));
   const release = new Map();
@@ -87,9 +87,9 @@ function bench() {
       files: [...small].map(([name, bytes]) => entry(name.slice(6), bytes)),
     }),
   );
-  writeFileSync(join(core, "library.json"), "made up");
-  writeFileSync(join(folder, "focus-test.jpg"), "made up");
-  writeFileSync(join(folder, "small/focus-test.jpg"), "made up");
+  writeFileSync(join(core, "library.json"), "an empty list");
+  writeFileSync(join(folder, "README.txt"), "none here");
+  writeFileSync(join(folder, "small/focus-test.jpg"), "left over");
   const get = (file) => {
     const bytes = release.get(file);
     return bytes ? Promise.resolve(bytes) : Promise.reject(new NotThere(file));
@@ -101,12 +101,12 @@ function bench() {
   return { root, release, get, has, manifest };
 }
 
-test("the real ones take the place of every made-up one", async () => {
+test("the build has the owner's, and nothing else", async () => {
   const { root, get, has, manifest } = bench();
   assert.equal(await fill(root, get), 16);
   const { pictures, list } = has();
   assert.equal(pictures.length, 8 + 8 + 1);
-  assert.ok(!pictures.some((name) => name.includes("test")));
+  assert.ok(!pictures.some((name) => /test|README/.test(name)));
   assert.equal(list, JSON.stringify(manifest));
 });
 

@@ -2,9 +2,10 @@
 
 Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
 wallpaper downloads, where a build gets them and how one reaches Windows.
-The library, the user's own folder and the page are built, on made-up
-pictures; the pack is not in the release yet. No Scene changes the wallpaper
-until the watchdog can put it back.
+The library, the user's own folder and the page are built; the pack is not
+in the release yet. Until it is, a build has no library: the page says so and
+offers the user's own folder. No Scene changes the wallpaper until the
+watchdog can put it back.
 
 ## What Kaleo changes in Windows, and what goes back
 
@@ -54,12 +55,13 @@ The eight are the 16:9 JPEGs, 10.7 MB.
 
 ## Where a build gets them
 
-This repository is public, so it has only made-up pictures (flat gradients,
-`scripts/gen-test-wallpapers.py`). `scripts/release/wallpapers.mjs` replaces
-them, and the app's list with them, from the release below: the eight and
-`wallpapers-small.zip`. Each is kept only if its size and SHA-256 fit the
-owner's lists in `scripts/release/wallpapers/`. Until the owner has uploaded
-them, a CI build keeps the made-up ones, and a release build fails.
+This repository is public, so it has none: its list is empty, and its tests
+have made-up pictures of their own (`scripts/gen-test-wallpapers.py`).
+`scripts/release/wallpapers.mjs` fills the build, and the app's list, from
+the release below: the eight and `wallpapers-small.zip`. Each is kept only if
+its size and SHA-256 fit the owner's lists in `scripts/release/wallpapers/`.
+Until the owner has uploaded them, a CI build has no library, and a release
+build fails.
 
 ## Where the rest come from
 
