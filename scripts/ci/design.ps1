@@ -485,6 +485,18 @@ function Watch-ClickAbove([double]$Scale) {
 $script:blurCheck = "$(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'blur-check.ps1'))".Trim()
 Write-Host "blur behind a plain window on this machine: $script:blurCheck"
 
+# Where this machine draws no blur, the dock starts solid whatever the
+# switch (KD-071), and every shot here would be of solid surfaces, with
+# nothing for transparency effects off to change. The shots are of the
+# glass, so on such a machine they ask for it without the blur
+# (KALEO_BLUR=off), as Test-TransparencyOff does. That the dock is solid
+# here is KD-071's own case (Test-NoBlurSolid), started without it.
+function Restore-Blur {
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
+    else { Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue }
+}
+Restore-Blur
+
 # The card shows its glass over what is behind it. The fill is
 # translucent, so over a backdrop that isn't dark the card can't be much
 # darker than that backdrop: a card drawn without its blur shows the fill
@@ -887,7 +899,7 @@ function Test-PopupTone {
     } finally {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
-        Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Restore-Blur
         Move-Pointer 0 0
         if ($run) { Stop-Dock $dock $run.Process }
     }
@@ -1066,7 +1078,7 @@ function Test-IslandTone {
             Stop-Dock $bench $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
     # As it was found.
     if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
     if ($wallWas) { Set-Wallpaper $wallWas }
@@ -1190,7 +1202,7 @@ function Test-ToastTone {
             Stop-Dock $bench $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
     # As it was found.
     if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
     if ($wallWas) { Set-Wallpaper $wallWas }
@@ -1370,7 +1382,7 @@ function Test-TransparencyOff {
             Stop-Dock $dock $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
 }
 
 # --- Tray tiles --------------------------------------------------------------
@@ -3127,6 +3139,19 @@ $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
 $logStart = Get-LogLength
+# The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
+# rolls over more than once: the popups' looks are gathered after every
+# part, not read back from the start at the end. A line read twice is
+# counted twice, which changes neither check.
+$script:looks = [Collections.Generic.List[string]]::new()
+$script:looksAt = $logStart
+function Save-Looks {
+    $now = Get-LogLength
+    foreach ($line in ((Read-LogSince $script:looksAt) -split "`n")) {
+        if ($line -match 'popup tone: picked') { $script:looks.Add($line) }
+    }
+    $script:looksAt = $now
+}
 # Shot as on a real PC: animation effects on, so the dock magnifies (the
 # runner has them off, which the dock follows as reduced motion).
 $animationWas = Get-AnimationEffects
@@ -3303,25 +3328,39 @@ try {
                 $apps | Stop-Process -Force -ErrorAction SilentlyContinue
                 Move-Pointer 0 0
                 Stop-Dock $dock $run.Process
+                Save-Looks
             }
         }
     }
     Test-WallpaperTone
+    Save-Looks
     Test-PopupTone
+    Save-Looks
     Test-IslandTone
+    Save-Looks
     Test-ToastTone
+    Save-Looks
     Test-TransparencyOff
+    Save-Looks
     Test-TrayTiles
+    Save-Looks
     Test-ControlCenter
+    Save-Looks
     Test-HiddenIcons
+    Save-Looks
     Test-Search
+    Save-Looks
     Test-Switcher
+    Save-Looks
     Test-Widgets
+    Save-Looks
     Test-License
+    Save-Looks
     Test-LiveScale
+    Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
-    $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
+    $looks = $script:looks
     Write-Host "Popup looks picked: $(@($looks).Count)"
     foreach ($line in $looks) {
         if ($line -match 'worst=([\d.]+)') { Assert ([double]$Matches[1] -ge 4.5) "a popup's ink at $($Matches[1]):1 ($($line.Trim()))" }
