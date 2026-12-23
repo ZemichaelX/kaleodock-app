@@ -951,6 +951,12 @@ export type AgendaView_Deserialize = {
 	updatedMs: number | null,
 	/**  The last read failed; the events are the ones read before. */
 	failed: boolean,
+	/**  How that read went. */
+	health?: OnlineHealth | null,
+	/**  When it is read next, ms since 1970. */
+	nextMs?: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong?: boolean | null,
 	events: AgendaEvent_Deserialize[],
 };
 
@@ -967,6 +973,12 @@ export type AgendaView_Serialize = {
 	updatedMs: number | null,
 	/**  The last read failed; the events are the ones read before. */
 	failed: boolean,
+	/**  How that read went. */
+	health: OnlineHealth | null,
+	/**  When it is read next, ms since 1970. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean | null,
 	events: AgendaEvent_Serialize[],
 };
 
@@ -3005,8 +3017,10 @@ export type LicenseView_Serialize = {
 
 /**  What came of a pasted calendar link. Only `Connected` changes anything. */
 export type LinkAnswer = "connected" | 
-/**  Not a link, not reached, or no calendar there. */
+/**  Not a link, or no calendar there. */
 "notLoaded" | 
+/**  Its server wasn't reached, so nobody can say whether the link is good. */
+"notReached" | 
 /**  The calendar read fine, but its link couldn't be kept. */
 "notSaved" | 
 /**
