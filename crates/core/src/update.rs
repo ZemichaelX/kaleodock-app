@@ -557,6 +557,9 @@ fn put_back(from: &Path, to: &Path, patience: Patience) {
             Ok(()) => return,
             Err(err) if Instant::now() >= until => {
                 error!(%err, ?to, "update: not put back");
+                // A copy of a license or a calendar's link has no business
+                // staying behind.
+                let _ = fs::remove_file(&aside);
                 return;
             }
             Err(_) => std::thread::sleep(patience.look),
@@ -572,6 +575,24 @@ mod tests {
     const INSTALLER: &[u8] = b"not a real installer\n";
     const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIxMjQxRjYxMUY4Q0NBNUIKUldSYnlvd2ZZUjhrSVI5MXUzRWZKbGFNS3g3UHdkdUF3SmdKYUxvb2VybEpJZTBocDl3QlNOSW0K";
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSYnlvd2ZZUjhrSVdIb280UGphZlZjZm5XMm1XeFVKWU0xbmJKWU8xNkgzKzg0MmpZc1FqdzY4d1Zka0pJMGZCWWFxQ0VuQzE1eWVaNE9YRWRiRmUxWXk1SlIvYlZ0RndvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTIwMTU5CWZpbGU6S2FsZW8gRG9ja18wLjIuMF94NjQtc2V0dXAuZXhlClZhbTBUZS9LQzJ2TGtnRk9HYzRPS05nbTl1N0x0ZEtQbmpicHI2TTNvbklDT002UCs4R2pITVFKcTZia3I4Z0tzSWM4YjNCVTV5Z3JMREhuQ0lXRkRnPT0K";
+
+    #[test]
+    fn a_file_that_cannot_be_put_back_leaves_no_copy() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let from = dir.path().join("kept.json");
+        fs::write(&from, "a license")?;
+        // A folder with something in it can't be moved over.
+        let to = dir.path().join("license.json");
+        fs::create_dir_all(to.join("inside"))?;
+        let patience = Patience {
+            files: Duration::ZERO,
+            ..Patience::default()
+        };
+        put_back(&from, &to, patience);
+        assert!(to.join("inside").exists());
+        assert!(!dir.path().join("license.back").exists());
+        Ok(())
+    }
 
     #[test]
     fn versions_are_compared_as_numbers() {
