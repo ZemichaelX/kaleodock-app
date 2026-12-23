@@ -15,7 +15,7 @@ export function whenPageLeft(left: () => void) {
   }, 0);
 }
 
-/** The app each group's last Win+T focused, while its ring lasts. */
+/** The app each group's last Win+T focused. */
 const lastFocused = new WeakMap<HTMLElement, HTMLButtonElement>();
 
 /**
@@ -29,7 +29,6 @@ export function ringUntilLeft(group: HTMLElement) {
   group.dataset.keys = "";
   const end = () => {
     delete group.dataset.keys;
-    lastFocused.delete(group);
     group.removeEventListener("focusout", done);
     group.removeEventListener("pointerdown", done);
   };
@@ -66,12 +65,15 @@ export function keysTo(
   to: KeysTo,
   core: Pick<DockCore, "openAppMenu">,
 ): void {
-  if (to === "nextApp") {
-    // Win+T again moves on from the app the last one focused; otherwise,
-    // as the taskbar does, the first app.
+  if (to === "firstApp" || to === "nextApp") {
+    // Win+T with the dock still in front from the last one moves on from
+    // the app the keyboard is on, or the one the last Win+T focused;
+    // otherwise, as the taskbar does, the first app. The core says which
+    // (it asks Windows what is in front): the page's own focus can't, as
+    // the core focusing the web view again blurs it for a moment.
     const apps = appButtons(list);
     const from =
-      list.dataset.keys === undefined
+      to === "firstApp"
         ? undefined
         : (apps.find((button) => button === document.activeElement) ??
           lastFocused.get(list));
@@ -80,8 +82,7 @@ export function keysTo(
       apps[(at + 1) % Math.max(1, apps.length)] ??
       list.querySelector<HTMLButtonElement>("button.app");
     if (!target) return;
-    // Cleared once focus leaves the apps (another app in front, too), so
-    // the next Win+T starts at the first app again, as the taskbar's does.
+    // The ring ends once focus leaves the apps (another app in front, too).
     ringUntilLeft(list);
     lastFocused.set(list, target);
     target.focus({ focusVisible: true });
