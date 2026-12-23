@@ -101,6 +101,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
         if let Err(err) = unsafe { core.add_ProcessFailed(&handler, &raw mut token) } {
             warn!(%err, label, "a web view won't report its page process ending");
         }
+        follow_leaving(&core, &label);
         if ENVIRONMENT.with_borrow(Option::is_some) {
             return;
         }
@@ -132,6 +133,100 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     if let Err(err) = asked {
         warn!(%err, "a web view won't report its page process ending");
     }
+}
+
+/// Tells the recycle each time this web view has reached `about:blank`
+/// (`recycle::page_left`): it ends the old process only once every page
+/// has left it, never under a page still leaving. UI thread.
+fn follow_leaving(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    label: &str,
+) {
+    use webview2_com::NavigationCompletedEventHandler;
+
+    let on_done = label.to_owned();
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+        let Some(core) = sender else {
+            return Ok(());
+        };
+        let back = stopped_page(&on_done);
+        if source(&core).as_deref() != Some("about:blank") {
+            return Ok(());
+        }
+        match back {
+            // Stopped too late (`stop_leaving`): it went blank after all,
+            // so its page loads again.
+            Some(page) => {
+                let page = windows::core::HSTRING::from(page.as_str());
+                // SAFETY: a COM call on the live web view, on the UI thread;
+                // the address is a local string WebView2 copies.
+                if let Err(err) = unsafe { core.Navigate(&page) } {
+                    warn!(%err, label = on_done, "a page stopped too late did not load again");
+                }
+            }
+            None => crate::recycle::page_left(&on_done),
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: a COM call on the live web view, on the UI thread; the token
+    // is a local.
+    if let Err(err) = unsafe { core.add_NavigationCompleted(&handler, &raw mut token) } {
+        warn!(%err, label, "a web view won't say when it has left its page; the recycle won't run");
+    }
+}
+
+/// Pages a skipped recycle asked to stop leaving, with where each was,
+/// until each next completes a navigation. UI thread.
+static STOPPED: Mutex<Vec<(String, tauri::Url)>> = Mutex::new(Vec::new());
+
+/// A skipped recycle: `window` was still on its way to `about:blank`. Its
+/// navigation stops, so the page that shows stays and is not loaded again;
+/// if it went blank all the same, it loads `page` again. UI thread.
+pub fn stop_leaving<R: Runtime>(window: &WebviewWindow<R>, page: tauri::Url) {
+    let label = window.label().to_owned();
+    STOPPED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push((label.clone(), page));
+    let asked = window.with_webview(move |webview| {
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure.
+        let stopped = unsafe { webview.controller().CoreWebView2() }
+            // SAFETY: as above, on the web view just obtained.
+            .and_then(|core| unsafe { core.Stop() });
+        if let Err(err) = stopped {
+            warn!(%err, label, "a page could not stop leaving");
+        }
+    });
+    if let Err(err) = asked {
+        warn!(%err, label = window.label(), "a page could not stop leaving");
+    }
+}
+
+/// Where `label` was, if a skipped recycle stopped it; forgets it either
+/// way, as its navigation has now completed.
+fn stopped_page(label: &str) -> Option<tauri::Url> {
+    let mut stopped = STOPPED.lock().unwrap_or_else(PoisonError::into_inner);
+    let at = stopped.iter().position(|(known, _)| known == label)?;
+    Some(stopped.remove(at).1)
+}
+
+/// A new recycle starts: no page is waiting from an earlier one.
+pub fn forget_stopped() {
+    STOPPED
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clear();
+}
+
+/// The address the web view shows. UI thread.
+fn source(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> Option<String> {
+    let mut uri = windows::core::PWSTR::null();
+    // SAFETY: a COM call on the live web view; `uri` is a local it fills,
+    // freed by `take_pwstr`.
+    unsafe { core.Source(&raw mut uri) }.ok()?;
+    Some(webview2_com::take_pwstr(uri))
 }
 
 /// The environment's page processes now. UI thread.
@@ -358,12 +453,13 @@ fn failed<R: Runtime>(
     }
 }
 
-/// The page that was in `window` loads again, after this report is done.
-/// The page is the recycle's `about:blank`: the recycle loads it again.
+/// Whether the page in `window` is the recycle's `about:blank`: the
+/// recycle loads it again. Its own record first, as the address can lag.
 fn blank<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-    window
-        .url()
-        .is_ok_and(|page| page.as_str() == "about:blank")
+    crate::recycle::is_blank(window.label())
+        || window
+            .url()
+            .is_ok_and(|page| page.as_str() == "about:blank")
 }
 
 fn load_again<R: Runtime>(window: &WebviewWindow<R>) {

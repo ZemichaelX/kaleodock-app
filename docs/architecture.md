@@ -589,7 +589,14 @@ When it runs. All of these at once, and nothing polls:
   minutes while it stays out of sight (a long night locked, a kiosk page
   that stays full screen).
 
-How. Every web view goes to `about:blank`, then the app ends the old
+How. Every web view goes to `about:blank`, and each says when it has got
+there (WebView2's NavigationCompleted with the blank address). Only once
+every page has, within 2 s, does the app end the old renderer; if one
+hasn't, nothing is ended, the pages load again and the recycle is skipped
+(`a page did not leave its process in time`). Ending the process as soon as
+the pages were asked to leave ended them mid-way: from f9eacdf to b914bfd
+every recycle job run reported each page's process ending "beside a
+recycle". The app ends the old
 renderer (`TerminateProcess` on its own child, exit code 1, which WebView2
 reports as ended, not crashed); a kernel wait on its process handle says
 when (5 s at most). Leaving alone never ended it: a blank page stays in the
@@ -612,6 +619,21 @@ the page to report it drew and logs `memory: the reloaded dock page drew
 drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
 `drawn_unseen=false`, and its `real-lock` run locks and unlocks the
 session for real and checks every grab from the first one of the desktop.
+GitHub's hosted runners refuse the unlock (`tscon`, Windows error 7045:
+the session access is denied), so there that run first asks `tscon` and,
+on 7045 only, locks nothing and reports "NOT JUDGED", never a pass; the
+real lock is on the owner's PC test list. Any other `tscon` error, and
+anything after an unlock that worked, still fails.
+
+A page that hasn't reached `about:blank` within 2 s: the recycle ends
+nothing, logs the page and how long it waited (`memory: a page did not
+leave its process`), loads the blank pages again and stops the late one's
+navigation, so a page still showing is never loaded again (if it went
+blank all the same, it loads again then). Nothing ended means nothing to
+count as a crash. The recycle is tried again 30 minutes later while the
+dock stays out of sight, as after any skip. The wait runs on the async
+runtime, driven by the web views' NavigationCompleted events and a timer;
+the UI thread never waits on it.
 WebView2's own `TrySuspend` with the Low target is measured beside the
 recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still
@@ -852,7 +874,7 @@ loads none of them, and closed, none of them wakes the thread.
 | Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md) | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is) | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only) | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 

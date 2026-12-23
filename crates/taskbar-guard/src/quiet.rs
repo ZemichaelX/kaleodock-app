@@ -37,6 +37,22 @@ pub const UNRESTRICTED: &str = "Microsoft.QuietHoursProfile.Unrestricted";
 /// notifications and alarms only.
 pub const PRIORITY_ONLY: &str = "Microsoft.QuietHoursProfile.PriorityOnly";
 
+/// Every profile name Windows gives starts with this.
+const PROFILE_PREFIX: &str = "Microsoft.QuietHoursProfile.";
+
+/// Whether `profile` has the shape of a name Windows gives: the prefix,
+/// then letters and digits only. Anything else (a CI runner once read back
+/// four stray characters) is never kept, journaled or sent to Windows:
+/// sent back, Windows refuses it, and every later switch failed with it.
+#[must_use]
+pub fn is_profile_name(profile: &str) -> bool {
+    profile.strip_prefix(PROFILE_PREFIX).is_some_and(|rest| {
+        !rest.is_empty()
+            && rest.len() <= 64
+            && rest.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    })
+}
+
 /// Whether a profile is a quiet one: anything but Unrestricted (priority
 /// only, alarms only, and any profile a later Windows adds).
 #[must_use]
@@ -69,6 +85,9 @@ pub enum QuietError {
     /// Windows took the call but reports another profile afterwards.
     #[error("Windows kept the profile {now}, not {wanted}")]
     DidNotHold { wanted: String, now: String },
+    /// Windows answered with a name that isn't a profile's.
+    #[error("Windows gave a profile name that can't be read ({chars} characters)")]
+    Unreadable { chars: usize },
     #[error("quiet journal: {0}")]
     Journal(#[source] io::Error),
 }
@@ -215,7 +234,11 @@ impl QuietStore {
             Err(err) if err.kind() == io::ErrorKind::NotFound => QuietRead::Missing,
             Err(_) => QuietRead::Corrupt,
             Ok(bytes) => match serde_json::from_slice::<QuietJournal>(&bytes) {
-                Ok(journal) if journal.version == QUIET_JOURNAL_VERSION => {
+                Ok(journal)
+                    if journal.version == QUIET_JOURNAL_VERSION
+                        && is_profile_name(&journal.set)
+                        && journal.put_back.as_deref().is_none_or(is_profile_name) =>
+                {
                     QuietRead::Valid(journal)
                 }
                 _ => QuietRead::Corrupt,
@@ -287,9 +310,32 @@ impl<Q: QuietHours> QuietGuard<Q> {
         Self { hours, journal }
     }
 
+    /// Windows' profile now. A name without the shape Windows gives is an
+    /// error, never a profile: it is not journaled or switched to.
+    pub fn profile(&self) -> Result<String, QuietError> {
+        let profile = self.hours.profile()?;
+        if is_profile_name(&profile) {
+            Ok(profile)
+        } else {
+            Err(QuietError::Unreadable {
+                chars: profile.chars().count(),
+            })
+        }
+    }
+
+    /// Sets the profile, only ever to a name with Windows' shape.
+    fn put(&self, profile: &str) -> Result<(), QuietError> {
+        if !is_profile_name(profile) {
+            return Err(QuietError::Unreadable {
+                chars: profile.chars().count(),
+            });
+        }
+        self.hours.set_profile(profile)
+    }
+
     /// Whether Do Not Disturb is on now.
     pub fn is_on(&self) -> Result<bool, QuietError> {
-        Ok(is_quiet(&self.hours.profile()?))
+        Ok(is_quiet(&self.profile()?))
     }
 
     /// Takes in what Windows reports: a profile Kaleo didn't set was
@@ -314,7 +360,7 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// change is journaled before it; a switch Windows refuses leaves the
     /// journal as it was.
     pub fn set(&self, on: bool, origin: Origin) -> Result<(), QuietError> {
-        let current = self.hours.profile()?;
+        let current = self.profile()?;
         let journal = self.notice(&current)?;
         if is_quiet(&current) == on {
             return Ok(());
@@ -331,10 +377,7 @@ impl<Q: QuietHours> QuietGuard<Q> {
         .to_owned();
         let next = QuietJournal::after_change(journal.as_ref(), &current, origin, &target);
         self.journal.write(&next).map_err(QuietError::Journal)?;
-        let switched = self
-            .hours
-            .set_profile(&target)
-            .and_then(|()| self.hours.profile());
+        let switched = self.put(&target).and_then(|()| self.profile());
         let failure = match switched {
             Ok(now) if now == target => return Ok(()),
             Ok(now) => QuietError::DidNotHold {
@@ -345,7 +388,7 @@ impl<Q: QuietHours> QuietGuard<Q> {
         };
         // Windows still shows what it had: nothing changed, so the journal
         // is what it was.
-        if self.hours.profile().is_ok_and(|now| now == current) {
+        if self.profile().is_ok_and(|now| now == current) {
             self.journal
                 .keep(journal.as_ref())
                 .map_err(QuietError::Journal)?;
@@ -366,12 +409,12 @@ impl<Q: QuietHours> QuietGuard<Q> {
                 on: is_quiet(&journal.set),
             },
             QuietRead::Valid(journal) => {
-                let now = self.hours.profile()?;
+                let now = self.profile()?;
                 match journal.owed(&now) {
                     Some(back) => {
                         if back != now {
-                            self.hours.set_profile(back)?;
-                            let after = self.hours.profile()?;
+                            self.put(back)?;
+                            let after = self.profile()?;
                             if after != back {
                                 return Err(QuietError::DidNotHold {
                                     wanted: back.to_owned(),
@@ -545,7 +588,7 @@ impl QuietAnswer {
     }
 
     fn read_into<Q: QuietHours>(&mut self, guard: &QuietGuard<Q>) {
-        match guard.hours.profile() {
+        match guard.profile() {
             Ok(profile) => self.profile = Some(profile),
             Err(err) => self.read_error = Some(err.to_string()),
         }
@@ -804,6 +847,60 @@ mod tests {
         );
         guard.restore()?;
         assert_eq!(hours.now(), ALARMS_ONLY);
+        Ok(())
+    }
+
+    #[test]
+    fn only_names_with_windows_shape_are_profiles() {
+        assert!(is_profile_name(UNRESTRICTED));
+        assert!(is_profile_name(PRIORITY_ONLY));
+        assert!(is_profile_name(ALARMS_ONLY));
+        assert!(!is_profile_name("\u{3f2d}\u{36db}\u{29e2}\u{2ab6}"));
+        assert!(!is_profile_name("Microsoft.QuietHoursProfile."));
+        assert!(!is_profile_name(
+            "Microsoft.QuietHoursProfile.Priority Only"
+        ));
+        assert!(!is_profile_name(""));
+    }
+
+    #[test]
+    fn a_garbled_read_is_never_journaled_or_sent_back() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        let before = journal.read();
+        // Windows answers a read with stray characters.
+        hours.user_sets("\u{3f2d}\u{36db}\u{29e2}\u{2ab6}");
+        assert!(matches!(
+            guard.profile(),
+            Err(QuietError::Unreadable { chars: 4 })
+        ));
+        assert!(guard.set(false, Manual).is_err());
+        assert_eq!(journal.read(), before);
+        let sets = hours.sets.get();
+        assert!(guard.restore().is_err());
+        assert_eq!(hours.sets.get(), sets);
+        // Windows reads right again: the switch and the exit work as before.
+        hours.user_sets(PRIORITY_ONLY);
+        guard.set(false, Manual)?;
+        assert_eq!(hours.now(), UNRESTRICTED);
+        Ok(())
+    }
+
+    #[test]
+    fn a_journal_holding_a_garbled_name_is_corrupt() -> TestResult {
+        let (_dir, journal) = store()?;
+        let mut bad = auto(UNRESTRICTED, PRIORITY_ONLY);
+        bad.put_back = Some("\u{3f2d}\u{36db}".to_owned());
+        journal.write(&bad)?;
+        assert_eq!(journal.read(), QuietRead::Corrupt);
+        let hours = FakeHours::new(PRIORITY_ONLY);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        guard.set(false, Auto)?;
+        guard.set(true, Auto)?;
+        assert_eq!(hours.now(), PRIORITY_ONLY);
         Ok(())
     }
 
