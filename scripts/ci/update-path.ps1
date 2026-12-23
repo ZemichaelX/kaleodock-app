@@ -10,7 +10,10 @@
 #      asks for the list and the installer, saying nothing about the PC.
 #   2. The Windows taskbar is back before the installer runs, the new
 #      version puts its dock on screen, and every setting is as it was.
-#   3. An update that crashes is undone: this version is back with the
+#   3. Another program that holds the hand-over's note (a virus scanner)
+#      undoes nothing and never leaves the PC without a dock: held as the
+#      new version comes up, and as the guard starts, briefly and for long.
+#   4. An update that crashes is undone: this version is back with the
 #      settings as they were, About says so, and it isn't offered again.
 param(
     # The older build's installer and this one's, each signed (.sig).
@@ -147,6 +150,49 @@ function Invoke-Update([string]$To) {
     return [pscustomobject]@{ Log = $script:sofar; TaskbarSeen = $script:taskbarSeen; Since = $since }
 }
 
+# --- a note another program holds (KD-093) ------------------------------------
+$updateDir = Join-Path $script:DataDir 'update'
+$trying = Join-Path $updateDir 'trying.json'
+function Open-Held([string]$Path) { [IO.File]::Open($Path, 'Open', 'Read', 'None') }
+# The dock has quit for this version, once more, and its guard starts: all
+# that the dock leaves for it (`Updates::prepare`), without a new download.
+# With -Held the note is held before the guard runs; returns the guard, the
+# log's length before it and that hold.
+function Start-Guard([switch]$Held) {
+    Start-Process -FilePath $script:dock -ArgumentList '--quit' -Wait -NoNewWindow
+    Wait-Until -TimeoutMs 15000 -What 'the dock gone' -Condition { (Get-Docks).Count -eq 0 } | Out-Null
+    $program = Split-Path $script:dock
+    foreach ($name in 'ready', 'previous') { New-Item -ItemType Directory -Force -Path (Join-Path $updateDir $name) | Out-Null }
+    Copy-Item $Newer (Join-Path $updateDir 'ready\setup.exe') -Force
+    foreach ($name in 'kaleo-dock.exe', 'kaleo-watchdog.exe') { Copy-Item (Join-Path $program $name) (Join-Path $updateDir 'previous') -Force }
+    $guard = Join-Path $updateDir 'kaleo-update-guard.exe'
+    Copy-Item $script:dock $guard -Force
+    Remove-Item (Join-Path $updateDir 'started.json') -Force -ErrorAction SilentlyContinue
+    Set-Content -Path $trying -Value (@{ from = $newVersion; to = $newVersion } | ConvertTo-Json -Compress) -Encoding utf8NoBOM -NoNewline
+    $since = Get-LogLength
+    $hold = if ($Held) { Open-Held $trying } else { $null }
+    $start = New-Object Diagnostics.ProcessStartInfo $guard
+    $start.ArgumentList.Add('--update-guard')
+    $start.ArgumentList.Add($program)
+    $start.WorkingDirectory = $script:DataDir
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardInput = $true
+    $process = [Diagnostics.Process]::Start($start)
+    # Ends with the dock's process, which is gone.
+    $process.StandardInput.Close()
+    return [pscustomobject]@{ Process = $process; Since = $since; Hold = $hold }
+}
+function Wait-Guard($Guard, [string]$What) {
+    Wait-Until -TimeoutMs 180000 -What "the guard, $What" -Condition { (Read-LogSince $Guard.Since) -match 'update: the guard is done' } | Out-Null
+    return Read-LogSince $Guard.Since
+}
+function Assert-OneDock($Guard, [string]$When) {
+    try { Wait-Until -TimeoutMs 60000 -What 'a dock on screen' -Condition { (Read-LogSince $Guard.Since) -match 'dock_visible_ms=' } | Out-Null } catch { }
+    Assert ((Read-LogSince $Guard.Since) -match 'dock_visible_ms=' -and (Get-Docks).Count -eq 1) "$When`: one dock is on screen (running: $((Get-Docks).Count))"
+    Assert (-not (Test-Path (Join-Path $updateDir 'failed.json'))) "$When`: the version isn't marked as one that didn't start"
+}
+
 $dockAt = Join-Path $script:DataDir 'update-test-dock.txt'
 $began = Get-LogLength
 try {
@@ -208,6 +254,46 @@ try {
     Assert (-not (Test-TaskbarVisible)) 'the taskbar is hidden again under the new dock'
     Assert-Kept $was 'after the update'
     Write-Host "  settings version $($was.version) -> $((Read-Settings).version)"
+
+    Write-Host '== The note is held as the new version comes up'
+    $was = Read-Settings
+    $guard = Start-Guard
+    $hold = $null
+    try {
+        # Closer than Wait-Until looks: the new dock takes the note as it shows.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ((Read-LogSince $guard.Since) -notmatch 'update: the installer ended') {
+            if ($clock.Elapsed.TotalMinutes -gt 3) { throw 'the installer never ended' }
+            Start-Sleep -Milliseconds 20
+        }
+        $hold = Open-Held $trying
+        Wait-Until -TimeoutMs 90000 -What 'the new dock' -Condition { (Read-LogSince $guard.Since) -match 'dock_visible_ms=' } | Out-Null
+        # Longer than the new version tries to take the note away.
+        Start-Sleep -Seconds 12
+        $log = Wait-Guard $guard 'with the note held all along'
+        Assert ($log -match 'update: the guard is done outcome=Updated') 'the guard heard of the new version all the same'
+    } finally { if ($hold) { $hold.Dispose() } }
+    Assert-OneDock $guard 'held as the new version came up'
+    Assert-Kept $was 'after a held note'
+
+    Write-Host '== The note is held as the guard starts, for 4 seconds'
+    $guard = Start-Guard -Held
+    try { Start-Sleep -Seconds 4 } finally { $guard.Hold.Dispose() }
+    $log = Wait-Guard $guard 'with the note held for a moment'
+    Assert ($log -match 'update: the guard is done outcome=Updated') 'the update went on'
+    Assert-OneDock $guard 'held for a moment'
+    try { Wait-Until -TimeoutMs 15000 -What 'the notes gone' -Condition { -not (Test-Path $trying) -and -not (Test-Path (Join-Path $updateDir 'started.json')) } | Out-Null } catch { }
+    Assert (-not (Test-Path $trying) -and -not (Test-Path (Join-Path $updateDir 'started.json'))) 'and left no notes behind'
+
+    Write-Host '== The note is held as the guard starts, and stays held'
+    $guard = Start-Guard -Held
+    try {
+        $log = Wait-Guard $guard 'with the note held for good'
+        Assert ($log -match 'update: the guard is done outcome=NothingDone' -and $log -notmatch 'update: the installer ended') 'nothing was installed'
+        Assert-OneDock $guard 'held for good'
+    } finally { $guard.Hold.Dispose() }
+    Assert ((Get-InstalledVersion) -like "$newVersion*") "installed: $(Get-InstalledVersion)"
+    $update = $guard
 
     Write-Host "== An update that doesn't start"
     Set-Content -Path $dockAt -Value $script:dock -NoNewline
