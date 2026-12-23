@@ -747,6 +747,7 @@ impl DockController {
         }
         self.arrival = Arrival::TookOver;
         startup::mark("drawn_on_screen");
+        watchdog::settled();
         crate::startup_step(crate::StartupStep::Painted);
         // Marked and logged when Explorer has done it (`TaskbarSettled`).
         self.hide_sent = Some(Instant::now());

@@ -12,17 +12,27 @@ use std::time::Duration;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum File {
     Settings,
+    /// Read, but a newer Kaleo Dock wrote it: this run has the user's
+    /// settings and keeps none of their changes (KD-064).
+    NewerSettings,
     Alarms,
 }
 
 /// The toast's title and text for `files`. Without the settings nothing is
-/// kept, so that says it all. Without the alarms' file the Alarm widgets
-/// still have their own list and ring: only what was missed isn't known.
+/// kept, so that says it all. A newer file's run has them but keeps no
+/// change, so it says how to change them. Without the alarms' file the
+/// Alarm widgets still have their own list and ring: only what was missed
+/// isn't known.
 fn words(files: &[File]) -> (&'static str, &'static str) {
     if files.contains(&File::Settings) {
         (
             "Kaleo Dock can\u{2019}t read your settings right now",
             "Quit and start it again. Nothing you change now is kept.",
+        )
+    } else if files.contains(&File::NewerSettings) {
+        (
+            "Your settings are from a newer Kaleo Dock",
+            "Update to change them.",
         )
     } else {
         (
@@ -53,7 +63,11 @@ pub fn tell(file: File) {
         files.push(file);
         files.len() == 1
     };
-    tracing::warn!(?file, "a file couldn't be read: this run leaves it alone");
+    if file == File::NewerSettings {
+        tracing::info!(?file, "a newer version wrote the file: this run leaves it alone");
+    } else {
+        tracing::warn!(?file, "a file couldn't be read: this run leaves it alone");
+    }
     if !first {
         return;
     }
@@ -71,7 +85,11 @@ pub fn tell(file: File) {
             // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
             let source = kaleo_core::notifications::Source::Trial;
             crate::notifications::post(source, title, text, Vec::new());
-            tracing::info!(?files, "the user was told that they couldn't be read");
+            if words(&[File::NewerSettings]).0 == title {
+                tracing::info!(?files, "the user was told that they are from a newer version");
+            } else {
+                tracing::info!(?files, "the user was told that they couldn't be read");
+            }
         });
     if let Err(err) = told {
         tracing::warn!(%err, "the user wasn't told which files couldn't be read");
@@ -91,5 +109,12 @@ mod tests {
         let alarms = words(&[File::Alarms]);
         assert!(alarms.0.contains("missed alarms"));
         assert!(!alarms.1.contains("kept"));
+        // KD-064: a newer file says how to change them, over the alarms'.
+        let newer = words(&[File::Alarms, File::NewerSettings]);
+        assert_eq!(
+            format!("{}. {}", newer.0, newer.1),
+            "Your settings are from a newer Kaleo Dock. Update to change them."
+        );
+        assert_eq!(words(&[File::NewerSettings, File::Settings]), settings);
     }
 }
