@@ -3,11 +3,13 @@ name: CI
 # Two tiers, so several chats' PRs fit the runners (docs/lanes.md).
 # Fast, on every PR and push: quality gates, the Windows build and
 # installer, and a short taskbar smoke test on a real Windows desktop.
-# Full, on pushes to `next` (once per batch of merged PRs) or by hand:
-# every other job below, from the safety matrix to the hour-long memory
-# runs. The 5.5-hour memory runs are not in a landing's run: they go by
-# hand with long_memory (docs/lanes.md), in a queue of their own, so a
-# landing never cancels them and never waits behind them.
+# Full, on pushes to `next` (once per group of merged PRs) or by hand:
+# every other job below, from the safety matrix to Performance. The memory
+# runs are not in a landing's run (the orchestrator, 23 Dec 2026: the
+# runners are the limit): the hour-long soaks and the probes go by hand
+# with memory, and the 5.5-hour runs with long_memory (docs/lanes.md), in
+# a queue of their own, so a landing never cancels them and never waits
+# behind them.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -19,15 +21,19 @@ on:
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
     inputs:
+      memory:
+        description: "Also run the memory soaks and probes (a group that touches memory)"
+        type: boolean
+        default: false
       long_memory:
-        description: "Also run the 5.5-hour memory runs (a build close to final)"
+        description: "Also run every memory run, the 5.5-hour ones too (a build close to final)"
         type: boolean
         default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
-  group: ci-${{ github.ref }}${{ inputs.long_memory && '-long-memory' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -129,6 +135,9 @@ jobs:
           New-Item -ItemType Directory -Force bench-build | Out-Null
           Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
           Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
+          # The license job's stand-in for the site: a test key, never the owner's.
+          cargo build --release -p kaleo-core --example license_server --features signing
+          Copy-Item target/release/examples/license_server.exe bench-build/license-server.exe
           New-Item -ItemType Directory -Force symbols/bench | Out-Null
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
@@ -319,7 +328,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/safety-asked-stalls.txt"
 
   installer-pages:
     name: Installer pages (checks and screenshots)
@@ -419,6 +428,35 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+
+  license-path:
+    # KD-017: a saved key whose token ran out is checked with the site and
+    # never taken for the trial's end, online, offline, re-activated and
+    # revoked, against a stand-in for the site (license-path.ps1).
+    name: License path (stand-in site)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Expired token, four ways
+        shell: pwsh
+        run: |
+          $bench = (Resolve-Path bench-build).Path
+          ./scripts/ci/license-path.ps1 -BenchDir $bench -Server (Join-Path $bench 'license-server.exe') -OutDir "$env:RUNNER_TEMP/license-path"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: license-path
+          path: ${{ runner.temp }}/license-path/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
 
   quiet-stall:
     # Windows' service can take minutes to answer. Each case makes it wait
@@ -610,7 +648,8 @@ jobs:
     # be met never left alone and once at most in use.
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Only by hand: a landing's run on `next` doesn't wait for them.
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
@@ -831,6 +870,28 @@ jobs:
           path: recorded/bench-build
           run-id: 49346026005
           github-token: ${{ github.token }}
+      # A build with the pale bar at the dock's top corners (KD-007):
+      # 8fb183a, the last build before every web view window lost its
+      # redirection surface (run 51383440448).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: barred/installer
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: barred/bench-build
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - name: The corner check sees the pale bar on 8fb183a
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem barred/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $old -BenchDir (Resolve-Path barred/bench-build) -Name '8fb183a' -OutDir "$env:RUNNER_TEMP/glitches" -Expect corners
+          exit $LASTEXITCODE
       - name: The watcher sees all four glitches on 787ee74
         shell: pwsh
         run: |

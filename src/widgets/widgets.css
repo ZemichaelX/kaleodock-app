@@ -2077,6 +2077,7 @@
 }
 
 .kd-weather-wait {
+  white-space: normal;
   color: var(--kd-ink-secondary);
 }
 
@@ -2522,6 +2523,11 @@
   min-height: 0;
 }
 
+/* At M the reason a link failed needs two lines under the field. */
+.kd-agenda[data-size="M"] .kd-agenda-form > .kd-w-label {
+  margin-bottom: -4px;
+}
+
 .kd-agenda-field {
   display: flex;
   flex: none;
@@ -2579,5 +2585,5 @@
 }
 
 .kd-agenda[data-size="S"] .kd-agenda-buttons > .kd-wbtn {
-  padding: 0 10px;
+  padding: 0 8px;
 }

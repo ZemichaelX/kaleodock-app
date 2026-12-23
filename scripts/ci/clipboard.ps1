@@ -222,12 +222,15 @@ try {
     Copy-Text "$marker paused"
     Start-Sleep -Seconds 3
     Invoke-WidgetButton '^Resume$'
+    # The press only reaches the page: the app resumes a moment later, and a
+    # copy from before that counts as made while paused. Pause is back once it has.
+    Wait-Until -TimeoutMs 5000 -What 'the history to resume' -Condition { @(Get-WidgetNames) -ccontains 'Pause' } | Out-Null
     Copy-Text "$marker resumed"
     Wait-Shown "$marker resumed"
     Assert (-not (Test-Shown "$marker paused")) 'what was copied while paused should not be there'
 
     # Pressed in the widget it is on the clipboard again, whole.
-    Invoke-WidgetButton "^Copy $marker one\."
+    Invoke-WidgetButton "^Copy $marker one, "
     Wait-Until -TimeoutMs 5000 -What 'the first text on the clipboard' -Condition { [Windows.Forms.Clipboard]::GetText() -eq "$marker one" } | Out-Null
 
     # Long enough for WebView2 to write its profile.

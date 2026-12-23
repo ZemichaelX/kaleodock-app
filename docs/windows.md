@@ -229,6 +229,16 @@ A window made any other way fails review: `surfaces.rs` is the only
 place a web view window is built, and every `CreateWindowExW` of ours is
 followed by `frameless::adopt`.
 
+### 5. A pale bar along the dock's top edge, past the rounded corners (KD-007)
+
+Seen in CI pictures and on the owner's PC (Windows 11, 125%, 5b3b640): 6 to 7 px high, square, wider than the glass's rounded corners, gone after an app icon is dragged. It adds a fixed colour to whatever is behind it: (7,25,116) became (198,230,255) at the left end, more to the right. That is Windows' classic inactive caption gradient, 191,205,219 to 215,228,242, drawn by GDI with alpha 0, which the compositor adds instead of blending.
+
+Why it was there: tao creates every top-level window with `WS_CAPTION`, and the frame only comes off in `frameless::adopt`, after WebView2 has been made. The window library's `set_theme` (the builder's `.theme(...)`) calls `DefWindowProc(WM_NCACTIVATE)` directly, past every subclass (the inventory above). With the caption still there, that paints an inactive caption into the window's own surface. About 22 px of caption from the window's top, less the 16 DIP room the clip cuts off, leaves the 6 to 7 px seen. Tauri clears a transparent window's own surface on each `WM_PAINT`, but the dock's clip is set without a redraw, so nothing painted over it until a drag took the clip off and the window was repainted.
+
+Fix: every web view window is made with no redirection surface (`no_redirection_bitmap(true)` in `surfaces::builder`, WS_EX_NOREDIRECTIONBITMAP). WebView2 draws through DirectComposition and doesn't need one, so the window has nothing of its own for Windows to paint a caption into, and nothing to clear. A diagnostic split on CI (kd007.rs, never landed) showed it: filling the dock's surface with magenta turned the bar magenta, so the bar was that surface; clearing it 1 s after the show took it away for good, so the clear inside WM_WINDOWPOSCHANGED came too early; and the dock made with no surface showed no bar at all. Every surface was then shot with and without one, light and dark (dock, menu, panel, tooltip, toast, Island, Settings, license window): the same to the pixel but for the bar, the pointer and the dock behind a toast or Settings.
+
+The glitch job fails when any pixel at the glass's two top corners, outside the rounded edge, is brighter than the backdrop by more than 24, judged right after each of six starts with the pointer away. The same check runs on 8fb183a, the last build with a surface, and must see the bar there (`-Expect corners`). It then looks at the 3x3 px at each top corner of a menu's, a toast's and the Island's windows (every surface is rounded by at least 8 px, so those pixels show the backdrop), and again at the dock and a menu after a theme change (apps and Windows dark) and a live scale change to 125%. The toast comes from the measurement build's `toast-cue`, the Island from its Do Not Disturb cue.
+
 ## Panels
 
 All panels and popups share one web view (`popups.rs`); the Control
