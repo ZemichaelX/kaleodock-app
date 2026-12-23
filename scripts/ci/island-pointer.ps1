@@ -469,6 +469,24 @@ function Invoke-Action([string]$Action, $Point) {
 # `drag` allows any number of moves, three or more.
 function Get-Problems([string]$Action, [string[]]$Lines, $Point) {
     $problems = @()
+    # A move with the button held at the very place of the press, 0 px
+    # from it, is Windows' own: it sends one to the window that has the
+    # mouse when another window comes or goes under a still pointer (run
+    # 158953747689 at 150%, and 158512545640 at 175%). No program starts a
+    # drag on it. It is left out of a click, and only it: a move to any
+    # other place, a press or a release too many, still fails.
+    if ($Action -ne 'drag') {
+        $press = ''
+        $kept = foreach ($line in $Lines) {
+            if ($line -match '^down \S+ \d+ (-?\d+,-?\d+)$') { $press = $Matches[1] }
+            if ($press -and $line -match '^drag \S+ (-?\d+,-?\d+)$' -and $Matches[1] -eq $press) {
+                Write-Host "    left out: a move of 0 px at the press ($line)"
+                continue
+            }
+            $line
+        }
+        $Lines = @($kept)
+    }
     $what = @($Lines | ForEach-Object { ($_ -replace ' -?\d+,-?\d+$', '') })
     $wanted = switch ($Action) {
         'left' { , @('down L 1', 'up L') }
