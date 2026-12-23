@@ -10,7 +10,9 @@ use std::process::{Command, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use taskbar_guard::windows::process::{WatchedProcess, current_creation_time};
+use std::sync::OnceLock;
+
+use taskbar_guard::windows::process::{Settled, WatchedProcess, current_creation_time};
 use tracing::{info, warn};
 use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
@@ -72,9 +74,29 @@ pub struct Starting {
     begun_at_ms: Option<u64>,
 }
 
+/// The word to the watchdog that this start is over ([`settled`]). Made
+/// before the watchdog starts, so it is there when the watchdog looks.
+static SETTLED: OnceLock<Option<Settled>> = OnceLock::new();
+
+/// This start is over: the dock has drawn, or the app runs without one.
+/// Until then the watchdog gives the start 20 s (KD-065): a start that
+/// hangs, WebView2 never answering, must not leave the taskbar hidden
+/// behind nothing. Calling it again does nothing more.
+pub fn settled() {
+    if let Some(Some(settled)) = SETTLED.get()
+        && !settled.set()
+    {
+        warn!("watchdog: couldn't say the start is over; it may end this copy at 20 s");
+    }
+}
+
 /// Starts launching the watchdog in the background and returns at once.
 pub fn start(exe: PathBuf) -> std::io::Result<Starting> {
     let begun_at_ms = super::startup::process_age_ms();
+    let made = SETTLED.get_or_init(Settled::create).is_some();
+    if !made {
+        warn!("watchdog: no start-over event; the watchdog won't time this start");
+    }
     let first = {
         let exe = exe.clone();
         std::thread::Builder::new()

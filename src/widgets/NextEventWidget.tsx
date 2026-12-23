@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
-import type { AgendaView, CalendarView, WidgetSize } from "../ipc/bindings";
+import type { AgendaView, CalendarView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent, Words } from "./agenda";
 import { useMinute } from "./useMinute";
@@ -11,6 +11,8 @@ import {
   eventsOf,
   freeAfter,
   laterEvents,
+  leftText,
+  linkProblem,
   nextEvent,
   span,
   untilWord,
@@ -21,8 +23,8 @@ import {
 export interface AgendaCore {
   read: () => Promise<AgendaView | null>;
   listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
-  /** Reads the calendar at the link and keeps it; null when it didn't load. */
-  connect: (link: string) => Promise<AgendaView | null>;
+  /** Reads the calendar at the link and keeps it. */
+  connect: (link: string) => Promise<LinkAnswer>;
   /** The link on the clipboard, if it holds one. */
   paste: () => Promise<string | null>;
   remove: () => Promise<void>;
@@ -38,9 +40,6 @@ interface NextEventWidgetProps {
   agenda?: AgendaView;
   now?: number;
 }
-
-const FAILED =
-  "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
 
 /**
  * The link form (Figma 478:30087, "Other"): the link field, Back and
@@ -61,9 +60,11 @@ export function LinkForm({
   onDone: () => void;
 }) {
   const [link, setLink] = useState(first);
-  const [state, setState] = useState<"idle" | "reading" | "failed">(
-    first === "" ? "idle" : "reading",
-  );
+  const [state, setState] = useState<
+    "idle" | "reading" | Exclude<LinkAnswer, "connected">
+  >(first === "" ? "idle" : "reading");
+  const problem =
+    state === "idle" || state === "reading" ? null : linkProblem(state, size);
   const field = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
 
@@ -80,10 +81,10 @@ export function LinkForm({
   useEffect(() => {
     if (first === "") return undefined;
     let live = true;
-    void core.connect(first).then((view) => {
+    void core.connect(first).then((answer) => {
       if (!live) return;
-      if (view) onDone();
-      else setState("failed");
+      if (answer === "connected") onDone();
+      else setState(answer);
     });
     return () => {
       live = false;
@@ -92,10 +93,10 @@ export function LinkForm({
 
   const connect = (asked: string) => {
     setState("reading");
-    void core.connect(asked).then((view) => {
+    void core.connect(asked).then((answer) => {
       if (!mounted.current) return;
-      if (view) onDone();
-      else setState("failed");
+      if (answer === "connected") onDone();
+      else setState(answer);
     });
   };
 
@@ -114,7 +115,7 @@ export function LinkForm({
       {size !== "S" && <span className="kd-w-label">Secret iCal link</span>}
       <label
         className="kd-agenda-field"
-        data-failed={state === "failed" ? "" : undefined}
+        data-failed={problem ? "" : undefined}
       >
         <Icon name="link" size={16} />
         <input
@@ -129,20 +130,16 @@ export function LinkForm({
           readOnly={state === "reading"}
           onChange={(event) => {
             setLink(event.target.value);
-            if (state === "failed") setState("idle");
+            if (problem) setState("idle");
           }}
         />
       </label>
       <span
         className="kd-w-caption kd-agenda-note"
         role="status"
-        data-failed={state === "failed" ? "" : undefined}
+        data-failed={problem ? "" : undefined}
       >
-        {state === "reading"
-          ? "Reading the calendar..."
-          : state === "failed"
-            ? FAILED
-            : ""}
+        {state === "reading" ? "Reading the calendar..." : problem}
       </span>
       <div className="kd-agenda-buttons">
         {connected && size !== "S" && (
@@ -166,7 +163,7 @@ export function LinkForm({
           data-primary=""
           disabled={state === "reading"}
         >
-          {state === "failed" ? "Try again" : "Connect"}
+          {problem ? "Try again" : "Connect"}
         </button>
       </div>
     </form>
@@ -178,15 +175,19 @@ export function AddCalendar({
   size,
   icon,
   head,
+  left,
   onPaste,
 }: {
   size: WidgetSize;
   icon: IconName;
   head: string;
+  /** The removed calendar's link, when it could not be deleted. */
+  left: LinkLeft | null | undefined;
   onPaste: () => void;
 }) {
-  const body =
-    size === "S"
+  const body = left
+    ? leftText(left, size)
+    : size === "S"
       ? "Paste your secret iCal link from Google or Outlook."
       : size === "M"
         ? "Paste the secret iCal address from your Google Calendar or Outlook settings."
@@ -207,6 +208,7 @@ export function AddCalendar({
           </>
         )}
         <span
+          role={left ? "status" : undefined}
           className={
             size === "L"
               ? "kd-w-body kd-agenda-quiet"
@@ -472,6 +474,7 @@ export function NextEventWidget({
           size={size}
           icon="calendar-clock"
           head={size === "S" ? "Next" : "Next event"}
+          left={view?.linkLeft}
           onPaste={paste}
         />
       </div>

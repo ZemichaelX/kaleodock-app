@@ -2,6 +2,7 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -45,13 +46,26 @@ impl Journal {
     }
 }
 
+/// How long [`JournalStore::read_patiently`] keeps trying a journal that
+/// can't be read: another program (a backup, an antivirus scan) may hold it
+/// for a moment, as one did at a quit (KD-080).
+pub const READ_WITHIN: Duration = Duration::from_secs(1);
+
+/// How often [`JournalStore::read_patiently`] tries again.
+const READ_AGAIN_AFTER: Duration = Duration::from_millis(50);
+
 /// Result of reading the journal. A corrupt journal is a real state, not an
 /// error: it still means "the taskbar was changed and must be restored".
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JournalRead {
     Missing,
     Valid(Journal),
+    /// Read, and broken: not JSON, or a version this build doesn't know.
     Corrupt,
+    /// There, but Windows wouldn't give its bytes (held by another program,
+    /// or no access). Says nothing about the user's setting, so nothing may
+    /// be decided from it (KD-080).
+    Unreadable,
 }
 
 /// The journal file on disk.
@@ -81,12 +95,20 @@ impl JournalStore {
     pub fn read(&self) -> JournalRead {
         match std::fs::read(&self.path) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => JournalRead::Missing,
-            Err(_) => JournalRead::Corrupt,
+            Err(_) => JournalRead::Unreadable,
             Ok(bytes) => match serde_json::from_slice::<Journal>(&bytes) {
                 Ok(journal) if journal.version == JOURNAL_VERSION => JournalRead::Valid(journal),
                 _ => JournalRead::Corrupt,
             },
         }
+    }
+
+    /// Reads the journal, trying again for up to [`READ_WITHIN`] while it
+    /// can't be read. Whatever it reads last is the answer, `Unreadable`
+    /// included.
+    #[must_use]
+    pub fn read_patiently(&self) -> JournalRead {
+        patiently(|| self.read(), READ_WITHIN)
     }
 
     pub fn write(&self, journal: &Journal) -> io::Result<()> {
@@ -100,6 +122,19 @@ impl JournalStore {
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
             other => other,
         }
+    }
+}
+
+/// Calls `read` until it gives something other than `Unreadable`, or
+/// `within` has passed.
+fn patiently(mut read: impl FnMut() -> JournalRead, within: Duration) -> JournalRead {
+    let begun = Instant::now();
+    loop {
+        let found = read();
+        if found != JournalRead::Unreadable || begun.elapsed() >= within {
+            return found;
+        }
+        std::thread::sleep(READ_AGAIN_AFTER);
     }
 }
 
@@ -138,5 +173,54 @@ mod tests {
         std::fs::write(store.path(), br#"{"version":1,"original_autohide":true}"#)?;
         assert_eq!(store.read(), JournalRead::Valid(Journal::new(true)));
         Ok(())
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_read_is_not_called_broken() -> io::Result<()> {
+        let (_dir, store) = store()?;
+        // A directory in its place: there, and no bytes to be had.
+        std::fs::create_dir(store.path())?;
+        assert_eq!(store.read(), JournalRead::Unreadable);
+        let begun = Instant::now();
+        assert_eq!(store.read_patiently(), JournalRead::Unreadable);
+        assert!(begun.elapsed() >= READ_WITHIN);
+        Ok(())
+    }
+
+    #[test]
+    fn a_patient_read_takes_the_journal_once_it_is_free() {
+        let mut tries = 0;
+        let found = patiently(
+            || {
+                tries += 1;
+                if tries < 4 {
+                    JournalRead::Unreadable
+                } else {
+                    JournalRead::Valid(Journal::new(true))
+                }
+            },
+            READ_WITHIN,
+        );
+        assert_eq!(found, JournalRead::Valid(Journal::new(true)));
+        assert_eq!(tries, 4);
+    }
+
+    #[test]
+    fn a_patient_read_answers_at_once_when_nothing_holds_the_journal() {
+        for answer in [
+            JournalRead::Missing,
+            JournalRead::Corrupt,
+            JournalRead::Valid(Journal::restored(false)),
+        ] {
+            let mut tries = 0;
+            let found = patiently(
+                || {
+                    tries += 1;
+                    answer
+                },
+                READ_WITHIN,
+            );
+            assert_eq!((found, tries), (answer, 1));
+        }
     }
 }
