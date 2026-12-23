@@ -39,6 +39,8 @@ mod library;
 mod license;
 #[cfg(windows)]
 mod menu;
+#[cfg(any(windows, test))]
+mod not_read;
 #[cfg(windows)]
 mod notifications;
 #[cfg(windows)]

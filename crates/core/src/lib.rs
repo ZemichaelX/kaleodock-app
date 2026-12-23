@@ -35,6 +35,7 @@ pub mod notes;
 pub mod notifications;
 pub mod online;
 pub mod page_crash;
+pub mod patient;
 pub mod peek;
 pub mod preview;
 pub mod ram;

@@ -5,17 +5,9 @@
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
-use kaleo_core::notifications::Source;
 use kaleo_core::settings::{LoadOutcome, Settings, SettingsStore, SettingsWriter};
-use kaleo_core::win::cover;
-use tracing::{info, warn};
-
-const NOT_READ: &str = "Kaleo Dock can\u{2019}t read your settings right now";
-const NOT_READ_DO: &str = "Quit and start it again. Nothing you change now is kept.";
-const SAY_AFTER_START: Duration = Duration::from_secs(5);
-const SAY_AGAIN: Duration = Duration::from_mins(1);
+use tracing::warn;
 
 static WRITER: OnceLock<Option<SettingsWriter>> = OnceLock::new();
 static SHUT: AtomicBool = AtomicBool::new(false);
@@ -39,28 +31,10 @@ pub fn not_all_known() -> bool {
     NOT_ALL.load(Ordering::SeqCst)
 }
 
-/// Says once that this run doesn't have the user's settings, if so. Once
-/// the dock is there, and not over a full-screen app or while Do Not
-/// Disturb is on: a toast nobody sees says nothing.
+/// Says once that this run doesn't have the user's settings, if so.
 pub fn say_if_shut() {
-    if !is_shut() {
-        return;
-    }
-    let told = std::thread::Builder::new()
-        .name("settings-toast".into())
-        .spawn(|| {
-            std::thread::sleep(SAY_AFTER_START);
-            while crate::tray::current().is_some_and(|tray| tray.quiet.on)
-                || cover::shell_sees_fullscreen()
-            {
-                std::thread::sleep(SAY_AGAIN);
-            }
-            // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
-            crate::notifications::post(Source::Trial, NOT_READ, NOT_READ_DO, Vec::new());
-            info!("settings: the user was told that they couldn't be read");
-        });
-    if let Err(err) = told {
-        warn!(%err, "settings: the user wasn't told that they couldn't be read");
+    if is_shut() {
+        crate::not_read::tell(crate::not_read::File::Settings);
     }
 }
 
