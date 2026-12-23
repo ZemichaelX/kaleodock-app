@@ -441,7 +441,9 @@ fn start_notifications(app: &tauri::AppHandle) {
                     Ok(())
                 }
                 // The bell and the list have no window yet.
-                Told::Bell(_) | Told::Action { .. } => Ok(()),
+                // Nor is the Notifications widget placed yet: once it is,
+                // the pages that show it hear `Told::Widget`.
+                Told::Bell(_) | Told::Action { .. } | Told::Widget => Ok(()),
             };
             if let Err(err) = sent {
                 tracing::warn!(%err, "notifications: a page was not told");
