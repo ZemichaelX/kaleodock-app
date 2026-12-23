@@ -24,6 +24,8 @@ pub enum GuardError {
     ShellCall { call: &'static str },
     #[error("could not write the restore journal")]
     Journal(#[source] io::Error),
+    #[error("the taskbar is not on screen yet")]
+    NotShown,
 }
 
 /// The Windows taskbar, behind a trait so the guard logic is tested on any OS.
@@ -126,6 +128,9 @@ pub enum Verify {
         live: bool,
         saved: Option<bool>,
     },
+    /// The primary taskbar is not on screen (or there is no taskbar window
+    /// yet), so the show was asked for again. Not verified.
+    NotShown,
 }
 
 pub struct TaskbarGuard<S, R> {
@@ -216,15 +221,46 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
                 .map_err(GuardError::Journal)?;
         }
         shown?;
-        if target.is_none() {
-            // The safety net is only needed while a journal exists.
+        let shown = self.wait_shown(begun);
+        if target.is_none() && matches!(shown, Shown::Visible { .. }) {
+            // The safety net is only needed while a journal exists, or while
+            // the taskbar has not been seen on screen.
             let _ = self.recovery.disarm();
         }
         Ok(RestoreReport {
             autohide_restored_to: target,
             journal_was_corrupt,
-            shown: self.wait_shown(begun),
+            shown,
         })
+    }
+
+    /// Before a restore that wasn't verified ends: the sign-in safety net is
+    /// armed again while a journal is left or the taskbar isn't seen.
+    /// Windows deletes a `RunOnce` value before it runs it, so a sign-in
+    /// restore that failed would otherwise leave none.
+    ///
+    /// # Errors
+    /// When the safety net can't be written.
+    pub fn keep_net(&self) -> io::Result<()> {
+        if self.journal.read() == JournalRead::Missing && self.shell.primary_visible() == Some(true)
+        {
+            return Ok(());
+        }
+        self.recovery.arm()
+    }
+
+    /// After a restore that did not see the taskbar: whether it is on
+    /// screen now. If it is not, the show is asked for again. If it is and
+    /// there is no journal, the sign-in safety net goes, as in `restore`.
+    pub fn seen_now(&self) -> bool {
+        if self.shell.primary_visible() == Some(true) {
+            if self.journal.read() == JournalRead::Missing {
+                let _ = self.recovery.disarm();
+            }
+            return true;
+        }
+        let _ = self.shell.show_all();
+        false
     }
 
     /// Waits, until [`SHOW_WITHIN`] after `begun`, to see the primary
@@ -262,6 +298,11 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
             JournalRead::Valid(journal) if journal.restored => journal.original_autohide,
             JournalRead::Valid(_) | JournalRead::Corrupt => return Ok(Verify::Hidden),
         };
+        // Auto-hide holding is not enough: the taskbar must be seen too.
+        if self.shell.primary_visible() != Some(true) {
+            let _ = self.shell.show_all();
+            return Ok(Verify::NotShown);
+        }
         let live = self.shell.is_autohide()?;
         let saved = self.shell.saved_autohide();
         if live == want && saved.is_none_or(|saved| saved == want) {
@@ -272,9 +313,13 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     }
 
     /// Ends a verified restore: the journal and the sign-in safety net go.
-    /// Does nothing unless the journal is a restore.
+    /// Does nothing unless the journal is a restore, and refuses
+    /// ([`GuardError::NotShown`]) while the primary taskbar is not on screen.
     pub fn finish(&self) -> Result<(), GuardError> {
         if matches!(self.journal.read(), JournalRead::Valid(journal) if journal.restored) {
+            if self.shell.primary_visible() != Some(true) {
+                return Err(GuardError::NotShown);
+            }
             // The safety net goes first: once the journal is gone, anyone
             // looking sees a finished restore.
             let _ = self.recovery.disarm();
@@ -711,6 +756,88 @@ mod tests {
         assert!(
             shell.autohide.get(),
             "verify never undoes a running dock's hide"
+        );
+        Ok(())
+    }
+
+    /// Explorer that never shows the taskbar again, however often it is
+    /// asked: nothing may count the restore as done.
+    #[test]
+    fn a_taskbar_never_seen_keeps_the_journal_and_the_safety_net() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        shell.late_shows.set(u32::MAX);
+        let report = guard.restore()?;
+        assert!(matches!(report.shown, Shown::NotVisible { .. }));
+        assert!(!shell.autohide.get(), "auto-hide is put back all the same");
+        for _ in 0..20 {
+            assert!(!guard.seen_now());
+            assert_eq!(guard.verify()?, Verify::NotShown);
+        }
+        assert!(matches!(guard.finish(), Err(GuardError::NotShown)));
+        assert_eq!(
+            fx.journal.read(),
+            JournalRead::Valid(Journal::restored(false))
+        );
+        assert!(recovery.armed.get(), "the sign-in safety net stays");
+        // A second restore, with no journal left to read, keeps it too.
+        fx.journal.remove()?;
+        guard.restore()?;
+        assert!(recovery.armed.get());
+        // Once Explorer shows it, the restore can finish.
+        shell.late_shows.set(0);
+        assert!(!guard.seen_now(), "this look asks; Explorer acts on it");
+        assert!(guard.seen_now());
+        assert!(!recovery.armed.get());
+        Ok(())
+    }
+
+    #[test]
+    fn a_sign_in_restore_that_isnt_verified_arms_the_net_again() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        // Windows deletes the RunOnce value before it runs it.
+        recovery.armed.set(false);
+        shell.late_shows.set(u32::MAX);
+        guard.restore()?;
+        guard.keep_net()?;
+        assert!(recovery.armed.get(), "not seen: the net is back");
+        // Seen, but the journal is left (not verified yet): armed too.
+        shell.late_shows.set(0);
+        assert!(!guard.seen_now());
+        recovery.armed.set(false);
+        guard.keep_net()?;
+        assert!(recovery.armed.get(), "a journal is left: the net is back");
+        // Seen with no journal: nothing to keep.
+        fx.journal.remove()?;
+        recovery.armed.set(false);
+        guard.keep_net()?;
+        assert!(!recovery.armed.get());
+        Ok(())
+    }
+
+    #[test]
+    fn no_taskbar_window_is_not_verified() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        guard.restore()?;
+        shell.available.set(false);
+        assert_eq!(guard.verify()?, Verify::NotShown);
+        assert!(!guard.seen_now());
+        assert!(matches!(guard.finish(), Err(GuardError::NotShown)));
+        assert!(recovery.armed.get());
+        assert_eq!(
+            fx.journal.read(),
+            JournalRead::Valid(Journal::restored(false))
         );
         Ok(())
     }

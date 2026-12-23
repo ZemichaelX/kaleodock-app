@@ -63,11 +63,13 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
     )
 }
 
-/// With the dock off (the trial is over with no key), this copy holds the
-/// instance lock for its whole life, so the previous copy's watchdog leaves
-/// the restore it started to this copy: checks, on a thread of its own,
-/// that Windows kept the user's auto-hide setting, then removes the
-/// journal. The dock never hides the taskbar in this copy (a key entered
+/// With the dock off (the trial is over with no key, or a saved key waits
+/// for the site), this copy holds the instance lock for its whole life, so
+/// the previous copy's watchdog leaves the restore it started to this copy.
+/// On a thread of its own: a journal that still says hidden (the dock and
+/// its watchdog were both killed, KD-034) is restored first, as no dock
+/// will start here to take it over; then it checks that Windows kept the
+/// user's auto-hide setting, and removes the journal. The dock never hides the taskbar in this copy (a key entered
 /// here starts a new one), so nothing else changes the journal meanwhile.
 fn verify_restore_later() {
     let spawned = std::thread::Builder::new()
@@ -80,6 +82,15 @@ fn verify_restore_later() {
 
 fn verify_restore() {
     let guard = new_guard();
+    if matches!(guard.verify(), Ok(Verify::Hidden)) {
+        match guard.restore() {
+            Ok(report) => info!(
+                ?report,
+                "the dock stays off; the taskbar a copy left hidden is restored"
+            ),
+            Err(err) => error!(%err, "the dock stays off, and the taskbar could not be restored"),
+        }
+    }
     let mut settle = Settle::default();
     let mut delay = settle.delay();
     loop {
@@ -88,6 +99,10 @@ fn verify_restore() {
             Ok(Verify::Held { .. }) => true,
             Ok(Verify::Reapplied { want, live, saved }) => {
                 warn!(want, live, ?saved, "auto-hide did not hold; set it again");
+                false
+            }
+            Ok(Verify::NotShown) => {
+                warn!("the taskbar is not on screen; asked again, not verified yet");
                 false
             }
             // Nothing left to verify.
