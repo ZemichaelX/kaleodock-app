@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{Added, FAR_ABOVE, Placing, WidgetKind, WidgetLayout, WidgetSize};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -62,10 +62,6 @@ struct State {
     calendar: Option<CalendarView>,
 }
 
-/// Above any number the user's own widgets have: where new ones begin when
-/// not all of those are known ([`crate::settings_write::not_all_known`]).
-const FAR_ABOVE: u32 = 1_000_000;
-
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
@@ -84,9 +80,9 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         .filter(|item| item.kind == WidgetKind::Alarm);
     if crate::settings_write::is_shut() {
         crate::local::ring::leave_kept();
-    } else {
-        crate::local::ring::start(app, alarms.map(|item| item.id).collect());
     }
+    let known = !crate::settings_write::not_all_known();
+    crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;

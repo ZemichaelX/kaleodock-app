@@ -496,6 +496,11 @@ pub struct WidgetLayout {
     pub waiting: Vec<u32>,
 }
 
+/// Above any number the user's own widgets have: where new ones begin in a
+/// run that doesn't know all of those (its settings couldn't be read, or are
+/// from a newer version). That run saves no widgets.
+pub const FAR_ABOVE: u32 = 1_000_000;
+
 /// A widget just added, by id: whether it is out, or waits for room.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Added {
