@@ -2,7 +2,8 @@
 # (Alt+1 to Alt+7, Alt+0) switch them, each has its own widgets, Alt+0
 # brings the Desktop back exactly as it was, and Do Not Disturb from a Scene
 # is Kaleo's own change: put back when the Scene is left and on every way
-# out, unless it was the user's (docs/decisions.md). Windows' setting is
+# out, unless it was the user's (docs/decisions.md). A Scene also turns on
+# by itself, with an app and at a time, and goes again. Windows' setting is
 # read back through the same shell object its own button uses. Exits
 # non-zero on any failure.
 param(
@@ -171,6 +172,51 @@ Record 'Night is still on at the next start, and Quit puts Do Not Disturb back' 
     Stop-Dock $script:Dock $run.Process
     Wait-Profile $Off 'put back on Quit'
     Assert (Test-TaskbarVisible) 'the taskbar should be back'
+}
+
+# Leaves the Desktop on and one Scene with a rule of its own.
+function Set-When([string]$Scene, $When) {
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{ $Scene = @{ quiet = $false; when = $When } } }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+
+function Wait-Scene($Expected, [int]$TimeoutMs, [string]$What) {
+    Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition {
+        $now = Read-Settings
+        $null -ne $now -and $now.scenes.on -eq $Expected
+    } | Out-Null
+}
+
+$chosen = Join-Path $env:WINDIR 'System32\charmap.exe'
+$app = @{ kind = 'app'; key = "path:$($chosen.ToLowerInvariant())"; name = 'Character Map' }
+
+Record 'An app brings its Scene, and closing it brings the Desktop back' {
+    Set-When 'code' $app
+    $run = Start-SceneDock
+    Assert ($null -eq (Read-Settings).scenes.on) 'no Scene before the app is open'
+    $opened = Start-Process $chosen -PassThru
+    Wait-Scene 'code' 15000 'Code with its app'
+    Stop-Process -Id $opened.Id -Force
+    Wait-Scene $null 15000 'the Desktop after it'
+    # Left by hand while the app is open: it stays left.
+    $opened = Start-Process $chosen -PassThru
+    Wait-Scene 'code' 15000 'Code with its app again'
+    Switch-Scene 0 $null
+    Start-Sleep -Seconds 5
+    Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
+    Stop-Process -Id $opened.Id -Force
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'A time brings its Scene and takes it away' {
+    $minute = [int][math]::Floor([datetime]::Now.TimeOfDay.TotalMinutes)
+    Set-When 'chill' @{ kind = 'time'; from = ($minute + 2) % 1440; to = ($minute + 4) % 1440 }
+    $run = Start-SceneDock
+    Assert ($null -eq (Read-Settings).scenes.on) 'no Scene before its time'
+    Wait-Scene 'chill' 240000 'Chill at its time'
+    Wait-Scene $null 240000 'the Desktop after it'
+    Stop-Dock $script:Dock $run.Process
 }
 
 [KaleoCi.Quiet]::Set($userProfile)
