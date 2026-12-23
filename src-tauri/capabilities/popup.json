@@ -48,6 +48,12 @@
     "allow-set-output",
     "allow-set-preview-hovered",
     "allow-set-radio",
-    "allow-set-volume"
+    "allow-set-volume",
+    "allow-notifications-list",
+    "allow-notifications-list-closed",
+    "allow-notifications-clear",
+    "allow-notifications-clear-all",
+    "allow-notifications-open-access",
+    "allow-notifications-open-settings"
   ]
 }

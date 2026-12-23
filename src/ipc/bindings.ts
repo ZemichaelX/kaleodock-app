@@ -328,6 +328,25 @@ export const commands = {
 	 *  the switch.
 	 */
 	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**  The bell's state now, for the tray's tile when its page loads. */
+	notificationsBell: (options?: InvokeOptions) => __TAURI_INVOKE<BellState>("notifications_bell", undefined, options),
+	/**
+	 *  The bell's list. With `read`, Windows is asked now, and only with the
+	 *  user's notification access on: the list was opened, or the user closed
+	 *  a group or pressed Clear all in it. Without, the list is what that
+	 *  read found, with Kaleo's own as they are now. Off the UI thread:
+	 *  Windows can take a moment.
+	 */
+	notificationsList: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsList_Serialize | null>("notifications_list", { read }, options),
+	/**  The bell's list was closed: what Windows held when it opened is dropped. */
+	notificationsListClosed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_list_closed", undefined, options),
+	/**
+	 *  Clear all in the bell's list: Kaleo's own and, with access, Windows'
+	 *  too, as Windows' own notification centre does. Off the UI thread.
+	 */
+	notificationsClearAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear_all", undefined, options),
+	/**  Windows' notification settings. */
+	notificationsOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_settings", undefined, options),
 	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
@@ -853,6 +872,7 @@ export const events = {
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
+	notificationBell: makeEvent<NotificationBell, NotificationBell>("notification-bell"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -1122,6 +1142,13 @@ export type BatteryWidgetView_Serialize = {
 	health: number | null,
 	cycles: number | null,
 };
+
+/**
+ *  The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ *  new, so many of Kaleo's own since the list was last open, or Do Not
+ *  Disturb on.
+ */
+export type BellState = "none" | { unread: number } | "doNotDisturb";
 
 /**  One item in the Recycle Bin. */
 export type BinFileView = {
@@ -3244,6 +3271,13 @@ export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 export type NotificationAccess = "allowed" | "denied";
 
 /**
+ *  The bell changed: one of Kaleo's own came or went, the list was
+ *  opened, or Do Not Disturb switched. The tray's tile shows it, and an
+ *  open list asks for its view again with `read` false.
+ */
+export type NotificationBell = BellState;
+
+/**
  *  Which notification a line of the Notifications widget is: one of
  *  Kaleo's or one of Windows'.
  */
@@ -3265,6 +3299,53 @@ export type NotificationToast_Serialize = ToastNote | null;
  *  again with `read` false.
  */
 export type NotificationsChanged = null;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup = NotificationsGroup_Serialize | NotificationsGroup_Deserialize;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Deserialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Serialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  One line of the bell's list (`kaleo_core::notifications::Item`). */
+export type NotificationsItem = {
+	key: NotificationKey,
+	title: string,
+	body: string,
+	/**  "now", "2 min", "1 h", "3 d". */
+	age: string,
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList = NotificationsList_Serialize | NotificationsList_Deserialize;
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Deserialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	groups: NotificationsGroup_Deserialize[],
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Serialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	groups: NotificationsGroup_Serialize[],
+};
 
 /**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
 export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;

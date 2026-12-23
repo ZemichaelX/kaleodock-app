@@ -155,6 +155,7 @@
     "allow-read-gpu",
     "allow-read-disks",
     "allow-read-capacity",
-    "allow-open-settings-tile"
+    "allow-open-settings-tile",
+    "allow-notifications-bell"
   ]
 }
