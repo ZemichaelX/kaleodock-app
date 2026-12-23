@@ -214,7 +214,10 @@ mod left {
     const EARLIER: &str = "sleep-volume.left-";
 
     fn earlier(name: &str) -> bool {
-        name.starts_with(EARLIER) && name.ends_with(".txt")
+        name.starts_with(EARLIER)
+            && Path::new(name)
+                .extension()
+                .is_some_and(|ending| ending == "txt")
     }
 
     /// Every volume that is still to be put back, the newest first: a later
@@ -623,10 +626,10 @@ mod win {
 
         /// The volume as it was before the fade.
         fn end(&mut self) {
-            if let Some((volume, fade)) = self.on.take() {
-                if put_back(&volume, &fade) == Back::Done {
-                    left::done(&dir());
-                }
+            if let Some((volume, fade)) = self.on.take()
+                && put_back(&volume, &fade) == Back::Done
+            {
+                left::done(&dir());
             }
             self.given_up = false;
         }
@@ -790,6 +793,7 @@ mod tests {
         let file = dir.path().join("sleep-volume.txt");
         let hold = crate::local::kept::testing::Hold::new(&file);
         assert_eq!(asked(dir.path(), &["speakers"]), []);
+        assert_eq!(left::files(dir.path()).len(), 1, "it stays");
         drop(hold);
         // The next timer, or the next start.
         assert_eq!(asked(dir.path(), &["speakers"]), [crashed]);
@@ -816,7 +820,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let headset = fade("headset", 0.5, 0.05);
         left::keep(dir.path(), &headset).unwrap();
-        assert_eq!(asked(dir.path(), &["speakers"]), [headset.clone()]);
+        assert_eq!(
+            asked(dir.path(), &["speakers"]),
+            std::slice::from_ref(&headset)
+        );
         // The headset isn't here: a fade on the speakers comes and goes.
         left::make_room(dir.path()).unwrap();
         left::keep(dir.path(), &fade("speakers", 0.8, 0.4)).unwrap();
