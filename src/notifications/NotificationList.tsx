@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef } from "react";
+import { useRef } from "react";
 import { Icon } from "../design/Icon";
-import { firstControl, useFirstFocus } from "./focus";
+import { useFirstFocus, useFocusAfterRemoval } from "./focus";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
 import "./notifications.css";
 
@@ -91,32 +91,17 @@ export function NotificationList({
   useFirstFocus(root, takeFocus, true);
 
   // A dismissed group takes its X with it, and the X had the focus. It
-  // goes to the X of the group that takes its place (the next one, or the
-  // one before if it was the last), or to the first control when no
-  // group is left: never to the page, where the keyboard is lost.
-  const left = useRef<{ key: string | null; at: number } | null>(null);
-  const keys = view.groups.map(groupKey);
-  const named = keys.join("\n");
-  useLayoutEffect(() => {
-    const gone = left.current;
-    const card = root.current;
-    if (!gone || !card) return;
-    // Still listed: Windows has not answered yet.
-    if (gone.key === null ? named !== "" : named.split("\n").includes(gone.key)) return;
-    left.current = null;
-    const closes = card.querySelectorAll<HTMLElement>(".note-close");
-    const next = closes[Math.min(gone.at, closes.length - 1)] ?? firstControl(card) ?? card;
-    next.focus();
-  }, [named]);
+  // goes to the X of the group that takes its place, or to the first
+  // control when no group is left: never to the page.
+  const taken = useFocusAfterRemoval(root, view.groups.map(groupKey), ".note-close");
   const actions: ListActions = {
     ...asked,
     dismissGroup: (group) => {
-      const key = groupKey(group);
-      left.current = { key, at: Math.max(0, keys.indexOf(key)) };
+      taken(groupKey(group));
       asked.dismissGroup(group);
     },
     clearAll: () => {
-      left.current = { key: null, at: 0 };
+      taken(null);
       asked.clearAll();
     },
   };
