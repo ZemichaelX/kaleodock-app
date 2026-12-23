@@ -4,7 +4,8 @@
 
 use std::fmt::Write;
 
-const TO: &str = "support@kaleodock.com";
+/// Where feedback goes.
+pub const ADDRESS: &str = "support@kaleodock.com";
 const SUBJECT: &str = "Kaleo Dock feedback";
 /// The first build of Windows 11.
 const ELEVEN: u32 = 22_000;
@@ -15,7 +16,7 @@ const ELEVEN: u32 = 22_000;
 pub fn email(app: &str, windows: &str) -> String {
     let body = format!("\r\n\r\n\r\nKaleo Dock {app}\r\n{windows}\r\n");
     format!(
-        "mailto:{TO}?subject={}&body={}",
+        "mailto:{ADDRESS}?subject={}&body={}",
         encoded(SUBJECT),
         encoded(&body)
     )

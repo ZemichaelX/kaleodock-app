@@ -19,6 +19,8 @@ import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { NotificationsListCore } from "../notifications/BellPanel";
+import type { BellCore } from "../notifications/bellCore";
 import type { FocusTimers } from "../island/timer";
 import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
@@ -239,6 +241,13 @@ export interface TrayCore extends IconCore {
    * open from that tile.
    */
   openTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The bell (Figma 463:27308): its state, and a click on it, which opens
+   * the notifications list above it or closes it. Missing where there is
+   * no bell: the tray then has no bell tile.
+   */
+  bell?: BellCore;
+  openBell?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -286,6 +295,8 @@ export interface ControlCore extends IconCore {
   setOutput: (id: string) => Promise<void>;
   /** A tile Windows lets no app switch: its page in Windows Settings. */
   openSettings: (tile: SettingsTile) => Promise<void>;
+  /** The bell's list, for the notifications panel. Missing where there is none. */
+  notifications?: NotificationsListCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -511,6 +522,14 @@ export const tauriTray: TrayCore = {
   setVolume: (percent) => commands.setVolume(percent),
   setMuted: (muted) => commands.setMuted(muted),
   openTile: (tile, anchor, keyboard) => commands.openTrayTile(tile, anchor, keyboard),
+  bell: {
+    read: () => commands.notificationsBell(),
+    listen: (hear) =>
+      events.notificationBell.listen((event) => {
+        hear(event.payload);
+      }),
+  },
+  openBell: (anchor, keyboard) => commands.openBell(anchor, keyboard),
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -538,7 +557,33 @@ export const tauriTray: TrayCore = {
   openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
 };
 
+/** The bell's list, in the notifications panel (src/notifications/BellPanel.tsx). */
+const tauriNotificationsList: NotificationsListCore = {
+  read: (fresh) => commands.notificationsList(fresh),
+  // The bell changes when one of Kaleo's own comes or goes and when Do
+  // Not Disturb switches: the list asks again, without reading Windows.
+  listen: (hear) =>
+    events.notificationBell.listen(() => {
+      hear();
+    }),
+  dismiss: (keys) => commands.notificationsClear(keys),
+  clearAll: () => commands.notificationsClearAll(),
+  closed: () => {
+    void commands.notificationsListClosed();
+  },
+  setQuiet: (on) => {
+    void commands.setQuiet(on);
+  },
+  openSettings: () => {
+    void commands.notificationsOpenSettings();
+  },
+  openAccess: () => {
+    void commands.notificationsOpenAccess();
+  },
+};
+
 export const tauriControlCore: ControlCore = {
+  notifications: tauriNotificationsList,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,
@@ -1320,8 +1365,9 @@ export const tauriSettingsCore: SettingsCore = {
   quit: () => {
     send(commands.quitFromSettings());
   },
-  writeFeedback: () => {
-    send(commands.writeFeedback());
+  writeFeedback: () => commands.writeFeedback(),
+  copyAddress: () => {
+    send(commands.copySupportAddress());
   },
   library: {
     read: () => commands.readLibrary(),
