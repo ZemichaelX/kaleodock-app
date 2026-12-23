@@ -699,7 +699,7 @@ describe("the bell (Figma 463:27308)", () => {
       kind: "notifications",
       tile: null,
       keyboard: false,
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
       stage: "show",
     };
     act(() => {
