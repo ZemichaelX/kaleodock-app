@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef } from "react";
 import { Icon } from "../design/Icon";
+import { firstControl, useFirstFocus } from "./focus";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
 import "./notifications.css";
 
@@ -20,6 +22,11 @@ export interface ListActions {
   openSettings: () => void;
   /** Opens Windows' page with the notification access switch. */
   openAccess: () => void;
+}
+
+/** A group's name in the list: Kaleo's source, or the Windows app. */
+function groupKey(group: Pick<Group, "app" | "source">): string {
+  return `${group.source ?? "windows"}.${group.app}`;
 }
 
 function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
@@ -66,18 +73,62 @@ function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
 
 export function NotificationList({
   view,
-  actions,
+  actions: asked,
   inPanel = false,
+  takeFocus = false,
 }: {
   view: ListView;
   actions: ListActions;
   /** Drawn inside the tray's panel, which is the dialog: the list is then a group in it. */
   inPanel?: boolean;
+  /** Opened from the keyboard and on screen: the first control takes the focus. */
+  takeFocus?: boolean;
 }) {
-  const { setQuiet } = actions;
+  const { setQuiet } = asked;
   const empty = view.groups.length === 0;
+  const root = useRef<HTMLDivElement>(null);
+  // The list is drawn only once there is something to draw: it is there.
+  useFirstFocus(root, takeFocus, true);
+
+  // A dismissed group takes its X with it, and the X had the focus. It
+  // goes to the X of the group that takes its place (the next one, or the
+  // one before if it was the last), or to the first control when no
+  // group is left: never to the page, where the keyboard is lost.
+  const left = useRef<{ key: string | null; at: number } | null>(null);
+  const keys = view.groups.map(groupKey);
+  const named = keys.join("\n");
+  useLayoutEffect(() => {
+    const gone = left.current;
+    const card = root.current;
+    if (!gone || !card) return;
+    // Still listed: Windows has not answered yet.
+    if (gone.key === null ? named !== "" : named.split("\n").includes(gone.key)) return;
+    left.current = null;
+    const closes = card.querySelectorAll<HTMLElement>(".note-close");
+    const next = closes[Math.min(gone.at, closes.length - 1)] ?? firstControl(card) ?? card;
+    next.focus();
+  }, [named]);
+  const actions: ListActions = {
+    ...asked,
+    dismissGroup: (group) => {
+      const key = groupKey(group);
+      left.current = { key, at: Math.max(0, keys.indexOf(key)) };
+      asked.dismissGroup(group);
+    },
+    clearAll: () => {
+      left.current = { key: null, at: 0 };
+      asked.clearAll();
+    },
+  };
   return (
-    <div className="note-list kd-glass" role={inPanel ? "group" : "dialog"} aria-label="Notifications">
+    <div
+      ref={root}
+      className="note-list kd-glass"
+      role={inPanel ? "group" : "dialog"}
+      aria-label="Notifications"
+      // Never a tab stop; only where the focus rests when nothing else can take it.
+      tabIndex={-1}
+    >
       <div className="note-head">
         <h2 className="note-heading">Notifications</h2>
         <span className="note-quiet-label" id="note-quiet">
@@ -119,13 +170,15 @@ export function NotificationList({
           </button>
         </div>
       ) : null}
-      {view.groups.map((group) => (
-        <GroupCard
-          key={`${group.source ?? "windows"}.${group.app}`}
-          group={group}
-          actions={actions}
-        />
-      ))}
+      {empty ? null : (
+        // Only the groups scroll, newest first: the heading and the
+        // switch above and the two actions below stay in place.
+        <div className="note-groups">
+          {view.groups.map((group) => (
+            <GroupCard key={groupKey(group)} group={group} actions={actions} />
+          ))}
+        </div>
+      )}
       {empty && view.access === "allowed" ? (
         <div className="note-empty">
           <Icon name="bell" size={16} />

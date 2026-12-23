@@ -151,6 +151,10 @@ struct Open {
     focus: bool,
     revealed: bool,
     stage: PanelStage,
+    /// The most height it may take, in DIP: the room beside the dock.
+    room_dip: f64,
+    /// When the press that opened it was taken up.
+    opened: Instant,
 }
 
 /// A click that opens a panel, kept while the one on screen fades out.
@@ -557,6 +561,17 @@ fn kind_of(tile: Opener) -> PanelKind {
     }
 }
 
+/// A height in DIP as the page is told it: whole, rounded down so the
+/// page never takes a part of a pixel more than there is.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn whole_dip(dip: f64) -> u32 {
+    if dip.is_finite() && dip > 0.0 {
+        dip.floor().min(f64::from(u32::MAX)) as u32
+    } else {
+        0
+    }
+}
+
 fn width_dip(kind: PanelKind) -> f64 {
     match kind {
         PanelKind::Control => CONTROL_WIDTH_DIP,
@@ -632,10 +647,12 @@ impl Panels {
         let kind = kind_of(tile);
         popups::rename(Role::Panel, window_name(kind));
         let mut size_dip = (width_dip(kind), *self.last_height(kind));
+        // No panel is taller than the room beside the dock: its page is
+        // told the room and scrolls inside it.
+        let room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
+        size_dip.1 = size_dip.1.min(room_dip);
         if kind == PanelKind::Search {
-            let room = room(dock.edge, dock.glass, dock.monitor, dock.scale);
-            size_dip.1 = size_dip.1.min(room);
-            crate::search::opened(room);
+            crate::search::opened(room_dip);
         }
         let center = center_of(kind, tile_rect, size_dip, dock.scale);
         let rect = place(
@@ -667,6 +684,8 @@ impl Panels {
             focus,
             revealed: false,
             stage: PanelStage::Prepare,
+            room_dip,
+            opened: Instant::now(),
         });
         // The window is clipped to one clear pixel before the page is told
         // what to draw: whatever it drew before can't be seen.
@@ -716,6 +735,7 @@ impl Panels {
             keyboard: open.keyboard,
             look: open.look,
             stage: open.stage,
+            room: Some(whole_dip(open.room_dip)),
         }));
     }
 
@@ -746,6 +766,10 @@ impl Panels {
         else {
             return;
         };
+        // The page keeps to the room it was told; a page that did not is
+        // cut at it, never drawn over the dock or off the screen.
+        let room_dip = self.open.as_ref().map_or(f64::MAX, |open| open.room_dip);
+        let size_dip = (size_dip.0, size_dip.1.min(room_dip));
         if size_dip.1.is_finite() && size_dip.1 > 0.0 {
             *self.last_height(kind) = size_dip.1;
         }
@@ -800,6 +824,7 @@ impl Panels {
             to_px(RADIUS_DIP, open.scale),
         );
         let (rect, scale, dark, focus) = (open.rect, open.scale, open.look.dark, open.focus);
+        let (kind, took) = (open.kind, open.opened.elapsed());
         self.shadow
             .show_faded(self.hwnd, rect, RADIUS_DIP, scale, dark, 0);
         self.fade_shadow(FADE_IN, 255);
@@ -807,7 +832,14 @@ impl Panels {
         if focus {
             take_keyboard(self.hwnd);
         }
-        debug!(seq, "panels: revealed");
+        // From the press to the panel on screen: a press must never look
+        // dead (the bell's list waits for Windows at most 300 ms).
+        info!(
+            seq,
+            ?kind,
+            ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX),
+            "panels: shown"
+        );
     }
 
     /// Fades the shadow from where it is to `to` over `length`, a step a

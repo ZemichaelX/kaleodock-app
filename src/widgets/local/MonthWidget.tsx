@@ -82,6 +82,7 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
     return (
       <AddMonth
         size={size}
+        left={month.linkLeft}
         onPaste={() => {
           void core.month?.paste().then((found) => {
             setLink(found ?? "");

@@ -40,15 +40,25 @@ export interface NotificationsListCore {
  * The list in the bell's panel. It is made when the panel opens and taken
  * away when it closes: that is how it knows.
  */
+/**
+ * The longest the list waits for Windows before it shows: a press on the
+ * bell must never look dead. Past it the list shows Kaleo's own and fills
+ * in once, when Windows answers.
+ */
+export const LIST_WITHIN_MS = 300;
+
 export function BellPanel({
   core,
   view: fixed,
   inPanel = false,
+  takeFocus = false,
 }: {
   core: NotificationsListCore;
   view?: ListView;
   /** Drawn inside the tray's panel (the popups' window), which is the dialog. */
   inPanel?: boolean;
+  /** Opened from the keyboard and on screen: the list's first control takes the focus when it is there. */
+  takeFocus?: boolean;
 }) {
   const [read, setRead] = useState<ListView | null>(null);
   // Which opening this is. An answer to an ask made before the list
@@ -85,6 +95,12 @@ export function BellPanel({
     shown.current = 0;
     // The list opened: the one moment Windows is read unasked.
     ask(true);
+    // Windows usually answers well inside this, and the list then shows
+    // whole. If it has not, the list shows with Kaleo's own (the core
+    // reads nothing for this ask) and grows once when the answer comes.
+    const slow = window.setTimeout(() => {
+      if (shown.current === 0) ask(false);
+    }, LIST_WITHIN_MS);
     let gone = false;
     let stop: (() => void) | undefined;
     void core
@@ -96,6 +112,7 @@ export function BellPanel({
         else stop = unlisten;
       });
     return () => {
+      window.clearTimeout(slow);
       gone = true;
       open.current = false;
       opening.current += 1;
@@ -132,7 +149,7 @@ export function BellPanel({
     openSettings: core.openSettings,
     openAccess: core.openAccess,
   };
-  return <NotificationList view={view} actions={actions} inPanel={inPanel} />;
+  return <NotificationList view={view} actions={actions} inPanel={inPanel} takeFocus={takeFocus} />;
 }
 
 // For the popups' window, which loads the list only when the bell opens it.

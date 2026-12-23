@@ -105,6 +105,10 @@ fn verify_restore() {
                 warn!("the taskbar is not on screen; asked again, not verified yet");
                 false
             }
+            Ok(Verify::Unreadable) => {
+                warn!("the taskbar journal can't be read just now; auto-hide left as it is");
+                false
+            }
             // Nothing left to verify.
             Ok(Verify::Clean | Verify::Hidden) => return,
             Err(err) => {
@@ -512,7 +516,16 @@ fn start_notifications(app: &tauri::AppHandle) {
                 Told::Bell(bell) => {
                     tauri_specta::Event::emit(&crate::ipc::NotificationBell(bell.into()), app)
                 }
-                // Whoever posted it hears of its button: nobody yet.
+                // A button of a moment's toast: "End Focus" or "Keep it on".
+                Told::Action {
+                    source: kaleo_core::notifications::Source::Moment,
+                    action,
+                    ..
+                } => {
+                    crate::moments::button(&action);
+                    Ok(())
+                }
+                // Any other button: whoever posted it hears of it, nobody yet.
                 Told::Action { .. } => Ok(()),
             };
             if let Err(err) = sent {
@@ -522,7 +535,7 @@ fn start_notifications(app: &tauri::AppHandle) {
         Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
         sensor,
     );
-    crate::settings_write::say_if_shut();
+    crate::settings_write::say_if_not_kept();
 }
 
 /// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
@@ -540,16 +553,12 @@ fn answer_alarm(app: &tauri::AppHandle, widget: u32, snooze: bool) {
     crate::local::ring::answer(app, widget, snooze);
 }
 
-/// What the user is told when Kaleo could not start. The taskbar is only
-/// hidden once the dock has drawn, so it is as it was.
-const COULD_NOT_START: &str =
-    "Kaleo Dock couldn't start. Your taskbar is unchanged. Details are in the log.";
-
 /// Kaleo could not start: without this the user who started it would see
 /// nothing happen. One plain Windows message box (no web view, since that
 /// is what failed) with OK, and the same in the log. The measurement
 /// build, which runs with nobody there to press OK, only logs it.
 fn say_it_could_not_start() {
+    use taskbar_guard::COULD_NOT_START;
     tracing::error!("{COULD_NOT_START}");
     #[cfg(all(windows, not(feature = "bench")))]
     {
@@ -569,6 +578,25 @@ fn say_it_could_not_start() {
     }
 }
 
+/// Starts Smart moments. A moment's words are one of Kaleo's own
+/// notifications: its toast shows, and its buttons come back through the
+/// toast's answer (`start_notifications`).
+#[cfg(windows)]
+fn start_moments(app: &tauri::AppHandle) {
+    use kaleo_core::notifications::{Action, Source};
+    crate::moments::start(app, |_, said| {
+        let buttons = said
+            .buttons
+            .iter()
+            .map(|button| Action {
+                label: button.label.clone(),
+                id: button.id.clone(),
+            })
+            .collect();
+        crate::notifications::post(Source::Moment, &said.title, &said.body, buttons);
+    });
+}
+
 /// The rest of the start, once the dock's web view may be built: the dock,
 /// then what needs it.
 fn start_dock(
@@ -578,15 +606,27 @@ fn start_dock(
     watchdog: Option<watchdog::Starting>,
     signals: Option<Signals>,
 ) {
+    #[cfg(feature = "bench")]
+    crate::bench::hang_if_asked();
+    let held = Arc::clone(&taskbar);
     if let Err(err) = dock::start(app, taskbar, dock_settings, watchdog) {
         // No dock, after two tries. Windows' taskbar must not be left
-        // hidden behind nothing, and a failed start is not a crash: Kaleo
-        // ends the way a quit does, which hands the taskbar back, and says
-        // why.
+        // hidden behind nothing (one a killed copy left hidden, KD-065),
+        // and a failed start is not a crash: the taskbar is restored before
+        // the message, which waits for OK, then Kaleo ends the way a quit
+        // does.
         error!(
             %err,
-            "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+            "dock: its web view could not be made, twice; the taskbar is restored and Kaleo ends"
         );
+        let restored = lock(&held).restore();
+        info!(
+            ?restored,
+            "dock: the taskbar restored before saying Kaleo couldn't start"
+        );
+        // The start is over: the watchdog mustn't end this copy while its
+        // message waits for OK, and then say it again.
+        watchdog::settled();
         say_it_could_not_start();
         app.exit(1);
         return;
@@ -660,6 +700,9 @@ fn build_and_run(
             log_raw_input();
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
+                // No dock in this run, so the taskbar is never hidden: the
+                // start is over as far as the watchdog goes.
+                watchdog::settled();
                 verify_restore_later();
                 crate::update::started();
                 if let Some(signals) = signals {
@@ -687,6 +730,7 @@ fn build_and_run(
             start_notifications(app.handle());
             start_shelf(app.handle());
             crate::calendar::start(app.handle());
+            start_moments(app.handle());
             // The dock's web view waits for the early environment
             // (`preload`): built beside it, the UI thread would wait on
             // WebView2's lock for as long as the preload holds it.
