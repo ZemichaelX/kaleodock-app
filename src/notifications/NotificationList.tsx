@@ -64,11 +64,20 @@ function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
   );
 }
 
-export function NotificationList({ view, actions }: { view: ListView; actions: ListActions }) {
+export function NotificationList({
+  view,
+  actions,
+  inPanel = false,
+}: {
+  view: ListView;
+  actions: ListActions;
+  /** Drawn inside the tray's panel, which is the dialog: the list is then a group in it. */
+  inPanel?: boolean;
+}) {
   const { setQuiet } = actions;
   const empty = view.groups.length === 0;
   return (
-    <div className="note-list kd-glass" role="dialog" aria-label="Notifications">
+    <div className="note-list kd-glass" role={inPanel ? "group" : "dialog"} aria-label="Notifications">
       <div className="note-head">
         <h2 className="note-heading">Notifications</h2>
         <span className="note-quiet-label" id="note-quiet">

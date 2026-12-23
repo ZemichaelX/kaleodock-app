@@ -975,6 +975,8 @@ pub enum PanelKind {
     Hidden,
     /// Start search (Figma 689:64611), from the dock's Search button.
     Search,
+    /// The notifications list (Figma 463:27308), from the tray's bell.
+    Notifications,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1023,6 +1025,18 @@ fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     crate::panel::toggle(crate::panel::Opener::Tile(tile), anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (tile, anchor, keyboard);
+}
+
+/// A click on the tray's bell (or Enter on it): the notifications list
+/// opens above it (`anchor`, in the dock window), or closes if it is open.
+/// The list reads Windows' notifications when it opens, and only then.
+#[tauri::command]
+#[specta::specta]
+fn open_bell(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Bell, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
 }
 
 /// The panel open now, for a page that (re)loads.
@@ -1810,6 +1824,321 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
 /// The toast to show in the toast's window, or none.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct NotificationToast(pub Option<ToastNote>);
+
+/// Which notification a line of the Notifications widget is: one of
+/// Kaleo's or one of Windows'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "from", content = "id")]
+pub enum NotificationKey {
+    Kaleo(u32),
+    Windows(u32),
+}
+
+/// Whether Windows lets Kaleo read its notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationAccess {
+    Allowed,
+    Denied,
+}
+
+/// One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsRow {
+    pub key: NotificationKey,
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources, or none for a Windows app.
+    pub source: Option<ToastSource>,
+    /// What the app's own icon is read by; empty when it has none.
+    pub app_id: String,
+    pub title: String,
+    pub body: String,
+    /// When it was posted, ms since 1970.
+    pub at_ms: f64,
+}
+
+/// The Notifications widget (`kaleo_core::notifications::WidgetView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsView {
+    pub access: NotificationAccess,
+    pub quiet: bool,
+    /// When Do Not Disturb ends by itself, where Kaleo knows.
+    pub quiet_until_ms: Option<f64>,
+    /// Every notification that waits, newest first.
+    pub rows: Vec<NotificationsRow>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::WidgetView> for NotificationsView {
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    fn from(view: kaleo_core::notifications::WidgetView) -> Self {
+        use kaleo_core::notifications::{Access, ItemKey, Source};
+        Self {
+            access: match view.access {
+                Access::Allowed => NotificationAccess::Allowed,
+                Access::Denied => NotificationAccess::Denied,
+            },
+            quiet: view.quiet,
+            quiet_until_ms: view.quiet_until_ms.map(|at| at as f64),
+            rows: view
+                .rows
+                .into_iter()
+                .map(|row| NotificationsRow {
+                    key: match row.key {
+                        // Kaleo's own count since the dock started: it fits.
+                        ItemKey::Kaleo(id) => {
+                            NotificationKey::Kaleo(u32::try_from(id).unwrap_or(u32::MAX))
+                        }
+                        ItemKey::Windows(id) => NotificationKey::Windows(id),
+                    },
+                    app: row.app,
+                    source: row.source.map(|source| match source {
+                        Source::Timer => ToastSource::Timer,
+                        Source::Focus => ToastSource::Focus,
+                        Source::Shelf => ToastSource::Shelf,
+                        Source::Moment => ToastSource::Moment,
+                        Source::Trial => ToastSource::Trial,
+                        Source::Alarm => ToastSource::Alarm,
+                    }),
+                    app_id: row.app_id,
+                    title: row.title,
+                    body: row.body,
+                    at_ms: row.at_ms as f64,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What the Notifications widget shows may have changed without a read
+/// of the page's own: one of Kaleo's came or went, Do Not Disturb
+/// switched, or another face read Windows. The page asks for its view
+/// again with `read` false.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct NotificationsChanged;
+
+/// The Notifications widget's view. With `read`, Windows is asked now, and
+/// only with the user's notification access on: a face came into sight or
+/// Clear all was pressed. Without, the view is what the last read found,
+/// with Kaleo's own as they are now. Off the UI thread: Windows can take
+/// a moment.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_widget(read: bool) -> Option<NotificationsView> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::notifications::widget(read))
+        .await
+        .ok()
+        .map(Into::into);
+    #[cfg(not(windows))]
+    {
+        let _ = read;
+        None
+    }
+}
+
+/// Clear all on the Notifications widget: clears the notifications the
+/// widget held when it was pressed, Windows' from Windows' own list too,
+/// and nothing that came since. Off the UI thread, as the read is.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_clear(keys: Vec<NotificationKey>) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::notifications::ItemKey;
+        let keys: Vec<ItemKey> = keys
+            .into_iter()
+            .map(|key| match key {
+                NotificationKey::Kaleo(id) => ItemKey::Kaleo(u64::from(id)),
+                NotificationKey::Windows(id) => ItemKey::Windows(id),
+            })
+            .collect();
+        let _ = tauri::async_runtime::spawn_blocking(move || crate::notifications::dismiss(&keys))
+            .await;
+    }
+    #[cfg(not(windows))]
+    let _ = keys;
+}
+
+/// Windows' own Settings page for notification access. Kaleo never flips
+/// the switch.
+#[tauri::command]
+#[specta::specta]
+fn notifications_open_access() {
+    #[cfg(windows)]
+    crate::notifications::open_access();
+}
+
+/// The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+/// new, so many of Kaleo's own since the list was last open, or Do Not
+/// Disturb on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BellState {
+    None,
+    Unread(u32),
+    DoNotDisturb,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::Bell> for BellState {
+    fn from(bell: kaleo_core::notifications::Bell) -> Self {
+        use kaleo_core::notifications::Bell;
+        match bell {
+            Bell::None => Self::None,
+            Bell::Unread(count) => Self::Unread(count),
+            Bell::DoNotDisturb => Self::DoNotDisturb,
+        }
+    }
+}
+
+/// The bell changed: one of Kaleo's own came or went, the list was
+/// opened, or Do Not Disturb switched. The tray's tile shows it, and an
+/// open list asks for its view again with `read` false.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct NotificationBell(pub BellState);
+
+/// One line of the bell's list (`kaleo_core::notifications::Item`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsItem {
+    pub key: NotificationKey,
+    pub title: String,
+    pub body: String,
+    /// "now", "2 min", "1 h", "3 d".
+    pub age: String,
+}
+
+/// An app's notifications in the bell's list, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsGroup {
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources, or none for a Windows app.
+    pub source: Option<ToastSource>,
+    pub items: Vec<NotificationsItem>,
+}
+
+/// The bell's list (`kaleo_core::notifications::ListView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsList {
+    /// Counts the answers in the order they were made: a page keeps the
+    /// one with the highest count, whichever order they reach it in.
+    pub made: u32,
+    /// Whether Windows lets Kaleo read its notifications. None until
+    /// Windows has answered the list's first read: nothing is said about
+    /// access then, on or off.
+    pub access: Option<NotificationAccess>,
+    pub quiet: bool,
+    pub groups: Vec<NotificationsGroup>,
+}
+
+#[cfg(windows)]
+impl From<crate::notifications::Listed> for NotificationsList {
+    fn from(listed: crate::notifications::Listed) -> Self {
+        use kaleo_core::notifications::{Access, ItemKey, Source};
+        let crate::notifications::Listed { made, view } = listed;
+        Self {
+            made,
+            access: view.access.map(|access| match access {
+                Access::Allowed => NotificationAccess::Allowed,
+                Access::Denied => NotificationAccess::Denied,
+            }),
+            quiet: view.quiet,
+            groups: view
+                .groups
+                .into_iter()
+                .map(|group| NotificationsGroup {
+                    app: group.app,
+                    source: group.source.map(|source| match source {
+                        Source::Timer => ToastSource::Timer,
+                        Source::Focus => ToastSource::Focus,
+                        Source::Shelf => ToastSource::Shelf,
+                        Source::Moment => ToastSource::Moment,
+                        Source::Trial => ToastSource::Trial,
+                        Source::Alarm => ToastSource::Alarm,
+                    }),
+                    items: group
+                        .items
+                        .into_iter()
+                        .map(|item| NotificationsItem {
+                            key: match item.key {
+                                // Kaleo's own count since the dock started: it fits.
+                                ItemKey::Kaleo(id) => {
+                                    NotificationKey::Kaleo(u32::try_from(id).unwrap_or(u32::MAX))
+                                }
+                                ItemKey::Windows(id) => NotificationKey::Windows(id),
+                            },
+                            title: item.title,
+                            body: item.body,
+                            age: item.age,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The bell's state now, for the tray's tile when its page loads.
+#[tauri::command]
+#[specta::specta]
+fn notifications_bell() -> BellState {
+    #[cfg(windows)]
+    return crate::notifications::bell().into();
+    #[cfg(not(windows))]
+    BellState::None
+}
+
+/// The bell's list. With `read`, Windows is asked now, and only with the
+/// user's notification access on: the list was opened, or the user closed
+/// a group or pressed Clear all in it. Without, the list is what that
+/// read found, with Kaleo's own as they are now. Off the UI thread:
+/// Windows can take a moment.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_list(read: bool) -> Option<NotificationsList> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::notifications::list(read))
+        .await
+        .ok()
+        .map(Into::into);
+    #[cfg(not(windows))]
+    {
+        let _ = read;
+        None
+    }
+}
+
+/// The bell's list was closed: what Windows held when it opened is dropped.
+#[tauri::command]
+#[specta::specta]
+fn notifications_list_closed() {
+    #[cfg(windows)]
+    crate::notifications::list_closed();
+}
+
+/// Clear all in the bell's list: Kaleo's own and, with access, Windows'
+/// too, as Windows' own notification centre does. Off the UI thread.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_clear_all() {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(crate::notifications::clear_all).await;
+}
+
+/// Windows' notification settings.
+#[tauri::command]
+#[specta::specta]
+fn notifications_open_settings() {
+    #[cfg(windows)]
+    crate::notifications::open_settings();
+}
 
 /// What the pointer did on the toast. Its window never takes the pointer:
 /// a sensor cut to the toast does, as for the Island.
@@ -5946,6 +6275,8 @@ pub enum PanelOpener {
     Overflow,
     /// The dock's Search button.
     Search,
+    /// The tray's bell.
+    Bell,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -6471,6 +6802,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_choose,
         switcher_drawn,
         open_tray_tile,
+        open_bell,
         preview_drawn,
         return_keyboard,
         scroll_preview,
@@ -6515,6 +6847,14 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         toast_done,
         toast_dismiss,
         toast_leave,
+        notifications_widget,
+        notifications_clear,
+        notifications_open_access,
+        notifications_bell,
+        notifications_list,
+        notifications_list_closed,
+        notifications_clear_all,
+        notifications_open_settings,
         read_minutes_to_full,
         move_widget,
         place_waiting,
@@ -6735,6 +7075,8 @@ fn events() -> tauri_specta::Events {
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
+        NotificationsChanged,
+        NotificationBell,
         ToastInput,
         KeepAwakeChanged,
         ShelfChanged,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { ClockFlyout } from "../clock/ClockFlyout";
 import { HiddenIcons } from "../tray/HiddenIcons";
@@ -10,6 +10,10 @@ import type { ControlCore, ControlView, PanelCore, PanelView, SettingsTile, Tray
 import { useCoreValue } from "../ipc/useCoreValue";
 import { batteryLine, networkTile, outputLabels } from "./text";
 import "./ControlCenter.css";
+
+// The notifications list, loaded when the bell first opens it: most
+// sessions never do, and the popups' window is lighter without it.
+const BellPanel = lazy(() => import("../notifications/BellPanel"));
 
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
@@ -505,6 +509,9 @@ const PANELS = {
   control: { className: "cc kd-glass", label: "Control Center" },
   clock: { className: "cc cc-clock kd-glass", label: "Clock and calendar" },
   hidden: { className: "cc cc-hidden kd-glass", label: "Hidden icons" },
+  // The list draws its own glass card (src/notifications): the panel
+  // only places it and carries its way on and off the screen.
+  notifications: { className: "cc cc-notifications", label: "Notifications" },
 } as const;
 
 /** The tray's panels; Start search draws itself (src/search). */
@@ -573,6 +580,11 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
       {panel.kind === "hidden" && <HiddenIcons core={core} />}
+      {panel.kind === "notifications" && core.notifications ? (
+        <Suspense fallback={null}>
+          <BellPanel core={core.notifications} inPanel />
+        </Suspense>
+      ) : null}
     </section>
   );
 }

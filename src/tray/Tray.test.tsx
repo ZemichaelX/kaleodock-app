@@ -7,6 +7,8 @@ import type { ClockStatus } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { fakeIconCore } from "../test/fakeIcons";
+import { bellLabel } from "../notifications/BellIcon";
+import type { Bell } from "../notifications/types";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -600,6 +602,84 @@ describe("clock tile A3b (Figma 425:22900)", () => {
     expect(clockStatus(desk)).toEqual({ kind: "none" });
     expect(clockStatus({ ...desk, quiet: { on: true, windows: true, pending: false } })).toEqual({ kind: "quiet" });
     expect(clockStatus({ ...desk, quiet: { on: true, windows: false, pending: false } })).toEqual({ kind: "quiet" });
+  });
+});
+
+describe("the bell (Figma 463:27308)", () => {
+  function bellCore(first: Bell) {
+    let hear: ((bell: Bell) => void) | undefined;
+    return {
+      bell: {
+        read: vi.fn(() => Promise.resolve<Bell | null>(first)),
+        listen: vi.fn((heard: (bell: Bell) => void) => {
+          hear = heard;
+          return Promise.resolve(() => undefined);
+        }),
+      },
+      openBell: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+      tell: (bell: Bell) => {
+        act(() => {
+          hear?.(bell);
+        });
+      },
+    };
+  }
+  const settle = () => act(() => Promise.resolve());
+
+  it("is the last tile, after the clock, and says how many are new", async () => {
+    const fake = fakeCore();
+    const { bell, openBell, tell } = bellCore({ unread: 3 });
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications, 3 new" });
+    const tiles = [...document.querySelectorAll(".tray > .tile")];
+    expect(tiles.at(-1)).toBe(tile);
+    expect(tiles.at(-2)?.classList.contains("tile-clock")).toBe(true);
+    expect(tile.querySelector(".bell-badge")?.textContent).toBe("3");
+    tell("doNotDisturb");
+    expect(screen.getByRole("button", { name: bellLabel("doNotDisturb") })).toBe(tile);
+    expect(tile.querySelector(".bell-badge")).toBeNull();
+  });
+
+  it("a click opens its list above it, and it shows open while the list is on screen", async () => {
+    const fake = fakeCore();
+    const { bell, openBell } = bellCore("none");
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications" });
+    expect(tile.getAttribute("data-opener")).toBe("bell");
+    expect(tile.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(tile, { detail: 1 });
+    expect(openBell).toHaveBeenCalledWith(expect.objectContaining({ width: expect.any(Number) as number }), false);
+    // The keyboard's click has no pointer: the list takes the focus.
+    fireEvent.click(tile, { detail: 0 });
+    expect(openBell).toHaveBeenLastCalledWith(expect.anything(), true);
+    const panel: PanelView = {
+      seq: 3,
+      kind: "notifications",
+      tile: null,
+      keyboard: false,
+      look: { dark: false, guard: false },
+      stage: "show",
+    };
+    act(() => {
+      fake.emitPanel(panel);
+    });
+    expect(tile.getAttribute("data-panel")).toBe("open");
+    expect(tile.getAttribute("aria-expanded")).toBe("true");
+    // Fading out, it is no longer open, and no other tile ever was.
+    act(() => {
+      fake.emitPanel({ ...panel, stage: "leave" });
+    });
+    expect(tile.getAttribute("data-panel")).toBeNull();
+    expect(document.querySelectorAll('.tray > .tile[data-panel="open"]')).toHaveLength(0);
+  });
+
+  it("is not there where the core has no bell", async () => {
+    const fake = fakeCore();
+    render(<Tray core={fake.core} />);
+    await settle();
+    expect(document.querySelector(".tile-bell")).toBeNull();
   });
 });
 

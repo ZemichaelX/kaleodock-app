@@ -120,6 +120,9 @@ pub struct WindowsNote {
     pub id: u32,
     /// The app's display name.
     pub app: String,
+    /// Windows' own id for the app (its `AppUserModelID`), which its icon is
+    /// read by. Empty for an app without one.
+    pub app_id: String,
     pub title: String,
     pub body: String,
     pub at_ms: u64,
@@ -172,11 +175,54 @@ pub struct Group {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListView {
-    pub access: Access,
+    /// Whether Windows lets Kaleo read its notifications. `None` until
+    /// Windows has answered the list's first read: the list then shows
+    /// Kaleo's own and says nothing about access, on or off.
+    pub access: Option<Access>,
     /// Do Not Disturb is on: new ones wait here without a toast.
     pub quiet: bool,
     /// Groups, the one with the newest notification first.
     pub groups: Vec<Group>,
+}
+
+/// One line of the Notifications widget (Figma 332:37556).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetRow {
+    /// What to send back to clear it.
+    pub key: ItemKey,
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources: the page draws its Kitset icon. `None` for
+    /// a Windows app.
+    pub source: Option<Source>,
+    /// What the app's own icon is read by (`aumid:` and Windows' id for
+    /// the app, in small letters, as the apps' list names it). Empty for
+    /// Kaleo's own and for an app without an id: the page draws the
+    /// name's first letter.
+    pub app_id: String,
+    pub title: String,
+    pub body: String,
+    /// When it was posted, ms since 1970: the page writes the time the
+    /// user's way.
+    pub at_ms: u64,
+}
+
+/// The Notifications widget, as its faces draw it: what waited when
+/// Windows was last read, with Kaleo's own as they are now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetView {
+    pub access: Access,
+    /// Do Not Disturb is on: new ones wait here without a toast.
+    pub quiet: bool,
+    /// When Do Not Disturb ends by itself, ms since 1970, where Kaleo
+    /// knows (its own quiet hours). `None` when the user or Windows
+    /// switched it: the line then names no time.
+    pub quiet_until_ms: Option<u64>,
+    /// Every notification that waits, newest first. The faces show the
+    /// first few and count the rest.
+    pub rows: Vec<WidgetRow>,
 }
 
 /// The bell on the tray (Figma "Tray notifications" 463:27308).
@@ -184,8 +230,10 @@ pub struct ListView {
 #[serde(rename_all = "camelCase")]
 pub enum Bell {
     None,
-    /// Kaleo posted something since the list was last open.
-    Unread,
+    /// Kaleo posted this many since the list was last open, one or more:
+    /// the number on the bell's badge. Windows' own are not counted: they
+    /// are read only while the list is open.
+    Unread(u32),
     DoNotDisturb,
 }
 
@@ -589,10 +637,12 @@ impl Store {
     pub fn bell(&self) -> Bell {
         if self.quiet {
             Bell::DoNotDisturb
-        } else if self.notes.iter().any(|note| note.id > self.seen) {
-            Bell::Unread
         } else {
-            Bell::None
+            let unread = self.notes.iter().filter(|note| note.id > self.seen).count();
+            match u32::try_from(unread).unwrap_or(u32::MAX) {
+                0 => Bell::None,
+                count => Bell::Unread(count),
+            }
         }
     }
 
@@ -604,8 +654,16 @@ impl Store {
 
     /// The list: Kaleo's own and, with access, Windows' as read just now
     /// (`windows`), grouped by app, the group with the newest first.
+    ///
+    /// `access` is `None` while Windows has not answered yet.
     #[must_use]
-    pub fn list(&self, access: Access, windows: &[WindowsNote], now_ms: u64) -> ListView {
+    pub fn list(
+        &self,
+        access: impl Into<Option<Access>>,
+        windows: &[WindowsNote],
+        now_ms: u64,
+    ) -> ListView {
+        let access = access.into();
         // (newest time, group), in the order first seen.
         let mut groups: Vec<(u64, Group)> = Vec::new();
         let mut add = |app: &str, source: Option<Source>, at_ms: u64, item: Item| {
@@ -642,24 +700,21 @@ impl Store {
                 },
             );
         }
-        if access == Access::Allowed {
+        if access == Some(Access::Allowed) {
             let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
             theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
             for note in theirs.into_iter().take(LISTED) {
-                let app = plain(&note.app, 40);
-                let title = plain(&note.title, 80);
-                // A notification with no words at all is not listed.
-                if title.is_empty() && note.body.trim().is_empty() {
+                let Some((app, title, body)) = words(note) else {
                     continue;
-                }
+                };
                 add(
-                    if app.is_empty() { "Windows" } else { &app },
+                    &app,
                     None,
                     note.at_ms,
                     Item {
                         key: ItemKey::Windows(note.id),
                         title,
-                        body: plain(&note.body, 200),
+                        body,
                         age: age(note.at_ms, now_ms),
                     },
                 );
@@ -672,6 +727,206 @@ impl Store {
             groups: groups.into_iter().map(|(_, group)| group).collect(),
         }
     }
+}
+
+/// What the bell's list holds of Windows' notifications: only while the
+/// list is open, and only what its last read found. Closing the list
+/// drops it, and a read that comes back after a close is not kept.
+#[derive(Debug, Default)]
+pub struct OpenList {
+    state: Open,
+    /// How many times the list has closed. A read begun before a close
+    /// is not kept after it.
+    closings: u64,
+}
+
+#[derive(Debug, Default)]
+enum Open {
+    #[default]
+    Closed,
+    /// Open, and Windows has not answered the first read yet.
+    Reading,
+    /// Open, with whether access was on and what the last read found.
+    Read(Access, Vec<WindowsNote>),
+}
+
+/// A read of Windows begun for the list ([`OpenList::begin`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListRead(u64);
+
+/// How a read for the list ended ([`OpenList::finish`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListReadEnd {
+    /// The list closed while Windows was answering: nothing was kept.
+    Dropped,
+    /// The list shows it. `for_widget` is a copy for a Notifications
+    /// widget that is out, and `None` when none is.
+    Kept {
+        for_widget: Option<Vec<WindowsNote>>,
+    },
+}
+
+impl OpenList {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            state: Open::Closed,
+            closings: 0,
+        }
+    }
+
+    /// A read of Windows begins for the list: it has opened, or the user
+    /// acted in it. Until the first one is answered the list is reading.
+    pub fn begin(&mut self) -> ListRead {
+        if matches!(self.state, Open::Closed) {
+            self.state = Open::Reading;
+        }
+        ListRead(self.closings)
+    }
+
+    /// Windows answered `read`. What it found is kept only if the list
+    /// has not closed since the read began; otherwise it is dropped whole.
+    ///
+    /// `widget_out` says whether a Notifications widget is out. Only then,
+    /// and only for a read that is kept, is a copy given back for the
+    /// widget to show: with none out, nothing of Windows' outlives the
+    /// list.
+    pub fn finish(
+        &mut self,
+        read: ListRead,
+        access: Access,
+        windows: Vec<WindowsNote>,
+        widget_out: bool,
+    ) -> ListReadEnd {
+        if read.0 != self.closings {
+            return ListReadEnd::Dropped;
+        }
+        let for_widget = widget_out.then(|| windows.clone());
+        self.state = Open::Read(access, windows);
+        ListReadEnd::Kept { for_widget }
+    }
+
+    /// The list closed: nothing of Windows' is held any more.
+    pub fn close(&mut self) {
+        self.state = Open::Closed;
+        self.closings += 1;
+    }
+
+    /// Whether the list is open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !matches!(self.state, Open::Closed)
+    }
+
+    /// What the list shows of Windows: whether access is on (`None`
+    /// while Windows has not answered, never "off" for want of an
+    /// answer) and what the last read found.
+    #[must_use]
+    pub fn held(&self) -> (Option<Access>, &[WindowsNote]) {
+        match &self.state {
+            Open::Closed | Open::Reading => (None, &[]),
+            Open::Read(access, windows) => (Some(*access), windows),
+        }
+    }
+
+    /// One of Windows' was dismissed: an open list no longer shows it.
+    pub fn forget(&mut self, id: u32) {
+        if let Open::Read(_, windows) = &mut self.state {
+            windows.retain(|note| note.id != id);
+        }
+    }
+
+    /// Windows' were all cleared.
+    pub fn clear(&mut self) {
+        if let Open::Read(_, windows) = &mut self.state {
+            windows.clear();
+        }
+    }
+}
+
+impl Store {
+    /// The Notifications widget: Kaleo's own as they are now and, with
+    /// access, Windows' as they were last read (`windows`), in one list,
+    /// newest first.
+    #[must_use]
+    pub fn widget(
+        &self,
+        access: Access,
+        windows: &[WindowsNote],
+        quiet_until_ms: Option<u64>,
+    ) -> WidgetView {
+        let mut rows: Vec<WidgetRow> = self
+            .notes
+            .iter()
+            .map(|note| WidgetRow {
+                key: ItemKey::Kaleo(note.id),
+                app: note.source.name().to_owned(),
+                source: Some(note.source),
+                app_id: String::new(),
+                title: note.title.clone(),
+                body: note.body.clone(),
+                at_ms: note.at_ms,
+            })
+            .collect();
+        if access == Access::Allowed {
+            let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
+            theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
+            for note in theirs.into_iter().take(LISTED) {
+                let Some((app, title, body)) = words(note) else {
+                    continue;
+                };
+                let id = note.app_id.trim();
+                rows.push(WidgetRow {
+                    key: ItemKey::Windows(note.id),
+                    app,
+                    source: None,
+                    app_id: if id.is_empty() {
+                        String::new()
+                    } else {
+                        format!("aumid:{}", id.to_lowercase())
+                    },
+                    title,
+                    body,
+                    at_ms: note.at_ms,
+                });
+            }
+        }
+        // Newest first; of two posted in the same millisecond, Kaleo's
+        // own first, then the later one.
+        rows.sort_by_key(|row| {
+            let (kaleo, id) = match row.key {
+                ItemKey::Kaleo(id) => (true, id),
+                ItemKey::Windows(id) => (false, u64::from(id)),
+            };
+            std::cmp::Reverse((row.at_ms, kaleo, id))
+        });
+        WidgetView {
+            access,
+            quiet: self.quiet,
+            quiet_until_ms: quiet_until_ms.filter(|_| self.quiet),
+            rows,
+        }
+    }
+}
+
+/// One of Windows' notifications as it is shown: the app's name, the
+/// title and the body, as plain text of a set length. `None` for one with
+/// no words at all, which is not listed.
+fn words(note: &WindowsNote) -> Option<(String, String, String)> {
+    let title = plain(&note.title, 80);
+    if title.is_empty() && note.body.trim().is_empty() {
+        return None;
+    }
+    let app = plain(&note.app, 40);
+    Some((
+        if app.is_empty() {
+            "Windows".to_owned()
+        } else {
+            app
+        },
+        title,
+        plain(&note.body, 200),
+    ))
 }
 
 #[cfg(test)]
@@ -689,6 +944,107 @@ mod tests {
             Toast::Show(note) => Some(note.title.as_str()),
             _ => None,
         }
+    }
+
+    #[test]
+    fn the_list_is_reading_never_denied_until_windows_answers() {
+        // KD-045: asked again while Windows was still answering the first
+        // read, the list said access was off.
+        let mut open = OpenList::new();
+        assert_eq!(open.held(), (None, &[][..]));
+        let read = open.begin();
+        assert!(open.is_open());
+        assert_eq!(open.held(), (None, &[][..]), "reading, not denied");
+        let mut store = Store::default();
+        post(&mut store, "Tea is ready", NOW);
+        let (access, theirs) = open.held();
+        let view = store.list(access, theirs, NOW);
+        assert_eq!(view.access, None);
+        assert_eq!(view.groups.len(), 1, "Kaleo's own show meanwhile");
+
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs, false),
+            ListReadEnd::Kept { for_widget: None }
+        );
+        let (access, theirs) = open.held();
+        assert_eq!(access, Some(Access::Allowed));
+        assert_eq!(theirs.len(), 1);
+        // A later read that is still on its way leaves what is shown.
+        let again = open.begin();
+        assert_eq!(open.held().0, Some(Access::Allowed));
+        open.finish(again, Access::Denied, Vec::new(), false);
+        assert_eq!(open.held(), (Some(Access::Denied), &[][..]));
+    }
+
+    #[test]
+    fn a_read_that_comes_back_after_the_list_closed_is_dropped() {
+        // KD-046: Windows' text stayed in memory after the list closed.
+        let mut open = OpenList::new();
+        let read = open.begin();
+        open.close();
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        // Dropped whole: not for the list, and not for a widget either,
+        // even one that is out.
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs, true),
+            ListReadEnd::Dropped
+        );
+        assert!(!open.is_open());
+        assert_eq!(open.held(), (None, &[][..]));
+
+        // Closed and opened again before the first read came back: the
+        // old read is still dropped, the new one kept.
+        let old = open.begin();
+        open.close();
+        let new = open.begin();
+        let stale = vec![windows(2, "Slack", "Old", 1)];
+        assert_eq!(
+            open.finish(old, Access::Allowed, stale, false),
+            ListReadEnd::Dropped
+        );
+        assert_eq!(open.held(), (None, &[][..]));
+        let fresh = vec![windows(3, "Slack", "New", 2)];
+        open.finish(new, Access::Allowed, fresh, false);
+        assert_eq!(open.held().1[0].id, 3);
+
+        // Closing drops what a kept read found.
+        open.close();
+        assert_eq!(open.held(), (None, &[][..]));
+    }
+
+    #[test]
+    fn the_list_s_read_is_copied_for_the_widget_only_while_one_is_out() {
+        // KD-046: the list's read was copied for the Notifications widget
+        // with none out, and stayed in memory after the list closed.
+        let mut open = OpenList::new();
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        let read = open.begin();
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs.clone(), false),
+            ListReadEnd::Kept { for_widget: None },
+            "no widget out: no copy"
+        );
+        let read = open.begin();
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs.clone(), true),
+            ListReadEnd::Kept {
+                for_widget: Some(theirs)
+            }
+        );
+    }
+
+    #[test]
+    fn an_open_list_forgets_what_was_dismissed_or_cleared() {
+        let mut open = OpenList::new();
+        let read = open.begin();
+        let theirs = vec![windows(1, "Slack", "Maya", 1), windows(2, "Mail", "Hi", 2)];
+        open.finish(read, Access::Allowed, theirs, false);
+        open.forget(1);
+        assert_eq!(open.held().1.len(), 1);
+        assert_eq!(open.held().1[0].id, 2);
+        open.clear();
+        assert_eq!(open.held(), (Some(Access::Allowed), &[][..]));
     }
 
     #[test]
@@ -759,11 +1115,13 @@ mod tests {
         let mut store = Store::default();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Tea is ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
+        post(&mut store, "Toast is ready", NOW);
+        assert_eq!(store.bell(), Bell::Unread(2));
         store.opened();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Eggs are ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
         // Dismissing what was unread leaves nothing unread.
         let id = store.list(Access::Denied, &[], NOW).groups[0].items[0].key;
         if let ItemKey::Kaleo(id) = id {
@@ -836,6 +1194,7 @@ mod tests {
         WindowsNote {
             id,
             app: app.to_owned(),
+            app_id: format!("Vendor.{app}"),
             title: title.to_owned(),
             body: "Body.".to_owned(),
             at_ms: NOW - minutes_ago * 60_000,
@@ -854,7 +1213,7 @@ mod tests {
         ];
         // Access off: Kaleo's own only, and the view says access is off.
         let denied = store.list(Access::Denied, &theirs, NOW);
-        assert_eq!(denied.access, Access::Denied);
+        assert_eq!(denied.access, Some(Access::Denied));
         assert_eq!(denied.groups.len(), 1);
         // Access on: grouped by app, the group with the newest first, and
         // newest first inside a group.
@@ -892,6 +1251,7 @@ mod tests {
             WindowsNote {
                 id: 1,
                 app: "  ".to_owned(),
+                app_id: String::new(),
                 title: "Hello".to_owned(),
                 body: String::new(),
                 at_ms: NOW,
@@ -899,6 +1259,7 @@ mod tests {
             WindowsNote {
                 id: 2,
                 app: "Quiet app".to_owned(),
+                app_id: String::new(),
                 title: " ".to_owned(),
                 body: "\n".to_owned(),
                 at_ms: NOW,
@@ -1093,5 +1454,94 @@ mod tests {
         assert_eq!(store.ringing(&[]), Toast::Show(missed));
         // Dismissed: the timer's, which waited all along.
         assert_eq!(store.missed(&[]), Toast::Show(timer));
+    }
+
+    #[test]
+    fn the_widget_is_one_list_newest_first_with_kaleos_own_among_windows() {
+        let mut store = Store::default();
+        post(&mut store, "Timer done", NOW - 5 * 60_000);
+        let theirs = [
+            windows(7, "Steam", "Download finished", 40),
+            windows(9, "Discord", "Daniel Okoye", 1),
+            windows(8, "Notion", "Weekly review", 20),
+        ];
+        let view = store.widget(Access::Allowed, &theirs, None);
+        let titles: Vec<&str> = view.rows.iter().map(|row| row.title.as_str()).collect();
+        assert_eq!(
+            titles,
+            [
+                "Daniel Okoye",
+                "Timer done",
+                "Weekly review",
+                "Download finished"
+            ]
+        );
+        // A Windows app's icon is read by its id, as the apps' list names
+        // it; Kaleo's own has its source and no id.
+        assert_eq!(view.rows[0].app, "Discord");
+        assert_eq!(view.rows[0].app_id, "aumid:vendor.discord");
+        assert_eq!(view.rows[0].source, None);
+        assert_eq!(view.rows[0].key, ItemKey::Windows(9));
+        assert_eq!(view.rows[1].source, Some(Source::Timer));
+        assert_eq!(view.rows[1].app_id, "");
+        assert_eq!(view.rows[1].at_ms, NOW - 5 * 60_000);
+    }
+
+    #[test]
+    fn the_widget_shows_none_of_windows_with_access_off() {
+        let mut store = Store::default();
+        post(&mut store, "Timer done", NOW);
+        let theirs = [windows(7, "Steam", "Download finished", 40)];
+        let view = store.widget(Access::Denied, &theirs, None);
+        assert_eq!(view.access, Access::Denied);
+        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.rows[0].key, ItemKey::Kaleo(1));
+    }
+
+    #[test]
+    fn the_widget_lists_what_the_bells_list_lists() {
+        // The same rule for both: no words at all is not listed, an app
+        // without a name is "Windows", and an app without an id has none.
+        let store = Store::default();
+        let theirs = [
+            WindowsNote {
+                id: 1,
+                app: "  ".to_owned(),
+                app_id: " ".to_owned(),
+                title: "Hello".to_owned(),
+                body: String::new(),
+                at_ms: NOW,
+            },
+            WindowsNote {
+                id: 2,
+                app: "Quiet app".to_owned(),
+                app_id: "Quiet.App".to_owned(),
+                title: " ".to_owned(),
+                body: "\n".to_owned(),
+                at_ms: NOW,
+            },
+        ];
+        let view = store.widget(Access::Allowed, &theirs, None);
+        assert_eq!(view.rows.len(), 1);
+        assert_eq!(view.rows[0].app, "Windows");
+        assert_eq!(view.rows[0].app_id, "");
+    }
+
+    #[test]
+    fn the_widgets_quiet_line_has_an_end_only_while_quiet() {
+        let mut store = Store::default();
+        let until = Some(NOW + 3_600_000);
+        assert_eq!(
+            store.widget(Access::Allowed, &[], until).quiet_until_ms,
+            None
+        );
+        let _ = store.set_quiet(true);
+        let view = store.widget(Access::Allowed, &[], until);
+        assert!(view.quiet);
+        assert_eq!(view.quiet_until_ms, until);
+        assert_eq!(
+            store.widget(Access::Allowed, &[], None).quiet_until_ms,
+            None
+        );
     }
 }

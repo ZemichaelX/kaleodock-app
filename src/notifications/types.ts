@@ -27,12 +27,32 @@ export interface Group {
 }
 
 export interface ListView {
-  /** Whether Windows lets Kaleo read its notifications. */
-  access: "allowed" | "denied";
+  /**
+   * Whether Windows lets Kaleo read its notifications. Null until Windows
+   * has answered the list's first read: the list then shows Kaleo's own
+   * and says nothing about access, on or off.
+   */
+  access: "allowed" | "denied" | null;
   /** Do Not Disturb is on: new ones wait in the list without a toast. */
   quiet: boolean;
   groups: Group[];
 }
+
+/**
+ * One answer of the bell's list. `made` counts the answers in the order
+ * the app made them: the page keeps the one with the highest count,
+ * whichever order they reach it in.
+ */
+export interface Listed extends ListView {
+  made: number;
+}
+
+/**
+ * The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ * new, so many of Kaleo's own since the list was last open, or Do Not
+ * Disturb on.
+ */
+export type Bell = "none" | "doNotDisturb" | { unread: number };
 
 /** One of a toast's buttons. */
 export interface ToastAction {
@@ -78,3 +98,30 @@ export const SOURCE_NAME: Record<Source, string> = {
   trial: "Kaleo Dock",
   alarm: "Alarm",
 };
+
+/** One line of the Notifications widget (crates/core/src/notifications.rs, WidgetRow). */
+export interface WidgetRow {
+  /** What to send back to clear it. */
+  key: ItemKey;
+  /** The app's name, or a Kaleo source's. */
+  app: string;
+  /** One of Kaleo's sources, or null for a Windows app. */
+  source: Source | null;
+  /** What the app's own icon is read by; empty for Kaleo's own and for an app without an id. */
+  appId: string;
+  title: string;
+  body: string;
+  /** When it was posted, ms since 1970. */
+  atMs: number;
+}
+
+/** The Notifications widget, as its faces draw it. */
+export interface WidgetView {
+  access: "allowed" | "denied";
+  /** Do Not Disturb is on. */
+  quiet: boolean;
+  /** When Do Not Disturb ends by itself, where Kaleo knows; else null. */
+  quietUntilMs: number | null;
+  /** Every notification that waits, newest first. */
+  rows: WidgetRow[];
+}

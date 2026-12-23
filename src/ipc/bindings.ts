@@ -147,6 +147,12 @@ export const commands = {
 	 */
 	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
+	 *  A click on the tray's bell (or Enter on it): the notifications list
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 *  The list reads Windows' notifications when it opens, and only then.
+	 */
+	openBell: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_bell", { anchor, keyboard }, options),
+	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
 	 */
@@ -333,6 +339,44 @@ export const commands = {
 	 *  the app that had it.
 	 */
 	toastLeave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_leave", undefined, options),
+	/**
+	 *  The Notifications widget's view. With `read`, Windows is asked now, and
+	 *  only with the user's notification access on: a face came into sight or
+	 *  Clear all was pressed. Without, the view is what the last read found,
+	 *  with Kaleo's own as they are now. Off the UI thread: Windows can take
+	 *  a moment.
+	 */
+	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
+	/**
+	 *  Clear all on the Notifications widget: clears the notifications the
+	 *  widget held when it was pressed, Windows' from Windows' own list too,
+	 *  and nothing that came since. Off the UI thread, as the read is.
+	 */
+	notificationsClear: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear", { keys }, options),
+	/**
+	 *  Windows' own Settings page for notification access. Kaleo never flips
+	 *  the switch.
+	 */
+	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**  The bell's state now, for the tray's tile when its page loads. */
+	notificationsBell: (options?: InvokeOptions) => __TAURI_INVOKE<BellState>("notifications_bell", undefined, options),
+	/**
+	 *  The bell's list. With `read`, Windows is asked now, and only with the
+	 *  user's notification access on: the list was opened, or the user closed
+	 *  a group or pressed Clear all in it. Without, the list is what that
+	 *  read found, with Kaleo's own as they are now. Off the UI thread:
+	 *  Windows can take a moment.
+	 */
+	notificationsList: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsList_Serialize | null>("notifications_list", { read }, options),
+	/**  The bell's list was closed: what Windows held when it opened is dropped. */
+	notificationsListClosed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_list_closed", undefined, options),
+	/**
+	 *  Clear all in the bell's list: Kaleo's own and, with access, Windows'
+	 *  too, as Windows' own notification centre does. Off the UI thread.
+	 */
+	notificationsClearAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear_all", undefined, options),
+	/**  Windows' notification settings. */
+	notificationsOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_settings", undefined, options),
 	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
@@ -858,7 +902,9 @@ export const events = {
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
+	notificationBell: makeEvent<NotificationBell, NotificationBell>("notification-bell"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
+	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
@@ -1127,6 +1173,13 @@ export type BatteryWidgetView_Serialize = {
 	health: number | null,
 	cycles: number | null,
 };
+
+/**
+ *  The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ *  new, so many of Kaleo's own since the list was last open, or Do Not
+ *  Disturb on.
+ */
+export type BellState = "none" | { unread: number } | "doNotDisturb";
 
 /**  One item in the Recycle Bin. */
 export type BinFileView = {
@@ -3261,6 +3314,22 @@ export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Netlify sign-in moved on. */
 export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 
+/**  Whether Windows lets Kaleo read its notifications. */
+export type NotificationAccess = "allowed" | "denied";
+
+/**
+ *  The bell changed: one of Kaleo's own came or went, the list was
+ *  opened, or Do Not Disturb switched. The tray's tile shows it, and an
+ *  open list asks for its view again with `read` false.
+ */
+export type NotificationBell = BellState;
+
+/**
+ *  Which notification a line of the Notifications widget is: one of
+ *  Kaleo's or one of Windows'.
+ */
+export type NotificationKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
+
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
 
@@ -3269,6 +3338,137 @@ export type NotificationToast_Deserialize = ToastNote | null;
 
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast_Serialize = ToastNote | null;
+
+/**
+ *  What the Notifications widget shows may have changed without a read
+ *  of the page's own: one of Kaleo's came or went, Do Not Disturb
+ *  switched, or another face read Windows. The page asks for its view
+ *  again with `read` false.
+ */
+export type NotificationsChanged = null;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup = NotificationsGroup_Serialize | NotificationsGroup_Deserialize;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Deserialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Serialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  One line of the bell's list (`kaleo_core::notifications::Item`). */
+export type NotificationsItem = {
+	key: NotificationKey,
+	title: string,
+	body: string,
+	/**  "now", "2 min", "1 h", "3 d". */
+	age: string,
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList = NotificationsList_Serialize | NotificationsList_Deserialize;
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Deserialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access?: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Deserialize[],
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Serialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Serialize[],
+};
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Deserialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Serialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Deserialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs?: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Deserialize[],
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Serialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Serialize[],
+};
 
 /**  Something changed in what is playing: `None` is nothing. */
 export type NowPlayingChanged = NowPlayingChanged_Serialize | NowPlayingChanged_Deserialize;
@@ -3561,7 +3761,9 @@ export type PanelKind =
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
 "hidden" | 
 /**  Start search (Figma 689:64611), from the dock's Search button. */
-"search";
+"search" | 
+/**  The notifications list (Figma 463:27308), from the tray's bell. */
+"notifications";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -3569,7 +3771,9 @@ export type PanelKind =
  */
 export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
 /**  The dock's Search button. */
-"search";
+"search" | 
+/**  The tray's bell. */
+"bell";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
