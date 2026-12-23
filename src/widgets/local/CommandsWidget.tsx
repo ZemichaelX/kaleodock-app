@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
 import type { LocalCore } from "./core";
 import type { Command, CommandCore, CommandKey } from "./commands";
-import { ALL_COMMANDS, MOST, commandLabel, commandOf, commandStore, useCommands } from "./commands";
+import { ALL_COMMANDS, MOST, commandLabel, commandOf, commandStore, findCommands, useCommands } from "./commands";
 import { Glyph } from "./Glyph";
 import { ChipButton, Head, TextButton } from "./parts";
 import { useStore } from "./store";
@@ -27,8 +27,8 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   const [picked, change] = useStore(commandStore, id, fixed);
   const [choosing, setChoosing] = useState(chosen ?? false);
   const [query, setQuery] = useState("");
-  const asked = query.trim().toLocaleLowerCase();
-  const shown = asked === "" ? picked.map(commandOf) : ALL_COMMANDS.filter(({ name, words }) => `${name} ${words}`.toLocaleLowerCase().includes(asked)).slice(0, MOST);
+  const asked = query.trim();
+  const shown = asked === "" ? picked.map(commandOf) : findCommands(asked).slice(0, MOST);
   const { state, press } = useCommands(
     core,
     shown.map(({ key }) => key),
@@ -72,7 +72,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
         title={now.asks ? "Press again to empty the Recycle Bin for good" : `${command.name}. ${command.words}`}
         data-asks={now.asks ? "" : undefined}
         onClick={() => {
-          press(command.key);
+          void press(command.key);
         }}
       >
         <span className="kl-launch-tile">
@@ -122,7 +122,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
             }}
             onKeyDown={(event) => {
               if (event.key === "Escape") setQuery("");
-              if (event.key === "Enter" && !event.nativeEvent.isComposing && asked !== "" && first) press(first.key);
+              if (event.key === "Enter" && !event.nativeEvent.isComposing && asked !== "" && first) void press(first.key);
             }}
           />
         </label>

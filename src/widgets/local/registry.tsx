@@ -27,6 +27,7 @@ import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
 import { MonthWidget } from "./MonthWidget";
+import { MicLevelWidget } from "./MicLevelWidget";
 import { MiniPlayerWidget } from "./MiniPlayerWidget";
 import { NetworkWidget } from "./NetworkWidget";
 import { OutputWidget } from "./OutputWidget";
@@ -440,6 +441,10 @@ export const LOCAL = {
   exportProgress: {
     name: "Export progress",
     Face: ({ size, calendar, core }) => <ExportsWidget size={size} calendar={calendar} core={core} />,
+  },
+  micLevel: {
+    name: "Mic level",
+    Face: ({ size, core }) => <MicLevelWidget size={size} core={core} />,
   },
   referenceImage: {
     name: "Reference image",

@@ -484,11 +484,17 @@ fn start_toast_cue() {
             info!("bench: waiting for toast cues");
             while wait_any(&[&cue]).is_some() {
                 info!("bench: a toast is posted");
+                // With two buttons, as an alarm's toast has: the design
+                // job measures the ink on them too (KD-070).
+                let button = |label: &str, id: &str| kaleo_core::notifications::Action {
+                    label: label.to_owned(),
+                    id: id.to_owned(),
+                };
                 crate::notifications::post(
                     kaleo_core::notifications::Source::Timer,
                     "Timer",
                     "Time is up",
-                    Vec::new(),
+                    vec![button("Snooze", "snooze"), button("Stop", "stop")],
                 );
             }
         });

@@ -1,0 +1,85 @@
+/* Show desktop (Figma 464:27682): 12 by 44 px, 6 px after the tray: a
+   hairline and, under the pointer, an 8 px well, 4 px shorter at each end
+   than in Figma: the glass is rounder here, and the well ran into its rim.
+   It scales with the dock size, as the tray does (--app-k). The button
+   itself reaches 3 px toward the tray and over the dock's padding to the
+   glass's edge, so there are over 20 px to hit; its margins give that room
+   back. */
+.show-desktop {
+  --reach: calc(var(--kd-dock-pad-right) / var(--app-k, 1));
+
+  zoom: var(--app-k, 1);
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: calc(15px + var(--reach));
+  height: 44px;
+  margin: 0 calc(-1 * var(--reach)) 0 3px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: default;
+}
+
+.show-desktop::before,
+.show-desktop::after {
+  content: "";
+  position: absolute;
+}
+
+.show-desktop::before {
+  inset: 10px auto 10px 3px;
+  width: 1px;
+  background: var(--kd-line-divider);
+}
+
+.show-desktop::after {
+  inset: 4px auto 4px 7px;
+  width: 8px;
+  border-radius: 4px;
+}
+
+.show-desktop:hover::after,
+.show-desktop:focus-visible::after {
+  background: var(--kd-fill-well);
+}
+
+.show-desktop:active::after {
+  background: var(--kd-fill-well-strong);
+}
+
+.show-desktop:focus-visible {
+  outline: none;
+}
+
+.show-desktop:focus-visible::after {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
+}
+
+/* On a side edge it lies across the dock's bottom end. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .show-desktop {
+  --reach: calc(var(--kd-dock-pad-y) / var(--app-k, 1));
+
+  width: 44px;
+  height: calc(15px + var(--reach));
+  margin: 3px 0 calc(-1 * var(--reach));
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .show-desktop::before {
+  inset: 3px 10px auto;
+  width: auto;
+  height: 1px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .show-desktop::after {
+  inset: 7px 4px auto;
+  width: auto;
+  height: 8px;
+}
+
+@media (forced-colors: active) {
+  .show-desktop::before {
+    background: CanvasText;
+  }
+}

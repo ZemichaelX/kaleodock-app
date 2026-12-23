@@ -487,3 +487,83 @@ describe("Island words", () => {
     expect(islandLabel(null, null, null)).toBe("Island");
   });
 });
+
+describe("Island look", () => {
+  /** A core whose look the test tells, as the app's core does when what is behind the Island changes. */
+  function lookCore() {
+    let tell: (look: { dark: boolean; guard: boolean }) => void = () =>
+      undefined;
+    const lookDrawn = vi.fn(() => Promise.resolve());
+    const onLook = vi.fn((listener: typeof tell) => {
+      tell = listener;
+      return Promise.resolve(() => undefined);
+    });
+    return {
+      core: { ...core(), onLook, lookDrawn },
+      lookDrawn,
+      tell: (look: Parameters<typeof tell>[0]) => {
+        act(() => {
+          tell(look);
+        });
+      },
+    };
+  }
+  const root = () => document.querySelector<HTMLElement>(".island");
+
+  it("has no tone of its own until the core tells one", () => {
+    const { core: island, lookDrawn } = lookCore();
+    render(<Island core={island} />);
+    expect(root()?.hasAttribute("data-tone")).toBe(false);
+    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    expect(lookDrawn).not.toHaveBeenCalled();
+  });
+
+  it("takes the tone of what is behind it, not the dock's", async () => {
+    const { core: island, tell } = lookCore();
+    render(<Island core={island} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    // Over a light window: light glass, dark ink.
+    tell({ dark: false, guard: false });
+    expect(root()?.getAttribute("data-tone")).toBe("light");
+    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    // The window under it changed to a dark one.
+    tell({ dark: true, guard: false });
+    expect(root()?.getAttribute("data-tone")).toBe("dark");
+    // Over a patch that is light and dark at once: the guard fill.
+    tell({ dark: true, guard: true });
+    expect(root()?.getAttribute("data-tone")).toBe("dark");
+    expect(root()?.hasAttribute("data-guard")).toBe(true);
+  });
+
+  it("says it has drawn each look only after the frame that carries it", async () => {
+    const frames: FrameRequestCallback[] = [];
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((frame) =>
+      frames.push(frame),
+    );
+    const { core: island, lookDrawn, tell } = lookCore();
+    render(<Island core={island} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    tell({ dark: false, guard: false });
+    // On the root, not yet a frame old: the window must not show yet.
+    expect(root()?.getAttribute("data-tone")).toBe("light");
+    expect(lookDrawn).not.toHaveBeenCalled();
+    act(() => {
+      frames.splice(0).forEach((frame) => {
+        frame(0);
+      });
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    tell({ dark: true, guard: false });
+    expect(lookDrawn).toHaveBeenCalledTimes(1);
+    act(() => {
+      frames.splice(0).forEach((frame) => {
+        frame(16);
+      });
+    });
+    expect(lookDrawn).toHaveBeenCalledTimes(2);
+  });
+});

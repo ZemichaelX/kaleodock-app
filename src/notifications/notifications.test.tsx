@@ -465,6 +465,59 @@ describe("Kaleo's toast", () => {
       });
     };
 
+    it("takes its tone from what is behind it, as the core tells it, and says when it has drawn it", async () => {
+      // KD-070: over a light window the toast kept the dock's dark tone,
+      // pale words on pale glass.
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+      const { toast, show } = core();
+      let tell: ((look: { dark: boolean; guard: boolean }) => void) | undefined;
+      const lookDrawn = vi.fn(() => Promise.resolve());
+      const { container } = render(
+        <ToastWindow
+          core={{
+            ...toast,
+            onLook: (listener) => {
+              tell = listener;
+              return Promise.resolve(() => undefined);
+            },
+            lookDrawn,
+          }}
+        />,
+      );
+      await settle();
+      const stage = container.querySelector(".note-toast-stage");
+      // Told nothing yet: the page keeps the tone its window was given.
+      expect(stage?.getAttribute("data-tone")).toBeNull();
+      show(NOTE);
+      act(() => {
+        tell?.({ dark: false, guard: false });
+      });
+      expect(stage?.getAttribute("data-tone")).toBe("light");
+      expect(stage?.hasAttribute("data-guard")).toBe(false);
+      // The core hears only after the frame that carries the look: the
+      // window shows once it has.
+      expect(lookDrawn).not.toHaveBeenCalled();
+      act(() => {
+        frames.splice(0).forEach((run) => {
+          run(0);
+        });
+      });
+      expect(lookDrawn).toHaveBeenCalledTimes(1);
+      // A dark window comes under it while it shows, a mixed one after.
+      act(() => {
+        tell?.({ dark: true, guard: true });
+      });
+      expect(stage?.getAttribute("data-tone")).toBe("dark");
+      expect(stage?.getAttribute("data-guard")).toBe("true");
+      act(() => {
+        frames.splice(0).forEach((run) => {
+          run(0);
+        });
+      });
+      expect(lookDrawn).toHaveBeenCalledTimes(2);
+    });
+
     beforeEach(() => {
       // jsdom lays nothing out: the toast is 360 x 140 at (32, 108).
       vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function box(this: HTMLElement) {

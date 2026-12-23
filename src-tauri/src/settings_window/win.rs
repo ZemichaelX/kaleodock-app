@@ -168,13 +168,6 @@ pub fn open_library(app: &AppHandle) {
     open_page(app, Some("widgets".to_owned()));
 }
 
-/// Opens the widget library at a widget that waits for space, its Place
-/// button ready for the keyboard. In the address, so a window that is only
-/// now being made can't miss it.
-pub fn open_waiting(app: &AppHandle, id: u32) {
-    open_page(app, Some(format!("widgets/{id}")));
-}
-
 /// `page` is a page's address, from this file only: it goes into a script.
 ///
 /// A task of its own, never run where it is asked: a menu's choice arrives
@@ -346,9 +339,17 @@ pub fn drawn() {
 
 /// Lifts the veil, once: the window is on screen, with the keyboard.
 fn reveal() {
-    let Some((_, hwnd)) = window() else {
+    let Some((window, hwnd)) = window() else {
         return;
     };
+    // `popup::show` put it on screen without tao knowing, so tao's first
+    // `show` takes it off for a moment and puts it back. Behind the veil
+    // nobody sees that; after it, the window would blink. Veiled here too:
+    // the page can draw before `create` got to it.
+    popup::veil(hwnd);
+    if let Err(err) = window.show() {
+        warn!(%err, "settings window: not shown");
+    }
     popup::stop_soon(hwnd, SHOW_TIMER);
     let made = OPEN.with_borrow_mut(|open| {
         open.shown = true;
