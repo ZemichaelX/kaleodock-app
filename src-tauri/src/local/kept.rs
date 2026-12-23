@@ -105,17 +105,6 @@ impl<T: Content> Kept<T> {
     /// is tried again on a thread of its own, which calls `then`. Returns
     /// whether it was wanted before.
     pub fn want(&'static self, yes: bool, then: impl FnOnce() + Send + 'static) -> bool {
-        self.want_if(yes, all_widgets_known(), then)
-    }
-
-    /// `known`: this run knows all of the user's widgets. If not, that none
-    /// wants a list says nothing: its file stays.
-    fn want_if(
-        &'static self,
-        yes: bool,
-        known: bool,
-        then: impl FnOnce() + Send + 'static,
-    ) -> bool {
         let mut state = self.state();
         let before = !matches!(state.now, Now::Off);
         if yes && !before {
@@ -136,7 +125,7 @@ impl<T: Content> Kept<T> {
                     self.try_again(turn, then);
                 }
             }
-        } else if !yes && (before || (known && !state.gone)) {
+        } else if !yes && (before || !state.gone) {
             state.now = Now::Off;
             state.turn = state.turn.wrapping_add(1);
             state.gone = forget(&self.file());
@@ -287,14 +276,6 @@ impl<T: Content> Kept<T> {
             state.again = false;
         }
     }
-}
-
-/// Whether this run has the user's own widgets, all of them.
-fn all_widgets_known() -> bool {
-    #[cfg(windows)]
-    return !crate::settings_write::not_all_known();
-    #[cfg(not(windows))]
-    true
 }
 
 /// The list in `path`, empty without one. An error if another program holds
@@ -472,7 +453,7 @@ pub mod testing {
         let kept = place.kept::<T>();
         let hold = Hold::new(&file);
         let asked = Instant::now();
-        assert!(!kept.want_if(true, true, || {}));
+        assert!(!kept.want(true, || {}));
         assert!(asked.elapsed() < Duration::from_secs(1), "never waits");
         assert!(kept.unread(), "the widget has to say so");
         assert!(asked.elapsed() > Duration::from_secs(2), "tried for 3 s");
@@ -486,7 +467,7 @@ pub mod testing {
 
         // The next start has it all, and saves changes to it.
         let kept = place.kept::<T>();
-        kept.want_if(true, true, || {});
+        kept.want(true, || {});
         assert!(!kept.unread());
         change(kept);
         let saved = std::fs::read(&file).expect("there");
@@ -496,7 +477,7 @@ pub mod testing {
         let half = &bytes[..bytes.len() / 2];
         std::fs::write(&file, half).expect("written");
         let kept = place.kept::<T>();
-        kept.want_if(true, true, || {});
+        kept.want(true, || {});
         assert!(!kept.unread());
         assert_eq!(place.aside::<T>(), [half.to_vec()], "kept as a copy");
         change(kept);
@@ -504,16 +485,12 @@ pub mod testing {
         assert_eq!(place.aside::<T>(), [half.to_vec()]);
 
         // Without its widget nothing is left of it.
-        kept.want_if(false, true, || {});
+        kept.want(false, || {});
         let left = std::fs::read_dir(place.dir.path()).expect("the folder");
         assert_eq!(left.count(), 0);
     }
 
     impl<T: Content> Kept<T> {
-        pub fn wanted_here(&'static self, yes: bool, known: bool) {
-            self.want_if(yes, known, || {});
-        }
-
         fn is_again(&self) -> bool {
             let State { again, .. } = &*self.state();
             *again
@@ -565,7 +542,7 @@ mod tests {
         let place = Dir::new();
         let kept = place.kept::<Words>();
         assert!(kept.with(|_| ()).is_none(), "nothing before it is wanted");
-        kept.wanted_here(true, true);
+        kept.want(true, || {});
         assert_eq!(words(kept), Vec::<String>::new());
         assert!(!kept.unread());
         assert!(!place.file::<Words>().exists(), "nothing to write yet");
@@ -582,7 +559,7 @@ mod tests {
         std::fs::write(place.file::<Words>(), br#"["old"]"#).expect("written");
         let kept = place.kept::<Words>();
         let hold = Hold::new(&place.file::<Words>());
-        kept.wanted_here(true, true);
+        kept.want(true, || {});
         // Meanwhile nothing is taken for an empty list.
         assert!(kept.with(|_| ()).is_none());
         assert!(!add(kept, "lost"));
@@ -596,7 +573,7 @@ mod tests {
     fn a_write_that_is_held_up_comes_a_moment_later() {
         let place = Dir::new();
         let kept = place.kept::<Words>();
-        kept.wanted_here(true, true);
+        kept.want(true, || {});
         assert!(add(kept, "one"));
         let hold = Hold::new(&place.file::<Words>());
         assert!(add(kept, "two"));
@@ -609,36 +586,18 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_doesnt_know_the_users_widgets_deletes_nothing() {
-        let place = Dir::new();
-        let file = place.file::<Words>();
-        std::fs::write(&file, br#"["old"]"#).expect("written");
-        let kept = place.kept::<Words>();
-        // settings.json couldn't be read, so no widget is out.
-        kept.wanted_here(false, false);
-        kept.wanted_here(false, false);
-        assert!(file.exists());
-        // The user puts the widget out in this run and takes it away again:
-        // that is their word.
-        kept.wanted_here(true, false);
-        assert_eq!(words(kept), ["old"]);
-        kept.wanted_here(false, false);
-        assert!(!file.exists());
-    }
-
-    #[test]
     fn one_nobody_wants_goes_also_while_it_is_tried() {
         let place = Dir::new();
         let file = place.file::<Words>();
         std::fs::write(&file, br#"["old"#).expect("written");
         let kept = place.kept::<Words>();
         let hold = Hold::new(&file);
-        kept.wanted_here(true, true);
-        kept.wanted_here(false, true);
+        kept.want(true, || {});
+        kept.want(false, || {});
         assert!(!kept.unread(), "nobody waits for it");
         drop(hold);
         // It couldn't be deleted then, and is the next time it is asked.
-        kept.wanted_here(false, true);
+        kept.want(false, || {});
         assert!(!file.exists());
     }
 }

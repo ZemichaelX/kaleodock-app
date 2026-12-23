@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import type { KeptList, LocalCore } from "./core";
 
 /** On a dock tile, and what a screen reader says there. */
-export const UNREAD = "Can't read";
-export const UNREAD_LABEL = "can't be read right now";
+export const CANT_READ = "Can't read";
+export const CANT_READ_LABEL = "can't be read right now";
 
 /**
  * Whether another program held a list's file at the start, so this run goes
