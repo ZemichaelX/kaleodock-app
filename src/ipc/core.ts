@@ -1207,6 +1207,12 @@ export const tauriSettingsCore: SettingsCore = {
   copyDiagnostics: () => {
     send(commands.copyDiagnostics());
   },
+  quit: () => {
+    send(commands.quitFromSettings());
+  },
+  writeFeedback: () => {
+    send(commands.writeFeedback());
+  },
   library: {
     read: () => commands.readLibrary(),
     // The widgets are saved with the settings.

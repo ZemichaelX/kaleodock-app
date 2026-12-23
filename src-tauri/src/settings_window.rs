@@ -168,6 +168,33 @@ pub fn copy_diagnostics(app: tauri::AppHandle) {
     crate::diagnostics::copy_to_clipboard(&app);
 }
 
+/// "Quit Kaleo Dock", as in the dock's menu: the taskbar comes back.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn quit_from_settings(app: tauri::AppHandle) {
+    tracing::info!("quit from Settings");
+    crate::quit(&app);
+}
+
+/// "Send feedback": an email to support in the user's own mail app, with
+/// this version and Windows' filled in. Nothing is sent from here.
+#[tauri::command]
+#[specta::specta]
+pub fn write_feedback() {
+    // Off the calling thread: the shell can take a moment.
+    #[cfg(windows)]
+    std::thread::spawn(|| {
+        let email = kaleo_core::feedback::email(
+            env!("CARGO_PKG_VERSION"),
+            &kaleo_core::win::version::name(),
+        );
+        if let Err(err) = kaleo_core::win::apps::shell::open(&email, None, false) {
+            tracing::warn!(%err, "feedback: no email opened");
+        }
+    });
+}
+
 /// "Enter key": the license window, where a key is typed.
 #[tauri::command]
 #[specta::specta]

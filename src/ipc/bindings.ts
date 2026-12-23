@@ -825,6 +825,13 @@ export const commands = {
 	closeSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("close_settings", undefined, options),
 	/**  "Copy diagnostics", as in the dock's menu. */
 	copyDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_diagnostics", undefined, options),
+	/**  "Quit Kaleo Dock", as in the dock's menu: the taskbar comes back. */
+	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
+	/**
+	 *  "Send feedback": an email to support in the user's own mail app, with
+	 *  this version and Windows' filled in. Nothing is sent from here.
+	 */
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<void>("write_feedback", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */

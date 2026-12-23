@@ -270,6 +270,8 @@ const COMMANDS: &[&str] = &[
     "minimise_settings",
     "close_settings",
     "copy_diagnostics",
+    "quit_from_settings",
+    "write_feedback",
     "open_license",
     "read_library",
     "add_from_library",
