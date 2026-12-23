@@ -39,7 +39,7 @@ param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Name,
     [Parameter(Mandatory)] [string]$OutDir,
-    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners', 'split')] [string]$Expect
+    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners', 'split', 'shots')] [string]$Expect
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -665,7 +665,7 @@ try {
             wifi = 'on'; bluetooth = 'on'; brightness = 70; batterySaver = $false; minutesLeft = $null; minutesToFull = 21; micMuted = $false
             outputs = @(@{ id = 'speakers'; name = 'Realtek Speakers'; headphones = $false; default = $true })
         } | ConvertTo-Json -Compress -Depth 4)
-    $env:KALEO_BLUR = 'off'
+    if ($Expect -ne 'shots') { $env:KALEO_BLUR = 'off' }
     $env:KALEO_LOG = 'debug'
     $at = Get-LogLength
     # quiet-auto and toast-cue let the surfaces' corners be checked on the
@@ -700,7 +700,102 @@ try {
     }
     Note "Reference caption: $($script:captions[0].Top) px tall over a $($script:captions[0].Width) px window, inactive and active (PNGs reference-caption-*)"
 
-    if ($Expect -eq 'split') {
+    if ($Expect -eq 'shots') {
+        # KD-007 shots (diagnostic): every surface today and with no
+        # redirection surface on every web view window (KALEO_KD007=e),
+        # light and dark, with Windows' blur as a user has it.
+        function Save-Shot([IntPtr]$Hwnd, [string]$Label) {
+            if ($Hwnd -eq [IntPtr]::Zero) { Note "- $Label`: no window"; return }
+            $r = Get-WindowRect $Hwnd
+            $m = [int](24 * $script:scale)
+            $left = [math]::Max(0, $r.Left - $m); $top = [math]::Max(0, $r.Top - $m)
+            $w = [math]::Min($script:screenW, $r.Right + $m) - $left
+            $h = [math]::Min($script:screenH, $r.Bottom + $m) - $top
+            $bitmap = Get-ScreenBitmap $left $top $w $h
+            try {
+                $path = Join-Path $OutDir "shot-$($Label -replace '\W+', '-').png"
+                $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+                Note "- $Label`: $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom), centre $(Format-Colour $bitmap.GetPixel([int]($w / 2), [int]($h / 2))) ($(Split-Path $path -Leaf))"
+            } finally { $bitmap.Dispose() }
+        }
+        function Close-Popup { Send-Keys @(0x1B); Start-Sleep -Milliseconds 500; Move-Pointer 5 5; Start-Sleep -Milliseconds 400 }
+        $exe = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+        foreach ($tone in @('light', 'dark')) {
+            foreach ($v in @('none', 'e')) {
+                $label = "$tone, $(if ($v -eq 'none') { 'today' } else { 'no surface' })"
+                Note ''
+                Note "### shots, $label"
+                try {
+                    Stop-Dock $exe $run.Process
+                    if ($backdrop) { $backdrop | Stop-Process -Force -ErrorAction SilentlyContinue }
+                    $backdrop = Start-Backdrop $(if ($tone -eq 'light') { '#D8D4CC' } else { '#23262B' })
+                    Set-AppTone $tone
+                    if ($v -eq 'none') { Remove-Item Env:\KALEO_KD007 -ErrorAction SilentlyContinue } else { $env:KALEO_KD007 = $v }
+                    $at = Get-LogLength
+                    $run = Start-Watched
+                    Remove-Item Env:\KALEO_KD007 -ErrorAction SilentlyContinue
+                    Start-Sleep -Milliseconds 1500
+                    $script:frame = Get-DockWindowFrame
+                    $script:band = Get-DockWindowRect
+                    Save-Shot (Get-DockHwnd) "$label, dock"
+                    Test-Corners "corners, $label, dock"
+
+                    $icon = Get-DockButton '^File Explorer'
+                    Send-Click $icon.X $icon.Y $true
+                    $menu = Wait-Shown 'Kaleo Dock menu'
+                    Start-Sleep -Milliseconds 600
+                    Save-Shot $menu "$label, menu"
+                    Test-SurfaceCorners $menu "corners, $label, menu"
+                    Close-Popup
+
+                    $tiles = Get-Tiles
+                    Send-Click $tiles.wifi.X $tiles.wifi.Y
+                    Wait-Until -TimeoutMs 5000 -What 'a panel' -Condition { Test-PanelShown (Get-PanelWindow) } | Out-Null
+                    Start-Sleep -Milliseconds 700
+                    Save-Shot (Get-PanelWindow) "$label, panel"
+                    Test-SurfaceCorners (Get-PanelWindow) "corners, $label, panel"
+                    Close-Popup
+
+                    $start = Get-DockButton '^Start'
+                    Send-PointerTo $start.X $start.Y
+                    Wait-Until -TimeoutMs 4000 -What 'the Start tooltip' -Condition { Test-FlyoutShown } | Out-Null
+                    Start-Sleep -Milliseconds 500
+                    Save-Shot (Get-FlyoutHwnd) "$label, tooltip"
+                    Move-Pointer 5 5
+                    Start-Sleep -Milliseconds 600
+
+                    Send-Cue 'KaleoBench.Toast'
+                    $toast = Wait-Shown 'Kaleo Dock toast'
+                    Start-Sleep -Milliseconds 700
+                    Save-Shot $toast "$label, toast"
+                    Test-SurfaceCorners $toast "corners, $label, toast"
+
+                    Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+                    Send-Cue 'KaleoBench.QuietAuto.On'
+                    $island = Wait-Shown 'Kaleo Dock Island' 30000
+                    Start-Sleep -Milliseconds 900
+                    Save-Shot $island "$label, Island"
+                    Test-SurfaceCorners $island "corners, $label, Island"
+                    Send-Cue 'KaleoBench.QuietAuto.Off'
+                    Start-Sleep -Milliseconds 800
+
+                    $spot = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $spot.X $spot.Y)
+                    Invoke-MenuItem 'Settings'
+                    $settings = Wait-Shown 'Kaleo Dock settings'
+                    Start-Sleep -Milliseconds 1500
+                    Save-Shot $settings "$label, Settings"
+
+                    $spot = Get-DockEmptyPoint
+                    [void](Open-ContextMenu $spot.X $spot.Y)
+                    Invoke-MenuItem 'Enter license key'
+                    $license = Wait-Shown 'Kaleo Dock license'
+                    Start-Sleep -Milliseconds 1500
+                    Save-Shot $license "$label, license window"
+                } catch { Stopped "shots, $label" $_ }
+            }
+        }
+    } elseif ($Expect -eq 'split') {
         # KD-007 split (diagnostic): one start per variant of the dock
         # (KALEO_KD007, crates/core/src/win/kd007.rs).
         function Show-Strip([string]$Label) {
@@ -1140,7 +1235,7 @@ foreach ($g in $groups.Keys) {
 }
 $summary -join "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 $summary -join "`n" | Out-File (Join-Path $OutDir 'report.md')
-if ($Expect -eq 'split') { exit 0 }
+if ($Expect -in @('split', 'shots')) { exit 0 }
 if ($Expect -eq 'corners') {
     $corners = '5. pale bar at the top corners (KD-007)'
     if ($seen[$corners] -eq 0 -or $seen['other']) {

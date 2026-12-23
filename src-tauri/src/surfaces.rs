@@ -109,7 +109,12 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         "surfaces: a web view is asked for"
     );
     NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
-    let no_surface = label == crate::dock::LABEL && kaleo_core::win::kd007::variant() == Some('d');
+    // d: the dock alone; e: every web view window (KD-007 shots).
+    let no_surface = match kaleo_core::win::kd007::variant() {
+        Some('d') => label == crate::dock::LABEL,
+        Some('e') => true,
+        _ => false,
+    };
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)
         .decorations(false)

@@ -37,7 +37,7 @@ pub fn variant() -> Option<char> {
     std::env::var("KALEO_KD007")
         .ok()
         .and_then(|v| v.chars().next())
-        .filter(|c| matches!(c, 'a' | 'b' | 'c' | 'd'))
+        .filter(|c| matches!(c, 'a' | 'b' | 'c' | 'd' | 'e'))
 }
 
 struct Messages {
