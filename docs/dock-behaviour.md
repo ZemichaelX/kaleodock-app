@@ -271,13 +271,7 @@ Notes, row by row:
   dock comes back for these and for Win+number. Scenario `win-t`.
 - How: while the dock stands in for the taskbar, a low-level keyboard hook
   on a thread of its own takes only Win+0 to Win+9, Win+T and Win+B (with
-  the keys above) and lets every other key straight through. Whether a
-  Windows key is down is Windows' own word at that moment, not the hook's
-  count, and the hook logs each Windows key's press and release (never
-  another key). Every Windows key release the hook keeps from Windows is
-  replaced by one it sends, so Windows has the key up again; it asks
-  Windows 50 ms later and logs the answer, and plain T, B and 1 typed a
-  second after Win+T reach the app in front. Scenario `win-t-paced`. So that
+  the keys above) and lets every other key straight through. So that
   Windows doesn't open Start when the Windows key comes up after one of
   them, an unassigned key (0xE8) is pressed and released just before.
   The hook goes before the taskbar comes back on every orderly ending;
