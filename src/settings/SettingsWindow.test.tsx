@@ -14,6 +14,9 @@ const saved: SettingsView = {
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,
+  glass: "clear",
+  tone: "auto",
+  transparency: true,
   version: "0.1.0",
 };
 const trial: LicenseView = {
@@ -23,6 +26,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
+  unreached: false,
 };
 const licensed: LicenseView = {
   ...trial,
@@ -40,6 +44,7 @@ const scenes: ScenesView = {
   scenes: [{ id: "focus", quiet: false, when: null }],
   keys: true,
   taken: [],
+  unsaved: null,
 };
 
 const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
@@ -143,6 +148,7 @@ describe("Settings window", () => {
         dock: [],
         held: [],
         away: [],
+        forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
           { id: 7, kind: "weather", size: "M" },
@@ -208,6 +214,13 @@ describe("Settings window", () => {
     expect(screen.getByRole("heading", { name: "Scenes" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Turn on Focus" }));
     expect(core.scenes.turnOn).toHaveBeenCalledWith("focus");
+  });
+
+  it("has the Glass page after Scenes", async () => {
+    const { core } = await open("Glass");
+    expect(screen.getByRole("heading", { name: "Glass" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Frost" }));
+    expect(core.change).toHaveBeenCalledWith({ glass: "frost" });
   });
 
   it("takes the tone the core picked", async () => {
@@ -305,7 +318,7 @@ describe("Settings > License", () => {
     const { core } = await open("License");
     expect(screen.getByText("2 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
-    fireEvent.click(screen.getByRole("button", { name: "Buy, $6.99" }));
+    fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
     expect(core.license.open).toHaveBeenCalledWith("buy");
     expect(core.license.enterKey).toHaveBeenCalledTimes(1);

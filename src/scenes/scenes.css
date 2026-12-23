@@ -68,3 +68,11 @@
 [data-tone="dark"] .kd-scene-field {
   color-scheme: dark;
 }
+
+.kd-scene-unsaved {
+  color: var(--kd-ink-primary);
+}
+
+.kd-scene-unsaved:empty {
+  display: none;
+}

@@ -18,7 +18,7 @@ const clock = (minutes: number) =>
 export const spoken = (minutes: number) =>
   new Date(2000, 0, 1, 0, minutes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-/** Null while the field is being typed in. */
+/** Null for a time that isn't whole. */
 function minutesOf(text: string): number | null {
   const parts = /^(\d{2}):(\d{2})/.exec(text);
   return parts ? Number(parts[1]) * 60 + Number(parts[2]) : null;
@@ -36,16 +36,31 @@ export function whenText({ id, when }: SceneInfo, games: boolean): string | null
   return [game, own].filter(Boolean).join(" ") || null;
 }
 
-function TimeField({ label, value, onChange }: { label: string; value: number; onChange: (value: number) => void }) {
+/**
+ * What is typed stays in the field and is saved on Enter or when it is left:
+ * each key makes another whole time ("11" is 1 AM on its way), and one saved
+ * and shown again takes the place of what is being typed.
+ */
+function TimeField({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => void }) {
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = () => {
+    const next = typed === null ? null : minutesOf(typed);
+    // A time that isn't whole goes back to the one that is saved.
+    setTyped(null);
+    if (next !== null && next !== value) onSave(next);
+  };
   return (
     <input
       type="time"
       className="kd-scene-field"
       aria-label={label}
-      value={clock(value)}
+      value={typed ?? clock(value)}
       onChange={(event) => {
-        const next = minutesOf(event.currentTarget.value);
-        if (next !== null) onChange(next);
+        setTyped(event.currentTarget.value);
+      }}
+      onBlur={save}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") save();
       }}
     />
   );
@@ -75,13 +90,18 @@ function useApps(core: ScenesCore, view: ScenesView, scene: SceneInfo, wanted: b
 
 /** When a Scene turns on by itself, in its options. */
 export function WhenRows({ core, view, scene }: { core: ScenesCore; view: ScenesView; scene: SceneInfo }) {
-  const { id, when } = scene;
+  const { id } = scene;
   const { name } = SCENES[id];
+  // What was asked for holds until the core answers, saved or not: "to",
+  // typed right after "from", must not take the old "from" with it.
+  const [asked, setAsked] = useState<{ when: SceneWhen | null; view: ScenesView } | null>(null);
+  const when = asked?.view === view ? asked.when : (scene.when ?? null);
   // "With an app" is only saved once there is one.
   const [asking, setAsking] = useState(false);
   const mode: Mode = asking ? "app" : (when?.kind ?? "never");
   const apps = useApps(core, view, scene, mode === "app");
   const setWhen = (next: SceneWhen | null) => {
+    setAsked({ when: next, view });
     core.setWhen(id, next);
   };
   return (
@@ -159,7 +179,7 @@ export function WhenRows({ core, view, scene }: { core: ScenesCore; view: Scenes
               <TimeField
                 label="From"
                 value={when.from}
-                onChange={(from) => {
+                onSave={(from) => {
                   setWhen({ ...when, from });
                 }}
               />
@@ -167,7 +187,7 @@ export function WhenRows({ core, view, scene }: { core: ScenesCore; view: Scenes
               <TimeField
                 label="To"
                 value={when.to}
-                onChange={(to) => {
+                onSave={(to) => {
                   setWhen({ ...when, to });
                 }}
               />

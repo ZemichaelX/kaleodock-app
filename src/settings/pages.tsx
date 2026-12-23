@@ -2,7 +2,6 @@ import { useState } from "react";
 import { Icon } from "../design/Icon";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
-import { PRICE } from "../license/LicenseWindow";
 import {
   Button,
   ChoiceRow,
@@ -237,7 +236,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
               core.license.open("buy");
             }}
           >
-            Buy, {PRICE}
+            Buy a license
           </Button>
           <Button icon="key" onClick={core.license.enterKey}>
             Enter key
@@ -307,7 +306,8 @@ function Licensed({
 export function LicensePage({ core }: PageProps) {
   const license = useCoreValue(core.license.read, core.license.listen);
   if (!license) return null;
-  return license.standing === "licensed" ? (
+  // A saved key being checked is the user's license, never a trial.
+  return license.standing === "licensed" || license.standing === "check" ? (
     <Licensed core={core} license={license} />
   ) : (
     <Trial core={core} license={license} />

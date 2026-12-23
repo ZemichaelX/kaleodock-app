@@ -2,6 +2,7 @@ import about from "../../design/kitset/svg/kitset-info-line-16.svg";
 import back from "../../design/kitset/svg/kitset-chevron-left-line-16.svg";
 import bulb from "../../design/kitset/svg/kitset-bulb-line-16.svg";
 import cart from "../../design/kitset/svg/kitset-cart-line-16.svg";
+import drop from "../../design/kitset/svg/kitset-drop-line-16.svg";
 import key from "../../design/kitset/svg/kitset-key-line-16.svg";
 import keyboard from "../../design/kitset/svg/kitset-keyboard-line-16.svg";
 import minus from "../../design/kitset/svg/kitset-minus-line-16.svg";
@@ -16,6 +17,7 @@ const FILES = {
   back,
   bulb,
   cart,
+  drop,
   key,
   keyboard,
   minus,

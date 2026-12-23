@@ -14,6 +14,7 @@
     "allow-drag-settings",
     "allow-free-license",
     "allow-get-solid",
+    "allow-read-glass",
     "allow-read-scenes",
     "allow-switch-scene",
     "allow-set-scene-quiet",

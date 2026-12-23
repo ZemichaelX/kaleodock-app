@@ -6,6 +6,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod diagnostics;
+mod glass;
 mod ipc;
 mod local;
 mod logging;
@@ -49,6 +50,8 @@ mod page_crash;
 mod panel;
 #[cfg(windows)]
 mod popups;
+#[cfg(windows)]
+mod preload;
 #[cfg(windows)]
 mod preview;
 #[cfg(windows)]
