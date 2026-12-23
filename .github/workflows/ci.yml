@@ -3,11 +3,13 @@ name: CI
 # Two tiers, so several chats' PRs fit the runners (docs/lanes.md).
 # Fast, on every PR and push: quality gates, the Windows build and
 # installer, and a short taskbar smoke test on a real Windows desktop.
-# Full, on pushes to `next` (once per batch of merged PRs) or by hand:
-# every other job below, from the safety matrix to the hour-long memory
-# runs. The 5.5-hour memory runs are not in a landing's run: they go by
-# hand with long_memory (docs/lanes.md), in a queue of their own, so a
-# landing never cancels them and never waits behind them.
+# Full, on pushes to `next` (once per group of merged PRs) or by hand:
+# every other job below, from the safety matrix to Performance. The memory
+# runs are not in a landing's run (the orchestrator, 23 Dec 2026: the
+# runners are the limit): the hour-long soaks and the probes go by hand
+# with memory, and the 5.5-hour runs with long_memory (docs/lanes.md), in
+# a queue of their own, so a landing never cancels them and never waits
+# behind them.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -19,15 +21,19 @@ on:
     paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
     inputs:
+      memory:
+        description: "Also run the memory soaks and probes (a group that touches memory)"
+        type: boolean
+        default: false
       long_memory:
-        description: "Also run the 5.5-hour memory runs (a build close to final)"
+        description: "Also run every memory run, the 5.5-hour ones too (a build close to final)"
         type: boolean
         default: false
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
-  group: ci-${{ github.ref }}${{ inputs.long_memory && '-long-memory' || '' }}
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -256,6 +262,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: The dock's menu stays on the screen
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-menu.ps1 -Installer $installer
       - name: Widgets under a maximised window rest
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -322,7 +334,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/safety-asked-stalls.txt"
 
   installer-pages:
     name: Installer pages (checks and screenshots)
@@ -424,20 +436,21 @@ jobs:
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
 
   license-path:
-    # KD-017: a saved key whose token ran out is checked with the site and
-    # never taken for the trial's end, online, offline, re-activated and
-    # revoked, against a stand-in for the site (license-path.ps1).
+    # A paid key is never lost, never taken for the trial's end, and never
+    # makes the app ask or restart without a pause: fifteen cases against a
+    # stand-in for the site (license-path.ps1).
     name: License path (stand-in site)
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Expired token, four ways
+      - name: The key against every answer, clock and file
         shell: pwsh
         run: |
           $bench = (Resolve-Path bench-build).Path
@@ -451,6 +464,50 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+
+  license:
+    # Against a stand-in for the site's license API on the runner; the real
+    # site is never asked (license-uninstall.ps1).
+    name: License (uninstall frees the spot, a reinstall takes it back, the trial's reminder)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Uninstall, reinstall, update and day 5 of the trial
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/license-uninstall.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/license"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: license
+          path: ${{ runner.temp }}/license/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
 
   quiet-stall:
     # Windows' service can take minutes to answer. Each case makes it wait
@@ -530,6 +587,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/tray-icons.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps/tray-icons"
+      - name: The dock's menu stays on the screen
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-menu.ps1 -Installer $installer
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -679,7 +742,8 @@ jobs:
     # be met never left alone and once at most in use.
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Only by hand: a landing's run on `next` doesn't wait for them.
+    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
@@ -1078,7 +1142,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/gap" -Gap
-      - name: The same over an admin's window (the dock at a lower integrity level)
+      - name: The same as a program not run as administrator (over an admin's window where the runner has one)
         if: ${{ !cancelled() }}
         shell: pwsh
         run: |

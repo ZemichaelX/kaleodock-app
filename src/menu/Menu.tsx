@@ -37,6 +37,12 @@ function blocks(sections: MenuSection[]): Block[] {
   return out;
 }
 
+/** What the file groups keep in a menu that is too tall: two rows, or all of a shorter list. */
+function leastHeight(sections: MenuSection[], divider: boolean): number {
+  const all = sections.reduce((sum, { heading, items }) => sum + (heading ? 26 : 0) + 32 * items.length, 0);
+  return Math.min(64, all) + (divider ? 9 : 0);
+}
+
 /** The menu from the core, and the latest one only. */
 function useMenu(core: MenuCore): MenuView | null {
   const [menu, setMenu] = useState<MenuView | null>(null);
@@ -138,28 +144,30 @@ export function Menu({ core }: MenuProps) {
         }
       }}
     >
-      {blocks(menu.sections).map((block, index) => {
-        const key = `${String(menu.seq)}-${String(index)}`;
-        const divider = index > 0 && <div className="menu-divider" role="separator" />;
-        if (!block.scrolls) {
+      <div className="menu-list">
+        {blocks(menu.sections).map((block, index) => {
+          const key = `${String(menu.seq)}-${String(index)}`;
+          const divider = index > 0 && <div className="menu-divider" role="separator" />;
+          if (!block.scrolls) {
+            return (
+              <div className="menu-part" key={key}>
+                {divider}
+                <Part section={block.section} choose={choose} />
+              </div>
+            );
+          }
           return (
-            <div className="menu-part" key={key}>
+            <div className="menu-part menu-files" key={key} style={{ minHeight: leastHeight(block.sections, index > 0) }}>
               {divider}
-              <Part section={block.section} choose={choose} />
+              <div className="menu-scroll">
+                {block.sections.map((section, at) => (
+                  <Part key={String(at)} section={section} choose={choose} />
+                ))}
+              </div>
             </div>
           );
-        }
-        return (
-          <div className="menu-part menu-files" key={key}>
-            {divider}
-            <div className="menu-scroll">
-              {block.sections.map((section, at) => (
-                <Part key={String(at)} section={section} choose={choose} />
-              ))}
-            </div>
-          </div>
-        );
-      })}
+        })}
+      </div>
     </div>
   );
 }

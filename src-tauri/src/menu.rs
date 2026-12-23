@@ -24,10 +24,12 @@ use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
-use kaleo_core::menu::{APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, fitted_height_dip, room_dip};
+use kaleo_core::menu::{
+    APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, room_dip,
+};
 use kaleo_core::settings::DockHide;
-use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
+use kaleo_core::win::{monitor, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -35,7 +37,7 @@ use windows::Win32::Foundation::HWND;
 
 use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
 use crate::popups::{self, Role};
-use kaleo_core::widgets::{Added, WidgetKind, WidgetSize};
+use kaleo_core::widgets::WidgetSize;
 
 /// The longest the card waits for the UI to paint a menu.
 const DRAWN_WITHIN: Duration = Duration::from_millis(150);
@@ -61,8 +63,7 @@ const ALT_TAB: u32 = 14;
 const SETTINGS: u32 = 15;
 const LIBRARY: u32 = 16;
 const UPDATE: u32 = 17;
-/// "Add … widget" entries: this plus the kind's place in `WidgetKind::ALL`.
-const ADD_WIDGET: u32 = 100;
+const SHOW_DESKTOP: u32 = 18;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -401,16 +402,11 @@ impl Menus {
         } else {
             WIDTH_DIP
         };
-        let room = room_dip(dock.edge, dock.glass, dock.monitor, dock.scale);
+        let work = monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
+        let area = area(dock.edge, dock.monitor, work);
+        let room = room_dip(dock.edge, dock.glass, area, dock.scale);
         let size = (width, fitted_height_dip(&parts, room));
-        let rect = place(
-            dock.edge,
-            dock.glass,
-            dock.monitor,
-            center,
-            size,
-            dock.scale,
-        );
+        let rect = place(dock.edge, dock.glass, area, center, size, dock.scale);
         let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
         if covered {
             popup::settle();
@@ -525,29 +521,13 @@ impl Menus {
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
 /// "Hide the dock automatically" and "Use Kaleo's Alt+Tab", each ticked
-/// while it is on. Until
-/// the Settings window brings the widget library, "Add Date widget" and its
-/// neighbours here are how a widget comes out: one entry for each kind that
-/// isn't on the desktop yet, nor waiting for room there.
+/// while it is on. "Widgets" opens the library, where every widget is added.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     // Ticked for either hiding choice; a click turns hiding off, or back
     // on to the user's last choice (KD-068).
     let hides = crate::dock::hide_mode() != DockHide::Never;
     let toggled = crate::dock::toggled_hide();
     let alt_tab = crate::shortcut::alt_tab_on();
-    let items: Vec<MenuItem> = WidgetKind::ALL
-        .iter()
-        .zip(ADD_WIDGET..)
-        .filter(|(kind, _)| {
-            kind.offered() && !crate::widgets::has(**kind) && !crate::widgets::waits(**kind)
-        })
-        .map(|(kind, id)| MenuItem {
-            id,
-            label: format!("Add {} widget", kind.name()),
-            icon: MenuIcon::None,
-            hint: None,
-        })
-        .collect();
     let sections = vec![MenuSection {
         heading: None,
         scrolls: false,
@@ -561,28 +541,18 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                 })
                 .into_iter()
                 .collect(),
-            items,
             vec![
+                MenuItem {
+                    id: SHOW_DESKTOP,
+                    label: "Show desktop".into(),
+                    icon: MenuIcon::None,
+                    hint: Some("Win + D".into()),
+                },
                 checked(HIDE_DOCK, "Hide the dock automatically", hides),
                 checked(ALT_TAB, "Use Kaleo's Alt+Tab", alt_tab),
-                MenuItem {
-                    id: LIBRARY,
-                    label: "Widgets".into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
-                MenuItem {
-                    id: SETTINGS,
-                    label: "Settings".into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
-                MenuItem {
-                    id: LICENSE,
-                    label: crate::license::menu_label().into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
+                plain(LIBRARY, "Widgets"),
+                plain(SETTINGS, "Settings"),
+                plain(LICENSE, crate::license::menu_label()),
                 MenuItem {
                     id: COPY_DIAGNOSTICS,
                     label: "Copy diagnostics".into(),
@@ -607,6 +577,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         keyboard,
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
+            Some(SHOW_DESKTOP) => crate::apps::show_desktop(),
             Some(LICENSE) => crate::license::open(&handle),
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
@@ -617,14 +588,14 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                 info!("quit from the menu");
                 crate::quit(&handle);
             }
-            Some(id) => {
-                if let Some(kind) = added(id) {
-                    add_widget(&handle, kind);
-                }
-            }
-            None => {}
+            _ => {}
         }),
     );
+}
+
+/// An entry with its name and nothing else.
+fn plain(id: u32, label: &str) -> MenuItem {
+    checked(id, label, false)
 }
 
 /// An entry ticked while `on`.
@@ -635,23 +606,6 @@ fn checked(id: u32, label: &str, on: bool) -> MenuItem {
         icon: if on { MenuIcon::Check } else { MenuIcon::None },
         hint: None,
     }
-}
-
-/// Puts a widget out. One no spot is free for isn't seen anywhere yet, so
-/// the library opens at it.
-fn add_widget(app: &AppHandle, kind: WidgetKind) {
-    if let Some(Added::Waiting(id)) = crate::widgets::add(kind) {
-        crate::settings_window::open_waiting(app, id);
-    }
-}
-
-/// The widget kind an "Add … widget" entry adds.
-fn added(id: u32) -> Option<WidgetKind> {
-    let at = usize::try_from(id.checked_sub(ADD_WIDGET)?).ok()?;
-    WidgetKind::ALL
-        .get(at)
-        .copied()
-        .filter(|kind| kind.offered())
 }
 
 /// The clock's menu (right-click on the clock tile, or the menu key on

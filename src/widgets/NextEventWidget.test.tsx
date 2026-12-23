@@ -1,6 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { AgendaView, CalendarView } from "../ipc/bindings";
+import type { AgendaView, CalendarView, LinkAnswer } from "../ipc/bindings";
 import type { AgendaEvent } from "./agenda";
 import { NextEventWidget } from "./NextEventWidget";
 import type { AgendaCore } from "./NextEventWidget";
@@ -61,12 +61,12 @@ const none: AgendaView = {
 function fakeCore(
   view: AgendaView = none,
   link: string | null = null,
-  reads = true,
+  answer: LinkAnswer = "connected",
 ): AgendaCore {
   return {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn(() => Promise.resolve(() => undefined)),
-    connect: vi.fn(() => Promise.resolve(reads ? agenda : null)),
+    connect: vi.fn(() => Promise.resolve(answer)),
     paste: vi.fn(() => Promise.resolve(link)),
     remove: vi.fn(() => Promise.resolve()),
     takeKeyboard: vi.fn(),
@@ -136,6 +136,69 @@ describe("Next event", () => {
     ).toBeTruthy();
   });
 
+  it("says when a removed calendar's link could not be deleted", async () => {
+    const left = fakeCore({ ...none, linkLeft: "unused" });
+    for (const size of ["S", "M", "L"] as const) {
+      const view = render(
+        <NextEventWidget size={size} calendar={gb} core={left} now={now} />,
+      );
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(view.getByRole("status").textContent).toMatch(
+        /emoved, but its link couldn’t be deleted/,
+      );
+      expect(view.getByRole("button", { name: /^Paste/ })).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it("doesn't ask for a calendar when the link can't be read, or isn't yet", async () => {
+    for (const size of ["S", "M", "L"] as const) {
+      const view = render(
+        <NextEventWidget
+          size={size}
+          calendar={gb}
+          core={fakeCore({ ...none, linkLeft: "unread" })}
+          now={now}
+        />,
+      );
+      expect(view.container.textContent).toBe("");
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(view.getByRole("status").textContent).toMatch(
+        /an’t read your calendar link/,
+      );
+      expect(view.queryByRole("button")).toBeNull();
+      expect(view.queryByText("Add your calendar")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("closes the form when the calendar was removed while it was read", async () => {
+    const link = "https://fieldnote.example/a.ics";
+    const core = fakeCore(none, link, "overtaken");
+    const view = render(
+      <NextEventWidget size="M" calendar={gb} core={core} now={now} />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", { name: "Paste calendar link" }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(core.connect).toHaveBeenCalledWith(link);
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Paste calendar link" }),
+    ).toBeTruthy();
+  });
+
   it("reads a link pasted off the clipboard at once", async () => {
     const link =
       "https://calendar.google.com/calendar/ical/a/private-b/basic.ics";
@@ -158,8 +221,11 @@ describe("Next event", () => {
     expect(view.queryByRole("textbox")).toBeNull();
   });
 
-  it("says why a link didn't load and keeps nothing", async () => {
-    const core = fakeCore(none, null, false);
+  it.each([
+    ["notLoaded", /^That link did not load/],
+    ["notSaved", /^Couldn’t save the link\. Try again\.$/],
+  ] as const)("says why a link wasn't kept: %s", async (answer, words) => {
+    const core = fakeCore(none, null, answer);
     const view = render(
       <NextEventWidget size="M" calendar={gb} core={core} now={now} />,
     );
@@ -180,7 +246,7 @@ describe("Next event", () => {
       fireEvent.click(view.getByRole("button", { name: "Connect" }));
       await Promise.resolve();
     });
-    expect(view.getByText(/^That link did not load/)).toBeTruthy();
+    expect(view.getByText(words)).toBeTruthy();
     expect(view.getByRole("button", { name: "Try again" })).toBeTruthy();
     expect(core.remove).not.toHaveBeenCalled();
   });

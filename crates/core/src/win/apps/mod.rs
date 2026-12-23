@@ -198,6 +198,8 @@ pub enum Command {
     Views(Sender<Vec<AppView>>),
     /// The Start button: opens Start, or closes it.
     Start,
+    /// Every window out of the way, or back: Windows' own Win+D.
+    ShowDesktop,
 }
 
 /// The running service. Cheap to clone; commands are queued and handled on
@@ -988,6 +990,7 @@ fn handle(state: &mut State, command: Command) {
             let _ = reply.send(state.views.clone());
         }
         Command::Start => toggle_start(state),
+        Command::ShowDesktop => show_desktop(),
     }
 }
 
@@ -1105,6 +1108,22 @@ fn end_app(state: &State, key: &str) {
         refused = ended.refused,
         "apps: end task"
     );
+}
+
+/// Asks Explorer to show the desktop, or to bring the windows back, on a
+/// short-lived thread: a hung Explorer must not hold the service.
+fn show_desktop() {
+    let spawned = std::thread::Builder::new()
+        .name("show-desktop".into())
+        .spawn(|| {
+            com_thread(|| match shell::toggle_desktop() {
+                Ok(()) => info!("apps: show desktop"),
+                Err(err) => warn!(%err, "apps: Windows did not show the desktop"),
+            });
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "apps: no thread for show desktop");
+    }
 }
 
 /// Runs `f` with COM set up on this (new) thread.

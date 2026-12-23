@@ -16,6 +16,7 @@ use taskbar_guard::{HideMode, atomic};
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
 use crate::keep_awake::KeepAwakeOptions;
+use crate::patient::{self, patiently};
 use crate::tray_places::TrayPlaces;
 use crate::widgets::WidgetLayout;
 
@@ -400,13 +401,6 @@ pub struct SettingsStore {
     shut: bool,
 }
 
-/// How often a read or a write of a file another program holds is tried,
-/// [`TRY_EVERY`] apart: a quarter of a second for a change, three seconds
-/// at the start, when all that is shown depends on it.
-const TRIES: u32 = 5;
-const TRIES_AT_START: u32 = 60;
-const TRY_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
-
 impl SettingsStore {
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
@@ -431,7 +425,7 @@ impl SettingsStore {
     /// Loads settings. Never fails: every problem ends in usable settings
     /// and a [`LoadOutcome`] that says what happened.
     pub fn load(&self) -> (Settings, LoadOutcome) {
-        let bytes = match patiently(TRIES_AT_START, || std::fs::read(&self.path)) {
+        let bytes = match patient::read_at_start(&self.path) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 let settings = Settings::default();
@@ -491,7 +485,7 @@ impl SettingsStore {
         let mut bytes = serde_json::to_vec_pretty(settings)
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         bytes.push(b'\n');
-        patiently(TRIES, || atomic::write(&self.path, &bytes))?;
+        patiently(|| atomic::write(&self.path, &bytes))?;
         Ok(())
     }
 
@@ -599,21 +593,6 @@ fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
     migrate(doc).map(|(settings, _)| settings)
 }
 
-/// Another program (a virus scanner, a backup) may hold the file for a
-/// moment: tries again, `tries` times. A file that isn't there needs no
-/// patience.
-fn patiently<T>(tries: u32, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    for _ in 0..tries {
-        match work() {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => {
-                std::thread::sleep(TRY_EVERY);
-            }
-            done => return done,
-        }
-    }
-    work()
-}
-
 /// Reads the file as it is now, changes it and saves it. A file from a
 /// newer Kaleo Dock is never overwritten, nor is one that is there but
 /// can't be read now.
@@ -624,7 +603,7 @@ fn apply(
     if store.shut {
         return Err(WriteError::NotRead);
     }
-    let read = match patiently(TRIES, || std::fs::read(&store.path)) {
+    let read = match patiently(|| std::fs::read(&store.path)) {
         Ok(bytes) => parse(&bytes).ok(),
         Err(err) if err.kind() == io::ErrorKind::NotFound => None,
         Err(err) => return Err(SettingsError::from(err).into()),
@@ -788,12 +767,27 @@ mod tests {
     #[test]
     fn a_start_waits_for_a_file_held_for_two_seconds() -> TestResult {
         let (_dir, store) = store()?;
-        std::fs::create_dir(store.path())?;
         let path = store.path().to_owned();
+        // Held for real, by a program that shares it with nobody.
+        #[cfg(windows)]
+        let held = {
+            use std::os::windows::fs::OpenOptionsExt;
+            std::fs::write(&path, V12)?;
+            let mut open = std::fs::OpenOptions::new();
+            open.read(true).share_mode(0).open(&path)?
+        };
+        // Elsewhere a link to a folder, which can't be read as a file. The
+        // file takes its place in one step: a start that finds nothing there
+        // in between would rightly begin anew.
+        #[cfg(not(windows))]
+        std::os::unix::fs::symlink(std::env::temp_dir(), &path)?;
         let freed = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
-            std::fs::remove_dir(&path)?;
-            atomic::write(&path, V12.as_bytes())
+            #[cfg(windows)]
+            drop(held);
+            #[cfg(not(windows))]
+            atomic::write(&path, V12.as_bytes())?;
+            io::Result::Ok(())
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));

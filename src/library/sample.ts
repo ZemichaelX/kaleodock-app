@@ -553,7 +553,7 @@ const parts: Partial<WidgetsCore> = {
   agenda: {
     read: () => Promise.resolve(agenda()),
     listen: unheard,
-    connect: () => Promise.resolve(null),
+    connect: () => Promise.resolve("notLoaded"),
     paste: () => Promise.resolve(null),
     remove: () => Promise.resolve(),
     takeKeyboard: nothing,
@@ -604,9 +604,20 @@ const parts: Partial<WidgetsCore> = {
     month: {
       read: () => Promise.resolve(agenda()),
       listen: unheard,
-      connect: () => Promise.resolve(null),
+      connect: () => Promise.resolve("notLoaded"),
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
+    },
+    mixer: {
+      obs: sampleOnlineCore.obs,
+      watch: () => Promise.resolve(null),
+      leave: nothing,
+      listen: (listener) => {
+        const source = (name: string, db: number, lit: number) => ({ name, db, lit, muted: false, clips: false });
+        listener({ mic: source("Studio mic", -12, 80), desktop: source("Desktop audio", -20, 67), other: source("Music", -28, 53) });
+        return unheard();
+      },
+      mute: () => Promise.resolve(true),
     },
     // It plays, or Waveform would have nothing to draw.
     playing: {
@@ -820,6 +831,9 @@ export function sampleDock(
     openMenu: () => Promise.resolve(),
     readMemory: sampleCore.readMemory,
     readCpu: sampleCore.readCpu,
+    readBattery: sampleCore.readBattery,
+    keepAwake: sampleCore.keepAwake,
+    recycleBin: sampleCore.recycleBin,
     nowPlaying: sampleCore.nowPlaying,
     weather: sampleCore.weather,
     local: sampleCore.local,
