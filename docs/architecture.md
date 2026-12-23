@@ -589,7 +589,14 @@ When it runs. All of these at once, and nothing polls:
   minutes while it stays out of sight (a long night locked, a kiosk page
   that stays full screen).
 
-How. Every web view goes to `about:blank`, then the app ends the old
+How. Every web view goes to `about:blank`, and each says when it has got
+there (WebView2's NavigationCompleted with the blank address). Only once
+every page has, within 2 s, does the app end the old renderer; if one
+hasn't, nothing is ended, the pages load again and the recycle is skipped
+(`a page did not leave its process in time`). Ending the process as soon as
+the pages were asked to leave ended them mid-way: from f9eacdf to b914bfd
+every recycle job run reported each page's process ending "beside a
+recycle". The app ends the old
 renderer (`TerminateProcess` on its own child, exit code 1, which WebView2
 reports as ended, not crashed); a kernel wait on its process handle says
 when (5 s at most). Leaving alone never ended it: a blank page stays in the

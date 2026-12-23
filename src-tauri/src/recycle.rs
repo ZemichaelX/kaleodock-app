@@ -8,11 +8,13 @@
 //! [`plan::HIDDEN_FOR`], or the dock covered and the PC untouched for
 //! [`plan::QUIET_FOR`]), nothing is open on the dock, and the process has
 //! grown [`plan::RECYCLE_ABOVE`] past where it settled, every page goes to
-//! `about:blank` and the app ends the old process. Leaving alone never ends
-//! it: a blank page stays in the process it left, and with one shared
-//! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Once
-//! every page has heard the old process end ([`page_told`]), each loads
-//! again in a new process and asks the core for its state, as on any load. Windows stay shown or hidden as they were. WebView2
+//! `about:blank` and, once every page has got there ([`page_left`]), the
+//! app ends the old process; a page still leaving is never ended. Leaving
+//! alone never ends it: a blank page stays in the process it left, and
+//! with one shared renderer (`dock::SHARED_RENDERER`) there is no other to
+//! move to. Once every page has heard the old process end ([`page_told`]),
+//! each loads again in a new process and asks the core for its state, as
+//! on any load. Windows stay shown or hidden as they were. WebView2
 //! reports the ended process to every web view; only the exact processes
 //! the recycle ended, with its exit code, are its own and never count as
 //! crashes (`page_crash::recycle_ends`, `kaleo_core::page_crash::whose`).
@@ -75,6 +77,12 @@ static TOLD: Mutex<Option<mpsc::UnboundedSender<String>>> = Mutex::new(None);
 /// The pages that went blank and where each was, until they load again.
 /// Main thread.
 static LEFT: Mutex<Vec<(String, Url)>> = Mutex::new(Vec::new());
+/// While the pages are leaving: tells the recycle a page has reached
+/// `about:blank` ([`page_left`]).
+static LEAVING: Mutex<Option<mpsc::UnboundedSender<String>>> = Mutex::new(None);
+/// The pages that have reached `about:blank` this recycle, until they load
+/// again: `page_crash` leaves their reports to the recycle.
+static BLANK: Mutex<Vec<String>> = Mutex::new(Vec::new());
 /// The bench's cue: Windows' last input counts as [`plan::QUIET_FOR`] ago
 /// until the dock is back in sight.
 #[cfg(feature = "bench")]
@@ -89,6 +97,9 @@ const DRAW_WAIT: Duration = Duration::from_secs(10);
 /// How long, once the old process is gone, the recycle waits for every page
 /// that left to hear it end before the pages load again.
 const TOLD_WAIT: Duration = Duration::from_secs(2);
+/// How long the recycle waits for every page to reach `about:blank`. One
+/// that hasn't by then: the old process is not ended, the pages load again.
+const LEFT_WAIT: Duration = Duration::from_secs(2);
 
 /// What the wait for the old process heard.
 #[derive(Debug, Clone, Copy)]
@@ -356,13 +367,15 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
     watch_exit(&old, tell.clone(), ending)?;
     *BACK.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
     let heard = listen_for_reports();
+    let leaving = listen_for_leaving();
     let on_ui = app.clone();
     let blanked = on_main(app, move || blank_all(&on_ui), UI_WAIT).await;
-    let waited = match blanked {
-        // Every page has left: the old process ends. In sight already (it
-        // came back before the wait was set up): the shorter wait from the
-        // start. The bench's any-sight runs are in sight throughout and
-        // wait as if not.
+    let left = blanked.is_some() && pages_left(leaving).await;
+    let waited = match blanked.filter(|()| left) {
+        // Every page has reached `about:blank`: the old process ends. In
+        // sight already (it came back before the wait was set up): the
+        // shorter wait from the start. The bench's any-sight runs are in
+        // sight throughout and wait as if not.
         Some(()) => {
             crate::page_crash::recycle_ends(&old);
             let _ = end.send(());
@@ -373,20 +386,22 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
             }
             Some(waited)
         }
-        // The pages may not have left: the process isn't ended (dropping
+        // A page may not have left: the process isn't ended (dropping
         // `end` lets the wait go).
         None => None,
     };
+    if blanked.is_some() && !left {
+        stop_listening();
+        reload_all(app);
+        return Err("a page did not leave its process in time; nothing was ended");
+    }
     stop_listening();
     let (drew, drawn) = oneshot::channel();
     *DREW.lock().unwrap_or_else(PoisonError::into_inner) = Some(drew);
     // Every page that left goes back, whatever happened. If the UI thread
     // didn't answer, the blanking runs later, and this after it, in turn.
-    let on_ui = app.clone();
     let reloading = Instant::now();
-    if app.run_on_main_thread(move || load_again(&on_ui)).is_err() {
-        warn!("memory: the pages could not be sent back");
-    }
+    reload_all(app);
     // The page must have drawn before anyone can see the dock again: logged,
     // so a run (and a real lock) shows it did.
     let drawn = tokio::time::timeout(DRAW_WAIT, drawn)
@@ -482,6 +497,77 @@ fn listen_for_reports() -> mpsc::UnboundedReceiver<String> {
 fn stop_listening() {
     BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
     TOLD.lock().unwrap_or_else(PoisonError::into_inner).take();
+    LEAVING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+}
+
+/// A web view has reached `about:blank` (`page_crash`). While the pages
+/// are leaving, the recycle waits for every page that left to reach it.
+pub fn page_left(label: &str) {
+    let leaving = LEAVING.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(tell) = leaving.as_ref() else {
+        return;
+    };
+    let mut blank = BLANK.lock().unwrap_or_else(PoisonError::into_inner);
+    if !blank.iter().any(|known| known == label) {
+        blank.push(label.to_owned());
+    }
+    let _ = tell.send(label.to_owned());
+}
+
+/// Whether the recycle has this page at `about:blank` now.
+pub fn is_blank(label: &str) -> bool {
+    BLANK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(|known| known == label)
+}
+
+fn listen_for_leaving() -> mpsc::UnboundedReceiver<String> {
+    let (tell, heard) = mpsc::unbounded_channel();
+    BLANK.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    *LEAVING.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+    heard
+}
+
+/// Waits, up to [`LEFT_WAIT`], until every page sent away ([`LEFT`]) has
+/// reached `about:blank`. Ending the process before (CI on f9eacdf to
+/// b914bfd: every page reported "beside a recycle") ends pages mid-way.
+async fn pages_left(mut heard: mpsc::UnboundedReceiver<String>) -> bool {
+    let mut waiting: Vec<String> = LEFT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(label, _)| label.clone())
+        .collect();
+    waiting.retain(|label| !is_blank(label));
+    let pages = waiting.len();
+    let started = Instant::now();
+    let deadline = tokio::time::Instant::now() + LEFT_WAIT;
+    while !waiting.is_empty() {
+        match tokio::time::timeout_at(deadline, heard.recv()).await {
+            Ok(Some(label)) => waiting.retain(|left| *left != label),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    let ms = started.elapsed().as_millis();
+    if waiting.is_empty() {
+        info!(pages, ms, "memory: every page has left its process");
+        return true;
+    }
+    warn!(still = ?waiting, ms, "memory: a page did not leave its process; nothing is ended");
+    false
+}
+
+/// Every page that left loads again, on the main thread.
+fn reload_all(app: &AppHandle) {
+    let on_ui = app.clone();
+    if app.run_on_main_thread(move || load_again(&on_ui)).is_err() {
+        warn!("memory: the pages could not be sent back");
+    }
 }
 
 /// Waits, up to [`TOLD_WAIT`], until every page that left has heard its
@@ -573,6 +659,7 @@ fn blank_all(app: &AppHandle) {
 
 /// Every page that left ([`LEFT`]) loads again where it was. Main thread.
 fn load_again(app: &AppHandle) {
+    BLANK.lock().unwrap_or_else(PoisonError::into_inner).clear();
     let pages = std::mem::take(&mut *LEFT.lock().unwrap_or_else(PoisonError::into_inner));
     for (label, page) in pages {
         let Some(window) = app.get_webview_window(&label) else {

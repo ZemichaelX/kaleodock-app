@@ -111,6 +111,40 @@ function Get-SavedState {
     return ($files | ForEach-Object { "$($_.FullName.Substring($script:DataDir.Length)) $((Get-FileHash $_.FullName).Hash)" }) -join "`n"
 }
 
+# Which saved files differ between two states: each file's name, and for a
+# JSON file the names of the top-level keys whose values differ (names
+# only, never the values).
+function Compare-SavedState([string]$Before, [string]$After) {
+    $parse = { param($state) $map = @{}; foreach ($line in ($state -split "`n")) { if ($line) { $at = $line.LastIndexOf(' '); $map[$line.Substring(0, $at)] = $line.Substring($at + 1) } }; $map }
+    $old = & $parse $Before
+    $new = & $parse $After
+    $names = @($old.Keys) + @($new.Keys) | Sort-Object -Unique
+    $out = foreach ($name in $names) {
+        if (-not $old.ContainsKey($name)) { "$name (new)"; continue }
+        if (-not $new.ContainsKey($name)) { "$name (gone)"; continue }
+        if ($old[$name] -eq $new[$name]) { continue }
+        $keys = ''
+        if ($name -like '*.json' -and $script:SavedJson.ContainsKey($name)) {
+            try {
+                $was = $script:SavedJson[$name] | ConvertFrom-Json -AsHashtable
+                $is = Get-Content (Join-Path $script:DataDir $name) -Raw | ConvertFrom-Json -AsHashtable
+                $differ = @(@($was.Keys) + @($is.Keys) | Sort-Object -Unique | Where-Object { ($was[$_] | ConvertTo-Json -Depth 20 -Compress) -ne ($is[$_] | ConvertTo-Json -Depth 20 -Compress) })
+                $keys = " keys: $($differ -join ', ')"
+            } catch { $keys = ' (not read as JSON)' }
+        }
+        "$name (changed$keys)"
+    }
+    return ($out -join '; ')
+}
+
+# The saved JSON files' text at the start, to name the keys that change.
+function Save-JsonTexts {
+    $script:SavedJson = @{}
+    Get-ChildItem $script:DataDir -File -Recurse -Filter *.json -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\(logs|WebView2|EBWebView)\\' } |
+        ForEach-Object { $script:SavedJson[$_.FullName.Substring($script:DataDir.Length)] = Get-Content $_.FullName -Raw }
+}
+
 function Send-Bench([string]$Name) {
     $handle = [Threading.EventWaitHandle]::OpenExisting("Local\$Name")
     try { [void]$handle.Set() } finally { $handle.Dispose() }
@@ -211,6 +245,7 @@ try {
     $process = $started.Process
     Start-Sleep -Seconds 8
     $stateBefore = Get-SavedState
+    Save-JsonTexts
     Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each $back. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
 
     for ($n = 1; $n -le $Runs; $n++) {
@@ -285,7 +320,9 @@ try {
         if ($log -match 'new=\[([^\]]*)\]') { $new = Get-Pids $Matches[1] }
         $stillAlive = @($old | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         $changed = $new.Count -gt 0 -and $old.Count -gt 0 -and @($new | Where-Object { $old -contains $_ }).Count -eq 0 -and $stillAlive.Count -eq 0
-        $sameState = (Get-SavedState) -eq $stateBefore
+        $stateNow = Get-SavedState
+        $sameState = $stateNow -eq $stateBefore
+        if (-not $sameState) { Write-Host "  run ${n}: saved files changed: $(Compare-SavedState $stateBefore $stateNow)" }
 
         $problems = @()
         if (-not $recycled) {

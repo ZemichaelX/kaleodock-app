@@ -101,6 +101,7 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
         if let Err(err) = unsafe { core.add_ProcessFailed(&handler, &raw mut token) } {
             warn!(%err, label, "a web view won't report its page process ending");
         }
+        follow_leaving(&core, &label);
         if ENVIRONMENT.with_borrow(Option::is_some) {
             return;
         }
@@ -132,6 +133,39 @@ pub fn watch<R: Runtime>(window: &WebviewWindow<R>) {
     if let Err(err) = asked {
         warn!(%err, "a web view won't report its page process ending");
     }
+}
+
+/// Tells the recycle each time this web view has reached `about:blank`
+/// (`recycle::page_left`): it ends the old process only once every page
+/// has left it, never under a page still leaving. UI thread.
+fn follow_leaving(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    label: &str,
+) {
+    use webview2_com::NavigationCompletedEventHandler;
+
+    let on_done = label.to_owned();
+    let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, _| {
+        if sender.is_some_and(|core| source(&core).as_deref() == Some("about:blank")) {
+            crate::recycle::page_left(&on_done);
+        }
+        Ok(())
+    }));
+    let mut token = 0i64;
+    // SAFETY: a COM call on the live web view, on the UI thread; the token
+    // is a local.
+    if let Err(err) = unsafe { core.add_NavigationCompleted(&handler, &raw mut token) } {
+        warn!(%err, label, "a web view won't say when it has left its page; the recycle won't run");
+    }
+}
+
+/// The address the web view shows. UI thread.
+fn source(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> Option<String> {
+    let mut uri = windows::core::PWSTR::null();
+    // SAFETY: a COM call on the live web view; `uri` is a local it fills,
+    // freed by `take_pwstr`.
+    unsafe { core.Source(&raw mut uri) }.ok()?;
+    Some(webview2_com::take_pwstr(uri))
 }
 
 /// The environment's page processes now. UI thread.
@@ -358,12 +392,13 @@ fn failed<R: Runtime>(
     }
 }
 
-/// The page that was in `window` loads again, after this report is done.
-/// The page is the recycle's `about:blank`: the recycle loads it again.
+/// Whether the page in `window` is the recycle's `about:blank`: the
+/// recycle loads it again. Its own record first, as the address can lag.
 fn blank<R: Runtime>(window: &WebviewWindow<R>) -> bool {
-    window
-        .url()
-        .is_ok_and(|page| page.as_str() == "about:blank")
+    crate::recycle::is_blank(window.label())
+        || window
+            .url()
+            .is_ok_and(|page| page.as_str() == "about:blank")
 }
 
 fn load_again<R: Runtime>(window: &WebviewWindow<R>) {
