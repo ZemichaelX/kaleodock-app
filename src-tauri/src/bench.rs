@@ -127,6 +127,10 @@ pub struct Scenario {
     /// so CI can show a toast without setting up a widget (the glitch job
     /// checks the toast's window for Windows' painting, KD-007).
     pub toast_cue: bool,
+    /// `start-hang`: the UI thread stops for good where the dock's web
+    /// view is built, as it does when WebView2 never answers, so CI can
+    /// check the watchdog ends a start with no dock (KD-065).
+    pub start_hang: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -198,6 +202,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "suspend-cue" => scenario.suspend_cue = true,
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
+            None if part == "start-hang" => scenario.start_hang = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -261,6 +266,16 @@ pub fn shared_renderer() -> &'static [&'static str] {
 
 pub fn preload_differs() -> bool {
     scenario().preload_differs
+}
+
+/// With `start-hang`: never returns, as a dock whose web view never comes.
+pub fn hang_if_asked() {
+    if scenario().start_hang {
+        tracing::warn!("bench: the start hangs where the dock's web view is built");
+        loop {
+            std::thread::park();
+        }
+    }
 }
 
 pub fn recycle_on_lock() -> bool {
@@ -1120,7 +1135,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1149,6 +1164,7 @@ mod tests {
                 suspend_cue: true,
                 preload_differs: true,
                 toast_cue: true,
+                start_hang: true,
             }
         );
         assert_eq!(

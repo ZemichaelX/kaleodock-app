@@ -28,7 +28,7 @@ function meetings(view: AgendaView = agenda) {
   return {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn(() => Promise.resolve(() => undefined)),
-    connect: vi.fn(() => Promise.resolve(view)),
+    connect: vi.fn(() => Promise.resolve("connected" as const)),
     paste: vi.fn(() => Promise.resolve(null)),
     remove: vi.fn(() => Promise.resolve()),
     takeKeyboard: vi.fn(),
@@ -176,6 +176,11 @@ describe("the widgets", () => {
     await show(<JoinWidget size="M" calendar={gb} core={meetings()} now={NOW} />);
     fireEvent.click(screen.getByRole("button", { name: "Join meeting. Change the calendar link" }));
     expect(screen.getByRole("textbox")).toBeTruthy();
+  });
+
+  it("says when a removed calendar's link will come back", async () => {
+    await show(<WeekAgendaWidget size="M" calendar={gb} core={meetings({ ...agenda, connected: false, events: [], linkLeft: "returns" })} now={NOW} />);
+    expect(screen.getByRole("status").textContent).toMatch(/comes back at the next start/);
   });
 
   it("says when the calendar was never read", async () => {

@@ -9,6 +9,7 @@ pub mod autostart;
 pub mod backdrop;
 pub mod behind;
 pub mod brightness;
+pub mod calls;
 pub mod clipboard;
 pub mod clock;
 pub mod cover;

@@ -1,4 +1,4 @@
-import type { AgendaView } from "../../ipc/bindings";
+import type { AgendaView, LinkAnswer } from "../../ipc/bindings";
 import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { CitySearch } from "./spots";
 
@@ -314,8 +314,8 @@ export interface MonthCore {
   read: () => Promise<AgendaView>;
   /** Hears when the calendar was read again, set or removed. */
   listen: (hear: () => void) => Promise<() => void>;
-  /** Reads the calendar at the link and keeps it; null when it didn't load. */
-  connect: (link: string) => Promise<AgendaView | null>;
+  /** Reads the calendar at the link and keeps it. */
+  connect: (link: string) => Promise<LinkAnswer>;
   /** The link on the clipboard, if it holds one. */
   paste: () => Promise<string | null>;
   remove: () => Promise<void>;
