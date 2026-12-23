@@ -8,6 +8,9 @@
 # shows General. On screen means visible, clipped to the whole rounded card
 # (while it waits for its page it is clipped to one pixel) and what a click
 # in its middle reaches.
+#
+# Then Quit in Settings, General ends the dock as the menu's Quit does: exit
+# code 0 and the taskbar back.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$WithinMs = 2000
@@ -71,7 +74,7 @@ if (-not $dock) {
 }
 
 $library = 'Search widgets'
-$general = 'How Kaleo Dock starts.'
+$general = 'How Kaleo Dock starts and quits.'
 foreach ($case in @(
         @{ Entry = 'Widgets'; Page = $library; Then = 'Settings' },
         @{ Entry = 'Settings'; Page = $general; Then = 'Widgets' })) {
@@ -114,4 +117,29 @@ foreach ($case in @(
     }
     Assert (Test-TaskbarVisible) "$entry`: the taskbar is back after Quit"
 }
+
+Write-Host '== Quit in Settings, General'
+$since = Get-LogLength
+$run = Start-Dock $dock
+try {
+    $null = $run.Process.Handle # or its exit code can't be read later
+    Wait-Until -What 'menus ready' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+    Select-FromDockMenu 'Settings'
+    Wait-Until -TimeoutMs 10000 -What 'Settings at General' -Condition { (Test-SettingsShown) -and (Test-InSettings $general) } | Out-Null
+    Assert (-not (Test-TaskbarVisible)) 'Quit: the taskbar is hidden before it'
+    $named = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, 'Quit Kaleo Dock')),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+    $quit = [Windows.Automation.AutomationElement]::FromHandle((Get-SettingsHwnd)).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+    if (-not $quit) { throw 'no Quit button' }
+    $quit.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-Until -TimeoutMs 15000 -What 'the dock gone' -Condition { $run.Process.HasExited } | Out-Null
+    Assert ($run.Process.ExitCode -eq 0) "Quit: the dock ended with $($run.Process.ExitCode), 0 expected"
+    Assert ((Read-LogSince $since) -match 'quit from Settings') 'Quit: it was the button'
+} catch {
+    Assert $false "Quit: $($_.Exception.Message)"
+} finally {
+    if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+}
+Assert (Test-TaskbarVisible) 'Quit: the taskbar is back'
 if ($script:failures) { throw "$($script:failures) check(s) failed" }

@@ -4,7 +4,7 @@
 // stand-ins are shell scripts).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { after, before, test } from "node:test";
@@ -91,7 +91,8 @@ test("without secrets the release is unsigned and says so", () => {
   assert.match(stdout, /Unsigned/);
   assert.equal(existsSync(join(root, "config-seen")), false);
   assert.equal(existsSync(join(root, "release/latest.json")), false);
-  assert.match(readFileSync(join(root, "release/SHA256SUMS.txt"), "utf8"), /^[0-9a-f]{64} {2}Kaleo/);
+  assert.deepEqual(readdirSync(join(root, "release")).sort(), ["KaleoDock-Setup.exe", "SHA256SUMS.txt"]);
+  assert.match(readFileSync(join(root, "release/SHA256SUMS.txt"), "utf8"), /^[0-9a-f]{64} {2}KaleoDock-Setup\.exe\n$/);
 });
 
 test("with the certificate's four secrets the bundler gets the signing command", () => {
@@ -128,6 +129,10 @@ test("the update key signs the finished installer and never reaches the bundler"
     manifest.platforms["windows-x86_64"].url,
     "https://example.com/updates/Kaleo%20Dock_0.2.0_x64-setup.exe",
   );
+  // The download and the update are one file under two names.
+  const [download, update] = ["KaleoDock-Setup.exe", name].map((file) => readFileSync(join(root, "release", file), "utf8"));
+  assert.equal(download, update);
+  assert.equal(readFileSync(join(root, "release/SHA256SUMS.txt"), "utf8").trim().split("\n").length, 2);
 });
 
 test("a file is signed in place, the uninstaller's .tmp as an .exe", () => {

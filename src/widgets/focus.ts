@@ -107,6 +107,28 @@ export function settle(focus: Focus, now: number): Focus {
   return state;
 }
 
+/** A phase that runs out by itself: what, how long it ran for, and when. */
+export interface PhaseEnd {
+  phase: Phase;
+  minutes: number;
+  at: number;
+}
+
+/**
+ * The ends that lie ahead of a timer left alone: a focus round's and its
+ * break's, or a break's. None while it is paused.
+ */
+export function endsOf(focus: Focus): PhaseEnd[] {
+  const ends: PhaseEnd[] = [];
+  let state = focus;
+  while (state.since !== null) {
+    const at = state.since + state.left;
+    ends.push({ phase: state.phase, minutes: Math.max(1, Math.round(wholeOf(state) / MINUTE)), at });
+    state = next(state, at, true);
+  }
+  return ends;
+}
+
 export function start(focus: Focus, now: number): Focus {
   const state = settle(focus, now);
   return running(state) ? state : { ...state, since: now };

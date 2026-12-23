@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { SearchApp, SearchResults } from "../ipc/core";
-import { actionsOf, hintOf, itemsOf, labelOf, moved, viewOf } from "./results";
+import {
+  actionsOf,
+  hintOf,
+  itemsOf,
+  labelOf,
+  moved,
+  primaryOf,
+  viewOf,
+} from "./results";
+import type { Found } from "./results";
+import { ALL_COMMANDS, findCommands } from "../widgets/local/commands";
+import type { CommandState } from "../widgets/local/commands";
 
 const app = (name: string, extra: Partial<SearchApp> = {}): SearchApp => ({
   id: `start:${name}`,
@@ -88,5 +99,57 @@ describe("search results", () => {
     expect(moved(1, 6, 3)).toBe(2);
     expect(moved(1, -6, 3)).toBe(0);
     expect(moved(0, 1, 0)).toBe(-1);
+  });
+});
+
+describe("Kaleo's commands", () => {
+  const still: CommandState = { on: false, asks: false, said: null };
+  const found = (query: string, state = still): Found[] =>
+    findCommands(query).map((command) => ({ command, state }));
+  const titles = (query: string, apps: SearchApp[]) =>
+    itemsOf(viewOf(results({ query, apps }), false, found(query))).map(labelOf);
+
+  it("finds a command by the start of a word, its other words too", () => {
+    const names = (query: string) =>
+      findCommands(query).map(({ name }) => name);
+    expect(names("mute")).toEqual(["Mute mic", "Mute sound"]);
+    expect(names("so")).toEqual(["Mute sound"]);
+    expect(names("recycle bin")).toEqual(["Empty bin"]);
+    expect(names("clipboard")).toEqual(["Clear copied"]);
+    expect(names("ute")).toEqual([]);
+    expect(names("  ")).toEqual([]);
+    // Every one of the widget's can be found by its name.
+    for (const { name } of ALL_COMMANDS) expect(names(name)[0]).toBe(name);
+  });
+
+  it("puts one first only when its name starts with the query and the app's doesn't", () => {
+    expect(titles("lock", [app("Clock")])).toEqual([
+      "Lock PC, Command",
+      "Clock, App",
+    ]);
+    expect(titles("mu", [app("Music")])).toEqual([
+      "Music, App",
+      "Mute mic, Command",
+      "Mute sound, Command",
+      "Play or pause, Command",
+    ]);
+    expect(titles("sleep", [])).toEqual(["Sleep, Command"]);
+  });
+
+  it("says how it stands and what Enter does", () => {
+    const [mic] = found("mute mic", { ...still, on: true });
+    const [bin] = found("empty bin", { ...still, asks: true });
+    if (!mic || !bin) throw new Error("no commands");
+    const row = (one: Found) => ({
+      kind: "command" as const,
+      id: "x",
+      found: one,
+    });
+    expect(labelOf(row(mic))).toBe("Mute mic, Command, on");
+    expect(hintOf(row(mic))).toBe("Enter unmutes it.");
+    expect(actionsOf(row(mic))[0]?.label).toBe("Unmute mic");
+    expect(labelOf(row(bin))).toBe("Empty bin, Enter again to do it");
+    expect(actionsOf(row(bin))[0]?.label).toBe("Empty it for good");
+    expect(primaryOf(row(bin))).toEqual({ kind: "command", key: "bin" });
   });
 });
