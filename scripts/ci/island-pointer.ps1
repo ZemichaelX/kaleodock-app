@@ -886,6 +886,23 @@ function Test-Gone($Compact) {
             Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first)"
             continue
         } else {
+            # A move with the button held, at the very place of the press,
+            # when the script sent none: Windows' own, which it sends the
+            # window that has the mouse when another window comes to lie
+            # under a still pointer. So the page came back, and the Island
+            # with it, between the press and the release (the log's
+            # "island: shown" can be written a moment after the fact, so
+            # the check above did not see it). That is not a press while
+            # the page was gone, and it is tried again. A move to any
+            # other place is judged as the problem it is.
+            $press = if ($lines.Count) { ($lines[0] -split ' ')[-1] } else { '' }
+            $moves = @($lines | Where-Object { $_ -match '^drag L ' })
+            $moved = @($moves | Where-Object { ($_ -split ' ')[-1] -ne $press })
+            if ($moves.Count -and -not $moved.Count) {
+                $problems = @("the page came back, and the Island with it, between the press and the release (the window behind got [$($lines -join ', ')], the move at the place of the press): not a press while the page was gone")
+                Write-Host "  page gone: try $try was not a press while the page was gone (the Island came back during the press; the window behind got [$($lines -join ', ')])"
+                continue
+            }
             $problems = @(Get-Problems 'left' $lines $where)
             if ($ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
             if ($new.Keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($new.Keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
