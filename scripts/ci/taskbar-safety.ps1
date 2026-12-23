@@ -14,7 +14,10 @@ param(
     # Runs only the tests whose name matches this wildcard, each -Repeat
     # times (chasing a race; the full suite runs everything once).
     [string]$Only = '',
-    [ValidateRange(1, 100)] [int]$Repeat = 1
+    [ValidateRange(1, 100)] [int]$Repeat = 1,
+    # Stalls this script asks for on purpose (a start that hangs, KD-065):
+    # one "from to why" line each, for ui-stalls.ps1 -Asked.
+    [string]$AskedStalls = (Join-Path $env:RUNNER_TEMP 'safety-asked-stalls.txt')
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -609,6 +612,80 @@ Record 'The early environment was made with other options: the dock still draws'
     if ($refused) { Assert ($log -match 'the early browser process ended gone=true') 'the early browser process should have ended before the second try' }
     Stop-Dock $bench $run.Process
     Assert-Restored
+}
+
+# KD-065: a start whose dock never draws, WebView2 never answering, must not
+# leave the taskbar hidden behind nothing. A killed copy left it hidden
+# here, so nothing but the watchdog's 20 s limit brings it back: it ends the
+# stuck copy, restores, and says so in a message of its own.
+function Test-HungStart([string]$Exe, [string]$Bench, [string]$Why, [scriptblock]$Block = {}) {
+    $run = Start-Dock $dock
+    Assert-Hidden
+    Get-WatchdogProcesses | Stop-Process -Force
+    Stop-Process -Id $run.Process.Id -Force
+    Start-Sleep -Seconds 1
+    $s = Get-TaskbarStatus $script:Watchdog
+    Assert ($s.journal -eq 'present') "the taskbar should be left hidden for this case: $($s | ConvertTo-Json -Compress)"
+    & $Block
+    $from = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    Add-Content $AskedStalls "$from $($from + 90) $Why"
+    $watchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+    $watchdogAt = if (Test-Path $watchdogLog) { (Get-Item $watchdogLog).Length } else { 0 }
+    $offset = Get-LogLength
+    $env:KALEO_BENCH = $Bench
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $proc = Start-Process -FilePath $Exe -PassThru
+    Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue
+    try {
+        $look = Wait-TaskbarSeen 30000
+        Write-Host "  taskbar seen after $($clock.ElapsedMilliseconds) ms: $($look.Said)"
+        Assert $look.Seen "the taskbar wasn't seen within 30 s of a start that hung: $($look.Said)"
+        # Who ended the start: the watchdog at 20 s, or the app itself
+        # once WebView2 refused it twice.
+        $script:why = $null
+        Wait-Until -TimeoutMs 30000 -What 'the start said why it ended' -Condition {
+            $dogSaid = if (Test-Path $watchdogLog) { Read-FileFrom $watchdogLog $watchdogAt } else { '' }
+            if ($dogSaid -match "the dock hadn't drawn 20 s after its start; ended it") { $script:why = 'watchdog'; return $true }
+            if ((Read-LogSince $offset) -match 'the taskbar is restored and Kaleo ends') { $script:why = 'app'; return $true }
+            return $false
+        } | Out-Null
+        Write-Host "  the start was ended by: $script:why"
+        # Each says so in a plain Windows message that waits for OK; the
+        # measurement build only logs it.
+        $owner = if ($script:why -eq 'watchdog') { 'kaleo-watchdog' } else { [IO.Path]::GetFileNameWithoutExtension($Exe) }
+        $showsBox = $script:why -eq 'watchdog' -or $Exe -eq $dock
+        if ($showsBox) {
+            Wait-Until -TimeoutMs 10000 -What "the message from $owner" -Condition {
+                @(Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' }).Count -eq 1
+            } | Out-Null
+            Get-Process -Name $owner -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -eq 'Kaleo Dock' } | Stop-Process -Force
+        }
+        Wait-Until -TimeoutMs 15000 -What 'the stuck copy ended' -Condition { $proc.HasExited } | Out-Null
+        Assert-Restored
+    } finally {
+        if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
+Record 'A start that hangs where the dock is built: the taskbar is back within 30 s' {
+    Test-HungStart (Join-Path $BenchDir 'kaleo-dock-bench.exe') 'start-hang' 'start-hang: the dock never draws (KD-065)'
+}
+
+# The same with WebView2 itself blocked: its browser process is swapped for
+# one that only waits (the runner is a throwaway VM with admin rights).
+# Whether the start then hangs or gives up, the taskbar must be back.
+Record 'WebView2 blocked at start: the taskbar is back within 30 s' {
+    $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\msedgewebview2.exe'
+    try {
+        Test-HungStart $dock '' 'WebView2 blocked at start (KD-065)' {
+            New-Item -Force -Path $ifeo | Out-Null
+            Set-ItemProperty -Path $ifeo -Name Debugger -Value "$env:WINDIR\System32\cmd.exe /c ping -n 600 127.0.0.1 >nul & rem"
+            Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        }
+    } finally {
+        Remove-Item -Force -Path $ifeo -ErrorAction SilentlyContinue
+        Get-Process ping -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }
 }
 
 # The running dock's page processes: the renderers WebView2's browser

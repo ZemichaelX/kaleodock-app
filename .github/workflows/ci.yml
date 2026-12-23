@@ -322,7 +322,7 @@ jobs:
       - name: UI stalls (fails on any over 1 s)
         if: always()
         shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/safety-asked-stalls.txt"
 
   installer-pages:
     name: Installer pages (checks and screenshots)

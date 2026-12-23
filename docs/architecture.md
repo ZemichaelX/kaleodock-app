@@ -1179,6 +1179,8 @@ idempotent `restore`:
 | Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
+| The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
+| The start hangs: no dock drawn and no license window 20 s after the app started (WebView2 never answers, and the UI thread waits on it for good, KD-065) | The watchdog. The app makes a named event before it starts the watchdog (`Local\KaleoDock.Settled.<pid>.<created>`) and sets it once the dock has drawn or the license window runs instead; the watchdog waits on it beside the app's process handle, without polling. At 20 s it ends the app (exit code 0x4065), restores, and says the same in a message of its own. The slowest start CI measures is about 9 s (elevated, no warm-up). CI: `taskbar-safety.ps1`, a start that hangs where the dock is built (`start-hang`) and one with WebView2 blocked, each after both were killed with the taskbar hidden; the taskbar must be seen within 30 s |
 
 The rules in `taskbar-guard`:
 

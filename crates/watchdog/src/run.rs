@@ -11,12 +11,12 @@ use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
-use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::process::{self, Settled, Waited, WatchedProcess};
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore, Shown, TaskbarGuard,
-    TaskbarShell, Verify, paths,
+    COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    START_LIMIT, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
@@ -245,6 +245,12 @@ fn watch(pid: u32, created: u64) -> ExitCode {
             QUIET_WAIT,
         );
     };
+    if let Some(settled) = Settled::open(pid, created) {
+        let left = START_LIMIT.saturating_sub(process::age(created));
+        if app.wait_until_settled(&settled, left) == Waited::TimedOut {
+            return end_hung_start(&app, pid, created);
+        }
+    }
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
     }
@@ -263,6 +269,57 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         log("a Windows key was still down after the app ended; let go");
     }
     restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
+}
+
+/// The exit code a hung start is ended with ("KD-065" in hex, more or
+/// less): the log and Windows' own records then say who ended it.
+const HUNG_START_CODE: u32 = 0x0000_4065;
+
+/// The app has run for [`START_LIMIT`] with no dock drawn and no license
+/// window (KD-065): WebView2 never answered, and the UI thread waits on it
+/// for good. Ends the app, restores the taskbar a copy before it may have
+/// left hidden, and says so once it is back. The message waits for OK in
+/// this process, never the app's: the app's UI thread is the one stuck.
+fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64) -> ExitCode {
+    let reason = format!(
+        "the dock hadn't drawn {} s after its start",
+        START_LIMIT.as_secs()
+    );
+    if process::end(pid, created, HUNG_START_CODE) {
+        log(&format!("{reason}; ended it"));
+    } else {
+        log(&format!("ERROR: {reason}; it couldn't be ended"));
+    }
+    if !app.wait_for_exit_within(ENDING_APP_WAIT) {
+        log(&format!(
+            "{reason}; it hadn't ended {} s later",
+            ENDING_APP_WAIT.as_secs()
+        ));
+    }
+    let outcome = restore_outcome(&reason, Ending::Unexpected, ENDING_APP_WAIT, QUIET_WAIT);
+    if outcome == Outcome::Done {
+        say_could_not_start();
+    }
+    exit_code(outcome)
+}
+
+/// One plain Windows message, with OK: the user started Kaleo Dock and
+/// would otherwise see nothing happen.
+fn say_could_not_start() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
+    use windows::core::{HSTRING, w};
+    log("told the user Kaleo Dock couldn't start");
+    // SAFETY: plain strings that outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(COULD_NOT_START),
+            w!("Kaleo Dock"),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+        );
+    }
 }
 
 /// How long a restore waits for one already under way (another watchdog,
@@ -303,6 +360,16 @@ fn restore_unless_running(
     app_wait: Duration,
     quiet_wait: Duration,
 ) -> ExitCode {
+    exit_code(restore_outcome(reason, ending, app_wait, quiet_wait))
+}
+
+/// [`restore_unless_running`], saying how it went.
+fn restore_outcome(
+    reason: &str,
+    ending: Ending,
+    app_wait: Duration,
+    quiet_wait: Duration,
+) -> Outcome {
     let turn = match instance::claim_restore_turn(Duration::ZERO) {
         Ok(Claim::Owned(turn)) => Some(turn),
         Ok(_) => {
@@ -318,7 +385,7 @@ fn restore_unless_running(
                         RESTORE_TURN_WAIT.as_secs()
                     ));
                     keep_net(reason);
-                    return ExitCode::FAILURE;
+                    return Outcome::Failed;
                 }
                 Err(_) => None,
             }
@@ -331,6 +398,10 @@ fn restore_unless_running(
         keep_net(reason);
     }
     drop(turn);
+    outcome
+}
+
+fn exit_code(outcome: Outcome) -> ExitCode {
     match outcome {
         Outcome::Done | Outcome::DockRunning => ExitCode::SUCCESS,
         Outcome::Failed => ExitCode::FAILURE,
