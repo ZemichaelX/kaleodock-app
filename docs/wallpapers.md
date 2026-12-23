@@ -1,9 +1,10 @@
 # Wallpapers: what ships and what downloads
 
-<<<<<<< HEAD
-Status: decided by the owner on PR 6; how one reaches Windows on 23 Dec
-2026. The library, the user's own folder and the page are built, on made-up
-pictures. No Scene changes the wallpaper until the watchdog can put it back.
+Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
+wallpaper downloads, where a build gets them and how one reaches Windows.
+The library, the user's own folder and the page are built, on made-up
+pictures; the pack is not in the release yet. No Scene changes the wallpaper
+until the watchdog can put it back.
 
 ## What Kaleo changes in Windows, and what goes back
 
@@ -33,12 +34,6 @@ Through Windows' documented `IDesktopWallpaper` only
   Windows documents no way to ask whether Spotlight is on, so Kaleo reads
   the choice Settings keeps (`BackgroundType` 3, in the user's
   `Explorer\Wallpapers` key) and writes nothing there.
-=======
-Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
-wallpaper downloads and where a build gets them. The library, the user's own
-folder and the page are built, on made-up pictures; the pack is not in the
-release yet.
->>>>>>> lane-3/wallpapers-build
 
 ## What the installer carries
 
@@ -83,24 +78,12 @@ one release of their own, separate from the installer's releases:
 
 ## What downloads, and when
 
-<<<<<<< HEAD
-- The rest of a Scene's wallpapers download the first time the user opens
-  that Scene's wallpaper picker, one at a time, smallest first, with the
-  thumbnail strip filling in as they land.
-- A picked wallpaper that is not on disk yet downloads at once, with a
-  progress ring on its thumbnail. Until it lands the Scene keeps its 01.
-- Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<id>.<ext>`.
-  Uninstall removes the folder.
-- Nothing downloads in the background, on a metered connection or with
-  battery saver on, unless the user picks a wallpaper.
-=======
 - A wallpaper downloads when the user picks it, and only that one. Opening
   the page or a set downloads nothing: the small pictures are on the PC.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
->>>>>>> lane-3/wallpapers-build
 - A file whose size or SHA-256 doesn't match is deleted and not shown.
 
 ## Privacy
