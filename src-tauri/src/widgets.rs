@@ -23,7 +23,9 @@ use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::glass::{Shows, Surface, TextLook};
 use kaleo_core::recycle::Change;
-use kaleo_core::widgets::{Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize};
+use kaleo_core::widgets::{
+    Added, FAR_ABOVE, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize,
+};
 use kaleo_core::win::cover::CoverWatch;
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
@@ -31,9 +33,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{
-    CalendarView, WaitingWidget, WidgetLook, WidgetView, WidgetsChanged, WidgetsView,
-};
+use crate::ipc::{CalendarView, WidgetLook, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
 
@@ -81,7 +81,11 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         .items
         .iter()
         .filter(|item| item.kind == WidgetKind::Alarm);
-    crate::local::ring::start(app, alarms.map(|item| item.id).collect());
+    if crate::settings_write::is_shut() {
+        crate::local::ring::leave_kept();
+    }
+    let known = !crate::settings_write::not_all_known();
+    crate::local::ring::start(app, known.then(|| alarms.map(|item| item.id).collect()));
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
@@ -149,35 +153,16 @@ fn read_calendar() -> CalendarView {
 /// What the page draws.
 pub fn view() -> Option<WidgetsView> {
     with(|state| {
-        let shown = state.layout.shown();
-        let mut looks = looks(&shown.items, state.area).into_iter();
-        WidgetsView {
-            items: shown
-                .items
-                .iter()
-                .map(|item| WidgetView {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                    x: item.x,
-                    y: item.y,
-                    look: looks.next().flatten(),
-                })
-                .collect(),
-            calendar: state.calendar.clone().unwrap_or_else(read_calendar),
-            dock: shown.dock,
-            held: state.layout.held(),
-            waiting: state
-                .layout
-                .waiting_items()
-                .iter()
-                .map(|item| WaitingWidget {
-                    id: item.id,
-                    kind: item.kind.into(),
-                    size: item.size.into(),
-                })
-                .collect(),
+        let mut view = WidgetsView::new(
+            &state.layout,
+            state.calendar.clone().unwrap_or_else(read_calendar),
+            !crate::settings_write::not_all_known(),
+        );
+        let looks = looks(&state.layout.shown().items, state.area);
+        for (item, look) in view.items.iter_mut().zip(looks) {
+            item.look = look;
         }
+        view
     })
 }
 
@@ -281,7 +266,14 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let added = state.layout.add(kind, size, dip_size(area, scale));
+        let above = if crate::settings_write::not_all_known() {
+            FAR_ABOVE
+        } else {
+            0
+        };
+        let added = state
+            .layout
+            .add_above(above, kind, size, dip_size(area, scale));
         save(&state.layout);
         Some(added)
     })

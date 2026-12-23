@@ -479,7 +479,11 @@ fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HW
             {
                 warn!(%err, "dock: the window of the first try was not taken away");
             }
-            std::thread::sleep(WEB_VIEW_RETRY);
+            // A browser started early with other options refuses this one
+            // (`preload`): it goes, and the next try starts its own.
+            if crate::preload::let_go_and_wait().is_none() {
+                std::thread::sleep(WEB_VIEW_RETRY);
+            }
         },
     )
 }
