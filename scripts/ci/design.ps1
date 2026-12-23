@@ -1645,6 +1645,17 @@ function Test-Widgets {
                             }
                         } elseif ($set.Shot -eq 'j-focus') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # A button cut off by its widget's edge is still in
+                            # Narrator's tree, but its box is cut as well.
+                            Wait-Until -TimeoutMs 10000 -What 'the Focus buttons' -Condition {
+                                (& $named 'Focus timer widget').Count -eq 3 -and @(& $named 'Start'; & $named 'Pause').Count -eq 2
+                            } | Out-Null
+                            $frames = @((& $named 'Focus timer widget') | ForEach-Object { $_.Current.BoundingRectangle })
+                            foreach ($button in @(& $named 'Start'; & $named 'Pause')) {
+                                $box = $button.Current.BoundingRectangle
+                                $around = @($frames | Where-Object { $_.Contains($box) })
+                                Assert ($around.Count -eq 1 -and $box.Height -ge 30 * $scale) "$script:prefix $($button.Current.Name) sits whole inside its Focus timer ($([int]$box.Width) x $([int]$box.Height) at $([int]$box.X), $([int]$box.Y))"
+                            }
                             # Timers are kept across restarts: an earlier
                             # tone may have started them already.
                             foreach ($button in (& $named 'Start')) {
@@ -1698,11 +1709,17 @@ function Test-Widgets {
                                 }
                                 & $press
                                 Wait-Until -TimeoutMs 5000 -What 'the Focus tile running' -Condition { (& $byName '^Focus \d+:\d\d left\. Pause$').Count -eq 1 } | Out-Null
+                                # The tile and the widget are read a moment apart,
+                                # so the widget is read before and after the tile:
+                                # if a second ticks over between the reads, the
+                                # tile's time is still one of the two.
                                 Wait-Until -TimeoutMs 5000 -What 'the Focus widget showing the same time' -Condition {
+                                    $widgetTexts = { $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }
+                                    $before = @(& $widgetTexts)
                                     $label = (& $byName '^Focus \d+:\d\d left\. Pause$')[0].Current.Name
+                                    $after = @(& $widgetTexts)
                                     $left = ([regex]::Match($label, '\d+:\d\d')).Value
-                                    $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                    @($texts | Where-Object { $_ -eq $left }).Count -ge 1
+                                    @($before + $after | Where-Object { $_ -eq $left }).Count -ge 1
                                 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 400
@@ -1750,6 +1767,9 @@ function Test-Widgets {
                                 # An app's first window: the Island says it
                                 # launched, for 2.5 s, then closes again.
                                 # None open before, or it would not be a launch.
+                                # The words are there twice, as the Island's
+                                # name (a group) and as the text Narrator
+                                # announces: the name is what counts.
                                 Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
                                 Start-Sleep -Milliseconds 1500
                                 $notepad = Start-Process notepad.exe -PassThru
@@ -1757,14 +1777,15 @@ function Test-Widgets {
                                     Wait-Until -TimeoutMs 8000 -What 'the Island saying Notepad launched' -Condition {
                                         [KaleoCi.Native]::IsWindowVisible($islandHwnd) -and
                                             @($Uia::FromHandle($islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                                Where-Object { $_.Current.Name -match '^Notepad launched$' }).Count -eq 1
+                                                Where-Object { $_.Current.Name -eq 'Notepad launched' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Group }).Count -eq 1
                                     } | Out-Null
                                     Start-Sleep -Milliseconds 500
                                     Save-Region $island.Left $island.Top $island.Right $island.Bottom "$script:prefix-island-launched"
                                     Wait-Until -TimeoutMs 6000 -What 'the Island closed after the launch' -Condition { -not [KaleoCi.Native]::IsWindowVisible($islandHwnd) } | Out-Null
                                 } finally {
                                     Get-Process -Name notepad -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-                                    if ($notepad) { $notepad.Dispose() }
+                                    # Gone, so the clean-up below has none to stop.
+                                    if ($notepad) { $notepad.Dispose(); $notepad = $null }
                                 }
                             }
                         } elseif ($set.Shot -eq 'm-next-event') {
@@ -1928,8 +1949,16 @@ function Test-Widgets {
                             Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
+                        # The page builds Narrator's tree once someone asks for it,
+                        # and says nothing until then: the first question may come
+                        # too early, so it is asked again for a while.
                         foreach ($name in $set.Names) {
-                            $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                            $asked = [Diagnostics.Stopwatch]::StartNew()
+                            do {
+                                $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                                if ($found.Count -eq 3) { break }
+                                Start-Sleep -Milliseconds 200
+                            } while ($asked.ElapsedMilliseconds -lt 10000)
                             Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
                         }
 
@@ -1965,9 +1994,16 @@ function Test-Widgets {
                         (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widget|weather|calendar|media|stopwatch|recycle bin|tiles' } |
                             Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                     } finally {
-                        if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
-                        Move-Pointer 0 0
-                        Stop-Dock $exe $run.Process
+                        # Whatever the rest of the clean-up runs into, the
+                        # dock is quit, so nothing after this set is lost.
+                        try {
+                            if ($notepad) { $notepad | Stop-Process -Force -ErrorAction SilentlyContinue }
+                            Move-Pointer 0 0
+                        } catch {
+                            Assert $false "$script:prefix $($set.Shot): clean-up: $($_.Exception.Message)"
+                        } finally {
+                            Stop-Dock $exe $run.Process
+                        }
                         if ($set.Shot -eq 'f-keep-awake') {
                             # The request ends with the dock, however it ends.
                             $requests = (powercfg /requests) -join "`n"

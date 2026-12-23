@@ -63,6 +63,8 @@ mod settings_window;
 #[cfg(windows)]
 mod settings_write;
 #[cfg(windows)]
+mod shelf;
+#[cfg(windows)]
 mod shortcut;
 #[cfg(windows)]
 mod solid;

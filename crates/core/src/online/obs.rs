@@ -67,7 +67,9 @@ impl Link {
         Self::open_for(port, password, OUTPUTS)
     }
 
-    fn open_for(port: u16, password: &str, events: u32) -> Result<Self, Trouble> {
+    /// The same, to hear the events of an `eventSubscriptions` mask
+    /// ([`Self::next_event`]).
+    pub(super) fn open_for(port: u16, password: &str, events: u32) -> Result<Self, Trouble> {
         let to = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
         let stream = TcpStream::connect_timeout(&to, PATIENCE).map_err(|_| Trouble::NotReached)?;
         stream
@@ -149,6 +151,16 @@ impl Link {
                 _ => {}
             }
         }
+    }
+
+    /// The next event: its type and its data. Three seconds without one is
+    /// [`Trouble::NotReached`], so it is for a link whose events keep
+    /// coming. Events that arrive while [`Self::ask`] waits for its answer
+    /// are passed over.
+    pub fn next_event(&mut self) -> Result<(String, Value), Trouble> {
+        let mut event = self.next(5)?;
+        let kind = event["eventType"].as_str().unwrap_or_default().to_owned();
+        Ok((kind, event["eventData"].take()))
     }
 
     /// To end [`Self::next_turn`] from another thread.
