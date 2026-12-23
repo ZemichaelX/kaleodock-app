@@ -189,6 +189,9 @@ fn load_settings() -> Settings {
     if outcome == LoadOutcome::CreatedDefaults {
         first_settings(&store, &mut settings);
     }
+    if outcome == LoadOutcome::UnreadableKept {
+        crate::settings_write::shut();
+    }
     match &outcome {
         LoadOutcome::Loaded => {}
         // First run, or an older file brought up to date: nothing is wrong.
