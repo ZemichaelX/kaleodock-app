@@ -10,6 +10,10 @@
 //! wallpaper, so a still picture of it, already blurred, looks the same as a
 //! live blur and costs nothing while idle.
 
+mod readable;
+#[rustfmt::skip] // As scripts/readable.mjs writes it.
+mod texts;
+
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +26,7 @@ use crate::tone::{
     Linear, Look, Placement, Reason, TEXT_CONTRAST, Tone, average, coverage, pick_on,
     pick_patch_on, with_background, worst,
 };
+pub use readable::{Desk, Ground, Looks, Shows, Surface, TextLook, text_look};
 
 /// What the glass is made of.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -128,41 +133,33 @@ impl ToneChoice {
     }
 }
 
-/// The look of the dock, and the tone every page takes from it.
+/// The tone of the whole desk.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeskLook {
     pub tone: Tone,
-    /// The tone was asked for where the wallpaper calls for the other one,
-    /// and its ink can't be read there on the style's own fill.
-    pub guard: bool,
     /// Why the wallpaper's tone is what it is, for the log.
     pub reason: Reason,
     /// The contrast each ink has there (light tone's, dark tone's).
     pub contrast: [f64; 2],
 }
 
-/// The look over `behind`, the colour behind the dock. Auto is the
-/// wallpaper's tone, never guarded. A tone the user asked for is always the
-/// one they get: where the wallpaper calls for the other and the ink would
-/// fall under 4.5:1, the glass takes glass/guard.
+/// The tone over `behind`, the colour behind the dock: the wallpaper's, or
+/// the one the user asked for. The dock and each widget start from it and see
+/// for themselves whether they can be read in it ([`text_look`]).
 #[must_use]
 pub fn desk_look(glass: GlassSettings, behind: Option<Linear>, apps_dark: bool) -> DeskLook {
-    let fills = glass.style.fills();
-    let (picked, reason, contrast) = pick_on(fills, behind, apps_dark);
-    let tone = glass.tone.asked(apps_dark).unwrap_or(picked);
-    let unreadable = behind.is_none_or(|behind| worst(fills, &[behind], tone) < TEXT_CONTRAST);
+    let (picked, reason, contrast) = pick_on(glass.style.fills(), behind, apps_dark);
     DeskLook {
-        tone,
-        guard: glass.style != GlassStyle::Solid && tone != picked && unreadable,
+        tone: glass.tone.asked(apps_dark).unwrap_or(picked),
         reason,
         contrast,
     }
 }
 
-/// Whether the surfaces that can be anywhere on the screen (the widgets, the
-/// Island) need glass/guard: only in a tone the user asked for, where its ink
-/// can't be read over one of `cells` ([`screen_cells`]). Auto goes by the
-/// dock's place alone, as ever.
+/// Whether the surfaces that move about the screen (the Island, the toast)
+/// need glass/guard: only in a tone the user asked for, where its ink can't be
+/// read over one of `cells` ([`screen_cells`]). On Auto the Island sees for
+/// itself what is behind it.
 #[must_use]
 pub fn desk_guard(glass: GlassSettings, cells: &[Linear], apps_dark: bool) -> bool {
     if glass.style == GlassStyle::Solid {
@@ -203,9 +200,13 @@ const BLUR_DIP: f64 = 15.0;
 /// The most cells a side has, for a very wide screen.
 const MOST_CELLS: u32 = 480;
 
-/// The wallpaper on one monitor, blurred: top-down rows of RGB.
+/// The wallpaper on one monitor, blurred.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frosted {
+pub struct Frosted(Grid);
+
+/// What one monitor shows, in cells: top-down rows of RGB.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Grid {
     rgb: Vec<[u8; 3]>,
     width: u32,
     height: u32,
@@ -235,11 +236,11 @@ pub fn frost(
     let reach = BLUR_DIP / CELL_DIP;
     let across = blurred(&drawn, size(width), size(height), 1, size(width), reach);
     let both = blurred(&across, size(height), size(width), size(width), 1, reach);
-    Frosted {
+    Frosted(Grid {
         rgb: both.iter().map(Linear::to_rgb).collect(),
         width,
         height,
-    }
+    })
 }
 
 /// The wallpaper on `placement.monitor` in 8 by 5 average colours, each
@@ -327,11 +328,11 @@ impl Frosted {
     #[must_use]
     pub fn url(&self) -> String {
         const HEAD: u32 = 14 + 40;
-        let row = (self.width * 3).next_multiple_of(4);
-        let bytes = row * self.height;
+        let row = (self.0.width * 3).next_multiple_of(4);
+        let bytes = row * self.0.height;
         let mut bmp = Vec::with_capacity(size(HEAD + bytes));
         bmp.extend_from_slice(b"BM");
-        for field in [HEAD + bytes, 0, HEAD, 40, self.width, self.height] {
+        for field in [HEAD + bytes, 0, HEAD, 40, self.0.width, self.0.height] {
             bmp.extend_from_slice(&field.to_le_bytes());
         }
         // One plane, 24 bits a pixel.
@@ -340,9 +341,9 @@ impl Frosted {
         for field in [0, bytes, 3780, 3780, 0, 0] {
             bmp.extend_from_slice(&field.to_le_bytes());
         }
-        let padding = size(row - self.width * 3);
+        let padding = size(row - self.0.width * 3);
         // Bottom row first, each pixel as BGR.
-        for line in self.rgb.chunks(size(self.width)).rev() {
+        for line in self.0.rgb.chunks(size(self.0.width)).rev() {
             for [red, green, blue] in line {
                 bmp.extend_from_slice(&[*blue, *green, *red]);
             }
@@ -359,6 +360,42 @@ impl Frosted {
     /// (the Island) shows instead of the picture.
     #[must_use]
     pub fn tint(&self, monitor: Rect, area: Rect) -> [u8; 3] {
+        let mut sum = [0.0; 3];
+        let mut count = 0.0;
+        for rgb in self.0.under(monitor, area) {
+            let Linear(colour) = Linear::from_rgb(rgb);
+            for channel in 0..3 {
+                sum[channel] += colour[channel];
+            }
+            count += 1.0;
+        }
+        if count == 0.0 {
+            return [0; 3];
+        }
+        Linear(sum.map(|c| c / count)).to_rgb()
+    }
+}
+
+impl Grid {
+    /// `placement.monitor` in square cells of `cell` pixels, as [`draw`].
+    fn drawn(
+        picture: Option<Small<'_>>,
+        placement: &Placement,
+        background: [u8; 3],
+        cell: f64,
+    ) -> Self {
+        let width = cells_across(placement.monitor.width(), cell);
+        let height = cells_across(placement.monitor.height(), cell);
+        let drawn = draw(picture, placement, background, width, height);
+        Self {
+            rgb: drawn.iter().map(Linear::to_rgb).collect(),
+            width,
+            height,
+        }
+    }
+
+    /// The cells `area` touches; the nearest ones where it is off `monitor`.
+    fn under(&self, monitor: Rect, area: Rect) -> impl Iterator<Item = [u8; 3]> + '_ {
         let span = |from: i32, to: i32, start: i32, length: i32, cells: u32| {
             let at =
                 |edge: i32| f64::from(edge - start) / f64::from(length.max(1)) * f64::from(cells);
@@ -383,24 +420,8 @@ impl Frosted {
             monitor.height(),
             self.height,
         );
-        let mut sum = [0.0; 3];
-        let mut count = 0.0;
-        for y in down {
-            for x in across.clone() {
-                let Some(rgb) = self.rgb.get(size(y * self.width + x)) else {
-                    continue;
-                };
-                let Linear(colour) = Linear::from_rgb(*rgb);
-                for channel in 0..3 {
-                    sum[channel] += colour[channel];
-                }
-                count += 1.0;
-            }
-        }
-        if count == 0.0 {
-            return [0; 3];
-        }
-        Linear(sum.map(|c| c / count)).to_rgb()
+        down.flat_map(move |y| across.clone().map(move |x| (x, y)))
+            .filter_map(|(x, y)| self.rgb.get(size(y * self.width + x)).copied())
     }
 }
 
@@ -476,7 +497,7 @@ mod tests {
             for apps_dark in [false, true] {
                 let look = desk_look(GlassSettings::default(), Some(grey(value)), apps_dark);
                 let (tone, reason, contrast) = crate::tone::pick(Some(grey(value)), apps_dark);
-                assert_eq!((look.tone, look.guard), (tone, false), "{value}");
+                assert_eq!(look.tone, tone, "{value}");
                 assert_eq!((look.reason, look.contrast), (reason, contrast), "{value}");
             }
         }
@@ -501,43 +522,7 @@ mod tests {
     }
 
     #[test]
-    fn a_tone_against_the_wallpaper_takes_guard_and_reads_at_4_5() {
-        for value in 0..=255 {
-            for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
-                for choice in [ToneChoice::Light, ToneChoice::Dark] {
-                    let look = desk_look(glass(style, choice), Some(grey(value)), false);
-                    let auto = desk_look(glass(style, ToneChoice::Auto), Some(grey(value)), false);
-                    if look.tone == auto.tone {
-                        assert!(!look.guard, "{style:?} {value}: as Auto draws it");
-                        continue;
-                    }
-                    let fills = if look.guard {
-                        style.fills().guarded()
-                    } else {
-                        style.fills()
-                    };
-                    let ratio = worst(fills, &[grey(value)], look.tone);
-                    assert!(
-                        ratio >= TEXT_CONTRAST,
-                        "{style:?} {choice:?} {value}: {ratio}"
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn solid_never_takes_guard() {
-        for value in [0, 255] {
-            for choice in [ToneChoice::Light, ToneChoice::Dark] {
-                let look = desk_look(glass(GlassStyle::Solid, choice), Some(grey(value)), false);
-                assert!(!look.guard);
-            }
-        }
-    }
-
-    #[test]
-    fn widgets_in_an_asked_tone_take_guard_if_any_part_of_the_screen_needs_it() {
+    fn the_island_in_an_asked_tone_takes_guard_if_any_part_of_the_screen_needs_it() {
         let light = [grey(230), grey(210)];
         let mixed = [grey(230), grey(20)];
         for (tone, cells, guard) in [
@@ -608,8 +593,8 @@ mod tests {
             height: 36,
         };
         let frosted = frost(Some(small), &placement(3840, 2160, Fit::Fill), [0; 3], 1.0);
-        assert_eq!((frosted.width, frosted.height), (160, 90));
-        let row: Vec<u8> = frosted.rgb[45 * 160..46 * 160]
+        assert_eq!((frosted.0.width, frosted.0.height), (160, 90));
+        let row: Vec<u8> = frosted.0.rgb[45 * 160..46 * 160]
             .iter()
             .map(|c| c[0])
             .collect();
@@ -625,8 +610,8 @@ mod tests {
     #[test]
     fn frost_without_a_picture_is_the_background_colour() {
         let flat = frost(None, &placement(0, 0, Fit::Fill), [30, 60, 90], 1.5);
-        assert_eq!((flat.width, flat.height), (107, 60));
-        assert!(flat.rgb.iter().all(|colour| *colour == [30, 60, 90]));
+        assert_eq!((flat.0.width, flat.0.height), (107, 60));
+        assert!(flat.0.rgb.iter().all(|colour| *colour == [30, 60, 90]));
         assert_eq!(flat.tint(MONITOR, MONITOR), [30, 60, 90]);
     }
 
@@ -640,7 +625,7 @@ mod tests {
             height: 4,
         };
         let frosted = frost(Some(small), &placement(500, 500, Fit::Fit), [0; 3], 1.0);
-        let middle = &frosted.rgb[45 * 160..46 * 160];
+        let middle = &frosted.0.rgb[45 * 160..46 * 160];
         assert_eq!(
             (middle[5], middle[80], middle[155]),
             ([0; 3], [200; 3], [0; 3])
@@ -670,11 +655,11 @@ mod tests {
 
     #[test]
     fn the_url_is_a_bitmap_browsers_read() -> Result<(), Box<dyn std::error::Error>> {
-        let frosted = Frosted {
+        let frosted = Frosted(Grid {
             rgb: vec![[1, 2, 3], [4, 5, 6]],
             width: 1,
             height: 2,
-        };
+        });
         let url = frosted.url();
         let data = url.strip_prefix("data:image/bmp;base64,").ok_or("a BMP")?;
         let bmp = base64::engine::general_purpose::STANDARD.decode(data)?;
