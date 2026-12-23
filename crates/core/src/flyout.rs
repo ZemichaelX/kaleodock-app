@@ -236,6 +236,102 @@ mod tests {
         assert_eq!((right.right, right.bottom), (-4, 1192));
     }
 
+    /// The dock's glass at 125% on each edge of [`MONITOR`]: 78 px deep,
+    /// 10 px in, its whole length less that gap.
+    const DOCKS: [(Edge, Rect); 4] = [
+        (
+            Edge::Bottom,
+            Rect {
+                left: 40,
+                top: 1112,
+                right: 1880,
+                bottom: 1190,
+            },
+        ),
+        (
+            Edge::Top,
+            Rect {
+                left: 40,
+                top: 10,
+                right: 1880,
+                bottom: 88,
+            },
+        ),
+        (
+            Edge::Left,
+            Rect {
+                left: 10,
+                top: 10,
+                right: 88,
+                bottom: 1190,
+            },
+        ),
+        (
+            Edge::Right,
+            Rect {
+                left: 1832,
+                top: 10,
+                right: 1910,
+                bottom: 1190,
+            },
+        ),
+    ];
+
+    #[test]
+    fn on_every_edge_a_part_opens_toward_the_screen_and_stays_on_it() {
+        let side = to_px(SIDE_DIP, 1.25);
+        let gap = to_px(DOCK_FLYOUT_GAP, 1.25);
+        // A menu, the Control Center, search at its full height, a tooltip.
+        for size in [
+            (256.0_f64, 252.0_f64),
+            (360.0, 420.0),
+            (680.0, 560.0),
+            (79.0, 32.0),
+        ] {
+            for (edge, glass) in DOCKS {
+                let size = (size.0, size.1.min(room(edge, glass, MONITOR, 1.25)));
+                // Its icon at either end of the dock, and in the middle.
+                for along in [glass.left + 30, 960, glass.right - 30] {
+                    for down in [glass.top + 30, 600, glass.bottom - 30] {
+                        let at = place(edge, glass, MONITOR, (along, down), size, 1.25);
+                        let off = match edge {
+                            Edge::Bottom => glass.top - at.bottom,
+                            Edge::Top => at.top - glass.bottom,
+                            Edge::Left => at.left - glass.right,
+                            Edge::Right => glass.left - at.right,
+                        };
+                        assert_eq!(off, gap, "{edge:?} {size:?}");
+                        assert!(
+                            at.left >= side
+                                && at.top >= side
+                                && at.right <= MONITOR.right - side
+                                && at.bottom <= MONITOR.bottom - side,
+                            "{edge:?} {size:?} {at:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn on_a_side_dock_a_part_is_centred_on_its_icon_or_starts_with_it() {
+        for (edge, glass) in [DOCKS[2], DOCKS[3]] {
+            let middle = place(edge, glass, MONITOR, (49, 600), (256.0, 200.0), 1.25);
+            assert_eq!((middle.top, middle.bottom), (475, 725), "{edge:?}");
+            // Start search starts level with the Start button.
+            let start = Rect {
+                left: glass.left + 12,
+                top: 23,
+                right: glass.left + 67,
+                bottom: 78,
+            };
+            let center = start_aligned(start, (680.0, 560.0), 1.25);
+            let search = place(edge, glass, MONITOR, center, (680.0, 560.0), 1.25);
+            assert_eq!(search.top, start.top, "{edge:?}");
+        }
+    }
+
     #[test]
     fn a_tooltip_sits_the_flyout_gap_above_the_glass_centred_on_its_icon() {
         // Figma 683:57237: "Notepad" is 79 x 32 at 100%: 12 px above the

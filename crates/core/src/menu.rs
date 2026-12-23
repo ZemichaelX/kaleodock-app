@@ -180,5 +180,18 @@ mod tests {
             room_dip(Edge::Left, glass, monitor, 2.0),
             600.0 - 24.0
         ));
+        // On the right it is the same, and at the top a dock at the edge
+        // leaves all that is under it.
+        assert!(near(
+            room_dip(Edge::Right, glass, monitor, 2.0),
+            600.0 - 24.0
+        ));
+        let top = Rect {
+            left: 400,
+            top: 8,
+            right: 1500,
+            bottom: 70,
+        };
+        assert!(near(room_dip(Edge::Top, top, monitor, 1.0), 1130.0 - 24.0));
     }
 }
