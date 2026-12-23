@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use kaleo_core::online::windows::WindowsNet;
 use kaleo_core::wallpapers::desk::{Contents, Desk, Job};
 use kaleo_core::wallpapers::folder;
-use kaleo_core::wallpapers::library::{Library, Wallpaper};
+use kaleo_core::wallpapers::library::{File, Library, Shape, Wallpaper};
 use kaleo_core::wallpapers::picks::Coming;
 use kaleo_core::wallpapers::{Pick, Scene, Shown, WallpaperSettings};
 use tauri::{AppHandle, Manager as _};
@@ -18,8 +18,8 @@ use tauri_specta::Event as _;
 use tracing::{debug, info, warn};
 
 use super::{
-    FolderState, LibraryWallpaper, ScenePick, WallpaperChange, WallpaperFolder, WallpaperState,
-    WallpapersChanged, WallpapersView,
+    FolderState, LibraryWallpaper, ScenePick, WallpaperChange, WallpaperFolder, WallpaperSet,
+    WallpaperState, WallpapersChanged, WallpapersView,
 };
 use crate::apps::base64;
 use crate::local::com::Com;
@@ -42,6 +42,13 @@ static LOOK: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
 fn run() -> MutexGuard<'static, Option<Run>> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Which shape of a wallpaper fits the main screen.
+fn shape() -> Shape {
+    kaleo_core::win::monitor::primary_monitor().map_or_else(Shape::default, |(rect, _)| {
+        Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs())
+    })
 }
 
 fn now_ms() -> u64 {
@@ -68,12 +75,13 @@ pub fn configure(settings: WallpaperSettings) {
         warn!("wallpapers: the app's own folder is not known");
         return;
     };
-    let desk = Desk::open(
+    let mut desk = Desk::open(
         library,
         settings,
         installed,
         taskbar_guard::paths::data_dir().join(DIR),
     );
+    desk.shape = shape();
     *run() = Some(Run {
         desk,
         downloading: false,
@@ -204,7 +212,11 @@ fn with(change: impl FnOnce(&mut Desk)) {
 pub fn change(change: WallpaperChange) {
     match change {
         WallpaperChange::Pick { scene, id } => {
-            with(|desk| desk.pick(scene.into(), Pick::Library(id)));
+            let shape = shape();
+            with(|desk| {
+                desk.shape = shape;
+                desk.pick(scene.into(), Pick::Library(id));
+            });
             download();
         }
         WallpaperChange::Folder(scene) => {
@@ -272,14 +284,14 @@ fn next_job() -> Option<Job> {
 }
 
 fn fetch(job: &Job) {
-    let id = &job.one.id;
-    info!(id, bytes = job.one.bytes, "wallpapers: downloading");
+    let id = &job.id;
+    info!(id, bytes = job.file.bytes, "wallpapers: downloading");
     let mut told = 0;
     let how = job.run(&mut WindowsNet, &mut |bytes| {
         if let Some(run) = run().as_mut() {
             run.desk.picks.progress(id, bytes);
         }
-        let now = percent(bytes, &job.one);
+        let now = percent(bytes, &job.file);
         if now != told {
             told = now;
             tell();
@@ -291,8 +303,23 @@ fn fetch(job: &Job) {
     with(|desk| desk.ended(id, how));
 }
 
-fn percent(bytes: u64, one: &Wallpaper) -> u8 {
-    u8::try_from(bytes.saturating_mul(100) / one.bytes.max(1)).map_or(100, |share| share.min(100))
+fn percent(bytes: u64, file: &File) -> u8 {
+    u8::try_from(bytes.saturating_mul(100) / file.bytes.max(1)).map_or(100, |share| share.min(100))
+}
+
+fn listed(desk: &Desk, one: &Wallpaper) -> LibraryWallpaper {
+    let file = one.file(desk.shape);
+    LibraryWallpaper {
+        id: one.id.clone(),
+        name: one.name.clone(),
+        bytes: u32::try_from(file.bytes).unwrap_or(u32::MAX),
+        state: match desk.picks.coming(&one.id) {
+            Some(Coming::Bytes(bytes)) => WallpaperState::Coming(percent(bytes, file)),
+            Some(Coming::Failed(why)) => WallpaperState::Failed(why.into()),
+            None if desk.file(one).is_some() => WallpaperState::OnPc,
+            None => WallpaperState::Away,
+        },
+    }
 }
 
 fn view(desk: &Desk) -> WallpapersView {
@@ -301,19 +328,16 @@ fn view(desk: &Desk) -> WallpapersView {
     WallpapersView {
         library: desk
             .library
-            .all()
+            .sets()
             .iter()
-            .map(|one| LibraryWallpaper {
-                id: one.id.clone(),
-                name: one.name.clone(),
-                set: one.set.into(),
-                bytes: u32::try_from(one.bytes).unwrap_or(u32::MAX),
-                state: match desk.picks.coming(&one.id) {
-                    Some(Coming::Bytes(bytes)) => WallpaperState::Coming(percent(bytes, one)),
-                    Some(Coming::Failed(why)) => WallpaperState::Failed(why.into()),
-                    None if desk.file(one).is_some() => WallpaperState::OnPc,
-                    None => WallpaperState::Away,
-                },
+            .map(|set| WallpaperSet {
+                id: set.id.clone(),
+                name: set.name.clone(),
+                wallpapers: set
+                    .ids
+                    .iter()
+                    .filter_map(|id| Some(listed(desk, desk.library.find(id)?)))
+                    .collect(),
             })
             .collect(),
         scenes: Scene::ALL
@@ -324,6 +348,7 @@ fn view(desk: &Desk) -> WallpapersView {
                     Some(Shown::Library(one)) => Some(one.id.clone()),
                     _ => None,
                 },
+                own: desk.library.own(scene).map(|own| own.id.clone()),
                 waits_for: desk.picks.waits_for(scene).map(str::to_owned),
             })
             .collect(),

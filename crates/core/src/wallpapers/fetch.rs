@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
-use super::library::Wallpaper;
+use super::library::File as Listed;
 
 /// GitHub's file hosts: a release answers with a redirect to one of them.
 const FILE_HOSTS: [&str; 2] = [
@@ -77,21 +77,20 @@ fn allowed(url: &str) -> bool {
         .is_some_and(|(host, _)| FILE_HOSTS.contains(&host))
 }
 
-/// Downloads `one` from `address` into `dir`. `progress` hears the bytes so
+/// Downloads `one` from the release into `dir`. `progress` hears the bytes so
 /// far. A file that isn't exactly what the list says is deleted.
 ///
 /// # Errors
 /// [`Failure`]; nothing is left behind then.
 pub fn fetch(
     web: &mut dyn Web,
-    address: &str,
-    one: &Wallpaper,
+    one: &Listed,
     dir: &Path,
     progress: &mut dyn FnMut(u64),
 ) -> Result<PathBuf, Failure> {
     fs::create_dir_all(dir).map_err(|_| Failure::Disk)?;
     let partial = dir.join(format!("{}.{PARTIAL}", one.file));
-    let done = write(web, address, one, &partial, progress).and_then(|()| {
+    let done = write(web, one, &partial, progress).and_then(|()| {
         let path = dir.join(&one.file);
         fs::rename(&partial, &path).map_err(|_| Failure::Disk)?;
         Ok(path)
@@ -104,12 +103,11 @@ pub fn fetch(
 
 fn write(
     web: &mut dyn Web,
-    address: &str,
-    one: &Wallpaper,
+    one: &Listed,
     partial: &Path,
     progress: &mut dyn FnMut(u64),
 ) -> Result<(), Failure> {
-    let mut url = address.to_owned();
+    let mut url = one.address();
     for _ in 0..=HOPS {
         let mut file = File::create(partial).map_err(|_| Failure::Disk)?;
         let mut hash = Sha256::new();
@@ -170,10 +168,10 @@ pub fn tidy(dir: &Path) {
 mod tests {
     use std::collections::HashMap;
 
-    use super::super::library::Set;
     use super::*;
 
-    const ADDRESS: &str = "https://github.com/x/releases/download/t/a-1.png";
+    const ADDRESS: &str =
+        "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1/a-1.jpg";
     const FILES: &str = "https://release-assets.githubusercontent.com/a?sig=1";
 
     enum Reply {
@@ -217,16 +215,11 @@ mod tests {
 
     const PICTURE: &[u8] = b"a picture of some length";
 
-    fn one() -> Wallpaper {
-        Wallpaper {
-            id: "a-1".into(),
-            name: "A".into(),
-            set: Set::Focus,
-            dark: false,
-            file: "a-1.png".into(),
+    fn one() -> Listed {
+        Listed {
+            file: "a-1.jpg".into(),
             bytes: PICTURE.len() as u64,
             sha256: hash(PICTURE),
-            shipped: false,
         }
     }
 
@@ -241,9 +234,9 @@ mod tests {
     fn run(web: &mut Fake) -> (Result<(), Failure>, Vec<String>) {
         let dir = tempfile::tempdir().unwrap();
         let into = dir.path().join("wallpapers");
-        let done = fetch(web, ADDRESS, &one(), &into, &mut |_| ()).map(|path| {
+        let done = fetch(web, &one(), &into, &mut |_| ()).map(|path| {
             assert_eq!(fs::read(&path).unwrap(), PICTURE);
-            assert_eq!(one().on_disk(Path::new("nowhere"), &into), Some(path));
+            assert_eq!(path, into.join("a-1.jpg"));
         });
         let left = fs::read_dir(&into)
             .unwrap()
@@ -258,7 +251,7 @@ mod tests {
             (ADDRESS, Reply::To(FILES)),
             (FILES, Reply::Body(200, PICTURE.to_vec())),
         ]);
-        assert_eq!(run(&mut web), (Ok(()), vec!["a-1.png".to_owned()]));
+        assert_eq!(run(&mut web), (Ok(()), vec!["a-1.jpg".to_owned()]));
         assert_eq!(web.asked, [ADDRESS, FILES]);
     }
 
@@ -267,7 +260,7 @@ mod tests {
         let mut web = with([(ADDRESS, Reply::Body(200, PICTURE.to_vec()))]);
         let dir = tempfile::tempdir().unwrap();
         let mut heard = Vec::new();
-        fetch(&mut web, ADDRESS, &one(), dir.path(), &mut |bytes| {
+        fetch(&mut web, &one(), dir.path(), &mut |bytes| {
             heard.push(bytes);
         })
         .unwrap();
@@ -333,11 +326,11 @@ mod tests {
     #[test]
     fn a_download_that_never_ended_is_tidied_up() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("a-1.png.part"), "half").unwrap();
-        fs::write(dir.path().join("b-1.png"), "whole").unwrap();
+        fs::write(dir.path().join("a-1.jpg.part"), "half").unwrap();
+        fs::write(dir.path().join("b-1.jpg"), "whole").unwrap();
         tidy(dir.path());
-        assert!(!dir.path().join("a-1.png.part").exists());
-        assert!(dir.path().join("b-1.png").exists());
+        assert!(!dir.path().join("a-1.jpg.part").exists());
+        assert!(dir.path().join("b-1.jpg").exists());
         tidy(&dir.path().join("gone"));
     }
 }

@@ -118,8 +118,8 @@ mod tests {
     use super::*;
     use crate::wallpapers::Shown;
 
-    const A: &str = "test-focus-2";
-    const B: &str = "test-night-2";
+    const A: &str = "focus/test-2";
+    const B: &str = "night/test-2";
 
     fn pick(picks: &mut Picks, library: &Library, scene: Scene, id: &str, here: bool) {
         picks.pick(library, scene, Pick::Library(id.into()), |_| here);

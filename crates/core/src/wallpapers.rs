@@ -125,8 +125,6 @@ mod tests {
         for scene in Scene::ALL {
             let own = library.own(scene).unwrap();
             assert_eq!(id(settings.shown(&library, scene)), own.id);
-            assert_eq!(own.set, library::Set::from(scene));
-            assert!(own.shipped, "{} is not in the installer", own.id);
         }
     }
 

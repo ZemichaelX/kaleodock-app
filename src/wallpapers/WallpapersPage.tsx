@@ -8,7 +8,6 @@ import type {
   WallpaperFailure,
   WallpaperFolder_Serialize as WallpaperFolder,
   WallpaperScene,
-  WallpaperSet,
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import {
@@ -32,18 +31,6 @@ const SCENES: readonly { value: WallpaperScene; label: string }[] = [
   { value: "night", label: "Night" },
   { value: "code", label: "Code" },
   { value: "create", label: "Create" },
-];
-
-/** The sets in the list, in the site's order. */
-const SETS: readonly { set: WallpaperSet; label: string }[] = [
-  ...SCENES.map(({ value, label }) => ({ set: value, label })),
-  { set: "abstract", label: "Abstract" },
-  { set: "glass", label: "Studio glass" },
-  { set: "nature", label: "Nature" },
-  { set: "cities", label: "Cities" },
-  { set: "space", label: "Space" },
-  { set: "minimal", label: "Minimal" },
-  { set: "classics", label: "Windows classics" },
 ];
 
 const SOURCES = [
@@ -150,14 +137,15 @@ function Library({
   view: WallpapersView;
   now: ScenePick;
 }) {
-  // The Scene's own set first: its first one is what the Scene came with.
-  const sets = [...SETS].sort(
-    (a, b) => Number(b.set === now.scene) - Number(a.set === now.scene),
+  // The Scene's own set first: the one it came with is in there.
+  const sets = [...view.library].sort(
+    (a, b) => Number(b.id === now.scene) - Number(a.id === now.scene),
   );
+  const wallpapers = view.library.flatMap((set) => set.wallpapers);
   return (
     <>
       <div role="status" className="kd-wall-problems">
-        {view.library.map(({ id, name, state }) =>
+        {wallpapers.map(({ id, name, state }) =>
           typeof state === "object" && state.failed !== undefined ? (
             <p key={id} className="kd-set-caption">
               {name} didn’t download. {WHY[state.failed]} Pick it again to
@@ -166,32 +154,28 @@ function Library({
           ) : null,
         )}
       </div>
-      {sets.map(({ set, label }) => {
-        const wallpapers = view.library.filter((one) => one.set === set);
-        if (wallpapers.length === 0) return null;
-        return (
-          <section key={set} className="kd-wall-set" aria-label={label}>
-            <h2 className="kd-set-row-title">{label}</h2>
-            <div className="kd-wall-grid">
-              {wallpapers.map((one) => (
-                <button
-                  key={one.id}
-                  type="button"
-                  className="kd-wall-tile"
-                  aria-pressed={one.id === now.id}
-                  onClick={() => {
-                    core.change({ pick: { scene: now.scene, id: one.id } });
-                  }}
-                >
-                  <Picture core={core} id={one.id} />
-                  <Badge one={one} />
-                  <span className="kd-wall-name">{one.name}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      {sets.map((set) => (
+        <section key={set.id} className="kd-wall-set" aria-label={set.name}>
+          <h2 className="kd-set-row-title">{set.name}</h2>
+          <div className="kd-wall-grid">
+            {set.wallpapers.map((one) => (
+              <button
+                key={one.id}
+                type="button"
+                className="kd-wall-tile"
+                aria-pressed={one.id === now.id}
+                onClick={() => {
+                  core.change({ pick: { scene: now.scene, id: one.id } });
+                }}
+              >
+                <Picture core={core} id={one.id} />
+                <Badge one={one} />
+                <span className="kd-wall-name">{one.name}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
     </>
   );
 }
@@ -288,13 +272,12 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
   if (!view || !now) return null;
   const { folder } = view;
   const showsFolder = now.id === null;
-  const own = view.library.find((one) => one.set === scene);
   const pickSource = (source: "library" | "folder") => {
     if (source === "folder") {
       if (folder) core.change({ folder: scene });
       else core.chooseFolder(scene);
-    } else if (own) {
-      core.change({ pick: { scene, id: own.id } });
+    } else if (now.own !== null) {
+      core.change({ pick: { scene, id: now.own } });
     }
   };
   return (

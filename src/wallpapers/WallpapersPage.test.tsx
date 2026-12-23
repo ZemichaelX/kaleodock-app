@@ -59,7 +59,7 @@ describe("the Wallpapers page", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Focus" }));
     fireEvent.click(screen.getByRole("button", { name: /Moss/ }));
     expect(core.change.mock.calls).toEqual([
-      [{ pick: { scene: "focus", id: "focus-2" } }],
+      [{ pick: { scene: "focus", id: "focus/2" } }],
     ]);
   });
 
@@ -81,11 +81,14 @@ describe("the Wallpapers page", () => {
 
   it("says how far a download is, and why one failed", async () => {
     const { tell } = await open();
-    const as = (state: WallpapersView["library"][number]["state"]) => ({
+    const as = (state: WallpapersView["library"][number]["wallpapers"][number]["state"]) => ({
       ...sampleWallpapers,
-      library: sampleWallpapers.library.map((one) =>
-        one.id === "focus-2" ? { ...one, state } : one,
-      ),
+      library: sampleWallpapers.library.map((set) => ({
+        ...set,
+        wallpapers: set.wallpapers.map((one) =>
+          one.id === "focus/2" ? { ...one, state } : one,
+        ),
+      })),
     });
     tell(as({ coming: 40 }));
     expect(screen.getByRole("button", { name: /Moss/ }).textContent).toContain("40%");
@@ -110,7 +113,7 @@ describe("the Wallpapers page", () => {
     const { core } = await open(withFolder());
     fireEvent.click(screen.getByRole("radio", { name: "Library" }));
     expect(core.change).toHaveBeenCalledWith({
-      pick: { scene: "desktop", id: "desktop-1" },
+      pick: { scene: "desktop", id: "desktop/1" },
     });
   });
 

@@ -2,7 +2,8 @@
 pack, which never goes in this public repository (docs/wallpapers.md).
 
 Writes src-tauri/wallpapers/ (the eight the installer carries, and a small
-picture of every one for the list) and the list crates/core/src/wallpapers/library.json.
+picture of every one for the list) and the list crates/core/src/wallpapers/library.json,
+in the form of the owner's own (branch design-handoff-wallpapers).
 With a folder as argument, the rest go there at full size, as the files a
 test release would hold.
 
@@ -20,8 +21,9 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parent.parent
 SHIPPED = ROOT / "src-tauri/wallpapers"
 LIST = ROOT / "crates/core/src/wallpapers/library.json"
-SIZE = (1920, 1200)
-SMALL = (480, 300)
+SHAPES = {"16:9": (1920, 1080), "21:9": (1920, 823)}
+SMALL = (480, 270)
+SCENES = ["desktop", "focus", "game", "stream", "chill", "night", "code", "create"]
 
 # A set's pictures, its own first: the colour top left, the one bottom right.
 SETS = {
@@ -42,7 +44,7 @@ def rgb(colour):
     return tuple(int(colour[i : i + 2], 16) for i in (1, 3, 5))
 
 
-def picture(start, end):
+def picture(start, end, size):
     """A gradient from corner to corner: bands of a small one, made big."""
     small = Image.new("RGB", (64, 40))
     for y in range(40):
@@ -52,13 +54,17 @@ def picture(start, end):
                 (x, y),
                 tuple(round(a + (b - a) * along) for a, b in zip(rgb(start), rgb(end))),
             )
-    return small.resize(SIZE, Image.Resampling.BICUBIC)
+    return small.resize(size, Image.Resampling.BICUBIC)
 
 
 def jpeg(image):
     out = io.BytesIO()
     image.save(out, "JPEG", quality=88, optimize=True)
     return out.getvalue()
+
+
+def listed(name, data):
+    return {"file": name, "bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
 
 
 def luminance(colour):
@@ -69,29 +75,54 @@ def luminance(colour):
 rest = Path(sys.argv[1]) if len(sys.argv) > 1 else None
 if rest:
     rest.mkdir(parents=True, exist_ok=True)
-rows = []
+sets, wallpapers = [], []
 for name, pair in SETS.items():
+    ids = []
     for number, (start, end) in enumerate(pair, 1):
-        wallpaper = f"test-{name}-{number}"
-        image = picture(start, end)
-        data = jpeg(image)
-        row = {
-            "id": wallpaper,
-            "name": f"{name.capitalize()} test {number}",
-            "set": name,
-            "dark": luminance(start) + luminance(end) < 0.9,
-            "file": f"{wallpaper}.jpg",
-            "bytes": len(data),
-            "sha256": hashlib.sha256(data).hexdigest(),
-        }
-        if number == 1 and name not in ("abstract", "minimal"):
-            row["shipped"] = True
-            (SHIPPED / row["file"]).write_bytes(data)
-        elif rest:
-            (rest / row["file"]).write_bytes(data)
-        (SHIPPED / "small" / f"{wallpaper}.jpg").write_bytes(
-            jpeg(image.resize(SMALL, Image.Resampling.LANCZOS))
+        variants = {}
+        for shape, size in SHAPES.items():
+            stem = f"{name}-{number:02}-test-{number}-{size[0]}x{size[1]}"
+            data = jpeg(picture(start, end, size))
+            # The app never reads the AVIF: the list only has to have one.
+            avif = b"not a picture: " + stem.encode()
+            variants[shape] = {
+                "width": size[0],
+                "height": size[1],
+                "focal": [0.5, 0.5],
+                "avif": listed(f"{stem}.avif", avif),
+                "jpg": listed(f"{stem}.jpg", data),
+            }
+            if number == 1 and name in SCENES and shape == "16:9":
+                (SHIPPED / f"{stem}.jpg").write_bytes(data)
+            elif rest:
+                (rest / f"{stem}.jpg").write_bytes(data)
+        (SHIPPED / "small" / f"{name}-test-{number}.jpg").write_bytes(
+            jpeg(picture(start, end, SMALL))
         )
-        rows.append(row)
-lines = ",\n".join("    " + json.dumps(row) for row in rows)
-LIST.write_text(f'{{\n  "release": "wallpapers-test",\n  "wallpapers": [\n{lines}\n  ]\n}}\n')
+        ids.append(f"{name}/test-{number}")
+        wallpapers.append(
+            {
+                "id": ids[-1],
+                "name": f"{name.capitalize()} test {number}",
+                "set": name,
+                "setName": name.capitalize(),
+                "number": f"{number:02}",
+                **({"scene": name} if name in SCENES else {}),
+                "tone": "dark" if luminance(start) + luminance(end) < 0.9 else "light",
+                "upscaled": False,
+                "variants": variants,
+            }
+        )
+    scene = name if name in SCENES else None
+    sets.append({"id": name, "name": name.capitalize(), "scene": scene, "ids": ids})
+defaults = {"desktop": {"light": "desktop/test-1", "dark": "desktop/test-2"}}
+defaults |= {scene: f"{scene}/test-1" for scene in SCENES[1:]}
+document = {
+    "version": 1,
+    "revision": 0,
+    "count": len(wallpapers),
+    "defaults": defaults,
+    "sets": sets,
+    "wallpapers": wallpapers,
+}
+LIST.write_text(json.dumps(document, indent=1) + "\n")

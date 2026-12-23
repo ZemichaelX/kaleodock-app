@@ -8,7 +8,6 @@
 use kaleo_core::wallpapers::Scene;
 use kaleo_core::wallpapers::fetch::Failure;
 use kaleo_core::wallpapers::folder::Every;
-use kaleo_core::wallpapers::library::Set;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use tauri_specta::Event;
@@ -45,13 +44,6 @@ named!(
     WallpaperScene = Scene { Desktop, Focus, Game, Stream, Chill, Night, Code, Create }
 );
 named!(
-    /// The set a wallpaper belongs to.
-    WallpaperSet = Set {
-        Desktop, Focus, Game, Stream, Chill, Night, Code, Create,
-        Abstract, Glass, Nature, Cities, Space, Minimal, Classics,
-    }
-);
-named!(
     /// How often the folder's next picture comes up.
     FolderEvery = Every { Never, HalfHour, Hour, Day }
 );
@@ -78,9 +70,19 @@ pub enum WallpaperState {
 pub struct LibraryWallpaper {
     pub id: String,
     pub name: String,
-    pub set: WallpaperSet,
+    /// The size of its download.
     pub bytes: u32,
     pub state: WallpaperState,
+}
+
+/// The wallpapers that belong together. A Scene's own set has the Scene's
+/// name as its id.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WallpaperSet {
+    pub id: String,
+    pub name: String,
+    pub wallpapers: Vec<LibraryWallpaper>,
 }
 
 /// What a Scene shows.
@@ -90,6 +92,8 @@ pub struct ScenePick {
     pub scene: WallpaperScene,
     /// The library's wallpaper; none for the user's folder.
     pub id: Option<String>,
+    /// The one it came with.
+    pub own: Option<String>,
     /// The one it shows once that has downloaded.
     pub waits_for: Option<String>,
 }
@@ -120,7 +124,7 @@ pub struct WallpaperFolder {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WallpapersView {
-    pub library: Vec<LibraryWallpaper>,
+    pub library: Vec<WallpaperSet>,
     pub scenes: Vec<ScenePick>,
     pub folder: Option<WallpaperFolder>,
     pub every: FolderEvery,

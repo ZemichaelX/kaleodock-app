@@ -1,82 +1,170 @@
 //! The launch library: which wallpapers there are, and the hash each file
 //! must have. The list is part of the build, so a downloaded file is
 //! checked against what the installer brought, never what a server says.
+//!
+//! It is the owner's own list as it is (design-handoff/wallpapers on its
+//! branch). What the app has no use for, such as the AVIF files, is
+//! skipped: Windows sets a JPEG on every PC, an AVIF only with an extension.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use super::Scene;
 
-/// Test pictures until the owner's pack is here
-/// (scripts/gen-test-wallpapers.mjs).
+/// Test pictures, until the owner says when the pack goes in
+/// (scripts/gen-test-wallpapers.py).
 const LIST: &str = include_str!("library.json");
-/// Where the release with the rest is.
-const RELEASES: &str = "https://github.com/ZemichaelX/kaleodock-releases/releases/download";
+/// The release with the files.
+const RELEASE: &str =
+    "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1";
+/// The version of the list's form that this reads.
+const VERSION: u32 = 1;
 /// No wallpaper is bigger; a list that says so is wrong.
 const MOST_BYTES: u64 = 40 << 20;
 
-/// The set a wallpaper belongs to: a Scene's own, or one of the kinds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Set {
-    Desktop,
-    Focus,
-    Game,
-    Stream,
-    Chill,
-    Night,
-    Code,
-    Create,
-    Abstract,
-    Glass,
-    Nature,
-    Cities,
-    Space,
-    Minimal,
-    Classics,
+/// The two shapes each wallpaper comes in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
+pub enum Shape {
+    #[default]
+    #[serde(rename = "16:9")]
+    Wide,
+    #[serde(rename = "21:9")]
+    Ultrawide,
 }
 
-impl From<Scene> for Set {
-    fn from(scene: Scene) -> Self {
-        match scene {
-            Scene::Desktop => Self::Desktop,
-            Scene::Focus => Self::Focus,
-            Scene::Game => Self::Game,
-            Scene::Stream => Self::Stream,
-            Scene::Chill => Self::Chill,
-            Scene::Night => Self::Night,
-            Scene::Code => Self::Code,
-            Scene::Create => Self::Create,
+impl Shape {
+    /// The one that loses least on a screen of this size.
+    #[must_use]
+    pub const fn of(width: u32, height: u32) -> Self {
+        // Halfway between 16:9 and 21:9.
+        if width as u64 * 100 > height as u64 * 205 {
+            Self::Ultrawide
+        } else {
+            Self::Wide
+        }
+    }
+
+    const fn other(self) -> Self {
+        match self {
+            Self::Wide => Self::Ultrawide,
+            Self::Ultrawide => Self::Wide,
         }
     }
 }
 
+/// One file, in the installer or in the release.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Wallpaper {
-    pub id: String,
-    pub name: String,
-    pub set: Set,
-    /// A dark picture: the dock over it takes light ink.
-    pub dark: bool,
-    /// `<id>.<ext>`, in the installer and in the release.
+pub struct File {
     pub file: String,
     pub bytes: u64,
     /// Lowercase hex.
     pub sha256: String,
-    /// The installer carries it.
-    #[serde(default)]
-    pub shipped: bool,
+}
+
+impl File {
+    /// Where it downloads from.
+    #[must_use]
+    pub fn address(&self) -> String {
+        format!("{RELEASE}/{}", self.file)
+    }
+
+    /// Its path in `dir`, if it is there. A download is checked in full
+    /// before it gets its name, so its size is enough here.
+    fn within(&self, dir: &Path) -> Option<PathBuf> {
+        let path = dir.join(&self.file);
+        fs::metadata(&path)
+            .is_ok_and(|found| found.is_file() && found.len() == self.bytes)
+            .then_some(path)
+    }
+
+    fn right(&self) -> bool {
+        self.file.strip_suffix(".jpg").is_some_and(plain)
+            && (1..=MOST_BYTES).contains(&self.bytes)
+            && self.sha256.len() == 64
+            && self
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+struct Variant {
+    jpg: File,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Variants {
+    #[serde(rename = "16:9")]
+    wide: Variant,
+    #[serde(rename = "21:9")]
+    ultrawide: Variant,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Wallpaper {
+    /// `<set>/<name>`: never a file's name.
+    pub id: String,
+    pub name: String,
+    variants: Variants,
+}
+
+impl Wallpaper {
+    #[must_use]
+    pub const fn file(&self, shape: Shape) -> &File {
+        match shape {
+            Shape::Wide => &self.variants.wide.jpg,
+            Shape::Ultrawide => &self.variants.ultrawide.jpg,
+        }
+    }
+
+    /// Its file, if it is on this PC: with the app, or downloaded before.
+    /// Better the other shape than none.
+    #[must_use]
+    pub fn on_disk(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
+        [shape, shape.other()].into_iter().find_map(|shape| {
+            let file = self.file(shape);
+            file.within(installed).or_else(|| file.within(downloaded))
+        })
+    }
+
+    /// The file name of its small picture, which the installer brings.
+    #[must_use]
+    pub fn small(&self) -> String {
+        format!("{}.jpg", self.id.replace('/', "-"))
+    }
+}
+
+/// The wallpapers that belong together, as the page lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Set {
+    pub id: String,
+    pub name: String,
+    pub ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Tones {
+    light: String,
+}
+
+/// What each Scene shows until the user picks: the eight that the
+/// installer carries.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+struct Defaults {
+    desktop: Tones,
+    #[serde(flatten)]
+    scenes: BTreeMap<Scene, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Library {
-    /// The release's tag.
-    release: String,
+    version: u32,
+    defaults: Defaults,
+    sets: Vec<Set>,
     wallpapers: Vec<Wallpaper>,
 }
 
@@ -84,7 +172,7 @@ pub struct Library {
 pub enum LibraryError {
     #[error("the list doesn't read: {0}")]
     Json(#[from] serde_json::Error),
-    #[error("{0}")]
+    #[error("the list is wrong: {0}")]
     Wrong(String),
 }
 
@@ -98,42 +186,51 @@ fn plain(name: &str) -> bool {
 
 impl Library {
     /// The list this build came with.
+    ///
+    /// # Errors
+    /// [`LibraryError`], as [`Self::parse`].
     pub fn shipped() -> Result<Self, LibraryError> {
         Self::parse(LIST)
     }
 
+    /// # Errors
+    /// [`LibraryError`] for a list that doesn't read or can't be right.
     pub fn parse(text: &str) -> Result<Self, LibraryError> {
         let library: Self = serde_json::from_str(text)?;
         let wrong = |what: String| Err(LibraryError::Wrong(what));
-        if !plain(&library.release) {
-            return wrong(format!("release {:?}", library.release));
+        if library.version != VERSION {
+            return wrong(format!("version {}", library.version));
         }
         let mut seen = HashSet::new();
         for one in &library.wallpapers {
-            let kind = one
-                .file
-                .strip_prefix(one.id.as_str())
-                .and_then(|rest| rest.strip_prefix('.'));
-            if !plain(&one.id) || !matches!(kind, Some("jpg" | "png" | "avif")) {
-                return wrong(format!("{:?} in {:?}", one.id, one.file));
+            if !one
+                .id
+                .split_once('/')
+                .is_some_and(|(set, name)| plain(set) && plain(name))
+            {
+                return wrong(format!("the id {:?}", one.id));
+            }
+            for shape in [Shape::Wide, Shape::Ultrawide] {
+                let file = one.file(shape);
+                if !file.right() {
+                    return wrong(format!("{}, {shape:?}", one.id));
+                }
+                if !seen.insert(file.file.as_str()) {
+                    return wrong(format!("{} is there twice", file.file));
+                }
             }
             if !seen.insert(one.id.as_str()) {
                 return wrong(format!("{} is there twice", one.id));
             }
-            let hex = one
-                .sha256
-                .bytes()
-                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
-            if one.sha256.len() != 64 || !hex {
-                return wrong(format!("{}: its hash", one.id));
-            }
-            if one.bytes == 0 || one.bytes > MOST_BYTES {
-                return wrong(format!("{}: {} bytes", one.id, one.bytes));
+        }
+        for id in library.sets.iter().flat_map(|set| &set.ids) {
+            if library.find(id).is_none() {
+                return wrong(format!("{id} is in a set only"));
             }
         }
         for scene in Scene::ALL {
-            if library.own(scene).is_none_or(|own| !own.shipped) {
-                return wrong(format!("{scene:?} has none in the installer"));
+            if library.own(scene).is_none() {
+                return wrong(format!("{scene:?} has none"));
             }
         }
         Ok(library)
@@ -145,97 +242,121 @@ impl Library {
     }
 
     #[must_use]
+    pub fn sets(&self) -> &[Set] {
+        &self.sets
+    }
+
+    #[must_use]
     pub fn find(&self, id: &str) -> Option<&Wallpaper> {
         self.wallpapers.iter().find(|one| one.id == id)
     }
 
-    /// The Scene's own: the first of its set.
+    /// The Scene's own.
     #[must_use]
     pub fn own(&self, scene: Scene) -> Option<&Wallpaper> {
-        let set = Set::from(scene);
-        self.wallpapers.iter().find(|one| one.set == set)
-    }
-
-    /// Where it downloads from.
-    #[must_use]
-    pub fn address(&self, one: &Wallpaper) -> String {
-        format!("{RELEASES}/{}/{}", self.release, one.file)
-    }
-}
-
-impl Wallpaper {
-    /// Its file, if it is on this PC: with the app, or downloaded before.
-    /// A download is checked in full before it gets this name, so its size
-    /// is enough here.
-    #[must_use]
-    pub fn on_disk(&self, installed: &Path, downloaded: &Path) -> Option<PathBuf> {
-        [installed, downloaded]
-            .into_iter()
-            .map(|dir| dir.join(&self.file))
-            .find(|path| {
-                fs::metadata(path).is_ok_and(|found| found.is_file() && found.len() == self.bytes)
-            })
+        let id = match scene {
+            Scene::Desktop => &self.defaults.desktop.light,
+            scene => self.defaults.scenes.get(&scene)?,
+        };
+        self.find(id)
     }
 }
 
 #[cfg(test)]
 #[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
+    use super::super::fetch;
     use super::*;
 
-    #[test]
-    fn the_shipped_list_reads() {
-        let library = Library::shipped().unwrap();
-        let shipped = library.all().iter().filter(|one| one.shipped).count();
-        assert_eq!(shipped, 8, "Four petals and each Scene's 01");
+    fn installed() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/wallpapers")
     }
 
-    /// What the installer brings is what the list says.
+    /// What the installer brings: each Scene's own at 16:9 and a small
+    /// picture of every one, no more.
     #[test]
-    fn the_shipped_files_fit_their_hashes() {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src-tauri/wallpapers");
+    fn the_installer_s_files_are_the_list_s() {
+        let dir = installed();
         let library = Library::shipped().unwrap();
-        for one in library.all().iter().filter(|one| one.shipped) {
-            let path = one.on_disk(&dir, Path::new("nowhere")).unwrap();
-            let bytes = fs::read(path).unwrap();
-            assert_eq!(super::super::fetch::hash(&bytes), one.sha256, "{}", one.id);
+        let own = Scene::ALL.map(|scene| library.own(scene).unwrap().id.as_str());
+        for one in library.all() {
+            assert!(dir.join("small").join(one.small()).is_file(), "{}", one.id);
+            let path = one.on_disk(&dir, Path::new("nowhere"), Shape::Wide);
+            assert_eq!(path.is_some(), own.contains(&one.id.as_str()), "{}", one.id);
+            if let Some(path) = path {
+                let bytes = fs::read(path).unwrap();
+                assert_eq!(fetch::hash(&bytes), one.file(Shape::Wide).sha256);
+            }
         }
-        for one in library.all().iter().filter(|one| !one.shipped) {
-            assert_eq!(one.on_disk(&dir, &dir), None, "{} would ship", one.id);
-        }
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 8 + 1);
     }
 
     #[test]
-    fn an_address_is_the_release_s() {
+    fn an_address_has_the_file_s_name() {
         let library = Library::shipped().unwrap();
-        let one = library.find("test-focus-2").unwrap();
+        let one = library.find("focus/test-2").unwrap();
         assert_eq!(
-            library.address(one),
-            "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-test/test-focus-2.jpg"
+            one.file(Shape::Ultrawide).address(),
+            "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1/focus-02-test-2-1920x823.jpg"
+        );
+    }
+
+    #[test]
+    fn a_screen_gets_the_shape_that_fits_it() {
+        for (width, height, shape) in [
+            (1920, 1080, Shape::Wide),
+            (2560, 1600, Shape::Wide),
+            (1080, 1920, Shape::Wide),
+            (3440, 1440, Shape::Ultrawide),
+            (5120, 1440, Shape::Ultrawide),
+        ] {
+            assert_eq!(Shape::of(width, height), shape, "{width}x{height}");
+        }
+    }
+
+    #[test]
+    fn the_right_shape_comes_before_the_other() {
+        let library = Library::shipped().unwrap();
+        let one = library.own(Scene::Focus).unwrap();
+        let found = |shape| one.on_disk(&installed(), Path::new("nowhere"), shape);
+        assert_eq!(found(Shape::Ultrawide), found(Shape::Wide));
+        let dir = tempfile::tempdir().unwrap();
+        let file = one.file(Shape::Ultrawide);
+        let size = usize::try_from(file.bytes).unwrap();
+        fs::write(dir.path().join(&file.file), vec![0; size]).unwrap();
+        let path = one.on_disk(&installed(), dir.path(), Shape::Ultrawide);
+        assert_eq!(path, Some(dir.path().join(&file.file)));
+        // A file of another size is not it.
+        fs::write(dir.path().join(&file.file), "half").unwrap();
+        assert_eq!(
+            one.on_disk(&installed(), dir.path(), Shape::Ultrawide),
+            found(Shape::Wide)
         );
     }
 
     #[test]
     fn a_wrong_list_is_refused() {
         let good: serde_json::Value = serde_json::from_str(LIST).unwrap();
-        let with = |change: &dyn Fn(&mut serde_json::Value)| {
+        let refused = |at: &str, to: serde_json::Value| {
             let mut list = good.clone();
-            change(&mut list);
-            Library::parse(&list.to_string())
+            *list.pointer_mut(at).unwrap() = to;
+            assert!(Library::parse(&list.to_string()).is_err(), "{at}");
         };
-        assert!(with(&|_| ()).is_ok());
-        assert!(with(&|list| list["release"] = "../x".into()).is_err());
-        assert!(with(&|list| list["wallpapers"][0]["id"] = r"..\x".into()).is_err());
-        assert!(with(&|list| list["wallpapers"][0]["file"] = "other.jpg".into()).is_err());
-        assert!(with(&|list| list["wallpapers"][0]["sha256"] = "00".into()).is_err());
-        assert!(with(&|list| list["wallpapers"][0]["bytes"] = 0.into()).is_err());
-        assert!(with(&|list| list["wallpapers"][0]["shipped"] = false.into()).is_err());
-        assert!(
-            with(&|list| {
-                let twice = list["wallpapers"][0].clone();
-                list["wallpapers"].as_array_mut().unwrap().push(twice);
-            })
-            .is_err()
+        assert!(Library::parse(&good.to_string()).is_ok());
+        refused("/version", 2.into());
+        refused("/wallpapers/0/id", "../x".into());
+        refused("/wallpapers/0/id", "desktop/a/b".into());
+        refused("/wallpapers/0/id", good["wallpapers"][1]["id"].clone());
+        let jpg = |part| format!("/wallpapers/1/variants/21:9/jpg/{part}");
+        refused(&jpg("file"), "../../x.jpg".into());
+        refused(&jpg("file"), "x.exe".into());
+        refused(
+            &jpg("file"),
+            good["wallpapers"][1]["variants"]["16:9"]["jpg"]["file"].clone(),
         );
+        refused(&jpg("sha256"), "00".into());
+        refused(&jpg("bytes"), 0.into());
+        refused("/defaults/focus", "focus/none".into());
+        refused("/sets/0/ids/0", "desktop/none".into());
     }
 }

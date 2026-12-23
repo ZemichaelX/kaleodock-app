@@ -44,7 +44,7 @@
 .kd-wall-picture {
   display: block;
   overflow: hidden;
-  aspect-ratio: 16 / 10;
+  aspect-ratio: 16 / 9;
   border-radius: 12px;
   background: var(--kd-fill-well);
   box-shadow: 0 0 0 1px var(--kd-line-divider);

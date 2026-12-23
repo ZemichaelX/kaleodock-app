@@ -2862,7 +2862,7 @@ export type LibraryView = {
 export type LibraryWallpaper = {
 	id: string,
 	name: string,
-	set: WallpaperSet,
+	/**  The size of its download. */
 	bytes: number,
 	state: WallpaperState,
 };
@@ -3979,6 +3979,8 @@ export type ScenePick_Deserialize = {
 	scene: WallpaperScene,
 	/**  The library's wallpaper; none for the user's folder. */
 	id?: string | null,
+	/**  The one it came with. */
+	own?: string | null,
 	/**  The one it shows once that has downloaded. */
 	waitsFor?: string | null,
 };
@@ -3988,6 +3990,8 @@ export type ScenePick_Serialize = {
 	scene: WallpaperScene,
 	/**  The library's wallpaper; none for the user's folder. */
 	id: string | null,
+	/**  The one it came with. */
+	own: string | null,
 	/**  The one it shows once that has downloaded. */
 	waitsFor: string | null,
 };
@@ -4686,8 +4690,15 @@ export type WallpaperFolder_Serialize = {
 /**  Whose wallpaper it is: a Scene's, or the desktop's with no Scene on. */
 export type WallpaperScene = "desktop" | "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
 
-/**  The set a wallpaper belongs to. */
-export type WallpaperSet = "desktop" | "focus" | "game" | "stream" | "chill" | "night" | "code" | "create" | "abstract" | "glass" | "nature" | "cities" | "space" | "minimal" | "classics";
+/**
+ *  The wallpapers that belong together. A Scene's own set has the Scene's
+ *  name as its id.
+ */
+export type WallpaperSet = {
+	id: string,
+	name: string,
+	wallpapers: LibraryWallpaper[],
+};
 
 /**  Where a wallpaper is. */
 export type WallpaperState = "onPc" | 
@@ -4710,7 +4721,7 @@ export type WallpapersChanged_Serialize = WallpapersView_Serialize;
 export type WallpapersView = WallpapersView_Serialize | WallpapersView_Deserialize;
 
 export type WallpapersView_Deserialize = {
-	library: LibraryWallpaper[],
+	library: WallpaperSet[],
 	scenes: ScenePick_Deserialize[],
 	folder?: WallpaperFolder_Deserialize | null,
 	every: FolderEvery,
@@ -4718,7 +4729,7 @@ export type WallpapersView_Deserialize = {
 };
 
 export type WallpapersView_Serialize = {
-	library: LibraryWallpaper[],
+	library: WallpaperSet[],
 	scenes: ScenePick_Serialize[],
 	folder: WallpaperFolder_Serialize | null,
 	every: FolderEvery,

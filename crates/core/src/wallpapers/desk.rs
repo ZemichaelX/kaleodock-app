@@ -9,7 +9,7 @@ use taskbar_guard::atomic;
 
 use super::fetch::{self, Failure, Web};
 use super::folder::{Every, Pictures, Turn, Turning};
-use super::library::{Library, Wallpaper};
+use super::library::{File, Library, Shape, Wallpaper};
 use super::picks::Picks;
 use super::{Pick, Scene, Shown, WallpaperSettings};
 
@@ -37,6 +37,8 @@ pub struct Desk {
     downloaded: PathBuf,
     contents: Contents,
     turn: Turn,
+    /// The main screen's.
+    pub shape: Shape,
 }
 
 impl Desk {
@@ -60,6 +62,7 @@ impl Desk {
             downloaded,
             contents: Contents::Unread,
             turn,
+            shape: Shape::default(),
         }
     }
 
@@ -71,7 +74,7 @@ impl Desk {
     /// The wallpaper's file, if it is on this PC.
     #[must_use]
     pub fn file(&self, one: &Wallpaper) -> Option<PathBuf> {
-        one.on_disk(&self.installed, &self.downloaded)
+        one.on_disk(&self.installed, &self.downloaded, self.shape)
     }
 
     /// The small picture that stands for a wallpaper in the list. The
@@ -80,7 +83,7 @@ impl Desk {
     #[must_use]
     pub fn small(&self, id: &str) -> Option<PathBuf> {
         let one = self.library.find(id)?;
-        Some(self.installed.join("small").join(format!("{}.jpg", one.id)))
+        Some(self.installed.join("small").join(one.small()))
     }
 
     /// The picture that `scene` shows now. A folder that is gone or empty,
@@ -124,12 +127,13 @@ impl Desk {
             picks,
             installed,
             downloaded,
+            shape,
             ..
         } = self;
         picks.pick(library, scene, pick, |id| {
             library
                 .find(id)
-                .is_some_and(|one| one.on_disk(installed, downloaded).is_some())
+                .is_some_and(|one| one.on_disk(installed, downloaded, *shape).is_some())
         });
     }
 
@@ -199,11 +203,11 @@ impl Desk {
     /// The next wallpaper to download.
     pub fn next_job(&mut self) -> Option<Job> {
         let id = self.picks.next_id()?;
-        let one = self.library.find(&id)?.clone();
+        let file = self.library.find(&id)?.file(self.shape).clone();
         Some(Job {
-            address: self.library.address(&one),
+            id,
+            file,
             dir: self.downloaded.clone(),
-            one,
         })
     }
 
@@ -216,8 +220,9 @@ impl Desk {
 /// One download, away from the desk so nothing waits for it.
 #[derive(Debug)]
 pub struct Job {
-    pub one: Wallpaper,
-    address: String,
+    /// The wallpaper's.
+    pub id: String,
+    pub file: File,
     dir: PathBuf,
 }
 
@@ -225,7 +230,7 @@ impl Job {
     /// # Errors
     /// [`Failure`]; nothing is left behind then.
     pub fn run(&self, web: &mut dyn Web, progress: &mut dyn FnMut(u64)) -> Result<(), Failure> {
-        fetch::fetch(web, &self.address, &self.one, &self.dir, progress).map(|_| ())
+        fetch::fetch(web, &self.file, &self.dir, progress).map(|_| ())
     }
 }
 
@@ -241,7 +246,7 @@ mod tests {
     use super::*;
 
     const HOUR: u64 = 60 * 60_000;
-    const AWAY: &str = "test-focus-2";
+    const AWAY: &str = "focus/test-2";
 
     struct Bench {
         dir: TempDir,
@@ -311,7 +316,7 @@ mod tests {
         let bench = Bench::new();
         for scene in Scene::ALL {
             let own = bench.desk.library.own(scene).unwrap();
-            assert_eq!(bench.up(scene), own.file);
+            assert_eq!(bench.up(scene), own.file(Shape::Wide).file);
         }
     }
 
@@ -321,7 +326,7 @@ mod tests {
         for one in bench.desk.library.all() {
             assert!(bench.desk.small(&one.id).unwrap().is_file(), "{}", one.id);
         }
-        assert_eq!(bench.desk.small("../small/test-focus-2"), None);
+        assert_eq!(bench.desk.small("../small/focus-test-2"), None);
     }
 
     /// A wrong file never reaches the Scene.
@@ -331,12 +336,13 @@ mod tests {
         let own = bench.up(Scene::Focus);
         bench.desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
         let job = bench.desk.next_job().unwrap();
-        let bytes = usize::try_from(job.one.bytes).unwrap();
+        let bytes = usize::try_from(job.file.bytes).unwrap();
         let how = job.run(&mut Hands(vec![0; bytes]), &mut |_| ());
         assert_eq!(how, Err(Failure::Wrong));
         bench.desk.ended(AWAY, how);
         assert_eq!(bench.up(Scene::Focus), own);
-        assert!(bench.desk.file(&job.one).is_none());
+        let one = bench.desk.library.find(AWAY).unwrap();
+        assert!(bench.desk.file(one).is_none());
     }
 
     /// One that is on the PC is picked without a download, also after a
@@ -344,31 +350,20 @@ mod tests {
     #[test]
     fn a_download_is_made_once() {
         let mut bench = Bench::new();
-        let mut one = bench.desk.library.find(AWAY).unwrap().clone();
+        bench.desk.shape = Shape::Ultrawide;
         let picture = vec![7; 100];
-        one.bytes = 100;
-        one.sha256 = fetch::hash(&picture);
-        let list = format!(
-            r#"{{"release":"t","wallpapers":[{}]}}"#,
-            bench
-                .desk
-                .library
-                .all()
-                .iter()
-                .map(|w| if w.id == AWAY { &one } else { w })
-                .map(|w| format!(
-                    r#"{{"id":"{}","name":"n","set":{},"dark":true,"file":"{}","bytes":{},"sha256":"{}","shipped":{}}}"#,
-                    w.id,
-                    serde_json::to_string(&w.set).unwrap(),
-                    w.file,
-                    w.bytes,
-                    w.sha256,
-                    w.shipped
-                ))
-                .collect::<Vec<_>>()
-                .join(",")
-        );
-        let library = Library::parse(&list).unwrap();
+        let mut list: serde_json::Value =
+            serde_json::from_str(include_str!("library.json")).unwrap();
+        let mut name = String::new();
+        for one in list["wallpapers"].as_array_mut().unwrap() {
+            if one["id"] == AWAY {
+                let jpg = &mut one["variants"]["21:9"]["jpg"];
+                jpg["bytes"] = 100.into();
+                jpg["sha256"] = fetch::hash(&picture).into();
+                name = jpg["file"].as_str().unwrap().into();
+            }
+        }
+        let library = Library::parse(&list.to_string()).unwrap();
         bench.desk.library = library.clone();
         bench.desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
         let how = bench
@@ -378,7 +373,7 @@ mod tests {
             .run(&mut Hands(picture), &mut |_| ());
         assert_eq!(how, Ok(()));
         bench.desk.ended(AWAY, how);
-        assert_eq!(bench.up(Scene::Focus), one.file);
+        assert_eq!(bench.up(Scene::Focus), name);
 
         let mut again = open(&bench.dir, bench.desk.settings().clone());
         again.library = library;
