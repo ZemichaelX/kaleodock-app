@@ -1709,11 +1709,17 @@ function Test-Widgets {
                                 }
                                 & $press
                                 Wait-Until -TimeoutMs 5000 -What 'the Focus tile running' -Condition { (& $byName '^Focus \d+:\d\d left\. Pause$').Count -eq 1 } | Out-Null
+                                # The tile and the widget are read a moment apart,
+                                # so the widget is read before and after the tile:
+                                # if a second ticks over between the reads, the
+                                # tile's time is still one of the two.
                                 Wait-Until -TimeoutMs 5000 -What 'the Focus widget showing the same time' -Condition {
+                                    $widgetTexts = { $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } }
+                                    $before = @(& $widgetTexts)
                                     $label = (& $byName '^Focus \d+:\d\d left\. Pause$')[0].Current.Name
+                                    $after = @(& $widgetTexts)
                                     $left = ([regex]::Match($label, '\d+:\d\d')).Value
-                                    $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
-                                    @($texts | Where-Object { $_ -eq $left }).Count -ge 1
+                                    @($before + $after | Where-Object { $_ -eq $left }).Count -ge 1
                                 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 400
