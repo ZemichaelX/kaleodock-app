@@ -1244,6 +1244,15 @@ the apps service, the widgets, Do Not Disturb and the pages.
 - **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
   which sleeps until a press. They are given back while a full-screen app
   is in front. One that another app has is shown as such in Settings.
+- **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
+  Game with a full-screen game, until the game closes. A game goes before an
+  app and an app before a time. What was on before is saved
+  (`ScenesSettings::back`) and comes back after the last reason ends, also
+  after a restart. A switch by hand wins until the reason has ended and
+  begun again. One thread sleeps until the dock's list of apps changes or a
+  full-screen app comes or goes; it looks at the clock, once a minute, only
+  while a Scene has a time. A game is one that a store or Windows' own game
+  list on this PC knows, or one that Windows says draws the whole screen.
 
 ## Files on disk
 

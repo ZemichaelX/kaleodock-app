@@ -355,7 +355,8 @@ pub fn shell_sees_fullscreen() -> bool {
 /// Whether a game draws the whole screen itself. A topmost window over
 /// everything is that, or an overlay (a recorder, a screenshot being
 /// picked) that may be clear without any style that says so.
-fn game_has_the_screen() -> bool {
+#[must_use]
+pub fn game_has_the_screen() -> bool {
     // SAFETY: takes no arguments but its own out-value.
     unsafe { SHQueryUserNotificationState() }
         .is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)

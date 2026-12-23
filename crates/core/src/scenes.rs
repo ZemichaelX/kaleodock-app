@@ -13,6 +13,8 @@
 //! Wallpaper, glass style and the light or dark setting join a [`Scene`]
 //! with the parts of the app that apply them.
 
+pub mod auto;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -20,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::apps::PinnedApp;
 use crate::settings::Settings;
 use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout, WidgetSize};
+use auto::{Back, When};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -121,6 +124,9 @@ pub struct Scene {
     pub set: Option<SceneSet>,
     /// "Do Not Disturb": Kaleo turns it on with the Scene.
     pub quiet: bool,
+    /// When it turns on by itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
 }
 
 impl Scene {
@@ -129,6 +135,7 @@ impl Scene {
         Self {
             set: None,
             quiet: id.starts_quiet(),
+            when: None,
         }
     }
 }
@@ -141,6 +148,12 @@ pub struct ScenesSettings {
     pub on: Option<SceneId>,
     /// Alt+1 to Alt+7 and Alt+0 switch.
     pub keys: bool,
+    /// Game turns on by itself with a full-screen game.
+    #[serde(default = "yes")]
+    pub games: bool,
+    /// What is on turned on by itself, and this was on before it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<Back>,
     /// The user's own Desktop, put away while a Scene is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<SceneSet>,
@@ -149,11 +162,17 @@ pub struct ScenesSettings {
     pub scenes: BTreeMap<SceneId, Scene>,
 }
 
+const fn yes() -> bool {
+    true
+}
+
 impl Default for ScenesSettings {
     fn default() -> Self {
         Self {
             on: None,
             keys: true,
+            games: true,
+            back: None,
             desktop: None,
             scenes: BTreeMap::new(),
         }

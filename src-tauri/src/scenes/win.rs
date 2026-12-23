@@ -9,6 +9,7 @@
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
+use kaleo_core::scenes::auto::{Auto, Cause, Move, When};
 use kaleo_core::scenes::{QuietAsk, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::Settings;
 use kaleo_core::widgets::PlacedWidget;
@@ -19,20 +20,23 @@ use tracing::{info, warn};
 use super::{ScenesChanged, ScenesView};
 
 #[derive(Default)]
-struct Now {
+pub(super) struct Now {
     /// As they are saved.
-    scenes: ScenesSettings,
+    pub scenes: ScenesSettings,
+    pub auto: Auto,
+    /// A game that filled the screen still runs.
+    pub playing: bool,
     quiet: SceneQuiet,
     /// The numbers whose key another app has.
     taken: Vec<u8>,
     /// A full-screen app is in front: the keys are its own meanwhile.
-    fullscreen: bool,
+    pub fullscreen: bool,
 }
 
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
-fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
+pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
     let mut now: MutexGuard<'_, Option<Now>> = NOW.lock().unwrap_or_else(PoisonError::into_inner);
     work(now.get_or_insert_with(Now::default))
 }
@@ -65,11 +69,37 @@ pub fn start(app: &AppHandle) {
     }
     want_quiet();
     hold_keys();
+    super::auto::start();
 }
 
-/// Switches to `to`, or to the Desktop for `None`. `why` is for the log.
-/// Any thread.
+/// The user switches to `to`, or to the Desktop for `None`. It stays, also
+/// when what turned a Scene on by itself ends. `why` is for the log. Any
+/// thread.
 pub fn switch(to: Option<SceneId>, why: &'static str) {
+    change(why, move |settings, area| {
+        with(|now| now.auto.by_hand());
+        settings.scenes.back = None;
+        settings.switch_scene(to, area)
+    });
+}
+
+/// Makes the switch that is due by itself, if one still is.
+pub(super) fn arrange() {
+    change("by itself", |settings, area| {
+        let due = with(|now| now.auto.next(settings.scenes.on, settings.scenes.back));
+        due.is_some_and(|Move { to, back }| {
+            settings.scenes.back = back;
+            settings.switch_scene(to, area)
+        })
+    });
+}
+
+/// Changes which Scene is on, in the settings and then on screen: `work`
+/// says whether it is another one, with the area the widgets go in.
+fn change(
+    why: &'static str,
+    work: impl FnOnce(&mut Settings, (i32, i32)) -> bool + Send + 'static,
+) {
     let Some(app) = APP.get() else {
         return;
     };
@@ -80,9 +110,11 @@ pub fn switch(to: Option<SceneId>, why: &'static str) {
             return;
         };
         crate::settings_write::change("scene", move |settings| {
-            if settings.switch_scene(to, area) {
-                info!(?to, why, "scenes: switched");
+            if work(settings, area) {
+                info!(to = ?settings.scenes.on, why, "scenes: switched");
                 show(settings);
+            } else {
+                took(settings);
             }
         });
     });
@@ -98,6 +130,41 @@ pub fn set_quiet(scene: SceneId, on: bool) {
         took(settings);
         want_quiet();
     });
+}
+
+/// When `scene` turns on by itself; `None` for never.
+pub fn set_when(scene: SceneId, when: Option<When>) {
+    crate::settings_write::change("scene: turns on by itself", move |settings| {
+        settings.scenes.scene_mut(scene).when = when.map(When::checked);
+        edited(settings);
+    });
+}
+
+/// Whether Game turns on by itself with a full-screen game.
+pub fn set_games(on: bool) {
+    crate::settings_write::change("scene: full-screen games", move |settings| {
+        settings.scenes.games = on;
+        edited(settings);
+    });
+}
+
+/// The user changed when Scenes turn on by themselves. What is on stays on,
+/// for good if the reason for it was taken away.
+fn edited(settings: &mut Settings) {
+    let playing = with(|now| {
+        now.scenes = settings.scenes.clone();
+        now.playing
+    });
+    let found: Vec<Cause> = super::auto::now(playing);
+    let due = with(|now| {
+        now.auto.edited(&found);
+        now.auto.next(settings.scenes.on, settings.scenes.back)
+    });
+    if due.is_some_and(|due| due.back.is_none()) {
+        settings.scenes.back = None;
+    }
+    took(settings);
+    super::auto::look();
 }
 
 /// Alt+1 to Alt+7 and Alt+0, on or off.
@@ -177,6 +244,7 @@ pub fn fullscreen(open: bool) {
     let changed = with(|now| std::mem::replace(&mut now.fullscreen, open) != open);
     if changed {
         hold_keys();
+        super::auto::look();
     }
 }
 
