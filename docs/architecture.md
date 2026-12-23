@@ -1032,7 +1032,16 @@ the glass's depth and gap and the hover room in physical pixels.
 "Position" is `dock.edge` in settings.json: bottom (the default), top, left
 or right. While `DockPlacement.changing` is true the UI slides the dock out
 past its old edge, says `dockSlid`, and slides it in from the new one, both on
-the dock's 240 ms curve (reduced motion fades). On a side edge the docked
+the dock's 240 ms curve (reduced motion fades). The core's order
+(`EdgeChange` in dock.rs): the glass leaves (`hidden`, `changing`); on
+`dockSlid` the window goes to the new edge and asks Explorer for its band
+there, clipped to one clear pixel so nothing shows; the page draws the glass
+away past the new edge and says `dockSlid` again; only then does the window
+show and the glass come in (`hidden` false), and `changing` ends with the last
+`dockSlid`. Each step has the slide's 1 s timeout. Menus and panels close
+first. A dock that isn't on screen (hidden, behind a full-screen app, not shown
+yet) is simply placed on the new edge; one hidden by auto-hide comes back
+there. Auto-hide waits for the change to end. On a side edge the docked
 widgets are small tiles after the apps: the glyph over its figure, on up to
 two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
 the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
