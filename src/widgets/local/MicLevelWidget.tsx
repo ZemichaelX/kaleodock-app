@@ -57,7 +57,7 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
   const [failed, setFailed] = useState(false);
   const mic = mix?.mic ?? null;
   const heading = (label: string, children?: React.ReactNode) => (
-    <Head mark={LOOK.logo(16)} label={label} opens="Your OBS setup" onOpen={openAccount}>
+    <Head mark={<Glyph name={mic?.muted ? "microphone-off" : "microphone"} />} label={label} opens="Your OBS setup" onOpen={openAccount}>
       {children}
     </Head>
   );
@@ -76,7 +76,7 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
       </Quiet>
     );
   }
-  const big = mic.muted ? <Figure value="Muted" /> : <Figure value={String(mic.db)} unit="dB" big={size === "L"} />;
+  const big = mic.muted ? <Figure value="Muted" big={size === "L"} /> : <Figure value={String(mic.db)} unit="dB" big={size === "L"} />;
 
   if (size === "S") {
     return (
@@ -145,7 +145,13 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
  */
 export function MicLevelWidget(props: MicLevelProps) {
   const { core, size } = props;
-  if (!core.mixer) return null;
+  if (!core.mixer) {
+    return (
+      <Quiet size={size} head={<span className="kd-w-label">{LOOK.name}</span>}>
+        OBS is not open.
+      </Quiet>
+    );
+  }
   return (
     <WithObs
       core={core.mixer.obs}

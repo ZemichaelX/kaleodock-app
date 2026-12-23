@@ -61,8 +61,13 @@ async function show(size: WidgetSize, mix?: MixView | null, state?: ObsAccount) 
   return { ...it, ...view };
 }
 
+/** The lit segments of each meter: "18 of 23". */
 const fills = (container: HTMLElement) =>
-  [...container.querySelectorAll<HTMLElement>("[data-parts]")].map((bar) => bar.style.transform);
+  [...container.querySelectorAll<HTMLElement>("[data-parts]")].map((bar) => {
+    const parts = Number(bar.dataset.parts);
+    const lit = Number(/^scaleX\((.+)\)$/.exec(bar.style.transform)?.[1]) * parts;
+    return `${lit.toFixed(2).replace(".00", "")} of ${String(parts)}`;
+  });
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,7 +79,7 @@ describe("Mic level", () => {
     expect(screen.getByText("-12")).toBeTruthy();
     expect(screen.queryByText("Desktop audio")).toBeNull();
     // 18 of 23 segments: never a part of one.
-    expect(fills(container)).toEqual([`scaleX(${String(18 / 23)})`]);
+    expect(fills(container)).toEqual(["18 of 23"]);
   });
 
   it("adds the desktop audio and the mic's switch at M", async () => {
@@ -127,7 +132,7 @@ describe("Mic level", () => {
     const changed = seen.takeRecords();
     expect(changed.length).toBeGreaterThan(0);
     expect(changed.every((record) => record.attributeName === "style")).toBe(true);
-    expect(fills(container)[0]).toBe(`scaleX(${String(21 / 52)})`);
+    expect(fills(container)[0]).toBe("21 of 52");
   });
 
   it("moves once a second when less motion is asked for", async () => {
@@ -136,8 +141,8 @@ describe("Mic level", () => {
     for (let step = 2; step < 10; step += 1) tell({ ...MIX, mic: source("Studio mic", -12, 40) });
     const before = fills(container);
     tell({ ...MIX, mic: source("Studio mic", -12, 0) });
-    expect(before).not.toEqual(["scaleX(0)"]);
-    expect(fills(container)).toEqual(["scaleX(0)"]);
+    expect(before).not.toEqual(["0 of 23"]);
+    expect(fills(container)).toEqual(["0 of 23"]);
   });
 
   it.each(["S", "M", "L"] as const)("says why there is no level at %s", async (size) => {
@@ -188,7 +193,7 @@ describe("Mic level's tile", () => {
     const { container, tell } = await tile();
     tell(MIX);
     expect(screen.getByRole("group", { name: "Mic level, -12 dB" })).toBeTruthy();
-    expect(fills(container)).toEqual(["scaleX(0.75)"]);
+    expect(fills(container)).toEqual(["6 of 8"]);
     tell({ ...MIX, mic: source("Studio mic", -60, 0, { muted: true }) });
     expect(screen.getByRole("group", { name: "Mic level, Muted" })).toBeTruthy();
   });
