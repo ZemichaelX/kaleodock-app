@@ -259,18 +259,65 @@ export function QuietContent() {
 export interface IslandAgendaCore {
   read: () => Promise<AgendaView | null>;
   listen: (listener: (view: AgendaView | null) => void) => Promise<() => void>;
+  /**
+   * "Next event on the Island", the user's switch in Settings. Missing
+   * where there is no switch: the next event shows.
+   */
+  shown?: NextEventSwitch;
+}
+
+/** The switch as the Island reads it: on or off, and when it changes. */
+export interface NextEventSwitch {
+  read: () => Promise<boolean | null>;
+  listen: (hear: (on: boolean | null) => void) => Promise<() => void>;
+}
+
+/**
+ * Whether the next event may show. Until the switch has answered it may
+ * not: an event the user turned off never shows for a moment at start.
+ */
+function useEventShown(shown: NextEventSwitch | undefined): boolean {
+  const [on, setOn] = useState<boolean>(shown === undefined);
+  useEffect(() => {
+    if (!shown) return undefined;
+    let gone = false;
+    let heard = false;
+    let stop: (() => void) | undefined;
+    void shown
+      .listen((next) => {
+        heard = true;
+        if (!gone) setOn(next === true);
+      })
+      .then((unlisten) => {
+        if (gone) unlisten();
+        else stop = unlisten;
+      });
+    void shown.read().then((next) => {
+      // What was heard since the ask is the newer.
+      if (!gone && !heard) setOn(next === true);
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [shown]);
+  return on;
 }
 
 /**
  * The Island's Next event (docs/island-2.md, section 2): from 30 minutes
  * before an event until 5 minutes after it starts. One timer waits for
  * the next change: the next minute while one shows, else the moment the
- * next event comes within 30 minutes. Nothing runs without a calendar.
+ * next event comes within 30 minutes. Nothing runs without a calendar,
+ * or with "Next event on the Island" switched off in Settings.
  */
 export function useNextEvent(core: IslandAgendaCore, fixedNow?: number) {
   const view = useCoreValue(core.read, core.listen);
+  const on = useEventShown(core.shown);
   const [now, setNow] = useState(() => fixedNow ?? Date.now());
-  const events = useMemo(() => eventsOf(view), [view]);
+  // Switched off, there are no events for the Island: none shows and no
+  // timer waits for one.
+  const events = useMemo(() => (on ? eventsOf(view) : []), [view, on]);
   useEffect(() => {
     if (fixedNow !== undefined) return undefined;
     let timer: number | undefined;

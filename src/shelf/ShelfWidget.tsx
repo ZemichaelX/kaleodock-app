@@ -27,15 +27,18 @@ export function ShelfPanel({
   core,
   view: fixed,
   inPanel = false,
+  takeFocus = false,
 }: {
   core: ShelfCore;
   view?: ShelfView;
   /** Drawn inside the dock's panel (the popups' window), which is the dialog. */
   inPanel?: boolean;
+  /** Opened from the keyboard and on screen: the flyout's first control takes the focus when it is there. */
+  takeFocus?: boolean;
 }) {
   const { view, actions } = useShelf(core, fixed);
   if (view === null) return null;
-  return <ShelfFlyout view={view} actions={actions} inPanel={inPanel} />;
+  return <ShelfFlyout view={view} actions={actions} inPanel={inPanel} takeFocus={takeFocus} />;
 }
 
 // For the popups' window, which loads the flyout only when the tile opens it.

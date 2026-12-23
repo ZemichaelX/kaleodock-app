@@ -42,6 +42,10 @@ mod license;
 #[cfg(windows)]
 mod menu;
 #[cfg(windows)]
+mod moments;
+#[cfg(any(windows, test))]
+mod not_read;
+#[cfg(windows)]
 mod notifications;
 #[cfg(windows)]
 mod now_playing;

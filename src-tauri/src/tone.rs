@@ -162,11 +162,12 @@ pub fn window_theme() -> Theme {
 
 /// The look for a popup about to show at `rect` (physical pixels): read
 /// from the screen there, which must not hold the popup itself (it is
-/// hidden or veiled). With transparency effects off the popup is solid and
+/// hidden or veiled). With surfaces solid (transparency effects off, or no
+/// blur here) the popup is solid and
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
 /// with guard. `what` names the popup in the log.
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
-    if !theme::transparency_on() {
+    if crate::solid::is_solid() {
         return GlassLook {
             dark: current().is_dark(),
             guard: false,

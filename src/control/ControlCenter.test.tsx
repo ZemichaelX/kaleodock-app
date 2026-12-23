@@ -316,6 +316,53 @@ describe("Panel", () => {
     expect(list.closed).toHaveBeenCalledTimes(1);
   });
 
+  it("tells a panel the room beside the dock, for a list to scroll inside (KD-081)", async () => {
+    await mounted(fakeCore({ panel: { ...panel, room: 628 } }));
+    expect(screen.getByRole("dialog", { name: "Control Center" }).style.getPropertyValue("--panel-room")).toBe("628px");
+  });
+
+  it("opened from the keyboard, the notifications list takes the focus once it is there (KD-086)", async () => {
+    // Windows answers after the panel is on screen: the panel's own look
+    // for a control has come and gone by then.
+    let windowsAnswers: ((listed: object) => void) | undefined;
+    const list = {
+      read: vi.fn(() => new Promise<never>((done) => (windowsAnswers = done as (listed: object) => void))),
+      dismiss: vi.fn(),
+      clearAll: vi.fn(),
+      closed: vi.fn(),
+      setQuiet: vi.fn(),
+      openSettings: vi.fn(),
+      openAccess: vi.fn(),
+    };
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "notifications", tile: null, keyboard: true } }),
+      notifications: list,
+    };
+    render(<Panel core={core} />);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    expect(dialog.contains(document.activeElement)).toBe(false);
+    await act(async () => {
+      windowsAnswers?.({
+        made: 1,
+        access: "allowed",
+        quiet: false,
+        groups: [
+          {
+            app: "Timer",
+            source: "timer",
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await screen.findByText("Timer done");
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+
   it("shows the File shelf's flyout when its dock tile opened it, as a group in the one dialog", async () => {
     const shelf = {
       read: vi.fn(() =>
@@ -347,6 +394,35 @@ describe("Panel", () => {
     expect(dialog.querySelector(".shelf-flyout.kd-glass")?.getAttribute("role")).toBe("group");
     fireEvent.click(screen.getByRole("button", { name: /Clear all/ }));
     expect(shelf.clearAll).toHaveBeenCalledTimes(1);
+  });
+
+  it("opened from the keyboard, the File shelf's flyout takes the focus once it is loaded", async () => {
+    const shelf = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            {
+              path: "C:\\Downloads\\Pitch deck v3.pdf",
+              name: "Pitch deck v3.pdf",
+              size: "4.8 MB",
+              detail: "PDF, 4.8 MB, Downloads",
+              glyph: "text" as const,
+              missing: false,
+            },
+          ],
+          count: "1 file",
+          total: "4.8 MB in 1 file",
+          summary: "1 file here",
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      remove: vi.fn(),
+      clearAll: vi.fn(),
+    };
+    const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
+    render(<Panel core={core} />);
+    await screen.findByText("Pitch deck v3.pdf");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
   });
 
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {

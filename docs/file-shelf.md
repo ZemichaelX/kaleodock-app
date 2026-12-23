@@ -91,6 +91,13 @@ Nothing tells Kaleo when a parked file is moved or deleted, and it does not watc
 - Read, and not a shelf this build knows (damaged, or from another version), or still unreadable after the tries: it is moved to `shelf.set-aside-<time>.json` beside it, and the shelf starts empty.
 - If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is. The shelf then says so in one line, "Files you add now won't be kept after a restart.", on M, L and the flyout; S has room for the count only, so there it is the face's name for a screen reader and its tooltip. On M the line takes the room of the second row of files. The view carries it as `notKept`. During the three seconds of tries nothing is said: what is parked then is joined to the list and kept.
 
+## The flyout in the dock's panel: height and keyboard
+
+The same two rules as the bell's list (docs/notifications.md), since both sit in the dock's panel:
+
+- **Height.** The flyout is never taller than the room beside the dock (`--panel-room`). Six rows show and more scroll, as before; on a short screen fewer rows show and the head, the lines and the foot keep their place.
+- **Keyboard.** Opened from the keyboard, the first row's remove button takes the focus once the flyout is loaded; with nothing parked the flyout itself takes it. After a file is removed with its button the focus goes to the button of the row that takes its place (the next, or the one before if it was the last); with no row left, or after Clear all, to the flyout itself. Never to the page. The helpers are in `src/notifications/focus.ts`.
+
 ## Decisions
 
 - The newest file is on top, and in front of the stack.
