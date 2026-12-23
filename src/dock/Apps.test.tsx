@@ -397,11 +397,13 @@ describe("Apps", () => {
     const list = screen.getByRole("list", { name: "Apps" });
     const first = screen.getByRole("button", { name: "Notepad, not running" });
     const second = screen.getByRole("button", { name: "Paint, not running" });
+    // Another window in front: the first app.
     act(() => {
-      emitKeys("nextApp");
+      emitKeys("firstApp");
     });
     expect(document.activeElement).toBe(first);
     expect(list.dataset.keys).toBe("");
+    // The dock still in front: on to the next app.
     act(() => {
       emitKeys("nextApp");
     });
@@ -411,50 +413,30 @@ describe("Apps", () => {
       emitKeys("nextApp");
     });
     expect(document.activeElement).toBe(first);
-    // After Esc, Win+T starts from the first app again.
-    act(() => {
-      emitKeys("nextApp");
-    });
-    fireEvent.keyDown(second, { key: "Escape" });
+    // From the app the arrow keys moved to.
+    second.focus();
     act(() => {
       emitKeys("nextApp");
     });
     expect(document.activeElement).toBe(first);
     // The core focusing the web view again on a second Win+T: focus goes
-    // nowhere for a moment while the page keeps the keyboard. The next
-    // Win+T still moves on (CI on 5b3b640 and 503050a: it went back to the
-    // first app).
-    act(() => {
-      emitKeys("nextApp");
-    });
-    expect(document.activeElement).toBe(second);
-    act(() => {
-      emitKeys("nextApp");
-    });
-    expect(document.activeElement).toBe(first);
-    const pageHasKeys = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    // nowhere for a moment. The next Win+T still moves on from the app the
+    // last one focused (CI: every second Win+T went back to the first app
+    // while the page judged this from its own focus).
     fireEvent.focusOut(first, { relatedTarget: null });
     first.blur();
     await act(async () => {
       await new Promise((done) => setTimeout(done, 0));
     });
-    expect(list.dataset.keys).toBe("");
     act(() => {
       emitKeys("nextApp");
     });
     expect(document.activeElement).toBe(second);
-    // Another app in front: focus leaves the dock's page, and the next
-    // Win+T starts from the first app again (CI on e38f461 found it
-    // moving on from where the last Win+T left focus).
-    pageHasKeys.mockReturnValue(false);
-    fireEvent.focusOut(second, { relatedTarget: null });
-    await act(async () => {
-      await new Promise((done) => setTimeout(done, 0));
-    });
-    expect(list.dataset.keys).toBeUndefined();
-    pageHasKeys.mockRestore();
+    // After Esc, or with another app in front, the core says firstApp and
+    // Win+T starts from the first app again.
+    fireEvent.keyDown(second, { key: "Escape" });
     act(() => {
-      emitKeys("nextApp");
+      emitKeys("firstApp");
     });
     expect(document.activeElement).toBe(first);
   });

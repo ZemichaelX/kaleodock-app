@@ -86,6 +86,7 @@ export function AgendaFrame({
           size={size}
           icon={icon}
           head={label}
+          left={view.linkLeft}
           onPaste={() => {
             void core.paste().then((link) => {
               setForm(link ?? "");

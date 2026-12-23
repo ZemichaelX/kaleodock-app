@@ -341,3 +341,7 @@ body:has(.kd-lic) {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
 }
+/* A foot with one link (checking a saved key) keeps it on the right. */
+.kd-lic-foot .kd-lic-link:only-child {
+  margin-left: auto;
+}
