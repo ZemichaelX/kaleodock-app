@@ -1068,6 +1068,11 @@ export const tauriToastCore: ToastCore = {
   dismiss: (id) => commands.toastDismiss(id),
   done: () => commands.toastDone(),
   surface: (parts, resting) => commands.toastHit(physical(parts, window.devicePixelRatio || 1), resting),
+  onLook: (listener) =>
+    events.toastLook.listen((event) => {
+      listener(event.payload);
+    }),
+  lookDrawn: () => commands.toastLookDrawn(),
   onInput: (listener) =>
     events.toastInput.listen((event) => {
       // The core speaks in the window's physical pixels.
@@ -1132,6 +1137,11 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  onLook: (listener) =>
+    events.islandLook.listen((event) => {
+      listener(event.payload);
+    }),
+  lookDrawn: () => commands.islandLookDrawn(),
   controls: {
     surface: (parts, resting) =>
       commands.islandHit(physical(parts, window.devicePixelRatio || 1), resting),

@@ -828,13 +828,82 @@ function Test-Frozen($Set, $Point) {
     }
 }
 
+# What Windows itself reported of windows on the desktop, which the
+# backdrop keeps beside its mouse log (backdrop.ps1): one line an event,
+# with Windows' own time for it in ms ("tick"), the kind, the window's
+# class and its process. The mouse's lines are in it too, on the same
+# clock. Read-only here: nothing is judged by it.
+function Get-WindowLog {
+    $file = "$eventLog.windows"
+    for ($try = 0; $try -lt 50; $try++) {
+        if (-not (Test-Path $file)) { return @() }
+        try { return @(Get-Content $file -ErrorAction Stop) } catch { Start-Sleep -Milliseconds 5 }
+    }
+    return @()
+}
+
+# Prints what Windows reported from 200 ms before this try's press to
+# 200 ms after its release. `$Before` is how many lines the window log had
+# before the try. Times are in ms from the press, by Windows' clock for
+# both; ">" marks what falls from the press to the release.
+function Show-WindowEvents([int]$Before, [string]$Title) {
+    $all = Get-WindowLog
+    $new = if ($all.Count -gt $Before) { @($all[$Before..($all.Count - 1)]) } else { @() }
+    $down = @($new | Where-Object { $_ -match ' mouse down L ' }) | Select-Object -First 1
+    $up = @($new | Where-Object { $_ -match ' mouse up L ' }) | Select-Object -First 1
+    if (-not $down -or -not $up) {
+        Write-Host "  ${Title}: the window log has no press and release for this try ($($new.Count) new lines)"
+        return
+    }
+    $from = [int64]("$down" -replace '^tick=(\d+) .*$', '$1')
+    $to = [int64]("$up" -replace '^tick=(\d+) .*$', '$1')
+    $shown = @()
+    # The try's own stretch of the log, and a little before it.
+    $start = [math]::Max(0, $Before - 4000)
+    foreach ($line in $all[$start..($all.Count - 1)]) {
+        if ("$line" -match '^tick=(\d+) noted=(\S+) (.*)$') {
+            $at = [int64]$Matches[1]
+            if ($at -ge $from - 200 -and $at -le $to + 200) {
+                $shown += ('      {0} {1,5} ms  {2}  (noted {3})' -f $(if ($at -ge $from -and $at -le $to) { '>' } else { ' ' }), ($at - $from), $Matches[3], $Matches[2])
+            }
+        }
+    }
+    Write-Host "  ${Title}. What Windows reported of windows, 200 ms either side; the press is at 0 and the release at $($to - $from) ms by Windows' clock, and `">`" marks what falls between them:"
+    if ($shown.Count -gt 400) {
+        Write-Host "      ... ($($shown.Count - 400) lines left out from the middle)"
+        $shown = @($shown[0..199]) + @($shown[-200..-1])
+    }
+    $shown | ForEach-Object { Write-Host $_ }
+}
+
 # A recycle: every page leaves and loads again, in well under a second.
 # While the Island's page is gone the Island draws nothing and is hidden,
-# so a press where its surface was lands behind. The press is sent the
-# moment the log says the Island is hidden, and judged only if the app had
-# not shown the Island again by then: a press on an Island that is back is
-# the Island's own (what can be seen can be clicked). If the page was back
-# first, another recycle is tried, three in all.
+# so a press where its surface was lands behind. The press is judged only
+# if the app had not shown the Island again by then: a press on an Island
+# that is back is the Island's own (what can be seen can be clicked). If
+# the page was back first, another recycle is tried, three in all.
+#
+# The press is sent when the app's log says "memory: every page heard its
+# old process end": every page has left and every page's old process is
+# gone. That is the moment the page is gone, and nothing of the dock's
+# changes from then until the pages load again.
+#
+# It used to be sent on "island: hidden", which says only that the
+# Island's page has left. The pages leave in no set order, so the press
+# then raced the others: when the dock's own page left after the Island's,
+# the dock's window changed under a held button, and Windows sent the
+# window behind a move at the place of the press. Run 158512545640 shows
+# it at 175%: the window behind got [down L 1, drag L, up L], with the
+# dock's page_started and page_loaded 4 and 6 ms after the press; in the
+# tries where the dock's page had left 13 to 31 ms before the press there
+# was no move. "memory: every page has left its process" comes too early
+# to be the cue as well: in that run the dock's old page process ended 9
+# to 11 ms after it, every time, and the script takes 7 to 16 ms from a
+# log line to a press. From "every page heard its old process end" to the
+# dock's page starting to load again was 105 to 127 ms, with nothing
+# logged in between.
+#
+# What is judged has not changed: any move, any other button event, fails.
 function Test-Gone($Compact) {
     $where = [pscustomobject]@{ Name = 'where the surface was'; X = $Compact.HoverX; Y = $Compact.HoverY; Dx = 0.0; Dy = 1.0 }
     $problems = @('never tried'); $lines = @(); $ms = -1
@@ -844,16 +913,28 @@ function Test-Gone($Compact) {
         $offset = Get-LogLength
         $script:checkOffset = $offset
         $before = (Get-Events).Count
-        $hidden = $false; $said = ''; $new = $null
+        $hidden = $false; $gone = $false; $said = ''; $new = $null; $ms = -1
+        $windowsBefore = (Get-WindowLog).Count
+        # When the press was sent and when its release was seen at the
+        # window behind, by this PC's clock, which is the app's log's too.
+        $pressedAt = $null; $releasedBy = $null
         Send-Bench 'KaleoBenchRecycle'
         try {
             $hidden = Wait-Log $offset 'island: hidden' 30000
+            # The pointer goes there while the pages are still leaving, so
+            # only the press itself follows the cue.
             Send-PointerTo $where.X $where.Y
+            $gone = Wait-Log $offset 'memory: every page heard its old process end' 30000
+            $pressedAt = [DateTime]::UtcNow
             $clock = Invoke-Action 'left' $where
             # What the app had said by the time the press was sent.
             $said = Read-LogSince $offset
             while ($clock.ElapsedMilliseconds -lt 600) {
-                if ((Get-Events).Count -gt $before) { $ms = [int]$clock.ElapsedMilliseconds; break }
+                $seen = @(Get-Events)
+                if ($seen.Count -gt $before) {
+                    if ($ms -lt 0) { $ms = [int]$clock.ElapsedMilliseconds }
+                    if (@($seen[$before..($seen.Count - 1)] | Where-Object { $_ -match '^up L ' }).Count) { $releasedBy = [DateTime]::UtcNow; break }
+                }
                 Start-Sleep -Milliseconds 5
             }
             $new = Wait-Events $before
@@ -883,15 +964,76 @@ function Test-Gone($Compact) {
         }
         Start-Sleep -Seconds 2
         $lines = if ($new) { $new.Mouse } else { @() }
+        # When the Island came back after the recycle hid it, by the app's
+        # own log, read now that the log has been written out (the line
+        # can reach the file a moment after the fact).
+        $shownAt = $null
+        if ((Read-LogSince $offset) -match 'island: hidden[\s\S]*?(\d{4}-\d\d-\d\dT[\d:.]+Z)\s+INFO island: shown') {
+            try { $shownAt = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { $shownAt = $null }
+        }
+        $backAfter = if ($null -ne $shownAt -and $null -ne $pressedAt) { [int]($shownAt - $pressedAt).TotalMilliseconds } else { $null }
+        $releasedAfter = if ($null -ne $releasedBy -and $null -ne $pressedAt) { [int]($releasedBy - $pressedAt).TotalMilliseconds } else { $null }
+        $times = "the log's `"island: shown`" is $(if ($null -eq $backAfter) { 'not there' } else { "$backAfter ms after the press was sent" }), the release was seen at the window behind $(if ($null -eq $releasedAfter) { 'never' } else { "$releasedAfter ms after it" })"
+        # For reading the order of things: every line the app logged from
+        # the recycle's ask to 0.7 s after the press, each with its time
+        # from the press (debug lines too: the bench build writes them).
+        # Printed for every try, the ones that pass as well, so a press
+        # that got a move can be read against one that did not.
+        if ($null -ne $pressedAt) {
+            $timed = @()
+            foreach ($line in ((Read-LogSince $offset) -split "`n")) {
+                if ("$line" -match '^(\d{4}-\d\d-\d\dT[\d:.]+Z)\s+(.*\S)\s*$') {
+                    $words = $Matches[2]
+                    try { $at = [DateTime]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() } catch { continue }
+                    $from = [int]($at - $pressedAt).TotalMilliseconds
+                    if ($from -le 700) { $timed += ('      {0,6} ms  {1}' -f $from, $(if ($words.Length -gt 240) { $words.Substring(0, 240) + ' ...' } else { $words })) }
+                }
+            }
+            if ($timed.Count -gt 120) { $timed = @("      ... ($($timed.Count - 120) earlier lines left out)") + @($timed[-120..-1]) }
+            Write-Host "  page gone: try $try at $($script:percent)%: the window behind got [$($lines -join ', ')]; $times. The app's lines, by their time from the press:"
+            $timed | ForEach-Object { Write-Host $_ }
+            # What Windows reported of windows around the press: for every
+            # try that got a move, and for the first one of the run that
+            # did not, to read against it.
+            $withMove = @($lines | Where-Object { $_ -match '^drag ' }).Count -gt 0
+            if ($withMove -or -not $script:cleanGoneShown) {
+                if (-not $withMove) { $script:cleanGoneShown = $true }
+                Show-WindowEvents $windowsBefore "page gone: try $try at $($script:percent)%, $(if ($withMove) { 'which got a move' } else { 'which got no move (shown once, for comparison)' })"
+            }
+        }
         if (-not $hidden) {
             $problems = @('the recycle never hid the Island')
         } elseif ($skipped) {
             $problems = @("the recycle was skipped: $why")
-        } elseif ($said -match 'island: hidden[\s\S]*island: shown') {
+        } elseif (-not $gone) {
+            $problems = @('the log never said "memory: every page heard its old process end" (the app warns when a page did not), so the pages were not known to be gone when the press was sent')
+        } elseif (($said -match 'island: hidden[\s\S]*island: shown') -or ($null -ne $backAfter -and $backAfter -le 0)) {
             $problems = @('the page was back and the Island shown again before the press was sent: not a press while the page was gone')
-            Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first)"
+            Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first; $times)"
             continue
         } else {
+            # A move with the button held, at the very place of the press,
+            # when the script sent none: Windows' own, which it sends the
+            # window that has the mouse when another window comes to lie
+            # under a still pointer. Where the app's log also says the
+            # Island came back between the press and the release, the
+            # page was not gone for the whole press: not a press while the
+            # page was gone, and it is tried again. Both must hold. A move
+            # at the press with no Island back in between is judged, and
+            # so is a move to any other place.
+            $press = if ($lines.Count) { ($lines[0] -split ' ')[-1] } else { '' }
+            $moves = @($lines | Where-Object { $_ -match '^drag L ' })
+            $moved = @($moves | Where-Object { ($_ -split ' ')[-1] -ne $press })
+            $atPress = $moves.Count -and -not $moved.Count
+            $during = $null -ne $backAfter -and $null -ne $releasedAfter -and $backAfter -gt 0 -and $backAfter -le $releasedAfter
+            if ($moves.Count) {
+                Write-Host "  page gone: try $try, the window behind got [$($lines -join ', ')]: the move is $(if ($atPress) { "at the place of the press ($press)" } else { 'not at the place of the press' }); $times"
+            }
+            if ($atPress -and $during) {
+                $problems = @("the page came back, and the Island with it, between the press and the release (the window behind got [$($lines -join ', ')], the move at the place of the press; $times): not a press while the page was gone")
+                Write-Host "  page gone: try $try was not a press while the page was gone (the Island came back during the press)"
+                continue
+            }
             $problems = @(Get-Problems 'left' $lines $where)
             if ($ms -gt $withinMs) { $problems += "the press reached the window behind after $ms ms (limit $withinMs)" }
             if ($new.Keyboard.Count) { $problems += "the text box behind lost the keyboard ($(@($new.Keyboard | ForEach-Object { ($_ -split ' ')[0] }) -join ', '))" }
@@ -1045,6 +1187,9 @@ $script:loweredNotJudged = $false
 # pointer cases are judged as a program not run as administrator, and a
 # window above the dock is not.
 $script:loweredSameLevel = $false
+# Page gone: whether a try that got no move has had Windows' own report of
+# windows printed yet (once a run, to read a try with a move against).
+$script:cleanGoneShown = $false
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
@@ -1474,6 +1619,55 @@ try {
             Stop-Dock $dock $again.Process
         } catch {
             Note "Restart at once: not measured ($($_.Exception.Message))."
+        }
+        # The first toast. The toast's window is not made at start any
+        # more (a web view kept hidden cost about 7 MB that most sessions
+        # never use): it is made for the first toast, or ahead of one when
+        # an alarm is about to ring. Here no alarm is set. The window
+        # must not exist before the first toast is asked for; then the app
+        # says how long that toast took to show with its window made for
+        # it, and how long the next one took with the window there. The
+        # two times are reported, not judged yet.
+        $toastRun = $null
+        try {
+            $waited = [Diagnostics.Stopwatch]::StartNew()
+            while ($waited.ElapsedMilliseconds -lt 30000 -and @(Get-WebViewOwners).Count) { Start-Sleep -Milliseconds 250 }
+            $offset = Get-LogLength
+            $toastRun = Start-Dock $dock 'renderer-limit,toast-cue'
+            Start-Sleep -Seconds 6
+            $before = Read-LogSince $offset
+            if ($before -match 'toast: window made|a web view is asked for label="?toast') {
+                $failures.Add("the toast's window was made at start, before any toast was asked for")
+            }
+            # The app's own lines, each as its time and whether its window
+            # had to be made. Always read as a list: one line alone would
+            # come back as a string, and its first letter is not a line.
+            $shown = {
+                @((Read-LogSince $offset) -split "`n" | ForEach-Object {
+                    if ($_ -match 'toast: shown ms=(\d+) window_made_for_it=(true|false)') {
+                        [pscustomobject]@{ Ms = [int]$Matches[1]; Made = ($Matches[2] -eq 'true'); Line = "$_".Trim() }
+                    }
+                })
+            }
+            Send-Bench 'KaleoBench.Toast'
+            Wait-Until -TimeoutMs 30000 -What 'the first toast shown' -Condition { @(& $shown).Count -ge 1 } | Out-Null
+            $first = @(& $shown)[0]
+            Write-Host "      $($first.Line)"
+            if (-not $first.Made) { $failures.Add("the first toast did not have its window made for it ($($first.Line))") }
+            # The next one, once the first has gone: the window is there.
+            Wait-Until -TimeoutMs 30000 -What 'the first toast gone' -Condition { (Read-LogSince $offset) -match 'toast: hidden' } | Out-Null
+            Start-Sleep -Seconds 1
+            Send-Bench 'KaleoBench.Toast'
+            Wait-Until -TimeoutMs 30000 -What 'the second toast shown' -Condition { @(& $shown).Count -ge 2 } | Out-Null
+            $second = @(& $shown)[1]
+            Write-Host "      $($second.Line)"
+            if ($second.Made) { $failures.Add("the second toast had its window made again ($($second.Line))") }
+            Note "First toast (reported, not judged yet): with no alarm about to ring, the toast's window was not made at start. The first toast showed $($first.Ms) ms after it was asked for, its window made for it. The next showed $($second.Ms) ms after it was asked for, the window already there."
+        } catch {
+            Note "First toast: not measured ($($_.Exception.Message))."
+            if ($null -ne $toastRun) { @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'toast|bench|notifications' } | Select-Object -Last 30) | ForEach-Object { Write-Host "      $("$_".Trim())" } }
+        } finally {
+            if ($null -ne $toastRun -and -not $toastRun.Process.HasExited) { try { Stop-Dock $dock $toastRun.Process } catch { Write-Host "  the dock was not stopped: $($_.Exception.Message)" } }
         }
     }
 } catch {

@@ -286,6 +286,13 @@ pub fn drag_escape<R: Runtime>(app: &AppHandle<R>) {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct IslandShown(pub bool);
 
+/// The Island's look changed: the tone of what is behind it on screen
+/// (other programs' windows, not the wallpaper the dock reads), and
+/// whether that patch is mixed enough to need the guard fill. The page
+/// draws it and answers `island_look_drawn`; a show waits for that.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct IslandLook(pub GlassLook);
+
 /// The Island lost the keyboard while its panel was open (a click
 /// elsewhere): the page closes the panel.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
@@ -1692,6 +1699,31 @@ fn island_live(live: bool) {
     crate::island::live(live);
     #[cfg(not(windows))]
     let _ = live;
+}
+
+/// The toast's look changed: the tone of what is behind it on screen
+/// (other programs' windows, not the wallpaper the dock reads), and
+/// whether that patch is mixed enough to need the guard fill. The page
+/// draws it and answers `toast_look_drawn`; a show waits for that.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ToastLook(pub GlassLook);
+
+/// The toast's page has drawn with the look it was last told
+/// (`ToastLook`): its window may show.
+#[tauri::command]
+#[specta::specta]
+fn toast_look_drawn() {
+    #[cfg(windows)]
+    crate::notifications::look_drawn();
+}
+
+/// The Island's page has drawn with the look it was last told
+/// (`IslandLook`): its window may show.
+#[tauri::command]
+#[specta::specta]
+fn island_look_drawn() {
+    #[cfg(windows)]
+    crate::island::look_drawn();
 }
 
 /// The Island's page says on which parts of its window the pointer may
@@ -6667,6 +6699,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_widgets,
         widgets_drawn,
         island_live,
+        island_look_drawn,
+        toast_look_drawn,
         island_hit,
         island_panel,
         island_open_link,
@@ -6904,6 +6938,8 @@ fn events() -> tauri_specta::Events {
         IconDragged,
         FocusApps,
         IslandShown,
+        IslandLook,
+        ToastLook,
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
