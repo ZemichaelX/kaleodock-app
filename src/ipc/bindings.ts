@@ -281,8 +281,9 @@ export const commands = {
 	 *  A row of the File shelf was dragged: the file is carried to whatever
 	 *  it is dropped on, as a copy or a link, never a move. Only a file that
 	 *  is on the shelf is carried: the path is checked against the shelf, so
-	 *  a page can't make the dock hand out any other file. The drag runs on
-	 *  the UI thread, as Windows needs, and ends when the button is let go.
+	 *  a page can't make the dock hand out any other file. It returns at
+	 *  once: the drag runs on a thread of its own until the button is let
+	 *  go, so the UI thread goes on answering. One drag at a time.
 	 */
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
 	/**  The widgets' page drew `items`: the window can show. */

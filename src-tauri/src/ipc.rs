@@ -4103,18 +4103,17 @@ fn shelf_remove(path: String) {
 /// A row of the File shelf was dragged: the file is carried to whatever
 /// it is dropped on, as a copy or a link, never a move. Only a file that
 /// is on the shelf is carried: the path is checked against the shelf, so
-/// a page can't make the dock hand out any other file. The drag runs on
-/// the UI thread, as Windows needs, and ends when the button is let go.
+/// a page can't make the dock hand out any other file. It returns at
+/// once: the drag runs on a thread of its own until the button is let
+/// go, so the UI thread goes on answering. One drag at a time.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn shelf_drag<R: Runtime>(app: AppHandle<R>, path: String) {
+fn shelf_drag(path: String) {
     #[cfg(windows)]
-    if let Err(err) = app.run_on_main_thread(move || crate::shelf::drag(&path)) {
-        tracing::warn!(%err, "shelf: the drag could not be started");
-    }
+    crate::shelf::drag(&path);
     #[cfg(not(windows))]
-    let _ = (app, path);
+    let _ = path;
 }
 
 /// Clear all on the File shelf: every link goes, no file is touched.
@@ -6449,7 +6448,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_add,
         shelf_remove,
         shelf_clear,
-        shelf_drag::<tauri::Wry>,
+        shelf_drag,
         widgets_drawn,
         island_live,
         island_hit,

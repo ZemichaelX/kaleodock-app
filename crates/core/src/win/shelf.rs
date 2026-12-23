@@ -14,8 +14,10 @@ use windows::Win32::System::Com::{
     COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize, IDataObject,
 };
 use windows::Win32::System::Ole::{
-    DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE, DoDragDrop, IDropSource,
+    DROPEFFECT_COPY, DROPEFFECT_LINK, DROPEFFECT_NONE, DoDragDrop, IDropSource, OleInitialize,
+    OleUninitialize,
 };
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::Shell::{
     BHID_DataObject, IShellItem, IShellItemImageFactory, SHCreateItemFromParsingName,
@@ -34,6 +36,14 @@ pub enum Dragged {
     Cancelled,
     /// The button was up before the drag could start: nothing was begun.
     NotHeld,
+}
+
+/// The id of the thread this is called on. The app calls it once on its
+/// UI thread and gives the answer to [`drag_out`].
+#[must_use]
+pub fn this_thread() -> u32 {
+    // SAFETY: no arguments, no pointers; it reads this thread's id.
+    unsafe { GetCurrentThreadId() }
 }
 
 /// The drag's side of the conversation with Windows. `#[implement]`
@@ -89,20 +99,41 @@ fn left_button_held() -> bool {
 /// offered as a copy or a link, until it is dropped or cancelled. The file
 /// is never moved.
 ///
-/// Call it on the UI thread, where the windowing library has started OLE,
-/// and only with a path the shelf itself gave (`shelf::drag_path`): this
-/// function hands out whatever file it is given. It returns when the drag
-/// ends. While it runs, Windows runs the thread's messages itself.
+/// Call it on a thread of its own, never the UI thread: it returns only
+/// when the drag ends, and the UI thread must go on answering meanwhile.
+/// It starts OLE on the calling thread and ends it again. `ui_thread` is
+/// the UI thread's id ([`this_thread`], called there).
 ///
-/// If the button is no longer held when this is called, nothing is begun:
-/// a drag started then would drop the file at once on whatever lies under
-/// the pointer.
+/// Only give it a path the shelf itself gave (`shelf::drag_path`): this
+/// function hands out whatever file it is given.
+///
+/// Two things guard against a drop nobody meant:
+/// - If the button is no longer held when this is called, nothing is
+///   begun. A drag started then would drop the file at once on whatever
+///   lies under the pointer.
+/// - Windows asks the dragging thread's own key state whether the button
+///   is still held, and a thread of its own has never seen the button go
+///   down. So for the length of the drag this thread shares the UI
+///   thread's input, where the press was made. If that can't be had,
+///   nothing is begun.
 ///
 /// # Errors
 ///
-/// When the shell can't give the file as something to drag (it is gone,
-/// or the path is not one the shell knows).
-pub fn drag_out(path: &Path) -> windows::core::Result<Dragged> {
+/// When OLE can't be started on this thread, the UI thread's input can't
+/// be shared, or the shell can't give the file as something to drag (it
+/// is gone, or the path is not one the shell knows).
+pub fn drag_out(path: &Path, ui_thread: u32) -> windows::core::Result<Dragged> {
+    // SAFETY: starts OLE (and with it COM, apartment-threaded) on this
+    // thread; ended below on every path after this line.
+    unsafe { OleInitialize(None) }?;
+    let ended = drag_with_ole(path, ui_thread);
+    // SAFETY: matches the OleInitialize above, on the same thread.
+    unsafe { OleUninitialize() };
+    ended
+}
+
+/// The drag itself, on a thread where OLE is started.
+fn drag_with_ole(path: &Path, ui_thread: u32) -> windows::core::Result<Dragged> {
     if !left_button_held() {
         return Ok(Dragged::NotHeld);
     }
@@ -111,10 +142,15 @@ pub fn drag_out(path: &Path) -> windows::core::Result<Dragged> {
     // shell's own data object for it, which carries the file as CF_HDROP.
     let data: IDataObject = unsafe { file.BindToHandler(None, &BHID_DataObject) }?;
     let source: IDropSource = source::LeftButtonDrag.into();
+    let me = this_thread();
+    // SAFETY: two thread ids, no pointers. From here this thread reads
+    // the same key and button state as the UI thread, until it is undone
+    // below.
+    unsafe { AttachThreadInput(me, ui_thread, true) }.ok()?;
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: `data` and `source` are valid COM objects that outlive the
-    // call, and `effect` outlives it too. OLE is started on this thread by
-    // the caller's contract. The call returns when the drag has ended.
+    // call, and `effect` outlives it too. OLE is started on this thread.
+    // The call returns when the drag has ended.
     let ended = unsafe {
         DoDragDrop(
             &data,
@@ -123,6 +159,8 @@ pub fn drag_out(path: &Path) -> windows::core::Result<Dragged> {
             &raw mut effect,
         )
     };
+    // SAFETY: undoes the AttachThreadInput above, with the same two ids.
+    let _ = unsafe { AttachThreadInput(me, ui_thread, false) };
     if ended == DRAGDROP_S_DROP {
         Ok(if effect == DROPEFFECT_NONE {
             Dragged::Cancelled
