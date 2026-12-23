@@ -97,6 +97,7 @@ pub enum WidgetKind {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    MicLevel,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -217,6 +218,7 @@ impl WidgetKind {
             Self::Ruler => "Ruler",
             Self::ReferenceImage => "Reference image",
             Self::ExportProgress => "Export progress",
+            Self::MicLevel => "Mic level",
             _ => crate::online::kinds::name(self),
         }
     }
@@ -304,6 +306,7 @@ impl WidgetKind {
                     | Self::Ruler
                     | Self::ReferenceImage
                     | Self::ExportProgress
+                    | Self::MicLevel
             )
     }
 
@@ -326,7 +329,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 107] = [
+    pub const ALL: [Self; 108] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -434,6 +437,7 @@ impl WidgetKind {
         Self::Ruler,
         Self::ReferenceImage,
         Self::ExportProgress,
+        Self::MicLevel,
     ];
 }
 

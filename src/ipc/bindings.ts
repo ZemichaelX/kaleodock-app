@@ -638,6 +638,13 @@ export const commands = {
 	 *  seconds.
 	 */
 	watchWave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_wave", undefined, options),
+	/**
+	 *  This window can see a Mic level: it hears `MixChanged` for the next few
+	 *  seconds. Or, with `on` false, it can't any more.
+	 */
+	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
+	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
+	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
 	/**  Do not disturb until `to`, ms since 1970. */
@@ -852,6 +859,7 @@ export const events = {
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
+	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -3224,6 +3232,47 @@ export type MirroredIcon_Serialize = {
 	hidden: boolean,
 };
 
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged = MixChanged_Serialize | MixChanged_Deserialize;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Deserialize = MixView_Deserialize | null;
+
+/**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
+export type MixChanged_Serialize = MixView_Serialize | null;
+
+/**  One of OBS' sources on Mic level. */
+export type MixSourceView = {
+	/**  Its name in OBS. */
+	name: string,
+	muted: boolean,
+	/**  The loudest of the last half second, -60 to 0. */
+	db: number,
+	/**  How far its meter goes, 0 to 100. */
+	lit: number,
+	/**  It was as loud as OBS goes in the last seconds. */
+	clips: boolean,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView = MixView_Serialize | MixView_Deserialize;
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Deserialize = {
+	mic?: MixSourceView | null,
+	desktop?: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other?: MixSourceView | null,
+};
+
+/**  OBS' levels for a tenth of a second. */
+export type MixView_Serialize = {
+	mic: MixSourceView | null,
+	desktop: MixSourceView | null,
+	/**  The first of the others that sounds. */
+	other: MixSourceView | null,
+};
+
 /**  One program in Windows' volume mixer; Windows' own sounds are number 0. */
 export type MixerAppView = MixerAppView_Serialize | MixerAppView_Deserialize;
 
@@ -4850,7 +4899,7 @@ export type WeatherView_Serialize = {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

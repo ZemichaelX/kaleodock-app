@@ -1561,6 +1561,19 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'nextEvent'; size = 'L'; x = 564; y = 24 }
             )
         }
+        # Mic level (Figma 251:24553) with a stand-in for OBS, which the
+        # runner doesn't have: not set up, set up from L, with levels, muted
+        # from M, then OBS forgotten again, so each run starts without it.
+        [pscustomobject]@{
+            Shot = 'n-mic-level'
+            Names = @('Mic level widget')
+            Items = @(
+                [pscustomobject]@{ id = 1; kind = 'micLevel'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'micLevel'; size = 'M'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'micLevel'; size = 'L'; x = 564; y = 24 }
+            )
+            Dock = @(1)
+        }
     )
     try {
         foreach ($set in $sets) {
@@ -1938,6 +1951,65 @@ function Test-Widgets {
                                 # Pasted again, for the other runs.
                                 & $press 'Paste link'
                                 Wait-Until -TimeoutMs 30000 -What 'the calendar read again' -Condition $shown | Out-Null
+                            }
+                        } elseif ($set.Shot -eq 'n-mic-level') {
+                            $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
+                            $buttons = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button } | Sort-Object { $_.Current.BoundingRectangle.X }) }
+                            $click = {
+                                param($Element, [string]$What)
+                                Assert ($null -ne $Element) "$script:prefix $What"
+                                $box = $Element.Current.BoundingRectangle
+                                Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
+                            }
+                            $shoot = {
+                                param([string]$After)
+                                Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
+                                Start-Sleep -Milliseconds 500
+                                Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)$After"
+                            }
+                            $tile = { param([string]$Name) $Uia::FromHandle((Get-DockHwnd)).FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) }
+                            # The stand-in writes down each thing it is asked.
+                            $asked = Join-Path $env:TEMP 'kaleo-obs-asked.txt'
+                            Remove-Item $asked -ErrorAction SilentlyContinue
+                            $heard = { @(Get-Content $asked -ErrorAction SilentlyContinue) }
+                            $count = { param([string]$Line) @((& $heard) | Where-Object { $_ -eq $Line }).Count }
+                            $obs = Start-Process node -PassThru -WindowStyle Hidden -ArgumentList @("`"$(Join-Path $PSScriptRoot 'obs-stand-in.mjs')`"", '4455', 'kaleocheck', "`"$asked`"")
+                            try {
+                                Wait-Until -TimeoutMs 15000 -What 'the stand-in for OBS' -Condition { (& $count 'open') -eq 1 } | Out-Null
+                                Wait-Until -TimeoutMs 10000 -What 'Set up OBS in all three' -Condition { (& $buttons 'Set up OBS').Count -eq 3 } | Out-Null
+                                Assert ((& $heard).Count -eq 1) "$script:prefix nothing is asked of OBS before it is set up"
+                                & $shoot '-connect'
+                                & $click (& $buttons 'Set up OBS' | Select-Object -Last 1) "L's Set up OBS"
+                                Wait-Until -TimeoutMs 5000 -What 'the password field' -Condition { @((& $texts) | Where-Object { $_ -eq 'WebSocket server password' }).Count -eq 1 } | Out-Null
+                                Start-Sleep -Milliseconds 400
+                                Send-Text 'kaleocheck'
+                                # Enter.
+                                Send-Keys ([byte[]](0x0D))
+                                Wait-Until -TimeoutMs 15000 -What 'the levels from OBS' -Condition {
+                                    $all = & $texts
+                                    @($all | Where-Object { $_ -eq '-20 dB' }).Count -ge 1 -and @($all | Where-Object { $_ -eq '-28 dB' }).Count -ge 1 -and
+                                        @($all | Where-Object { $_ -eq '-12' }).Count -eq 2 -and $null -ne (& $tile 'Mic level, -12 dB')
+                                } | Out-Null
+                                Assert ((& $count 'levels asked for') -eq 1) "$script:prefix three widgets and the tile share one reading of the levels"
+                                & $shoot ''
+                                Save-Dock 'n-mic-level-dock' 24
+                                # M's switch mutes the mic in OBS. The widget
+                                # shows what OBS then says.
+                                $switch = { $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Studio mic in OBS'))) }
+                                & $click (& $switch) "M's mute switch"
+                                Wait-Until -TimeoutMs 5000 -What 'the mic muted' -Condition { @((& $texts) | Where-Object { $_ -eq 'Mic, muted' }).Count -ge 1 -and $null -ne (& $tile 'Mic level, Muted') } | Out-Null
+                                & $shoot '-muted'
+                                & $click (& $switch) "M's mute switch"
+                                Wait-Until -TimeoutMs 5000 -What 'the mic heard again' -Condition { $null -ne (& $tile 'Mic level, -12 dB') } | Out-Null
+                                $wrote = @((& $heard) | Where-Object { $_ -notmatch '^Get|^open$|^levels ' })
+                                Assert (($wrote -join ', ') -eq 'SetInputMute, SetInputMute') "$script:prefix OBS was told nothing but the two presses ($($wrote -join ', '))"
+                                & $click (& $buttons 'Studio mic. Your OBS setup' | Select-Object -First 1) "M's heading"
+                                Wait-Until -TimeoutMs 5000 -What 'Disconnect' -Condition { (& $buttons 'Disconnect').Count -eq 1 } | Out-Null
+                                & $click (& $buttons 'Disconnect' | Select-Object -First 1) 'Disconnect'
+                                Wait-Until -TimeoutMs 10000 -What 'OBS forgotten' -Condition { (& $buttons 'Set up OBS').Count -eq 3 -and (& $count 'levels let go of') -eq 1 } | Out-Null
+                            } finally {
+                                Stop-Process -Id $obs.Id -Force -ErrorAction SilentlyContinue
+                                Write-Host "  the stand-in for OBS was asked: $(((& $heard) | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" }) -join ', ')"
                             }
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
