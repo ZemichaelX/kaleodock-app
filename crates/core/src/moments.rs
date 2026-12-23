@@ -1,0 +1,974 @@
+//! Smart moments, v1 (docs/decisions.md; Figma "Smart moments settings"
+//! 476:30609 and "Smart moment toast" 476:30686): small things Kaleo does
+//! on its own, one switch each.
+//!
+//! - **Focus when a meeting starts**: Do Not Disturb goes on for the
+//!   length of a calendar event, then off.
+//! - **Pause music when a call starts**: the player pauses when the mic or
+//!   the camera turns on, and plays again when the call ends.
+//! - **Quiet hours**: Do Not Disturb at night, between two times.
+//!
+//! The rule they share (docs/decisions.md): a change Kaleo makes on its
+//! own is put back when its moment ends, and on exit, **unless the user
+//! has switched it by hand since**. From that switch on it is theirs, and
+//! Kaleo leaves it alone until the next moment. Kaleo never turns off
+//! what it did not turn on.
+//!
+//! Every Smart moment speaks through a toast from the dock, never the
+//! Island. This file is the rule, with no Windows and no clock in it, so
+//! it is tested on any OS: the caller says what happened and does what it
+//! is told.
+
+use std::cmp::Ordering;
+
+use serde::{Deserialize, Serialize};
+
+/// The switches (Settings > Smart moments). All off until the user turns
+/// one on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Switches {
+    pub meeting_focus: bool,
+    pub pause_on_call: bool,
+    pub quiet_hours: bool,
+    /// Quiet hours start, in minutes after midnight (22:00 is 1320).
+    pub quiet_from: u16,
+    /// Quiet hours end, in minutes after midnight (07:00 is 420).
+    pub quiet_to: u16,
+}
+
+impl Default for Switches {
+    fn default() -> Self {
+        Self {
+            meeting_focus: false,
+            pause_on_call: false,
+            quiet_hours: false,
+            quiet_from: 22 * 60,
+            quiet_to: 7 * 60,
+        }
+    }
+}
+
+/// Whether `minute` of the day is inside quiet hours `from` to `to`. They
+/// may run over midnight (22:00 to 07:00). The same time twice is no
+/// hours at all.
+#[must_use]
+pub fn in_hours(minute: u16, from: u16, to: u16) -> bool {
+    let (minute, from, to) = (minute % 1440, from % 1440, to % 1440);
+    match from.cmp(&to) {
+        Ordering::Less => (from..to).contains(&minute),
+        Ordering::Greater => minute >= from || minute < to,
+        Ordering::Equal => false,
+    }
+}
+
+/// The calendar event that is on now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Meeting {
+    pub title: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+    /// When it ends, in the user's clock format: "15:00".
+    pub until: String,
+}
+
+/// What happened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The time now: the minute of the day (local) and the meeting that
+    /// is on, if any. Sent at start, at each boundary (a meeting's start
+    /// or end, quiet hours' start or end) and when the calendar changes.
+    Clock {
+        minute: u16,
+        meeting: Option<Meeting>,
+    },
+    /// Do Not Disturb as Windows has it now. Sent at start and on every
+    /// change, whoever made it.
+    Quiet(bool),
+    /// The mic or the camera turned on (`true`) or both are off.
+    Call(bool),
+    /// Something plays (`true`) or nothing does. Sent on every change.
+    Music(bool),
+    /// The toast's "End Focus".
+    EndFocus,
+    /// The toast's "Keep it on".
+    KeepFocus,
+    /// The user changed a switch or the hours.
+    Switches(Switches),
+    /// The dock is quitting.
+    Exit,
+}
+
+/// One of a moment's toast buttons.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Button {
+    pub label: String,
+    /// "end" or "keep": sent back as [`Event::EndFocus`] or
+    /// [`Event::KeepFocus`].
+    pub id: String,
+}
+
+/// A moment's toast (Figma 476:30610).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Said {
+    pub title: String,
+    pub body: String,
+    pub buttons: Vec<Button>,
+}
+
+/// What the caller does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// Turn Do Not Disturb on or off (Windows' own, through the same
+    /// guarded path as the Control Center's tile).
+    SetQuiet(bool),
+    /// Pause what plays.
+    PauseMusic,
+    /// Play it again.
+    PlayMusic,
+    /// Show a toast.
+    Toast(Said),
+}
+
+/// Why Do Not Disturb is on by Kaleo's doing, for the words that say
+/// until when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Until {
+    /// A meeting's end: "15:00".
+    Meeting(String),
+    /// Quiet hours' end, in minutes after midnight.
+    Hours(u16),
+}
+
+/// The moments' state.
+#[derive(Debug, Default)]
+pub struct Moments {
+    switches: Switches,
+    minute: u16,
+    meeting: Option<Meeting>,
+    /// Do Not Disturb as Windows last said. `None` until it has.
+    quiet: Option<bool>,
+    /// The value Kaleo asked for and Windows has not confirmed yet.
+    asked: Option<bool>,
+    /// Do Not Disturb is on because Kaleo turned it on, and the user has
+    /// not switched it since.
+    ours: bool,
+    /// The meeting (by its start) the user said no to: ended Focus, kept
+    /// it, or switched by hand. Kaleo leaves that one alone.
+    left_meeting: Option<u64>,
+    /// The user switched by hand during these quiet hours: Kaleo leaves
+    /// them alone until they end.
+    left_hours: bool,
+    /// The meeting (by its start) whose toast has shown.
+    said_meeting: Option<u64>,
+    /// Kaleo's last switch did not land.
+    missed: bool,
+    player: Player,
+}
+
+/// The call and the music, for "Pause music when a call starts".
+#[derive(Debug, Default)]
+struct Player {
+    /// The mic or the camera is on.
+    call: bool,
+    playing: bool,
+    /// Kaleo paused the music for this call, and the user has not played
+    /// it again since.
+    paused: bool,
+}
+
+impl Moments {
+    #[must_use]
+    pub fn new(switches: Switches) -> Self {
+        Self {
+            switches,
+            ..Self::default()
+        }
+    }
+
+    /// Takes what happened and says what to do.
+    pub fn on(&mut self, event: Event) -> Vec<Action> {
+        let mut actions = Vec::new();
+        match event {
+            Event::Clock { minute, meeting } => {
+                self.minute = minute % 1440;
+                self.meeting = meeting;
+                self.forget_ended();
+                self.settle(&mut actions);
+            }
+            Event::Quiet(on) => {
+                let echo = self.asked == Some(on);
+                let changed = self.quiet.is_some_and(|was| was != on);
+                self.quiet = Some(on);
+                if echo {
+                    self.asked = None;
+                    self.missed = false;
+                } else if changed {
+                    // Not what Kaleo asked for: the user switched it by
+                    // hand. It is theirs from here.
+                    self.asked = None;
+                    self.missed = false;
+                    self.hand_over();
+                } else if self.asked.take().is_some() {
+                    // Windows settled on what it had: Kaleo's switch did
+                    // not land (Windows was busy with another switch, or
+                    // did not answer). It is Kaleo's doing only if it is
+                    // still on. Not asked again here, so a Windows that
+                    // keeps refusing is not asked in a loop: the caller
+                    // tries again later ([`Moments::missed`]).
+                    self.ours = on;
+                    self.missed = true;
+                    return actions;
+                }
+                self.settle(&mut actions);
+            }
+            Event::Call(on) => self.call_changed(on, &mut actions),
+            Event::Music(playing) => {
+                // Played again during the call: the user wants it on.
+                if playing && self.player.paused {
+                    self.player.paused = false;
+                }
+                self.player.playing = playing;
+            }
+            Event::EndFocus => {
+                let was_ours = self.ours;
+                self.hand_over();
+                if was_ours && self.is_on() {
+                    self.ask(false, &mut actions);
+                }
+            }
+            Event::KeepFocus => self.hand_over(),
+            Event::Switches(switches) => {
+                self.switches = switches;
+                self.forget_ended();
+                self.settle(&mut actions);
+            }
+            Event::Exit => {
+                // Put back what Kaleo changed on its own, unless it is
+                // the user's by now. The music is left as it is: playing
+                // it into a call on the way out would be worse.
+                if self.ours && self.is_on() {
+                    self.ask(false, &mut actions);
+                }
+                self.ours = false;
+            }
+        }
+        actions
+    }
+
+    /// Kaleo's last switch of Do Not Disturb did not land, and nothing
+    /// has settled it since. The caller sends the time again in a while
+    /// ([`Event::Clock`]), which tries once more.
+    #[must_use]
+    pub fn missed(&self) -> bool {
+        self.missed
+    }
+
+    /// Until when Do Not Disturb is on by Kaleo's doing, or `None` when
+    /// it isn't (off, or the user's own).
+    #[must_use]
+    pub fn until(&self) -> Option<Until> {
+        if !self.ours {
+            return None;
+        }
+        if self.holds_meeting()
+            && let Some(meeting) = &self.meeting
+        {
+            return Some(Until::Meeting(meeting.until.clone()));
+        }
+        self.holds_hours()
+            .then_some(Until::Hours(self.switches.quiet_to))
+    }
+
+    /// Do Not Disturb is on, or about to be: what Kaleo asked for counts
+    /// before Windows has confirmed it.
+    fn is_on(&self) -> bool {
+        self.asked.or(self.quiet) == Some(true)
+    }
+
+    fn holds_meeting(&self) -> bool {
+        self.switches.meeting_focus
+            && self
+                .meeting
+                .as_ref()
+                .is_some_and(|meeting| self.left_meeting != Some(meeting.start_ms))
+    }
+
+    fn holds_hours(&self) -> bool {
+        self.switches.quiet_hours
+            && !self.left_hours
+            && in_hours(
+                self.minute,
+                self.switches.quiet_from,
+                self.switches.quiet_to,
+            )
+    }
+
+    /// A moment that has ended no longer needs remembering as left.
+    fn forget_ended(&mut self) {
+        let on = self.meeting.as_ref().map(|meeting| meeting.start_ms);
+        if self.left_meeting.is_some() && self.left_meeting != on {
+            self.left_meeting = None;
+        }
+        if !in_hours(
+            self.minute,
+            self.switches.quiet_from,
+            self.switches.quiet_to,
+        ) {
+            self.left_hours = false;
+        }
+    }
+
+    /// The user took over: Do Not Disturb is theirs, and Kaleo leaves the
+    /// moments that are on now alone.
+    fn hand_over(&mut self) {
+        self.ours = false;
+        if let Some(meeting) = &self.meeting {
+            self.left_meeting = Some(meeting.start_ms);
+        }
+        if in_hours(
+            self.minute,
+            self.switches.quiet_from,
+            self.switches.quiet_to,
+        ) {
+            self.left_hours = true;
+        }
+    }
+
+    fn ask(&mut self, on: bool, actions: &mut Vec<Action>) {
+        self.missed = false;
+        self.asked = Some(on);
+        actions.push(Action::SetQuiet(on));
+    }
+
+    /// Makes Do Not Disturb what the moments call for.
+    fn settle(&mut self, actions: &mut Vec<Action>) {
+        // Until Windows has said how it is, nothing is changed.
+        let Some(quiet) = self.quiet else {
+            return;
+        };
+        let meeting = self.holds_meeting();
+        let wanted = meeting || self.holds_hours();
+        // What it is, or is about to be.
+        let on = self.asked.unwrap_or(quiet);
+        if wanted && !on {
+            self.ours = true;
+            self.ask(true, actions);
+            if meeting {
+                self.say_meeting(actions);
+            }
+        } else if wanted && self.ours && meeting {
+            // Already on for quiet hours when a meeting starts: no toast,
+            // nothing changes for the user.
+        } else if !wanted && self.ours {
+            self.ours = false;
+            if on {
+                self.ask(false, actions);
+            }
+        }
+    }
+
+    /// The meeting's toast, once per meeting.
+    fn say_meeting(&mut self, actions: &mut Vec<Action>) {
+        let Some(meeting) = &self.meeting else {
+            return;
+        };
+        if self.said_meeting == Some(meeting.start_ms) {
+            return;
+        }
+        self.said_meeting = Some(meeting.start_ms);
+        actions.push(Action::Toast(Said {
+            title: format!("Focus is on for {}", meeting.title),
+            body: format!("Until {}. Notifications wait in the list.", meeting.until),
+            buttons: vec![
+                Button {
+                    label: "End Focus".to_owned(),
+                    id: "end".to_owned(),
+                },
+                Button {
+                    label: "Keep it on".to_owned(),
+                    id: "keep".to_owned(),
+                },
+            ],
+        }));
+    }
+
+    fn call_changed(&mut self, on: bool, actions: &mut Vec<Action>) {
+        if on == self.player.call {
+            return;
+        }
+        self.player.call = on;
+        if on {
+            if self.switches.pause_on_call && self.player.playing {
+                self.player.paused = true;
+                actions.push(Action::PauseMusic);
+            }
+        } else if std::mem::take(&mut self.player.paused) && !self.player.playing {
+            // Kaleo paused it and nobody has touched it since.
+            actions.push(Action::PlayMusic);
+        }
+    }
+}
+
+/// A timed calendar event (all-day ones are left out by the caller).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Booked {
+    pub title: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+/// The event that is on at `now_ms`: the one that started first, so the
+/// meeting Kaleo already spoke for stays the one it holds until it ends.
+#[must_use]
+pub fn current(booked: &[Booked], now_ms: u64) -> Option<&Booked> {
+    booked
+        .iter()
+        .filter(|event| event.start_ms <= now_ms && now_ms < event.end_ms)
+        .min_by_key(|event| event.start_ms)
+}
+
+/// How long until something a moment waits for: a meeting's start or end,
+/// or quiet hours' start or end. `None` when no switch that waits is on,
+/// or nothing is ahead. `minute` is the local minute of the day at
+/// `now_ms`. The caller sleeps this long (a change of the calendar, the
+/// switches or the PC waking wakes it earlier), so nothing is polled.
+#[must_use]
+pub fn next_change(
+    switches: &Switches,
+    booked: &[Booked],
+    now_ms: u64,
+    minute: u16,
+) -> Option<u64> {
+    let mut next: Option<u64> = None;
+    let mut take = |wait: u64| next = Some(next.map_or(wait, |known| known.min(wait)));
+    if switches.meeting_focus {
+        for at in booked
+            .iter()
+            .flat_map(|event| [event.start_ms, event.end_ms])
+            .filter(|at| *at > now_ms)
+        {
+            take(at - now_ms);
+        }
+    }
+    if switches.quiet_hours && switches.quiet_from != switches.quiet_to {
+        let into_minute = now_ms % 60_000;
+        for at in [switches.quiet_from, switches.quiet_to] {
+            let mut minutes = (u64::from(at % 1440) + 1440 - u64::from(minute % 1440)) % 1440;
+            if minutes == 0 {
+                minutes = 1440;
+            }
+            take(minutes * 60_000 - into_minute);
+        }
+    }
+    next
+}
+
+/// The clock's lead over UTC in minutes, from the local minute of the day
+/// read next to `now_ms`. Every time zone is a multiple of a quarter hour,
+/// so a reading taken across a minute's turn still gives the right one.
+/// It may be a whole day out (+13:00 and -11:00 show the same minute),
+/// which [`local_minute`] doesn't mind: only the time of day is used.
+#[must_use]
+pub fn offset_minutes(local_minute: u16, now_ms: u64) -> i32 {
+    let utc = i32::try_from((now_ms / 60_000) % 1440).unwrap_or(0);
+    let lead = i32::from(local_minute % 1440) - utc;
+    let quarters = if lead >= 0 { lead + 7 } else { lead - 7 } / 15;
+    quarters * 15
+}
+
+/// The local minute of the day at `at_ms`, for a clock that leads UTC by
+/// `offset` minutes.
+#[must_use]
+pub fn local_minute(at_ms: u64, offset: i32) -> u16 {
+    let utc = i64::try_from((at_ms / 60_000) % 1440).unwrap_or(0);
+    let minute = (utc + i64::from(offset)).rem_euclid(1440);
+    u16::try_from(minute).unwrap_or(0)
+}
+
+/// A time of day the way the user's clock writes it: "15:00" or
+/// "3:00 PM".
+#[must_use]
+pub fn clock_text(minute: u16, hour12: bool) -> String {
+    let (hour, past) = ((minute % 1440) / 60, minute % 60);
+    if !hour12 {
+        return format!("{hour:02}:{past:02}");
+    }
+    let half = if hour < 12 { "AM" } else { "PM" };
+    let shown = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    format!("{shown}:{past:02} {half}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: u64 = 3_600_000;
+    const START: u64 = 1_800_000_000_000;
+
+    fn all_on() -> Switches {
+        Switches {
+            meeting_focus: true,
+            pause_on_call: true,
+            quiet_hours: true,
+            ..Switches::default()
+        }
+    }
+
+    fn review() -> Meeting {
+        Meeting {
+            title: "Design review".to_owned(),
+            start_ms: START,
+            end_ms: START + HOUR,
+            until: "15:00".to_owned(),
+        }
+    }
+
+    fn clock(minute: u16, meeting: Option<Meeting>) -> Event {
+        Event::Clock { minute, meeting }
+    }
+
+    /// Moments with every switch on, at 14:00, Do Not Disturb off.
+    fn afternoon() -> Moments {
+        let mut moments = Moments::new(all_on());
+        assert!(moments.on(clock(14 * 60, None)).is_empty());
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        moments
+    }
+
+    fn quiet(actions: &[Action]) -> Vec<bool> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::SetQuiet(on) => Some(*on),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn toasts(actions: &[Action]) -> Vec<&Said> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Toast(said) => Some(said),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hours_may_run_over_midnight() {
+        assert!(in_hours(22 * 60, 22 * 60, 7 * 60));
+        assert!(in_hours(3 * 60, 22 * 60, 7 * 60));
+        assert!(!in_hours(7 * 60, 22 * 60, 7 * 60));
+        assert!(!in_hours(12 * 60, 22 * 60, 7 * 60));
+        assert!(in_hours(13 * 60, 12 * 60, 14 * 60));
+        assert!(!in_hours(14 * 60, 12 * 60, 14 * 60));
+        // The same time twice is no hours at all.
+        assert!(!in_hours(8 * 60, 8 * 60, 8 * 60));
+    }
+
+    #[test]
+    fn nothing_happens_with_every_switch_off() {
+        let mut moments = Moments::new(Switches::default());
+        moments.on(Event::Quiet(false));
+        moments.on(Event::Music(true));
+        assert!(moments.on(clock(23 * 60, Some(review()))).is_empty());
+        assert!(moments.on(Event::Call(true)).is_empty());
+        assert!(moments.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn nothing_changes_until_windows_has_said_how_it_is() {
+        let mut moments = Moments::new(all_on());
+        assert!(moments.on(clock(14 * 60, Some(review()))).is_empty());
+        // Then it says: off. The meeting is on, so Focus goes on.
+        assert_eq!(quiet(&moments.on(Event::Quiet(false))), [true]);
+    }
+
+    #[test]
+    fn a_meeting_turns_focus_on_says_so_once_and_turns_it_off_at_its_end() {
+        let mut moments = afternoon();
+        let actions = moments.on(clock(14 * 60, Some(review())));
+        assert_eq!(quiet(&actions), [true]);
+        let said = toasts(&actions);
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].title, "Focus is on for Design review");
+        assert_eq!(said[0].body, "Until 15:00. Notifications wait in the list.");
+        let labels: Vec<&str> = said[0].buttons.iter().map(|b| b.label.as_str()).collect();
+        assert_eq!(labels, ["End Focus", "Keep it on"]);
+        // Windows confirms. Nothing more to do, and it says until when.
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert_eq!(moments.until(), Some(Until::Meeting("15:00".to_owned())));
+        // The clock moves on inside the meeting: no second toast.
+        assert!(moments.on(clock(14 * 60 + 30, Some(review()))).is_empty());
+        // The meeting ends: Focus goes off.
+        assert_eq!(quiet(&moments.on(clock(15 * 60, None))), [false]);
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        assert_eq!(moments.until(), None);
+    }
+
+    #[test]
+    fn do_not_disturb_the_user_had_on_is_never_turned_off() {
+        let mut moments = Moments::new(all_on());
+        moments.on(clock(14 * 60, None));
+        moments.on(Event::Quiet(true));
+        // A meeting starts and ends: it was on before, it stays on, no toast.
+        assert!(moments.on(clock(14 * 60, Some(review()))).is_empty());
+        assert!(moments.on(clock(15 * 60, None)).is_empty());
+        assert!(moments.on(Event::Exit).is_empty());
+        assert_eq!(moments.until(), None);
+    }
+
+    #[test]
+    fn switched_off_by_hand_it_stays_off_for_that_meeting() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        // The user turns Do Not Disturb off in Windows, mid-meeting.
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        // Kaleo doesn't turn it back on for this meeting, or off at its end.
+        assert!(moments.on(clock(14 * 60 + 20, Some(review()))).is_empty());
+        assert!(moments.on(clock(15 * 60, None)).is_empty());
+        // The next meeting gets Focus again.
+        let next = Meeting {
+            title: "Standup".to_owned(),
+            start_ms: START + 2 * HOUR,
+            end_ms: START + 3 * HOUR,
+            until: "17:00".to_owned(),
+        };
+        assert_eq!(quiet(&moments.on(clock(16 * 60, Some(next)))), [true]);
+    }
+
+    #[test]
+    fn switched_by_hand_after_kaleo_it_is_the_users_and_is_not_put_back() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        // Off and on again by hand: on, but theirs now.
+        moments.on(Event::Quiet(false));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until(), None);
+        assert!(moments.on(clock(15 * 60, None)).is_empty());
+        assert!(moments.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn end_focus_turns_it_off_and_keep_it_on_makes_it_the_users() {
+        let mut ended = afternoon();
+        ended.on(clock(14 * 60, Some(review())));
+        ended.on(Event::Quiet(true));
+        assert_eq!(quiet(&ended.on(Event::EndFocus)), [false]);
+        assert!(ended.on(Event::Quiet(false)).is_empty());
+        // Not turned on again for the same meeting.
+        assert!(ended.on(clock(14 * 60 + 10, Some(review()))).is_empty());
+
+        let mut kept = afternoon();
+        kept.on(clock(14 * 60, Some(review())));
+        kept.on(Event::Quiet(true));
+        assert!(kept.on(Event::KeepFocus).is_empty());
+        // The meeting ends and it stays on: the user asked for that.
+        assert!(kept.on(clock(15 * 60, None)).is_empty());
+        assert!(kept.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn quitting_mid_meeting_puts_do_not_disturb_back() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        assert_eq!(quiet(&moments.on(Event::Exit)), [false]);
+        // Once: a second Exit asks for nothing.
+        assert!(moments.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn quitting_before_windows_confirmed_still_puts_it_back() {
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(14 * 60, Some(review())))), [true]);
+        assert_eq!(quiet(&moments.on(Event::Exit)), [false]);
+    }
+
+    #[test]
+    fn quiet_hours_turn_it_on_at_night_and_off_in_the_morning_without_a_toast() {
+        let mut moments = afternoon();
+        let night = moments.on(clock(22 * 60, None));
+        assert_eq!(quiet(&night), [true]);
+        assert!(toasts(&night).is_empty());
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        assert!(moments.on(clock(3 * 60, None)).is_empty());
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+    }
+
+    #[test]
+    fn turned_off_by_hand_at_night_it_stays_off_until_the_next_night() {
+        let mut moments = afternoon();
+        moments.on(clock(22 * 60, None));
+        moments.on(Event::Quiet(true));
+        moments.on(Event::Quiet(false));
+        assert!(moments.on(clock(23 * 60, None)).is_empty());
+        assert!(moments.on(clock(7 * 60, None)).is_empty());
+        // The next night it goes on again.
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    #[test]
+    fn a_meeting_inside_quiet_hours_changes_nothing_and_says_nothing() {
+        let mut moments = afternoon();
+        moments.on(clock(22 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert!(moments.on(clock(22 * 60 + 30, Some(review()))).is_empty());
+        // The meeting ends: still night, still on.
+        assert!(moments.on(clock(23 * 60 + 30, None)).is_empty());
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+    }
+
+    #[test]
+    fn quiet_hours_starting_mid_meeting_keep_it_on_past_the_meeting() {
+        let mut moments = afternoon();
+        moments.on(clock(21 * 60 + 30, Some(review())));
+        moments.on(Event::Quiet(true));
+        // 22:00, the meeting still on, then it ends: the night holds it.
+        assert!(moments.on(clock(22 * 60, Some(review()))).is_empty());
+        assert!(moments.on(clock(22 * 60 + 30, None)).is_empty());
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+    }
+
+    #[test]
+    fn turning_a_switch_off_ends_its_moment() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        let off = Switches {
+            meeting_focus: false,
+            ..all_on()
+        };
+        assert_eq!(quiet(&moments.on(Event::Switches(off))), [false]);
+    }
+
+    #[test]
+    fn changing_the_hours_to_include_now_starts_them() {
+        let mut moments = afternoon();
+        let earlier = Switches {
+            quiet_from: 13 * 60,
+            quiet_to: 15 * 60,
+            ..all_on()
+        };
+        assert_eq!(quiet(&moments.on(Event::Switches(earlier))), [true]);
+    }
+
+    fn music(actions: &[Action]) -> Vec<&Action> {
+        actions
+            .iter()
+            .filter(|action| matches!(action, Action::PauseMusic | Action::PlayMusic))
+            .collect()
+    }
+
+    #[test]
+    fn a_call_pauses_the_music_and_its_end_plays_it_again() {
+        let mut moments = afternoon();
+        moments.on(Event::Music(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&Action::PauseMusic]);
+        moments.on(Event::Music(false));
+        // A second "call on" (the camera after the mic) changes nothing.
+        assert!(moments.on(Event::Call(true)).is_empty());
+        assert_eq!(music(&moments.on(Event::Call(false))), [&Action::PlayMusic]);
+    }
+
+    #[test]
+    fn music_that_was_not_playing_is_not_started_after_a_call() {
+        let mut moments = afternoon();
+        moments.on(Event::Music(false));
+        assert!(moments.on(Event::Call(true)).is_empty());
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn played_again_by_hand_during_the_call_it_is_left_alone() {
+        let mut moments = afternoon();
+        moments.on(Event::Music(true));
+        moments.on(Event::Call(true));
+        moments.on(Event::Music(false));
+        // The user presses play mid-call, then pauses it themselves.
+        moments.on(Event::Music(true));
+        moments.on(Event::Music(false));
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn quitting_mid_call_does_not_play_music_into_the_call() {
+        let mut moments = afternoon();
+        moments.on(Event::Music(true));
+        moments.on(Event::Call(true));
+        moments.on(Event::Music(false));
+        assert!(moments.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn the_switches_are_all_off_until_the_user_turns_one_on() {
+        let switches = Switches::default();
+        assert!(!switches.meeting_focus && !switches.pause_on_call && !switches.quiet_hours);
+        assert_eq!((switches.quiet_from, switches.quiet_to), (1320, 420));
+        // A saved file from before the hours could be set still reads.
+        let read: Switches = serde_json::from_str(r#"{"quietHours":true}"#).unwrap_or_default();
+        assert!(read.quiet_hours);
+        assert_eq!(read.quiet_to, 420);
+    }
+
+    fn booked(title: &str, start_ms: u64, end_ms: u64) -> Booked {
+        Booked {
+            title: title.to_owned(),
+            start_ms,
+            end_ms,
+        }
+    }
+
+    #[test]
+    fn the_event_on_now_is_the_one_that_started_first() {
+        let day = [
+            booked("Review", 1_000, 5_000),
+            booked("Standup", 3_000, 9_000),
+        ];
+        assert_eq!(current(&day, 999), None);
+        assert_eq!(
+            current(&day, 1_000).map(|e| e.title.as_str()),
+            Some("Review")
+        );
+        assert_eq!(
+            current(&day, 4_000).map(|e| e.title.as_str()),
+            Some("Review")
+        );
+        // An end is not part of the event.
+        assert_eq!(
+            current(&day, 5_000).map(|e| e.title.as_str()),
+            Some("Standup")
+        );
+        assert_eq!(current(&day, 9_000), None);
+    }
+
+    #[test]
+    fn nothing_is_waited_for_with_the_switches_off() {
+        let switches = Switches {
+            meeting_focus: false,
+            quiet_hours: false,
+            ..Switches::default()
+        };
+        let day = [booked("Review", 10_000, 20_000)];
+        assert_eq!(next_change(&switches, &day, 0, 600), None);
+    }
+
+    #[test]
+    fn the_next_wait_is_the_nearest_start_or_end() {
+        let switches = Switches {
+            meeting_focus: true,
+            quiet_hours: false,
+            ..Switches::default()
+        };
+        let day = [
+            booked("Review", 10_000, 20_000),
+            booked("Standup", 15_000, 30_000),
+        ];
+        assert_eq!(next_change(&switches, &day, 0, 600), Some(10_000));
+        assert_eq!(next_change(&switches, &day, 10_000, 600), Some(5_000));
+        assert_eq!(next_change(&switches, &day, 25_000, 600), Some(5_000));
+        assert_eq!(next_change(&switches, &day, 30_000, 600), None);
+    }
+
+    #[test]
+    fn quiet_hours_wait_to_the_minute_they_turn() {
+        let switches = Switches {
+            meeting_focus: false,
+            quiet_hours: true,
+            quiet_from: 22 * 60,
+            quiet_to: 7 * 60,
+            ..Switches::default()
+        };
+        // 21:59 and 20 seconds: 40 seconds to go.
+        assert_eq!(
+            next_change(&switches, &[], 20_000, 21 * 60 + 59),
+            Some(40_000)
+        );
+        // 22:00 sharp: the end, nine hours on, is next.
+        assert_eq!(
+            next_change(&switches, &[], 0, 22 * 60),
+            Some(9 * 60 * 60_000)
+        );
+        // 07:00 sharp: the start, fifteen hours on.
+        assert_eq!(
+            next_change(&switches, &[], 0, 7 * 60),
+            Some(15 * 60 * 60_000)
+        );
+    }
+
+    #[test]
+    fn the_clocks_lead_is_read_off_the_local_minute() {
+        // 12:00 UTC.
+        let noon = 12 * 60 * 60_000;
+        assert_eq!(offset_minutes(12 * 60, noon), 0);
+        assert_eq!(offset_minutes(15 * 60, noon), 180);
+        assert_eq!(offset_minutes(17 * 60 + 30, noon), 330);
+        assert_eq!(offset_minutes(4 * 60, noon), -480);
+        // +13:00 and -11:00 show the same minute; either gives the same
+        // time of day.
+        assert_eq!(offset_minutes(60, noon), -660);
+        assert_eq!(local_minute(noon, -660), local_minute(noon, 780));
+        // Read a minute apart across the turn of a minute.
+        assert_eq!(offset_minutes(15 * 60 + 1, noon), 180);
+        assert_eq!(offset_minutes(14 * 60 + 59, noon), 180);
+    }
+
+    #[test]
+    fn a_time_is_shown_on_the_users_clock() {
+        let three = 15 * 60 * 60_000;
+        assert_eq!(local_minute(three, 0), 15 * 60);
+        assert_eq!(local_minute(three, 180), 18 * 60);
+        assert_eq!(local_minute(three, -16 * 60), 23 * 60);
+        assert_eq!(local_minute(three, 10 * 60), 60);
+        assert_eq!(clock_text(15 * 60, false), "15:00");
+        assert_eq!(clock_text(7 * 60 + 5, false), "07:05");
+        assert_eq!(clock_text(15 * 60, true), "3:00 PM");
+        assert_eq!(clock_text(5, true), "12:05 AM");
+        assert_eq!(clock_text(12 * 60, true), "12:00 PM");
+    }
+
+    #[test]
+    fn a_switch_windows_did_not_take_is_tried_again_later_not_at_once() {
+        let mut moments = afternoon();
+        let actions = moments.on(clock(14 * 60, Some(review())));
+        assert!(actions.contains(&Action::SetQuiet(true)));
+        // Windows settled on off: the switch did not land.
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        assert!(moments.missed());
+        assert_eq!(moments.until(), None);
+        // The next look at the time tries again, without a second toast.
+        assert_eq!(
+            moments.on(clock(14 * 60 + 1, Some(review()))),
+            [Action::SetQuiet(true)]
+        );
+        assert!(!moments.missed());
+        moments.on(Event::Quiet(true));
+        assert!(moments.until().is_some());
+    }
+
+    #[test]
+    fn a_turn_off_windows_did_not_take_is_still_kaleos_to_finish() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.on(clock(15 * 60, None)), [Action::SetQuiet(false)]);
+        // Still on: the turn off did not land.
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert!(moments.missed());
+        assert_eq!(
+            moments.on(clock(15 * 60 + 1, None)),
+            [Action::SetQuiet(false)]
+        );
+        moments.on(Event::Quiet(false));
+        assert!(!moments.missed());
+        assert!(moments.on(clock(15 * 60 + 2, None)).is_empty());
+    }
+}

@@ -8,19 +8,20 @@ import {
 } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
+import { findCommands, useCommands } from "../widgets/local/commands";
 import { lookAttributes } from "../design/look";
 import { useLeave, useReportSize } from "../control/ControlCenter";
 import type {
   AppIcon,
   PanelView,
   SearchApp,
-  SearchChoice,
   SearchCore,
   SearchResults,
 } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { useIcons } from "../dock/useApps";
 import {
+  MAX_COMMANDS,
   actionsOf,
   hintOf,
   itemsOf,
@@ -31,7 +32,7 @@ import {
   viewOf,
   windowCount,
 } from "./results";
-import type { Item, View } from "./results";
+import type { Choice, Found, Item, View } from "./results";
 import "./Search.css";
 
 /** The card's height in Figma (689:64611), less where the screen has no room. */
@@ -45,8 +46,8 @@ interface SearchProps {
 
 /**
  * Start search (Figma 689:64611; docs/dock-behaviour.md, "Start search"):
- * the panel the dock's Search button opens. It finds apps, open windows
- * and calculations as you type, and lists the dock's pinned apps before
+ * the panel the dock's Search button opens. It finds apps, open windows,
+ * Kaleo's own commands and calculations as you type, and lists the dock's pinned apps before
  * you do. Esc, a click elsewhere or a choice closes it.
  */
 export function Search({ core }: SearchProps) {
@@ -134,6 +135,26 @@ function useResults(core: SearchCore, query: string, all: boolean) {
   return results;
 }
 
+const NO_COMMANDS = {};
+
+/** The Commands widget's commands `query` finds, how they stand, and a press on one. */
+function useFound(core: SearchCore, query: string) {
+  const found = useMemo(
+    () => (core.commands ? findCommands(query).slice(0, MAX_COMMANDS) : []),
+    [core.commands, query],
+  );
+  const { state, press } = useCommands(
+    core.commands ?? NO_COMMANDS,
+    found.map(({ key }) => key),
+    undefined,
+  );
+  const commands: Found[] = found.map((command) => ({
+    command,
+    state: state(command.key),
+  }));
+  return { commands, press };
+}
+
 interface CardProps {
   core: SearchCore;
   panel: PanelView;
@@ -148,17 +169,15 @@ function SearchCard({ core, panel }: CardProps) {
   const [keyed, setKeyed] = useState(false);
   const results = useResults(core, query, all);
   const iconOf = useSearchIcons(core, results);
+  const { commands, press } = useFound(core, results?.query ?? "");
   const ready = results !== null;
   const root = useReportSize(core, panel.seq, ready);
   useLeave(core, panel, root);
   const input = useRef<HTMLInputElement>(null);
   const ids = useId();
   const listId = `${ids}-list`;
-  const view = useMemo<View | null>(
-    () => (results ? viewOf(results, all) : null),
-    [results, all],
-  );
-  const items = useMemo(() => (view ? itemsOf(view) : []), [view]);
+  const view: View | null = results ? viewOf(results, all, commands) : null;
+  const items = view ? itemsOf(view) : [];
   const at = items.length === 0 ? -1 : Math.min(selected, items.length - 1);
   const current = at >= 0 ? items[at] : undefined;
   const optionId = (item: Item) => `${ids}-${item.id}`;
@@ -187,10 +206,18 @@ function SearchCard({ core, panel }: CardProps) {
   }, [close]);
 
   const choose = useCallback(
-    (choice: SearchChoice) => {
-      void core.choose(choice);
+    (choice: Choice) => {
+      if (choice.kind !== "command") {
+        void core.choose(choice);
+        return;
+      }
+      // Search closes once it is done, and stays for a question or a
+      // command Windows refused.
+      void press(choice.key).then((came) => {
+        if (came === "done") close();
+      });
     },
-    [core],
+    [core, press, close],
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -371,7 +398,7 @@ function SearchCard({ core, panel }: CardProps) {
           aria-expanded={items.length > 0}
           aria-controls={listId}
           aria-activedescendant={current ? optionId(current) : undefined}
-          placeholder="Search apps and windows"
+          placeholder="Search apps, windows and commands"
           spellCheck={false}
           autoComplete="off"
           value={query}
@@ -459,10 +486,17 @@ function Picture({
       </span>
     );
   }
+  if (item.kind === "command") {
+    return (
+      <span className="search-kind" data-size={size}>
+        <Icon name={item.found.command.icon} size={size === 48 ? 24 : 16} />
+      </span>
+    );
+  }
   if (icon)
     return (
       <img
-        className="search-icon"
+        className="search-app"
         src={icon}
         alt=""
         width={size}
@@ -476,7 +510,7 @@ function Picture({
 interface DetailsProps {
   item: Item;
   iconOf: (key: string) => string | undefined;
-  onChoose: (choice: SearchChoice) => void;
+  onChoose: (choice: Choice) => void;
 }
 
 /** The pane beside the results (Figma 689:65104): what the row is and what can be done with it. */
@@ -503,6 +537,22 @@ function Details({ item, iconOf, onChoose }: DetailsProps) {
           <span className="search-calc-expression">{item.calc.expression}</span>
           <span className="search-calc-result">{item.calc.result}</span>
         </div>
+        <div className="search-actions">{buttons}</div>
+      </div>
+    );
+  }
+  if (item.kind === "command") {
+    const { command, state } = item.found;
+    return (
+      <div className="search-details">
+        <div className="search-detail-head">
+          <Picture item={item} icon={undefined} size={48} />
+          <span className="search-detail-name">{command.name}</span>
+          <span className="search-detail-sub">
+            {state.said ?? (state.on ? "On" : command.words)}
+          </span>
+        </div>
+        <div className="search-divider" />
         <div className="search-actions">{buttons}</div>
       </div>
     );
@@ -563,7 +613,7 @@ function NoResults({ query }: { query: string }) {
       <span className="search-none-title">{`No results for “${query}”`}</span>
       <p className="search-none-text">
         Check the spelling, or try an app or window name. Search covers the apps
-        in your Start menu and the windows you have open.
+        in your Start menu, the windows you have open and Kaleo’s commands.
       </p>
     </div>
   );

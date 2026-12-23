@@ -156,6 +156,13 @@
   color: var(--kd-accent-on-tile);
 }
 
+/* On the accent, a tile takes the row's own ink. */
+.search-row[data-selected] .search-kind {
+  border-color: currentColor;
+  background: none;
+  color: inherit;
+}
+
 .search-row[data-keyed],
 .search-tile[data-keyed] {
   border-color: var(--kd-accent-mark);
@@ -188,7 +195,8 @@
   background: var(--kd-fill-well-strong);
 }
 
-.search-icon {
+/* Not `.search-icon`: that is the dock's Search button (dock/Apps.css). */
+.search-app {
   flex: none;
   object-fit: contain;
 }

@@ -245,7 +245,7 @@ describe("Month", () => {
         hear = heard;
         return Promise.resolve(() => undefined);
       },
-      connect: () => Promise.resolve(null),
+      connect: () => Promise.resolve("notLoaded"),
       paste: () => Promise.resolve(null),
       remove: () => Promise.resolve(),
       ...more,
@@ -302,7 +302,7 @@ describe("Month", () => {
   });
 
   it("without a calendar takes the link from the clipboard, and says when it fails", async () => {
-    const connect = vi.fn<MonthCore["connect"]>(() => Promise.resolve(null));
+    const connect = vi.fn<MonthCore["connect"]>(() => Promise.resolve("notLoaded"));
     const { month } = link(view([], { connected: false }), { connect, paste: () => Promise.resolve("https://example.com/a.ics") });
     show(month);
     await pass();
@@ -310,14 +310,18 @@ describe("Month", () => {
     await pass();
     expect(connect).toHaveBeenCalledWith("https://example.com/a.ics");
     expect(text()).toContain("That link did not load.");
-    connect.mockResolvedValueOnce(view([]));
+    connect.mockResolvedValueOnce("notSaved");
+    press("Try again");
+    await pass();
+    expect(text()).toContain("Couldn’t save the link. Try again.");
+    connect.mockResolvedValueOnce("connected");
     press("Try again");
     await pass();
     expect(screen.queryByLabelText("Secret iCal link")).toBeNull();
   });
 
   it("opens an empty form when the clipboard has no link", async () => {
-    const connect = vi.fn<MonthCore["connect"]>(() => Promise.resolve(null));
+    const connect = vi.fn<MonthCore["connect"]>(() => Promise.resolve("notLoaded"));
     show(link(view([], { connected: false }), { connect }).month);
     await pass();
     press("Paste calendar link");
@@ -326,6 +330,20 @@ describe("Month", () => {
     expect(connect).not.toHaveBeenCalled();
     press("Back");
     expect(text()).toContain("Add your calendar");
+  });
+
+  it("says when a removed calendar's link could not be deleted", async () => {
+    show(link(view([], { connected: false, linkLeft: "unused" })).month);
+    await pass();
+    expect(text()).toContain("Calendar removed, but its link couldn’t be deleted from this PC.");
+  });
+
+  it("doesn't ask for a calendar when the link can't be read", async () => {
+    show(link(view([], { connected: false, linkLeft: "unread" })).month);
+    await pass();
+    expect(text()).toContain("can’t read your calendar link right now");
+    expect(text()).not.toContain("Add your calendar");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("removes the link from the form behind the month's name", async () => {

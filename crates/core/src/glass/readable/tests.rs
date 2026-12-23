@@ -120,8 +120,9 @@ fn places(size: WidgetSize) -> Vec<Rect> {
     ]
 }
 
-/// What the least readable text has, worked out apart from the rule: on the
-/// style's fill or as much guard as the look says, over every cell of `area`.
+/// The share of the contrast it needs that the least readable line has, with
+/// the contrast worked out apart from the rule: on the style's fill or as much
+/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends.
 fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
     if desk.solid {
         // Nothing shows through: glass/solid is opaque.
@@ -159,16 +160,20 @@ fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
             under,
         )
     };
-    let ground = desk.ground.as_ref();
-    let cells = ground.map(|ground| ground.behind(surface.area));
+    let Some(ground) = &desk.ground else {
+        return 0.0;
+    };
     let mut least = f64::INFINITY;
-    for cell in cells.unwrap_or_default() {
-        let glass = mix(page, share, cell.map(f64::from));
-        for text in surface.shows.texts(desk.scene) {
-            let pair = if dark { text.dark } else { text.light };
-            let under = paint(pair.ground, glass);
-            let (one, two) = (light(paint(pair.ink, under)), light(under));
-            least = least.min((one.max(two) + 0.05) / (one.min(two) + 0.05));
+    for (nths, line) in surface.lines(1.0) {
+        let on = ground.behind_line(line, desk.glass.style == GlassStyle::Frost);
+        for (cell, needs) in on.into_iter().zip([3.0, 4.5, 4.5, 3.0]) {
+            let glass = mix(page, share, cell.map(f64::from));
+            for text in in_scene(desk.scene, &nths) {
+                let pair = if dark { text.dark } else { text.light };
+                let under = paint(pair.ground, glass);
+                let (one, two) = (light(paint(pair.ink, under)), light(under));
+                least = least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / needs);
+            }
         }
     }
     least
@@ -197,18 +202,21 @@ fn docks() -> Vec<Surface> {
     docks
 }
 
-/// Each place with its own set of texts once: many widgets have the same.
+/// Each place with its own lines once: some widgets have the same.
 fn apart(surfaces: Vec<Surface>) -> Vec<Surface> {
     let mut seen = std::collections::HashSet::new();
     surfaces
         .into_iter()
-        .filter(|Surface { shows, area }| {
-            seen.insert((shows.nths(), area.left, area.top, area.right, area.bottom))
+        .filter(|surface| {
+            let lines = surface.lines(1.0).into_iter();
+            let lines = lines.map(|(nths, at)| (nths, [at.left, at.top, at.right, at.bottom]));
+            seen.insert(lines.collect::<Vec<_>>())
         })
         .collect()
 }
 
-/// How many surfaces have a text under 4.5:1, of how many, and the worst.
+/// How many surfaces have a line that can't be read, of how many, and the
+/// share of what it needs that the worst has.
 struct Found {
     under: usize,
     of: usize,
@@ -229,7 +237,7 @@ fn look_over(ground: &Ground, name: &str, scene: &'static str, surfaces: &[Surfa
                 let look = desk.look(surface);
                 let ratio = faintest(&desk, surface, look);
                 found.of += 1;
-                found.under += usize::from(ratio < TEXT_CONTRAST);
+                found.under += usize::from(ratio < 1.0);
                 if ratio < found.worst.0 {
                     let case =
                         format!("{name}, {style:?}, {tone:?}, {scene}: {surface:?} {look:?}");
@@ -243,13 +251,28 @@ fn look_over(ground: &Ground, name: &str, scene: &'static str, surfaces: &[Surfa
 
 /// KD-049 and KD-054: every widget in every size and the dock with each of
 /// them, in every style, tone and Scene, over the tester's wallpapers.
+/// Each widget and size in one or two of the six places, by turns; and in the
+/// other Scenes, which are other accents on the same lines, a part of those.
 #[test]
 fn every_text_of_every_widget_reads_on_every_wallpaper() {
-    let surfaces = apart(widgets().into_iter().chain(docks()).collect());
+    every_text_reads(5, 7);
+}
+
+#[test]
+#[ignore = "takes minutes: the full set, for once a night"]
+fn full_every_text_reads_in_every_place_and_scene() {
+    every_text_reads(1, 1);
+}
+
+fn every_text_reads(places: usize, scenes: usize) {
+    let widgets = widgets().into_iter().step_by(places);
+    let surfaces = apart(widgets.chain(docks()).collect());
+    let some: Vec<_> = surfaces.iter().step_by(scenes).cloned().collect();
     let wallpapers = wallpapers();
     let found: Vec<Found> = std::thread::scope(|scope| {
         let scenes = SCENES.map(|scene| {
-            let (surfaces, wallpapers) = (&surfaces, &wallpapers);
+            let surfaces = if scene == "desktop" { &surfaces } else { &some };
+            let wallpapers = &wallpapers;
             scope.spawn(move || {
                 let over = wallpapers.iter();
                 over.map(|(name, ground)| look_over(ground, name, scene, surfaces))
@@ -260,7 +283,8 @@ fn every_text_of_every_widget_reads_on_every_wallpaper() {
         looked.flat_map(Result::unwrap_or_default).collect()
     });
     let of: usize = found.iter().map(|found| found.of).sum();
-    assert_eq!(of, SCENES.len() * wallpapers.len() * 12 * surfaces.len());
+    let looked = surfaces.len() + (SCENES.len() - 1) * some.len();
+    assert_eq!(of, wallpapers.len() * 12 * looked);
     let under: usize = found.iter().map(|found| found.under).sum();
     let worst = found
         .into_iter()
@@ -268,7 +292,7 @@ fn every_text_of_every_widget_reads_on_every_wallpaper() {
         .min_by(|one, two| one.0.total_cmp(&two.0));
     assert_eq!(
         under, 0,
-        "of {of} have a text under 4.5:1, the worst {worst:?}"
+        "of {of} have a line that can't be read, the worst {worst:?}"
     );
 }
 

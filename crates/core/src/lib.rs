@@ -9,6 +9,7 @@
 //! - [`settings`]: versioned, migrated, crash-safe settings.
 //! - [`diagnostics`]: the text behind "Copy diagnostics".
 
+pub mod adapters;
 pub mod alt_tab;
 pub mod appbar;
 pub mod apps;
@@ -22,6 +23,7 @@ pub mod cover;
 pub mod cpu;
 pub mod diagnostics;
 pub mod end_task;
+pub mod feedback;
 pub mod flyout;
 pub mod glass;
 pub mod hang;
@@ -32,10 +34,12 @@ pub mod keep_awake;
 pub mod license;
 pub mod media;
 pub mod menu;
+pub mod moments;
 pub mod notes;
 pub mod notifications;
 pub mod online;
 pub mod page_crash;
+pub mod patient;
 pub mod peek;
 pub mod preview;
 pub mod ram;

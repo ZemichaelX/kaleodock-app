@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GlassLook } from "../ipc/core";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
@@ -322,6 +323,60 @@ describe("Kaleo's toast", () => {
         await Promise.resolve();
       });
     };
+
+    it("takes its tone from what is behind it, as the core tells it, and says when it has drawn it", async () => {
+      // KD-070: over a light window the toast kept the dock's dark tone,
+      // pale words on pale glass.
+      const frames: FrameRequestCallback[] = [];
+      vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+      const { toast, show } = core();
+      let tell: ((look: GlassLook) => void) | undefined;
+      const lookDrawn = vi.fn(() => Promise.resolve());
+      const { container } = render(
+        <ToastWindow
+          core={{
+            ...toast,
+            onLook: (listener) => {
+              tell = listener;
+              return Promise.resolve(() => undefined);
+            },
+            lookDrawn,
+          }}
+        />,
+      );
+      await settle();
+      const stage = container.querySelector(".note-toast-stage");
+      // Told nothing yet: the page keeps the tone its window was given.
+      expect(stage?.getAttribute("data-tone")).toBeNull();
+      show(NOTE);
+      act(() => {
+        tell?.({ dark: false, guard: 0 });
+      });
+      expect(stage?.getAttribute("data-tone")).toBe("light");
+      expect(stage?.hasAttribute("data-guarded")).toBe(false);
+      // The core hears only after the frame that carries the look: the
+      // window shows once it has.
+      expect(lookDrawn).not.toHaveBeenCalled();
+      act(() => {
+        frames.splice(0).forEach((run) => {
+          run(0);
+        });
+      });
+      expect(lookDrawn).toHaveBeenCalledTimes(1);
+      // A dark window comes under it while it shows, a mixed one after.
+      act(() => {
+        tell?.({ dark: true, guard: 62 });
+      });
+      expect(stage?.getAttribute("data-tone")).toBe("dark");
+      expect(stage?.hasAttribute("data-guarded")).toBe(true);
+      expect(stage?.getAttribute("style")).toContain("--kd-guard: 62%");
+      act(() => {
+        frames.splice(0).forEach((run) => {
+          run(0);
+        });
+      });
+      expect(lookDrawn).toHaveBeenCalledTimes(2);
+    });
 
     beforeEach(() => {
       // jsdom lays nothing out: the toast is 360 x 140 at (32, 108).

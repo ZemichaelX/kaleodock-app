@@ -1280,6 +1280,24 @@ $scenarios['start-toggle'] = @{
     }
 }
 
+# The strip at the dock's far end: the desktop is what is in front, then
+# the window that was. The dock stays on screen, and what is restored was
+# never closed (the same window).
+$scenarios['show-desktop'] = @{
+    Apps = @('ProbeB', 'ProbeA')
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        Set-Front $a
+        $at = Get-RestCentre '^Show desktop$'
+        Click-At $at
+        Wait-Stable { (Get-WindowClass (Get-Front)) -in 'WorkerW', 'Progman' } 'a click shows the desktop' 4000 400
+        Expect ([KaleoCi.Native]::IsWindowVisible((Get-DockHwnd))) 'the dock stays on screen'
+        Click-At $at
+        Wait-Stable { Test-InFront $a } 'the next click brings the windows back' 4000 400
+    }
+}
+
 # Start search (docs/dock-behaviour.md, "Start search"): typed into as a
 # person types, with SendInput's Unicode characters, so the runner's
 # keyboard layout doesn't matter. The results are read with UI Automation
