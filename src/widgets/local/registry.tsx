@@ -27,6 +27,8 @@ import { HeadphonesWidget } from "./HeadphonesWidget";
 import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
 import { MonthWidget } from "./MonthWidget";
+import { NotificationsWidget } from "../../notifications/NotificationsWidget";
+import { UNREAD } from "../../notifications/widgetCore";
 import { MicLevelWidget } from "./MicLevelWidget";
 import { MiniPlayerWidget } from "./MiniPlayerWidget";
 import { NetworkWidget } from "./NetworkWidget";
@@ -445,6 +447,10 @@ export const LOCAL = {
   micLevel: {
     name: "Mic level",
     Face: ({ size, core }) => <MicLevelWidget size={size} core={core} />,
+  },
+  notifications: {
+    name: "Notifications",
+    Face: ({ size, calendar, core }) => <NotificationsWidget size={size} calendar={calendar} core={core.notifications ?? UNREAD} />,
   },
   referenceImage: {
     name: "Reference image",

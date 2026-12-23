@@ -109,7 +109,12 @@ function Rows({
   return (
     <ul className="nw-rows">
       {rows.map((row) => (
-        <li key={`${row.key.from}:${String(row.key.id)}`} className="nw-row">
+        <li
+          key={`${row.key.from}:${String(row.key.id)}`}
+          className="nw-row"
+          // Whose it is, which only the icon shows, and its parts apart.
+          aria-label={[row.app, row.title, words(row.atMs, today), row.body].filter(Boolean).join(", ")}
+        >
           <Face core={core} row={row} px={24} />
           <span className="nw-words">
             <span className="nw-top">
@@ -245,7 +250,7 @@ export function NotificationsWidget({ size, calendar, core, view: fixed, today: 
   );
 }
 
-/** "Do Not Disturb holds alerts until 22:00", or without a time when it has no end of its own. */
+/** "Do not disturb holds alerts until 22:00", or without a time when it has no end of its own. */
 function Quiet({
   until,
   words,
@@ -259,7 +264,7 @@ function Quiet({
     <span className="kl-note kd-w-caption nw-quiet">
       <Glyph name="bell-off" size={16} />
       <span className="kl-cut">
-        {until === null ? "Do Not Disturb holds alerts" : `Do Not Disturb holds alerts until ${words(until, today)}`}
+        {until === null ? "Do not disturb holds alerts" : `Do not disturb holds alerts until ${words(until, today)}`}
       </span>
     </span>
   );

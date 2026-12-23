@@ -132,6 +132,7 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   currencyConverter: { category: "Money", text: "An amount in another currency." },
   headlines: { category: "News", text: "The latest from the sites you add." },
   rssFeed: { category: "News", text: "New posts from the feeds you follow." },
+  notifications: { category: "News", text: "The notifications you haven’t cleared yet." },
   readLater: { category: "News", text: "Links to read when you have time." },
   calendarToday: { category: "Time", text: "Today’s events in the calendar you link." },
   weekAgenda: { category: "Time", text: "The week ahead in the calendar you link." },

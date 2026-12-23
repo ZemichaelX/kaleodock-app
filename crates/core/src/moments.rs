@@ -93,6 +93,12 @@ pub enum Event {
     EndFocus,
     /// The toast's "Keep it on".
     KeepFocus,
+    /// What Kaleo just asked for won't come: the moment is over, but the
+    /// Scene that is on keeps Do Not Disturb on, and it is the Scene's now.
+    KeptByScene,
+    /// The Scene that turned Do Not Disturb on is left while a moment holds
+    /// it ([`Moments::holds`]): it stays on, and is the moment's now.
+    LeftByScene,
     /// The user changed a switch or the hours.
     Switches(Switches),
     /// The dock is quitting.
@@ -222,6 +228,14 @@ impl Moments {
                 }
                 self.settle(&mut actions);
             }
+            Event::KeptByScene => {
+                self.asked = None;
+                self.missed = false;
+            }
+            Event::LeftByScene => {
+                self.ours = self.is_on();
+                self.settle(&mut actions);
+            }
             Event::Call(on) => self.call_changed(on, &mut actions),
             Event::Music(playing) => {
                 // Played again during the call: the user wants it on.
@@ -278,6 +292,12 @@ impl Moments {
         }
         self.holds_hours()
             .then_some(Until::Hours(self.switches.quiet_to))
+    }
+
+    /// A moment that is on wants Do Not Disturb, whoever turned it on.
+    #[must_use]
+    pub fn holds(&self) -> bool {
+        self.holds_meeting() || self.holds_hours()
     }
 
     /// Do Not Disturb is on, or about to be: what Kaleo asked for counts
@@ -725,6 +745,42 @@ mod tests {
         // The meeting ends: still night, still on.
         assert!(moments.on(clock(23 * 60 + 30, None)).is_empty());
         assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+    }
+
+    /// Quiet hours turned it on, Night came on since, and at 7:00 the hours
+    /// end: Night keeps it.
+    #[test]
+    fn a_scene_that_wants_quiet_keeps_it_when_the_moment_ends() {
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        moments.on(Event::Quiet(true));
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+        assert!(moments.on(Event::KeptByScene).is_empty());
+        assert!(!moments.missed(), "nothing to try again");
+        assert!(moments.on(clock(7 * 60 + 1, None)).is_empty());
+        // Left later on, the Scene switches it off: not the user's doing
+        // for the hours to come.
+        moments.on(Event::Quiet(false));
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    /// Night turned it on, and is left inside quiet hours: they keep it.
+    #[test]
+    fn a_moment_keeps_quiet_when_the_scene_is_left() {
+        let mut moments = afternoon();
+        moments.on(Event::Quiet(true));
+        assert!(!moments.holds());
+        assert!(moments.on(clock(22 * 60, None)).is_empty(), "on already");
+        assert!(moments.holds());
+        assert!(moments.on(Event::LeftByScene).is_empty());
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+        moments.on(Event::Quiet(false));
+        // Not one the user has switched by hand.
+        moments.on(clock(22 * 60, None));
+        moments.on(Event::Quiet(true));
+        moments.on(Event::Quiet(false));
+        assert!(!moments.holds());
     }
 
     #[test]

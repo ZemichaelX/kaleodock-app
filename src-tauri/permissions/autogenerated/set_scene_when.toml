@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-scene-when"
+description = "Enables the set_scene_when command without any pre-configured scope."
+commands.allow = ["set_scene_when"]
+
+[[permission]]
+identifier = "deny-set-scene-when"
+description = "Denies the set_scene_when command without any pre-configured scope."
+commands.deny = ["set_scene_when"]

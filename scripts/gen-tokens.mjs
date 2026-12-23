@@ -259,6 +259,11 @@ pub const INK_LIGHT: [u8; 4] = ${rgba(toneHex("ink/primary", "Light"))};
 pub const INK_DARK: [u8; 4] = ${rgba(toneHex("ink/primary", "Dark"))};
 pub const GLASS_CLEAR_LIGHT: [u8; 4] = ${rgba(toneHex("glass/clear", "Light"))};
 pub const GLASS_CLEAR_DARK: [u8; 4] = ${rgba(toneHex("glass/clear", "Dark"))};
+/// The fills of Prism and Frost, as RGBA.
+pub const GLASS_PRISM_LIGHT: [u8; 4] = ${rgba(toneHex("glass/prism", "Light"))};
+pub const GLASS_PRISM_DARK: [u8; 4] = ${rgba(toneHex("glass/prism", "Dark"))};
+pub const GLASS_FROST_LIGHT: [u8; 4] = ${rgba(toneHex("glass/frost", "Light"))};
+pub const GLASS_FROST_DARK: [u8; 4] = ${rgba(toneHex("glass/frost", "Dark"))};
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = ${rgba(toneHex("glass/guard", "Light"))};
 pub const GLASS_GUARD_DARK: [u8; 4] = ${rgba(toneHex("glass/guard", "Dark"))};
