@@ -64,7 +64,10 @@ pub fn tell(file: File) {
         files.len() == 1
     };
     if file == File::NewerSettings {
-        tracing::info!(?file, "a newer version wrote the file: this run leaves it alone");
+        tracing::info!(
+            ?file,
+            "a newer version wrote the file: this run leaves it alone"
+        );
     } else {
         tracing::warn!(?file, "a file couldn't be read: this run leaves it alone");
     }
@@ -86,7 +89,10 @@ pub fn tell(file: File) {
             let source = kaleo_core::notifications::Source::Trial;
             crate::notifications::post(source, title, text, Vec::new());
             if words(&[File::NewerSettings]).0 == title {
-                tracing::info!(?files, "the user was told that they are from a newer version");
+                tracing::info!(
+                    ?files,
+                    "the user was told that they are from a newer version"
+                );
             } else {
                 tracing::info!(?files, "the user was told that they couldn't be read");
             }
