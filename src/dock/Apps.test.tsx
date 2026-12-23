@@ -89,6 +89,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
       Promise.resolve(),
     ),
     openMoreApps: vi.fn<DockCore["openMoreApps"]>(() => Promise.resolve()),
+    reportBehind: vi.fn<DockCore["reportBehind"]>(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
     openSearch: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
@@ -954,6 +955,93 @@ describe("more apps than the dock has room for (KD-072)", () => {
     await settle();
     expect(slots()).toHaveLength(18);
     expect(screen.queryByRole("button", { name: /^More apps/ })).toBeNull();
+  });
+
+  it("tells the core which apps it holds, whenever that changes (KD-085)", async () => {
+    glassOf(400);
+    const { core, emitApps } = fakeCore(many);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const apps = slots().length - 3;
+    const keys = (from: DockAppInfo[]) => from.map((app) => app.key);
+    expect(core.reportBehind).toHaveBeenLastCalledWith(keys(many.slice(apps)), []);
+    const calls = core.reportBehind.mock.calls.length;
+    // An app in the dock closed: the first one behind the button comes back.
+    const left = many.slice(1);
+    act(() => {
+      emitApps(left);
+    });
+    expect(core.reportBehind).toHaveBeenLastCalledWith(keys(left.slice(apps)), []);
+    // The same apps again: nothing to tell.
+    act(() => {
+      emitApps(left.map((app) => ({ ...app, active: app.key === "app3" })));
+    });
+    expect(core.reportBehind).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("makes room for a new app at once, before its icon shows (KD-087)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Room for 18 slots at full size and no more.
+      glassOf(18 * 44);
+      const { core, emitApps } = fakeCore(many);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const scale = () => Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+      expect(scale()).toBe(1);
+      act(() => {
+        emitApps([...many, { ...notepad, key: "new", name: "New" }]);
+      });
+      const slot = document.querySelector<HTMLElement>('li[data-slot="new"]');
+      expect(slot?.dataset.entering).toBe("true");
+      expect(scale() * 19).toBeLessThanOrEqual(18.001);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["bottom", 1216],
+    ["left", 656],
+  ] as const)("puts tray icons without room behind the arrow, last first, on the %s edge (KD-084)", async (edge, long) => {
+    glassOf(long);
+    const side = edge === "left";
+    const { core } = fakeCore(many);
+    const Glass = ({ icons }: { icons: number[] }) => (
+      <nav>
+        <Apps core={core} edge={edge} />
+        <div className="tray">
+          <div className="mirrors">
+            <button className="overflow" />
+            {icons.map((id) => (
+              <button key={id} data-icon-id={id} />
+            ))}
+          </div>
+        </div>
+      </nav>
+    );
+    // The arrow and the icons 48 px apart, then 208 px of tiles.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const seen = [...document.querySelectorAll(".overflow, [data-icon-id]:not([data-dropped])")];
+      const at = seen.indexOf(this) * 48;
+      const size = this.classList.contains("tray") ? seen.length * 48 + 208 : 40;
+      return side ? new DOMRect(0, at, 40, size) : new DOMRect(at, 0, size, 40);
+    });
+    const ids = Array.from({ length: 24 }, (_, at) => at + 1);
+    const { rerender } = render(<Glass icons={ids} />);
+    await settle();
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-icon-id]:not([data-dropped])")].map((icon) => Number(icon.dataset.iconId));
+    expect(shown()).toEqual(ids.slice(0, shown().length));
+    expect(shown().length).toBeGreaterThanOrEqual(4);
+    expect(shown().length).toBeLessThan(24);
+    const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+    expect(slots().length * 44 * scale + (shown().length + 1) * 48 + 208).toBeLessThanOrEqual(long + 0.001);
+    expect(core.reportBehind.mock.lastCall?.[1]).toEqual(ids.slice(shown().length));
+    // One that is behind the arrow goes: Hidden icons has to know.
+    rerender(<Glass icons={ids.slice(0, -1)} />);
+    await settle();
+    expect(core.reportBehind.mock.lastCall?.[1]).toEqual(ids.slice(shown().length, -1));
   });
 
   it("shows what the apps behind it want", async () => {

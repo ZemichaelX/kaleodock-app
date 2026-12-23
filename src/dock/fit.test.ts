@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fitApps, LEAST_SLOT_PX } from "./fit";
+import { fitApps, KEPT_ICONS, LEAST_SLOT_PX } from "./fit";
 import type { Room } from "./fit";
 
 /** What the apps take along the dock once fitted, "More apps" included. */
@@ -9,11 +9,11 @@ function taken(room: Room) {
   return scale * (slots * room.slot + (slots - 1) * room.gap);
 }
 
-const medium = { slot: 44, gap: 6, opening: 0 };
+const medium = { slot: 44, gap: 6, icons: 0, icon: 48 };
 
 describe("fitting the apps", () => {
   it("keeps full size while there is room", () => {
-    expect(fitApps({ ...medium, free: 1200, apps: 16 })).toEqual({ scale: 1, shown: 16 });
+    expect(fitApps({ ...medium, free: 1200, apps: 16 })).toEqual({ scale: 1, shown: 16, icons: 0 });
   });
 
   it("shrinks the slots before it hides any app", () => {
@@ -26,7 +26,7 @@ describe("fitting the apps", () => {
     for (const slot of [34, 44, 54]) {
       for (let free = 110; free <= 2000; free += 7) {
         for (let apps = 0; apps <= 60; apps += 3) {
-          const room = { slot, gap: slot / 11, opening: 0, free, apps };
+          const room = { slot, gap: slot / 11, icons: 0, icon: 48, free, apps };
           expect(taken(room), JSON.stringify(room)).toBeLessThanOrEqual(free + 0.001);
           expect(fitApps(room).scale * slot).toBeGreaterThanOrEqual(Math.min(LEAST_SLOT_PX, slot) - 0.001);
         }
@@ -52,13 +52,63 @@ describe("fitting the apps", () => {
     }
   });
 
-  it("doesn't count a slot that is still opening", () => {
-    const free = 18 * 44 + 17 * 6;
-    expect(fitApps({ ...medium, free, apps: 17, opening: 1 })).toEqual({ scale: 1, shown: 17 });
-    expect(fitApps({ ...medium, free, apps: 17 }).scale).toBeLessThan(1);
+  it("shows every app and icon where nothing has a size", () => {
+    expect(fitApps({ slot: 0, gap: 0, free: 0, apps: 5, icons: 3, icon: 0 })).toEqual({ scale: 1, shown: 5, icons: 3 });
+  });
+});
+
+// KD-084: the clock went off the glass with 8 icons on a side dock at 150%
+// and with 24 on the bottom one.
+describe("other programs' tray icons", () => {
+  /** What the arrow, the four tiles and the clock take with `icons` tray icons before them. */
+  const tray = (icons: number) => 48 + icons * 48 + 3 * 48 + 40 + 24;
+  const dock = (long: number, apps: number, icons: number): Room => ({
+    ...medium,
+    free: long - 20 - tray(icons),
+    apps,
+    icons,
   });
 
-  it("shows every app where nothing has a size", () => {
-    expect(fitApps({ slot: 0, gap: 0, free: 0, apps: 5, opening: 0 })).toEqual({ scale: 1, shown: 5 });
+  it("keeps the arrow, the tray and the clock on the glass, whatever there is", () => {
+    for (const long of [416, 656, 1216, 1856]) {
+      for (let apps = 0; apps <= 40; apps += 4) {
+        for (let icons = 0; icons <= 30; icons += 1) {
+          const room = dock(long, apps, icons);
+          const fit = fitApps(room);
+          const all = taken(room) + tray(fit.icons) + 20;
+          expect(all, JSON.stringify({ long, ...room, ...fit })).toBeLessThanOrEqual(long + 0.001);
+        }
+      }
+    }
+  });
+
+  it("gives up room in order: slots, icons over four, apps, the last four icons", () => {
+    // Slots shrink before any icon goes.
+    const slots = fitApps(dock(1216, 12, 6));
+    expect(slots).toMatchObject({ shown: 12, icons: 6 });
+    expect(slots.scale).toBeLessThan(1);
+    // Then icons, down to four, before any app does.
+    const icons = fitApps(dock(1216, 16, 12));
+    expect(icons.shown).toBe(16);
+    expect(icons.icons).toBeLessThan(12);
+    expect(icons.icons).toBeGreaterThanOrEqual(KEPT_ICONS);
+    // Then apps, with four icons left.
+    const apps = fitApps(dock(656, 16, 8));
+    expect(apps.icons).toBe(KEPT_ICONS);
+    expect(apps.shown).toBeLessThan(16);
+    expect(apps.shown).toBeGreaterThan(0);
+    // Then the last four.
+    const last = fitApps(dock(416, 16, 8));
+    expect(last.shown).toBe(0);
+    expect(last.icons).toBeLessThan(KEPT_ICONS);
+  });
+
+  it("hides no more than it takes", () => {
+    const room = dock(1216, 16, 12);
+    const { icons } = fitApps(room);
+    const least = Math.max(0.5, LEAST_SLOT_PX / room.slot);
+    const one = 18 * room.slot + 17 * room.gap;
+    // With one more icon the slots would be too small to click.
+    expect(room.free + (12 - icons - 1) * room.icon).toBeLessThan(least * one);
   });
 });

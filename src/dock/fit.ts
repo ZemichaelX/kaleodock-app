@@ -1,4 +1,5 @@
-// How many apps the dock has room for, and how large their slots are.
+// What the dock has room for: how large the app slots are, and how many apps
+// and other programs' tray icons show.
 
 /**
  * The smallest a slot shrinks to, in CSS px: a target that can still be hit
@@ -6,19 +7,24 @@
  */
 export const LEAST_SLOT_PX = 24;
 
+/** Tray icons that stay until every app has gone behind "More apps". */
+export const KEPT_ICONS = 4;
+
 /** Start, Search and "More apps" take a slot each. */
 const OWN_SLOTS = 2;
 const MORE_SLOT = 1;
 
 export interface Room {
-  /** The room for the apps along the dock, in CSS px. */
+  /** The room for the apps along the dock with every tray icon in it, in CSS px. */
   free: number;
   /** A slot and the gap between two at full size, in CSS px. */
   slot: number;
   gap: number;
+  /** Every app, one whose icon is still to show too: its place is held. */
   apps: number;
-  /** Of those, the ones whose slot is still opening: they take room only once the glass has grown. */
-  opening: number;
+  /** Other programs' tray icons in the dock, and what each takes with its gap. */
+  icons: number;
+  icon: number;
 }
 
 export interface Fit {
@@ -26,25 +32,38 @@ export interface Fit {
   scale: number;
   /** How many apps show; the ones after them are behind "More apps". */
   shown: number;
+  /** How many tray icons show; the ones after them are behind the Hidden icons arrow. */
+  icons: number;
 }
 
 /** `slots` slots and the gaps between them at full size. */
 const length = (slots: number, { slot, gap }: Room) => slots * slot + (slots - 1) * gap;
 
 /**
- * Many apps on a small screen: the slots shrink, and at their smallest the
- * last apps go behind "More apps", as many as it takes. What comes after
- * the apps in the dock, the tray and the clock, keeps its room.
+ * More than the dock has room for: the slots shrink; at their smallest the
+ * tray icons over four go behind the Hidden icons arrow, last first; then
+ * the last apps go behind "More apps"; and then the last four tray icons.
+ * The arrow, the tray and the clock keep their room.
  */
 export function fitApps(room: Room): Fit {
-  const { free, slot, gap, apps, opening } = room;
-  if (slot <= 0) return { scale: 1, shown: apps };
+  const { slot, gap, apps, icon } = room;
+  let { free, icons } = room;
+  if (slot <= 0) return { scale: 1, shown: apps, icons };
   const least = Math.min(1, Math.max(0.5, LEAST_SLOT_PX / slot));
-  const scale = Math.min(1, Math.max(0, free) / length(OWN_SLOTS + apps - opening, room));
-  if (scale >= least) return { scale, shown: apps };
-  const slots = Math.floor((Math.max(0, free) / least + gap) / (slot + gap));
+  /** Gives icons' room to the apps until `slots` slots fit, `kept` icons at least. */
+  const makeRoom = (slots: number, kept: number) => {
+    const need = least * length(slots, room);
+    while (icons > kept && free < need) {
+      icons -= 1;
+      free += icon;
+    }
+    return free >= need;
+  };
+  const scaled = (slots: number) => Math.min(1, Math.max(least, free / length(slots, room)));
+  if (makeRoom(OWN_SLOTS + apps, KEPT_ICONS)) return { scale: scaled(OWN_SLOTS + apps), shown: apps, icons };
+  makeRoom(OWN_SLOTS + (apps > 0 ? MORE_SLOT : 0), 0);
+  const slots = Math.floor((free / least + gap) / (slot + gap));
   const shown = Math.min(apps, Math.max(0, slots - OWN_SLOTS - MORE_SLOT));
   // The slots that are left take the room there is.
-  const left = free / length(OWN_SLOTS + shown + MORE_SLOT, room);
-  return { scale: Math.min(1, Math.max(least, left)), shown };
+  return { scale: scaled(OWN_SLOTS + shown + (shown < apps ? MORE_SLOT : 0)), shown, icons };
 }

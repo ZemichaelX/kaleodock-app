@@ -29,13 +29,13 @@ export function appLabel(app: DockAppInfo): string {
   return parts.join(", ");
 }
 
-/** The longest a new app's icon waits for the glass to make room. */
+/** The longest a new app's icon waits for its slot to be drawn. */
 export const ENTER_WAIT_MS = 300;
 
 interface SlotProps {
   app: DockAppInfo;
   icon: string | undefined;
-  /** Its slot has just opened; the icon shows once the glass has room. */
+  /** Its slot has just opened; the icon shows once the others have made room. */
   entering: boolean;
   core: DockCore;
   preview: PreviewTrigger;
@@ -248,6 +248,16 @@ function moveFocus(event: KeyboardEvent<HTMLUListElement>, vertical: boolean) {
   event.stopPropagation();
 }
 
+/** What a tray icon takes along the dock with the gap to the next one, in CSS px. */
+function iconPitch(icons: readonly HTMLElement[], vertical: boolean): number {
+  const arrow = icons[0]?.parentElement?.querySelector(".overflow");
+  if (!icons[0] || !arrow) return 0;
+  // The arrow before them is as long as an icon.
+  const from = arrow.getBoundingClientRect();
+  const to = icons[0].getBoundingClientRect();
+  return vertical ? to.top - from.top : to.left - from.left;
+}
+
 interface AppsProps {
   core: DockCore;
   edge: DockPlacement["edge"];
@@ -265,6 +275,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   const list = useRef<HTMLUListElement>(null);
   /** How many apps there is room for; the rest are behind "More apps". */
   const [room, setRoom] = useState(Infinity);
+  /** Other programs' tray icons behind the Hidden icons arrow, by id. */
+  const [iconsBehind, setIconsBehind] = useState<readonly number[]>([]);
   const vertical = edge === "left" || edge === "right";
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -277,7 +289,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
 
   // A new app's slot opens first and its icon shows after, so it never
-  // draws over a neighbour while the glass grows to make room. The first
+  // draws over a neighbour while the slots shrink to make room. The first
   // list (start-up) shows at once.
   const known = useRef<Set<string> | null>(null);
   const [entering, setEntering] = useState<ReadonlySet<string>>(() => new Set());
@@ -291,8 +303,8 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     if (added.length > 0) setEntering((now) => new Set([...now, ...added]));
   }, [apps, refresh]);
 
-  // The icons show once the glass has grown (the core resizes the window
-  // to fit the new slot), or at once if it had room already.
+  // The icons show once the slots have been drawn at their new size, or the
+  // glass has changed.
   useEffect(() => {
     const glass = list.current?.parentElement;
     if (entering.size === 0 || !glass) return;
@@ -305,12 +317,9 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       const size = entry ? `${String(entry.contentRect.width)}x${String(entry.contentRect.height)}` : "";
       if (first === null) {
         first = size;
-        // Room already: show after the slot has been drawn open.
-        if (list.current?.style.getPropertyValue("--app-fit") === "1") {
-          frame = requestAnimationFrame(() => {
-            frame = requestAnimationFrame(show);
-          });
-        }
+        frame = requestAnimationFrame(() => {
+          frame = requestAnimationFrame(show);
+        });
       } else if (size !== first) {
         cancelAnimationFrame(frame);
         frame = requestAnimationFrame(show);
@@ -373,8 +382,9 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
   // whenever there is room"), then pinned widgets drop from the right, then
-  // the slots shrink to fit what is left, and at their smallest the last
-  // apps go behind "More apps": the tray and the clock always stay.
+  // the slots shrink to fit what is left, and at their smallest what still
+  // has no room goes behind "More apps" and the Hidden icons arrow (fit.ts):
+  // the arrow, the tray and the clock always stay.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -391,19 +401,21 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         ? parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
         : parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
       // Every slot is as long as the first. Worked out for all the apps, so
-      // the ones behind "More apps" count too. A slot still opening takes
-      // room only once the glass has grown: icons never shrink for a moment
-      // and pop back.
+      // the ones behind "More apps" count too, and a new one whose icon is
+      // still to show: the glass is as long as it gets, so what it takes
+      // comes from the others at once (KD-087).
       const gap = parseFloat(vertical ? getComputedStyle(element).rowGap : getComputedStyle(element).columnGap) || 0;
       const first = element.querySelector<HTMLElement>("li");
       const slot = (vertical ? first?.offsetHeight : first?.offsetWidth) ?? 0;
-      const slots = 2 + apps.length - entering.size;
+      const slots = 2 + apps.length;
       const need = slots * slot + (slots - 1) * gap;
       let free = room - padding;
       const tray = glass.querySelector<HTMLElement>(":scope > .tray");
       const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
       const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w")] : [];
       for (const tile of tiles) delete tile.dataset.dropped;
+      const icons = tray ? [...tray.querySelectorAll<HTMLElement>("[data-icon-id]")] : [];
+      for (const icon of icons) delete icon.dataset.dropped;
       const widgetsNeed = () => (widgets && !vertical ? along(widgets) : 0);
       if (tray) {
         delete tray.dataset.layout;
@@ -415,9 +427,13 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         if (last) last.dataset.dropped = "";
       }
       free -= widgetsNeed();
-      const fitted = fitApps({ free, slot, gap, apps: apps.length, opening: entering.size });
+      const fitted = fitApps({ free, slot, gap, apps: apps.length, icons: icons.length, icon: iconPitch(icons, vertical) });
       element.style.setProperty("--app-fit", String(fitted.scale));
+      const behind = icons.slice(fitted.icons);
+      for (const icon of behind) icon.dataset.dropped = "";
       setRoom(fitted.shown);
+      const ids = behind.map((icon) => Number(icon.dataset.iconId));
+      setIconsBehind((before) => (before.join() === ids.join() ? before : ids));
     };
     fit();
     const observer = new ResizeObserver(fit);
@@ -426,7 +442,20 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     // the clock's seconds or a network's name; pinned widgets come and go
     // and change width with a track's name.
     let watched: Element[] = [];
+    // One of the tray icons without room can come, go or move, and the tray
+    // stays as long as it was.
+    const icons = new MutationObserver(fit);
+    let mirrors: Element | null = null;
+    const watchIcons = () => {
+      const now = glass.querySelector(":scope > .tray > .mirrors");
+      if (now === mirrors) return;
+      mirrors = now;
+      icons.disconnect();
+      if (now) icons.observe(now, { childList: true });
+      fit();
+    };
     const watchTray = () => {
+      watchIcons();
       const now = [...glass.querySelectorAll(":scope > .tray, :scope > .dock-widgets")];
       if (now.length === watched.length && now.every((element, at) => element === watched[at])) return;
       for (const element of watched) observer.unobserve(element);
@@ -440,11 +469,18 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     return () => {
       observer.disconnect();
       children.disconnect();
+      icons.disconnect();
     };
-  }, [apps.length, entering, vertical]);
+  }, [apps.length, vertical]);
 
   const shown = apps.slice(0, room);
   const hidden = apps.slice(room);
+  // What is behind the two buttons, for their lists: "More apps" follows
+  // the dock while it is open, and Hidden icons shows the tray icons.
+  const appsBehind = JSON.stringify(hidden.map((app) => app.key));
+  useEffect(() => {
+    void core.reportBehind(JSON.parse(appsBehind) as string[], [...iconsBehind]);
+  }, [core, appsBehind, iconsBehind]);
   return (
     <>
       <ul
