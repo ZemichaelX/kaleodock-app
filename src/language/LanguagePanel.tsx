@@ -1,5 +1,7 @@
+import { useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
+import { useFirstFocus } from "../notifications/focus";
 import { layoutLabel, useLanguage } from "./languageCore";
 import type { LanguageListCore } from "./languageCore";
 import "./language.css";
@@ -11,6 +13,8 @@ interface LanguagePanelProps {
   core: LanguageListCore;
   /** A layout was picked: the panel that holds the list closes. */
   onPicked?: () => void;
+  /** Opened from the keyboard and on screen: the active layout takes the focus once the list is there. */
+  takeFocus?: boolean;
 }
 
 /** Up and Down move between the layouts; Home and End go to the ends. */
@@ -32,11 +36,16 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
  * type in it, as Win + Space does, and closes the list. "Language
  * settings" opens Windows' own page: Kaleo installs and removes nothing.
  */
-export default function LanguagePanel({ core, onPicked }: LanguagePanelProps) {
+export default function LanguagePanel({ core, onPicked, takeFocus = false }: LanguagePanelProps) {
   const view = useLanguage(core);
   const active = view.layouts.find((layout) => layout.id === view.active) ?? view.layouts[0];
+  const root = useRef<HTMLDivElement>(null);
+  // The list is loaded and read after its panel shows, so it takes the
+  // focus itself once its layouts are drawn (src/notifications/focus.ts):
+  // the active layout, the group's one tab stop.
+  useFirstFocus(root, takeFocus, view.layouts.length > 0);
   return (
-    <div className="language-list kd-glass">
+    <div ref={root} className="language-list kd-glass">
       <div className="language-head">
         <span className="language-title" id="language-title">
           Keyboard

@@ -45,6 +45,8 @@ Rules:
 - While one of Kaleo's own windows is in front (the dock was clicked, the list is open), the tile still speaks of the last other app: that is the one the user goes back to, and the one a pick is meant for.
 - The log has how many layouts there are and whether one is active. No names.
 
+- In the dock's panel the list follows the bell list's two rules (docs/notifications.md): it is never taller than the room beside the dock (five layouts show, more scroll, fewer on a short screen), and opened from the keyboard the active layout takes the focus once the list is read. Up and Down move between layouts, Home and End go to the ends.
+
 Code: `crates/core/src/language.rs` (the rules, tested), `crates/core/src/win/language.rs` (the read, the switch and the watch), `src-tauri/src/language.rs` (run time), `src/language/` (the tile and the list).
 
 ## Not yet tried on Windows

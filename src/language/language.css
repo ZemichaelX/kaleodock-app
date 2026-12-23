@@ -10,6 +10,9 @@
   flex-direction: column;
   gap: 4px;
   width: 296px;
+  /* In the dock's panel it is never taller than the room beside the dock
+     (`--panel-room`, src/control/ControlCenter.tsx): the layouts give way. */
+  max-height: var(--panel-room, none);
   padding: 16px;
   border-radius: 20px;
   color: var(--kd-ink-primary);
@@ -50,11 +53,18 @@
   letter-spacing: var(--kd-type-text-caption-tracking);
 }
 
-/* Five layouts fit; more scroll. */
+/* The head and the link keep their height at the limit. */
+.language-list > :not(.language-rows) {
+  flex: none;
+}
+
+/* Five layouts fit; more scroll, and on a short screen fewer show. */
 .language-rows {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 4px;
+  min-height: 0;
   max-height: 256px;
   overflow-y: auto;
   scrollbar-width: thin;

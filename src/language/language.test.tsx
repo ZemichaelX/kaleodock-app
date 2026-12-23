@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import LanguagePanel, { SHORTCUT } from "./LanguagePanel";
 import { LanguageTile } from "./LanguageTile";
 import { currentLayout } from "./languageCore";
@@ -176,6 +177,44 @@ describe("LanguagePanel", () => {
     expect(fake.core.openSettings).toHaveBeenCalledTimes(1);
     expect(fake.core.pick).not.toHaveBeenCalled();
     expect(onPicked).toHaveBeenCalledTimes(1);
+  });
+
+  it("opened from the keyboard, the active layout takes the focus once the list is read, not before (KD-086)", async () => {
+    let answer: ((view: LanguageView | null) => void) | undefined;
+    const fake = fakeCore();
+    fake.core.read.mockImplementation(
+      () =>
+        new Promise<LanguageView | null>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { container } = render(<LanguagePanel core={fake.core} takeFocus />);
+    await settle();
+    // Nothing is listed yet: nothing in the list has the focus.
+    expect(container.contains(document.activeElement)).toBe(false);
+    await act(async () => {
+      answer?.({ ...THREE, active: AMHARIC.id });
+      await Promise.resolve();
+    });
+    expect(document.activeElement).toBe(screen.getByRole("radio", { name: "Amharic, Ethiopic, phonetic" }));
+  });
+
+  it("opened with the mouse, nothing takes the focus", async () => {
+    const fake = fakeCore();
+    const { container } = render(<LanguagePanel core={fake.core} />);
+    await settle();
+    expect(container.contains(document.activeElement)).toBe(false);
+  });
+
+  it("is never taller than the room the panel gives it: the layouts give way (KD-081)", () => {
+    const css = readFileSync("src/language/language.css", "utf8");
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+    expect(rule(".language-list")).toContain("max-height: var(--panel-room, none)");
+    expect(rule(".language-list > :not(.language-rows)")).toContain("flex: none");
+    const rows = rule(".language-rows");
+    expect(rows).toContain("flex: 0 1 auto");
+    expect(rows).toContain("min-height: 0");
+    expect(rows).toContain("overflow-y: auto");
   });
 
   it("is one stop for Tab, and the arrows move between layouts", async () => {
