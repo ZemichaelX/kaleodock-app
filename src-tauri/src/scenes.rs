@@ -13,7 +13,8 @@ use tauri_specta::Event;
 mod win;
 #[cfg(windows)]
 pub use win::{
-    away, by_hand, configure, fullscreen, heard_quiet, on, set_keys, set_quiet, start, switch,
+    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_keys, set_quiet,
+    start, switch,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -75,10 +76,13 @@ pub struct ScenesView {
     pub keys: bool,
     /// The numbers whose key another app has.
     pub taken: Vec<u8>,
+    /// The last switch couldn't be saved, so what was on stayed on: why,
+    /// for the user.
+    pub unsaved: Option<String>,
 }
 
 impl ScenesView {
-    fn new(scenes: &ScenesSettings, taken: &[u8]) -> Self {
+    fn new(scenes: &ScenesSettings, taken: &[u8], unsaved: Option<&str>) -> Self {
         Self {
             on: scenes.on.map(Into::into),
             scenes: SceneId::ALL
@@ -90,6 +94,7 @@ impl ScenesView {
                 .collect(),
             keys: scenes.keys,
             taken: taken.to_vec(),
+            unsaved: unsaved.map(str::to_owned),
         }
     }
 }
@@ -108,7 +113,7 @@ pub fn read_scenes() -> ScenesView {
     }
     #[cfg(not(windows))]
     {
-        ScenesView::new(&ScenesSettings::default(), &[])
+        ScenesView::new(&ScenesSettings::default(), &[], None)
     }
 }
 
@@ -164,7 +169,7 @@ mod tests {
             ..ScenesSettings::default()
         };
         scenes.scene_mut(SceneId::Focus).quiet = true;
-        let view = ScenesView::new(&scenes, &[3]);
+        let view = ScenesView::new(&scenes, &[3], None);
         assert_eq!(view.on, Some(SceneName::Night));
         assert_eq!(view.taken, [3]);
         let ids: Vec<SceneId> = view.scenes.iter().map(|one| one.id.into()).collect();

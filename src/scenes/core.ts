@@ -14,6 +14,8 @@ export interface ScenesView {
   keys: boolean;
   /** The numbers whose key another app has. */
   taken: readonly number[];
+  /** The last switch couldn't be saved, so what was on stayed on: why, for the user. */
+  unsaved?: string | null;
 }
 
 export interface ScenesSource {

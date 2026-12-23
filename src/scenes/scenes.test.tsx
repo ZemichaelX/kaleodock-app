@@ -13,6 +13,7 @@ const desktop: ScenesView = {
   scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night" })),
   keys: true,
   taken: [],
+  unsaved: null,
 };
 
 function fakeCore(view: ScenesView) {
@@ -68,6 +69,17 @@ describe("Settings > Scenes", () => {
     expect(within(row("Code")).getByText("On")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to Desktop" }));
     expect(core.turnOn).toHaveBeenLastCalledWith(null);
+  });
+
+  it("says why a switch that couldn't be saved wasn't made", async () => {
+    const { heard } = await open({ ...desktop, on: "focus" });
+    const why = "Kaleo Dock can’t save your settings. Check that the disk isn’t full.";
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toBe("");
+    act(() => {
+      heard.tell?.({ ...desktop, on: "focus", unsaved: why });
+    });
+    expect(said.textContent).toBe(`Focus stayed on. ${why}`);
   });
 
   it("sets Do Not Disturb for one Scene in its options", async () => {

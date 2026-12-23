@@ -163,7 +163,7 @@ pub fn set_output(id: String) {
 /// The Do Not Disturb tile: a switch by hand, which every exit leaves as
 /// the user set it.
 pub fn set_quiet(on: bool) {
-    crate::scenes::by_hand();
+    crate::scenes::by_hand(on);
     send(Message::SetQuiet(on, Origin::Manual));
 }
 
@@ -664,7 +664,7 @@ fn log_change(before: &TrayView, after: &TrayView) {
             "tray: Do Not Disturb changed"
         );
         crate::local::quiet_until::heard(after.quiet.on, after.quiet.pending);
-        crate::scenes::heard_quiet(after.quiet.on, after.quiet.pending);
+        crate::scenes::heard_quiet(after.quiet);
     }
     if before.clock != after.clock {
         info!(

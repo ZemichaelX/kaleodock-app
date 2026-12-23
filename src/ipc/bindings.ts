@@ -3978,6 +3978,11 @@ export type ScenesView_Deserialize = {
 	keys: boolean,
 	/**  The numbers whose key another app has. */
 	taken: number[],
+	/**
+	 *  The last switch couldn't be saved, so what was on stayed on: why,
+	 *  for the user.
+	 */
+	unsaved?: string | null,
 };
 
 export type ScenesView_Serialize = {
@@ -3989,6 +3994,11 @@ export type ScenesView_Serialize = {
 	keys: boolean,
 	/**  The numbers whose key another app has. */
 	taken: number[],
+	/**
+	 *  The last switch couldn't be saved, so what was on stayed on: why,
+	 *  for the user.
+	 */
+	unsaved: string | null,
 };
 
 /**  A screen whose brightness can be set (Brightness). */

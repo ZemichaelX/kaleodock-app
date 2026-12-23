@@ -44,3 +44,11 @@
   border-top: 1px solid var(--kd-line-divider);
   border-bottom: 0;
 }
+
+.kd-scene-unsaved {
+  color: var(--kd-ink-primary);
+}
+
+.kd-scene-unsaved:empty {
+  display: none;
+}
