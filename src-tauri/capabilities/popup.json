@@ -52,6 +52,7 @@
     "allow-shelf-add",
     "allow-shelf-remove",
     "allow-shelf-clear",
+    "allow-shelf-drag",
     "allow-set-volume"
   ]
 }

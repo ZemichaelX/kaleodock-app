@@ -81,6 +81,7 @@
     "allow-shelf-add",
     "allow-shelf-remove",
     "allow-shelf-clear",
+    "allow-shelf-drag",
     "allow-read-memory",
     "allow-read-now-playing",
     "allow-read-weather",

@@ -3995,6 +3995,9 @@ pub struct ShelfItem {
     pub detail: String,
     pub glyph: ShelfGlyph,
     pub missing: bool,
+    /// The shell's small picture of an image, a `data:image/png` URL;
+    /// none for other files and where the shell has no thumbnail.
+    pub thumb: Option<String>,
 }
 
 /// The File shelf as its widget, its dock tile and its flyout draw it
@@ -4013,14 +4016,18 @@ pub struct ShelfContents {
 }
 
 #[cfg(windows)]
-impl From<kaleo_core::shelf::ShelfView> for ShelfContents {
-    fn from(view: kaleo_core::shelf::ShelfView) -> Self {
+impl ShelfContents {
+    /// The view with each image's picture (`shelf::pictures`, in the
+    /// items' order).
+    fn with_pictures(view: kaleo_core::shelf::ShelfView, pictures: Vec<Option<String>>) -> Self {
         use kaleo_core::shelf::Glyph;
+        let mut pictures = pictures.into_iter();
         Self {
             items: view
                 .items
                 .into_iter()
                 .map(|item| ShelfItem {
+                    thumb: pictures.next().flatten(),
                     path: item.path,
                     name: item.name,
                     size: item.size,
@@ -4054,10 +4061,13 @@ pub struct ShelfChanged;
 #[specta::specta]
 async fn shelf_read() -> Option<ShelfContents> {
     #[cfg(windows)]
-    return tauri::async_runtime::spawn_blocking(crate::shelf::view)
-        .await
-        .ok()
-        .map(Into::into);
+    return tauri::async_runtime::spawn_blocking(|| {
+        let view = crate::shelf::view();
+        let pictures = crate::shelf::pictures(&view);
+        ShelfContents::with_pictures(view, pictures)
+    })
+    .await
+    .ok();
     #[cfg(not(windows))]
     None
 }
@@ -4088,6 +4098,23 @@ fn shelf_remove(path: String) {
     crate::shelf::remove(&path);
     #[cfg(not(windows))]
     let _ = path;
+}
+
+/// A row of the File shelf was dragged: the file is carried to whatever
+/// it is dropped on, as a copy or a link, never a move. Only a file that
+/// is on the shelf is carried: the path is checked against the shelf, so
+/// a page can't make the dock hand out any other file. The drag runs on
+/// the UI thread, as Windows needs, and ends when the button is let go.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn shelf_drag<R: Runtime>(app: AppHandle<R>, path: String) {
+    #[cfg(windows)]
+    if let Err(err) = app.run_on_main_thread(move || crate::shelf::drag(&path)) {
+        tracing::warn!(%err, "shelf: the drag could not be started");
+    }
+    #[cfg(not(windows))]
+    let _ = (app, path);
 }
 
 /// Clear all on the File shelf: every link goes, no file is touched.
@@ -6422,6 +6449,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_add,
         shelf_remove,
         shelf_clear,
+        shelf_drag::<tauri::Wry>,
         widgets_drawn,
         island_live,
         island_hit,

@@ -213,7 +213,8 @@ pub fn icon_png(sources: &[String], px: u32) -> Option<Vec<u8>> {
     })
 }
 
-fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+/// A bitmap's pixels as a PNG. The bitmap stays the caller's to delete.
+pub(crate) fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).ok()?,

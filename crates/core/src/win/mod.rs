@@ -38,6 +38,7 @@ pub mod rehide;
 pub mod screen;
 pub mod sensor;
 pub mod shadow;
+pub mod shelf;
 pub mod shell_calls;
 pub mod shell_window;
 pub mod shortcut_keys;

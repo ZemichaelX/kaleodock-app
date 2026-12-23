@@ -266,7 +266,7 @@ export const commands = {
 	 *  The File shelf, with what the disk says now. Off the UI thread: a link
 	 *  to a drive that sleeps or a share that is away can take a moment.
 	 */
-	shelfRead: (options?: InvokeOptions) => __TAURI_INVOKE<ShelfContents | null>("shelf_read", undefined, options),
+	shelfRead: (options?: InvokeOptions) => __TAURI_INVOKE<ShelfContents_Serialize | null>("shelf_read", undefined, options),
 	/**
 	 *  Files were dropped on the shelf's tile or its widget: their full paths
 	 *  are parked. Only links are kept; the files are not copied or moved.
@@ -277,6 +277,14 @@ export const commands = {
 	shelfRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_remove", { path }, options),
 	/**  Clear all on the File shelf: every link goes, no file is touched. */
 	shelfClear: (options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_clear", undefined, options),
+	/**
+	 *  A row of the File shelf was dragged: the file is carried to whatever
+	 *  it is dropped on, as a copy or a link, never a move. Only a file that
+	 *  is on the shelf is carried: the path is checked against the shelf, so
+	 *  a page can't make the dock hand out any other file. The drag runs on
+	 *  the UI thread, as Windows needs, and ends when the button is let go.
+	 */
+	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -4161,9 +4169,30 @@ export type ShelfChanged = null;
  *  The File shelf as its widget, its dock tile and its flyout draw it
  *  (`kaleo_core::shelf::ShelfView`).
  */
-export type ShelfContents = {
+export type ShelfContents = ShelfContents_Serialize | ShelfContents_Deserialize;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Deserialize = {
 	/**  Newest first. */
-	items: ShelfItem[],
+	items: ShelfItem_Deserialize[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+};
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Serialize = {
+	/**  Newest first. */
+	items: ShelfItem_Serialize[],
 	/**  "4 files", "1 file", "No files". */
 	count: string,
 	/**  "24.9 MB in 4 files", or empty with none there. */
@@ -4179,7 +4208,10 @@ export type ShelfContents = {
 export type ShelfGlyph = "file" | "text" | "zip" | "image" | "folder" | "missing";
 
 /**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
-export type ShelfItem = {
+export type ShelfItem = ShelfItem_Serialize | ShelfItem_Deserialize;
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Deserialize = {
 	/**  The link: sent back to remove it. */
 	path: string,
 	name: string,
@@ -4189,6 +4221,29 @@ export type ShelfItem = {
 	detail: string,
 	glyph: ShelfGlyph,
 	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb?: string | null,
+};
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Serialize = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb: string | null,
 };
 
 /**  A smaller copy of a screenshot, and the size of the real one. */
