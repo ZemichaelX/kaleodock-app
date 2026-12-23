@@ -222,8 +222,18 @@ behind the queue: the calls still queued are dropped, calls sent after that
 (giving the band back) each get a thread of their own, and the restore runs
 at once on its own thread. If a taskbar change is still running on a hung
 Explorer (it holds the taskbar service), a fresh guard restores from the
-journal, as the panic hook does. The watchdog puts the taskbar back if
-Explorer takes longer. The CI safety suite suspends Explorer with a band
+journal, as the panic hook does, and once that change has finished the
+service restores again and stops hiding for good (`TaskbarService::end`),
+so a hide that was already running can't land after the restore. The
+watchdog puts the taskbar back if Explorer takes longer.
+
+A show is only posted to Explorer (`ShowWindowAsync`), so every restore
+waits, up to 2 s from its start, to see the primary taskbar visible, and
+posts the show again every 100 ms it isn't (`TaskbarGuard::restore`,
+`Shown`). "taskbar restored" is logged only once it is seen; otherwise a
+warning names how often the show was asked again. On CI the app once ended
+60 ms after asking, with the taskbar still hidden (safety job, run
+51317728937). The CI safety suite suspends Explorer with a band
 request stuck on it, presses Quit and checks the dock is gone within 5 s
 and the taskbar is back once Explorer runs again.
 

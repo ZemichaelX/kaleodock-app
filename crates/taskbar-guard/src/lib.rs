@@ -23,8 +23,8 @@ pub mod settle;
 pub mod windows;
 
 pub use guard::{
-    GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, TaskbarGuard, TaskbarShell,
-    Verify,
+    GuardError, HideMode, HideReport, LogonRecovery, RestoreReport, SHOW_WITHIN, Shown,
+    TaskbarGuard, TaskbarShell, Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};
 pub use quiet::{Origin, QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
