@@ -274,7 +274,7 @@ describe("Settings window", () => {
       heard.tell?.({ ...saved, edge: "left" });
     });
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Left" }).checked).toBe(true);
-    expect(screen.getByText("Widgets fold into small tiles. Panels open toward the screen.")).toBeTruthy();
+    expect(screen.getByText("Only widgets that fit a small tile show. Panels open toward the screen.")).toBeTruthy();
   });
 
   it("says that a dock that hides keeps no space", async () => {

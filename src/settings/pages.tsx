@@ -82,8 +82,8 @@ const EDGES: readonly { value: EdgeChoice; label: string }[] = [
 const EDGE_TEXT: Record<EdgeChoice, string> = {
   bottom: "The default. Every tile at full size.",
   top: "Panels open downward. The Island moves under the dock.",
-  left: "Widgets fold into small tiles. Panels open toward the screen.",
-  right: "Widgets fold into small tiles. Panels open toward the screen.",
+  left: "Only widgets that fit a small tile show. Panels open toward the screen.",
+  right: "Only widgets that fit a small tile show. Panels open toward the screen.",
 };
 
 const SIZES: readonly { value: SizeChoice; label: string }[] = [
