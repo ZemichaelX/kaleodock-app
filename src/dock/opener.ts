@@ -1,10 +1,10 @@
 import type { PanelOpener } from "../ipc/core";
 
-const openers: readonly PanelOpener[] = ["battery", "wifi", "sound", "clock", "overflow", "search"];
+const openers: readonly PanelOpener[] = ["battery", "wifi", "sound", "clock", "overflow", "search", "bell", "moreApps"];
 
 /**
  * The tile or chevron a press landed on (`data-opener`), if any. The core
- * keeps a panel open when the press is on what opened it, whose click
+ * keeps a panel, or the More apps menu, open when the press is on what opened it, whose click
  * then closes it; it goes by name, not place, as the chevron shifts when
  * an icon leaves the dock.
  */

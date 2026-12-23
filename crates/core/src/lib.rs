@@ -29,6 +29,7 @@ pub mod glass;
 pub mod hang;
 pub mod hours;
 pub mod ical;
+pub mod in_the_way;
 pub mod island;
 pub mod jumplist;
 pub mod keep_awake;

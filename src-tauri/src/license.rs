@@ -50,8 +50,8 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 
 use crate::ipc::{
-    ActivateOutcome, LicenseChanged, LicenseDevices, LicenseLink, LicenseStanding, LicenseTrouble,
-    LicenseView,
+    ActivateOutcome, FreeOutcome, LicenseChanged, LicenseDevices, LicenseLink, LicenseStanding,
+    LicenseTrouble, LicenseView,
 };
 
 pub const LABEL: &str = "license";
@@ -600,11 +600,17 @@ fn stuck(state: &mut State, trouble: Option<LicenseTrouble>) {
 fn refused(refusal: Refusal) -> ActivateOutcome {
     match refusal {
         Refusal::DeviceLimit => ActivateOutcome::DeviceLimit,
-        Refusal::InvalidRequest
-        | Refusal::InvalidKey
-        | Refusal::NotActivated
-        | Refusal::Revoked => ActivateOutcome::WrongKey,
-        Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_) => ActivateOutcome::Offline,
+        Refusal::Revoked => ActivateOutcome::Refunded,
+        Refusal::InvalidRequest | Refusal::InvalidKey | Refusal::NotActivated => {
+            ActivateOutcome::WrongKey
+        }
+        Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_) => {
+            if refusal.from_elsewhere() {
+                ActivateOutcome::Offline
+            } else {
+                ActivateOutcome::Busy
+            }
+        }
     }
 }
 
@@ -625,7 +631,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
         Answer::Token(token) => token,
         Answer::Done => {
             warn!("license: the site activated with no token");
-            return ActivateOutcome::Offline;
+            return ActivateOutcome::Busy;
         }
         Answer::Refused(refusal) => {
             info!(?refusal, "license: the site refused the key");
@@ -774,21 +780,26 @@ pub fn release_for_uninstall() -> ExitCode {
 }
 
 /// "Release this PC": the site takes this PC off the key, and the key is
-/// forgotten here. `false` when the site wasn't reached: the key stays.
-pub fn free() -> bool {
+/// forgotten here. If the site can't say so now, the key stays.
+pub fn free() -> FreeOutcome {
     let Some(key) = state().and_then(|state| state.stored.key.clone()) else {
-        return true;
+        return FreeOutcome::Done;
     };
     let Some(reply) = ask("deactivate", &key) else {
-        return false;
+        return FreeOutcome::Offline;
     };
-    let freed = match reply.answer {
-        Answer::Token(_) | Answer::Done => true,
+    match reply.answer {
+        Answer::Token(_) | Answer::Done => {}
         // The site doesn't have this PC on the key: nothing to free there.
-        Answer::Refused(refusal) => refusal.ends_license(),
-    };
-    if !freed {
-        return false;
+        Answer::Refused(refusal) if refusal.ends_license() => {}
+        Answer::Refused(refusal) => {
+            info!(?refusal, "license: the site didn't free this PC");
+            return if refusal.from_elsewhere() {
+                FreeOutcome::Offline
+            } else {
+                FreeOutcome::Busy
+            };
+        }
     }
     if let Some(mut state) = state() {
         // What's left on the key, to show once this PC is off it.
@@ -798,7 +809,7 @@ pub fn free() -> bool {
     info!("license: this PC was freed from the key");
     tell();
     wake();
-    true
+    FreeOutcome::Done
 }
 
 /// The daily check of a held key, and the check of a saved key whose
@@ -1008,7 +1019,9 @@ fn plan(state: &State, now: i64) -> Next {
                     Next::Check(key)
                 };
             }
-            if license::reminder_due(day, state.stored.reminded_day) {
+            // With the files unreadable these are no known trial's days: the
+            // key in them may be a paid one.
+            if state.unread.is_none() && license::reminder_due(day, state.stored.reminded_day) {
                 let (since, pause) = state.remind;
                 return match left(Some(since), pause) {
                     0 => Next::Remind { day, days_left },
@@ -1284,7 +1297,24 @@ pub fn open_link(link: LicenseLink) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Duration, Next, RECHECK, RETRY, mask, plan_key_check};
+    use super::{ActivateOutcome, Duration, Next, RECHECK, RETRY, Refusal};
+    use super::{mask, plan_key_check, refused};
+
+    #[test]
+    fn a_refused_key_gets_the_true_reason() {
+        for (refusal, outcome) in [
+            (Refusal::InvalidKey, ActivateOutcome::WrongKey),
+            (Refusal::Revoked, ActivateOutcome::Refunded),
+            (Refusal::DeviceLimit, ActivateOutcome::DeviceLimit),
+            (Refusal::RateLimited, ActivateOutcome::Busy),
+            (Refusal::Unavailable, ActivateOutcome::Busy),
+            (Refusal::Other(500), ActivateOutcome::Busy),
+            // A Wi-Fi login page answered in the site's place.
+            (Refusal::Other(200), ActivateOutcome::Offline),
+        ] {
+            assert_eq!(refused(refusal), outcome, "{refusal:?}");
+        }
+    }
 
     #[test]
     fn a_key_to_check_is_asked_for_straight_away_then_again_while_held_back() {

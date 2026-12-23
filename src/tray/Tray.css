@@ -6,7 +6,8 @@
    per tone; the accent and level colours are tokens, so they follow the
    Scene. */
 .tray {
-  zoom: var(--app-k, 1);
+  /* --tray-fit: longer than the dock by itself (Apps.tsx, fit.ts). */
+  zoom: calc(var(--app-k, 1) * var(--tray-fit, 1));
   display: flex;
   flex: none;
   align-items: center;
@@ -110,6 +111,11 @@ button.tile,
   font-size: var(--kd-type-text-label-size);
   font-weight: var(--kd-type-text-label-weight);
   cursor: default;
+}
+
+/* No room: behind the arrow, in Hidden icons (src/dock/fit.ts). */
+.mirror[data-dropped] {
+  display: none;
 }
 
 .mirror:hover {

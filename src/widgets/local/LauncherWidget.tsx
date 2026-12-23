@@ -77,7 +77,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
     setOpening(app.id);
   };
   const tile = (app: AppName) => (
-    <button key={app.id} type="button" className="kl-plain kl-launch" data-busy={opening === app.id ? "" : undefined} aria-label={`Open ${app.name}`} title={app.name} onClick={() => { press(app); }}>
+    <button key={app.id} type="button" className="kl-plain kl-launch kl-launch-app" data-busy={opening === app.id ? "" : undefined} aria-label={`Open ${app.name}`} title={app.name} onClick={() => { press(app); }}>
       <span className="kl-launch-tile">
         <AppIcon core={core} app={app} px={size === "S" ? 26 : size === "M" ? 24 : 30} />
       </span>

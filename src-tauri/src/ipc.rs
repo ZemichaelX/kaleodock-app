@@ -492,7 +492,7 @@ pub struct SoundView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ClockView {
-    /// The user's regional format, for `Intl` ("en-GB").
+    /// The user's regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     pub hour12: bool,
     /// "Show seconds on the clock".
@@ -566,6 +566,8 @@ pub struct MirroredIcon {
     pub picture: Option<String>,
     /// In Hidden icons (Figma 462:27334), not in the dock.
     pub hidden: bool,
+    /// In the dock, which has no room for it now: Hidden icons shows it.
+    pub behind: bool,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
@@ -984,6 +986,8 @@ pub enum PanelKind {
     Hidden,
     /// Start search (Figma 689:64611), from the dock's Search button.
     Search,
+    /// The notifications list (Figma 463:27308), from the tray's bell.
+    Notifications,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1001,6 +1005,10 @@ pub struct PanelView {
     pub look: GlassLook,
     /// Where it is in its opening or closing (docs/windows.md, Panels).
     pub stage: PanelStage,
+    /// The most height it may take, in DIP: the room beside the dock on
+    /// this screen. A panel with more to show than that scrolls inside.
+    /// The core always says it; `None` is for a page drawn without one.
+    pub room: Option<u32>,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it
@@ -1032,6 +1040,18 @@ fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     crate::panel::toggle(crate::panel::Opener::Tile(tile), anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (tile, anchor, keyboard);
+}
+
+/// A click on the tray's bell (or Enter on it): the notifications list
+/// opens above it (`anchor`, in the dock window), or closes if it is open.
+/// The list reads Windows' notifications when it opens, and only then.
+#[tauri::command]
+#[specta::specta]
+fn open_bell(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Bell, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
 }
 
 /// The panel open now, for a page that (re)loads.
@@ -1325,6 +1345,33 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
     let _ = (key, anchor, keyboard, window_menu);
 }
 
+/// The "More apps" button (or Enter on it): a menu of `keys`, the apps
+/// without room in the dock, opens beside `anchor`, its slot in the dock
+/// window; or closes if it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_more_apps(keys: Vec<String>, anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::apps::open_more(keys, anchor, keyboard);
+    #[cfg(not(windows))]
+    let _ = (keys, anchor, keyboard);
+}
+
+/// What the dock has no room for, whenever it changes: `apps`, behind "More
+/// apps", whose list follows while it is open, and `icons`, other apps'
+/// tray icons, behind the arrow that opens Hidden icons.
+#[tauri::command]
+#[specta::specta]
+fn report_behind(apps: Vec<String>, icons: Vec<u32>) {
+    #[cfg(windows)]
+    {
+        crate::apps::set_behind(apps);
+        crate::tray_icons::set_behind(icons);
+    }
+    #[cfg(not(windows))]
+    let _ = (apps, icons);
+}
+
 /// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
 /// setting row that is on. A jump list item gets `Document`, `Folder` or
 /// `Web` by what it opens; a task gets `Desktop`, or `Private` for one
@@ -1368,6 +1415,22 @@ pub struct MenuSection {
     pub scrolls: bool,
 }
 
+/// What a row of the "More apps" menu shows of its app, as its slot in the
+/// dock would.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuApp {
+    /// Its row's item.
+    pub id: u32,
+    /// Its icon, as a `data:image/png` URL, once Windows gave one.
+    pub icon: Option<String>,
+    pub running: bool,
+    pub active: bool,
+    pub attention: bool,
+    /// What a right-click on the row chooses: the app's own menu.
+    pub menu: u32,
+}
+
 /// The menu on screen. `seq` changes with every menu; the UI answers
 /// `menu_drawn(seq)` once it has painted it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1375,6 +1438,8 @@ pub struct MenuSection {
 pub struct MenuView {
     pub seq: u32,
     pub sections: Vec<MenuSection>,
+    /// The apps of "More apps", by row; empty in every other menu.
+    pub apps: Vec<MenuApp>,
     /// Opened from the keyboard: focus starts on the first row.
     pub keyboard: bool,
     pub look: GlassLook,
@@ -1555,7 +1620,7 @@ pub struct WidgetView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct CalendarView {
-    /// The regional format's locale name ("en-GB").
+    /// The regional format, for `Intl` ("en-GB-u-ca-gregory").
     pub locale: String,
     /// 0 is Monday, 6 is Sunday.
     pub first_day: u8,
@@ -2019,6 +2084,174 @@ async fn notifications_clear(keys: Vec<NotificationKey>) {
 fn notifications_open_access() {
     #[cfg(windows)]
     crate::notifications::open_access();
+}
+
+/// The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+/// new, so many of Kaleo's own since the list was last open, or Do Not
+/// Disturb on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum BellState {
+    None,
+    Unread(u32),
+    DoNotDisturb,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::Bell> for BellState {
+    fn from(bell: kaleo_core::notifications::Bell) -> Self {
+        use kaleo_core::notifications::Bell;
+        match bell {
+            Bell::None => Self::None,
+            Bell::Unread(count) => Self::Unread(count),
+            Bell::DoNotDisturb => Self::DoNotDisturb,
+        }
+    }
+}
+
+/// The bell changed: one of Kaleo's own came or went, the list was
+/// opened, or Do Not Disturb switched. The tray's tile shows it, and an
+/// open list asks for its view again with `read` false.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct NotificationBell(pub BellState);
+
+/// One line of the bell's list (`kaleo_core::notifications::Item`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsItem {
+    pub key: NotificationKey,
+    pub title: String,
+    pub body: String,
+    /// "now", "2 min", "1 h", "3 d".
+    pub age: String,
+}
+
+/// An app's notifications in the bell's list, newest first.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsGroup {
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources, or none for a Windows app.
+    pub source: Option<ToastSource>,
+    pub items: Vec<NotificationsItem>,
+}
+
+/// The bell's list (`kaleo_core::notifications::ListView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsList {
+    /// Counts the answers in the order they were made: a page keeps the
+    /// one with the highest count, whichever order they reach it in.
+    pub made: u32,
+    /// Whether Windows lets Kaleo read its notifications. None until
+    /// Windows has answered the list's first read: nothing is said about
+    /// access then, on or off.
+    pub access: Option<NotificationAccess>,
+    pub quiet: bool,
+    pub groups: Vec<NotificationsGroup>,
+}
+
+#[cfg(windows)]
+impl From<crate::notifications::Listed> for NotificationsList {
+    fn from(listed: crate::notifications::Listed) -> Self {
+        use kaleo_core::notifications::{Access, ItemKey, Source};
+        let crate::notifications::Listed { made, view } = listed;
+        Self {
+            made,
+            access: view.access.map(|access| match access {
+                Access::Allowed => NotificationAccess::Allowed,
+                Access::Denied => NotificationAccess::Denied,
+            }),
+            quiet: view.quiet,
+            groups: view
+                .groups
+                .into_iter()
+                .map(|group| NotificationsGroup {
+                    app: group.app,
+                    source: group.source.map(|source| match source {
+                        Source::Timer => ToastSource::Timer,
+                        Source::Focus => ToastSource::Focus,
+                        Source::Shelf => ToastSource::Shelf,
+                        Source::Moment => ToastSource::Moment,
+                        Source::Trial => ToastSource::Trial,
+                        Source::Alarm => ToastSource::Alarm,
+                    }),
+                    items: group
+                        .items
+                        .into_iter()
+                        .map(|item| NotificationsItem {
+                            key: match item.key {
+                                // Kaleo's own count since the dock started: it fits.
+                                ItemKey::Kaleo(id) => {
+                                    NotificationKey::Kaleo(u32::try_from(id).unwrap_or(u32::MAX))
+                                }
+                                ItemKey::Windows(id) => NotificationKey::Windows(id),
+                            },
+                            title: item.title,
+                            body: item.body,
+                            age: item.age,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The bell's state now, for the tray's tile when its page loads.
+#[tauri::command]
+#[specta::specta]
+fn notifications_bell() -> BellState {
+    #[cfg(windows)]
+    return crate::notifications::bell().into();
+    #[cfg(not(windows))]
+    BellState::None
+}
+
+/// The bell's list. With `read`, Windows is asked now, and only with the
+/// user's notification access on: the list was opened, or the user closed
+/// a group or pressed Clear all in it. Without, the list is what that
+/// read found, with Kaleo's own as they are now. Off the UI thread:
+/// Windows can take a moment.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_list(read: bool) -> Option<NotificationsList> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::notifications::list(read))
+        .await
+        .ok()
+        .map(Into::into);
+    #[cfg(not(windows))]
+    {
+        let _ = read;
+        None
+    }
+}
+
+/// The bell's list was closed: what Windows held when it opened is dropped.
+#[tauri::command]
+#[specta::specta]
+fn notifications_list_closed() {
+    #[cfg(windows)]
+    crate::notifications::list_closed();
+}
+
+/// Clear all in the bell's list: Kaleo's own and, with access, Windows'
+/// too, as Windows' own notification centre does. Off the UI thread.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_clear_all() {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(crate::notifications::clear_all).await;
+}
+
+/// Windows' notification settings.
+#[tauri::command]
+#[specta::specta]
+fn notifications_open_settings() {
+    #[cfg(windows)]
+    crate::notifications::open_settings();
 }
 
 /// What the pointer did on the toast. Its window never takes the pointer:
@@ -2897,12 +3130,26 @@ pub struct LicenseChanged(pub LicenseView);
 pub enum ActivateOutcome {
     Done,
     WrongKey,
+    /// The key was refunded.
+    Refunded,
     DeviceLimit,
     Offline,
+    /// The site was reached and couldn't say: too many tries, or its own
+    /// trouble.
+    Busy,
     /// Activated and kept, but this PC's clock is wrong.
     ClockWrong,
     /// Activated, but not saved yet. It is saved again by itself.
     NotSaved,
+}
+
+/// How "Release this PC" went. After all but `done` the key stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FreeOutcome {
+    Done,
+    Offline,
+    Busy,
 }
 
 /// The links at the foot of the license window.
@@ -2956,20 +3203,19 @@ async fn check_license() {
     }
 }
 
-/// Frees this PC from the key ("Release this PC"). `false` when the site
-/// wasn't reached, and the key stays.
+/// Frees this PC from the key ("Release this PC").
 #[tauri::command]
 #[specta::specta]
-async fn free_license() -> bool {
+async fn free_license() -> FreeOutcome {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(crate::license::free)
             .await
-            .unwrap_or(false)
+            .unwrap_or(FreeOutcome::Offline)
     }
     #[cfg(not(windows))]
     {
-        false
+        FreeOutcome::Offline
     }
 }
 
@@ -6283,7 +6529,8 @@ fn menu_choose(seq: u32, id: Option<u32>) {
     let _ = (seq, id);
 }
 
-/// A press on the dock (not a right-click): an open menu closes, and an
+/// A press on the dock (not a right-click): an open menu closes (but not
+/// "More apps" for a press on its button, whose click closes it), and an
 /// open panel unless the press is on what opened it (`opener`, a tile or
 /// the chevron, whose click closes it), or on an app's icon (`on_icon`)
 /// while Hidden icons is open.
@@ -6292,8 +6539,8 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
-        menu::dock_pressed();
-        crate::panel::dock_pressed(on_icon, opener.map(crate::panel::Opener::from));
+        menu::dock_pressed(opener == Some(PanelOpener::MoreApps));
+        crate::panel::dock_pressed(on_icon, opener.and_then(crate::panel::Opener::of));
     }
     #[cfg(not(windows))]
     let _ = (on_icon, opener);
@@ -6311,6 +6558,10 @@ pub enum PanelOpener {
     Overflow,
     /// The dock's Search button.
     Search,
+    /// The tray's bell.
+    Bell,
+    /// The "More apps" button, which opens a menu.
+    MoreApps,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -6837,6 +7088,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         menu_choose,
         menu_drawn,
         open_app_menu,
+        open_more_apps,
+        report_behind,
         open_clock_menu,
         open_dock_menu,
         open_settings_tile,
@@ -6848,6 +7101,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_choose,
         switcher_drawn,
         open_tray_tile,
+        open_bell,
         preview_drawn,
         return_keyboard,
         scroll_preview,
@@ -6893,6 +7147,11 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         notifications_widget,
         notifications_clear,
         notifications_open_access,
+        notifications_bell,
+        notifications_list,
+        notifications_list_closed,
+        notifications_clear_all,
+        notifications_open_settings,
         read_minutes_to_full,
         move_widget,
         place_waiting,
@@ -7084,6 +7343,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::copy_diagnostics,
         settings_window::quit_from_settings,
         settings_window::write_feedback,
+        settings_window::copy_support_address,
         settings_window::open_license,
         scenes::read_scenes,
         scenes::switch_scene,
@@ -7134,6 +7394,7 @@ fn events() -> tauri_specta::Events {
         IslandPanelClosed,
         NotificationToast,
         NotificationsChanged,
+        NotificationBell,
         ToastInput,
         KeepAwakeChanged,
         KeysToDock,
