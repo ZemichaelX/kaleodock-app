@@ -17,7 +17,7 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::shelf::{Found, Glyph, Shelf, ShelfView, view as shelf_view};
-use kaleo_core::win::shelf::{Dragged, drag_out, picture};
+use kaleo_core::win::shelf::{Dragged, drag_out, picture, this_thread};
 use tauri::AppHandle;
 use tracing::{info, warn};
 
@@ -48,13 +48,15 @@ fn now_ms() -> u64 {
 
 /// Loads the shelf from its file (a missing or damaged one is an empty
 /// shelf). `tell` is how the pages hear of a change. Called once at
-/// start-up.
+/// start-up, on the UI thread.
 pub fn start(app: &AppHandle, tell: fn(&AppHandle)) {
     let file = taskbar_guard::paths::data_dir().join("shelf.json");
     let shelf = std::fs::read_to_string(&file)
         .map(|text| Shelf::from_json(&text))
         .unwrap_or_default();
     info!(files = shelf.entries().len(), "shelf: loaded");
+    // Start-up runs on the UI thread: a drag out shares its input.
+    let _ = UI_THREAD.set(this_thread());
     *run() = Some(Run {
         app: app.clone(),
         tell,
@@ -165,20 +167,57 @@ pub fn pictures(view: &ShelfView) -> Vec<Option<String>> {
         .collect()
 }
 
+/// The UI thread's id, kept when the shelf starts there: a drag runs on a
+/// thread of its own and shares that thread's input for its length.
+static UI_THREAD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+/// A drag out is under way. There is one mouse: one drag at a time.
+static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Says the drag is over when its thread ends, however it ends.
+struct DragOver;
+
+impl Drop for DragOver {
+    fn drop(&mut self) {
+        DRAGGING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
 /// Carries a parked file out as a drag: a row was dragged. Only a file
 /// that is on the shelf and still there is carried (`drag_path`), offered
-/// as a copy or a link, never a move. Call it on the UI thread; it returns
-/// when the drag has ended. The log says how it ended, never which file.
+/// as a copy or a link, never a move.
+///
+/// It returns at once. The drag runs on a thread of its own, so the UI
+/// thread goes on answering for as long as the user holds the file, and
+/// that thread logs how the drag ended, never which file. A drag asked
+/// for while one is under way is dropped.
 pub fn drag(path: &str) {
+    use std::sync::atomic::Ordering;
     let Some(file) = drag_path(path) else {
         warn!("shelf: a drag was asked for a file that is not parked, or is gone");
         return;
     };
-    match drag_out(&file) {
-        Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
-        Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
-        Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
-        Err(err) => warn!(code = ?err.code(), "shelf: a file could not be dragged out"),
+    let Some(ui_thread) = UI_THREAD.get().copied() else {
+        warn!("shelf: a drag was asked for before the shelf started");
+        return;
+    };
+    if DRAGGING.swap(true, Ordering::SeqCst) {
+        tracing::debug!("shelf: a drag is under way already; this one is dropped");
+        return;
+    }
+    let started = std::thread::Builder::new()
+        .name("shelf-drag".into())
+        .spawn(move || {
+            let _over = DragOver;
+            match drag_out(&file, ui_thread) {
+                Ok(Dragged::Taken) => info!("shelf: a file was dragged out and taken"),
+                Ok(Dragged::Cancelled) => info!("shelf: a drag out was let go or cancelled"),
+                Ok(Dragged::NotHeld) => info!("shelf: a drag out was not begun, the button was up"),
+                Err(err) => warn!(code = ?err.code(), "shelf: a file could not be dragged out"),
+            }
+        });
+    if let Err(err) = started {
+        DRAGGING.store(false, Ordering::SeqCst);
+        warn!(%err, "shelf: no thread for the drag");
     }
 }
 

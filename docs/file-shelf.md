@@ -40,7 +40,7 @@ In the PR for the tile and the flyout, as a "For the lead" commit (`ipc.rs`, `bu
 | `shelf_add` (async) | `paths: Vec<String>` | how many are new | `shelf::add(&paths)` |
 | `shelf_remove` | `path: String` | | `shelf::remove(&path)` |
 | `shelf_clear` | | | `shelf::clear()` |
-| `shelf_drag` | `path: String` | | `shelf::drag(&path)`, on the UI thread |
+| `shelf_drag` | `path: String` | | `shelf::drag(&path)`; returns at once, the drag runs on its own thread |
 | event `ShelfChanged` | | | `start`'s `tell`, to every page that listens |
 
 `ShelfContents` has the shape of `ShelfView` in `src/shelf/types.ts`, each image with its `thumb`.
@@ -64,12 +64,13 @@ They read the shelf when they are made and again on `ShelfChanged`. Before the f
 
 Both are in the same "For the lead" commit as the commands, type-checked and linted for Windows. Neither has run on a real PC.
 
-- **Dragging a file out**: `drag_out(path)`, an OLE drag (`DoDragDrop`) with the shell's own data object for the file, which carries it as `CF_HDROP`, so any app takes it as it would from Explorer. It is offered as a copy or a link, never a move: the file stays where it is whatever takes it. It runs on the UI thread, as Windows needs, and returns when the button is let go or Esc is pressed. If the button is already up when it is called, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer.
+- **Dragging a file out**: `drag_out(path)`, an OLE drag (`DoDragDrop`) with the shell's own data object for the file, which carries it as `CF_HDROP`, so any app takes it as it would from Explorer. It is offered as a copy or a link, never a move: the file stays where it is whatever takes it. It runs on a thread of its own (`shelf-drag`), never the UI thread, so the app goes on answering for as long as the file is held; OLE is started on that thread and ended when the drag is over. `shelf_drag` returns at once. One drag at a time: a second one asked for while one runs is dropped.
+  - Two guards against a drop nobody meant. If the button is already up when the drag would start, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer. And since Windows asks the dragging thread's own key state whether the button is still held, the drag's thread shares the UI thread's input (`AttachThreadInput`) for the length of the drag; if that can't be had, nothing is begun.
   - The command is `shelf_drag(path)`, and the page's `core.dragOut(path)`. Only `shelf::drag_path` decides which file: the path is checked against the shelf, so a page can't make the dock hand out a file that was not parked.
   - The log says how a drag ended ("taken", "let go or cancelled", "not begun"), never which file.
 - **Thumbnails**: `picture(path, 64)`, the shell's thumbnail for an image (`IShellItemImageFactory`, thumbnails only), as a PNG. `shelf_read` puts it in each image's `thumb` as a `data:` URL, for the first 12 images on the shelf; every other file, and an image the shell has no thumbnail of, shows its kind's icon. The pictures are read off the UI thread and are not kept or written anywhere.
 
-What to look at on its first run: that a drag from the flyout's panel starts while the web view still has the mouse (the page's `dragstart` is cancelled and the command sent; Windows' drag then takes the mouse over), and that the page does not think the button is still down afterwards.
+What to look at on its first run: that a drag from the flyout's panel starts while the web view still has the mouse (the page's `dragstart` is cancelled and the command sent; Windows' drag then takes the mouse over), that the page does not think the button is still down afterwards, and that `ui-stalls.log` stays empty across a long drag.
 
 ## Decisions
 
