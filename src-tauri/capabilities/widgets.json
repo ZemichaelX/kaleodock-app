@@ -132,6 +132,7 @@
     "allow-read-app-icon",
     "allow-launch-app",
     "allow-read-usage",
+    "allow-list-unread",
     "allow-find-quick",
     "allow-find-files",
     "allow-open-found",

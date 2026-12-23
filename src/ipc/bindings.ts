@@ -627,6 +627,12 @@ export const commands = {
 	dropReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("drop_reference", undefined, options),
 	/**  Changes how the picture is shown. */
 	setReference: (to: ReferenceChange_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_reference", { to }, options),
+	/**
+	 *  Whether another program held the list's file for so long that this run
+	 *  goes without it, and the widget has to say so. Answers once that is
+	 *  known, after three seconds at most.
+	 */
+	listUnread: (list: KeptList, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("list_unread", { list }, options),
 	/**  The files being written, the newest first, and then those done today. */
 	readExports: (options?: InvokeOptions) => __TAURI_INVOKE<ExportView_Serialize[]>("read_exports", undefined, options),
 	/**  The folders Export progress watches. */
@@ -2785,6 +2791,9 @@ export type KeepAwakeView_Serialize = {
 	/**  On, but on battery with "Only while plugged in": the PC can sleep. */
 	paused: boolean,
 };
+
+/**  A list of the user's that a local widget keeps in a file on this PC. */
+export type KeptList = "pins" | "usage" | "games" | "played" | "exports" | "reference";
 
 /**  Where the account stands: the widgets' Connect states. */
 export type KeyAccount = KeyAccount_Serialize | KeyAccount_Deserialize;
