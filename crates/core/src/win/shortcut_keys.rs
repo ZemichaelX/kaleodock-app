@@ -274,10 +274,30 @@ fn run(on_press: OnPress, tell: &mpsc::Sender<Option<u32>>) {
     }
 }
 
+/// How close together two display reinstalls are taken as one.
+const DISPLAY_REARM_GAP: Duration = Duration::from_secs(2);
+
+thread_local! {
+    /// When the hook was last put back for a display change.
+    static LAST_DISPLAY_REARM: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
 /// On the hook thread: the new hook goes in before the old one comes out,
 /// and no key event is delivered in between (only `GetMessageW` delivers
 /// them), so none is seen twice or missed.
 fn rearm(module: Option<HINSTANCE>, why: Option<Rearm>) {
+    // A scale change tells of the displays twice (WM_DISPLAYCHANGE and
+    // WM_DPICHANGED, or the display state): one reinstall serves both.
+    if why == Some(Rearm::DisplayChanged) {
+        let now = Instant::now();
+        let recent = LAST_DISPLAY_REARM
+            .with(Cell::get)
+            .is_some_and(|last| now.duration_since(last) < DISPLAY_REARM_GAP);
+        LAST_DISPLAY_REARM.with(|cell| cell.set(Some(now)));
+        if recent {
+            return;
+        }
+    }
     match hook_in(module) {
         Ok(hook) => match HOOK.swap(hook.0 as isize, Ordering::SeqCst) {
             // Taken out meanwhile (the app is ending): this one goes too.

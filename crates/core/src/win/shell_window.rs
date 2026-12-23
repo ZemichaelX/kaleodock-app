@@ -24,12 +24,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE, PostMessageW,
-    RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG, SWP_HIDEWINDOW, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_DISPLAYCHANGE,
-    WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_POWERBROADCAST, WM_SETTINGCHANGE,
-    WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED, WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK,
-    WTS_SESSION_UNLOCK,
+    DEVICE_NOTIFY_WINDOW_HANDLE, GetClassNameW, PBT_APMRESUMEAUTOMATIC, PBT_POWERSETTINGCHANGE,
+    PostMessageW, RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG,
+    SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE,
+    WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
 
@@ -85,6 +85,9 @@ pub enum ShellEvent {
     /// runs before the window library's own handler. Handled synchronously,
     /// as [`Self::SessionEnding`]: the process ends once it returns.
     QuitNow,
+    /// Windows brought its own taskbar to the front (its Win+T or Win+B,
+    /// with the taskbar hidden), told by the window tracker ([`tell`]).
+    TaskbarInFront,
 }
 
 impl ShellEvent {
@@ -106,6 +109,7 @@ impl ShellEvent {
             Self::Display(false) => 14,
             Self::Display(true) => 15,
             Self::QuitNow => 16,
+            Self::TaskbarInFront => 17,
         }
     }
 
@@ -127,6 +131,7 @@ impl ShellEvent {
             14 => Self::Display(false),
             15 => Self::Display(true),
             16 => Self::QuitNow,
+            17 => Self::TaskbarInFront,
             _ => return None,
         })
     }
@@ -155,6 +160,7 @@ pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core:
     let attached =
         unsafe { SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, data as usize) };
     if attached.as_bool() {
+        ATTACHED.store(hwnd.0 as isize, Ordering::SeqCst);
         // Lock and unlock news for this session (WM_WTSSESSION_CHANGE).
         // Without it Keep awake's "Stop when I lock the PC" and the memory
         // recycle on the lock screen are lost. One registration serves both.
@@ -171,6 +177,29 @@ pub fn attach(hwnd: HWND, handler: Box<dyn FnMut(ShellEvent)>) -> windows::core:
         drop(unsafe { Box::from_raw(data) });
         Err(windows::core::Error::from_thread())
     }
+}
+
+/// The window [`attach`] hooked, for [`tell`]. 0: none.
+static ATTACHED: AtomicIsize = AtomicIsize::new(0);
+
+/// Queues `event` for the attached window's handler, from any thread.
+pub fn tell(event: ShellEvent) {
+    let hwnd = ATTACHED.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        post(HWND(hwnd as *mut _), event);
+    }
+}
+
+/// Whether `hwnd` is one of Windows' own taskbars (the main one or another
+/// screen's).
+#[must_use]
+pub fn is_taskbar(hwnd: HWND) -> bool {
+    let mut class = [0u16; 32];
+    // SAFETY: `class` is a valid buffer of its stated length; a stale
+    // handle reads nothing.
+    let len = unsafe { GetClassNameW(hwnd, &mut class) };
+    let name = String::from_utf16_lossy(&class[..usize::try_from(len).unwrap_or(0)]);
+    name == "Shell_TrayWnd" || name == "Shell_SecondaryTrayWnd"
 }
 
 /// Whether [`attach`]'s lock and unlock registration took.

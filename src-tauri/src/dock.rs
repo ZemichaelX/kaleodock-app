@@ -814,7 +814,23 @@ impl DockController {
                 }
             }
             ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::FullscreenApp(true) if !kaleo_core::win::cover::shell_sees_fullscreen() => {
+                // Owner's PC on 5b3b640: after Windows took a Win+T, a
+                // plain window covered the dock until a display change
+                // put it back on top, with nothing logged.
+                warn!(
+                    "dock: Windows said a full-screen app opened, but it counts none; the dock stays on top"
+                );
+                self.keep_on_top();
+            }
+            ShellEvent::TaskbarInFront => {
+                if !self.fullscreen {
+                    info!("dock: Windows brought its own taskbar forward; the dock stays on top");
+                    self.keep_on_top();
+                }
+            }
             ShellEvent::FullscreenApp(open) => {
+                info!(open, "dock: a full-screen app opened or closed");
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
                 crate::notifications::fullscreen(open);
@@ -970,6 +986,13 @@ impl DockController {
     /// Puts the dock in its final place, ending any gap animation. Does
     /// nothing visible when nothing changed: the shell answers every move
     /// with a "position changed" that lands back here.
+    /// Puts the dock back at the top of the topmost windows.
+    fn keep_on_top(&self) {
+        if let Some(appbar) = &self.appbar {
+            appbar.set_topmost(true);
+        }
+    }
+
     fn place(&mut self) {
         let was_moving = self.moving.take().is_some();
         let Some(placed) = self.layout() else {
