@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { Icon } from "../design/Icon";
-import type { LicenseView } from "../ipc/bindings";
+import type { FreeOutcome, LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { BUSY, OFFLINE, UNREADABLE } from "../license/words";
 import {
   Button,
   ChoiceRow,
@@ -264,6 +265,27 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
   );
 }
 
+/** Perhaps a paid key, and nobody can tell: no trial days, and not over. */
+function Unreadable({ core }: { core: SettingsCore }) {
+  return (
+    <>
+      <PageHead
+        title="License"
+        text="One key keeps Kaleo Dock for good, on up to 3 PCs."
+      />
+      <section className="kd-set-well">
+        <p className="kd-set-row-title">{UNREADABLE.title}</p>
+        <p className="kd-set-body">{UNREADABLE.text}</p>
+        <div className="kd-set-actions">
+          <Button primary icon="key" onClick={core.license.enterKey}>
+            Enter license key
+          </Button>
+        </div>
+      </section>
+    </>
+  );
+}
+
 function Licensed({
   core,
   license,
@@ -272,16 +294,16 @@ function Licensed({
   license: LicenseView;
 }) {
   const [busy, setBusy] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
   const free = () => {
     setBusy(true);
-    setOffline(false);
+    setFailed(null);
     void core.license
       .free()
-      .catch(() => false)
-      .then((freed) => {
+      .catch((): FreeOutcome => "offline")
+      .then((outcome) => {
         setBusy(false);
-        setOffline(!freed);
+        setFailed(outcome === "done" ? null : outcome);
       });
   };
   return (
@@ -302,12 +324,11 @@ function Licensed({
           </Button>
         </div>
       </section>
-      {offline && (
+      {failed && (
         <p className="kd-set-problem" role="alert">
           <Icon name="alert-triangle" size={16} tone="warn" />
           <span>
-            Can’t reach the license server. Check your connection and try again.
-            This PC keeps its key.
+            {failed === "busy" ? BUSY : OFFLINE} This PC keeps its key.
           </span>
         </p>
       )}
@@ -322,6 +343,7 @@ function Licensed({
 export function LicensePage({ core }: PageProps) {
   const license = useCoreValue(core.license.read, core.license.listen);
   if (!license) return null;
+  if (license.trouble === "unreadable") return <Unreadable core={core} />;
   // A saved key being checked is the user's license, never a trial.
   return license.standing === "licensed" || license.standing === "check" ? (
     <Licensed core={core} license={license} />
@@ -401,8 +423,12 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
   );
 }
 
+const SUPPORT = "support@kaleodock.com";
+
 export function AboutPage({ core, view }: PageProps) {
   const [copied, setCopied] = useState(false);
+  const [noMail, setNoMail] = useState(false);
+  const [address, setAddress] = useState(false);
   const update = useCoreValue(core.update.read, core.update.listen);
   // A build the owner hasn't turned updates on for doesn't mention them.
   const updates = update !== null && update.phase !== "off";
@@ -427,13 +453,41 @@ export function AboutPage({ core, view }: PageProps) {
         />
         <Row
           title="Send feedback"
-          text="An email to support@kaleodock.com, with your Kaleo Dock and Windows versions in it."
+          text={`An email to ${SUPPORT}, with your Kaleo Dock and Windows versions in it.`}
           control={({ describedby }) => (
-            <Button describedby={describedby} onClick={core.writeFeedback}>
+            <Button
+              describedby={describedby}
+              onClick={() => {
+                setAddress(false);
+                void core
+                  .writeFeedback()
+                  .catch(() => false)
+                  .then((answered) => {
+                    setNoMail(!answered);
+                  });
+              }}
+            >
               Write an email
             </Button>
           )}
         />
+        {noMail && (
+          <Row
+            title={SUPPORT}
+            text="No mail app answered. Copy the address and write from anywhere."
+            control={({ describedby }) => (
+              <Button
+                describedby={describedby}
+                onClick={() => {
+                  core.copyAddress();
+                  setAddress(true);
+                }}
+              >
+                {address ? "Copied" : "Copy"}
+              </Button>
+            )}
+          />
+        )}
         <Row
           title="Diagnostics"
           text="Your settings and the last log lines, to paste in that email. Nothing is sent by itself."

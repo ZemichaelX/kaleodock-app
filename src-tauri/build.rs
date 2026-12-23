@@ -286,6 +286,7 @@ const COMMANDS: &[&str] = &[
     "copy_diagnostics",
     "quit_from_settings",
     "write_feedback",
+    "copy_support_address",
     "open_license",
     "read_scenes",
     "switch_scene",

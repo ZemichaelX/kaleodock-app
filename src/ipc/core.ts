@@ -1348,8 +1348,9 @@ export const tauriSettingsCore: SettingsCore = {
   quit: () => {
     send(commands.quitFromSettings());
   },
-  writeFeedback: () => {
-    send(commands.writeFeedback());
+  writeFeedback: () => commands.writeFeedback(),
+  copyAddress: () => {
+    send(commands.copySupportAddress());
   },
   library: {
     read: () => commands.readLibrary(),
