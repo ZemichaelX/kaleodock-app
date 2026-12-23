@@ -90,7 +90,7 @@ export function ClipsWidget({ size, calendar, core, clips: fixed, now: fixedNow,
   }
 
   const controls = <Controls core={core} clips={clips} />;
-  const chip = clips.paused ? <Chip state="warn">Paused</Chip> : clips.kept === 0 ? <Chip>No clips</Chip> : <Chip state="ok">{countText(clips.kept)}</Chip>;
+  const chip = clips.paused ? <Chip state="warn">Paused</Chip> : clips.kept === 0 ? <Chip>No clips</Chip> : <Chip>{countText(clips.kept, calendar.locale)}</Chip>;
   const none = clips.paused ? "Paused. Nothing you copy is kept." : size === "S" ? "Copy some text and it shows up here." : "Copy some text and it shows up here. It is never saved, and forgotten when Kaleo Dock quits.";
 
   if (size === "S") {
@@ -100,7 +100,7 @@ export function ClipsWidget({ size, calendar, core, clips: fixed, now: fixedNow,
         <Head icon="clipboard-list" title="Clipboard">
           {controls}
         </Head>
-        {last ? <span className="kd-w-body kl-ink kl-clip-text">{clipOf(last.text).words}</span> : <span className="kd-w-label kl-say">{none}</span>}
+        {last ? <span className="kd-w-body kl-ink kl-clip-text" dir="auto">{clipOf(last.text).words}</span> : <span className="kd-w-label kl-say">{none}</span>}
         <span className="kl-foot kl-between">
           {chip}
           {last ? (
@@ -133,7 +133,7 @@ export function ClipsWidget({ size, calendar, core, clips: fixed, now: fixedNow,
         >
           <span className="kl-file-tile">{done ? <Glyph name="check" /> : "colour" in what ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} /> : <Glyph name={what.icon} />}</span>
           <span className="kl-stack kl-gap-0">
-            <span className={`${"colour" in what ? "kd-w-body" : "kd-w-title"} kl-ink kl-cut`}>{what.words}</span>
+            <span className={`${"colour" in what ? "kd-w-body" : "kd-w-title"} kl-ink kl-cut`} dir="auto">{what.words}</span>
             <span className="kd-w-caption">{ago}</span>
           </span>
         </button>

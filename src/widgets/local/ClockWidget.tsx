@@ -109,8 +109,8 @@ export function ClockWidget({ size, calendar, search, takeKeyboard, home: fixedH
     const sun = light?.sun.kind === "day" ? light.sun : null;
     return (
       <div className="kl" data-size="S">
-        <span className="kl-stack kl-gap-8">
-          <span className="kd-w-label kl-accent">{shortDay(locale, now)}</span>
+        <span className="kd-w-label kl-accent">{shortDay(locale, now)}</span>
+        <span className="kl-stack">
           <Time {...time} look={time.half === "" ? "display-xl" : "display-l"} />
           {city}
         </span>
@@ -142,7 +142,7 @@ export function ClockWidget({ size, calendar, search, takeKeyboard, home: fixedH
 
   if (size === "M") {
     return (
-      <div className="kl kl-clock-m" data-size="M">
+      <div className="kl" data-size="M">
         {head}
         {hero}
         {light && words ? (

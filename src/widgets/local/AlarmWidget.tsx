@@ -193,7 +193,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
 
   if (size === "L") {
     return (
-      <div className="kl kl-alarm-l" data-size="L">
+      <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
           {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>

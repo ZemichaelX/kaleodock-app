@@ -1154,7 +1154,6 @@
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  justify-content: center;
   gap: 4px;
   color: var(--kd-ink-secondary);
 }
@@ -1527,6 +1526,14 @@
   gap: 8px;
 }
 
+.kd-watch-s > .kd-watch-head {
+  min-height: 16px;
+}
+
+.kd-watch-l {
+  gap: 16px;
+}
+
 .kd-watch-l-body {
   display: flex;
   flex: 1 0 0;
@@ -1735,6 +1742,10 @@
   gap: 4px;
 }
 
+.kd-np [dir="auto"] {
+  text-align: left;
+}
+
 /* Clipped at its sides only: the display styles' box ends at the baseline,
    and the tails of g, p and y hang below it. */
 .kd-np-title {
@@ -1748,6 +1759,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-height: 16px;
   min-width: 0;
 }
 

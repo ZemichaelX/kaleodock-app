@@ -473,6 +473,7 @@ export function Area({
   return (
     <textarea
       className={className}
+      dir="auto"
       aria-label={label}
       placeholder={label}
       maxLength={most}

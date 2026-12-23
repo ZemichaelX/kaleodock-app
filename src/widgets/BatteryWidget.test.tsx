@@ -44,6 +44,11 @@ describe("Battery", () => {
     expect(gauge?.hasAttribute("data-moving")).toBe(false);
   });
 
+  it("S: the gauge makes room for 100%", () => {
+    const { container } = render(<BatteryWidget size="S" calendar={gb} read={never} openSaver={vi.fn()} reading={{ ...reading, percent: 100 }} />);
+    expect(container.querySelector(".kd-batt-gauge")?.getAttribute("width")).toBe("28");
+  });
+
   it("M: the source chip and the power mode", () => {
     const { getByText } = render(
       <BatteryWidget size="M" calendar={gb} read={never} openSaver={vi.fn()} reading={reading} />,

@@ -92,7 +92,7 @@ function StateChip({ on }: { on: boolean }) {
   );
 }
 
-function Heading({ chip }: { chip: ReactNode }) {
+function Heading({ chip }: { chip?: ReactNode }) {
   return (
     <span className="kd-watch-head">
       <span className="kd-mem-title kd-w-label">
@@ -144,9 +144,9 @@ export function StopwatchWidget({ id, size, watch: fixed, now: fixedNow }: Stopw
     const line = !started ? "Not started" : on ? `Lap ${String(lapNumber)}` : `Lap ${String(lapNumber)}, paused`;
     return (
       <div className="kd-watch kd-watch-s">
-        <Heading chip={null} />
+        <Heading />
         <span className="kd-watch-figures">
-          <span className="kd-w-display-l kd-watch-time">{formatTime(total)}</span>
+          <span className={`${total < 3_600_000 ? "kd-w-display-l" : "kd-w-display-m"} kd-watch-time`}>{formatTime(total)}</span>
           <span className="kd-w-label">{line}</span>
         </span>
         <span className="kd-watch-buttons">

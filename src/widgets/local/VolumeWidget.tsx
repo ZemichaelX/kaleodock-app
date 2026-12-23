@@ -16,8 +16,8 @@ function AppRow({ app, onSet }: { app: MixerApp; onSet: (percent: number) => voi
   return (
     <Well className="kl-mix">
       <span className="kl-title kd-w-label kl-ink">
-        {app.icon ? <img className="kl-app-icon" src={app.icon} alt="" width={20} height={20} /> : <Glyph name={app.id === 0 ? "volume-low" : "volume-medium"} size={20} />}
-        <span>{app.name}</span>
+        {app.icon ? <img className="kl-app-icon" src={app.icon} alt="" width={20} height={20} /> : <Glyph name={app.id === 0 ? "volume-low" : "volume-medium"} size={16} />}
+        <span dir="auto">{app.name}</span>
       </span>
       <Slider value={app.percent} label={`Volume, ${app.name}`} onSet={onSet} />
       <span className="kd-w-label kl-digits kl-percent">{`${String(app.percent)}%`}</span>
@@ -62,7 +62,7 @@ export function VolumeWidget({ size, core, level: fixedLevel, sounds: fixedSound
         {figure("kd-w-display-l")}
         <span className="kl-foot kl-stack kl-gap-8 kl-place">
           {slider}
-          {output ? <span className="kd-w-label kl-cut">{output.name}</span> : null}
+          {output ? <span className="kd-w-label kl-cut" dir="auto">{output.name}</span> : null}
         </span>
       </div>
     );
@@ -72,7 +72,7 @@ export function VolumeWidget({ size, core, level: fixedLevel, sounds: fixedSound
     return (
       <div className="kl kl-gap-8" data-size="M">
         <Head icon={volumeIcon(level)} title={title}>
-          {output ? <span className="kd-w-label kl-cut kl-goes-to">{output.name}</span> : null}
+          {output ? <span className="kd-w-label kl-cut kl-goes-to" dir="auto">{output.name}</span> : null}
         </Head>
         {figure("kd-w-display-l")}
         <span className="kl-foot kl-loudness">
@@ -87,7 +87,7 @@ export function VolumeWidget({ size, core, level: fixedLevel, sounds: fixedSound
   return (
     <div className="kl" data-size="L">
       <Head icon={volumeIcon(level)} title={title}>
-        {output ? <Chip icon={outputIcon(output)}><span className="kl-cut">{output.name}</span></Chip> : null}
+        {output ? <Chip icon={outputIcon(output)}><span className="kl-cut" dir="auto">{output.name}</span></Chip> : null}
       </Head>
       <span className="kl-loudness">
         {figure("kd-w-display-xl")}

@@ -232,6 +232,16 @@ describe("Bluetooth", () => {
     expect(connectedWords([BUDS, KEYS])).toBe("Headphones and keyboard");
     expect(connectedWords([device(1, "a", "mouse"), device(2, "b", "mouse")])).toBe("2 mice");
     expect(connectedWords([BUDS, KEYS, device(4, "m", "mouse"), device(5, "c", "controller")])).toBe("Headphones and 3 more");
+    // Two of the first kind are both named: they aren't among the others too.
+    expect(connectedWords([BUDS, device(6, "Old buds", "headphones"), KEYS, device(4, "m", "mouse")])).toBe("2 headphones and 2 more");
+  });
+
+  it("says how many there are when M has no room for them all", () => {
+    show("M", of(BUDS, KEYS, SPEAKER));
+    expect(text()).not.toContain("devices");
+    cleanup();
+    show("M", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse")));
+    expect(text()).toContain("Bluetooth, 4 devices");
   });
 
   it("shows the lowest battery of what is connected", () => {
@@ -383,5 +393,12 @@ describe("the dock tiles", () => {
     render(<LocalTile kind={kind} id={1} calendar={calendar} core={core} frame={frame} />);
     await pass();
     expect(screen.getByRole("button", { name: label }).textContent).toBe(shown);
+  });
+
+  it("say it when the PC has no Bluetooth, not that it is off", async () => {
+    const none = { ...core, readRadios: () => Promise.resolve({ ...ON, bluetooth: null }) };
+    render(<LocalTile kind="bluetooth" id={1} calendar={calendar} core={none} frame={frame} />);
+    await pass();
+    expect(screen.getByRole("button", { name: "This PC has no Bluetooth. Open its settings" }).textContent).toBe("No Bluetooth");
   });
 });

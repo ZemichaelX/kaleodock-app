@@ -76,6 +76,11 @@ describe("the Timer widget", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("sets ten hours and more smaller, so they stay inside the small ring", () => {
+    const { container } = render(<TimerWidget id={1} size="S" calendar={calendar} takeKeyboard={vi.fn()} timers={[make(1, "", 20 * 60 * MINUTE)]} now={now} />);
+    expect(container.querySelector(".kl-ring-value")?.getAttribute("data-long")).toBe("hours");
+  });
+
   it("starts one with a name and a length", async () => {
     const takeKeyboard = vi.fn();
     render(<TimerWidget id={1} size="M" calendar={calendar} takeKeyboard={takeKeyboard} />);
