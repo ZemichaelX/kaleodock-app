@@ -229,6 +229,14 @@ A window made any other way fails review: `surfaces.rs` is the only
 place a web view window is built, and every `CreateWindowExW` of ours is
 followed by `frameless::adopt`.
 
+### 5. A pale bar along the dock's top edge, past the rounded corners (KD-007)
+
+Seen in CI pictures and on the owner's PC (Windows 11, 125%, 5b3b640): 6 to 7 px high, square, wider than the glass's rounded corners, gone after an app icon is dragged. It adds a fixed colour to whatever is behind it: (7,25,116) became (198,230,255) at the left end, more to the right. That is Windows' classic inactive caption gradient, 191,205,219 to 215,228,242, drawn by GDI with alpha 0, which the compositor adds instead of blending.
+
+Why it was there: tao creates every top-level window with `WS_CAPTION`, and the frame only comes off in `frameless::adopt`, after WebView2 has been made. The window library's `set_theme` (the builder's `.theme(...)`) calls `DefWindowProc(WM_NCACTIVATE)` directly, past every subclass (the inventory above). With the caption still there, that paints an inactive caption into the window's own surface. About 22 px of caption from the window's top, less the 16 DIP room the clip cuts off, leaves the 6 to 7 px seen. Tauri clears a transparent window's own surface on each `WM_PAINT`, but the dock's clip is set without a redraw, so nothing painted over it until a drag took the clip off and the window was repainted.
+
+Fix: `frameless` clears the window's whole surface, under the web view too, to transparent black once it is adopted and again whenever it is shown, its size, frame or style changes, or its activation, theme or composition changes (`clear_surface`). It applies to every window made through `surfaces::build`: the dock, the popups' window, the Island and the toast. The glitch job fails when any pixel at the glass's two top corners, outside the rounded edge, is brighter than the backdrop by more than 24, judged right after each of six starts with the pointer away.
+
 ## Panels
 
 All panels and popups share one web view (`popups.rs`); the Control

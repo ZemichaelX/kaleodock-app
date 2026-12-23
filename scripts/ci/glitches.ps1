@@ -239,6 +239,63 @@ function Watch-Dock([string]$Scenario, [scriptblock]$Act, [int]$AfterMs = 400) {
 
 # One slow crossing of the top edge at $X, down to the glass and back: what
 # shows anything a moment before left painted in the dock's surface.
+# KD-007: Windows' classic inactive caption, painted in the dock window's
+# own surface while it was set up and never painted over, showed as a pale
+# bar along the top edge, past the rounded corners: GDI writes alpha 0, so
+# the compositor adds it to what is behind. At the glass's two top corners,
+# outside the rounded edge (1.5 px clear of it for the rim's smoothing),
+# nothing may be brighter than the backdrop by more than a hint: the shadow
+# only darkens. Judged at rest, the pointer away, right after a start.
+$script:backdropColour = [Drawing.Color]::FromArgb(0xD8, 0xD4, 0xCC)
+function Test-Corners([string]$Scenario) {
+    $glass = Get-DockGlassRect
+    if (-not $glass) { $found.Add([pscustomobject]@{ Kind = 'corner'; Scenario = $Scenario; What = 'no glass to look at' }); return }
+    $r = 24 * $script:scale
+    $left = $script:frame.Left; $top = $script:frame.Top
+    $width = $script:frame.Right - $left
+    $height = [int][math]::Ceiling($glass.Top + $r) - $top
+    if ($height -le 0) { return }
+    $bitmap = Get-ScreenBitmap $left $top $width $height
+    try {
+        $bright = 0; $worst = 0; $at = ''
+        # The left corner from the window's left edge to the arc's centre,
+        # the right one from its centre to the window's right edge.
+        $corners = @(
+            @{ Cx = $glass.Left + $r; From = $left; To = [int][math]::Ceiling($glass.Left + $r) },
+            @{ Cx = $glass.Right - $r; From = [int][math]::Floor($glass.Right - $r); To = $script:frame.Right - 1 }
+        )
+        $cy = $glass.Top + $r
+        foreach ($c in $corners) {
+            for ($sy = $top; $sy -lt $top + $height; $sy++) {
+                for ($sx = $c.From; $sx -le $c.To; $sx++) {
+                    $dx = $sx + 0.5 - $c.Cx; $dy = $sy + 0.5 - $cy
+                    if ([math]::Sqrt($dx * $dx + $dy * $dy) -le $r + 1.5) { continue }
+                    $p = $bitmap.GetPixel($sx - $left, $sy - $top)
+                    $d = [math]::Max([int]$p.R - $script:backdropColour.R, [math]::Max([int]$p.G - $script:backdropColour.G, [int]$p.B - $script:backdropColour.B))
+                    if ($d -gt 24) { $bright++ }
+                    if ($d -gt $worst) { $worst = $d; $at = "$sx,$sy $(Format-Colour $p)" }
+                }
+            }
+        }
+        if ($bright -ge 3) {
+            $found.Add([pscustomobject]@{ Kind = 'corner'; Scenario = $Scenario; What = "$bright px at the top corners brighter than the backdrop, by up to $worst (at $at)" })
+            Note "  - corner in $Scenario`: $bright px brighter than the backdrop by up to $worst (at $at)"
+            if ($script:pngs -lt 60) {
+                $script:pngs++
+                $path = Join-Path $OutDir "corners-$($script:pngs).png"
+                $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+                $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+                $parts = [math]::Ceiling($text.Length / 3000)
+                for ($i = 0; $i -lt $parts; $i++) {
+                    Write-Host "PNG64 $($Name -replace '\W+', '-')-corners-$($script:pngs) $($i + 1)/$parts $($text.Substring($i * 3000, [math]::Min(3000, $text.Length - $i * 3000)))"
+                }
+            }
+        } else {
+            Write-Host "corners in $Scenario`: clear (largest step over the backdrop $worst)"
+        }
+    } finally { $bitmap.Dispose() }
+}
+
 function Watch-Crossing([string]$Scenario, [int]$X) {
     Send-PointerTo $X ($script:frame.Top - [int](60 * $script:scale))
     Start-Sleep -Milliseconds 300
@@ -567,9 +624,11 @@ try {
         Note "### $Name, hover"
         # Right after a start: what Windows painted while the window was set
         # up is still in its surface, until the page draws over it.
+        Test-Corners 'corners, right after a start'
         for ($n = 0; $n -lt 5; $n++) {
             Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
             $run = Start-Watched
+            Test-Corners 'corners, right after a start'
             Watch-Crossing 'hover, right after a start' @($icon.X, $empty)[$n % 2]
         }
         $xs = @($icon.X, $empty, $tiles.battery.X, $tiles.clock.X, ($frame.Left + 4), ($frame.Right - 5), $tiles.wifi.X)
@@ -867,6 +926,7 @@ $groups = [ordered]@{
     '3. panel content, pop or late change' = { $_.Kind -like 'panel*' }
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
+    '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
 $seen = @{}
@@ -890,7 +950,8 @@ if ($Expect -eq 'caught') {
     $two = '2. caption on switching, minimising, a toast or a tone flip'
     if ($seen[$two] -eq 0) { Write-Host "::warning::$Name`: the runner did not bring the caption back on switching or minimising" }
     $look = 'open tile not in the open look (ring, ink glyph)'
-    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $_ -ne $look -and $seen[$_] -eq 0 })
+    $corners = '5. pale bar at the top corners (KD-007)'
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
         exit 1

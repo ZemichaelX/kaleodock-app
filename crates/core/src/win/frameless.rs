@@ -13,25 +13,39 @@
 //! paint or size a frame are answered here and never reach the default
 //! procedure.
 //!
+//! The window's own surface is cleared to transparent black whenever it
+//! is shown or its frame, style or size changes (`clear_surface`). tao
+//! creates every top-level window with a caption, and the frame only comes
+//! off here, after WebView2 has been made (messages are pumped meanwhile).
+//! A classic inactive caption Windows painted in that time stayed in the
+//! surface, since nothing of ours ever paints there: GDI writes alpha 0, so
+//! the compositor added it to whatever was behind (KD-007, a pale bar on
+//! the dock's top edge, 191,205,219 to 215,228,242 added). Our content is
+//! the web view on top; the window itself shows nothing.
+//!
 //! What still takes the keyboard (a menu, a panel, the dock's shortcut)
 //! asks for it explicitly (`popup::take_foreground`); a click never gives
 //! it.
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMNCRP_DISABLED, DWMWA_ALLOW_NCPAINT, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
     DWMWA_NCRENDERING_POLICY, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_WINDOW_CORNER_PREFERENCE,
     DWMWCP_DONOTROUND, DWMWINDOWATTRIBUTE, DwmSetWindowAttribute,
 };
+use windows::Win32::Graphics::Gdi::{
+    BLACK_BRUSH, DCX_CACHE, DCX_WINDOW, FillRect, GetDCEx, GetStockObject, HBRUSH, ReleaseDC,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HTBORDER, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT,
-    HTCLOSE, HTGROWBOX, HTHELP, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTSYSMENU, IDC_ARROW,
+    GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, GetWindowRect, HTBORDER, HTBOTTOMRIGHT, HTCAPTION,
+    HTCLIENT, HTCLOSE, HTGROWBOX, HTHELP, HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTSYSMENU, IDC_ARROW,
     LoadCursorW, MA_NOACTIVATE, SC_KEYMENU, SC_MAXIMIZE, SC_MINIMIZE, SC_MOUSEMENU, SC_MOVE,
-    SC_SIZE, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
-    SWP_NOSIZE, SWP_NOZORDER, SetCursor, SetWindowLongPtrW, SetWindowPos, WM_DWMCOMPOSITIONCHANGED,
-    WM_MOUSEACTIVATE, WM_NCACTIVATE, WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCPAINT,
-    WM_SETCURSOR, WM_STYLECHANGING, WM_SYSCOMMAND, WM_THEMECHANGED, WS_BORDER, WS_CAPTION,
+    SC_SIZE, SET_WINDOW_POS_FLAGS, STYLESTRUCT, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SetCursor, SetWindowLongPtrW,
+    SetWindowPos, WINDOWPOS, WM_DWMCOMPOSITIONCHANGED, WM_MOUSEACTIVATE, WM_NCACTIVATE,
+    WM_NCCALCSIZE, WM_NCDESTROY, WM_NCHITTEST, WM_NCPAINT, WM_SETCURSOR, WM_STYLECHANGED,
+    WM_STYLECHANGING, WM_SYSCOMMAND, WM_THEMECHANGED, WM_WINDOWPOSCHANGED, WS_BORDER, WS_CAPTION,
     WS_CHILD, WS_DLGFRAME, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
     WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_WINDOWEDGE, WS_HSCROLL,
     WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME, WS_VSCROLL,
@@ -131,7 +145,43 @@ pub fn adopt(hwnd: HWND) -> windows::core::Result<()> {
     }
     reshape(hwnd);
     no_dwm_frame(hwnd);
+    clear_surface(hwnd);
     Ok(())
+}
+
+/// Clears the whole window's own surface, under the web view too (no
+/// clipping of children), to transparent black (GDI writes alpha 0). A
+/// hidden window has nothing on screen to clear: it is cleared again when
+/// shown.
+fn clear_surface(hwnd: HWND) {
+    let mut rect = RECT::default();
+    // SAFETY: our own window; `rect` outlives the call.
+    if unsafe { GetWindowRect(hwnd, &raw mut rect) }.is_err() {
+        return;
+    }
+    let whole = RECT {
+        left: 0,
+        top: 0,
+        right: rect.right - rect.left,
+        bottom: rect.bottom - rect.top,
+    };
+    // SAFETY: a window DC of our own window, released below.
+    let dc = unsafe { GetDCEx(Some(hwnd), None, DCX_WINDOW | DCX_CACHE) };
+    if dc.is_invalid() {
+        return;
+    }
+    // SAFETY: a stock object; never deleted.
+    let black = HBRUSH(unsafe { GetStockObject(BLACK_BRUSH) }.0);
+    // SAFETY: `dc` is valid until released and `whole` outlives the call.
+    unsafe { FillRect(dc, &raw const whole, black) };
+    // SAFETY: the DC from GetDCEx above, released once.
+    unsafe { ReleaseDC(Some(hwnd), dc) };
+}
+
+/// Whether a window position change can have left something of Windows'
+/// in the surface or brought a hidden window on screen.
+const fn clears_after(flags: SET_WINDOW_POS_FLAGS) -> bool {
+    flags.0 & (SWP_SHOWWINDOW.0 | SWP_FRAMECHANGED.0) != 0 || flags.0 & SWP_NOSIZE.0 == 0
 }
 
 /// Writes the frameless styles (the subclass corrects them on the way in
@@ -214,7 +264,9 @@ unsafe extern "system" fn frameless_proc(
         // with -1 it repaints no caption for the new state.
         WM_NCACTIVATE => {
             // SAFETY: as below, with only the repaint turned off.
-            return unsafe { DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)) };
+            let result = unsafe { DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)) };
+            clear_surface(hwnd);
+            return result;
         }
         // A click never activates: the keyboard stays with the app in
         // front. Whoever needs it asks (`popup::take_foreground`).
@@ -261,6 +313,21 @@ unsafe extern "system" fn frameless_proc(
         // frame and corners: off again.
         WM_THEMECHANGED | WM_DWMCOMPOSITIONCHANGED => {
             no_dwm_frame(hwnd);
+            clear_surface(hwnd);
+            result
+        }
+        WM_STYLECHANGED => {
+            clear_surface(hwnd);
+            result
+        }
+        WM_WINDOWPOSCHANGED => {
+            // SAFETY: for WM_WINDOWPOSCHANGED, `lparam` points to the
+            // WINDOWPOS that was applied.
+            if let Some(pos) = unsafe { (lparam.0 as *const WINDOWPOS).as_ref() }
+                && clears_after(pos.flags)
+            {
+                clear_surface(hwnd);
+            }
             result
         }
         _ => result,
@@ -330,6 +397,14 @@ mod tests {
         assert_eq!(hit(client), client);
         assert_eq!(hit(HTTRANSPARENT as isize), HTTRANSPARENT as isize);
         assert_eq!(hit(isize::try_from(HTNOWHERE).unwrap_or(0)), 0);
+    }
+
+    #[test]
+    fn the_surface_is_cleared_when_shown_resized_or_reframed() {
+        assert!(clears_after(SWP_SHOWWINDOW | SWP_NOSIZE | SWP_NOMOVE));
+        assert!(clears_after(SWP_FRAMECHANGED | SWP_NOSIZE | SWP_NOMOVE));
+        assert!(clears_after(SWP_NOMOVE | SWP_NOZORDER));
+        assert!(!clears_after(SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE));
     }
 
     #[test]
