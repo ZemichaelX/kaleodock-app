@@ -11,7 +11,7 @@
 
 use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::sync::{OnceLock, mpsc};
+use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -32,7 +32,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
-use crate::shortcuts::{Differed, Handover, Held, Hold, Keys, MASK_KEY, Shortcut, Verdict};
+use crate::shortcuts::{Handover, Held, Hold, Keys, MASK_KEY, Shortcut, Verdict};
 
 /// Marks the key presses the hook makes itself, so it lets them by.
 const OURS: usize = 0x4B44_4B59; // "KDKY"
@@ -154,7 +154,6 @@ impl KeyHook {
     /// `on_press` there, which must return at once (post it elsewhere).
     /// `None` when Windows refused (logged).
     pub fn install(on_press: impl Fn(Pressed) + Send + 'static) -> Option<Self> {
-        start_notes();
         let (tell, told) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("shortcut-keys".into())
@@ -358,7 +357,10 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             if let Some(result) = alt_tab(event.vkCode, up) {
                 return result;
             }
-            match decide(event.vkCode, up) {
+            let mut keys = KEYS.with(Cell::get);
+            let verdict = keys.key(event.vkCode, up, held);
+            KEYS.with(|cell| cell.set(keys));
+            match verdict {
                 Verdict::Pass => {}
                 Verdict::Swallow => return LRESULT(1),
                 Verdict::Take(shortcut) => {
@@ -383,125 +385,6 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: hands the event on unchanged.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
-}
-
-/// What to do with a key that isn't ours, from what the hook has seen and
-/// what Windows has down. A Windows key's press or release is noted for the
-/// log ([`WinKeyNote`]); no other key is.
-fn decide(vk: u32, up: bool) -> Verdict {
-    let mut keys = KEYS.with(Cell::get);
-    let before = is_windows_key(vk).then(|| (keys.win_down(), held().win));
-    let verdict = keys.key(vk, up, held);
-    KEYS.with(|cell| cell.set(keys));
-    if let Some((hook_had_it_down, windows_had_it_down)) = before {
-        note(WinKeyNote {
-            up,
-            hook_had_it_down,
-            windows_had_it_down,
-            verdict,
-            differed: up.then(|| keys.differed()),
-        });
-    }
-    verdict
-}
-
-/// A Windows key's press or release as the hook and Windows saw it just
-/// before, and what the hook did. Logged off the hook's thread, so a slow
-/// log write never makes the hook answer late.
-#[derive(Debug, Clone, Copy)]
-struct WinKeyNote {
-    up: bool,
-    hook_had_it_down: bool,
-    windows_had_it_down: bool,
-    verdict: Verdict,
-    /// At a release: where the hook's count and Windows' differed while
-    /// it was held.
-    differed: Option<Differed>,
-}
-
-/// Where the hook sends its notes ([`start_notes`]).
-static NOTES: OnceLock<mpsc::Sender<WinKeyNote>> = OnceLock::new();
-
-/// Starts the thread that logs the hook's notes. It sleeps on its channel.
-fn start_notes() {
-    NOTES.get_or_init(|| {
-        let (tell, told) = mpsc::channel::<WinKeyNote>();
-        let spawned = std::thread::Builder::new()
-            .name("shortcut-notes".into())
-            .spawn(move || {
-                for note in told {
-                    log_note(note);
-                }
-            });
-        if let Err(err) = spawned {
-            // The receiver went with the closure: notes are dropped.
-            warn!(%err, "shortcuts: no thread for the Windows key's notes");
-        }
-        tell
-    });
-}
-
-fn note(note: WinKeyNote) {
-    if let Some(notes) = NOTES.get() {
-        let _ = notes.send(note);
-    }
-}
-
-fn log_note(note: WinKeyNote) {
-    let WinKeyNote {
-        up,
-        hook_had_it_down,
-        windows_had_it_down,
-        verdict,
-        differed,
-    } = note;
-    let at = if up { "up" } else { "down" };
-    if let Some(differed) = differed {
-        info!(
-            at,
-            hook_had_it_down,
-            windows_had_it_down,
-            ?verdict,
-            hook_had_it_up_at_a_shortcut = differed.hook_had_it_up(),
-            hook_had_it_down_at_a_shortcut = differed.hook_had_it_down(),
-            "shortcuts: a Windows key"
-        );
-    } else {
-        info!(
-            at,
-            hook_had_it_down,
-            windows_had_it_down,
-            ?verdict,
-            "shortcuts: a Windows key"
-        );
-    }
-    if matches!(verdict, Verdict::MaskThenPass) {
-        after_masked_release();
-    }
-}
-
-/// How long after a masked release Windows is asked whether a Windows key
-/// is still down: the release the hook sent in place of the real one has
-/// gone through by then.
-const AFTER_MASKED_RELEASE: Duration = Duration::from_millis(50);
-
-/// The hook kept the real Windows key's release from Windows and sent its
-/// own: Windows must now have the key up, or a plain T, B or digit typed
-/// next would read as a shortcut. Asked once, on the notes' thread.
-fn after_masked_release() {
-    std::thread::sleep(AFTER_MASKED_RELEASE);
-    let windows_has_it_down = held().win;
-    if windows_has_it_down {
-        warn!(
-            windows_has_it_down,
-            "shortcuts: a Windows key is still down after a masked release"
-        );
-    } else {
-        info!(
-            windows_has_it_down,
-            "shortcuts: the Windows key is up after a masked release"
-        );
-    }
 }
 
 /// Hands `pressed` on (it posts it elsewhere and returns at once).
@@ -608,10 +491,8 @@ fn handed_on(tab_passes: bool) {
 fn held() -> Held {
     // SAFETY: plain query.
     let down = |key: VIRTUAL_KEY| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0;
-    let (left, right) = (down(VK_LWIN), down(VK_RWIN));
     Held {
-        win: left || right,
-        right_win: right && !left,
+        win: down(VK_LWIN) || down(VK_RWIN),
         shift: down(VK_SHIFT),
         ctrl: down(VK_CONTROL),
         alt: down(VK_MENU),

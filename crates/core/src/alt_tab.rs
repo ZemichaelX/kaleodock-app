@@ -415,14 +415,12 @@ mod tests {
 
     const ALT: Held = Held {
         win: false,
-        right_win: false,
         shift: false,
         ctrl: false,
         alt: true,
     };
     const SHIFT_ALT: Held = Held {
         win: false,
-        right_win: false,
         shift: true,
         ctrl: false,
         alt: true,
