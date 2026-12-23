@@ -26,8 +26,8 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    SCENE, ask_dark, choose_style, choose_tone, dock_tone, looked, settings, settle_dock, start,
-    widget_looks,
+    ask_dark, choose_style, choose_tone, dock_tone, looked, scene, scene_on, settings, settle_dock,
+    start, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -182,6 +182,7 @@ mod win {
         Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
         ToneChoice, desk_guard, fine_size, frost, screen_cells,
     };
+    use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
     use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
@@ -191,10 +192,6 @@ mod win {
     use tracing::{debug, info, warn};
 
     use super::{FrostView, GlassChanged, GlassView};
-
-    /// The Scene whose accent the pages draw (`data-scene`): the desktop's
-    /// until the Scenes come.
-    pub const SCENE: &str = "desktop";
 
     /// What the wallpaper's cells and Frost's picture were made from: the
     /// same again needs no new ones.
@@ -216,6 +213,8 @@ mod win {
 
     struct State {
         settings: GlassSettings,
+        /// The Scene that is on, whose accent the pages draw (`data-scene`).
+        scene: &'static str,
         guard_desk: bool,
         picture: Option<Blurred>,
         /// How many pictures there have been; never 0 while there is one.
@@ -236,6 +235,7 @@ mod win {
             style: GlassStyle::Clear,
             tone: ToneChoice::Auto,
         },
+        scene: DESKTOP_MODE,
         guard_desk: false,
         picture: None,
         pictures: 0,
@@ -264,6 +264,29 @@ mod win {
     pub fn start(settings: GlassSettings) {
         with(|state| state.settings = settings);
         info!(style = ?settings.style, tone = ?settings.tone, "glass: as saved");
+    }
+
+    /// `scene` is on from here on, or the Desktop for `None`. Its accent is
+    /// another one to read, so the dock and the widgets are to look again.
+    pub fn scene_on(scene: Option<SceneId>) {
+        let scene = scene.map_or(DESKTOP_MODE, SceneId::mode);
+        with(|state| {
+            if state.scene == scene {
+                return;
+            }
+            state.scene = scene;
+            // None before the first look, which then takes it.
+            if let Some((desk, _)) = &mut state.desk {
+                desk.scene = scene;
+            }
+            state.dock.forget();
+            state.widgets.forget();
+        });
+    }
+
+    /// The mode of the Scene that is on.
+    pub fn scene() -> &'static str {
+        with(|state| state.scene)
     }
 
     pub fn settings() -> GlassSettings {
@@ -356,12 +379,12 @@ mod win {
             (*made_from == source).then(|| desk.ground.clone())
         });
         let ground = known.unwrap_or_else(|| source.as_ref().map(|made| cells(sampler, made)));
-        let desk = Desk {
+        let mut desk = Desk {
             glass,
             tone,
             solid: crate::solid::wanted(),
             ground,
-            scene: SCENE,
+            scene: scene(),
         };
         let frosted = source.clone().filter(|_| glass.style == GlassStyle::Frost);
         let same =
@@ -374,6 +397,8 @@ mod win {
         };
         let (before, after, again) = with(|state| {
             let before = state.view();
+            // One may have come on since.
+            desk.scene = state.scene;
             state.guard_desk = guard_desk;
             if !same {
                 state.pictures += u32::from(drawn.is_some());
