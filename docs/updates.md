@@ -69,6 +69,14 @@ newer number until the next update. If the PC loses power while the installer
 runs, nothing goes back by itself; the Windows taskbar is there, and running
 the installer again repairs it.
 
+## Tested in CI
+
+The "Update" job of the full tier (`scripts/ci/update-path.ps1`) does one whole
+update on a real desktop: a build from 23 Dec 2026 finds this one by itself,
+"Restart to update" installs it, and every setting is as it was. Then an update
+that doesn't start is undone. It uses a key made for the run and a host on the
+runner itself.
+
 ## Making a release
 
 Push a version tag, for example `v0.2.0`, once `src-tauri/tauri.conf.json` and
