@@ -1,7 +1,7 @@
 use serde_json::json;
 
 use super::*;
-use crate::settings::SettingsWriter;
+use crate::settings::{NotKept, SettingsWriter};
 use crate::widgets::WidgetKind;
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -224,6 +224,77 @@ fn a_damaged_file_is_replaced_by_the_last_good_one() -> TestResult {
     let (settings, outcome) = store.load();
     assert_eq!(outcome, LoadOutcome::Loaded);
     assert_eq!(outcome.unseen(&settings), lost);
+    Ok(())
+}
+
+/// KD-090: after a damaged file the run keeps changes as ever, and so do
+/// the ones after it, though widgets may be missing for good. Only a file
+/// from a newer version, or one that can't be read, is said to keep none.
+#[test]
+fn only_a_newer_file_is_said_to_be_from_a_newer_version() -> TestResult {
+    let (_dir, store) = store()?;
+    std::fs::write(store.path(), mine()?)?;
+    store.load();
+    let whole = mine()?;
+    std::fs::write(store.path(), &whole[..whole.len() / 2])?;
+    for start in 0..4 {
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome.not_kept(), None, "start {start}: {outcome:?}");
+        assert!(outcome.unseen(&settings) > 0, "start {start}");
+    }
+    let mut doc = file(&store)?;
+    doc["version"] = (SETTINGS_VERSION + 1).into();
+    std::fs::write(store.path(), serde_json::to_vec(&doc)?)?;
+    for _ in 0..2 {
+        assert_eq!(store.load().1.not_kept(), Some(NotKept::Newer));
+    }
+    std::fs::remove_file(store.path())?;
+    std::fs::create_dir(store.path())?;
+    assert_eq!(store.load().1.not_kept(), Some(NotKept::NotRead));
+    Ok(())
+}
+
+/// What a run changed is in the good copy after its Quit, so a file damaged
+/// before the next start costs none of it.
+#[test]
+fn a_quit_refreshes_the_good_copy() -> TestResult {
+    let (_dir, store) = store()?;
+    std::fs::write(store.path(), mine()?)?;
+    store.load();
+    change(&store, |settings| settings.dock.clock_seconds = false)?;
+    store.keep_good_at_quit();
+    let saved = std::fs::read(store.path())?;
+    assert_eq!(std::fs::read(store.good_copy())?, saved);
+    std::fs::write(store.path(), b"{")?;
+    let (settings, _) = store.load();
+    assert!(!settings.dock.clock_seconds);
+
+    // Damaged, not all readable or from a newer version: the copy stays.
+    let good = std::fs::read(store.good_copy())?;
+    let mut partly: Value = serde_json::from_slice(&good)?;
+    partly["dock"]["size"] = "xl".into();
+    let mut newer: Value = serde_json::from_slice(&good)?;
+    newer["version"] = (SETTINGS_VERSION + 1).into();
+    for bytes in [
+        b"{".to_vec(),
+        serde_json::to_vec(&partly)?,
+        serde_json::to_vec(&newer)?,
+    ] {
+        std::fs::write(store.path(), bytes)?;
+        store.keep_good_at_quit();
+        assert_eq!(std::fs::read(store.good_copy())?, good);
+    }
+    Ok(())
+}
+
+/// A run that couldn't read the file knows nothing of it.
+#[test]
+fn a_run_without_the_file_copies_nothing_at_its_quit() -> TestResult {
+    let (_dir, store) = store()?;
+    std::fs::write(store.path(), mine()?)?;
+    let store = store.shut();
+    store.keep_good_at_quit();
+    assert!(!store.good_copy().exists());
     Ok(())
 }
 
