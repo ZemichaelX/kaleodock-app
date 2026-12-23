@@ -44,3 +44,27 @@
   border-top: 1px solid var(--kd-line-divider);
   border-bottom: 0;
 }
+
+.kd-scene-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-scene-field {
+  box-sizing: border-box;
+  height: 32px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  color: inherit;
+  color-scheme: light;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+}
+
+[data-tone="dark"] .kd-scene-field {
+  color-scheme: dark;
+}

@@ -2,15 +2,18 @@ import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { tokens } from "../design/tokens";
-import type { SceneName, ScenesCore, ScenesView } from "./core";
+import type { SceneName, ScenesCore, ScenesView, SceneWhen } from "./core";
 import { SCENES, sceneTile } from "./core";
 import { followScene } from "./follow";
 import { ScenesPage } from "./ScenesPage";
+import { spoken } from "./WhenRows";
 
 const order: SceneName[] = ["focus", "game", "stream", "chill", "night", "code", "create"];
 const desktop: ScenesView = {
   on: null,
-  scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night" })),
+  byItself: false,
+  games: true,
+  scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night", when: null })),
   keys: true,
   taken: [],
 };
@@ -26,6 +29,14 @@ function fakeCore(view: ScenesView) {
     turnOn: vi.fn(),
     setQuiet: vi.fn(),
     setKeys: vi.fn(),
+    setWhen: vi.fn(),
+    setGames: vi.fn(),
+    apps: vi.fn(() =>
+      Promise.resolve([
+        { key: "path:code", name: "Editor" },
+        { key: "path:draw", name: "Sketches" },
+      ]),
+    ),
   } satisfies ScenesCore;
   return { core, heard };
 }
@@ -89,6 +100,67 @@ describe("Settings > Scenes", () => {
       heard.tell?.({ ...desktop, keys: false });
     });
     expect(within(row("Focus")).queryByText("Alt+1")).toBeNull();
+  });
+
+  const withWhen = (id: SceneName, when: SceneWhen): ScenesView => ({
+    ...desktop,
+    scenes: desktop.scenes.map((one) => (one.id === id ? { ...one, when } : one)),
+  });
+
+  it("turns a Scene on with an app, once one is chosen", async () => {
+    // Create has the drawing app already.
+    const { core } = await open(withWhen("create", { kind: "app", key: "path:draw", name: "Sketches" }));
+    expect(within(row("Create")).getByText(/On with Sketches\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Code options" }));
+    fireEvent.click(screen.getByRole("radio", { name: "With an app" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(core.setWhen).not.toHaveBeenCalled();
+    const list = screen.getByRole("combobox", { name: "App" });
+    expect(within(list).getAllByRole("option").map((one) => one.textContent)).toEqual(["Choose an app", "Editor"]);
+    fireEvent.change(list, { target: { value: "path:code" } });
+    expect(core.setWhen).toHaveBeenCalledWith("code", { kind: "app", key: "path:code", name: "Editor" });
+  });
+
+  it("keeps an app that isn't in the dock now", async () => {
+    await open(withWhen("code", { kind: "app", key: "path:old", name: "Old editor" }));
+    fireEvent.click(screen.getByRole("button", { name: "Code options" }));
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "App" }).value).toBe("path:old");
+  });
+
+  it("turns a Scene on at a time, and saves no half-typed one", async () => {
+    const { core, heard } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Night options" }));
+    fireEvent.click(screen.getByRole("radio", { name: "At a time" }));
+    const when: SceneWhen = { kind: "time", from: 1320, to: 420 };
+    expect(core.setWhen).toHaveBeenCalledWith("night", when);
+    act(() => {
+      heard.tell?.(withWhen("night", when));
+    });
+    expect(within(row("Night")).getByText(new RegExp(`On from ${spoken(1320)} to ${spoken(420)}\\.`))).toBeTruthy();
+    expect(screen.getByText(/, the next day\./)).toBeTruthy();
+    const from = screen.getByLabelText("From");
+    fireEvent.change(from, { target: { value: "" } });
+    expect(core.setWhen).toHaveBeenCalledTimes(1);
+    fireEvent.change(from, { target: { value: "21:30" } });
+    expect(core.setWhen).toHaveBeenLastCalledWith("night", { ...when, from: 1290 });
+    fireEvent.click(screen.getByRole("radio", { name: "Never" }));
+    expect(core.setWhen).toHaveBeenLastCalledWith("night", null);
+  });
+
+  it("asks about full-screen games for Game only", async () => {
+    const { core } = await open();
+    fireEvent.click(screen.getByRole("button", { name: "Focus options" }));
+    expect(screen.queryByRole("switch", { name: "Full-screen games" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Game options" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Full-screen games" }));
+    expect(core.setGames).toHaveBeenCalledWith(false);
+  });
+
+  it("says when a Scene turned on by itself", async () => {
+    await open({ ...desktop, on: "game", byItself: true });
+    expect(within(row("Game")).getByText("Turned on by itself, and goes off by itself.")).toBeTruthy();
   });
 
   it("names the widgets the core starts each Scene with", () => {

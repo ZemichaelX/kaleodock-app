@@ -35,7 +35,9 @@ const licensed: LicenseView = {
 
 const scenes: ScenesView = {
   on: null,
-  scenes: [{ id: "focus", quiet: false }],
+  byItself: false,
+  games: true,
+  scenes: [{ id: "focus", quiet: false, when: null }],
   keys: true,
   taken: [],
 };
@@ -87,6 +89,9 @@ function fakeCore(
       turnOn: vi.fn(),
       setQuiet: vi.fn(),
       setKeys: vi.fn(),
+    setWhen: vi.fn(),
+    setGames: vi.fn(),
+    apps: vi.fn(() => Promise.resolve([])),
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
