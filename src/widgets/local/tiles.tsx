@@ -921,7 +921,7 @@ function CommandsTile({ id, core, frame }: TileProps) {
                 title={asks ? "Press again to empty the Recycle Bin for good" : name}
                 onClick={(event) => {
                   event.stopPropagation();
-                  press(key);
+                  void press(key);
                 }}
               >
                 {asks ? <span className="dock-w-label">Sure?</span> : <Glyph name={said === "Done" ? "check" : said ? "close" : icon} size={20} />}

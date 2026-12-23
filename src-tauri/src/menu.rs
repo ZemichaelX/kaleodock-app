@@ -63,6 +63,7 @@ const ALT_TAB: u32 = 14;
 const SETTINGS: u32 = 15;
 const LIBRARY: u32 = 16;
 const UPDATE: u32 = 17;
+const SHOW_DESKTOP: u32 = 18;
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of the menu on screen, for `current` to read from any thread.
@@ -538,26 +539,17 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                 .into_iter()
                 .collect(),
             vec![
+                MenuItem {
+                    id: SHOW_DESKTOP,
+                    label: "Show desktop".into(),
+                    icon: MenuIcon::None,
+                    hint: Some("Win + D".into()),
+                },
                 checked(HIDE_DOCK, "Hide the dock automatically", hides),
                 checked(ALT_TAB, "Use Kaleo's Alt+Tab", alt_tab),
-                MenuItem {
-                    id: LIBRARY,
-                    label: "Widgets".into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
-                MenuItem {
-                    id: SETTINGS,
-                    label: "Settings".into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
-                MenuItem {
-                    id: LICENSE,
-                    label: crate::license::menu_label().into(),
-                    icon: MenuIcon::None,
-                    hint: None,
-                },
+                plain(LIBRARY, "Widgets"),
+                plain(SETTINGS, "Settings"),
+                plain(LICENSE, crate::license::menu_label()),
                 MenuItem {
                     id: COPY_DIAGNOSTICS,
                     label: "Copy diagnostics".into(),
@@ -582,6 +574,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
         keyboard,
         Box::new(move |chosen| match chosen {
             Some(COPY_DIAGNOSTICS) => crate::diagnostics::copy_to_clipboard(&handle),
+            Some(SHOW_DESKTOP) => crate::apps::show_desktop(),
             Some(LICENSE) => crate::license::open(&handle),
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
@@ -602,6 +595,11 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             _ => {}
         }),
     );
+}
+
+/// An entry with its name and nothing else.
+fn plain(id: u32, label: &str) -> MenuItem {
+    checked(id, label, false)
 }
 
 /// An entry ticked while `on`.

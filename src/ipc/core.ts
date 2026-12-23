@@ -11,6 +11,7 @@ import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
+import type { CommandCore } from "../widgets/local/commands";
 import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
@@ -178,6 +179,8 @@ export interface DockCore extends IconSource {
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
+  /** Show desktop: every window out of the way, or back. */
+  showDesktop: () => Promise<void>;
   /**
    * The Search button: Start search opens lined up with the Start button
    * (`start`, physical px) and takes the keyboard, or closes if open.
@@ -294,6 +297,8 @@ export interface SearchCore extends PanelCore, IconSource {
   onSearchIcons: (listener: (icons: AppIcon[]) => void) => Promise<() => void>;
   /** Enter or a click: search closes and this happens. */
   choose: (choice: SearchChoice) => Promise<void>;
+  /** What the Commands widget's commands do, for the same ones in search. */
+  commands?: CommandCore;
 }
 
 /** What a menu's card asks of the core. */
@@ -380,6 +385,7 @@ export const tauriCore: DockCore = {
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
   openStart: () => commands.openStart(),
+  showDesktop: () => commands.showDesktop(),
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
@@ -1286,4 +1292,5 @@ export const tauriSearchCore: SearchCore = {
       listener(event.payload);
     }),
   choose: (choice) => commands.searchChoose(choice),
+  commands: tauriWidgetsCore.local,
 };
