@@ -877,13 +877,15 @@ mod tests {
     /// change waits. The start waits, and has the user's own settings.
     #[test]
     fn a_start_waits_for_a_file_held_for_two_seconds() -> TestResult {
+        // Of this version, so that the start has nothing to write.
+        let [.., (_, file)] = FILES;
         let (_dir, store) = store()?;
         let path = store.path().to_owned();
         // Held for real, by a program that shares it with nobody.
         #[cfg(windows)]
         let held = {
             use std::os::windows::fs::OpenOptionsExt;
-            std::fs::write(&path, V12)?;
+            std::fs::write(&path, file)?;
             let mut open = std::fs::OpenOptions::new();
             open.read(true).share_mode(0).open(&path)?
         };
@@ -897,14 +899,14 @@ mod tests {
             #[cfg(windows)]
             drop(held);
             #[cfg(not(windows))]
-            atomic::write(&path, V12.as_bytes())?;
+            atomic::write(&path, file.as_bytes())?;
             io::Result::Ok(())
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert_eq!(settings, parse(V12.as_bytes())?);
-        assert_eq!(std::fs::read(store.path())?, V12.as_bytes());
+        assert_eq!(settings, parse(file.as_bytes())?);
+        assert_eq!(std::fs::read(store.path())?, file.as_bytes());
         Ok(())
     }
 
