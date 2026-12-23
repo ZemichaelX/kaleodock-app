@@ -1,5 +1,6 @@
 import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
+import { apart } from "./apart";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
 export const SOON = 30 * 60_000;
@@ -84,8 +85,8 @@ function over(event: AgendaEvent): number {
 }
 
 /**
- * The event that is on or comes next. All-day events never count: a
- * birthday would be "now" all day.
+ * The event that is on or comes next. An all-day event only counts when no
+ * timed one is left: a birthday would be "now" all day.
  */
 export function nextEvent(
   events: readonly AgendaEvent[],
@@ -93,8 +94,14 @@ export function nextEvent(
 ): AgendaEvent | null {
   let best: AgendaEvent | null = null;
   for (const event of events) {
-    if (event.allDay || over(event) <= now) continue;
-    if (!best || event.startMs < best.startMs) best = event;
+    if (over(event) <= now) continue;
+    if (
+      !best ||
+      (event.allDay === best.allDay
+        ? event.startMs < best.startMs
+        : best.allDay)
+    )
+      best = event;
   }
   return best;
 }
@@ -135,7 +142,7 @@ export function wordsFor(locale: string, hour12: boolean): Words {
   const weekday = new Intl.DateTimeFormat(localesOf(locale), {
     weekday: "long",
   });
-  return { time, weekday: (date) => weekday.format(date) };
+  return { time, weekday: (date) => apart(weekday.format(date)) };
 }
 
 /** "Today", "Tomorrow" or the weekday. */
@@ -152,6 +159,7 @@ export function untilWord(
   event: AgendaEvent,
   now: number,
 ): string {
+  if (event.allDay) return dayWord(words, Math.max(event.startMs, now), now);
   if (event.startMs <= now) return "Now";
   const minutes = Math.ceil((event.startMs - now) / 60_000);
   if (minutes < 60) return `In ${String(minutes)} min`;
@@ -166,6 +174,7 @@ export function untilWord(
 
 /** "22:15 to 23:00", or the start alone when the event has no length. */
 export function span(words: Words, event: AgendaEvent): string {
+  if (event.allDay) return "all day";
   const start = words.time(new Date(event.startMs));
   return event.endMs > event.startMs
     ? `${start} to ${words.time(new Date(event.endMs))}`
@@ -178,6 +187,7 @@ export function freeAfter(
   events: readonly AgendaEvent[],
   event: AgendaEvent,
 ): string {
+  if (event.allDay) return "Nothing with a time this week";
   const end = Math.max(event.endMs, event.startMs);
   const next = events
     .filter((other) => !other.allDay && other.startMs >= end && other !== event)

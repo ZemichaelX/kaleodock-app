@@ -216,8 +216,9 @@ export function AddCalendar({
         <span
           role={left || gone ? "status" : undefined}
           className={
-            size === "L"
-              ? "kd-w-body kd-agenda-quiet"
+            // Why it is asked for again is longer, and has less room.
+            size === "L" || !(left || gone)
+              ? "kd-w-body kd-agenda-quiet kd-agenda-wrap"
               : "kd-w-label kd-agenda-wrap"
           }
         >
@@ -291,6 +292,10 @@ function Until({
   );
 }
 
+/** The day it is on; one that began on an earlier day is on today. */
+const dayOf = (words: Words, event: AgendaEvent, now: number): string =>
+  dayWord(words, event.allDay ? Math.max(event.startMs, now) : event.startMs, now);
+
 function When({
   words,
   event,
@@ -302,9 +307,9 @@ function When({
   now: number;
   name: string | null;
 }) {
-  const day = dayWord(words, event.startMs, now);
+  const day = dayOf(words, event, now);
   const parts = [
-    day === "Today" ? span(words, event) : `${day}, ${span(words, event)}`,
+    day === "Today" && !event.allDay ? span(words, event) : `${day}, ${span(words, event)}`,
   ];
   if (name) parts.push(name);
   return <span className="kd-w-label kd-agenda-clamp">{parts.join(", ")}</span>;
@@ -334,10 +339,12 @@ function EventFace({
   const until = untilWord(words, event, now);
   const free = old ?? freeAfter(words, events, event);
   if (size === "S") {
-    const day = dayWord(words, event.startMs, now);
-    const time = words.time(new Date(event.startMs));
+    const day = dayOf(words, event, now);
+    const time = event.allDay
+      ? span(words, event)
+      : words.time(new Date(event.startMs));
     const line =
-      day !== "Today"
+      day !== "Today" || event.allDay
         ? `${day}, ${time}`
         : until === "Now"
           ? `${time}, now`
@@ -346,7 +353,7 @@ function EventFace({
       <>
         <Head size={size} onChange={onChange} />
         <div className="kd-agenda-main">
-          <span className="kd-w-display-s kd-agenda-title" data-lines="3">
+          <span className="kd-w-display-s kd-agenda-title" dir="auto" title={event.title}>
             {event.title}
           </span>
           <span className="kd-w-label">{line}</span>
@@ -367,7 +374,7 @@ function EventFace({
         <div className="kd-agenda-row kd-agenda-grow">
           <span className="kd-agenda-dot" />
           <span className="kd-agenda-text">
-            <span className="kd-w-display-s kd-agenda-clamp">
+            <span className="kd-w-display-s kd-agenda-title" data-lines="2" dir="auto" title={event.title}>
               {event.title}
             </span>
             <When words={words} event={event} now={now} name={name} />
@@ -389,12 +396,12 @@ function EventFace({
         <div className="kd-agenda-big">
           <span className="kd-agenda-dot" data-big="" />
           <span className="kd-agenda-text">
-            <span className="kd-w-display-m kd-agenda-clamp">
+            <span className="kd-w-display-m kd-agenda-title" data-lines="2" dir="auto" title={event.title}>
               {event.title}
             </span>
-            <span className="kd-w-label">{`${dayWord(words, event.startMs, now)}, ${span(words, event)}`}</span>
+            <span className="kd-w-label">{`${dayOf(words, event, now)}, ${span(words, event)}`}</span>
             {notes !== "" && (
-              <span className="kd-w-body kd-agenda-notes">{notes}</span>
+              <span className="kd-w-body kd-agenda-notes" dir="auto">{notes}</span>
             )}
           </span>
         </div>
@@ -412,7 +419,7 @@ function EventFace({
                 >
                   <span className="kd-agenda-dot" data-small="" />
                   <span className="kd-agenda-text">
-                    <span className="kd-w-title kd-agenda-clamp">
+                    <span className="kd-w-title kd-agenda-clamp" dir="auto" title={other.title}>
                       {other.title}
                     </span>
                     <span className="kd-w-caption">

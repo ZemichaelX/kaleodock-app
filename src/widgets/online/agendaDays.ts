@@ -2,6 +2,7 @@
 import { localesOf } from "../../tray/clock";
 import { CLOSE, daysApart, isOver } from "../agenda";
 import type { AgendaEvent } from "../agenda";
+import { apart } from "../apart";
 
 /** A call can be joined from this long before it starts. */
 const EARLY = 15 * 60_000;
@@ -120,6 +121,8 @@ export function initials(name: string): string {
   return letter(words[0]) + (words.length > 1 ? letter(words.at(-1)) : "");
 }
 
+const LATIN = /\p{Script=Latin}/u;
+
 /** How the user's region writes days. */
 export interface DayWords {
   /** "Saturday". */
@@ -130,8 +133,12 @@ export interface DayWords {
   month: (at: number) => string;
   /** "5 December". */
   date: (at: number) => string;
+  /** "5". */
+  number: (at: number) => string;
   /** "Sat 5". */
   day: (at: number) => string;
+  /** The same in 40 px: "Sat 5", or the calendar's one letter where the short names are long ones, as in Arabic. */
+  cell: (at: number) => string;
   /** "5 to 11 Dec", "29 Dec to 4 Jan", "Dec 5 to 11". */
   range: (from: number, to: number) => string;
 }
@@ -144,18 +151,34 @@ export function dayWords(locale: string): DayWords {
   };
   const weekday = make({ weekday: "long" });
   const short = make({ weekday: "short" });
-  const number = make({ day: "numeric" });
+  // The number alone, not "22日", and in the region's own calendar: Persian's 1 Dey is 22 December.
+  const dayOf = new Intl.DateTimeFormat(locales, { day: "numeric" });
+  const number = (at: number) => dayOf.formatToParts(at).find((part) => part.type === "day")?.value ?? dayOf.format(at);
+  const month = make({ month: "long" });
+  const narrow = make({ weekday: "narrow" });
+  const letters = new Intl.Segmenter(locales, { granularity: "grapheme" });
+  const lettersOf = (name: string) => Array.from(letters.segment(name), (part) => part.segment);
+  const week = [0, 1, 2, 3, 4, 5, 6].map((day) => short(day * 24 * 60 * 60_000));
+  // Arabic, Persian or Vietnamese have no name as short as "Tue".
+  const isLong = week.some((name) => lettersOf(name).length > 4);
+  const letter = (at: number) => {
+    const [name, one] = [short(at), narrow(at)];
+    // Windows has no letters for some languages, Urdu for one, and gives English ones.
+    return LATIN.test(one) && !LATIN.test(name) ? (lettersOf(name)[0] ?? name) : one;
+  };
   const both = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
   const parts = both.formatToParts(0).map((part) => part.type);
   const dayFirst = parts.indexOf("day") < parts.indexOf("month");
   return {
     weekday,
     short,
-    month: make({ month: "long" }),
+    number,
+    month,
     date: make({ day: "numeric", month: "long" }),
     day: (at) => `${short(at)} ${number(at)}`,
+    cell: (at) => `${isLong ? letter(at) : short(at)} ${number(at)}`,
     range: (from, to) => {
-      const same = new Date(from).getMonth() === new Date(to).getMonth();
+      const same = month(from) === month(to);
       return `${same && dayFirst ? number(from) : both.format(from)} to ${same && !dayFirst ? number(to) : both.format(to)}`;
     },
   };
@@ -170,7 +193,7 @@ export function whenWord(
   time: (date: Date) => string,
 ): string {
   if (!event.allDay && isOn(event, now)) return "Now";
-  const name = daysApart(now, day) === 0 ? "Today" : words.short(day);
+  const name = daysApart(now, day) === 0 ? "Today" : apart(words.short(day));
   return event.allDay || event.startMs < day ? `${name}, all day` : `${name}, ${time(new Date(event.startMs))}`;
 }
 
