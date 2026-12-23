@@ -344,6 +344,34 @@ Record "A switch that can't be saved isn't made, and Alt+0 still works after it"
     Stop-Dock $script:Dock $run.Process
 }
 
+Record "Settings that can't be read at the start: said once, nothing written over, and all back at the next start" {
+    [KaleoCi.Quiet]::Set($Off)
+    $run = Start-SceneDock
+    $look = Get-Look
+    Stop-Dock $script:Dock $run.Process
+    $hash = (Get-FileHash $SettingsFile).Hash
+    $at = Get-LogLength
+    # Held like this, no other program can open it, as while a backup runs.
+    $held = [IO.File]::Open($SettingsFile, 'Open', 'Read', 'None')
+    try {
+        $run = Start-Dock $script:Dock
+        Wait-Until -TimeoutMs 20000 -What 'the toast' -Condition { (Read-LogSince $at) -match "the user was told that they couldn't be read" } | Out-Null
+        Start-Sleep -Milliseconds 700
+        Save-Screen 'not-read'
+    } finally { $held.Dispose() }
+    # Free again, and a change is still not saved over it.
+    Send-SceneKey 1
+    Start-Sleep -Seconds 3
+    Stop-Dock $script:Dock $run.Process
+    Assert ((Get-FileHash $SettingsFile).Hash -eq $hash) 'settings.json should be as it was'
+    $told = [regex]::Matches((Read-LogSince $at), "the user was told that they couldn't be read").Count
+    Assert ($told -eq 1) "it should be said once, not $told times"
+    Assert ((Read-LogSince $at) -notmatch 'scenes: switched') 'nothing should be switched in a run that keeps nothing'
+    $run = Start-SceneDock
+    Assert ((Get-Look) -eq $look) 'pins and widgets should be back'
+    Stop-Dock $script:Dock $run.Process
+}
+
 # Leaves the Desktop on and one Scene with a rule of its own.
 function Set-When([string]$Scene, $When) {
     $settings = Read-Settings

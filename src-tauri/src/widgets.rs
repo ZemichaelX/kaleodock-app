@@ -84,6 +84,9 @@ static SAVED: AtomicU64 = AtomicU64::new(0);
 /// are added here and, with a Scene's first time, by the settings' writer,
 /// each before the other's are saved.
 static HIGHEST: AtomicU32 = AtomicU32::new(0);
+/// Above any number the user's own widgets have: where new ones begin when
+/// not all of those are known ([`crate::settings_write::not_all_known`]).
+const FAR_ABOVE: u32 = 1_000_000;
 
 /// Takes `many` numbers for new widgets, above `known` and every number
 /// given so far. Returns the one below them. Any thread.
@@ -108,9 +111,16 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         .iter()
         .chain(&away)
         .filter(|item| item.kind == WidgetKind::Alarm);
-    crate::local::ring::start(app, alarms.map(|item| item.id).collect());
+    if crate::settings_write::is_shut() {
+        crate::local::ring::leave_kept();
+    } else {
+        crate::local::ring::start(app, alarms.map(|item| item.id).collect());
+    }
     let out = layout.items.iter().chain(&away).map(|item| item.id);
     take_numbers(out.max().unwrap_or_default().max(layout.above), 0);
+    if crate::settings_write::not_all_known() {
+        take_numbers(FAR_ABOVE, 0);
+    }
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
@@ -266,6 +276,7 @@ pub fn view() -> Option<WidgetsView> {
                 .map(unplaced)
                 .collect(),
             waiting: state.layout.waiting_items().iter().map(unplaced).collect(),
+            forget: !crate::settings_write::not_all_known(),
         }
     })
 }
