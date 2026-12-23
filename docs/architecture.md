@@ -624,7 +624,7 @@ always left to the recycle, which loads it again, unless the app quits.
 | 2 | The recycle's processes, a clean exit (0) | Yes | The recycle's | No | Loads again |
 | 3 | The recycle's process, with any other code | Yes | The recycle's | Yes | Loads again |
 | 4 | The recycle's process and another | Yes | New | Yes | Loads again |
-| 5 | A process that isn't the recycle's | Yes | New | Yes | Loads again |
+| 5 | A process that isn't the recycle's, with any code but 0 | Yes | New | Yes | Loads again |
 | 6 | A process started after the last counted crash | No | New | Yes | Loads again |
 | 7 | Only processes running at the last counted crash, to a web view not told of it | No | Same | No | Loads again |
 | 8 | Nothing, to a web view not told of the last ending | Either | Same | No | As decided then |
@@ -635,13 +635,18 @@ always left to the recycle, which loads it again, unless the app quits.
 | 13 | Any process, to a web view told already | No | New | Yes | Loads again |
 | 14 | A counted crash, more than 3 within 10 minutes | Either | Either | Yes | Quits (the taskbar comes back) |
 | 15 | A counted crash, older ones past 10 minutes | Either | Either | Yes | Loads again |
+| 16 | A process that isn't the recycle's, a clean exit (0) | Yes | The recycle's | No | Loads again |
+| 17 | Any process, a clean exit (0) | No | New | Yes | Loads again |
 
 Rows 9 and 13 are the told-before rule: each web view is told of one
 ending once, so a second report to it is a new ending even before Windows
 marks its process ended (CI on e38f461: the third crash passed uncounted
 without it). Row 10 holds it off while a recycle is under way, whose
 ending can be told early. Row 12 is the same for the first ending the app
-ever sees. Counting may pass a crash over; loading the page again never
+ever sees. Row 16: while the recycle runs, Chromium can start and close a
+page process of its own, which exits cleanly; a crash never does (CI on
+5b3b640 and 503050a: without it every recycle counted as a crash, and a
+real crash soon after quit the app at once). Counting may pass a crash over; loading the page again never
 does (`page_crash::act`).
 
 CI (taskbar safety): one page process crashes, 30 s later every process
