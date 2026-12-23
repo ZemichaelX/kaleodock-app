@@ -373,7 +373,7 @@ impl SettingsStore {
     /// Loads settings. Never fails: every problem ends in usable settings
     /// and a [`LoadOutcome`] that says what happened.
     pub fn load(&self) -> (Settings, LoadOutcome) {
-        let bytes = match std::fs::read(&self.path) {
+        let bytes = match patiently(|| std::fs::read(&self.path)) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 let settings = Settings::default();
@@ -404,17 +404,14 @@ impl SettingsStore {
     /// write, no recovery. For picking up edits while the app runs, where a
     /// half-written or broken file must just be ignored until it is fixed.
     pub fn read(&self) -> Result<Settings, SettingsError> {
-        let bytes = std::fs::read(&self.path)?;
-        let doc = serde_json::from_slice::<Value>(&bytes)
-            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
-        migrate(doc).map(|(settings, _)| settings)
+        parse(&std::fs::read(&self.path)?)
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), SettingsError> {
         let mut bytes = serde_json::to_vec_pretty(settings)
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         bytes.push(b'\n');
-        atomic::write(&self.path, &bytes)?;
+        patiently(|| atomic::write(&self.path, &bytes))?;
         Ok(())
     }
 
@@ -430,8 +427,9 @@ impl SettingsStore {
     }
 }
 
-/// One change to settings.json, with what it is for the log.
-type Change = (&'static str, Box<dyn FnOnce(&mut Settings) + Send>);
+/// One change to settings.json: writes it, or says why not. Returns
+/// whether there was anything to write.
+type Change = Box<dyn FnOnce(&SettingsStore) -> Result<bool, WriteError> + Send>;
 
 /// Writes settings.json for every part of the app that changes it (pins,
 /// the tray order, the clock's seconds, other apps' tray icons): one change
@@ -444,7 +442,7 @@ type Change = (&'static str, Box<dyn FnOnce(&mut Settings) + Send>);
 /// tray tiles undone that way came back through the settings watcher as
 /// the tiles swapping by themselves.
 pub struct SettingsWriter {
-    queue: Mutex<Option<mpsc::Sender<Change>>>,
+    queue: Mutex<Option<mpsc::Sender<(&'static str, Change)>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -454,19 +452,20 @@ impl SettingsWriter {
     /// # Errors
     /// When the thread can't be started.
     pub fn new(store: SettingsStore) -> io::Result<Self> {
-        let (queue, changes) = mpsc::channel::<Change>();
+        let (queue, changes) = mpsc::channel::<(&'static str, Change)>();
         let thread = std::thread::Builder::new()
             .name("settings-writer".into())
             .spawn(move || {
                 for (what, change) in changes {
                     let started = std::time::Instant::now();
-                    let result = apply(&store, change);
+                    let result = change(&store);
                     // The disk's flush is most of it; a slow one is worth
                     // seeing in the log.
                     let ms = started.elapsed().as_millis();
                     match result {
-                        Ok(()) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
-                        Ok(()) => tracing::info!(ms, "{what} saved"),
+                        Ok(false) => {}
+                        Ok(true) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
+                        Ok(true) => tracing::info!(ms, "{what} saved"),
                         Err(err) => tracing::warn!(%err, ms, "{what} not saved"),
                     }
                 }
@@ -481,11 +480,59 @@ impl SettingsWriter {
     /// "tray: order saved"). After [`Self::finish`]
     /// it is dropped, with a warning.
     pub fn change(&self, what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
+        self.send(
+            what,
+            Box::new(move |store| apply(store, change).map(|_| true)),
+        );
+    }
+
+    /// As [`Self::change`], for what may only be seen once it is saved:
+    /// `then` runs on the writer's thread after the save, with what
+    /// `change` returned and what the file has now, or why it wasn't
+    /// written.
+    pub fn change_then<T: 'static>(
+        &self,
+        what: &'static str,
+        change: impl FnOnce(&mut Settings) -> T + Send + 'static,
+        then: impl FnOnce(Result<(T, &Settings), &WriteError>) + Send + 'static,
+    ) {
+        self.send(
+            what,
+            Box::new(move |store| match apply(store, change) {
+                Ok((made, settings)) => {
+                    then(Ok((made, &settings)));
+                    Ok(true)
+                }
+                Err(err) => {
+                    then(Err(&err));
+                    Err(err)
+                }
+            }),
+        );
+    }
+
+    /// Hands `look` the file as it is once every change asked for before
+    /// is in it, and none asked for later. A file that doesn't read (half
+    /// written, or being edited) is left for the next look.
+    pub fn look(&self, what: &'static str, look: impl FnOnce(&Settings) + Send + 'static) {
+        self.send(
+            what,
+            Box::new(move |store| {
+                match store.read() {
+                    Ok(settings) => look(&settings),
+                    Err(err) => tracing::debug!(%err, what, "settings: not read"),
+                }
+                Ok(false)
+            }),
+        );
+    }
+
+    fn send(&self, what: &'static str, change: Change) {
         let queue = self.queue.lock().ok();
         let sent = queue
             .as_ref()
             .and_then(|queue| queue.as_ref())
-            .is_some_and(|queue| queue.send((what, Box::new(change))).is_ok());
+            .is_some_and(|queue| queue.send((what, change)).is_ok());
         if !sent {
             tracing::warn!(what, "settings: not saved, the writer has stopped");
         }
@@ -514,22 +561,47 @@ pub enum WriteError {
     Settings(#[from] SettingsError),
 }
 
+fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
+    let doc = serde_json::from_slice::<Value>(bytes)
+        .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+    migrate(doc).map(|(settings, _)| settings)
+}
+
+/// Another program (a virus scanner, a backup) may hold the file for a
+/// moment: tries again for a quarter of a second. A file that isn't there
+/// needs no patience.
+fn patiently<T>(work: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..5 {
+        match work() {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            done => return done,
+        }
+    }
+    work()
+}
+
 /// Reads the file as it is now, changes it and saves it. A file from a
-/// newer Kaleo Dock is never overwritten.
-fn apply(
+/// newer Kaleo Dock is never overwritten, nor is one that is there but
+/// can't be read now.
+fn apply<T>(
     store: &SettingsStore,
-    change: Box<dyn FnOnce(&mut Settings) + Send>,
-) -> Result<(), WriteError> {
-    let (mut settings, outcome) = match store.read() {
-        Ok(settings) => (settings, LoadOutcome::Loaded),
-        Err(_) => store.load(),
+    change: impl FnOnce(&mut Settings) -> T,
+) -> Result<(T, Settings), WriteError> {
+    let read = match patiently(|| std::fs::read(&store.path)) {
+        Ok(bytes) => parse(&bytes).ok(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(SettingsError::from(err).into()),
     };
+    let (mut settings, outcome) =
+        read.map_or_else(|| store.load(), |settings| (settings, LoadOutcome::Loaded));
     if let LoadOutcome::NewerVersionKept { version } = outcome {
         return Err(WriteError::NewerVersion(version));
     }
-    change(&mut settings);
+    let made = change(&mut settings);
     store.save(&settings)?;
-    Ok(())
+    Ok((made, settings))
 }
 
 fn unix_seconds() -> u64 {
@@ -636,6 +708,66 @@ mod tests {
         writer.change("after the end", |settings| {
             settings.dock.clock_seconds = false;
         });
+        Ok(())
+    }
+
+    #[test]
+    fn what_follows_a_change_hears_whether_it_was_saved() -> TestResult {
+        let (dir, store) = store()?;
+        let path = store.path().to_owned();
+        let writer = SettingsWriter::new(store)?;
+        let (tell, told) = mpsc::channel();
+        let ask = |size: DockSize| {
+            let tell = tell.clone();
+            writer.change_then(
+                "size",
+                move |settings| std::mem::replace(&mut settings.dock.size, size),
+                move |saved| {
+                    let _ = tell.send(saved.map(|(was, now)| (was, now.dock.size)).ok());
+                },
+            );
+        };
+        ask(DockSize::L);
+        let was = Settings::default().dock.size;
+        assert_eq!(told.recv()?, Some((was, DockSize::L)));
+        assert_eq!(
+            SettingsStore { path: path.clone() }.read()?.dock.size,
+            DockSize::L
+        );
+        let (seen, saw) = mpsc::channel();
+        writer.look("size", move |settings| {
+            let _ = seen.send(settings.dock.size);
+        });
+        assert_eq!(saw.recv()?, DockSize::L);
+        // Nothing can be written where the folder should be.
+        drop(dir);
+        std::fs::write(path.parent().ok_or("no folder")?, b"in the way")?;
+        ask(DockSize::S);
+        assert_eq!(told.recv()?, None);
+        writer.finish();
+        std::fs::remove_file(path.parent().ok_or("no folder")?)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_not_replaced() -> TestResult {
+        let (_dir, store) = store()?;
+        let path = store.path().to_owned();
+        // There, but no bytes to be had from it, as with one held by
+        // another program.
+        std::fs::create_dir(&path)?;
+        let writer = SettingsWriter::new(store)?;
+        let (tell, told) = mpsc::channel();
+        writer.change_then(
+            "seconds",
+            |settings| settings.dock.clock_seconds = true,
+            move |saved| {
+                let _ = tell.send(saved.is_ok());
+            },
+        );
+        assert!(!told.recv()?);
+        writer.finish();
+        assert!(path.is_dir(), "still where it was");
         Ok(())
     }
 
