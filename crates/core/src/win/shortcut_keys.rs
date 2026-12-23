@@ -44,12 +44,13 @@ const VK_TAB: u16 = 0x09;
 /// then hands the key on as if the hook had let it by.
 const LATE_MS: u32 = 200;
 
-/// What the hook hands on: a taskbar shortcut, or a key for Kaleo's
-/// Alt+Tab switcher.
+/// What the hook hands on: a taskbar shortcut, a key for Kaleo's Alt+Tab
+/// switcher, or that the Windows key was pressed alone (Start opens).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pressed {
     Shortcut(Shortcut),
     Switch(SwitchKey),
+    WindowsKey,
 }
 
 type OnPress = Box<dyn Fn(Pressed)>;
@@ -362,6 +363,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             KEYS.with(|cell| cell.set(keys));
             match verdict {
                 Verdict::Pass => {}
+                Verdict::PassAlone => press(Pressed::WindowsKey),
                 Verdict::Swallow => return LRESULT(1),
                 Verdict::Take(shortcut) => {
                     press(Pressed::Shortcut(shortcut));

@@ -37,9 +37,7 @@ pub fn run(act: Act) -> bool {
         // SAFETY: takes no arguments.
         Act::Lock => unsafe { LockWorkStation() }.map_err(|err| err.to_string()),
         Act::Sleep => sleep().map_err(|err| err.to_string()),
-        Act::Forget => arboard::Clipboard::new()
-            .and_then(|mut clipboard| clipboard.clear())
-            .map_err(|err| err.to_string()),
+        Act::Forget => super::clipboard::clear().map_err(|err| err.to_string()),
         Act::Explorer => {
             let _com = Com::enter();
             shell::open("shell:MyComputerFolder", None, false).map_err(|err| err.to_string())

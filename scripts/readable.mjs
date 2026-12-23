@@ -7,7 +7,7 @@
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
-// app's styles (src/readable/page.ts). It takes under a minute, needs Chrome
+// app's styles (src/readable/page.ts). It takes about a minute, two with --write, needs Chrome
 // or Edge (CHROME says where, if it isn't found) and nothing online.
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -26,17 +26,22 @@ const tokens = readFileSync("src/styles/tokens.css", "utf8");
 const scenes = [...tokens.matchAll(/^\[data-scene="(\w+)"\] \{/gm)].map(([, name]) => name);
 const folder = mkdtempSync(join(tmpdir(), "readable-"));
 
-function states() {
+/** Every face the tests draw, as a line each. */
+function drawn() {
+  const out = mkdtempSync(join(folder, "states-"));
   const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
   try {
     // In one time zone, so a time is as wide on every computer.
-    execFileSync(process.execPath, run, { env: { ...process.env, READABLE_OUT: folder, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
+    execFileSync(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
   } catch ({ stdout, message }) {
     throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
   }
-  const lines = readdirSync(folder).filter((name) => name.endsWith(".jsonl")).flatMap((name) => readFileSync(join(folder, name), "utf8").trim().split("\n"));
+  return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
+}
+
+function facesOf(lines) {
   // In one order, however the tests were shared out.
-  const all = [...new Set(lines)].sort().map((line) => JSON.parse(line));
+  const all = [...lines].sort().map((line) => JSON.parse(line));
   // A face drawn by itself has no kind, but its component had one elsewhere.
   const kinds = new Map();
   for (const { kind, component } of all) if (kind && component) kinds.set(component, new Set([...(kinds.get(component) ?? []), kind]));
@@ -239,15 +244,16 @@ pub(super) fn of_listed(
 }
 
 const started = Date.now();
-const faces = states();
 const server = await createServer({ configFile: "vite.config.ts", server: { port: 0, strictPort: false, hmr: false, watch: null }, logLevel: "error" });
 await server.listen();
 const chrome = await browser();
-const wrong = [];
-try {
-  const url = `${server.resolvedUrls.local[0]}src/readable/index.html`;
-  const pages = [];
-  for (let at = 0; at < 4; at += 1) pages.push(await chrome.open(url));
+const url = `${server.resolvedUrls.local[0]}src/readable/index.html`;
+const pages = [];
+
+/** The file as `lines` make it, and which of their texts can't be read. */
+async function made(lines) {
+  const faces = facesOf(lines);
+  const wrong = [];
   const share = Math.ceil(faces.length / pages.length);
   const read = (await Promise.all(pages.map((page, at) => measured(page, faces.slice(at * share, (at + 1) * share), "desktop")))).flat();
 
@@ -308,7 +314,7 @@ try {
     const all = used.map((_, nth) => nth).filter((nth) => covers(inScenes.get(used[nth]), inScenes.get(id)));
     return [id, all.sort((a, b) => easy[b] - easy[a])[0]];
   }));
-  const lines = new Map([...has].map(([key, set]) => {
+  const places = new Map([...has].map(([key, set]) => {
     const boxes = new Map();
     for (const [id, at] of set) {
       // On a ground of its own, whatever is behind the glass.
@@ -317,10 +323,30 @@ try {
     }
     return [key, [...boxes].sort(([a], [b]) => a - b).flatMap(([nth, list]) => inOrder(new Map(list.map((box) => [box.join(), box])).values()).map((box) => [nth, box]))];
   }));
-  const source = written(used.map((id) => inScenes.get(id)), new Map([...kept].map(([key, list]) => [key, list.map((id) => used.indexOf(id)).sort((a, b) => a - b)])), lines);
-  if (process.argv.includes("--write")) writeFileSync(FILE, source);
-  else if (!existsSync(FILE) || readFileSync(FILE, "utf8") !== source) wrong.push(`${FILE} is out of date: node scripts/readable.mjs --write`);
-  console.log(`${faces.length} faces of ${new Set(faces.map(({ kind }) => kind)).size - 1} widgets and popups, ${ids.length} texts that differ, ${used.length} kept, ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  const source = written(used.map((id) => inScenes.get(id)), new Map([...kept].map(([key, list]) => [key, list.map((id) => used.indexOf(id)).sort((a, b) => a - b)])), places);
+  return { source, wrong, said: `${faces.length} faces of ${new Set(faces.map(({ kind }) => kind)).size - 1} widgets and popups, ${ids.length} texts that differ, ${used.length} kept` };
+}
+
+let wrong = [];
+try {
+  for (let at = 0; at < 4; at += 1) pages.push(await chrome.open(url));
+  const write = process.argv.includes("--write");
+  const first = drawn();
+  let now = write ? null : await made(first);
+  const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
+  if (now?.source !== old) {
+    // A face between two others can stand for less than a frame, so that one
+    // run in ten sees it. Only what two runs saw is written; and the file is
+    // out of date only if neither that nor all they saw makes it.
+    const second = drawn();
+    const both = await made(first.intersection(second));
+    if (write) writeFileSync(FILE, both.source);
+    const all = write || both.source === old ? both : await made(first.union(second));
+    now = all.source === old ? all : both;
+    if (!write && now.source !== old) now.wrong.push(`${FILE} is out of date: node scripts/readable.mjs --write`);
+  }
+  ({ wrong } = now);
+  console.log(`${now.said}, ${((Date.now() - started) / 1000).toFixed(0)} s`);
 } finally {
   await chrome.close();
   await server.close();

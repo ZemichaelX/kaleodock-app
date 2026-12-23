@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GlassLook } from "../ipc/core";
+import { readFileSync } from "node:fs";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
@@ -84,6 +85,147 @@ describe("the notification list", () => {
     expect(told.clearAll).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "Notification settings" }));
     expect(told.openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  describe("with more than fits (KD-081)", () => {
+    const css = readFileSync("src/notifications/notifications.css", "utf8");
+    const rule = (selector: string) =>
+      new RegExp(`(?:^|\\n)${selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+
+    it("only the groups are in the part that scrolls: the heading, the switch and the two actions stay", () => {
+      const { container } = render(
+        <NotificationList view={{ access: "allowed", quiet: true, groups: GROUPS }} actions={actions()} />,
+      );
+      const groups = container.querySelector(".note-groups");
+      expect(groups).not.toBeNull();
+      expect([...container.querySelectorAll(".note-group")].every((group) => group.parentElement === groups)).toBe(true);
+      // Newest first, as the core gives them: the first group is the first in the scrolling part.
+      expect(groups?.firstElementChild?.getAttribute("aria-label")).toBe("Slack, 2");
+      for (const fixed of [".note-head", ".note-banner", ".note-foot"]) {
+        const part = container.querySelector(fixed);
+        expect(part, fixed).not.toBeNull();
+        expect(groups?.contains(part), fixed).toBe(false);
+      }
+    });
+
+    it("is never taller than the room the panel gives it, and the groups give way and scroll", () => {
+      expect(rule(".note-list")).toContain("max-height: var(--panel-room, none)");
+      const groups = rule(".note-groups");
+      expect(groups).toContain("overflow-y: auto");
+      expect(groups).toContain("min-height: 0");
+      expect(groups).toContain("flex: 0 1 auto");
+      // What stays keeps its height; a group is never squeezed.
+      expect(rule(".note-list > :not(.note-groups)")).toContain("flex: none");
+      expect(rule(".note-groups > .note-group")).toContain("flex: none");
+      // The More apps list's bar: 3 px, in the tertiary ink.
+      expect(rule(".note-groups::-webkit-scrollbar")).toContain("width: 3px");
+      expect(rule(".note-groups::-webkit-scrollbar-thumb")).toContain("background: var(--kd-ink-tertiary)");
+    });
+
+    it("has no scrolling part when nothing is listed", () => {
+      const { container } = render(
+        <NotificationList view={{ access: "allowed", quiet: false, groups: [] }} actions={actions()} />,
+      );
+      expect(container.querySelector(".note-groups")).toBeNull();
+    });
+  });
+
+  describe("the keyboard (KD-086)", () => {
+    const THREE: ListView["groups"] = [
+      ...GROUPS,
+      {
+        app: "Mail",
+        source: null,
+        items: [{ key: { from: "windows", id: 4 }, title: "Invoice", body: "", age: "1 h" }],
+      },
+    ];
+    const view = (groups: ListView["groups"]): ListView => ({ access: "allowed", quiet: false, groups });
+
+    it("opened from the keyboard, the first control takes the focus", () => {
+      render(<NotificationList view={view(GROUPS)} actions={actions()} takeFocus />);
+      expect(document.activeElement).toBe(screen.getByRole("switch"));
+    });
+
+    it("where the switch can't be used, the first group's X takes it", () => {
+      render(<NotificationList view={view(GROUPS)} actions={{ ...actions(), setQuiet: undefined }} takeFocus />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Slack" }));
+    });
+
+    it("opened with the mouse, nothing takes the focus", () => {
+      const { container } = render(<NotificationList view={view(GROUPS)} actions={actions()} />);
+      expect(container.contains(document.activeElement)).toBe(false);
+    });
+
+    it("takes it once: what fills in later does not move it", () => {
+      const told = actions();
+      const { rerender } = render(<NotificationList view={view(GROUPS.slice(1))} actions={told} takeFocus />);
+      screen.getByRole("button", { name: "Dismiss Timer" }).focus();
+      rerender(<NotificationList view={view(GROUPS)} actions={told} takeFocus />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Timer" }));
+    });
+
+    it("after a group is dismissed with its X, the next group's X has the focus", () => {
+      const told = actions();
+      const { rerender } = render(<NotificationList view={view(THREE)} actions={told} />);
+      const close = screen.getByRole("button", { name: "Dismiss Timer" });
+      close.focus();
+      fireEvent.click(close);
+      // Windows has not answered yet: the group is still listed and keeps the focus.
+      rerender(<NotificationList view={view(THREE)} actions={told} />);
+      expect(document.activeElement).toBe(close);
+      // It is gone: Mail came after it.
+      rerender(<NotificationList view={view([THREE[0], THREE[2]] as ListView["groups"])} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Mail" }));
+    });
+
+    it("after the last group in the list is dismissed, the one before it has the focus", () => {
+      const told = actions();
+      const { rerender } = render(<NotificationList view={view(THREE)} actions={told} />);
+      const close = screen.getByRole("button", { name: "Dismiss Mail" });
+      close.focus();
+      fireEvent.click(close);
+      rerender(<NotificationList view={view(GROUPS)} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Dismiss Timer" }));
+    });
+
+    it("when no group is left, the switch has the focus, never the page", () => {
+      const told = actions();
+      const { rerender } = render(<NotificationList view={view(GROUPS.slice(0, 1))} actions={told} />);
+      const close = screen.getByRole("button", { name: "Dismiss Slack" });
+      close.focus();
+      fireEvent.click(close);
+      rerender(<NotificationList view={view([])} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("switch"));
+    });
+
+    it("Clear all leaves the focus on the switch", () => {
+      const told = actions();
+      const { rerender } = render(<NotificationList view={view(GROUPS)} actions={told} />);
+      const clear = screen.getByRole("button", { name: "Clear all" });
+      clear.focus();
+      fireEvent.click(clear);
+      rerender(<NotificationList view={view([])} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("switch"));
+    });
+
+    it("with nothing left to take it, the list itself holds it", () => {
+      const told = { ...actions(), setQuiet: undefined };
+      const { container, rerender } = render(<NotificationList view={view(GROUPS.slice(0, 1))} actions={told} />);
+      const close = screen.getByRole("button", { name: "Dismiss Slack" });
+      close.focus();
+      fireEvent.click(close);
+      rerender(<NotificationList view={view([])} actions={told} />);
+      expect(document.activeElement).toBe(container.querySelector(".note-list"));
+      expect(document.activeElement).not.toBe(document.body);
+    });
+
+    it("a list that only changed moves no focus", () => {
+      const told = actions();
+      const { container, rerender } = render(<NotificationList view={view(THREE)} actions={told} />);
+      // One of Kaleo's own went by itself: nobody dismissed anything here.
+      rerender(<NotificationList view={view(GROUPS)} actions={told} />);
+      expect(container.contains(document.activeElement)).toBe(false);
+    });
   });
 
   it("empty says so, with nothing to clear", () => {

@@ -232,7 +232,7 @@ fn read_calendar() -> CalendarView {
     let calendar = desktop_layer::calendar();
     let format = clock::format();
     CalendarView {
-        locale: format.locale,
+        locale: format.page_locale(),
         first_day: calendar.first_day,
         first_week: calendar.first_week,
         hour12: format.hour12,
@@ -844,6 +844,12 @@ fn tell_wanted(app: &AppHandle) {
     tell(&[WidgetKind::Ruler], &ruler::wanted);
     let picture = [WidgetKind::ReferenceImage];
     tell(&picture, &|yes| reference::wanted(app, yes));
+    // The bell's list copies what Windows held for the widget only while
+    // one is out; with the last one gone, what was held is dropped.
+    tell(
+        &[WidgetKind::Notifications],
+        &crate::notifications::widget_wanted,
+    );
 }
 
 fn publish() {

@@ -276,6 +276,94 @@ describe("Panel", () => {
     expect(core.closePanel).toHaveBeenCalledWith(7);
   });
 
+  it("shows the notifications list when the bell opened it, reads Windows once, and tells the core when it goes", async () => {
+    const list = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          made: 1,
+          access: "allowed" as const,
+          quiet: false,
+          groups: [
+            {
+              app: "Timer",
+              source: "timer" as const,
+              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+            },
+          ],
+        }),
+      ),
+      dismiss: vi.fn(),
+      clearAll: vi.fn(),
+      closed: vi.fn(),
+      openSettings: vi.fn(),
+      openAccess: vi.fn(),
+    };
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "notifications", tile: null } }),
+      notifications: list,
+    };
+    const { unmount } = render(<Panel core={core} />);
+    // The list's code is loaded when the bell first opens it.
+    await screen.findByText("Timer done");
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    // One dialog: inside the panel the list is a group.
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog.classList.contains("kd-glass")).toBe(false);
+    expect(dialog.querySelector(".note-list.kd-glass")?.getAttribute("role")).toBe("group");
+    expect(list.read.mock.calls).toEqual([[true]]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(7);
+    unmount();
+    expect(list.closed).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells a panel the room beside the dock, for a list to scroll inside (KD-081)", async () => {
+    await mounted(fakeCore({ panel: { ...panel, room: 628 } }));
+    expect(screen.getByRole("dialog", { name: "Control Center" }).style.getPropertyValue("--panel-room")).toBe("628px");
+  });
+
+  it("opened from the keyboard, the notifications list takes the focus once it is there (KD-086)", async () => {
+    // Windows answers after the panel is on screen: the panel's own look
+    // for a control has come and gone by then.
+    let windowsAnswers: ((listed: object) => void) | undefined;
+    const list = {
+      read: vi.fn(() => new Promise<never>((done) => (windowsAnswers = done as (listed: object) => void))),
+      dismiss: vi.fn(),
+      clearAll: vi.fn(),
+      closed: vi.fn(),
+      setQuiet: vi.fn(),
+      openSettings: vi.fn(),
+      openAccess: vi.fn(),
+    };
+    const core = {
+      ...fakeCore({ panel: { ...panel, kind: "notifications", tile: null, keyboard: true } }),
+      notifications: list,
+    };
+    render(<Panel core={core} />);
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    const dialog = screen.getByRole("dialog", { name: "Notifications" });
+    expect(dialog.contains(document.activeElement)).toBe(false);
+    await act(async () => {
+      windowsAnswers?.({
+        made: 1,
+        access: "allowed",
+        quiet: false,
+        groups: [
+          {
+            app: "Timer",
+            source: "timer",
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+          },
+        ],
+      });
+      await Promise.resolve();
+    });
+    await screen.findByText("Timer done");
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
+  });
+
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
     const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
     await mounted(core);
