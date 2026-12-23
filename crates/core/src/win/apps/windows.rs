@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GetAncestor,
     GetClassNameW, GetWindow, GetWindowLongPtrW, GetWindowTextLengthW, GetWindowTextW,
     GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
@@ -123,6 +123,40 @@ fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
             class_name(hwnd).as_str(),
             "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Progman" | "WorkerW"
         )
+}
+
+/// Of [`seen_windows`], those that can be in the dock's way: not the ones
+/// the pointer goes through. NVIDIA's overlay, Discord's and recorders keep
+/// such a window over the whole screen, clear, for as long as they run.
+/// Nor Windows' own panes ([`is_shell_pane`]).
+pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
+    let mut windows = seen_windows(own_pid);
+    windows.retain(|hwnd| {
+        // SAFETY: plain query on a window handle; a stale handle reads 0.
+        let ex = unsafe { GetWindowLongPtrW(*hwnd, GWL_EXSTYLE) };
+        u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0) & WS_EX_TRANSPARENT.0 == 0
+            && !is_shell_pane(&class_name(*hwnd))
+    });
+    windows
+}
+
+/// Whether a top-level window of this class is a pane Windows opens over the
+/// desktop, by the Windows key or a shortcut with it: the key brings the
+/// dock in, so what it opens must not send the dock away.
+fn is_shell_pane(class: &str) -> bool {
+    matches!(
+        class,
+        // Start, Search, notifications, the clipboard and emoji. A Store
+        // app's core window is inside its frame, never top level on screen.
+        "Windows.UI.Core.CoreWindow"
+            // Quick settings on Windows 11.
+            | "ControlCenterWindow"
+            // Task view, Alt+Tab and the snap choices, on Windows 11 and 10.
+            | "XamlExplorerHostIslandWindow"
+            | "MultitaskingViewFrame"
+            // Widgets.
+            | "WindowsDashboard"
+    )
 }
 
 /// The window that shows the wallpaper: the lowest shown top-level desktop

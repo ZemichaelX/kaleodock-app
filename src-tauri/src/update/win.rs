@@ -21,9 +21,6 @@ const CURRENT: &str = env!("CARGO_PKG_VERSION");
 /// "Check for updates" is turned on, in case it was only tried out.
 const FIRST_LOOK: Duration = Duration::from_mins(2);
 const DOWNLOAD_WITHIN: Duration = Duration::from_mins(20);
-/// How long the guard waits for the dock's process to be gone. Its quit
-/// takes 2 s, and 3 more behind a hung Explorer.
-const QUIT_WITHIN: Duration = Duration::from_secs(30);
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static PHASE: Mutex<UpdatePhase> = Mutex::new(UpdatePhase::Waiting);
@@ -269,7 +266,9 @@ pub fn guard_from_args() -> Option<ExitCode> {
     }
     let program = std::path::PathBuf::from(args.next()?);
     let _ = crate::logging::init();
-    let outcome = guard(&updates(), &program, Patience::default(), dock_is_gone);
+    let gone = dock_is_gone();
+    let quit = |within| gone.recv_timeout(within).is_ok();
+    let outcome = guard(&updates(), &program, Patience::default(), quit);
     info!(?outcome, "update: the guard is done");
     crate::logging::flush(crate::app::LAST_LINES_WITHIN);
     Some(match outcome {
@@ -279,12 +278,13 @@ pub fn guard_from_args() -> Option<ExitCode> {
     })
 }
 
-/// Our standard input ends with the dock's process ([`hand_over`]).
-fn dock_is_gone() -> bool {
+/// Hears of it when the dock's process is gone: our standard input ends
+/// with it ([`hand_over`]).
+fn dock_is_gone() -> mpsc::Receiver<()> {
     let (gone, wait) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = std::io::stdin().read_to_end(&mut Vec::new());
         let _ = gone.send(());
     });
-    wait.recv_timeout(QUIT_WITHIN).is_ok()
+    wait
 }

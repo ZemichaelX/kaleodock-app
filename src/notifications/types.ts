@@ -27,12 +27,32 @@ export interface Group {
 }
 
 export interface ListView {
-  /** Whether Windows lets Kaleo read its notifications. */
-  access: "allowed" | "denied";
+  /**
+   * Whether Windows lets Kaleo read its notifications. Null until Windows
+   * has answered the list's first read: the list then shows Kaleo's own
+   * and says nothing about access, on or off.
+   */
+  access: "allowed" | "denied" | null;
   /** Do Not Disturb is on: new ones wait in the list without a toast. */
   quiet: boolean;
   groups: Group[];
 }
+
+/**
+ * One answer of the bell's list. `made` counts the answers in the order
+ * the app made them: the page keeps the one with the highest count,
+ * whichever order they reach it in.
+ */
+export interface Listed extends ListView {
+  made: number;
+}
+
+/**
+ * The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ * new, so many of Kaleo's own since the list was last open, or Do Not
+ * Disturb on.
+ */
+export type Bell = "none" | "doNotDisturb" | { unread: number };
 
 /**
  * A timer, a Focus round or a break that ran out by itself (not stopped,

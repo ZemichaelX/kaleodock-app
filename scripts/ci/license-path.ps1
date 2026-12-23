@@ -111,13 +111,19 @@ function Wait-Log([string]$Pattern, [int]$Seconds, [string]$What) {
 function Wait-Dock([int]$Seconds, [string]$What) { Wait-Log 'dock_visible_ms=' $Seconds $What }
 function Get-Asked { @((Get-SiteLog) -split "`n" | Where-Object { $_ -match '^\w+ \w+' }) }
 
+# The two lines the app logs when the dock starts after a key is checked
+# or activated (license.rs). Not the first line of a gated start, "the
+# site checks the key, then the dock starts", which says what will come.
+$script:DockStarts = 'license: (the site confirmed the key|activated); the dock starts\r?\n'
+function Get-Restarts([string]$Log) { [regex]::Matches($Log, $script:DockStarts).Count }
+
 # Over 12 s the site is asked once (a second try is 30 s later), and no
 # new copy of the app starts.
 function Assert-Quiet {
     Start-Sleep -Seconds 12
     $asked = (Get-Asked).Count
     if ($asked -gt 2) { throw "the site was asked $asked times in 12 s" }
-    $restarts = [regex]::Matches((Get-Since), 'the dock starts\r?\n').Count
+    $restarts = Get-Restarts (Get-Since)
     if ($restarts -gt 0) { throw "$restarts restarts in 12 s" }
     Write-Host "quiet for 12 s: asked $asked time(s), no restart"
 }

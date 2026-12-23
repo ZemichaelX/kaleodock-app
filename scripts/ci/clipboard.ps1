@@ -38,12 +38,19 @@ namespace KaleoCi {
     public static class Holder {
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetOpenClipboardWindow();
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool OpenClipboard(IntPtr owner);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool CloseClipboard();
         [System.Runtime.InteropServices.DllImport("ole32.dll")] public static extern int OleFlushClipboard();
-        // The process whose window has the clipboard open: 0 for none, -1
-        // when it is open with no window.
+        // The process whose window has the clipboard open: 0 when it is free,
+        // -1 when that process is gone, -2 when it was opened without a
+        // window, which Windows doesn't name.
         public static long Pid() {
             var hwnd = GetOpenClipboardWindow();
-            if (hwnd == IntPtr.Zero) return 0;
+            if (hwnd == IntPtr.Zero) {
+                if (!OpenClipboard(IntPtr.Zero)) return -2;
+                CloseClipboard();
+                return 0;
+            }
             uint pid;
             return GetWindowThreadProcessId(hwnd, out pid) == 0 ? -1 : pid;
         }
@@ -114,6 +121,7 @@ function Copy-Text([string]$Text, [string]$Format = '') {
 function Get-ClipboardHolder {
     $id = [KaleoCi.Holder]::Pid()
     if ($id -eq 0) { return 'nobody by the time it was asked' }
+    if ($id -eq -2) { return 'a process that opened it without a window' }
     if ($id -lt 0) { return 'a window whose process could not be read' }
     $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name)
     $kaleo = @($all | Where-Object { $_.Name -like 'kaleo-*' } | ForEach-Object { $_.ProcessId })
@@ -126,6 +134,28 @@ function Get-ClipboardHolder {
         $at = $all | Where-Object { $_.ProcessId -eq $at.ParentProcessId } | Select-Object -First 1
     }
     return "another process ($id, $name)"
+}
+
+# The text on the clipboard. GetText only asks once it is free: it would
+# itself wait a second for it without answering anyone, and an app that is
+# writing may be waiting for an answer from this one, which copied last.
+# Tried for 2 s, naming who has it. Kaleo may have it for the moment it
+# writes, not still 100 ms later: other apps' copies would fail then.
+function Get-ClipText {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $before = ''
+    while ($true) {
+        $holder = Get-ClipboardHolder
+        if ($holder -like 'nobody*') {
+            try { return [Windows.Forms.Clipboard]::GetText() }
+            catch { $holder = "$(Get-ClipboardHolder) (GetText: $($_.Exception.InnerException.Message))" }
+        }
+        Write-Host "  the clipboard could not be read after $($sw.ElapsedMilliseconds) ms: $holder"
+        Assert (-not ($holder -like 'Kaleo Dock*' -and $before -like 'Kaleo Dock*')) "Kaleo Dock keeps the clipboard open: $holder"
+        if ($sw.ElapsedMilliseconds -ge 2000) { throw "the clipboard could not be read for 2 s: $holder" }
+        $before = $holder
+        Start-Sleep -Milliseconds 100
+    }
 }
 
 # Every file under a folder that has the marker. A file that can't be read
@@ -231,7 +261,15 @@ try {
 
     # Pressed in the widget it is on the clipboard again, whole.
     Invoke-WidgetButton "^Copy $marker one, "
-    Wait-Until -TimeoutMs 5000 -What 'the first text on the clipboard' -Condition { [Windows.Forms.Clipboard]::GetText() -eq "$marker one" } | Out-Null
+    # This thread copied last and answers nobody for a second, as an app that is
+    # busy: Kaleo has to wait for it with the clipboard closed (clipboard.rs).
+    [Threading.Thread]::Sleep(1000)
+    Wait-Until -TimeoutMs 5000 -What 'the first text on the clipboard' -Condition { (Get-ClipText) -eq "$marker one" } | Out-Null
+    $written = Select-String -Path $script:LogFile -Pattern 'clipboard: written.* held=(\d+)' | Select-Object -Last 1
+    Assert ($null -ne $written) 'the log should say that Kaleo Dock wrote the clipboard'
+    $held = [int]$written.Matches[0].Groups[1].Value
+    Write-Host "  Kaleo Dock had the clipboard open for $held ms to write it"
+    Assert ($held -lt 250) "Kaleo Dock had the clipboard open for $held ms to write a text"
 
     # Long enough for WebView2 to write its profile.
     Start-Sleep -Seconds 10

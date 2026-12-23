@@ -28,9 +28,10 @@
 use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 
-use kaleo_core::appbar::Rect;
+use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen, spans,
+    Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
+    spans,
 };
 use kaleo_core::win::behind::BehindWatch;
 use kaleo_core::win::{apps::shell, popup};
@@ -50,18 +51,14 @@ pub const LABEL: &str = "island";
 /// surface at its top centre.
 const WIDTH: f64 = 480.0;
 const HEIGHT: f64 = 440.0;
-/// The pill's top: 16 below the work area's top edge (Figma's boards), or
-/// 12 below a dock on the top edge ("The Island sits under the dock, 12
-/// below it").
-const TOP: f64 = 16.0;
-const BELOW_DOCK: f64 = 12.0;
 
 #[derive(Default)]
 struct State {
     app: Option<AppHandle>,
     hwnd: Option<HWND>,
-    /// The work area, the dock's glass (physical pixels) and the scale.
-    area: Option<(Rect, Rect, f64)>,
+    /// Where the dock is: the work area, its glass, its edge, the screen
+    /// (physical pixels) and the scale.
+    area: Option<Beside>,
     live: bool,
     fullscreen: bool,
     shown: bool,
@@ -296,12 +293,20 @@ pub fn set_next_event(on: bool) -> bool {
     true
 }
 
-/// The work area is `area` now, the dock's glass at `glass`: the Island
-/// goes to the area's top centre (primary screen only, v1), made the
-/// first time.
-pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
+/// The work area is `area` now, and the dock rests with its glass at
+/// `glass` on `edge` of `monitor`: the Island goes to the top centre
+/// (`kaleo_core::island::Beside`; primary screen only, v1), made the
+/// first time. `glass` is the dock's resting place, also while a dock
+/// that hides itself is out of sight.
+pub fn area_changed(area: Rect, glass: Rect, edge: Edge, monitor: Rect, scale: f64) {
     let Some((app, made)) = with(|state| {
-        state.area = Some((area, glass, scale));
+        state.area = Some(Beside {
+            area,
+            glass,
+            edge,
+            monitor,
+            scale,
+        });
         state.app.clone().map(|app| (app, state.hwnd.is_some()))
     })
     .flatten() else {
@@ -327,28 +332,17 @@ fn px(dip: f64, scale: f64) -> i32 {
     (dip * scale).round() as i32
 }
 
-/// The pill's top edge: below the work area's top, or below the dock
-/// when the dock lies across the top of it.
-fn top(area: Rect, glass: Rect, scale: f64) -> i32 {
-    let top = area.top + px(TOP, scale);
-    let across_top = glass.width() > glass.height() && glass.top < area.top + area.height() / 2;
-    if across_top {
-        top.max(glass.bottom + px(BELOW_DOCK, scale))
-    } else {
-        top
-    }
-}
-
 fn place(app: &AppHandle) {
-    let Some(Some((area, glass, scale))) = with(|state| state.area) else {
+    let Some(Some(beside)) = with(|state| state.area) else {
         return;
     };
+    let scale = beside.scale;
     let Some(window) = app.get_webview_window(LABEL) else {
         return;
     };
     let width = px(WIDTH, scale);
     let height = px(HEIGHT, scale);
-    let x = area.left + (area.width() - width) / 2;
+    let x = beside.window_left(width);
     let size = PhysicalSize::new(
         u32::try_from(width).unwrap_or(0),
         u32::try_from(height).unwrap_or(0),
@@ -356,7 +350,8 @@ fn place(app: &AppHandle) {
     if let Err(err) = window.set_size(size) {
         warn!(%err, "island: not sized");
     }
-    let y = top(area, glass, scale);
+    // 16 below the area's top, or 12 below a dock on the top edge.
+    let y = beside.pill_top();
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "island: not placed");
     }
@@ -694,7 +689,7 @@ pub fn fullscreen(open: bool) {
 /// does not cover (its shadow falls there, and darkens a light window a
 /// little: not enough to change which ink is read).
 fn behind_rect(state: &State, shown: bool) -> Option<(Rect, f64)> {
-    let (_, _, scale) = state.area?;
+    let scale = state.area?.scale;
     let (left, top, width, _) = state.frame?;
     let (across, rows) = match (state.spans.first(), state.spans.last()) {
         (Some(first), Some(last)) => ((first.0, last.1), state.rows),

@@ -159,6 +159,12 @@ export const commands = {
 	 */
 	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
+	 *  A click on the tray's bell (or Enter on it): the notifications list
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 *  The list reads Windows' notifications when it opens, and only then.
+	 */
+	openBell: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_bell", { anchor, keyboard }, options),
+	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
 	 */
@@ -358,6 +364,25 @@ export const commands = {
 	 *  the switch.
 	 */
 	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**  The bell's state now, for the tray's tile when its page loads. */
+	notificationsBell: (options?: InvokeOptions) => __TAURI_INVOKE<BellState>("notifications_bell", undefined, options),
+	/**
+	 *  The bell's list. With `read`, Windows is asked now, and only with the
+	 *  user's notification access on: the list was opened, or the user closed
+	 *  a group or pressed Clear all in it. Without, the list is what that
+	 *  read found, with Kaleo's own as they are now. Off the UI thread:
+	 *  Windows can take a moment.
+	 */
+	notificationsList: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsList_Serialize | null>("notifications_list", { read }, options),
+	/**  The bell's list was closed: what Windows held when it opened is dropped. */
+	notificationsListClosed: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_list_closed", undefined, options),
+	/**
+	 *  Clear all in the bell's list: Kaleo's own and, with access, Windows'
+	 *  too, as Windows' own notification centre does. Off the UI thread.
+	 */
+	notificationsClearAll: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear_all", undefined, options),
+	/**  Windows' notification settings. */
+	notificationsOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_settings", undefined, options),
 	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
@@ -430,11 +455,8 @@ export const commands = {
 	 *  `LicenseChanged` says how it stands.
 	 */
 	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
-	/**
-	 *  Frees this PC from the key ("Release this PC"). `false` when the site
-	 *  wasn't reached, and the key stays.
-	 */
-	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
+	/**  Frees this PC from the key ("Release this PC"). */
+	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<FreeOutcome>("free_license", undefined, options),
 	/**
 	 *  The license card's height in CSS pixels: the window takes its size and
 	 *  shows.
@@ -877,9 +899,15 @@ export const commands = {
 	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
 	/**
 	 *  "Send feedback": an email to support in the user's own mail app, with
-	 *  this version and Windows' filled in. Nothing is sent from here.
+	 *  this version and Windows' filled in. Nothing is sent from here. Returns
+	 *  whether a mail app answered; if none did, Settings shows the address.
 	 */
-	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<void>("write_feedback", undefined, options),
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("write_feedback", undefined, options),
+	/**
+	 *  Copy, under "Write an email" when no mail app answered: puts support's
+	 *  address on the clipboard. The page can't choose the text.
+	 */
+	copySupportAddress: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_support_address", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */
@@ -948,6 +976,7 @@ export const events = {
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
 	netlifyAccountChanged: makeEvent<NetlifyAccountChanged_Serialize, NetlifyAccountChanged_Deserialize>("netlify-account-changed"),
+	notificationBell: makeEvent<NotificationBell, NotificationBell>("notification-bell"),
 	notificationToast: makeEvent<NotificationToast_Serialize, NotificationToast_Deserialize>("notification-toast"),
 	notificationsChanged: makeEvent<NotificationsChanged, NotificationsChanged>("notifications-changed"),
 	nowPlayingChanged: makeEvent<NowPlayingChanged_Serialize, NowPlayingChanged_Deserialize>("now-playing-changed"),
@@ -974,7 +1003,14 @@ export const events = {
 
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
-export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline" | 
+export type ActivateOutcome = "done" | "wrongKey" | 
+/**  The key was refunded. */
+"refunded" | "deviceLimit" | "offline" | 
+/**
+ *  The site was reached and couldn't say: too many tries, or its own
+ *  trouble.
+ */
+"busy" | 
 /**  Activated and kept, but this PC's clock is wrong. */
 "clockWrong" | 
 /**  Activated, but not saved yet. It is saved again by itself. */
@@ -1228,6 +1264,13 @@ export type BatteryWidgetView_Serialize = {
 	cycles: number | null,
 };
 
+/**
+ *  The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ *  new, so many of Kaleo's own since the list was last open, or Do Not
+ *  Disturb on.
+ */
+export type BellState = "none" | { unread: number } | "doNotDisturb";
+
 /**  One item in the Recycle Bin. */
 export type BinFileView = {
 	/**  As Explorer shows it. */
@@ -1243,7 +1286,7 @@ export type BinKind = "file" | "folder" | "image" | "video";
 
 /**  How the user's regional format counts the calendar. */
 export type CalendarView = {
-	/**  The regional format's locale name ("en-GB"). */
+	/**  The regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	/**  0 is Monday, 6 is Sunday. */
 	firstDay: number,
@@ -1358,7 +1401,7 @@ export type ClipsView = {
 
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
 export type ClockView = {
-	/**  The user's regional format, for `Intl` ("en-GB"). */
+	/**  The user's regional format, for `Intl` ("en-GB-u-ca-gregory"). */
 	locale: string,
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
@@ -2173,6 +2216,9 @@ export type FoundView_Serialize = {
 	kind: FoundKind,
 };
 
+/**  How "Release this PC" went. After all but `done` the key stays. */
+export type FreeOutcome = "done" | "offline" | "busy";
+
 /**  Frost's blurred wallpaper, placed for the page that asked. */
 export type FrostView = {
 	/**  A small `data:image/bmp` picture of the whole screen. */
@@ -2696,7 +2742,7 @@ export type GpuView_Serialize = {
 };
 
 /**  When the dock hides itself, as the page names it. */
-export type HideChoice = "never" | "always";
+export type HideChoice = "never" | "always" | "inTheWay";
 
 /**  The day's events, the shortest first. */
 export type HistoryDay = {
@@ -3577,6 +3623,13 @@ export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 export type NotificationAccess = "allowed" | "denied";
 
 /**
+ *  The bell changed: one of Kaleo's own came or went, the list was
+ *  opened, or Do Not Disturb switched. The tray's tile shows it, and an
+ *  open list asks for its view again with `read` false.
+ */
+export type NotificationBell = BellState;
+
+/**
  *  Which notification a line of the Notifications widget is: one of
  *  Kaleo's or one of Windows'.
  */
@@ -3598,6 +3651,73 @@ export type NotificationToast_Serialize = ToastNote | null;
  *  again with `read` false.
  */
 export type NotificationsChanged = null;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup = NotificationsGroup_Serialize | NotificationsGroup_Deserialize;
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Deserialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  An app's notifications in the bell's list, newest first. */
+export type NotificationsGroup_Serialize = {
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	items: NotificationsItem[],
+};
+
+/**  One line of the bell's list (`kaleo_core::notifications::Item`). */
+export type NotificationsItem = {
+	key: NotificationKey,
+	title: string,
+	body: string,
+	/**  "now", "2 min", "1 h", "3 d". */
+	age: string,
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList = NotificationsList_Serialize | NotificationsList_Deserialize;
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Deserialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access?: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Deserialize[],
+};
+
+/**  The bell's list (`kaleo_core::notifications::ListView`). */
+export type NotificationsList_Serialize = {
+	/**
+	 *  Counts the answers in the order they were made: a page keeps the
+	 *  one with the highest count, whichever order they reach it in.
+	 */
+	made: number,
+	/**
+	 *  Whether Windows lets Kaleo read its notifications. None until
+	 *  Windows has answered the list's first read: nothing is said about
+	 *  access then, on or off.
+	 */
+	access: NotificationAccess | null,
+	quiet: boolean,
+	groups: NotificationsGroup_Serialize[],
+};
 
 /**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
 export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;
@@ -3946,7 +4066,9 @@ export type PanelKind =
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
 "hidden" | 
 /**  Start search (Figma 689:64611), from the dock's Search button. */
-"search";
+"search" | 
+/**  The notifications list (Figma 463:27308), from the tray's bell. */
+"notifications";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -3954,7 +4076,9 @@ export type PanelKind =
  */
 export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
 /**  The dock's Search button. */
-"search";
+"search" | 
+/**  The tray's bell. */
+"bell";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
@@ -3988,6 +4112,12 @@ export type PanelView_Deserialize = {
 	look: GlassLook,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room?: number | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4005,6 +4135,12 @@ export type PanelView_Serialize = {
 	look: GlassLook,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
+	/**
+	 *  The most height it may take, in DIP: the room beside the dock on
+	 *  this screen. A panel with more to show than that scrolls inside.
+	 *  The core always says it; `None` is for a page drawn without one.
+	 */
+	room: number | null,
 };
 
 /**  A moment on a chart. */
