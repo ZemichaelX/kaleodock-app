@@ -36,14 +36,10 @@ function Test-InSettings([string]$Name) {
     $null -ne [Windows.Automation.AutomationElement]::FromHandle((Get-SettingsHwnd)).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
 }
 
-# Milliseconds between two lines of the log, by the times it gives them.
-function Get-LogMs([string]$Text, [string]$From, [string]$To) {
-    $at = foreach ($pattern in $From, $To) {
-        $line = $Text -split "`n" | Where-Object { $_ -match $pattern } | Select-Object -First 1
-        if (-not $line) { return $null }
-        [DateTimeOffset]::Parse(($line.Trim() -split '\s+')[0], [Globalization.CultureInfo]::InvariantCulture)
-    }
-    return [int]($at[1] - $at[0]).TotalMilliseconds
+# When the first line matching $Pattern was logged, or nothing.
+function Get-LogTime([string]$Text, [string]$Pattern) {
+    $line = $Text -split "`n" | Where-Object { $_ -match $Pattern } | Select-Object -First 1
+    if ($line) { return [DateTimeOffset]::Parse(($line.Trim() -split '\s+')[0], [Globalization.CultureInfo]::InvariantCulture) }
 }
 
 function Select-FromDockMenu([string]$Name) {
@@ -91,8 +87,10 @@ foreach ($case in @(
         $log = Read-LogSince $since
         Assert (Test-SettingsShown) "$entry`: the Settings window is on screen"
         # By the log's own times: this script's clicks and looks take longer.
-        $ms = Get-LogMs $log 'menus: closed choice' 'settings window: shown'
-        Assert ($null -ne $ms -and $ms -le $WithinMs) "$entry`: on screen $ms ms after the click (at most $WithinMs)"
+        $clicked = Get-LogTime $log 'menus: closed choice'
+        $shown = Get-LogTime $log 'settings window: shown'
+        $ms = if ($clicked -and $shown) { [int]($shown - $clicked).TotalMilliseconds } else { -1 }
+        Assert ($ms -ge 0 -and $ms -le $WithinMs) "$entry`: on screen $(if ($ms -ge 0) { "$ms ms" } else { 'never' }) after the click (at most $WithinMs ms)"
         Assert ($log -notmatch 'shown before its page') "$entry`: its page had drawn by then"
         if (-not (Test-SettingsShown)) { throw 'nothing more to look at' }
         try { Wait-Until -TimeoutMs 5000 -What $case.Page -Condition { Test-InSettings $case.Page } | Out-Null } catch { }
