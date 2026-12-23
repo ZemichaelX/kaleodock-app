@@ -240,6 +240,12 @@ try {
     $overX = $middle - [int]($W / 2)
     # Past start-up, whose first hide waits 1.5 s.
     Start-Sleep -Seconds 3
+    # KD-067: a dock that hides for a window in the way keeps no room, as
+    # with "Always": windows use the whole screen.
+    $work = Get-WorkArea
+    if ($work.Bottom -ne $work.ScreenHeight) {
+        throw "the dock kept room with 'When a window is in the way': the work area ends at $($work.Bottom) of $($work.ScreenHeight)"
+    }
     $opened = @((Open-Window), (Open-Window))
     $one = $opened[0].MainWindowHandle
     $two = $opened[1].MainWindowHandle

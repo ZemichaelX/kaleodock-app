@@ -105,6 +105,35 @@ pub enum DockHide {
     InTheWay,
 }
 
+impl DockHide {
+    /// Every choice, in [`Self::index`]'s order. A new choice gets an index
+    /// (the match below won't build without one) and a place here; the
+    /// auto-hide tests then check it is connected to something that hides.
+    pub const ALL: [Self; 3] = [Self::Never, Self::Always, Self::InTheWay];
+
+    /// What "Hide the dock automatically" in the dock's menu sets when
+    /// clicked: Never for either hiding choice (the row is ticked for both),
+    /// else the user's `last` hiding choice, "Always" if there was none.
+    #[must_use]
+    pub const fn toggled(self, last: Self) -> Self {
+        match (self, last) {
+            (Self::Never, Self::Never) => Self::Always,
+            (Self::Never, last) => last,
+            _ => Self::Never,
+        }
+    }
+
+    /// Its place in [`Self::ALL`].
+    #[must_use]
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Never => 0,
+            Self::Always => 1,
+            Self::InTheWay => 2,
+        }
+    }
+}
+
 /// One of our tray tiles.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -1045,6 +1074,18 @@ mod tests {
         assert!(text.contains(r#""check": true"#));
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         Ok(())
+    }
+
+    /// KD-068: the menu's row turned "When a window is in the way" into
+    /// "Always" when clicked twice.
+    #[test]
+    fn the_menu_row_turns_hiding_off_and_back_to_the_last_choice() {
+        use DockHide::{Always, InTheWay, Never};
+        assert_eq!(Always.toggled(Always), Never);
+        assert_eq!(InTheWay.toggled(InTheWay), Never);
+        assert_eq!(Never.toggled(InTheWay), InTheWay);
+        assert_eq!(Never.toggled(Always), Always);
+        assert_eq!(Never.toggled(Never), Always);
     }
 
     #[test]

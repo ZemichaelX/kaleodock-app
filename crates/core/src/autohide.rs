@@ -365,6 +365,42 @@ mod tests {
         Ok((dock, timer))
     }
 
+    /// KD-066: "When a window is in the way" was offered in Settings and
+    /// connected to nothing. Every choice but Never must hide the dock by
+    /// its own trigger, the pointer leaving or a window in the way, and
+    /// Never by none. A choice the rules don't act on fails here.
+    #[test]
+    fn every_hide_choice_but_never_is_connected() {
+        for (i, choice) in DockHide::ALL.into_iter().enumerate() {
+            assert_eq!(
+                choice.index(),
+                i,
+                "{choice:?} is out of place in DockHide::ALL"
+            );
+            let mut hid = false;
+            let triggers: [&[Event]; 2] = [
+                &[Event::PointerEntered, Event::PointerLeft],
+                &[Event::Overlap(true)],
+            ];
+            for trigger in triggers {
+                let mut dock = AutoHide::new(choice);
+                dock.step(Event::Arrived);
+                for event in trigger {
+                    if let Action::ArmHide(timer) = dock.step(*event)
+                        && dock.step(hide_check(timer.token)) == Action::Hide
+                    {
+                        hid = true;
+                    }
+                }
+            }
+            assert_eq!(
+                hid,
+                choice != DockHide::Never,
+                "{choice:?}: hides {hid}, which no trigger should change for Never and one must for the rest"
+            );
+        }
+    }
+
     fn hide_check(token: u64) -> Event {
         Event::HideCheck {
             token,

@@ -530,7 +530,10 @@ impl Menus {
 /// neighbours here are how a widget comes out: one entry for each kind that
 /// isn't on the desktop yet, nor waiting for room there.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
-    let hides = crate::dock::hide_mode() == DockHide::Always;
+    // Ticked for either hiding choice; a click turns hiding off, or back
+    // on to the user's last choice (KD-068).
+    let hides = crate::dock::hide_mode() != DockHide::Never;
+    let toggled = crate::dock::toggled_hide();
     let alt_tab = crate::shortcut::alt_tab_on();
     let items: Vec<MenuItem> = WidgetKind::ALL
         .iter()
@@ -608,14 +611,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
             Some(SETTINGS) => crate::settings_window::open(&handle),
-            Some(HIDE_DOCK) => crate::dock::save_hide(
-                &handle,
-                if hides {
-                    DockHide::Never
-                } else {
-                    DockHide::Always
-                },
-            ),
+            Some(HIDE_DOCK) => crate::dock::save_hide(&handle, toggled),
             Some(ALT_TAB) => crate::shortcut::save_alt_tab(!alt_tab),
             Some(QUIT) => {
                 info!("quit from the menu");
