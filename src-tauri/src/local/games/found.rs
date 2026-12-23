@@ -12,7 +12,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 
 use super::{Game, Install, NOTE, Open, Session, Start, Store};
-use super::{epic, keep, log, queued, running, save, sorted, steam};
+use super::{LOG, epic, queued, running, sorted, steam};
 use crate::local::com::Com;
 use crate::local::registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, children, number, text};
 use crate::local::ring;
@@ -188,17 +188,13 @@ fn library() -> Vec<Game> {
 pub fn read(app: AppHandle) -> View {
     let _ = APP.set(app);
     let games = library();
-    let log = log();
-    let Some(log) = log.as_ref() else {
-        return View {
-            games: sorted(games, &std::collections::HashMap::new()),
-            ..View::default()
-        };
-    };
+    let (last, sessions, on) = LOG
+        .read(|log| (log.last.clone(), log.sessions.clone(), log.on.clone()))
+        .unwrap_or_default();
     View {
-        games: sorted(games, &log.last),
-        sessions: log.sessions.clone(),
-        on: log.on.clone(),
+        games: sorted(games, &last),
+        sessions,
+        on,
     }
 }
 
@@ -307,7 +303,7 @@ pub fn open_store(store: Store, downloads: bool) {
 /// Whether a Game library or Session timer is on the desktop. Called for
 /// every change of the widgets.
 pub fn wanted(yes: bool) {
-    let before = keep(yes);
+    let before = LOG.want(yes, || {});
     let mut thread = THREAD.lock().unwrap_or_else(PoisonError::into_inner);
     if !yes {
         // Its thread ends with the sender.
@@ -370,20 +366,21 @@ fn watch(asked: &Receiver<()>) {
             continue;
         }
         let games = library();
-        let mut kept = log();
-        let Some(log) = kept.as_mut() else { return };
-        let on = running(&games, &open, log.on.as_deref());
-        let was = log.on.clone();
-        let changed = log.look(
-            on.map(|game| (game.id.as_str(), game.name.as_str())),
-            ring::now(),
-        );
-        let other = was != log.on;
-        noted = log.on.is_some().then(Instant::now);
-        if changed {
-            save(log);
-        }
-        drop(kept);
+        // A list that is held is there or given up in three seconds; this
+        // thread can wait that long.
+        LOG.unread();
+        let mut other = false;
+        LOG.note(|log| {
+            let on = running(&games, &open, log.on.as_deref());
+            let was = log.on.clone();
+            let changed = log.look(
+                on.map(|game| (game.id.as_str(), game.name.as_str())),
+                ring::now(),
+            );
+            other = was != log.on;
+            noted = log.on.is_some().then(Instant::now);
+            changed
+        });
         if other {
             debug!(playing = noted.is_some(), "games: another state");
             tell();

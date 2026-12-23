@@ -18,10 +18,10 @@ mod vdf;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
+
+use super::kept::{Content, Kept};
 
 #[cfg(windows)]
 pub use found::{apps_changed, art, installs, open_store, read, start, wanted};
@@ -240,48 +240,28 @@ fn queued(mut installs: Vec<Install>) -> Vec<Install> {
     installs
 }
 
-static LOG: Mutex<Option<Log>> = Mutex::new(None);
+impl Content for Log {
+    const FILE: &'static str = "games.json";
 
-fn log() -> MutexGuard<'static, Option<Log>> {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner)
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
+
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
+    }
 }
 
-fn file() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("games.json")
-}
+static LOG: Kept<Log> = Kept::new();
 
-/// Loads the times, or forgets them. Whether they were wanted before.
-fn keep(yes: bool) -> bool {
-    let mut log = log();
-    let before = log.is_some();
-    if yes && !before {
-        let saved = std::fs::read(file())
-            .ok()
-            .and_then(|text| serde_json::from_slice::<Log>(&text).ok());
-        *log = Some(saved.unwrap_or_default());
-    }
-    if !yes {
-        *log = None;
-        match std::fs::remove_file(file()) {
-            Ok(()) => info!("games: the times are forgotten"),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => warn!(%err, "games: the times stayed"),
-        }
-    }
-    before
-}
-
-fn save(log: &Log) {
-    let saved = serde_json::to_vec(log)
-        .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(file(), text));
-    if let Err(err) = saved {
-        warn!(%err, "games: the times weren't saved");
-    }
+/// Whether the widgets have to say that the times can't be read.
+pub fn unread() -> bool {
+    LOG.unread()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept::testing;
     use super::*;
 
     const HOUR: i64 = 60 * MINUTE;
@@ -434,5 +414,16 @@ mod tests {
             .map(|game| game.id)
             .collect();
         assert_eq!(ids, ["a", "old", "new", "z"]);
+    }
+
+    #[test]
+    fn held_or_damaged_times_are_never_written_over() {
+        let mut old = Log::default();
+        play(&mut old, "a", HOUR, 2 * HOUR);
+        let bytes = serde_json::to_vec(&old).unwrap_or_default();
+        testing::held_and_damaged::<Log>(&bytes, |log| {
+            log.note(|log| log.look(Some(("b", "b")), 3 * HOUR));
+            log.note(|log| log.look(None, 3 * HOUR + 2 * MINUTE));
+        });
     }
 }

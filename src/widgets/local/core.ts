@@ -610,6 +610,9 @@ export interface Reference {
   shown: boolean;
 }
 
+/** A list a widget keeps in a file on this PC (src-tauri/src/local/kept.rs). */
+export type KeptList = "pins" | "usage" | "games" | "played" | "exports" | "reference";
+
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
   /** The widgets window takes the keyboard, so a field gets the typing. */
@@ -802,6 +805,8 @@ export interface LocalCore {
   };
   /** Kept only while a Screen time or Quick launcher is on the desktop. */
   readUsage?: () => Promise<Usage | null>;
+  /** Whether a list on this PC can't be read in this run; known after three seconds at most. */
+  unread?: (list: KeptList) => Promise<boolean>;
   find?: {
     /** Apps and pages of Windows Settings. */
     quick: (query: string) => Promise<Found[]>;
