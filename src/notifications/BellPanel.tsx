@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NotificationList } from "./NotificationList";
 import type { ListActions } from "./NotificationList";
-import type { Bell, ItemKey, Listed, ListView } from "./types";
+import type { ItemKey, Listed, ListView } from "./types";
+
+export { useBell, type BellCore } from "./bellCore";
 
 // The bell's list in its panel, and the bell's state for its tile, with
 // the rule for when Windows is read (docs/notifications.md, the owner's
@@ -34,46 +36,20 @@ export interface NotificationsListCore {
   openAccess: () => void;
 }
 
-/** What the tray's bell tile asks of the core. */
-export interface BellCore {
-  read: () => Promise<Bell | null>;
-  listen: (hear: (bell: Bell) => void) => Promise<() => void>;
-}
-
-/** The bell's state, for its tile: read once and then heard. */
-export function useBell(core: BellCore, fixed?: Bell): Bell {
-  const [bell, setBell] = useState<Bell>("none");
-  useEffect(() => {
-    if (fixed !== undefined) return undefined;
-    let gone = false;
-    let heard = false;
-    let stop: (() => void) | undefined;
-    void core
-      .listen((next) => {
-        heard = true;
-        if (!gone) setBell(next);
-      })
-      .then((unlisten) => {
-        if (gone) unlisten();
-        else stop = unlisten;
-      });
-    // What was heard meanwhile is newer than this answer.
-    void core.read().then((first) => {
-      if (first !== null && !gone && !heard) setBell(first);
-    });
-    return () => {
-      gone = true;
-      stop?.();
-    };
-  }, [core, fixed]);
-  return fixed ?? bell;
-}
-
 /**
  * The list in the bell's panel. It is made when the panel opens and taken
  * away when it closes: that is how it knows.
  */
-export function BellPanel({ core, view: fixed }: { core: NotificationsListCore; view?: ListView }) {
+export function BellPanel({
+  core,
+  view: fixed,
+  inPanel = false,
+}: {
+  core: NotificationsListCore;
+  view?: ListView;
+  /** Drawn inside the tray's panel (the popups' window), which is the dialog. */
+  inPanel?: boolean;
+}) {
   const [read, setRead] = useState<ListView | null>(null);
   // Which opening this is. An answer to an ask made before the list
   // closed belongs to no list any more.
@@ -156,5 +132,8 @@ export function BellPanel({ core, view: fixed }: { core: NotificationsListCore; 
     openSettings: core.openSettings,
     openAccess: core.openAccess,
   };
-  return <NotificationList view={view} actions={actions} />;
+  return <NotificationList view={view} actions={actions} inPanel={inPanel} />;
 }
+
+// For the popups' window, which loads the list only when the bell opens it.
+export default BellPanel;
