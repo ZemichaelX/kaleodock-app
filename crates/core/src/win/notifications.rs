@@ -42,6 +42,15 @@ fn app_name(note: &UserNotification) -> String {
         .unwrap_or_default()
 }
 
+/// Windows' own id for the app (its `AppUserModelID`), which the app's
+/// icon is read by; empty when it has none.
+fn app_id(note: &UserNotification) -> String {
+    note.AppInfo()
+        .and_then(|app: AppInfo| app.AppUserModelId())
+        .map(|id| id.to_string())
+        .unwrap_or_default()
+}
+
 /// One of Windows' notifications as the list takes it: its first line of
 /// text is the title, the rest the body. `None` for one that can't be
 /// read (it was removed meanwhile).
@@ -68,6 +77,7 @@ fn note(note: &UserNotification) -> Option<WindowsNote> {
     Some(WindowsNote {
         id,
         app: app_name(note),
+        app_id: app_id(note),
         title,
         body,
         at_ms,

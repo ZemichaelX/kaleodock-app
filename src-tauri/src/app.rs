@@ -520,6 +520,7 @@ fn start_notifications(app: &tauri::AppHandle) {
                     crate::local::ring::seen();
                     Ok(())
                 }
+                Told::Widget => crate::ipc::notifications_changed(app),
                 Told::Action {
                     source: kaleo_core::notifications::Source::Trial,
                     action,

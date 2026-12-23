@@ -617,6 +617,15 @@ export interface DockWidgetsCore {
   online: OnlineCore;
 }
 
+/** The apps Windows' Start menu lists. */
+const startApps: NonNullable<LocalCore["apps"]> = {
+  list: () => commands.readApps(),
+  icon: (id) => commands.readAppIcon(id),
+  open: (id) => {
+    void commands.launchApp(id);
+  },
+};
+
 /** A timer ran out: Kaleo's toast for it, posted once however many pages tell it. */
 const sessionEnded = ({ kind, key, minutes, endedAt }: SessionEnded) => {
   void commands.sessionEnded(kind, key, minutes, endedAt);
@@ -891,12 +900,25 @@ export const tauriWidgetsCore: WidgetsCore = {
       const all = await commands.readDownloads();
       return all.map((one) => ({ ...one, had: one.had ?? 0, wanted: one.wanted ?? 0 }));
     },
-    apps: {
-      list: () => commands.readApps(),
-      icon: (id) => commands.readAppIcon(id),
-      open: (id) => {
-        void commands.launchApp(id);
+    apps: startApps,
+    notifications: {
+      read: async (fresh) => {
+        const view = await commands.notificationsWidget(fresh);
+        return (
+          view && {
+            ...view,
+            rows: view.rows.map((row) => ({ ...row, atMs: row.atMs ?? 0 })),
+          }
+        );
       },
+      listen: (hear) => events.notificationsChanged.listen(hear),
+      clear: async (keys) => {
+        await commands.notificationsClear(keys);
+      },
+      openAccess: () => {
+        void commands.notificationsOpenAccess();
+      },
+      apps: startApps,
     },
     readUsage: async () => {
       const { apps, slots } = await commands.readUsage();

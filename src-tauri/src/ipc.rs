@@ -1509,6 +1509,7 @@ widget_kinds! {
     ReferenceImage,
     ExportProgress,
     MicLevel,
+    Notifications,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -1864,6 +1865,161 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
 /// The toast to show in the toast's window, or none.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct NotificationToast(pub Option<ToastNote>);
+
+/// Which notification a line of the Notifications widget is: one of
+/// Kaleo's or one of Windows'.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase", tag = "from", content = "id")]
+pub enum NotificationKey {
+    Kaleo(u32),
+    Windows(u32),
+}
+
+/// Whether Windows lets Kaleo read its notifications.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationAccess {
+    Allowed,
+    Denied,
+}
+
+/// One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsRow {
+    pub key: NotificationKey,
+    /// The app's name, or a Kaleo source's.
+    pub app: String,
+    /// One of Kaleo's sources, or none for a Windows app.
+    pub source: Option<ToastSource>,
+    /// What the app's own icon is read by; empty when it has none.
+    pub app_id: String,
+    pub title: String,
+    pub body: String,
+    /// When it was posted, ms since 1970.
+    pub at_ms: f64,
+}
+
+/// The Notifications widget (`kaleo_core::notifications::WidgetView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationsView {
+    pub access: NotificationAccess,
+    pub quiet: bool,
+    /// When Do Not Disturb ends by itself, where Kaleo knows.
+    pub quiet_until_ms: Option<f64>,
+    /// Every notification that waits, newest first.
+    pub rows: Vec<NotificationsRow>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::notifications::WidgetView> for NotificationsView {
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    fn from(view: kaleo_core::notifications::WidgetView) -> Self {
+        use kaleo_core::notifications::{Access, ItemKey, Source};
+        Self {
+            access: match view.access {
+                Access::Allowed => NotificationAccess::Allowed,
+                Access::Denied => NotificationAccess::Denied,
+            },
+            quiet: view.quiet,
+            quiet_until_ms: view.quiet_until_ms.map(|at| at as f64),
+            rows: view
+                .rows
+                .into_iter()
+                .map(|row| NotificationsRow {
+                    key: match row.key {
+                        // Kaleo's own count since the dock started: it fits.
+                        ItemKey::Kaleo(id) => {
+                            NotificationKey::Kaleo(u32::try_from(id).unwrap_or(u32::MAX))
+                        }
+                        ItemKey::Windows(id) => NotificationKey::Windows(id),
+                    },
+                    app: row.app,
+                    source: row.source.map(|source| match source {
+                        Source::Timer => ToastSource::Timer,
+                        Source::Focus => ToastSource::Focus,
+                        Source::Shelf => ToastSource::Shelf,
+                        Source::Moment => ToastSource::Moment,
+                        Source::Trial => ToastSource::Trial,
+                        Source::Alarm => ToastSource::Alarm,
+                    }),
+                    app_id: row.app_id,
+                    title: row.title,
+                    body: row.body,
+                    at_ms: row.at_ms as f64,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// What the Notifications widget shows may have changed without a read
+/// of the page's own: one of Kaleo's came or went, Do Not Disturb
+/// switched, or another face read Windows. The page asks for its view
+/// again with `read` false.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct NotificationsChanged;
+
+/// Tells the two pages that can show the widget: the desktop's and the dock's.
+#[cfg(windows)]
+pub fn notifications_changed(app: &AppHandle) -> tauri::Result<()> {
+    NotificationsChanged.emit_to(app, crate::widgets::LABEL)?;
+    NotificationsChanged.emit_to(app, crate::dock::LABEL)
+}
+
+/// The Notifications widget's view. With `read`, Windows is asked now, and
+/// only with the user's notification access on: a face came into sight or
+/// Clear all was pressed. Without, the view is what the last read found,
+/// with Kaleo's own as they are now. Off the UI thread: Windows can take
+/// a moment.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_widget(read: bool) -> Option<NotificationsView> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::notifications::widget(read))
+        .await
+        .ok()
+        .flatten()
+        .map(Into::into);
+    #[cfg(not(windows))]
+    {
+        let _ = read;
+        None
+    }
+}
+
+/// Clear all on the Notifications widget: clears the notifications the
+/// widget held when it was pressed, Windows' from Windows' own list too,
+/// and nothing that came since. Off the UI thread, as the read is.
+#[tauri::command]
+#[specta::specta]
+async fn notifications_clear(keys: Vec<NotificationKey>) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::notifications::ItemKey;
+        let keys: Vec<ItemKey> = keys
+            .into_iter()
+            .map(|key| match key {
+                NotificationKey::Kaleo(id) => ItemKey::Kaleo(u64::from(id)),
+                NotificationKey::Windows(id) => ItemKey::Windows(id),
+            })
+            .collect();
+        let _ = tauri::async_runtime::spawn_blocking(move || crate::notifications::dismiss(&keys))
+            .await;
+    }
+    #[cfg(not(windows))]
+    let _ = keys;
+}
+
+/// Windows' own Settings page for notification access. Kaleo never flips
+/// the switch.
+#[tauri::command]
+#[specta::specta]
+fn notifications_open_access() {
+    #[cfg(windows)]
+    crate::notifications::open_access();
+}
 
 /// What the pointer did on the toast. Its window never takes the pointer:
 /// a sensor cut to the toast does, as for the Island.
@@ -6734,6 +6890,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         toast_done,
         toast_dismiss,
         toast_leave,
+        notifications_widget,
+        notifications_clear,
+        notifications_open_access,
         read_minutes_to_full,
         move_widget,
         place_waiting,
@@ -6974,6 +7133,7 @@ fn events() -> tauri_specta::Events {
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
+        NotificationsChanged,
         ToastInput,
         KeepAwakeChanged,
         KeysToDock,
@@ -7083,6 +7243,22 @@ mod tests {
         let from = code.find(opens).unwrap_or(code.len());
         let rest = &code[from..];
         &rest[..rest.find("\n}\n").unwrap_or(rest.len())]
+    }
+
+    #[test]
+    fn a_notifications_key_is_sent_as_its_page_has_it() {
+        for (key, sent) in [
+            (
+                NotificationKey::Kaleo(3),
+                serde_json::json!({ "from": "kaleo", "id": 3 }),
+            ),
+            (
+                NotificationKey::Windows(7),
+                serde_json::json!({ "from": "windows", "id": 7 }),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(key).ok(), Some(sent));
+        }
     }
 
     /// The Alarm widgets' core and Kaleo's toast are joined in four
