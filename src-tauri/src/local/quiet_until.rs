@@ -94,15 +94,19 @@ pub fn start(to: i64) {
     info!("do not disturb: on until a time");
     if now_on.counts {
         CHANGED.notify_all();
-        return;
+    } else {
+        let started = std::thread::Builder::new()
+            .name("quiet until".into())
+            .spawn(count);
+        match started {
+            Ok(_) => now_on.counts = true,
+            Err(err) => warn!(%err, "do not disturb: no thread, it won't end by itself"),
+        }
     }
-    let started = std::thread::Builder::new()
-        .name("quiet until".into())
-        .spawn(count);
-    match started {
-        Ok(_) => now_on.counts = true,
-        Err(err) => warn!(%err, "do not disturb: no thread, it won't end by itself"),
-    }
+    drop(now_on);
+    // It may have been on already, and then no switch tells the widget.
+    #[cfg(windows)]
+    crate::notifications::quiet_end_changed();
 }
 
 /// The tray thread has news of Do not disturb.

@@ -210,11 +210,12 @@ pub fn widget(read: bool) -> WidgetView {
             told(Told::Widget);
         }
     }
+    // Do not disturb set in Kaleo until a time says when it ends; a switch
+    // by the user or by Windows has no end to name.
+    let until = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
     let view = {
         let held = held();
-        // Kaleo's own quiet hours will say when they end; a switch by the
-        // user or by Windows has no end to name.
-        store().widget(held.0, &held.1, None)
+        store().widget(held.0, &held.1, until)
     };
     // Counts only: nothing of a notification's words reaches the log.
     info!(
@@ -337,6 +338,11 @@ pub fn act(id: u64, action: &str) {
         });
     }
     dismiss(&[ItemKey::Kaleo(id)]);
+}
+
+/// Do not disturb has another end: the widget names it.
+pub fn quiet_end_changed() {
+    told(Told::Widget);
 }
 
 /// Do Not Disturb went on or off (Windows' own, or Kaleo's quiet): on,
