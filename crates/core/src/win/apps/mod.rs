@@ -84,6 +84,7 @@ const JUMP_LIST_BUDGET: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowView {
     pub id: u64,
+    pub identity: Identity,
     pub title: String,
     pub minimized: bool,
 }
@@ -887,6 +888,7 @@ fn view(state: &State, app: &DockApp) -> AppView {
             })
             .map(|window| WindowView {
                 id: window.id,
+                identity: window.identity.clone(),
                 title: window.title.clone(),
                 minimized: window.minimized,
             })

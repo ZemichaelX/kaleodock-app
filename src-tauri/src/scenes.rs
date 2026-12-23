@@ -18,8 +18,8 @@ mod win;
 pub use auto::apps_changed;
 #[cfg(windows)]
 pub use win::{
-    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_games, set_keys,
-    set_quiet, set_when, start, switch, take_over_quiet,
+    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, pins_saved, set_games,
+    set_keys, set_quiet, set_when, start, switch, take_over_quiet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -85,7 +85,7 @@ pub enum SceneWhen {
 impl From<When> for SceneWhen {
     fn from(when: When) -> Self {
         match when {
-            When::App { key, name } => Self::App { key, name },
+            When::App { key, name, .. } => Self::App { key, name },
             When::Time { from, to } => Self::Time { from, to },
         }
     }
@@ -94,7 +94,11 @@ impl From<When> for SceneWhen {
 impl From<SceneWhen> for When {
     fn from(when: SceneWhen) -> Self {
         match when {
-            SceneWhen::App { key, name } => Self::App { key, name },
+            SceneWhen::App { key, name } => Self::App {
+                key,
+                name,
+                pin: None,
+            },
             SceneWhen::Time { from, to } => Self::Time { from, to },
         }
     }
@@ -211,7 +215,9 @@ pub fn set_scene_games(on: bool) {
     let _ = on;
 }
 
-/// The apps a Scene can turn on with: those in the dock now, by name.
+/// The apps a Scene can turn on with: those in the dock now, by name. One
+/// that a Scene has already goes by the key it has there, whatever its pin
+/// here says.
 #[tauri::command]
 #[specta::specta]
 pub fn read_scene_apps() -> Vec<SceneApp> {
@@ -224,6 +230,8 @@ pub fn read_scene_apps() -> Vec<SceneApp> {
             name: app.name.clone(),
         })
         .collect();
+    #[cfg(windows)]
+    win::known_by_rules(&mut apps);
     apps.sort_by_key(|app| app.name.to_lowercase());
     apps
 }

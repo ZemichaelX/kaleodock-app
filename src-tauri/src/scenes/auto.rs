@@ -6,13 +6,15 @@
 //! app comes or goes. Only with a time set does it also look at the clock,
 //! once a minute, so a changed clock and a PC that slept need nothing more.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kaleo_core::apps::{Identity, PinnedApp};
 use kaleo_core::scenes::ScenesSettings;
 use kaleo_core::scenes::auto::{Cause, Playing, causes, timed};
+use kaleo_core::scenes::open::Open;
+use kaleo_core::settings::Settings;
 use kaleo_core::win::clock;
 use tracing::{info, warn};
 
@@ -25,13 +27,16 @@ const GONE: Duration = Duration::from_secs(2);
 const LOOK: Duration = Duration::from_mins(1);
 
 static THREAD: Mutex<Option<Sender<()>>> = Mutex::new(None);
-/// The dock's list of apps has come. Before it, an app that is open looks
-/// closed, and what the user turned down with it would count as ended.
-static LISTED: AtomicBool = AtomicBool::new(false);
+/// The dock's list of apps. `None` until it has come: before it, an app
+/// that is open looks closed, and what the user turned down with it would
+/// count as ended.
+static LISTED: Mutex<Option<Listed>> = Mutex::new(None);
 
-struct Open {
-    keys: Vec<String>,
-    active: Option<(String, String)>,
+#[derive(Clone, Default, PartialEq)]
+struct Listed {
+    windows: Vec<Identity>,
+    /// The app in front: its key in the dock and its name.
+    front: Option<(String, String)>,
 }
 
 pub fn start() {
@@ -50,38 +55,47 @@ pub fn start() {
 }
 
 /// The dock's list of apps changed, or came for the first time.
-pub fn apps_changed() {
-    LISTED.store(true, Ordering::SeqCst);
+/// Not every news of it is one here: a window's title changes many times a
+/// second.
+pub fn apps_changed(windows: Vec<Identity>, front: Option<(String, String)>) {
+    let new = Some(Listed { windows, front });
+    {
+        let mut listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+        if *listed == new {
+            return;
+        }
+        *listed = new;
+    }
     look();
 }
 
 /// Something a Scene may turn on or off with changed.
 pub fn look() {
-    if !LISTED.load(Ordering::SeqCst) {
+    let listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    if listed.is_none() {
         return;
     }
+    drop(listed);
     if let Some(thread) = &*THREAD.lock().unwrap_or_else(PoisonError::into_inner) {
         let _ = thread.send(());
     }
 }
 
-/// What holds now, as `scenes` are set. The game that runs is the thread's
-/// to know.
-pub fn now(scenes: &ScenesSettings, game: Option<&Playing>) -> Vec<Cause> {
-    causes(scenes, &open_apps().keys, clock::local_minutes(), game)
+/// What holds now, as `settings` are. The game that runs is the thread's to
+/// know.
+pub fn now(settings: &Settings, game: Option<&Playing>) -> Vec<Cause> {
+    let open = open(&settings.scenes, &settings.apps.pinned);
+    causes(&settings.scenes, &open, clock::local_minutes(), game)
 }
 
-fn open_apps() -> Open {
-    let apps = crate::ipc::APPS
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    let open = || apps.iter().filter(|app| !app.windows.is_empty());
-    Open {
-        keys: open().map(|app| app.key.clone()).collect(),
-        active: open()
-            .find(|app| app.active)
-            .map(|app| (app.key.clone(), app.name.clone())),
-    }
+fn listed() -> Listed {
+    let listed = LISTED.lock().unwrap_or_else(PoisonError::into_inner);
+    listed.clone().unwrap_or_default()
+}
+
+/// The open apps, with `pins` in the dock.
+pub fn open(scenes: &ScenesSettings, pins: &[PinnedApp]) -> Open {
+    Open::new(&listed().windows, &scenes.places(pins))
 }
 
 /// Whether a game is on: one that filled the screen, until it closes.
@@ -89,20 +103,17 @@ fn play(
     playing: Option<Playing>,
     fullscreen: bool,
     open: &Open,
+    front: Option<&(String, String)>,
     no_game: &mut Option<String>,
 ) -> Option<Playing> {
     if !fullscreen {
         *no_game = None;
     }
-    let playing = playing.filter(|game| {
-        game.key
-            .as_ref()
-            .map_or(fullscreen, |key| open.keys.contains(key))
-    });
+    let playing = playing.filter(|game| game.key.as_ref().map_or(fullscreen, |key| open.has(key)));
     if !fullscreen || playing.as_ref().is_some_and(|game| game.key.is_some()) {
         return playing;
     }
-    if let Some((key, name)) = &open.active
+    if let Some((key, name)) = front
         && no_game.as_ref() != Some(key)
     {
         if crate::local::games::is_game(key, name) {
@@ -135,14 +146,18 @@ fn watch(news: &Receiver<()>) {
         }
         // A window's title may change many times a second.
         while news.try_recv().is_ok() {}
-        let (fullscreen, scenes, edits) =
-            with(|now| (now.fullscreen, now.scenes.clone(), now.edits));
+        let (fullscreen, scenes, pins, edits) = with(|now| {
+            let (scenes, pins) = (now.scenes.clone(), now.pins.clone());
+            (now.fullscreen, scenes, pins, now.edits)
+        });
+        let Listed { windows, front } = listed();
+        let open = Open::new(&windows, &scenes.places(&pins));
         playing = if scenes.games {
-            play(playing, fullscreen, &open_apps(), &mut no_game)
+            play(playing, fullscreen, &open, front.as_ref(), &mut no_game)
         } else {
             None
         };
-        let found = now(&scenes, playing.as_ref());
+        let found = causes(&scenes, &open, clock::local_minutes(), playing.as_ref());
         let left = if with(|now| now.auto.loses(&found)) {
             GONE.saturating_sub(away.get_or_insert_with(Instant::now).elapsed())
         } else {
@@ -157,8 +172,9 @@ fn watch(news: &Receiver<()>) {
                 if now.edits != edits {
                     return (false, false);
                 }
-                now.auto.see(&found);
-                let due = now.auto.next(now.scenes.on, now.scenes.back);
+                let at = Instant::now();
+                now.auto.see(&found, at);
+                let due = now.auto.next(now.scenes.on, now.scenes.back, at);
                 (
                     due.is_some(),
                     now.auto.turned_down() != now.scenes.turned_down,
@@ -175,7 +191,12 @@ fn watch(news: &Receiver<()>) {
             }
         }
         wait = if left.is_zero() {
-            with(|now| timed(&now.scenes)).then_some(LOOK)
+            // The clock, or a Scene that stays off a while first.
+            with(|now| {
+                let clock = timed(&now.scenes).then_some(LOOK);
+                let rest = now.auto.wait(Instant::now());
+                clock.into_iter().chain(rest).min()
+            })
         } else {
             Some(left)
         };
