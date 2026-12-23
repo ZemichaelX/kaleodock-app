@@ -1,6 +1,7 @@
 //! Hide and restore logic, independent of Windows so it runs in unit tests.
 
 use std::io;
+use std::time::{Duration, Instant};
 
 use crate::journal::{Journal, JournalRead, JournalStore};
 
@@ -41,8 +42,12 @@ pub trait TaskbarShell {
     /// Hides the taskbar on the primary monitor only. Secondary taskbars stay,
     /// so other screens keep a way to switch apps until per-screen docks ship.
     fn hide_primary(&self) -> Result<(), GuardError>;
-    /// Shows every taskbar window (primary and secondary).
+    /// Shows every taskbar window (primary and secondary). Only asks:
+    /// Explorer shows them when it gets to it.
     fn show_all(&self) -> Result<(), GuardError>;
+    /// Whether the primary taskbar window is visible now; `None` without
+    /// one (Explorer isn't running).
+    fn primary_visible(&self) -> Option<bool>;
 }
 
 /// A last-resort restore that runs at the next sign-in if both the app and the
@@ -74,7 +79,36 @@ pub struct RestoreReport {
     /// Windows keep it and [`TaskbarGuard::finish`] removes it.
     pub autohide_restored_to: Option<bool>,
     pub journal_was_corrupt: bool,
+    /// Whether the taskbar was seen on screen before `restore` returned.
+    pub shown: Shown,
 }
+
+/// Whether the taskbar came back on screen within [`SHOW_WITHIN`] of the
+/// restore starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// Seen visible `ms` after the restore began; the show was asked for
+    /// again `asked_again` times.
+    Visible { ms: u64, asked_again: u32 },
+    /// Still not visible when the wait ran out.
+    NotVisible { asked_again: u32 },
+    /// No taskbar window to look at (Explorer isn't running): it comes back
+    /// with Explorer.
+    NoTaskbar,
+}
+
+/// How long a restore waits to see the taskbar on screen, from its start.
+/// Inside the 3 s the app's end gives the restore, so a hung Explorer
+/// can't hold a quit.
+pub const SHOW_WITHIN: Duration = Duration::from_secs(2);
+
+/// How long a restore waits for Explorer to act on its show before it asks
+/// again. A show is only posted to Explorer: on CI the app once ended 60 ms
+/// after asking, with the taskbar still hidden.
+const ASK_AGAIN_AFTER: Duration = Duration::from_millis(100);
+
+/// How often a restore looks.
+const LOOK_EVERY: Duration = Duration::from_millis(10);
 
 /// What [`TaskbarGuard::verify`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +200,7 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
     /// saves it. The journal is kept, marked restored, until [`Self::verify`]
     /// has seen the setting hold; a failed restore can be retried later.
     pub fn restore(&self) -> Result<RestoreReport, GuardError> {
+        let begun = Instant::now();
         // Visible first: it matters most and must not wait on anything else.
         let shown = self.shell.show_all();
         let (target, journal_was_corrupt) = match self.journal.read() {
@@ -188,7 +223,35 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
         Ok(RestoreReport {
             autohide_restored_to: target,
             journal_was_corrupt,
+            shown: self.wait_shown(begun),
         })
+    }
+
+    /// Waits, until [`SHOW_WITHIN`] after `begun`, to see the primary
+    /// taskbar on screen, asking Explorer again every
+    /// [`ASK_AGAIN_AFTER`] it isn't.
+    fn wait_shown(&self, begun: Instant) -> Shown {
+        let mut asked = Instant::now();
+        let mut asked_again = 0;
+        loop {
+            match self.shell.primary_visible() {
+                None => return Shown::NoTaskbar,
+                Some(true) => {
+                    let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+                    return Shown::Visible { ms, asked_again };
+                }
+                Some(false) => {}
+            }
+            if begun.elapsed() >= SHOW_WITHIN {
+                return Shown::NotVisible { asked_again };
+            }
+            if asked.elapsed() >= ASK_AGAIN_AFTER {
+                let _ = self.shell.show_all();
+                asked = Instant::now();
+                asked_again += 1;
+            }
+            std::thread::sleep(LOOK_EVERY);
+        }
     }
 
     /// Checks, some time after a restore, that Windows kept the user's
@@ -259,6 +322,8 @@ mod tests {
         saved: Cell<Option<bool>>,
         primary_visible: Cell<bool>,
         available: Cell<bool>,
+        /// How many shows Explorer drops before it acts on one.
+        late_shows: Cell<u32>,
         calls: RefCell<Vec<&'static str>>,
     }
 
@@ -306,8 +371,16 @@ mod tests {
         }
         fn show_all(&self) -> Result<(), GuardError> {
             self.check("show_all")?;
-            self.primary_visible.set(true);
+            if self.late_shows.get() > 0 {
+                // Explorer hasn't got to this one.
+                self.late_shows.set(self.late_shows.get() - 1);
+            } else {
+                self.primary_visible.set(true);
+            }
             Ok(())
+        }
+        fn primary_visible(&self) -> Option<bool> {
+            self.available.get().then(|| self.primary_visible.get())
         }
     }
 
@@ -416,6 +489,43 @@ mod tests {
         let report = guard.hide(HideMode::Full)?;
         assert!(!report.original_autohide);
         guard.restore()?;
+        assert!(!shell.autohide.get());
+        Ok(())
+    }
+
+    #[test]
+    fn restore_waits_to_see_the_taskbar_and_asks_again() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        // Explorer drops the first two shows: the restore asks again, and
+        // returns only once the taskbar is on screen.
+        shell.late_shows.set(2);
+        let report = guard.restore()?;
+        assert!(shell.primary_visible.get());
+        assert!(
+            matches!(report.shown, Shown::Visible { asked_again: 2, ms } if ms >= 200),
+            "{:?}",
+            report.shown
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_restore_the_taskbar_never_answers_says_so_in_time() -> TestResult {
+        let fx = fixture()?;
+        let shell = FakeShell::new(false);
+        let recovery = FakeRecovery::default();
+        let guard = TaskbarGuard::new(&shell, fx.journal.clone(), &recovery);
+        guard.hide(HideMode::Full)?;
+        shell.late_shows.set(u32::MAX);
+        let begun = Instant::now();
+        let report = guard.restore()?;
+        assert!(begun.elapsed() < SHOW_WITHIN + Duration::from_millis(500));
+        assert!(matches!(report.shown, Shown::NotVisible { asked_again } if asked_again >= 10));
+        // The rest of the restore still happened.
         assert!(!shell.autohide.get());
         Ok(())
     }
