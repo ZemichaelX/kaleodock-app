@@ -4820,6 +4820,11 @@ export type WidgetsView = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**

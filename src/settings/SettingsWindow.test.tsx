@@ -123,6 +123,7 @@ describe("Settings window", () => {
         items: [],
         dock: [],
         held: [],
+        forget: true,
         waiting: [
           { id: 3, kind: "cpu", size: "M" },
           { id: 7, kind: "weather", size: "M" },
