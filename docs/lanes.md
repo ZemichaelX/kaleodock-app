@@ -166,7 +166,25 @@ The lead keeps these until the owner assigns them: the dock and its apps (`src/d
 ## CI tiers
 
 - **Fast tier, on every PR:** Checks (fmt, clippy, Rust tests, cargo deny, TypeScript, ESLint, Vitest), the Windows build and installer (with Windows clippy and tests), and a smoke test on a real Windows desktop: install, start, the taskbar hides, quit, End task, uninstall, and the taskbar comes back each time.
-- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, the hour-long memory runs and probes, design shots, the glitch watchers, first start, performance, recycle and the installer pages. The 60-minute idle run's growth from minute 5 to 60 (at most 10 MB) is the leak guard on every landing.
-- **Long memory, by hand only:** the four 5.5-hour memory runs are not in a landing's run. The lead starts them on a chosen `next` build (Actions, CI, Run workflow, branch `next`, "Also run the 5.5-hour memory runs"), in a queue of their own: landings never cancel them and never wait behind them. At least once each evening, on that day's last landing; and always on the exact build that goes into main. The next-to-main PR names that run and the build it ran on.
+- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, design shots, the glitch watchers, first start, performance, recycle and the installer pages.
+- **Memory, by hand only** (the orchestrator, 23 Dec 2026, as the runners are the limit): no memory run is in a landing's run. "Also run the memory soaks and probes" (`memory`) runs the hour-long soaks and the probes, for a group that touches memory; "Also run every memory run" (`long_memory`) adds the four 5.5-hour runs. Both have a queue of their own: landings never cancel them and never wait behind them. The 60-minute idle run's growth from minute 5 to 60 (at most 10 MB) stays the leak guard. All of them run on the night's last build and on the exact build that goes into main; the next-to-main PR names that run and the build it ran on.
 - **On `next`, runs don't cancel each other:** a newer push waits for the full tier that is running, and only the newest waiting run is kept. Every other branch cancels its older run.
 - A newer push cancels an older run on the same branch or PR.
+
+## Tonight's landings (23 to 24 Dec)
+
+The owner is asleep; the orchestrator gave its word for every landing on `next` that holds under these rules, nothing into main. Landings go in groups, one Windows run each; a PR that turns its group red comes out, and the group goes on without it.
+
+1. #114, #136, #144, #152, #145, and the lead's KD-064, KD-065 and KD-080.
+2. Everything that changes no settings version: #110, #117, #118, #120, #121, #125, #126, #127, #128, #130, #133, #137, #138, #142, #143, #148, #149, #153, #154, and Win+T from an open menu.
+3. Lane 5's tolerant loader (KD-077, KD-078, KD-079, with settings.last-good.json) first, then #131, #146, #134, #139, #150.
+4. #132, #141, #140, #147, #151 with the dock edges' window part, the hide wiring (KD-066 to 068), the bell #129 and the File shelf #135.
+
+Settings versions: glass 13, Scenes 14, wallpapers 15, edges 16, in the way 17.
+
+Second lists, for while a lane waits for a machine:
+- **Lane 2:** every widget and dock tile by keyboard and with a screen reader's names, and in German, Arabic and Amharic text lengths, nothing cut off.
+- **Lane 3:** every online widget with no network, a slow one, a server error and a wrong clock: it says what is wrong, tries again without hammering, and never shows old data as new.
+- **Lane 4:** each Island state, toast and the shelf beside Figma at 100, 125 and 150%, light and dark; fix what differs.
+- **Lane 5:** every Settings page beside Figma; the first start from install to the first widget; one update from an older build to a newer one with test keys, kept settings included.
+- **Lead:** a build for the owner to try in the morning, from the newest `next` whose safety jobs are green, with a short list of what to try.
