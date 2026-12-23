@@ -231,6 +231,9 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
+    // WebView2's browser process starts now, beside the rest of the start,
+    // not on the UI thread inside the dock's first web view.
+    crate::preload::start();
     // This thread runs the UI. From here on, any time it stops taking
     // messages for over 250 ms, the log gets how long and where it was.
     let stall_file = paths::logs_dir().join("ui-stalls.log");
