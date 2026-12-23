@@ -114,7 +114,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
 
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
-    if (view) {
+    if (view?.forget) {
       // One waiting for room keeps what it had, and so does one held back.
       const saved = [...view.items, ...view.waiting];
       pruneLocal(saved);

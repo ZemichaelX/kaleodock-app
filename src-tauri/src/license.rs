@@ -60,6 +60,10 @@ const WIDTH: f64 = 440.0;
 const RADIUS: f64 = 24.0;
 /// After a daily check that didn't reach the site, the next try.
 const RETRY_MS: i64 = 60 * 60_000;
+/// With the dock held back for a saved key whose token ran out, how often
+/// the site is asked again while the license window is open: a network
+/// that comes back is noticed within this.
+const RECHECK_MS: i64 = 30_000;
 /// The longest the watcher sleeps: a PC that slept wakes it this late at
 /// most, since its timer doesn't count the sleep.
 const LONGEST_WAIT_MS: i64 = 60 * 60_000;
@@ -88,8 +92,12 @@ struct State {
     device: String,
     public_key: Option<[u8; 32]>,
     api: String,
-    /// The trial ended with no key, so the dock didn't start.
+    /// The dock didn't start: the trial ended with no key, or a saved
+    /// key's token ran out and the site hasn't confirmed the key yet.
     gated: bool,
+    /// Gated for a saved key to check: the dock starts by itself once the
+    /// site confirms it.
+    rechecking: bool,
     /// The last daily check that didn't reach the site.
     tried_ms: Option<i64>,
 }
@@ -210,8 +218,9 @@ fn claims(state: &State, now: i64) -> Option<Claims> {
 
 fn standing(state: &State, now: i64) -> Standing {
     let at = judged(state, now);
-    license::standing(
+    license::standing_with_key(
         claims(state, now).is_some(),
+        state.stored.key.is_some(),
         license::trial_start(state.stored.trial_started_ms, at),
         at,
     )
@@ -270,10 +279,12 @@ pub fn load() -> bool {
         public_key,
         api: api(),
         gated: false,
+        rechecking: false,
         tried_ms: None,
     };
     let standing = standing(&state, now);
-    state.gated = standing == Standing::TrialEnded;
+    state.gated = matches!(standing, Standing::TrialEnded | Standing::KeyToCheck);
+    state.rechecking = standing == Standing::KeyToCheck;
     match standing {
         Standing::Licensed => info!("license: active on this PC"),
         Standing::Trial { day, .. } => info!(day, "license: free trial"),
@@ -282,25 +293,33 @@ pub fn load() -> bool {
                 "license: the trial is over with no key; the taskbar stays and the license window opens"
             );
         }
+        Standing::KeyToCheck => {
+            info!(
+                "license: the saved key's token can't be used; the site checks the key, then the dock starts"
+            );
+        }
     }
     let gated = state.gated;
     let _ = STATE.set(Mutex::new(state));
     !gated
 }
 
-/// Whether the dock stays off: the trial ended with no key.
+/// Whether the dock stays off: the trial ended with no key, or a saved
+/// key waits for the site.
 pub fn gated() -> bool {
     state().is_some_and(|state| state.gated)
 }
 
-/// Keeps the app's handle; with the dock running, starts the watcher
-/// that ends the trial on time and checks the key daily. Returns whether
-/// the dock stays off.
+/// Keeps the app's handle and starts the watcher: with the dock running
+/// it ends the trial on time and checks the key daily; with the dock held
+/// back for a saved key, it checks that key until the site answers. With
+/// the dock off, the license window opens. Returns whether the dock stays
+/// off.
 pub fn start(app: &AppHandle) -> bool {
     let _ = APP.set(app.clone());
-    if gated() {
+    let gated = gated();
+    if gated {
         open(app);
-        return true;
     }
     match std::thread::Builder::new()
         .name("license".into())
@@ -311,12 +330,17 @@ pub fn start(app: &AppHandle) -> bool {
         }
         Err(err) => warn!(%err, "license: no watcher thread"),
     }
-    false
+    gated
 }
 
 /// The dock menu's entry: the key while the trial runs, else the license.
 pub fn menu_label() -> &'static str {
-    if state().is_some_and(|state| standing(&state, now_ms()) == Standing::Licensed) {
+    if state().is_some_and(|state| {
+        matches!(
+            standing(&state, now_ms()),
+            Standing::Licensed | Standing::KeyToCheck
+        )
+    }) {
         "License"
     } else {
         "Enter license key"
@@ -343,18 +367,21 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         Standing::Licensed => (LicenseStanding::Licensed, 0, 0),
         Standing::Trial { day, days_left, .. } => (LicenseStanding::Trial, day, days_left),
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
+        Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
+    let shown_key = held.is_some() || standing == LicenseStanding::Check;
     LicenseView {
         standing,
         day,
         days_left,
-        key_hint: held.as_ref().and(state.stored.key.as_deref()).map(mask),
+        key_hint: state.stored.key.as_deref().filter(|_| shown_key).map(mask),
         max: held.map_or(0, |claims| claims.max),
         devices: state.stored.devices.map(|devices| LicenseDevices {
             used: devices.used,
             max: devices.max,
         }),
         gated: state.gated,
+        unreached: state.tried_ms.is_some(),
     }
 }
 
@@ -516,27 +543,54 @@ pub fn free() -> bool {
     true
 }
 
-/// The daily check of a held key. A key the site turned off is
-/// forgotten; a site that can't be reached changes nothing.
+/// The daily check of a held key, and the check of a saved key whose
+/// token can't be used. Only the site's `revoked` or `invalid_key` makes
+/// the key go. A key the site no longer has on this PC, or whose answer
+/// leaves no usable token, is activated again on this PC. A site that
+/// can't be reached changes nothing; it is asked again later.
 fn check(key: &str) {
     let reply = ask("validate", key);
-    let now = now_ms();
+    if settle(reply, now_ms()) {
+        info!("license: the key isn't usable on this PC as it stands; activating it again");
+        let reply = ask("activate", key);
+        let _ = settle(reply, now_ms());
+    }
+    tell();
+}
+
+/// Takes the site's answer to a check. Returns whether to activate the key
+/// again on this PC.
+fn settle(reply: Option<Reply>, now: i64) -> bool {
     let Some(mut state) = state() else {
-        return;
+        return false;
     };
     let Some(reply) = reply else {
         state.tried_ms = Some(now);
-        return;
+        return false;
     };
     match reply.answer {
-        Answer::Refused(Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_)) => {
+        Answer::Refused(Refusal::NotActivated) => true,
+        Answer::Refused(refusal) if refusal.ends_key() => {
+            info!(?refusal, "license: the site turned the key off");
+            state.stored.devices = reply.devices;
+            forget(&mut state);
+            false
+        }
+        Answer::Refused(refusal) => {
+            info!(
+                ?refusal,
+                "license: the site didn't confirm the key; asking again later"
+            );
+            state.stored.devices = reply.devices.or(state.stored.devices);
             state.tried_ms = Some(now);
+            false
         }
         Answer::Done => {
             state.stored.checked_ms = Some(now);
             state.stored.devices = reply.devices.or(state.stored.devices);
             state.tried_ms = None;
             save(&state.stored);
+            claims(&state, now).is_none()
         }
         Answer::Token(token) => {
             if take_token(&mut state, &token, reply.server_ms, now).is_some() {
@@ -548,25 +602,17 @@ fn check(key: &str) {
             state.stored.devices = reply.devices.or(state.stored.devices);
             state.tried_ms = None;
             save(&state.stored);
-        }
-        Answer::Refused(refusal) => {
-            if refusal.ends_license() {
-                info!(?refusal, "license: the site turned the key off on this PC");
-                state.stored.devices = reply.devices;
-                forget(&mut state);
-            } else {
-                state.tried_ms = Some(now);
-            }
+            claims(&state, now).is_none()
         }
     }
-    drop(state);
-    tell();
 }
 
 /// What the watcher does next, and how long it waits first.
 enum Next {
     Check(String),
     End,
+    /// A saved key the dock was held back for checked out.
+    StartDock,
     Wait(i64),
 }
 
@@ -576,8 +622,34 @@ fn next(now: i64) -> Next {
     };
     observe(&mut state, now);
     match standing(&state, now) {
+        // With the dock off, the window waits for a key.
+        Standing::TrialEnded if state.gated => Next::Wait(LONGEST_WAIT_MS),
         Standing::TrialEnded => Next::End,
-        Standing::Trial { ends_ms, .. } => Next::Wait(ends_ms - judged(&state, now)),
+        Standing::KeyToCheck => {
+            let Some(key) = state.stored.key.clone() else {
+                return Next::Wait(LONGEST_WAIT_MS);
+            };
+            let tried = state.tried_ms;
+            plan_key_check(key, state.gated, tried, now)
+        }
+        Standing::Licensed if state.gated && state.rechecking => Next::StartDock,
+        Standing::Trial { ends_ms, .. } => {
+            let ends = ends_ms - judged(&state, now);
+            // A saved key whose token can't be used is checked during the
+            // trial too, so it never runs into the trial's end.
+            let Some(key) = state
+                .stored
+                .key
+                .clone()
+                .filter(|_| claims(&state, now).is_none())
+            else {
+                return Next::Wait(ends);
+            };
+            match state.tried_ms.map(|tried| tried + RETRY_MS) {
+                Some(retry) if retry > now => Next::Wait(ends.min(retry - now)),
+                _ => Next::Check(key),
+            }
+        }
         Standing::Licensed => {
             let retry = state.tried_ms.map(|tried| tried + RETRY_MS);
             let due = license::revalidate_due(state.stored.checked_ms, now)
@@ -603,13 +675,33 @@ fn next(now: i64) -> Next {
     }
 }
 
-/// Ends the trial on time, and checks a held key daily.
+/// A saved key whose token can't be used. Held back, the dock waits while
+/// the site is asked every [`RECHECK_MS`]. Running, the site is asked once
+/// straight away; if it can't be reached, the app restarts into the
+/// license window, which keeps asking.
+fn plan_key_check(key: String, gated: bool, tried_ms: Option<i64>, now: i64) -> Next {
+    match tried_ms {
+        Some(tried) if gated && tried + RECHECK_MS > now => Next::Wait(tried + RECHECK_MS - now),
+        Some(tried) if !gated && now - tried < RECHECK_MS => Next::End,
+        _ => Next::Check(key),
+    }
+}
+
+/// Ends the trial on time, checks a held key daily, and checks a saved key
+/// whose token can't be used until the site answers.
 fn watcher() {
     loop {
         match next(now_ms()) {
             Next::Check(key) => check(&key),
+            Next::StartDock => {
+                info!("license: the site confirmed the key; the dock starts");
+                restart();
+                return;
+            }
             Next::End => {
-                info!("license: the trial is over with no key; the taskbar comes back");
+                info!(
+                    "license: no usable license (the trial is over, or the key couldn't be checked); the taskbar comes back"
+                );
                 restart();
                 return;
             }
@@ -626,9 +718,14 @@ fn watcher() {
 /// for it to finish quitting, taskbar back, before it shows anything: then
 /// it starts the dock or, with no key, only the license window.
 fn restart() {
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     let Some(app) = APP.get() else {
         return;
     };
+    // The watcher and "Start Kaleo Dock" can both ask: one new copy only.
+    if ONCE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
     match std::env::current_exe() {
         Ok(exe) => {
             let mut command = std::process::Command::new(exe);
@@ -758,7 +855,38 @@ pub fn open_link(link: LicenseLink) {
 
 #[cfg(test)]
 mod tests {
-    use super::mask;
+    use super::{Next, RECHECK_MS, RETRY_MS, mask, plan_key_check};
+
+    #[test]
+    fn a_key_to_check_is_asked_for_straight_away_then_again_while_held_back() {
+        let key = || "KD-AAAA-BBBB-CCCC-DDDD".to_owned();
+        assert!(matches!(
+            plan_key_check(key(), true, None, 0),
+            Next::Check(_)
+        ));
+        assert!(matches!(
+            plan_key_check(key(), true, Some(0), 10_000),
+            Next::Wait(20_000)
+        ));
+        assert!(matches!(
+            plan_key_check(key(), true, Some(0), RECHECK_MS),
+            Next::Check(_)
+        ));
+        // Running: asked once; if the site wasn't reached, into the window.
+        assert!(matches!(
+            plan_key_check(key(), false, None, 0),
+            Next::Check(_)
+        ));
+        assert!(matches!(
+            plan_key_check(key(), false, Some(0), 1_000),
+            Next::End
+        ));
+        // A failed daily check long ago doesn't skip the first try.
+        assert!(matches!(
+            plan_key_check(key(), false, Some(0), RETRY_MS),
+            Next::Check(_)
+        ));
+    }
 
     #[test]
     fn the_key_shows_its_ends_only() {

@@ -269,6 +269,13 @@ pub enum Refusal {
 impl Refusal {
     /// Whether this answer turns a license off: `Revoked`, `InvalidKey`
     /// and `NotActivated` (the site says this PC isn't on the key).
+    /// Whether the site's answer ends a saved key for good: only a key the
+    /// site revoked or doesn't know. A key not on this PC any more is
+    /// activated again; anything else is tried again.
+    pub fn ends_key(self) -> bool {
+        matches!(self, Refusal::Revoked | Refusal::InvalidKey)
+    }
+
     pub fn ends_license(self) -> bool {
         matches!(
             self,
@@ -369,6 +376,26 @@ pub enum Standing {
     },
     /// The trial is over and no key is active.
     TrialEnded,
+    /// The trial is over and a key is saved, but its token can't be used
+    /// (it ran out after 30 days offline, or it isn't this PC's): the key
+    /// must be checked with the site, never taken for "the trial ended".
+    /// Only the site's `revoked` or `invalid_key` ends it.
+    KeyToCheck,
+}
+
+/// [`standing`], with a saved key: past the trial, a key whose token can't
+/// be used is [`Standing::KeyToCheck`], not [`Standing::TrialEnded`].
+#[must_use]
+pub fn standing_with_key(
+    token_good: bool,
+    key_saved: bool,
+    trial_started_ms: i64,
+    now_ms: i64,
+) -> Standing {
+    match standing(token_good, trial_started_ms, now_ms) {
+        Standing::TrialEnded if key_saved => Standing::KeyToCheck,
+        other => other,
+    }
 }
 
 /// Where this PC stands. `licensed`: a verified, unexpired token is held.
@@ -1372,6 +1399,46 @@ mod tests {
                 None,
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn a_saved_key_with_a_token_that_ran_out_is_checked_not_ended() {
+        let start = 1_000 * DAY_MS;
+        let ends_ms = start + i64::from(TRIAL_DAYS) * DAY_MS;
+        // 31 days on: the 30-day token ran out, the trial long over.
+        let later = ends_ms + 31 * DAY_MS;
+        assert_eq!(
+            standing_with_key(false, true, start, later),
+            Standing::KeyToCheck
+        );
+        assert_eq!(
+            standing_with_key(false, false, start, later),
+            Standing::TrialEnded
+        );
+        assert_eq!(
+            standing_with_key(true, true, start, later),
+            Standing::Licensed
+        );
+        // Inside the trial a saved key changes nothing: the dock runs.
+        assert!(matches!(
+            standing_with_key(false, true, start, start + DAY_MS),
+            Standing::Trial { .. }
+        ));
+    }
+
+    #[test]
+    fn only_revoked_or_unknown_keys_end_a_saved_key() {
+        assert!(Refusal::Revoked.ends_key());
+        assert!(Refusal::InvalidKey.ends_key());
+        for kept in [
+            Refusal::NotActivated,
+            Refusal::DeviceLimit,
+            Refusal::RateLimited,
+            Refusal::Unavailable,
+            Refusal::InvalidRequest,
+        ] {
+            assert!(!kept.ends_key(), "{kept:?}");
         }
     }
 }
