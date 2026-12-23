@@ -62,6 +62,10 @@ struct State {
     calendar: Option<CalendarView>,
 }
 
+/// Above any number the user's own widgets have: where new ones begin when
+/// not all of those are known ([`crate::settings_write::not_all_known`]).
+const FAR_ABOVE: u32 = 1_000_000;
+
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
 }
@@ -78,7 +82,11 @@ pub fn start(app: &AppHandle, layout: WidgetLayout) {
         .items
         .iter()
         .filter(|item| item.kind == WidgetKind::Alarm);
-    crate::local::ring::start(app, alarms.map(|item| item.id).collect());
+    if crate::settings_write::is_shut() {
+        crate::local::ring::leave_kept();
+    } else {
+        crate::local::ring::start(app, alarms.map(|item| item.id).collect());
+    }
     with(|state| {
         state.app = Some(app.clone());
         state.layout = layout;
@@ -172,6 +180,7 @@ pub fn view() -> Option<WidgetsView> {
                     size: item.size.into(),
                 })
                 .collect(),
+            forget: !crate::settings_write::not_all_known(),
         }
     })
 }
@@ -231,7 +240,14 @@ pub fn add_to_dock(kind: WidgetKind) -> bool {
 pub fn add_sized(kind: WidgetKind, size: WidgetSize) -> Option<Added> {
     let added = with(|state| {
         let (area, scale) = state.area?;
-        let added = state.layout.add(kind, size, dip_size(area, scale));
+        let above = if crate::settings_write::not_all_known() {
+            FAR_ABOVE
+        } else {
+            0
+        };
+        let added = state
+            .layout
+            .add_above(above, kind, size, dip_size(area, scale));
         save(&state.layout);
         Some(added)
     })

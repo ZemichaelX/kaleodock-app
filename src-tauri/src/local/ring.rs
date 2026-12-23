@@ -30,6 +30,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -359,6 +360,7 @@ enum Ask {
 
 static BELL: Mutex<Option<Sender<Ask>>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
+static LEFT_ALONE: AtomicBool = AtomicBool::new(false);
 
 /// What a page asks for when it loads: an alarm may be ringing, or may have
 /// been answered while the page was let go.
@@ -400,6 +402,13 @@ pub fn start(app: &AppHandle, widgets: Vec<u32>) {
     if file().exists() {
         ask(Ask::Open(widgets), true);
     }
+}
+
+/// The app started without the user's settings, so their Alarm widgets
+/// aren't known: what is kept of them stays in the file for the next start,
+/// and this run keeps nothing.
+pub fn leave_kept() {
+    LEFT_ALONE.store(true, Ordering::SeqCst);
 }
 
 /// The last answer to `widget`'s alarm since the app started.
@@ -538,7 +547,7 @@ fn run(asked: &Receiver<Ask>) {
             play(sound);
         }
         let new = plan.kept();
-        if new != kept {
+        if new != kept && !LEFT_ALONE.load(Ordering::SeqCst) {
             if let Err(err) = write(&file(), &new) {
                 warn!(%err, "rings: not kept, a restart forgets them");
             }

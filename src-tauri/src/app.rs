@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use kaleo_core::settings::{DockSettings, LoadOutcome, SettingsStore};
+use kaleo_core::settings::{DockSettings, LoadOutcome, Settings, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
 use kaleo_core::win::{startup, watchdog};
@@ -44,7 +44,7 @@ pub fn watchdog_exe() -> PathBuf {
 
 /// First start: the dock does as the user's taskbar did. With auto-hide on,
 /// it hides itself and keeps no room.
-fn first_settings(store: &SettingsStore, settings: &mut kaleo_core::settings::Settings) {
+fn first_settings(store: &SettingsStore, settings: &mut Settings) {
     let auto_hides = new_guard().user_autohide();
     info!(?auto_hides, "settings: the taskbar at first start");
     if auto_hides == Some(true) {
@@ -196,6 +196,26 @@ pub fn taskbar_status() -> String {
     )
 }
 
+/// The settings, made on the first start and brought up to date after an
+/// update.
+fn load_settings() -> Settings {
+    let store = SettingsStore::in_dir(&paths::data_dir());
+    let (mut settings, outcome) = store.load();
+    if outcome == LoadOutcome::CreatedDefaults {
+        first_settings(&store, &mut settings);
+    }
+    crate::settings_write::started(&outcome);
+    match &outcome {
+        LoadOutcome::Loaded => {}
+        // First run, or an older file brought up to date: nothing is wrong.
+        LoadOutcome::CreatedDefaults | LoadOutcome::Migrated { .. } => {
+            info!(?outcome, "settings");
+        }
+        other => warn!(outcome = ?other, "settings"),
+    }
+    settings
+}
+
 pub fn run() -> ExitCode {
     if let Some(code) = crate::update::guard_from_args() {
         return code;
@@ -269,19 +289,7 @@ pub fn run() -> ExitCode {
         }
     };
 
-    let store = SettingsStore::in_dir(&paths::data_dir());
-    let (mut settings, outcome) = store.load();
-    if outcome == LoadOutcome::CreatedDefaults {
-        first_settings(&store, &mut settings);
-    }
-    match &outcome {
-        LoadOutcome::Loaded => {}
-        // First run, or an older file brought up to date: nothing is wrong.
-        LoadOutcome::CreatedDefaults | LoadOutcome::Migrated { .. } => {
-            info!(?outcome, "settings");
-        }
-        other => warn!(outcome = ?other, "settings"),
-    }
+    let settings = load_settings();
     // Apps are found while the dock window is created, so the first frame
     // can show them.
     let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
@@ -502,6 +510,7 @@ fn start_notifications(app: &tauri::AppHandle) {
         Some(Box::new(kaleo_core::win::notifications::WindowsListener)),
         sensor,
     );
+    crate::settings_write::say_if_shut();
 }
 
 /// Stop or Snooze in an alarm's toast. The Alarm widgets' core (lane 2,
