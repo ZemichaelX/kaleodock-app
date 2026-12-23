@@ -1202,9 +1202,14 @@ export const tauriIslandCore: IslandCore = {
   sessionEnded,
   // A Scene that starts with a timer came on: the Island's page starts it.
   onStartTimer: (listener) =>
-    events.islandStartTimer.listen((event) => {
-      listener({ minutes: event.payload.minutes, focusWidget: event.payload.focusWidget ?? null });
+    events.islandStartTimer.listen(() => {
+      listener();
     }),
+  // The ask itself is kept in the core until this page takes it, once.
+  takeStartTimer: async () => {
+    const ask = await commands.islandTakeTimer();
+    return ask && { minutes: ask.minutes, focusWidget: ask.focusWidget ?? null };
+  },
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
