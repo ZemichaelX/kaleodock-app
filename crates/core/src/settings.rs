@@ -768,16 +768,20 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::create_dir(store.path())?;
         let path = store.path().to_owned();
+        // As this version wrote it, so the load has no reason to.
+        let own = parse(V12.as_bytes())?;
+        let bytes = serde_json::to_vec(&own)?;
+        let held = bytes.clone();
         let freed = std::thread::spawn(move || {
             std::thread::sleep(std::time::Duration::from_secs(2));
             std::fs::remove_dir(&path)?;
-            atomic::write(&path, V12.as_bytes())
+            atomic::write(&path, &held)
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));
         assert_eq!(outcome, LoadOutcome::Loaded);
-        assert_eq!(settings, parse(V12.as_bytes())?);
-        assert_eq!(std::fs::read(store.path())?, V12.as_bytes());
+        assert_eq!(settings, own);
+        assert_eq!(std::fs::read(store.path())?, bytes);
         Ok(())
     }
 
@@ -1177,12 +1181,14 @@ mod tests {
             ..Settings::default()
         };
         assert_eq!(settings, expected);
+        // "future", and every section but the version and the taskbar.
+        let own = serde_json::to_value(Settings::default())?;
+        let sections = own.as_object().ok_or("not an object")?.len();
         assert_eq!(
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: 99,
-                // "future", and the seven sections it doesn't have.
-                left_out: 8
+                left_out: 1 + sections - 2
             }
         );
         assert_eq!(std::fs::read(store.path())?, newer);
@@ -1196,8 +1202,8 @@ mod tests {
     #[test]
     fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
         let (_dir, store) = store()?;
-        let mut doc: Value = serde_json::from_str(V12)?;
-        let (base, _) = migrate(doc.clone())?;
+        let (base, _) = migrate(serde_json::from_str(V12)?)?;
+        let mut doc = serde_json::to_value(&base)?;
         doc["version"] = Value::from(SETTINGS_VERSION + 3);
         doc["scenes"] = serde_json::json!({ "focus": { "pins": [] } });
         doc["dock"]["placement"] = Value::from("top");
