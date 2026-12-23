@@ -528,10 +528,16 @@ pub(super) fn lines(kind: WidgetKind, place: Place) -> Option<&'static [Line]> {
 
 /// Which of [`TEXTS`] a widget has. No widget: the tray's.
 pub(super) fn of(kind: Option<WidgetKind>, place: Place) -> &'static [usize] {
-    let Some(kind) = kind else {
-        return TRAY;
-    };
-    let listed = OF.iter().find(|(listed, _)| *listed == kind);
+    kind.map_or(TRAY, |kind| of_listed(OF, kind, place))
+}
+
+/// One that isn't in `list` has them all.
+pub(super) fn of_listed(
+    list: &[(WidgetKind, [&'static [usize]; 4])],
+    kind: WidgetKind,
+    place: Place,
+) -> &'static [usize] {
+    let listed = list.iter().find(|(listed, _)| *listed == kind);
     listed.map_or(ALL, |(_, places)| {
         places[match place {
             Place::S => 0,

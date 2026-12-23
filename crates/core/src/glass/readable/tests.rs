@@ -3,7 +3,7 @@ mod stripes;
 
 use super::*;
 use crate::glass::Small;
-use crate::glass::texts::ALL;
+use crate::glass::texts::{ALL, of_listed};
 use crate::tone::{Fit, Placement};
 
 const STYLES: [GlassStyle; 4] = [
@@ -411,7 +411,7 @@ fn a_scene_or_a_widget_it_does_not_know_counts_as_the_hardest() {
         one.texts("desktop").len() * SCENES.len()
     );
     // One that was never drawn has them all, until readable.mjs runs again.
-    let unlisted = of(Some(WidgetKind::AnalogClock), Place::Dock);
+    let unlisted = of_listed(&[], WidgetKind::AnalogClock, Place::Dock);
     assert_eq!(unlisted, ALL);
 }
 
