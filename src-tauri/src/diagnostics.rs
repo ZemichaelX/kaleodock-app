@@ -66,7 +66,7 @@ pub fn copy_to_clipboard<R: Runtime>(app: &AppHandle<R>) {
             crate::logging::flush(LOG_WRITTEN_WITHIN);
             let profile = std::env::var("USERPROFILE").ok();
             let text = render(&sections(&app), profile.as_deref());
-            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+            match crate::local::clipboard::put(&text) {
                 Ok(()) => tracing::info!("diagnostics copied"),
                 Err(err) => tracing::warn!(%err, "could not copy diagnostics"),
             }

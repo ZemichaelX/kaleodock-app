@@ -599,11 +599,9 @@ fn exe_of(id: &str) -> Option<PathBuf> {
 pub fn copy(text: String) {
     let copying = std::thread::Builder::new()
         .name("search copy".into())
-        .spawn(move || {
-            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
-                Ok(()) => info!("search: result copied"),
-                Err(err) => warn!(%err, "search: could not copy the result"),
-            }
+        .spawn(move || match crate::local::clipboard::put(&text) {
+            Ok(()) => info!("search: result copied"),
+            Err(err) => warn!(%err, "search: could not copy the result"),
         });
     if let Err(err) = copying {
         warn!(%err, "search: could not copy the result");
