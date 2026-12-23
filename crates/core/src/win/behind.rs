@@ -1,0 +1,256 @@
+//! Tells when what is behind a place on the screen may have changed: the
+//! Island sits over other programs' windows and takes its tone from them.
+//!
+//! One thread, only while someone watches, asleep until Windows says
+//! something changed: another window in front, one minimised or restored,
+//! a virtual desktop switched (cloaked), or the window under the place
+//! moved, sized, hidden or closed. That one is the topmost app window over
+//! the place, or the one in front while there is none, so the busy "a
+//! window moved" event is only heard from one program. Nothing polls: a
+//! change is told at once, and once more when the windows have settled.
+//! What a window draws inside itself (a page scrolled from dark to light)
+//! raises no event and is not heard.
+
+use std::cell::RefCell;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tracing::{debug, warn};
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW,
+    GetWindowThreadProcessId, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
+    WM_TIMER,
+};
+
+use super::apps;
+use super::peek_scene::frame_bounds;
+use crate::appbar::Rect;
+
+/// Windows' own maximise and restore animations end within this.
+const SETTLE_MS: u32 = 500;
+/// Posted to the thread when the place moved: which window is under it is
+/// looked up again.
+const LOOK: u32 = WM_APP + 0x44;
+
+/// Hears that what is behind the place may have changed, on the watch's
+/// own thread.
+pub type Changed = Box<dyn Fn() + Send>;
+
+struct State {
+    place: Arc<Mutex<Rect>>,
+    changed: Changed,
+    /// The window whose moves are heard, and the hooks on its thread.
+    followed: Option<HWND>,
+    hooks: Vec<HWINEVENTHOOK>,
+    settling: bool,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with(work: impl FnOnce(&mut State)) {
+    STATE.with(|cell| {
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(state) = state.as_mut()
+        {
+            work(state);
+        }
+    });
+}
+
+/// A running watch. Dropping it ends its thread.
+#[derive(Debug)]
+pub struct BehindWatch {
+    thread: u32,
+    place: Arc<Mutex<Rect>>,
+}
+
+impl BehindWatch {
+    /// Watches what is behind `place` (physical pixels). `None` when there
+    /// is no thread for it: then a change is never told.
+    pub fn start(place: Rect, changed: Changed) -> Option<Self> {
+        let place = Arc::new(Mutex::new(place));
+        let shared = Arc::clone(&place);
+        let (ready, started) = mpsc::channel();
+        let thread = std::thread::Builder::new()
+            .name("behind".into())
+            .spawn(move || run(shared, changed, &ready));
+        if let Err(err) = thread {
+            warn!(%err, "behind: no thread, so a change behind is not told");
+            return None;
+        }
+        let thread = started.recv().ok()?;
+        Some(Self { thread, place })
+    }
+
+    /// The place moved or changed size.
+    pub fn set_place(&self, place: Rect) {
+        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = place;
+        self.post(LOOK);
+    }
+
+    fn post(&self, message: u32) {
+        // SAFETY: plain values; an id of a thread that ended just fails.
+        let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+impl Drop for BehindWatch {
+    fn drop(&mut self) {
+        self.post(WM_QUIT);
+    }
+}
+
+fn run(place: Arc<Mutex<Rect>>, changed: Changed, ready: &mpsc::Sender<u32>) {
+    let mut msg = MSG::default();
+    // SAFETY: gives this thread its message queue, so nothing posted from
+    // here on is lost; `msg` is a valid out-pointer.
+    let _ = unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE) };
+    STATE.set(Some(State {
+        place,
+        changed,
+        followed: None,
+        hooks: Vec::new(),
+        settling: false,
+    }));
+    let everywhere: Vec<_> = [
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+        (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+        (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+    ]
+    .into_iter()
+    .filter_map(|(min, max)| hook(min, max, 0))
+    .collect();
+    // SAFETY: takes no arguments.
+    let _ = ready.send(unsafe { GetCurrentThreadId() });
+    with(look);
+    // SAFETY: a standard message loop on this thread.
+    while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.as_bool() {
+        match msg.message {
+            WM_TIMER if msg.hwnd.is_invalid() => {
+                // SAFETY: the thread timer that just fired, ours.
+                let _ = unsafe { KillTimer(None, msg.wParam.0) };
+                with(|state| {
+                    state.settling = false;
+                    look(state);
+                    (state.changed)();
+                });
+            }
+            LOOK => with(look),
+            // SAFETY: `msg` came from GetMessageW. This is what delivers the
+            // window events.
+            _ => drop(unsafe { DispatchMessageW(&raw const msg) }),
+        }
+    }
+    with(|state| follow(state, None));
+    unhook(everywhere);
+    STATE.set(None);
+}
+
+fn hook(min: u32, max: u32, thread: u32) -> Option<HWINEVENTHOOK> {
+    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    // SAFETY: `on_event` matches WINEVENTPROC and lives for the program;
+    // out-of-context hooks need no DLL and call back on this thread.
+    let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), 0, thread, flags) };
+    if hook.is_invalid() {
+        debug!(min, max, "behind: a window event hook failed");
+        return None;
+    }
+    Some(hook)
+}
+
+fn unhook(hooks: Vec<HWINEVENTHOOK>) {
+    for hook in hooks {
+        // SAFETY: each came from SetWinEventHook on this thread and is
+        // removed once.
+        let _ = unsafe { UnhookWinEvent(hook) };
+    }
+}
+
+unsafe extern "system" fn on_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    // The caret and the pointer move too, and so do buttons in a window.
+    if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() {
+        return;
+    }
+    with(|state| {
+        let one_window = (EVENT_OBJECT_DESTROY..=EVENT_OBJECT_HIDE).contains(&event)
+            || event == EVENT_OBJECT_LOCATIONCHANGE;
+        if !one_window || state.followed == Some(hwnd) {
+            stirred(state);
+        }
+    });
+}
+
+/// Something changed: told now, the first time, and once more when the
+/// windows have settled (a window that is being dragged tells of each
+/// step; they are one change).
+fn stirred(state: &mut State) {
+    if !state.settling {
+        (state.changed)();
+        // SAFETY: a thread timer (no window, no callback), stopped when it
+        // fires.
+        state.settling = unsafe { SetTimer(None, 0, SETTLE_MS, None) } != 0;
+    }
+}
+
+/// Follows the window that is under the place now.
+fn look(state: &mut State) {
+    let place = *state.place.lock().unwrap_or_else(PoisonError::into_inner);
+    let under = apps::top_level_windows()
+        .into_iter()
+        .map(|handle| HWND(handle as *mut core::ffi::c_void))
+        .find(|hwnd| {
+            apps::is_open_app_window(*hwnd)
+                && frame_bounds(*hwnd).is_some_and(|frame| meets(frame, place))
+        });
+    // SAFETY: takes no arguments.
+    let front = unsafe { GetForegroundWindow() };
+    follow(state, under.or((!front.is_invalid()).then_some(front)));
+}
+
+/// Whether `frame` and `place` share any of the screen.
+fn meets(frame: Rect, place: Rect) -> bool {
+    frame.left < place.right
+        && place.left < frame.right
+        && frame.top < place.bottom
+        && place.top < frame.bottom
+}
+
+/// Hears the moves of `target` instead of the window followed so far.
+fn follow(state: &mut State, target: Option<HWND>) {
+    if state.followed == target {
+        return;
+    }
+    unhook(std::mem::take(&mut state.hooks));
+    state.followed = target;
+    let Some(hwnd) = target else {
+        return;
+    };
+    // SAFETY: plain query on a window handle; a stale one reads 0.
+    let thread = unsafe { GetWindowThreadProcessId(hwnd, None) };
+    // 0 would hear every program.
+    if thread == 0 {
+        return;
+    }
+    let hooks = [
+        (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+    ]
+    .map(|(min, max)| hook(min, max, thread));
+    state.hooks.extend(hooks.into_iter().flatten());
+}

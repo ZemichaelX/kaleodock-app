@@ -76,6 +76,24 @@ interface BatteryWidgetProps {
   now?: Date;
 }
 
+/**
+ * The battery, read every ten seconds and at each change while the page can
+ * be seen. Null until the first reading; its `battery` is null on a PC
+ * without one.
+ */
+export function useBattery(read: Read, fixed: BatteryReading | undefined): Box | null {
+  const readBox = boxed(read);
+  const changed = useMemo(
+    () => () => {
+      readAgain(readBox);
+    },
+    [readBox],
+  );
+  useBatteryEvents(changed, fixed === undefined);
+  const fixedBox = useMemo(() => (fixed === undefined ? undefined : { battery: fixed }), [fixed]);
+  return useReading(readBox, null, same, fixedBox, BEATS);
+}
+
 /** The chart's span, minutes. */
 const DAY = 24 * 60;
 
@@ -250,16 +268,7 @@ function NoBattery({ size }: { size: WidgetSize }) {
  * each change while it can be seen; the chart is what the dock has seen since it started.
  */
 export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed, now }: BatteryWidgetProps) {
-  const readBox = boxed(read);
-  const changed = useMemo(
-    () => () => {
-      readAgain(readBox);
-    },
-    [readBox],
-  );
-  useBatteryEvents(changed, fixed === undefined);
-  const fixedBox = useMemo(() => (fixed === undefined ? undefined : { battery: fixed }), [fixed]);
-  const box = useReading(readBox, null, same, fixedBox, BEATS);
+  const box = useBattery(read, fixed);
   const { locale, hour12 } = calendar;
   const time = useMemo(() => shortTimeFormatter({ locale, hour12, seconds: false }), [locale, hour12]);
   if (box !== null && box.battery === null) return <NoBattery size={size} />;

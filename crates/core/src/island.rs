@@ -199,9 +199,54 @@ pub fn meeting_link(link: &str) -> Option<&str> {
     (plain && named).then_some(link)
 }
 
+/// What the user chose for the Island, kept in `island.json` beside the
+/// settings. A missing or damaged file, or one from a build that knew
+/// fewer choices, reads as the defaults.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Choices {
+    /// The Island shows the next event of the user's calendar, from 30
+    /// minutes before it starts. On unless the user turned it off. Only
+    /// while it is on does the Island need the calendar read.
+    pub next_event: bool,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        Self { next_event: true }
+    }
+}
+
+impl Choices {
+    /// The choices in `text`; the defaults if it is not theirs.
+    #[must_use]
+    pub fn from_json(text: &str) -> Self {
+        serde_json::from_str(text).unwrap_or_default()
+    }
+
+    /// As they are kept.
+    #[must_use]
+    pub fn to_json(self) -> String {
+        serde_json::to_string(&self).unwrap_or_else(|_| "{}".to_owned())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_island_shows_the_next_event_unless_the_user_turned_it_off() {
+        assert!(Choices::default().next_event);
+        // No file yet, a damaged one, or one without the choice: on.
+        assert!(Choices::from_json("").next_event);
+        assert!(Choices::from_json("{not json").next_event);
+        assert!(Choices::from_json("{}").next_event);
+        // What the user chose comes back as they left it.
+        let off = Choices { next_event: false };
+        assert_eq!(Choices::from_json(&off.to_json()), off);
+        assert_eq!(off.to_json(), r#"{"nextEvent":false}"#);
+    }
 
     #[test]
     fn only_a_plain_https_address_is_opened() {

@@ -82,8 +82,13 @@ runner itself.
 Push a version tag, for example `v0.2.0`, once `src-tauri/tauri.conf.json` and
 `Cargo.toml` have that version. `.github/workflows/release.yml` builds the
 installer, signs what it has secrets for and checks the result the way the app
-does. Its artifact `kaleo-dock-release` has the installer, its `.sig`,
-`latest.json` and a checksum.
+does. Its artifact `kaleo-dock-release` has:
 
-Upload the installer first and `latest.json` last. Before an update goes to
+- `KaleoDock-Setup.exe`, for the site's download link. The name is the same
+  for every version.
+- `Kaleo Dock_<version>_x64-setup.exe`, the same file for updates, with its
+  `.sig` and `latest.json`. Only with the update key and address set.
+- `SHA256SUMS.txt`.
+
+Upload the update's installer first and `latest.json` last. Before an update goes to
 everyone, install the previous version and update it that way once.

@@ -81,6 +81,15 @@
   white-space: nowrap;
 }
 
+/* Next event: the tile is 240 px at most
+   (Figma 196:89), and its time is never cut. */
+.kd-on-dock-event {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .kd-on-dock-two {
   display: flex;
   flex-direction: column;
