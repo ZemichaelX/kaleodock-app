@@ -115,6 +115,7 @@ function Get-WorkArea {
     $rect = New-Object KaleoCi.Native+RECT
     [void][KaleoCi.Native]::SystemParametersInfoW(0x30, 0, [ref]$rect, 0) # SPI_GETWORKAREA
     return [pscustomobject]@{
+        Left = $rect.Left; Top = $rect.Top; Right = $rect.Right
         Bottom = $rect.Bottom
         ScreenHeight = [KaleoCi.Native]::GetSystemMetrics(1) # SM_CYSCREEN
     }
@@ -470,6 +471,49 @@ function Test-FlyoutShown {
     $kind = [KaleoCi.Native]::GetWindowRgnBox($hwnd, [ref]$box)
     if ($kind -eq 0) { return $true }
     return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
+}
+
+# The dock on another edge of the screen ("Position", settings.json
+# dock.edge). The running dock follows the file: it slides out, moves, and
+# slides back in. Without a running dock this only writes the file.
+function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$Edge) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue $Edge -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    if ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') -eq [IntPtr]::Zero) { return }
+    $script:edgeRect = ''
+    Wait-Until -TimeoutMs 6000 -What "the dock at rest on the $Edge edge" -Condition {
+        $r = Get-DockWindowRect
+        $now = "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
+        $still = $now -eq $script:edgeRect
+        $script:edgeRect = $now
+        Start-Sleep -Milliseconds 150
+        $still -and (Get-DockEdge) -eq $Edge
+    } | Out-Null
+}
+
+# The edge the dock's glass is on: the one it lies along, and is nearest.
+function Get-DockEdge {
+    $r = Get-DockWindowRect
+    if ($null -eq $r) { return '' }
+    $screen = Get-MonitorRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
+    if (($r.Right - $r.Left) -ge ($r.Bottom - $r.Top)) {
+        if (($r.Top - $screen.Top) -lt ($screen.Bottom - $r.Bottom)) { return 'top' }
+        return 'bottom'
+    }
+    if (($r.Left - $screen.Left) -lt ($screen.Right - $r.Right)) { return 'left' }
+    return 'right'
+}
+
+# How far $Rect is from the glass on the side the dock opens to.
+function Get-GapToGlass([string]$Edge, $Glass, $Rect) {
+    switch ($Edge) {
+        'bottom' { return $Glass.Top - $Rect.Bottom }
+        'top' { return $Rect.Top - $Glass.Bottom }
+        'left' { return $Rect.Left - $Glass.Right }
+        'right' { return $Glass.Left - $Rect.Right }
+    }
 }
 
 # The open menu must sit fully beside the dock's glass, exactly $GapPx away
