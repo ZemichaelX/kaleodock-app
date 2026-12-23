@@ -1235,7 +1235,7 @@ Record 'The trial ends while the dock runs: the taskbar comes back, then the lic
         Assert-Hidden
         $offset = Get-LogLength
         Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
-            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+            (Read-LogSince $offset) -match 'license: no usable license \(the trial is over, or the key couldn''t be checked\); the taskbar comes back'
         } | Out-Null
         Wait-Until -TimeoutMs 15000 -What 'the first copy ending' -Condition { $run.Process.HasExited } | Out-Null
         Assert ($run.Process.ExitCode -eq 0) ('the trial ending should quit cleanly, not 0x{0:x8}' -f $run.Process.ExitCode)
@@ -1259,7 +1259,7 @@ Record 'The trial ends while the dock runs: the old copy is gone before the lice
         Assert-Hidden
         $offset = Get-LogLength
         Wait-Until -TimeoutMs 60000 -What 'the trial ending' -Condition {
-            (Read-LogSince $offset) -match 'the trial is over with no key; the taskbar comes back'
+            (Read-LogSince $offset) -match 'license: no usable license \(the trial is over, or the key couldn''t be checked\); the taskbar comes back'
         } | Out-Null
         # Every 50 ms until the license window shows: never while the old
         # copy runs, and the taskbar visible once it has gone.
