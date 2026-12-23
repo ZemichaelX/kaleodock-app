@@ -123,6 +123,10 @@ pub struct Scenario {
     /// so CI can show a toast without setting up a widget (the glitch job
     /// checks the toast's window for Windows' painting, KD-007).
     pub toast_cue: bool,
+    /// `preload-differs`: the early WebView2 environment (`preload`) gets
+    /// one more browser argument than the web views, so WebView2 refuses
+    /// the dock's first web view, and CI checks the second try still draws.
+    pub preload_differs: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -193,6 +197,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
             None if part == "suspend-cue" => scenario.suspend_cue = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
+            None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -252,6 +257,10 @@ pub fn shared_renderer() -> &'static [&'static str] {
         (true, true) => &[crate::dock::RENDERER_LIMIT],
         (true, false) => crate::dock::SHARED_RENDERER,
     }
+}
+
+pub fn preload_differs() -> bool {
+    scenario().preload_differs
 }
 
 pub fn recycle_on_lock() -> bool {
@@ -1105,7 +1114,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,toast-cue"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,toast-cue,preload-differs"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1133,6 +1142,7 @@ mod tests {
                 recycle_on_lock: true,
                 suspend_cue: true,
                 toast_cue: true,
+                preload_differs: true,
             }
         );
         assert_eq!(

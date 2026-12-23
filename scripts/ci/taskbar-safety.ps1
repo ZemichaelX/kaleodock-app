@@ -593,6 +593,24 @@ Record 'A panic restores the taskbar' {
     Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
 }
 
+# The early WebView2 environment (src-tauri/src/preload.rs) copies wry's
+# options. The bench's preload-differs gives it one browser argument more:
+# the dock must still draw, whether WebView2 refuses its first web view
+# (the second try recovers) or not (no browser was running yet).
+Record 'The early environment was made with other options: the dock still draws' {
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $offset = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,preload-differs'
+    Assert-Hidden
+    $log = Read-LogSince $offset
+    Assert ($log -match 'surfaces: web view built label="dock"') "the dock's web view should be built"
+    $refused = $log -match 'the first web view was refused'
+    Write-Host "  the first web view was refused: $refused"
+    if ($refused) { Assert ($log -match 'the early browser process ended gone=true') 'the early browser process should have ended before the second try' }
+    Stop-Dock $bench $run.Process
+    Assert-Restored
+}
+
 # The running dock's page processes: the renderers WebView2's browser
 # process for our profile started.
 function Get-PageProcesses {
