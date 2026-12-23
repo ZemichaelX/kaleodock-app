@@ -642,10 +642,11 @@ static class NameProbe {
     Write-Shots
 }
 
-# KD-062: another program holds settings.json as the dock starts. For a
-# moment: the dock waits for it. For longer: that run says so once and
-# writes nothing, and the next start has everything back.
-Write-Host '== settings.json held by another program at the start'
+# KD-062: another program holds settings.json, alarms.json or both as the
+# dock starts. For a moment: the dock waits for it. For longer: that run says
+# so once, whichever files it is, and writes nothing to them, and the next
+# start has everything back.
+Write-Host '== settings.json and alarms.json held by another program at the start'
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $alarmsFile = Join-Path $script:DataDir 'alarms.json'
 # alarms.json as the dock writes it, with alarms of widget 5, which no
@@ -662,32 +663,42 @@ try {
     $hash = (Get-FileHash $settingsFile).Hash
     $pins = @((Get-Content $settingsFile -Raw | ConvertFrom-Json).apps.pinned).Count
     Write-Host "  $pins pinned apps in the file"
-    foreach ($case in @(@{ Name = 'for 2 s'; Seconds = 2; Told = 0 }, @{ Name = 'for the whole start'; Seconds = 90; Told = 1 })) {
+    $cases = @(
+        @{ Name = 'settings for 2 s'; Files = @($settingsFile); Seconds = 2; Told = 0; Rings = $false }
+        @{ Name = 'settings for the whole start'; Files = @($settingsFile); Seconds = 90; Told = 1; Rings = $true; Says = 'Settings'; Shot = '7-settings-not-read' }
+        @{ Name = 'alarms for the whole start'; Files = @($alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Alarms'; Shot = '7-alarms-not-read' }
+        @{ Name = 'both for the whole start'; Files = @($settingsFile, $alarmsFile); Seconds = 90; Told = 1; Rings = $false; Says = 'Settings, Alarms|Alarms, Settings'; Shot = '7-both-not-read' }
+    )
+    foreach ($case in $cases) {
+        if ($case.Told) {
+            Set-Alarms 40
+            $alarmsHash = (Get-FileHash $alarmsFile).Hash
+        }
         $since = Get-LogLength
         # Nobody else can open it, as while a backup or a virus scan runs.
         # A process of its own holds it: Start-Dock waits for the dock.
         $free = Join-Path $OutDir 'free.txt'
         Remove-Item $free, "$free.held", "$free.go" -ErrorAction SilentlyContinue
-        $holder = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`"`$f = [IO.File]::Open('$settingsFile', 'Open', 'Read', 'None'); Set-Content '$free.held' x; while (-not (Test-Path '$free.go')) { Start-Sleep -Milliseconds 20 }; `$t = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path '$free') -and `$t.Elapsed.TotalSeconds -lt $($case.Seconds)) { Start-Sleep -Milliseconds 20 }; `$f.Dispose()`""
+        $holder = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`"`$f = @($(($case.Files | ForEach-Object { "'$_'" }) -join ', ')) | ForEach-Object { [IO.File]::Open(`$_, 'Open', 'Read', 'None') }; Set-Content '$free.held' x; while (-not (Test-Path '$free.go')) { Start-Sleep -Milliseconds 20 }; `$t = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path '$free') -and `$t.Elapsed.TotalSeconds -lt $($case.Seconds)) { Start-Sleep -Milliseconds 20 }; `$f | ForEach-Object { `$_.Dispose() }`""
         try {
             Wait-Until -TimeoutMs 20000 -What 'the file held' -Condition { Test-Path "$free.held" } | Out-Null
-            if ($case.Told) {
-                Set-Alarms 25
-                $alarmsHash = (Get-FileHash $alarmsFile).Hash
-            }
             # The time counts from here, right before the dock starts.
             Set-Content "$free.go" x
             $run = Start-Dock $dock
-            if ($case.Told) {
+            if ($case.Rings) {
                 # An alarm that was set still rings, and says so (KD-063).
-                Wait-Until -TimeoutMs 45000 -What 'the alarm' -Condition { (Read-LogSince $since) -match 'ringing=1' } | Out-Null
+                Wait-Until -TimeoutMs 60000 -What 'the alarm' -Condition { (Read-LogSince $since) -match 'ringing=1' } | Out-Null
                 Start-Sleep -Milliseconds 700
                 $screen = Get-DisplayResolution
                 Save-Region 0 0 $screen.Width $screen.Height '7-alarm-settings-not-read'
+            }
+            if ($case.Told) {
                 Wait-Until -TimeoutMs 20000 -What 'the toast' -Condition { (Read-LogSince $since) -match "the user was told that they couldn't be read" } | Out-Null
                 Start-Sleep -Milliseconds 700
                 $screen = Get-DisplayResolution
-                Save-Region 0 0 $screen.Width $screen.Height '7-settings-not-read'
+                Save-Region 0 0 $screen.Width $screen.Height $case.Shot
+                # A second toast would come within seconds of the first.
+                Start-Sleep -Seconds 6
             } else { Start-Sleep -Seconds 8 }
         } finally {
             Set-Content $free, "$free.go" x
@@ -698,11 +709,12 @@ try {
         $log = Read-LogSince $since
         $told = [regex]::Matches($log, "the user was told that they couldn't be read").Count
         Assert ($told -eq $case.Told) "held $($case.Name): the toast shows $($case.Told) time(s), not $told"
+        if ($case.Told) { Assert ($log -match "files=\[($($case.Says))\]") "held $($case.Name): it is about $($case.Says)" }
         Assert ((Get-FileHash $settingsFile).Hash -eq $hash) "held $($case.Name): settings.json is as it was"
         Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*').Count -eq 0) "held $($case.Name): it isn't put aside as damaged"
         Assert (Test-TaskbarVisible) "held $($case.Name): the taskbar is back after quitting"
         if ($case.Told) {
-            Assert ((Test-Path $alarmsFile) -and (Get-FileHash $alarmsFile).Hash -eq $alarmsHash) "held $($case.Name): the alarm rang, and alarms.json is as it was"
+            Assert ((Test-Path $alarmsFile) -and (Get-FileHash $alarmsFile).Hash -eq $alarmsHash) "held $($case.Name): alarms.json is as it was"
         }
     }
 
