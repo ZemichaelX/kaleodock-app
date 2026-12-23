@@ -13,9 +13,16 @@
 //! - `ready\`: the downloaded installer, with its version and signature.
 //! - `previous\`: the old version's programs and the user's files, while it changes.
 //! - `trying.json`: there from the hand-over until the new version is on
-//!   screen ([`started`]). Its going is what tells the guard.
+//!   screen ([`Updates::started`]). Its going is what tells the guard.
+//! - `started.json`: the version that is on screen, for when another program
+//!   holds `trying.json` and it can't go. Either of the two is enough.
 //! - `failed.json`: the version that didn't start.
 //! - `looked.json`: when the app last looked for a newer version.
+//!
+//! A note that isn't there, one another program holds and one that makes no
+//! sense are three answers ([`Note`]). Held is never taken for missing: a
+//! virus scanner that looks at `trying.json` as the new version comes up
+//! must not undo a good update (KD-093).
 //!
 //! Only `std` here: the whole hand-over is tested with stand-in programs.
 
@@ -34,12 +41,25 @@ use thiserror::Error;
 use tracing::{error, info, warn};
 
 use crate::online::kept_link;
+use crate::patient::{for_up_to, patiently};
 
 /// The app looks for a newer version by itself at most this often, however
 /// often it is started (the owner's rule, docs/decisions.md).
 pub const LOOK_EVERY: Duration = Duration::from_hours(24);
+/// When the last look can't be read, the app asks again after this.
+const LOOK_AGAIN: Duration = Duration::from_hours(1);
 /// The argument that makes the program a guard; the program folder follows.
 pub const GUARD_ARG: &str = "--update-guard";
+const TRYING: &str = "trying.json";
+const STARTED: &str = "started.json";
+const FAILED: &str = "failed.json";
+const LOOKED: &str = "looked.json";
+const READY: &str = "ready/update.json";
+/// How long the hand-over's notes are tried again while another program
+/// holds them. Well inside the time the guard gives the new version.
+const HELD: Duration = Duration::from_secs(10);
+/// The same for the notes nothing waits for.
+const A_MOMENT: Duration = Duration::from_millis(250);
 /// Not `kaleo-dock.exe`: the installer ends every program of that name.
 const GUARD_EXE: &str = "kaleo-update-guard.exe";
 const DOCK_EXE: &str = "kaleo-dock.exe";
@@ -152,6 +172,33 @@ struct Trying {
     to: String,
 }
 
+/// The version that is on screen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Started {
+    version: String,
+}
+
+/// What came of reading a note.
+#[derive(Debug)]
+enum Note<T> {
+    Says(T),
+    Missing,
+    /// It is there, and another program holds it.
+    Held(io::Error),
+    /// It is there, and no note of ours.
+    Damaged,
+}
+
+impl<T> Note<T> {
+    fn said(self) -> Option<T> {
+        match self {
+            Self::Says(note) => Some(note),
+            Self::Missing | Self::Held(_) | Self::Damaged => None,
+        }
+    }
+}
+
 /// How an update ended that isn't there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,8 +242,24 @@ impl Updates {
         self.root().join("previous").join(file)
     }
 
-    fn note<T: for<'a> Deserialize<'a>>(&self, name: &str) -> Option<T> {
-        serde_json::from_slice(&fs::read(self.root().join(name)).ok()?).ok()
+    /// Reads a note, trying again for up to `within` while it is held.
+    fn note<T: for<'a> Deserialize<'a>>(&self, name: &str, within: Duration) -> Note<T> {
+        let path = self.root().join(name);
+        match for_up_to(within, || fs::read(&path)) {
+            Ok(bytes) => serde_json::from_slice(&bytes).map_or(Note::Damaged, Note::Says),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Note::Missing,
+            Err(err) => Note::Held(err),
+        }
+    }
+
+    /// Takes a note away, trying again for up to `within` while it is held.
+    /// One that isn't there is gone.
+    fn take(&self, name: &str, within: Duration) -> io::Result<()> {
+        let path = self.root().join(name);
+        match for_up_to(within, || fs::remove_file(&path)) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
     }
 
     fn write<T: Serialize>(&self, name: &str, note: &T) -> io::Result<()> {
@@ -220,7 +283,7 @@ impl Updates {
     /// Notes that the app looks for a newer version now, before it does: a
     /// look that gets no answer counts too.
     pub fn looked(&self, now_ms: i64) -> io::Result<()> {
-        self.write("looked.json", &Looked { at_ms: now_ms })
+        self.write(LOOKED, &Looked { at_ms: now_ms })
     }
 
     /// How long until the app may look by itself again; zero: now.
@@ -229,8 +292,14 @@ impl Updates {
     /// The day then starts over from now: never a look too soon, and never
     /// years without one after a clock that was far ahead.
     pub fn until_next_look(&self, now_ms: i64) -> Duration {
-        let Some(Looked { at_ms }) = self.note("looked.json") else {
-            return Duration::ZERO;
+        let at_ms = match self.note(LOOKED, A_MOMENT) {
+            Note::Says(Looked { at_ms }) => at_ms,
+            // Not known now, so not now.
+            Note::Held(err) => {
+                warn!(%err, "update: the last look can't be read; later");
+                return LOOK_AGAIN;
+            }
+            Note::Missing | Note::Damaged => return Duration::ZERO,
         };
         let Ok(since) = u64::try_from(now_ms.saturating_sub(at_ms)) else {
             if let Err(err) = self.looked(now_ms) {
@@ -244,16 +313,25 @@ impl Updates {
     /// The last update that failed, until one succeeds.
     #[must_use]
     pub fn failed(&self) -> Option<Failed> {
-        self.note("failed.json")
+        self.note(FAILED, A_MOMENT).said()
+    }
+
+    /// Whether `version` was tried and didn't start; `None`: can't tell now.
+    fn broken(&self, version: &str) -> Option<bool> {
+        match self.note::<Failed>(FAILED, A_MOMENT) {
+            Note::Says(failed) => Some(failed.installed && failed.version == version),
+            Note::Missing | Note::Damaged => Some(false),
+            Note::Held(err) => {
+                warn!(%err, "update: which version failed can't be read");
+                None
+            }
+        }
     }
 
     /// Whether `version` is worth downloading for someone on `current`.
     #[must_use]
     pub fn wanted(&self, version: &str, current: &str) -> bool {
-        let broken = self
-            .failed()
-            .is_some_and(|failed| failed.installed && failed.version == version);
-        newer(version, current) && !broken
+        newer(version, current) && self.broken(version) == Some(false)
     }
 
     /// Keeps a downloaded installer until the user restarts, once it is
@@ -270,7 +348,7 @@ impl Updates {
         atomic::write(&self.installer(), installer)?;
         // Last: with it, the installer is whole.
         self.write(
-            "ready/update.json",
+            READY,
             &Ready {
                 version: version.to_owned(),
                 signature: signature.to_owned(),
@@ -282,7 +360,8 @@ impl Updates {
     /// The version that waits for a restart.
     #[must_use]
     pub fn ready(&self, current: &str) -> Option<String> {
-        self.note::<Ready>("ready/update.json")
+        self.note::<Ready>(READY, A_MOMENT)
+            .said()
             .map(|ready| ready.version)
             .filter(|version| self.installer().is_file() && self.wanted(version, current))
     }
@@ -300,7 +379,8 @@ impl Updates {
             return Err(UpdateError::NotInstalled);
         }
         let ready: Ready = self
-            .note("ready/update.json")
+            .note(READY, HELD)
+            .said()
             .ok_or(UpdateError::NothingReady)?;
         // Again: it sat on disk since the download.
         let installer = fs::read(self.installer())?;
@@ -316,8 +396,10 @@ impl Updates {
         }
         let guard = self.root().join(GUARD_EXE);
         fs::copy(exe, &guard)?;
+        // One from an earlier update would speak for this one.
+        self.take(STARTED, HELD)?;
         self.write(
-            "trying.json",
+            TRYING,
             &Trying {
                 from: current.to_owned(),
                 to: ready.version,
@@ -337,35 +419,97 @@ impl Updates {
 
     /// The hand-over didn't happen: the dock goes on as it is.
     pub fn abandon(&self) {
-        self.remove("trying.json");
+        if let Err(err) = self.take(TRYING, A_MOMENT) {
+            warn!(%err, "update: its note stays; the next start takes it away");
+        }
     }
 
-    /// This version is on screen. The guard, if one waits, sees the note go
-    /// and ends; the update is done.
+    /// This version is on screen. The guard, if one waits, hears of it and
+    /// ends; the update is done. Can take twice [`HELD`]: off the main thread.
     pub fn started(&self, current: &str) {
-        let Some(trying) = self.note::<Trying>("trying.json") else {
+        self.started_within(current, HELD);
+    }
+
+    fn started_within(&self, current: &str, within: Duration) {
+        if matches!(self.root().join(TRYING).try_exists(), Ok(false)) {
             return;
-        };
-        if trying.to == current {
-            info!(from = trying.from, to = trying.to, "update: done");
-            self.remove("failed.json");
-            self.remove("ready");
-        } else {
-            // The guard was stopped (a shutdown) before anything changed.
-            warn!(?trying, current, "update: left unfinished");
         }
-        self.remove("trying.json");
+        // At once, and in a file nobody holds yet: the guard needs no more.
+        let started = Started {
+            version: current.to_owned(),
+        };
+        if let Err(err) = patiently(|| self.write(STARTED, &started)) {
+            warn!(%err, "update: that this version started isn't noted");
+        }
+        match self.note::<Trying>(TRYING, within) {
+            Note::Says(trying) if trying.to == current => {
+                info!(from = trying.from, to = trying.to, "update: done");
+                self.remove(FAILED);
+                self.remove("ready");
+            }
+            // The guard was stopped (a shutdown) before anything changed.
+            Note::Says(trying) => warn!(?trying, current, "update: left unfinished"),
+            Note::Missing => {}
+            Note::Damaged => warn!("update: its note makes no sense"),
+            Note::Held(err) => warn!(%err, "update: its note is held by another program"),
+        }
+        match self.take(TRYING, within) {
+            Ok(()) => self.remove(STARTED),
+            // Not lost: `started.json` stays, and `tidy` tries once more.
+            Err(err) => warn!(%err, "update: its note can't be taken away yet"),
+        }
+    }
+
+    /// Whether the version `to` said that it is on screen.
+    fn reported(&self, to: &str) -> bool {
+        // Not `exists`: that says no for a file it can't ask about, too.
+        matches!(self.root().join(TRYING).try_exists(), Ok(false))
+            || self
+                .note::<Started>(STARTED, Duration::ZERO)
+                .said()
+                .is_some_and(|started| started.version == to)
     }
 
     /// Clears what an update that is over leaves behind. Some time after a
     /// start, since a guard that just ended may still hold its file.
     pub fn tidy(&self, current: &str) {
-        if !self.root().join("trying.json").exists() {
-            if self.ready(current).is_none() {
-                self.remove("ready");
+        match self.note::<Trying>(TRYING, A_MOMENT) {
+            Note::Missing => {}
+            // This version came up, and the note was held then.
+            Note::Says(trying) if trying.to == current => {
+                self.started_within(current, A_MOMENT);
+                if !matches!(self.root().join(TRYING).try_exists(), Ok(false)) {
+                    return;
+                }
             }
-            self.remove("previous");
-            self.remove(GUARD_EXE);
+            // The next hand-over has begun, or nobody can tell.
+            Note::Says(_) | Note::Held(_) | Note::Damaged => return,
+        }
+        if !self.may_be_ready(current) {
+            self.remove("ready");
+        }
+        if self
+            .failed()
+            .is_some_and(|failed| !newer(&failed.version, current))
+        {
+            self.remove(FAILED);
+        }
+        self.remove(STARTED);
+        self.remove("previous");
+        self.remove(GUARD_EXE);
+    }
+
+    /// Whether the download may still be of use: a note that is held now
+    /// doesn't make it worthless.
+    fn may_be_ready(&self, current: &str) -> bool {
+        match self.note::<Ready>(READY, A_MOMENT) {
+            Note::Says(ready) => {
+                self.installer().is_file()
+                    && newer(&ready.version, current)
+                    && self.broken(&ready.version) != Some(true)
+            }
+            Note::Held(_) => true,
+            Note::Missing | Note::Damaged => false,
         }
     }
 }
@@ -373,6 +517,13 @@ impl Updates {
 /// How long the guard waits for each step.
 #[derive(Debug, Clone, Copy)]
 pub struct Patience {
+    /// The dock's quit takes 2 s, and 3 more behind a hung Explorer.
+    pub quit: Duration,
+    /// After that nothing is updated any more, but a quit that comes late
+    /// still needs a dock to follow it.
+    pub quit_late: Duration,
+    /// Files another program holds.
+    pub held: Duration,
     /// The installer can wait 150 s for the user's Do Not Disturb to come
     /// back and 30 s for the first page (nsis/hooks.nsh).
     pub install: Duration,
@@ -386,6 +537,9 @@ pub struct Patience {
 impl Default for Patience {
     fn default() -> Self {
         Self {
+            quit: Duration::from_secs(30),
+            quit_late: Duration::from_mins(5),
+            held: HELD,
             install: Duration::from_mins(10),
             start: Duration::from_secs(90),
             files: Duration::from_secs(15),
@@ -401,31 +555,54 @@ pub enum Outcome {
     Updated,
     /// The old version is back and was started.
     RolledBack,
-    /// The dock never quit, so nothing was touched.
+    /// Nothing was touched: the hand-over's note can't be read, or the dock
+    /// didn't quit in time. If it did quit, the old version was started.
     NothingDone,
 }
 
 /// The guard's whole work, in a process of its own. `quit` waits for the
-/// dock to be gone and says whether it is.
+/// dock to be gone, for as long as it is told, and says whether it is.
+///
+/// Once the dock has quit, this always ends with one that runs: the new
+/// version if it said that it is on screen, else the old one.
 pub fn guard(
     updates: &Updates,
     program: &Path,
     patience: Patience,
-    quit: impl FnOnce() -> bool,
+    quit: impl Fn(Duration) -> bool,
 ) -> Outcome {
-    let Some(trying) = updates.note::<Trying>("trying.json") else {
-        warn!("update: no hand-over, so nothing to guard");
-        return Outcome::NothingDone;
+    let old_again = || {
+        if let Err(err) = start(&program.join(DOCK_EXE), patience) {
+            error!(%err, "update: the old version didn't start; the taskbar stays");
+        }
     };
-    info!(from = trying.from, to = trying.to, "update: handed over");
-    if !quit() {
+    if !quit(patience.quit) {
         warn!("update: the dock didn't quit; nothing was changed");
         updates.abandon();
+        if quit(patience.quit_late) {
+            warn!("update: it quit after all, so it is started again");
+            old_again();
+        }
         return Outcome::NothingDone;
     }
+    let trying = match updates.note::<Trying>(TRYING, patience.held) {
+        Note::Says(trying) => trying,
+        // Which version comes is written there, and only there. Nothing
+        // changed yet, so the update is offered as before.
+        unread => {
+            warn!(
+                ?unread,
+                "update: no hand-over to go by; the old version starts again"
+            );
+            old_again();
+            return Outcome::NothingDone;
+        }
+    };
+    info!(from = trying.from, to = trying.to, "update: handed over");
     // Now, not in `prepare`: the dock writes its last changes as it quits.
     for file in USER_FILES {
-        if let Err(err) = fs::copy(updates.data.join(file), updates.previous(file))
+        let (from, to) = (updates.data.join(file), updates.previous(file));
+        if let Err(err) = for_up_to(patience.held, || fs::copy(&from, &to))
             && err.kind() != io::ErrorKind::NotFound
         {
             warn!(%err, file, "update: not kept for a way back");
@@ -438,7 +615,7 @@ pub fn guard(
         patience.look,
     );
     info!(installed, "update: the installer ended");
-    if installed && comes_up(updates, program, patience) {
+    if installed && comes_up(updates, program, &trying.to, patience) {
         info!("update: the new version is on screen");
         return Outcome::Updated;
     }
@@ -448,13 +625,11 @@ pub fn guard(
         version: trying.to,
         installed,
     };
-    if let Err(err) = updates.write("failed.json", &failed) {
+    if let Err(err) = for_up_to(patience.held, || updates.write(FAILED, &failed)) {
         warn!(%err, "update: the failure wasn't noted");
     }
     updates.abandon();
-    if let Err(err) = start(&program.join(DOCK_EXE)) {
-        error!(%err, "update: the old version didn't start; the taskbar stays");
-    }
+    old_again();
     Outcome::RolledBack
 }
 
@@ -471,8 +646,16 @@ fn quiet(command: &mut Command) -> &mut Command {
         .stderr(Stdio::null())
 }
 
-fn start(program: &Path) -> io::Result<Child> {
-    quiet(&mut Command::new(program)).spawn()
+/// Starts a program that was only just put there: something may still be
+/// looking at it.
+fn start(program: &Path, patience: Patience) -> io::Result<Child> {
+    let until = Instant::now() + patience.files;
+    loop {
+        match quiet(&mut Command::new(program)).spawn() {
+            Err(_) if Instant::now() < until => std::thread::sleep(patience.look),
+            done => return done,
+        }
+    }
 }
 
 /// Runs a program to its end and says whether it succeeded in time.
@@ -505,8 +688,8 @@ fn end(child: &mut Child) {
 }
 
 /// Starts the new version and waits for its dock ([`Updates::started`]).
-fn comes_up(updates: &Updates, program: &Path, patience: Patience) -> bool {
-    let mut dock = match start(&program.join(DOCK_EXE)) {
+fn comes_up(updates: &Updates, program: &Path, to: &str, patience: Patience) -> bool {
+    let mut dock = match start(&program.join(DOCK_EXE), patience) {
         Ok(dock) => dock,
         Err(err) => {
             error!(%err, "update: the new version can't be started");
@@ -514,12 +697,11 @@ fn comes_up(updates: &Updates, program: &Path, patience: Patience) -> bool {
         }
     };
     let until = Instant::now() + patience.start;
-    let trying = updates.root().join("trying.json");
     while Instant::now() < until {
         // Looked at before the note: a dock that came up and was quit at
         // once took the note first.
         let ended = dock.try_wait().ok().flatten();
-        if !trying.exists() {
+        if updates.reported(to) {
             return true;
         }
         // Ended well without a dock: another copy may have been opened in
@@ -534,7 +716,8 @@ fn comes_up(updates: &Updates, program: &Path, patience: Patience) -> bool {
     }
     error!("update: the new version's dock never came up");
     end(&mut dock);
-    false
+    // It works, and said so while it was being ended.
+    updates.reported(to) && start(&program.join(DOCK_EXE), patience).is_ok()
 }
 
 /// The old programs and the user's files back in place. The taskbar first: the new
@@ -691,7 +874,7 @@ mod tests {
         let updates = Updates::in_dir(data.path());
         for installed in [true, false] {
             updates.write(
-                "failed.json",
+                FAILED,
                 &Failed {
                     version: "0.2.0".into(),
                     installed,
@@ -752,7 +935,7 @@ mod tests {
         updates.looked(5)?;
         updates.keep(INSTALLER, SIGNATURE, PUBLIC_KEY, "0.2.0")?;
         updates.write(
-            "trying.json",
+            TRYING,
             &Trying {
                 from: "0.1.0".into(),
                 to: "0.2.0".into(),
@@ -760,6 +943,147 @@ mod tests {
         )?;
         updates.started("0.2.0");
         updates.tidy("0.2.0");
+        assert_eq!(updates.until_next_look(5), LOOK_EVERY);
+        Ok(())
+    }
+
+    fn trying(updates: &Updates) -> io::Result<()> {
+        updates.write(
+            TRYING,
+            &Trying {
+                from: "0.1.0".into(),
+                to: "0.2.0".into(),
+            },
+        )
+    }
+
+    /// As if another program held `name`: a folder in its place can be
+    /// neither read, replaced nor deleted as a file. Returns how to let go.
+    fn hold(updates: &Updates, name: &str) -> io::Result<impl FnOnce() -> io::Result<()> + use<>> {
+        let (path, aside) = (updates.root().join(name), updates.root().join("aside"));
+        fs::rename(&path, &aside)?;
+        fs::create_dir(&path)?;
+        Ok(move || {
+            fs::remove_dir(&path)?;
+            fs::rename(&aside, &path)
+        })
+    }
+
+    /// KD-093: a virus scanner looks at the note as the new version is on
+    /// screen.
+    #[test]
+    fn a_note_held_for_a_moment_does_not_undo_an_update() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        trying(&updates)?;
+        updates.write(
+            FAILED,
+            &Failed {
+                version: "0.1.5".into(),
+                installed: true,
+            },
+        )?;
+        let let_go = hold(&updates, TRYING)?;
+        assert!(!updates.reported("0.2.0"));
+        let holder = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            let_go()
+        });
+        updates.started_within("0.2.0", Duration::from_secs(10));
+        holder.join().map_err(|_| "the holder")??;
+        assert!(updates.reported("0.2.0"));
+        assert!(!updates.root().join(TRYING).exists());
+        assert!(!updates.root().join(STARTED).exists());
+        assert_eq!(updates.failed(), None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_note_held_for_good_is_reported_all_the_same_and_tidied_later()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        trying(&updates)?;
+        let let_go = hold(&updates, TRYING)?;
+        updates.started_within("0.2.0", Duration::ZERO);
+        assert!(updates.reported("0.2.0"));
+        assert!(!updates.reported("0.3.0"), "only the version it was");
+        updates.tidy("0.2.0");
+        assert!(updates.reported("0.2.0"), "still held, so still needed");
+        let_go()?;
+        updates.tidy("0.2.0");
+        assert!(!updates.root().join(TRYING).exists());
+        assert!(!updates.root().join(STARTED).exists());
+        Ok(())
+    }
+
+    /// The same with a real sharing violation, once with nothing allowed and
+    /// once readable but not deletable.
+    #[cfg(windows)]
+    #[test]
+    fn a_note_another_program_has_open_does_not_undo_an_update()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        for share in [0, FILE_SHARE_READ] {
+            let data = tempfile::tempdir()?;
+            let updates = Updates::in_dir(data.path());
+            trying(&updates)?;
+            let open = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(share)
+                .open(updates.root().join(TRYING))?;
+            assert!(!updates.reported("0.2.0"), "held isn't gone");
+            updates.started_within("0.2.0", Duration::ZERO);
+            assert!(updates.reported("0.2.0"));
+            let holder = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                drop(open);
+            });
+            updates.started_within("0.2.0", Duration::from_secs(10));
+            holder.join().map_err(|_| "the holder")?;
+            assert!(!updates.root().join(TRYING).exists(), "{share}");
+            assert!(!updates.root().join(STARTED).exists(), "{share}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_download_is_kept_while_nobody_can_tell_whether_it_is_of_use()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        updates.keep(INSTALLER, SIGNATURE, PUBLIC_KEY, "0.2.0")?;
+        updates.write(
+            FAILED,
+            &Failed {
+                version: "0.1.5".into(),
+                installed: true,
+            },
+        )?;
+        for name in [FAILED, READY] {
+            let let_go = hold(&updates, name)?;
+            assert_eq!(updates.ready("0.1.0"), None, "not offered now");
+            updates.tidy("0.1.0");
+            let_go()?;
+            assert_eq!(updates.ready("0.1.0").as_deref(), Some("0.2.0"), "{name}");
+        }
+        // Once on a later version, neither says anything any more.
+        updates.tidy("0.2.0");
+        assert_eq!(updates.failed(), None);
+        assert!(!updates.root().join("ready").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn a_last_look_that_is_held_is_not_never() -> io::Result<()> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        updates.looked(5)?;
+        let let_go = hold(&updates, LOOKED)?;
+        assert_eq!(updates.until_next_look(5), LOOK_AGAIN);
+        let_go()?;
         assert_eq!(updates.until_next_look(5), LOOK_EVERY);
         Ok(())
     }
@@ -785,6 +1109,9 @@ mod tests {
         use std::sync::{Mutex, MutexGuard, PoisonError};
 
         const QUICK: Patience = Patience {
+            quit: Duration::ZERO,
+            quit_late: Duration::ZERO,
+            held: Duration::from_secs(1),
             install: Duration::from_secs(10),
             start: Duration::from_millis(1500),
             files: Duration::from_secs(1),
@@ -838,7 +1165,7 @@ mod tests {
                 updates.keep(INSTALLER, SIGNATURE, PUBLIC_KEY, "0.2.0")?;
                 updates.prepare(&program.join(DOCK_EXE), "0.1.0", PUBLIC_KEY)?;
                 let payload = dir.path().join("payload");
-                let trying = updates.root().join("trying.json");
+                let trying = updates.root().join(TRYING);
                 script(
                     &payload,
                     &new.replace("$TRYING", &trying.display().to_string()),
@@ -869,7 +1196,7 @@ mod tests {
                     &self.updates,
                     &self.dir.path().join("program"),
                     QUICK,
-                    || true,
+                    |_| true,
                 )
             }
 
@@ -881,10 +1208,22 @@ mod tests {
                 fs::read_to_string(self.dir.path().join("log"))
             }
 
+            /// Nothing was installed, the old version runs, and the update
+            /// is offered as before.
+            fn assert_only_started_again(&self) -> io::Result<()> {
+                assert_eq!(self.wait_for("old dock")?, "old dock\n");
+                for file in USER_FILES {
+                    assert_eq!(self.kept(file)?, "old", "{file}");
+                }
+                assert_eq!(self.updates.failed(), None);
+                assert_eq!(self.updates.ready("0.1.0").as_deref(), Some("0.2.0"));
+                Ok(())
+            }
+
             /// The old dock is started and left to itself.
             fn wait_for(&self, line: &str) -> io::Result<String> {
                 for _ in 0..200 {
-                    if self.log()?.contains(line) {
+                    if self.log().is_ok_and(|log| log.contains(line)) {
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(10));
@@ -925,6 +1264,88 @@ mod tests {
             pc.updates.tidy("0.2.0");
             assert!(!pc.updates.root().join("previous").exists());
             assert!(!pc.updates.root().join(GUARD_EXE).exists());
+            Ok(())
+        }
+
+        /// KD-093: the new version can't take the note away, and says so in
+        /// the other file.
+        #[test]
+        fn a_new_version_that_reports_past_a_held_note_stays() -> Result<(), UpdateError> {
+            let pc = Pc::new(
+                "echo '{\"version\":\"0.2.0\"}' > \"$(dirname \"$TRYING\")/started.json\"; sleep 5",
+                "exit 0",
+            )?;
+            assert_eq!(pc.guard(), Outcome::Updated);
+            assert_eq!(pc.log()?, "installer /P /UPDATE\n");
+            assert_eq!(pc.updates.failed(), None);
+            Ok(())
+        }
+
+        /// The other file, left by the version that runs now.
+        #[test]
+        fn a_report_of_another_version_does_not_count() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 3", "exit 0")?;
+            pc.updates.write(
+                STARTED,
+                &Started {
+                    version: "0.1.0".into(),
+                },
+            )?;
+            assert_eq!(pc.guard(), Outcome::RolledBack);
+            pc.assert_old_version_is_back(true)?;
+            Ok(())
+        }
+
+        /// KD-093: held as the guard starts, for a moment.
+        #[test]
+        fn a_note_held_as_the_guard_starts_is_waited_for() -> Result<(), UpdateError> {
+            let pc = Pc::new("rm \"$TRYING\"; sleep 5", "exit 0")?;
+            let let_go = hold(&pc.updates, TRYING)?;
+            let holder = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(300));
+                let_go()
+            });
+            assert_eq!(pc.guard(), Outcome::Updated);
+            assert!(holder.join().is_ok_and(|done| done.is_ok()));
+            assert_eq!(pc.log()?, "installer /P /UPDATE\n");
+            Ok(())
+        }
+
+        #[test]
+        fn a_guard_without_its_note_starts_the_old_version_again() -> Result<(), UpdateError> {
+            {
+                let pc = Pc::new("exit 0", "exit 0")?;
+                let _let_go = hold(&pc.updates, TRYING)?;
+                assert_eq!(pc.guard(), Outcome::NothingDone, "held for good");
+                pc.assert_only_started_again()?;
+            }
+            {
+                let pc = Pc::new("exit 0", "exit 0")?;
+                fs::write(pc.updates.root().join(TRYING), "{\"from\"")?;
+                assert_eq!(pc.guard(), Outcome::NothingDone, "damaged");
+                pc.assert_only_started_again()?;
+            }
+            let pc = Pc::new("exit 0", "exit 0")?;
+            pc.updates.abandon();
+            assert_eq!(pc.guard(), Outcome::NothingDone, "missing");
+            pc.assert_only_started_again()?;
+            Ok(())
+        }
+
+        #[test]
+        fn a_dock_that_quits_too_late_is_started_again() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 0", "exit 0")?;
+            let program = pc.dir.path().join("program");
+            let patience = Patience {
+                quit_late: Duration::from_secs(1),
+                ..QUICK
+            };
+            let late = |within| within == patience.quit_late;
+            assert_eq!(
+                guard(&pc.updates, &program, patience, late),
+                Outcome::NothingDone
+            );
+            pc.assert_only_started_again()?;
             Ok(())
         }
 
@@ -979,7 +1400,7 @@ mod tests {
             let pc = Pc::new("exit 0", "exit 0")?;
             let program = pc.dir.path().join("program");
             assert_eq!(
-                guard(&pc.updates, &program, QUICK, || false),
+                guard(&pc.updates, &program, QUICK, |_| false),
                 Outcome::NothingDone
             );
             assert!(pc.log().is_err(), "nothing ran");
@@ -991,7 +1412,7 @@ mod tests {
         fn the_new_version_says_it_started_once() -> Result<(), UpdateError> {
             let pc = Pc::new("exit 0", "exit 0")?;
             pc.updates.started("0.2.0");
-            assert!(!pc.updates.root().join("trying.json").exists());
+            assert!(!pc.updates.root().join(TRYING).exists());
             assert!(!pc.updates.root().join("ready").exists());
             pc.updates.started("0.2.0");
             Ok(())
