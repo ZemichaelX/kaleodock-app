@@ -59,21 +59,18 @@ pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
     work(now.get_or_insert_with(Now::default))
 }
 
-/// The saved Scenes, read at start, with what the user had turned down.
+/// The saved Scenes, read at start, with what held then.
 pub fn configure(settings: &Settings) {
     let scenes = &settings.scenes;
     with(|now| {
-        now.auto = Auto::new(&scenes.turned_down);
+        now.auto = Auto::new(scenes);
         // It runs for as long as it is open, also behind another window.
-        now.playing = scenes
-            .turned_down
-            .iter()
-            .find_map(|cause| match &cause.reason {
-                Reason::Game { key: Some(key) } => Some(Playing {
-                    key: Some(key.clone()),
-                }),
-                _ => None,
-            });
+        now.playing = scenes.began.iter().find_map(|cause| match &cause.reason {
+            Reason::Game { key: Some(key) } => Some(Playing {
+                key: Some(key.clone()),
+            }),
+            _ => None,
+        });
         now.scenes = scenes.clone();
         now.pins.clone_from(&settings.apps.pinned);
     });
@@ -115,19 +112,20 @@ pub fn switch(to: Option<SceneId>, why: &'static str) {
         // In the same write: a Scene left by hand is left after a restart.
         let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
         auto.by_hand(&super::auto::now(settings, playing.as_ref()));
-        settings.scenes.turned_down = auto.turned_down();
+        auto.note(&mut settings.scenes);
         go(settings, to, area)
     });
 }
 
-/// Something the user turned down has ended: it goes from the file too, or
-/// it would count as turned down when it has begun again by the next start.
-pub(super) fn save_turned_down() {
+/// A reason for a Scene began or ended: the file has them in their order.
+/// One that ended goes from it, or it would count as still there, and as
+/// turned down if it was, when it has begun again by the next start.
+pub(super) fn save_held() {
     // Here already, so a file that can't be written isn't tried at every
     // look.
-    with(|now| now.scenes.turned_down = now.auto.turned_down());
-    crate::settings_write::change("scene: turned down", |settings| {
-        settings.scenes.turned_down = with(|now| now.auto.turned_down());
+    with(|now| now.auto.note(&mut now.scenes));
+    crate::settings_write::change("scene: what may turn one on", |settings| {
+        with(|now| now.auto.note(&mut settings.scenes));
     });
 }
 
@@ -303,7 +301,7 @@ fn edit(what: &'static str, change: impl FnOnce(&mut ScenesSettings) + Send + 's
             let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
             let found = super::auto::now(settings, playing.as_ref());
             auto.edited(&found);
-            settings.scenes.turned_down = auto.turned_down();
+            auto.note(&mut settings.scenes);
             let due = auto.next(settings.scenes.on, settings.scenes.back, Instant::now());
             if due.is_some_and(|due| due.back.is_none()) {
                 settings.scenes.back = None;
