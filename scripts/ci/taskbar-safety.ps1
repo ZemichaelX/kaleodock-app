@@ -462,18 +462,19 @@ Record 'A panic restores the taskbar' {
 }
 
 # The early WebView2 environment (src-tauri/src/preload.rs) copies wry's
-# options. If they ever differ, WebView2 refuses the dock's first web view:
-# the bench's preload-differs makes them differ on purpose, and the dock
-# must still draw, on its second try, once the early browser has ended.
-Record 'The early browser was started with other options: the dock still draws' {
+# options. The bench's preload-differs gives it one browser argument more:
+# the dock must still draw, whether WebView2 refuses its first web view
+# (the second try recovers) or not (no browser was running yet).
+Record 'The early environment was made with other options: the dock still draws' {
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $offset = Get-LogLength
     $run = Start-Dock $bench 'renderer-limit,preload-differs'
     Assert-Hidden
     $log = Read-LogSince $offset
-    Assert ($log -match 'the first web view was refused') 'the dock should say its first web view was refused and the early browser let go'
-    Assert ($log -match 'the early browser process ended gone=true') 'the early browser process should have ended before the second try'
-    Assert ($log -match 'surfaces: web view built label="dock"') "the dock's web view should be built on the second try"
+    Assert ($log -match 'surfaces: web view built label="dock"') "the dock's web view should be built"
+    $refused = $log -match 'the first web view was refused'
+    Write-Host "  the first web view was refused: $refused"
+    if ($refused) { Assert ($log -match 'the early browser process ended gone=true') 'the early browser process should have ended before the second try' }
     Stop-Dock $bench $run.Process
     Assert-Restored
 }

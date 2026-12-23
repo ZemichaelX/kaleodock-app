@@ -408,24 +408,25 @@ Against the budgets:
 
 ### WebView2 preload
 
-The dock's first web view waited on the UI thread for WebView2's browser
-process to start: 709 to 2,512 ms on CI runners, a UI stall each time
-(`surfaces::build`, inside wry's `new_in_hwnd`). Since the preload
-(`src-tauri/src/preload.rs`), a thread of its own makes the same environment
-just after the instance check, with the folder and options wry uses
-(copied from wry 0.58.2's `create_environment`), so wry's own environment
-joins the browser that is already starting. It is let go once the first
-web view is built, so it never keeps the browser alive through a page
-process recycle.
+The dock's first web view stalled the UI thread for 709 to 2,512 ms on CI
+runners (`surfaces::build`, inside wry's `new_in_hwnd`). The stack of one,
+1,812 ms in, was loading WebView2's client DLL (`EmbeddedBrowserWebView`)
+inside `CreateCoreWebView2EnvironmentWithOptions`. Since the preload
+(`src-tauri/src/preload.rs`), a thread of its own makes the same
+environment just after the instance check, with the folder and options
+wry uses (copied from wry 0.58.2's `create_environment`), so that loading
+is done by the time the dock asks. Making the environment does not start
+the browser process; the first web view does. The early environment is
+let go once the first web view is built.
 
-WebView2 refuses a second set of options for one folder. If they ever
-differ (a wry update, or the runtime updating itself between the two
-calls), the dock's first web view is refused; its second try lets the
-early environment go, waits up to 5 s for its browser process to end, and
-builds again, with a warning in the log. The safety suite proves it with
-the bench's `preload-differs`, and a Checks test
-(`src-tauri/tests/wry_version.rs`) fails when wry in Cargo.lock is no
-longer 0.58.2, to compare the two again.
+WebView2 refuses a second set of options for one folder while a browser
+process runs for it. With the bench's `preload-differs` (one more browser
+argument in the early environment) it did not refuse: no browser process
+was running yet. Should the dock's first web view be refused all the
+same, its second try lets the early environment go, waits up to 5 s for
+any browser process of its to end, and builds again, with a warning in
+the log. A Checks test (`src-tauri/tests/wry_version.rs`) fails when wry
+in Cargo.lock is no longer 0.58.2, to compare the two again.
 
 Before and after, on CI: measured on the preload's own run (to be filled in
 from that run before it lands).

@@ -1,24 +1,24 @@
-//! Starts WebView2's browser process as the app starts, on a thread of its
-//! own, so the dock's first web view finds it running instead of starting
-//! it on the UI thread.
+//! Makes WebView2's environment as the app starts, on a thread of its own,
+//! so the dock's first web view doesn't load WebView2 on the UI thread.
 //!
-//! The first web view waited, on the UI thread, for `msedgewebview2.exe` to
-//! start: 709 to 2,512 ms on CI runners, a UI stall each time (the dock's
-//! own `surfaces::build`). Here the same environment is made early: same
-//! data folder and the same options wry gives it, so wry's own environment
-//! joins the browser process this one started instead of being refused
-//! (WebView2 refuses a second set of options for one folder). It is held
-//! only until the first web view is built, then let go on its own thread:
-//! held longer it would keep the browser process alive through a page
-//! process recycle.
+//! The first web view stalled the UI thread for 709 to 2,512 ms on CI
+//! runners (the dock's own `surfaces::build`). The stack of one, 1,812 ms
+//! in, was loading WebView2's client DLL (`EmbeddedBrowserWebView`, inside
+//! `CreateCoreWebView2EnvironmentWithOptions`). Here the same environment
+//! is made early, with the same data folder and the options wry gives it,
+//! so that loading is done by the time the dock asks. Making it does not
+//! start the browser process: that starts with the first web view (the
+//! log says whether the environment had one). It is held only until the
+//! first web view is built, then let go on its own thread.
 //!
-//! If the options ever differ (a wry update, or the WebView2 runtime
-//! updating itself between the two calls), WebView2 refuses the dock's own
-//! environment. The dock's second try then first lets the early one go and
-//! waits for its browser process to end ([`let_go_and_wait`]), so that try
-//! starts a browser of its own. A Checks test fails when wry in Cargo.lock
-//! moves from the version this copies, and the bench's `preload-differs`
-//! makes the options differ on purpose, to prove the second try draws.
+//! WebView2 refuses a second set of options for one folder while a browser
+//! process runs for it. Should the dock's first web view be refused all the
+//! same (a wry update, or the WebView2 runtime updating itself between the
+//! two calls), the dock's second try first lets the early environment go
+//! and waits for any browser process of its to end ([`let_go_and_wait`]).
+//! A Checks test fails when wry in Cargo.lock moves from the version this
+//! copies, and the bench's `preload-differs` makes the options differ on
+//! purpose, to prove the dock still draws.
 
 use std::sync::mpsc;
 use std::sync::{Mutex, OnceLock};
@@ -61,7 +61,7 @@ enum Release {
 /// Tells the preload thread to let its environment go.
 static RELEASE: OnceLock<Mutex<Option<mpsc::Sender<Release>>>> = OnceLock::new();
 
-/// Starts the browser process on a thread of its own. Returns at once.
+/// Makes the environment on a thread of its own. Returns at once.
 pub fn start() {
     let (release, wait) = mpsc::channel();
     if RELEASE.set(Mutex::new(Some(release))).is_err() {
@@ -124,7 +124,8 @@ fn run(release: &mpsc::Receiver<Release>) {
         Ok(environment) => {
             let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
             kaleo_core::win::startup::mark("webview_preloaded");
-            info!(ms, "webview preload: the browser process is up");
+            let browser = browser_pid(&environment).is_some();
+            info!(ms, browser, "webview preload: the environment is made");
             let held = Instant::now();
             let why = release.recv_timeout(HOLD_AT_MOST).ok();
             info!(
