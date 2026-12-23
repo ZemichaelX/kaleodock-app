@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn on_every_edge_a_part_opens_toward_the_screen_and_stays_on_it() {
-        let side = to_px(SIDE_DIP, 1.25);
+        let margin = to_px(SIDE_DIP, 1.25);
         let gap = to_px(DOCK_FLYOUT_GAP, 1.25);
         // A menu, the Control Center, search at its full height, a tooltip.
         for size in [
@@ -302,10 +302,10 @@ mod tests {
                         };
                         assert_eq!(off, gap, "{edge:?} {size:?}");
                         assert!(
-                            at.left >= side
-                                && at.top >= side
-                                && at.right <= MONITOR.right - side
-                                && at.bottom <= MONITOR.bottom - side,
+                            at.left >= margin
+                                && at.top >= margin
+                                && at.right <= MONITOR.right - margin
+                                && at.bottom <= MONITOR.bottom - margin,
                             "{edge:?} {size:?} {at:?}"
                         );
                     }
