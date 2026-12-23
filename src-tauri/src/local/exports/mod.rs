@@ -640,7 +640,14 @@ mod on_windows {
             assert_eq!(watch.tracker.next_due(), None);
             watch.wakes.clear();
             watch.until(3, |_| false);
-            assert!(watch.wakes.len() <= 1, "{:?}", watch.wakes);
+            // Windows may end a wait up to a tick of its clock early, and
+            // the rest of the time is then one more wait.
+            let tick = Duration::from_millis(16);
+            assert!(
+                watch.wakes.iter().all(|(_, left)| *left <= tick),
+                "{:?}",
+                watch.wakes
+            );
         });
     }
 

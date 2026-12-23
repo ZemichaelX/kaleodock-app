@@ -147,6 +147,7 @@ const SHORTCUTS: readonly { keys: string; does: string }[] = [
     does: "Go to the dock. Ctrl+Win+Alt+D where Windows keeps that one.",
   },
   { keys: "Win+1 to Win+0", does: "Open or switch to that app in the dock." },
+  { keys: "Alt+1 to Alt+7", does: "Turn a Scene on. Alt+0 goes back to Desktop. Settings, Scenes switches them off." },
   { keys: "Win+T", does: "Go to the apps in the dock." },
   { keys: "Win+B", does: "Go to the tiles beside the clock." },
   { keys: "Ctrl+Alt+M", does: "Measure with the Ruler widget. Off until you switch it on there." },

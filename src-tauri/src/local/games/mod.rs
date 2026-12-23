@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use super::kept::{Content, Kept};
 
 #[cfg(windows)]
-pub use found::{apps_changed, art, installs, open_store, read, start, wanted};
+pub use found::{apps_changed, art, installs, is_game, open_store, read, start, wanted};
 
 const MINUTE: i64 = 60_000;
 /// Shorter than this was not a session: a start that failed, or a look.

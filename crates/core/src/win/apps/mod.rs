@@ -54,6 +54,7 @@ use self::windows::ProcessCache;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
+use crate::scenes::{Pins, SavePins, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
 use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
@@ -127,7 +128,7 @@ pub struct Listener {
     /// Icons for apps seen for the first time, as PNG files.
     pub icons: IconSink,
     /// The pinned apps changed (pinned, unpinned, or imported): save them.
-    pub pins: Box<dyn Fn(Vec<PinnedApp>) + Send>,
+    pub pins: Box<dyn Fn(SavePins) + Send>,
     /// A click on an app was decided: `true` when it shows or hides the
     /// app's window previews (an app with several windows), `false` when
     /// it did something else, which closes any previews, as on the taskbar.
@@ -165,8 +166,8 @@ pub enum DragEnd {
 /// Something the dock asks for.
 #[derive(Debug)]
 pub enum Command {
-    /// The pinned apps changed in the settings file.
-    SetPins(Vec<PinnedApp>),
+    /// Another Scene is on: its pinned apps, as the settings file has them.
+    SetPins(ShowPins),
     /// Icons are needed at this size now (dock size or display scale
     /// changed): every icon is made again.
     SetIconSize(u32),
@@ -214,7 +215,7 @@ impl AppsService {
     /// Starts the service thread. `import_taskbar_pins` copies the Windows
     /// taskbar's pins in first (once, on the first start).
     pub fn start(
-        pins: Vec<PinnedApp>,
+        pins: Pins,
         import_taskbar_pins: bool,
         icon_px: u32,
         listener: Listener,
@@ -259,7 +260,7 @@ struct State {
     hwnd: HWND,
     own_pid: u32,
     shell_hook: u32,
-    pins: Vec<PinnedApp>,
+    pins: Pins,
     arranger: Arranger,
     cache: ProcessCache,
     index: AppIndex,
@@ -298,7 +299,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 }
 
 fn run(
-    pins: Vec<PinnedApp>,
+    pins: Pins,
     import_taskbar_pins: bool,
     icon_px: u32,
     listener: Listener,
@@ -390,13 +391,14 @@ fn import_pins(state: &mut State) {
     for pin in found {
         if !state
             .pins
+            .list
             .iter()
             .any(|known| known.identity.key() == pin.identity.key())
         {
-            state.pins.push(pin);
+            state.pins.list.push(pin);
         }
     }
-    (state.listener.pins)(state.pins.clone());
+    (state.listener.pins)(state.pins.changed());
 }
 
 /// Background mode lowers this thread's CPU, disk and memory priority
@@ -795,7 +797,7 @@ fn publish(state: &mut State) {
         .collect();
     state.apps = state
         .arranger
-        .arrange(&state.pins, &windows, state.tracker.shown_front());
+        .arrange(&state.pins.list, &windows, state.tracker.shown_front());
     let now = Instant::now();
     let apps = &state.apps;
     state.starting.retain(|key, starting| {
@@ -914,8 +916,7 @@ fn send_icons(state: &mut State) {
 fn handle(state: &mut State, command: Command) {
     match command {
         Command::SetPins(pins) => {
-            if pins != state.pins {
-                state.pins = pins;
+            if state.pins.show(pins) {
                 publish(state);
             }
         }
@@ -960,11 +961,11 @@ fn handle(state: &mut State, command: Command) {
         Command::Pin(key) => pin(state, &key),
         Command::Drag(key, end) => drag(state, &key, end),
         Command::Unpin(key) => {
-            let before = state.pins.len();
-            state.pins.retain(|pin| pin.identity.key() != key);
-            if state.pins.len() != before {
+            let before = state.pins.list.len();
+            state.pins.list.retain(|pin| pin.identity.key() != key);
+            if state.pins.list.len() != before {
                 info!("apps: unpinned an app");
-                (state.listener.pins)(state.pins.clone());
+                (state.listener.pins)(state.pins.changed());
                 publish(state);
             }
         }
@@ -996,15 +997,15 @@ fn pin(state: &mut State, key: &str) {
     let Some(launch) = app.launch.clone() else {
         return;
     };
-    state.pins.push(PinnedApp {
+    state.pins.list.push(PinnedApp {
         name: app.name.clone(),
         identity: app.identity.clone(),
         launch,
     });
     // Pinned where it is, as on the taskbar, not moved to the end.
-    state.arranger.order_pins(&mut state.pins);
+    state.arranger.order_pins(&mut state.pins.list);
     info!("apps: pinned an app");
-    (state.listener.pins)(state.pins.clone());
+    (state.listener.pins)(state.pins.changed());
     publish(state);
 }
 
@@ -1035,9 +1036,9 @@ fn drag(state: &mut State, key: &str, end: DragEnd) {
         );
         return;
     };
-    let saved = state.arranger.order_pins(&mut state.pins);
+    let saved = state.arranger.order_pins(&mut state.pins.list);
     if saved {
-        (state.listener.pins)(state.pins.clone());
+        (state.listener.pins)(state.pins.changed());
     }
     let result = if from == to { "unchanged" } else { "moved" };
     info!(

@@ -184,6 +184,16 @@ fn library() -> Vec<Game> {
     games.1.clone()
 }
 
+/// Whether the open app `key`, called `name`, is a game on this PC.
+pub fn is_game(key: &str, name: &str) -> bool {
+    let app = Open {
+        key: key.to_owned(),
+        name: name.to_owned(),
+        active: true,
+    };
+    running(&library(), &[app], None).is_some()
+}
+
 /// Everything Game library and Session timer show.
 pub fn read(app: AppHandle) -> View {
     let _ = APP.set(app);
