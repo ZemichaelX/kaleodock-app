@@ -473,6 +473,10 @@ function Test-FlyoutShown {
     return $kind -eq 3 -and ($box.Right - $box.Left) -eq ($p.Right - $p.Left) -and ($box.Bottom - $box.Top) -eq ($p.Bottom - $p.Top)
 }
 
+# From the screen's edge to the dock's glass with "Keep windows clear of the
+# dock" on (design/tokens.json), in DIP. Figma's left screen draws 16.
+$script:EdgeGapDip = 8
+
 # The dock on another edge of the screen ("Position", settings.json
 # dock.edge). The running dock follows the file: it slides out, moves, and
 # slides back in. Without a running dock this only writes the file.

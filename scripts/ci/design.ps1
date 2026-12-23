@@ -2719,7 +2719,7 @@ function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
         $deep = if ($Edge -eq 'top') { $glass.Bottom - $glass.Top } else { $glass.Right - $glass.Left }
         Assert ([math]::Abs($deep - [math]::Round(62 * $scale)) -le 1) "$script:prefix the glass is 62 px deep ($deep px)"
         $off = switch ($Edge) { 'top' { $glass.Top - $screen.Top } 'left' { $glass.Left - $screen.Left } 'right' { $screen.Right - $glass.Right } }
-        Assert ([math]::Abs($off - [math]::Round(8 * $scale)) -le 1) "$script:prefix the glass is 8 px from the edge ($off px)"
+        Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px)"
         Assert-KeptClear $Edge $glass
         Save-Region ($glass.Left - 24) ($glass.Top - 24) ($glass.Right + 24) ($glass.Bottom + 24) "$script:prefix-a-rest"
 
