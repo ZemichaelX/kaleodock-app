@@ -1302,7 +1302,7 @@ try {
                     $script:loweredNotJudged = $true
                     continue
                 }
-                Note "$percent%: the dock has its place and the Island its window, as a program not run as administrator ($($ours.Name) integrity, $($ours.Token)), under a window at $($behind.Name) integrity: the pointer cases are judged.$(if ($script:loweredSameLevel) { " Not judged here: a window at a higher integrity level than the dock. The dock's level is $($ours.Name), the window's $($behind.Name), so nothing separates them." })"
+                Note "$percent%: the dock has its place and the Island its window, as a program not run as administrator ($($ours.Name) integrity, $($ours.Token)), under a window at $($behind.Name) integrity: the pointer cases are judged.$(if ($script:loweredSameLevel) { " NOT JUDGED: a window at a higher integrity level than the dock. The dock's level is $($ours.Name), the window's $($behind.Name), so nothing separates them." })"
             }
             Start-Sleep -Seconds 6
             # The dock drops a switch of Do Not Disturb made before Windows
@@ -1514,10 +1514,14 @@ $verdict = if ($failures.Count) {
     if ($Lowered -and $script:loweredNotJudged) {
         "PASS: $($checks.Count) check(s): as a program not run as administrator (Windows calls its token not elevated), the dock starts and its web view is made. Not judged here: the pointer over an admin's window, because the Island's window was not made on this runner."
     } else {
-    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered -and $script:loweredSameLevel) { ', the dock as a program not run as administrator (Windows calls its token not elevated). Not judged here: a window at a higher integrity level than the dock, because on this runner a token that is not elevated still runs at the same level as that window' } elseif ($Lowered) { ', the dock as a program not run as administrator, at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
+    "PASS: $($checks.Count) checks at $judged display scale(s): whatever the mouse did $outside px beside the Island's surface reached the window behind as it was done$(if ($Lowered -and $script:loweredSameLevel) { ', the dock as a program not run as administrator (Windows calls its token not elevated), under a window at the same integrity level' } elseif ($Lowered) { ', the dock as a program not run as administrator, at a lower integrity level than that window' } elseif (-not $Gap) { ', with the page alive, hung, gone and reloaded and the app frozen; so did a finger and a pen, and a click mid-way; a screen reader finds the button' })"
     }
 }
 Note $verdict
+if ($Lowered -and $script:loweredSameLevel -and -not $script:loweredNotJudged) {
+    # A line of its own, so the pass above is not read as covering it.
+    Note "NOT JUDGED: the pointer over a window at a higher integrity level than the dock (an administrator's window). This run did not test it and says nothing about it: on this runner a token that is not elevated still runs at the same level as the window behind, so nothing separates them. It is tested by hand on a PC with account control on (the PR's how-to-test)."
+}
 
 $table = @('| Scale | Case | Thing | Passed | The window behind got |', '|---|---|---|---|---|')
 $table += $rows | ForEach-Object { "| $($_.Scale) | $($_.Case) | $($_.Action) | $($_.Passed) | $($_.Got) |" }
