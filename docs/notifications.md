@@ -15,6 +15,7 @@ Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Em
   - Up to two buttons. "Dismiss" removes it. Any other button goes back to what posted it.
   - It stays in the list until dismissed. Kaleo keeps its newest 50 while the dock runs.
 - **Do Not Disturb**: while it is on, a new Kaleo notification waits in the list without a toast. Turning it off doesn't replay what was missed.
+- **The bell in its tile**: the tray's tile is round, clips what leaves it and has a 1 px rim, so the bell's own stylesheet (`src/notifications/bell.css`) makes its tile the 40 px square alone, draws the square over the tile's whole box, and lets the badge show past the round corner. The badge is held by its right side, so "9+" grows towards the bell and stays inside the tile. On every dock edge. Pictures: `docs/screenshots/notifications/bell-tile-9plus-light.png` and `-dark.png` (upper row: the tray's tiles with words; lower row: icons only).
 - **The bell**: a badge with how many Kaleo posted since the list was last open ("9+" from nine), the Do Not Disturb mark while it is on. Windows' own are not counted: they are read only while the list is open.
 - **Not in v1**: Kaleo's toast for other apps' notifications. That needs the listener's change event, which needs package identity, which needs the signed installer. Windows shows its own toasts for those until then.
 
