@@ -5,7 +5,7 @@
 LangString kaleoWelcomeTitle ${LANG_ENGLISH} "Welcome to ${PRODUCTNAME}"
 LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
 LangString kaleoFinishTitle ${LANG_ENGLISH} "${PRODUCTNAME} is installed"
-LangString kaleoFinishText ${LANG_ENGLISH} "Click Finish to close this window."
+LangString kaleoFinishText ${LANG_ENGLISH} "Right-click the dock to add widgets, open Settings or quit."
 LangString kaleoRun ${LANG_ENGLISH} "Run ${PRODUCTNAME}"
 LangString kaleoGettingReady ${LANG_ENGLISH} "Getting ${PRODUCTNAME} ready"
 LangString kaleoWarmUpSkipped ${LANG_ENGLISH} "Warm-up skipped: the installer is elevated; the first start warms up instead"
