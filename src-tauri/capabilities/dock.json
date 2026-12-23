@@ -74,6 +74,7 @@
     "allow-open-search",
     "allow-open-start",
     "allow-open-tray-tile",
+    "allow-open-bell",
     "allow-place-tray-icon",
     "allow-press-media-button",
     "allow-read-cpu",

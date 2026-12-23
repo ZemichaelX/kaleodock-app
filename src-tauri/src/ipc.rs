@@ -975,6 +975,8 @@ pub enum PanelKind {
     Hidden,
     /// Start search (Figma 689:64611), from the dock's Search button.
     Search,
+    /// The notifications list (Figma 463:27308), from the tray's bell.
+    Notifications,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1023,6 +1025,18 @@ fn open_tray_tile(tile: TrayTile, anchor: PxRect, keyboard: bool) {
     crate::panel::toggle(crate::panel::Opener::Tile(tile), anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (tile, anchor, keyboard);
+}
+
+/// A click on the tray's bell (or Enter on it): the notifications list
+/// opens above it (`anchor`, in the dock window), or closes if it is open.
+/// The list reads Windows' notifications when it opens, and only then.
+#[tauri::command]
+#[specta::specta]
+fn open_bell(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Bell, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
 }
 
 /// The panel open now, for a page that (re)loads.
@@ -6102,6 +6116,8 @@ pub enum PanelOpener {
     Overflow,
     /// The dock's Search button.
     Search,
+    /// The tray's bell.
+    Bell,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -6627,6 +6643,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         search_choose,
         switcher_drawn,
         open_tray_tile,
+        open_bell,
         preview_drawn,
         return_keyboard,
         scroll_preview,

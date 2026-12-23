@@ -147,6 +147,12 @@ export const commands = {
 	 */
 	openTrayTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_tray_tile", { tile, anchor, keyboard }, options),
 	/**
+	 *  A click on the tray's bell (or Enter on it): the notifications list
+	 *  opens above it (`anchor`, in the dock window), or closes if it is open.
+	 *  The list reads Windows' notifications when it opens, and only then.
+	 */
+	openBell: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_bell", { anchor, keyboard }, options),
+	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
 	 */
@@ -3730,7 +3736,9 @@ export type PanelKind =
 /**  Other apps' icons kept out of the dock (Figma 462:27334). */
 "hidden" | 
 /**  Start search (Figma 689:64611), from the dock's Search button. */
-"search";
+"search" | 
+/**  The notifications list (Figma 463:27308), from the tray's bell. */
+"notifications";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -3738,7 +3746,9 @@ export type PanelKind =
  */
 export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" | 
 /**  The dock's Search button. */
-"search";
+"search" | 
+/**  The tray's bell. */
+"bell";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it

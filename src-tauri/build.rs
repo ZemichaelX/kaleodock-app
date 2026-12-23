@@ -237,6 +237,7 @@ const COMMANDS: &[&str] = &[
     "switcher_drawn",
     "get_switcher",
     "open_tray_tile",
+    "open_bell",
     "panel_drawn",
     "panel_left",
     "peek_preview",
