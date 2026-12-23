@@ -910,6 +910,93 @@ $scenarios['win-t'] = @{
     }
 }
 
+# Win+T twice with nothing else hooking the keyboard: win-t starts a key
+# watcher (another program's low-level hook, in front of ours) before its
+# second press, which a PC with nothing else running does not have. Burst
+# (0) and a person's pace (40 ms between key events). If the second press
+# fails, the message says how many Win+T the dock logged: one means its
+# hook never saw the second, two that it saw it and the page did not act.
+function Invoke-WinTBare([int]$GapMs) {
+    $a = Get-Window 'ProbeA 1'
+    Set-Front $a
+    $slots = @(Get-AppSlots)
+    Expect ($slots.Count -ge 2) "two apps or more in the dock ($($slots -join ', '))"
+    $since = Get-LogLength
+    Send-KeysPaced ([byte[]](0x5B, 0x54)) $GapMs
+    Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+T brings the dock forward' 3000 100
+    Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
+    Expect-StartShut 'the first Win+T'
+    Send-KeysPaced ([byte[]](0x5B, 0x54)) $GapMs
+    try {
+        Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
+    } catch {
+        Start-Sleep -Milliseconds 500
+        $logged = ([regex]::Matches((Read-LogSince $since), 'shortcuts: Win\+T')).Count
+        throw "$($_.Exception.Message); the dock logged Win+T $logged time(s) for the two presses"
+    }
+    Expect-StartShut 'the second Win+T'
+    Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
+    Send-Keys ([byte[]](0x1B))
+    Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+}
+$scenarios['win-t-bare'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = { param($n) Invoke-WinTBare 0 }
+}
+$scenarios['win-t-bare-paced'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = { param($n) Invoke-WinTBare 40 }
+}
+
+# Win+N (the app's number) and Win+T while one of our own windows has the
+# keyboard: the dock's menu, then the Control Center. Burst and paced; Start
+# never opens, Win+N brings the app forward and Win+T puts the keyboard on
+# the dock's first app.
+function Open-OurKeyboardWindow([string]$Which) {
+    if ($Which -eq 'menu') {
+        $at = Get-DockEmptyPoint
+        [void](Open-ContextMenu $at.X $at.Y)
+        $hwnd = Get-MenuWindow
+    } else {
+        $tile = Wait-Button '^(Ethernet|Wi-Fi)'
+        $r = $tile.Current.BoundingRectangle
+        Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+        Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
+        $hwnd = Get-PanelHwnd
+    }
+    Wait-Stable { (Get-Front) -eq $hwnd } "the $Which has the keyboard" 3000 100
+}
+$scenarios['win-keys-from-ours'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $b = Get-Window 'ProbeB 1'
+        $digit = (Get-Slot 'ProbeA') % 10
+        $first = @(Get-AppSlots)[0]
+        foreach ($which in 'menu', 'panel') {
+            foreach ($gap in 0, 40) {
+                $pace = if ($gap) { 'paced' } else { 'burst' }
+                Set-Front $b
+                Open-OurKeyboardWindow $which
+                Send-KeysPaced ([byte[]](0x5B, (0x30 + $digit))) $gap
+                Expect-StartShut "Win+$digit from the $which ($pace)"
+                Wait-Stable { Test-InFront $a } "Win+$digit from the $which brings ProbeA forward ($pace)" 3000 200
+                Set-Front $b
+                Open-OurKeyboardWindow $which
+                Send-KeysPaced ([byte[]](0x5B, 0x54)) $gap
+                Expect-StartShut "Win+T from the $which ($pace)"
+                Wait-Focused $first "Win+T from the $which puts focus on the first app ($pace)"
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 300
+            }
+        }
+    }
+}
+
 # Every Windows shortcut the dock takes, sent as a burst and at a person's
 # pace: Start never opens after any of them (the dock masks the Windows
 # key's release, in one batch with it).
