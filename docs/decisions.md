@@ -46,6 +46,10 @@ Updated 2026-12-08. Don't invent other facts; ask the owner.
 - Support: support@kaleodock.com.
 - Test machine: the owner's Windows 11 PC.
 
+## Test thresholds
+
+- Widgets under a window they can be seen through (orchestrator for the owner, 23 Dec 2026): scripts/ci/covered.ps1 fails if the widgets page goes quiet under a full-screen window that leaves it in view. The cycle limit is half of the "in view again" reading, taken just before those windows in the same conditions, no longer half of the first "in view" reading. The first reading runs high (33.3M cycles a second against 23.3M on one run) and failed healthy runs. The new line (about 11.7M on that run) is still over 6 times what a resting page uses (0.1 to 1.8M), so it still catches a page that stops. The direct check stays a hard fail beside it: the page must never log that it rested under those windows. The job prints the "in view again" figure and the limit, so a drift shows.
+
 ## Memory budget (owner, 22 Dec 2026)
 
 The 150 MB budget is Task Manager's Memory (the private working set), summed over the whole process tree: the app, the watchdog and every WebView2 child process. That is what users see and judge. Private bytes get no absolute cap, because WebView2 commits far more than it uses, but they are a leak signal: they are always reported, and at idle they may grow by at most 10 MB between the 5 and 60 minute readings.
