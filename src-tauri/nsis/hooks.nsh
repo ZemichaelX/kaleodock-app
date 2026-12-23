@@ -119,6 +119,16 @@ Var KaleoTaskbarNotSeen
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --forget-accounts'
     Pop $0
   ${EndIf}
+  ; A real uninstall frees this PC's spot on the license, if it has a key and
+  ; the PC is online. Best effort: the app gives up by itself after 4 s, and
+  ; is ended after 7 s whatever it does. With no key it returns at once and
+  ; nothing goes online. An update never does this.
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\kaleo-dock.exe"
+    DetailPrint "$(kaleoLicense)"
+    nsExec::Exec /TIMEOUT=7000 '"$INSTDIR\kaleo-dock.exe" --release-license'
+    Pop $0
+  ${EndIf}
   ; The installer's one line, if it left one.
   Delete "$INSTDIR\install.log"
   ; A copy a rollback couldn't finish.
@@ -136,7 +146,7 @@ Var KaleoTaskbarNotSeen
   ; - the installer's note of where the app was,
   ; - what the next start rebuilds: the WebView2 profile, the logs and a
   ;   downloaded update.
-  ; Settings and the license stay for a reinstall, as files in
+  ; Settings and the license key stay for a reinstall, as files in
   ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
   ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1

@@ -75,7 +75,7 @@ export const countText = (count: number) => (count === 0 ? "No events" : count =
 export interface Month {
   /** A calendar link is set. */
   connected: boolean;
-  /** A removed calendar whose link could not be deleted. */
+  /** Why there may be a link on the PC although none is connected. */
   linkLeft: LinkLeft | null;
   events: readonly MonthEvent[];
   /** What to say in place of the events, before the first reading. */

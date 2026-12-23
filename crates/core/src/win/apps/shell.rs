@@ -16,11 +16,11 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
-    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellItem, IShellItem2,
+    BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellDispatch4, IShellItem, IShellItem2,
     IShellItemImageFactory, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
     SHCreateItemFromIDList, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
     SIGDN, SIGDN_DESKTOPABSOLUTEPARSING, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING,
-    SIIGBF_ICONONLY, SLGP_RAWPATH, ShellExecuteExW, ShellLink,
+    SIIGBF_ICONONLY, SLGP_RAWPATH, Shell, ShellExecuteExW, ShellLink,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
@@ -88,6 +88,15 @@ impl AppIndex {
             _ => None,
         }
     }
+}
+
+/// Shows the desktop, or brings the windows back: what Win+D does, asked
+/// of Explorer itself, so the two stay in step.
+pub fn toggle_desktop() -> windows::core::Result<()> {
+    // SAFETY: COM is set up on this thread; Explorer's own object.
+    let shell: IShellDispatch4 = unsafe { CoCreateInstance(&Shell, None, CLSCTX_INPROC_SERVER) }?;
+    // SAFETY: a live interface; takes no arguments.
+    unsafe { shell.ToggleDesktop() }
 }
 
 /// An app the Start menu lists: its name, its ID in `shell:AppsFolder`

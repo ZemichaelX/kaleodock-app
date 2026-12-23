@@ -153,6 +153,52 @@ describe("Next event", () => {
     }
   });
 
+  it("doesn't ask for a calendar when the link can't be read, or isn't yet", async () => {
+    for (const size of ["S", "M", "L"] as const) {
+      const view = render(
+        <NextEventWidget
+          size={size}
+          calendar={gb}
+          core={fakeCore({ ...none, linkLeft: "unread" })}
+          now={now}
+        />,
+      );
+      expect(view.container.textContent).toBe("");
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(view.getByRole("status").textContent).toMatch(
+        /an’t read your calendar link/,
+      );
+      expect(view.queryByRole("button")).toBeNull();
+      expect(view.queryByText("Add your calendar")).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it("closes the form when the calendar was removed while it was read", async () => {
+    const link = "https://fieldnote.example/a.ics";
+    const core = fakeCore(none, link, "overtaken");
+    const view = render(
+      <NextEventWidget size="M" calendar={gb} core={core} now={now} />,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    await act(async () => {
+      fireEvent.click(
+        view.getByRole("button", { name: "Paste calendar link" }),
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(core.connect).toHaveBeenCalledWith(link);
+    expect(view.queryByRole("textbox")).toBeNull();
+    expect(
+      view.getByRole("button", { name: "Paste calendar link" }),
+    ).toBeTruthy();
+  });
+
   it("reads a link pasted off the clipboard at once", async () => {
     const link =
       "https://calendar.google.com/calendar/ical/a/private-b/basic.ics";

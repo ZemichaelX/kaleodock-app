@@ -157,6 +157,7 @@ body:has(.kd-set) {
 
 .kd-set-content > * {
   flex: none;
+  box-sizing: border-box;
   max-width: 680px;
 }
 
@@ -411,6 +412,7 @@ body:has(.kd-set) {
 
 .kd-set-chip[data-accent] {
   background: var(--kd-accent-tile);
+  box-shadow: none;
   color: var(--kd-accent-on-tile);
 }
 

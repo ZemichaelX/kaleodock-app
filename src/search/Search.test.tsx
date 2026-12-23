@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AppIcon,
@@ -308,5 +309,82 @@ describe("Start search", () => {
     render(<Search core={fake.core} />);
     await settle();
     expect(screen.getByRole("dialog").style.height).toBe("420px");
+  });
+});
+
+it("draws an app's icon with a class the dock doesn't use", async () => {
+  await mounted();
+  const icon = document.querySelector("img");
+  const dock = readFileSync("src/dock/Apps.css", "utf8");
+  expect(icon?.className).toBe("search-app");
+  expect(dock).not.toMatch(/\.search-app\b/);
+});
+
+describe("Kaleo's commands in search", () => {
+  function commands() {
+    return {
+      oneShot: vi.fn(() => Promise.resolve(true)),
+      emptyBin: vi.fn(),
+      mic: {
+        read: () => Promise.resolve({ muted: false }),
+        mute: vi.fn(),
+      },
+    };
+  }
+  async function opened(query: string) {
+    const { core } = fakeCore();
+    const does = commands();
+    render(<Search core={{ ...core, commands: does }} />);
+    await settle();
+    await type(query);
+    await settle();
+    return { core, does };
+  }
+  const enter = async () => {
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search" }), {
+      key: "Enter",
+    });
+    await settle();
+  };
+
+  it("runs the one that is chosen, then closes", async () => {
+    const { core, does } = await opened("lock");
+    expect(options()).toEqual(["Lock PC, Command"]);
+    await enter();
+    expect(does.oneShot).toHaveBeenCalledWith("lock");
+    expect(core.closePanel).toHaveBeenCalledWith(4);
+    expect(core.choose).not.toHaveBeenCalled();
+  });
+
+  it("asks before it empties the bin, and stays open to ask", async () => {
+    const { core, does } = await opened("empty bin");
+    await enter();
+    expect(does.emptyBin).not.toHaveBeenCalled();
+    expect(core.closePanel).not.toHaveBeenCalled();
+    expect(options()).toEqual(["Empty bin, Enter again to do it"]);
+    await enter();
+    expect(does.emptyBin).toHaveBeenCalledTimes(1);
+    expect(core.closePanel).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so and stays when Windows refuses", async () => {
+    const { core, does } = await opened("sleep");
+    does.oneShot.mockResolvedValueOnce(false);
+    await enter();
+    expect(options()).toEqual(["Sleep, Couldn’t"]);
+    expect(core.closePanel).not.toHaveBeenCalled();
+  });
+
+  it("only finds them: nothing runs from what is typed", async () => {
+    const { does } = await opened("shutdown /s");
+    expect(screen.queryAllByRole("option")).toEqual([]);
+    await enter();
+    expect(does.oneShot).not.toHaveBeenCalled();
+  });
+
+  it("mutes the microphone", async () => {
+    const { does } = await opened("mute mic");
+    await enter();
+    expect(does.mic.mute).toHaveBeenCalledWith(true);
   });
 });
