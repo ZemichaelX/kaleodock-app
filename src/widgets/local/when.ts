@@ -27,7 +27,7 @@ export function written(locale: string, options: Intl.DateTimeFormatOptions, ms:
 export const shortDay = (locale: string, ms: number) => written(locale, { weekday: "short", day: "numeric", month: "short" }, ms);
 export const longDay = (locale: string, ms: number) => written(locale, { weekday: "long", day: "numeric", month: "long" }, ms);
 export const dayMonth = (locale: string, ms: number) => written(locale, { day: "numeric", month: "short" }, ms);
-export const weekday = (locale: string, ms: number, width: "short" | "long" = "long") => written(locale, { weekday: width }, ms);
+export const weekday = (locale: string, ms: number, width: "narrow" | "short" | "long" = "long") => written(locale, { weekday: width }, ms);
 
 type Clock = Pick<CalendarView, "locale" | "hour12">;
 

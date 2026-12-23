@@ -116,6 +116,10 @@ describe("Battery", () => {
     expect(marks(now, at).map((mark) => mark.label)).toEqual(["00:00", "06:00", "12:00", "18:00"]);
     // 19:10: 18:00 is too near "Now" and is left out.
     expect(marks(new Date(2026, 11, 21, 19, 10), at).map((mark) => mark.label)).toEqual(["00:00", "06:00", "12:00"]);
+    // "6:00 PM" is wider, and would touch "Now" here.
+    const half = (date: Date) => new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(date);
+    expect(marks(now, half).map((mark) => mark.label.replace(/\s/g, " "))).toEqual(["12:00 AM", "6:00 AM", "12:00 PM"]);
+    expect(marks(new Date(2026, 11, 21, 22, 40), half).at(-1)?.at).toBeCloseTo(0.806, 2);
     const { getByText } = render(
       <BatteryWidget size="L" calendar={us} read={never} openSaver={vi.fn()} reading={reading} now={now} />,
     );

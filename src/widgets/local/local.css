@@ -628,8 +628,11 @@
   align-self: flex-start;
 }
 
+/* A sum reads left to right in Arabic figures too. */
 .kl-sum > span {
   flex: none;
+  direction: ltr;
+  unicode-bidi: bidi-override;
 }
 
 .kl-screen {
