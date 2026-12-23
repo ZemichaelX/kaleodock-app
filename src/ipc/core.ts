@@ -768,8 +768,11 @@ export const tauriWidgetsCore: WidgetsCore = {
     mixer: {
       obs: tauriOnlineCore.obs,
       watch: async () => {
-        await commands.watchMix();
+        await commands.watchMix(true);
         return null;
+      },
+      leave: () => {
+        void commands.watchMix(false);
       },
       listen: (listener) =>
         events.mixChanged.listen((event) => {

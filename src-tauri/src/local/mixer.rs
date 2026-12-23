@@ -255,7 +255,12 @@ fn picks(answers: &[Option<Value>], sounding: &[String]) -> Names {
         .and_then(|answer| answer["inputs"].as_array())
         .into_iter()
         .flatten()
-        .filter_map(|input| Some((input["inputName"].as_str()?, input["inputKind"].as_str()?)))
+        .filter_map(|input| {
+            let kind = input["unversionedInputKind"]
+                .as_str()
+                .or_else(|| input["inputKind"].as_str())?;
+            Some((input["inputName"].as_str()?, kind))
+        })
         .collect();
     let of_kind = |wanted: &str| {
         list.iter()
@@ -272,7 +277,7 @@ fn picks(answers: &[Option<Value>], sounding: &[String]) -> Names {
 }
 
 #[cfg(windows)]
-pub use follow::{mute, watch};
+pub use follow::{leave, mute, watch};
 
 #[cfg(windows)]
 mod follow {
@@ -283,7 +288,7 @@ mod follow {
     use serde_json::json;
     use tauri::AppHandle;
     use tauri_specta::Event;
-    use tracing::{info, warn};
+    use tracing::{debug, info, warn};
 
     use super::super::pages::Pages;
     use super::{EVENTS, Heard, Mix, Mixer, sources_asks};
@@ -298,6 +303,12 @@ mod follow {
     pub fn watch(app: &AppHandle, label: String) {
         let app = app.clone();
         PAGES.watch(label, "mic-level", move || run(&app));
+    }
+
+    /// The window `label` can't see one any more: OBS is let go of within a
+    /// tenth of a second, unless another window can.
+    pub fn leave(label: &str) {
+        PAGES.leave(label);
     }
 
     /// Mutes a source in OBS, or lets it be heard; whether OBS did it. Only
@@ -333,20 +344,30 @@ mod follow {
                 }
             }
             tell(app, &PAGES.watching(), None);
-            if !wait(obs) {
+            if !wait(app, obs) {
                 break;
             }
         }
+        let by = if PAGES.ran_out() {
+            "its time ran out"
+        } else {
+            "the page said so"
+        };
+        debug!(by, "mic level: out of sight");
         info!("mic level: done");
     }
 
     /// Until it is worth trying again; false once nobody watches.
-    fn wait(obs: &Obs) -> bool {
+    fn wait(app: &AppHandle, obs: &Obs) -> bool {
         let was = obs.account();
         for _ in 0..AGAIN {
             std::thread::sleep(REST);
-            if PAGES.watching().is_empty() {
+            let labels = PAGES.watching();
+            if labels.is_empty() {
                 return false;
+            }
+            if PAGES.asked_anew() {
+                tell(app, &labels, None);
             }
             if obs.account() != was {
                 break;
@@ -371,9 +392,9 @@ mod follow {
                     if labels.is_empty() || !obs.is_turn(turn) {
                         return Ok(());
                     }
-                    // Silence is told once.
+                    // Silence is told once, and to a page that asks.
                     let now = (mix, labels);
-                    if told.as_ref() != Some(&now) {
+                    if PAGES.asked_anew() || told.as_ref() != Some(&now) {
                         tell(app, &now.1, Some(&now.0));
                         told = Some(now);
                     }
@@ -495,6 +516,13 @@ mod tests {
             (Some("Voice".into()), None, None)
         );
         assert_eq!(picks(&[None, None], &sounding), (None, None, None));
+        // A later OBS may put a version in the kind.
+        let later = json!({ "inputs": [{
+            "inputName": "Voice", "inputKind": "wasapi_input_capture_v2",
+            "unversionedInputKind": "wasapi_input_capture",
+        }] });
+        let (mic, ..) = picks(&[None, Some(later)], &sounding);
+        assert_eq!(mic.as_deref(), Some("Voice"));
     }
 
     #[test]

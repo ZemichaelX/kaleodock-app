@@ -611,6 +611,7 @@ const parts: Partial<WidgetsCore> = {
     mixer: {
       obs: sampleOnlineCore.obs,
       watch: () => Promise.resolve(null),
+      leave: nothing,
       listen: (listener) => {
         const source = (name: string, db: number, lit: number) => ({ name, db, lit, muted: false, clips: false });
         listener({ mic: source("Studio mic", -12, 80), desktop: source("Desktop audio", -20, 67), other: source("Music", -28, 53) });

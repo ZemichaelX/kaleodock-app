@@ -698,6 +698,8 @@ export interface LocalCore {
     obs: ObsCore;
     /** Asks for levels for the next few seconds. */
     watch: () => Promise<null>;
+    /** No Mic level can be seen here any more. */
+    leave: () => void;
     /** Null while OBS isn't open. */
     listen: (listener: (mix: MixView | null) => void) => Promise<() => void>;
     /** Whether OBS did it. */

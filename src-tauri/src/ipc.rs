@@ -3999,18 +3999,22 @@ impl From<&crate::local::mixer::Mix> for MixView {
 pub struct MixChanged(pub Option<MixView>);
 
 /// This window can see a Mic level: it hears `MixChanged` for the next few
-/// seconds.
+/// seconds. Or, with `on` false, it can't any more.
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn watch_mix(window: tauri::WebviewWindow) {
+fn watch_mix(window: tauri::WebviewWindow, on: bool) {
     #[cfg(windows)]
-    crate::local::mixer::watch(
-        tauri::Manager::app_handle(&window),
-        window.label().to_owned(),
-    );
+    if on {
+        crate::local::mixer::watch(
+            tauri::Manager::app_handle(&window),
+            window.label().to_owned(),
+        );
+    } else {
+        crate::local::mixer::leave(window.label());
+    }
     #[cfg(not(windows))]
-    let _ = window;
+    let _ = (window, on);
 }
 
 /// Mutes one of OBS' sources, or lets it be heard; whether OBS did it.

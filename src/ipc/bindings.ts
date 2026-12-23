@@ -640,9 +640,9 @@ export const commands = {
 	watchWave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_wave", undefined, options),
 	/**
 	 *  This window can see a Mic level: it hears `MixChanged` for the next few
-	 *  seconds.
+	 *  seconds. Or, with `on` false, it can't any more.
 	 */
-	watchMix: (options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", undefined, options),
+	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
 	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
 	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
 	/**  When Do not disturb began and ends; none when it has no end. */

@@ -33,6 +33,7 @@ function fake(state: ObsAccount = { state: "in" }) {
       act: vi.fn<ObsCore["act"]>(),
     },
     watch: vi.fn(() => Promise.resolve(null)),
+    leave: vi.fn(),
     listen: (listener: (mix: MixView | null) => void) => {
       hear.add(listener);
       return Promise.resolve(() => {
@@ -161,11 +162,29 @@ describe("Mic level", () => {
     expect(hear.size).toBe(0);
   });
 
-  it("stops listening when it goes", async () => {
-    const { hear, unmount } = await show("S", MIX);
-    expect(hear.size).toBe(1);
+  it("lets go of OBS with the last one here, at once", async () => {
+    const { hear, mixer, core, unmount } = await show("S", MIX);
+    const other = render(<MicLevelWidget size="L" core={core} />);
+    await act(async () => Promise.resolve());
+    expect(hear.size).toBe(2);
     unmount();
+    expect(hear.size).toBe(1);
+    expect(mixer.leave).not.toHaveBeenCalled();
+    other.unmount();
     expect(hear.size).toBe(0);
+    expect(mixer.leave).toHaveBeenCalledOnce();
+  });
+
+  it("lets go of OBS while the page is hidden", async () => {
+    const { mixer } = await show("S", MIX);
+    const asked = mixer.watch.mock.calls.length;
+    const state = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(mixer.leave).toHaveBeenCalledOnce();
+    state.mockReturnValue("visible");
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(mixer.watch.mock.calls.length).toBeGreaterThan(asked);
+    state.mockRestore();
   });
 });
 

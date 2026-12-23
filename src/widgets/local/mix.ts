@@ -1,7 +1,7 @@
 // OBS' levels, as Mic level and its tile draw them.
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MixView } from "../../ipc/bindings";
-import { useReading } from "../useReading";
+import { readAgain, useReading } from "../useReading";
 import type { LocalCore } from "./core";
 
 export const SOURCES = ["mic", "desktop", "other"] as const;
@@ -11,6 +11,9 @@ const nothing = () => Promise.resolve(null);
 const both = () => null;
 /** With less motion asked for, the meters move once a second. */
 const SLOW = 10;
+
+/** How many here can be seen, or the tile. */
+let seen = 0;
 
 /** Fills a meter to `lit` of 100, in whole segments. */
 function fill(bar: HTMLElement, lit: number): void {
@@ -41,8 +44,7 @@ export function useMix(core: Pick<LocalCore, "mixer">, on: boolean, fixed: MixVi
   const latest = useRef<MixView | null | undefined>(fixed);
   const bars = useRef<Partial<Record<MixPart, HTMLElement>>>({});
   const { mixer } = core;
-  // Asking again on the widgets' shared timer keeps the core listening; it
-  // stops by itself once nobody asks.
+  // Asking again on the widgets' shared timer keeps the core listening.
   useReading(on && fixed === undefined && mixer ? mixer.watch : nothing, null, both, undefined);
   useEffect(() => {
     if (!on || fixed !== undefined || !mixer) return undefined;
@@ -63,12 +65,28 @@ export function useMix(core: Pick<LocalCore, "mixer">, on: boolean, fixed: MixVi
         setHeard((was) => (same(was, next) ? was : next));
       })
       .then((unlisten) => {
-        if (gone) unlisten();
-        else stop = unlisten;
+        if (gone) {
+          unlisten();
+          return;
+        }
+        stop = unlisten;
+        // The core tells whoever asks what it last heard.
+        readAgain(mixer.watch);
       });
+    const turned = () => {
+      if (document.visibilityState === "visible") readAgain(mixer.watch);
+      else mixer.leave();
+    };
+    seen += 1;
+    document.addEventListener("visibilitychange", turned);
+    window.addEventListener("pagehide", mixer.leave);
     return () => {
       gone = true;
       stop?.();
+      document.removeEventListener("visibilitychange", turned);
+      window.removeEventListener("pagehide", mixer.leave);
+      seen -= 1;
+      if (seen === 0) mixer.leave();
     };
   }, [mixer, on, fixed]);
   const bar = useCallback(
