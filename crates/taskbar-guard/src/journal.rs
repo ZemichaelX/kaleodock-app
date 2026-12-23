@@ -108,7 +108,11 @@ impl JournalStore {
     /// included.
     #[must_use]
     pub fn read_patiently(&self) -> JournalRead {
-        patiently(|| self.read(), READ_WITHIN)
+        patiently(
+            || self.read(),
+            |found| *found == JournalRead::Unreadable,
+            READ_WITHIN,
+        )
     }
 
     pub fn write(&self, journal: &Journal) -> io::Result<()> {
@@ -125,13 +129,17 @@ impl JournalStore {
     }
 }
 
-/// Calls `read` until it gives something other than `Unreadable`, or
-/// `within` has passed.
-fn patiently(mut read: impl FnMut() -> JournalRead, within: Duration) -> JournalRead {
+/// Calls `read` until what it gives isn't `unreadable`, or `within` has
+/// passed. Shared by both journals: the taskbar's and Do Not Disturb's.
+pub(crate) fn patiently<T>(
+    mut read: impl FnMut() -> T,
+    unreadable: impl Fn(&T) -> bool,
+    within: Duration,
+) -> T {
     let begun = Instant::now();
     loop {
         let found = read();
-        if found != JournalRead::Unreadable || begun.elapsed() >= within {
+        if !unreadable(&found) || begun.elapsed() >= within {
             return found;
         }
         std::thread::sleep(READ_AGAIN_AFTER);
@@ -199,6 +207,7 @@ mod tests {
                     JournalRead::Valid(Journal::new(true))
                 }
             },
+            |found| *found == JournalRead::Unreadable,
             READ_WITHIN,
         );
         assert_eq!(found, JournalRead::Valid(Journal::new(true)));
@@ -218,6 +227,7 @@ mod tests {
                     tries += 1;
                     answer
                 },
+                |found| *found == JournalRead::Unreadable,
                 READ_WITHIN,
             );
             assert_eq!((found, tries), (answer, 1));
