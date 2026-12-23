@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use taskbar_guard::{HideMode, atomic};
 
-use crate::appbar::DockSize;
+use crate::appbar::{DockSize, Edge};
 use crate::apps::AppsSettings;
 use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
@@ -22,7 +22,7 @@ use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 13;
+pub const SETTINGS_VERSION: u32 = 14;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -77,6 +77,9 @@ pub struct TaskbarSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DockSettings {
+    /// "Position" (Figma 475:30120): the screen edge the dock is on. The
+    /// bottom by default (docs/decisions.md).
+    pub edge: Edge,
     pub size: DockSize,
     /// "Keep windows clear of the dock": the dock sits 8 px from the edge
     /// and maximised windows stop at its top. Off: it floats 20 px from the
@@ -184,6 +187,7 @@ impl From<TrayOrder> for Vec<TrayTile> {
 impl Default for DockSettings {
     fn default() -> Self {
         Self {
+            edge: Edge::Bottom,
             size: DockSize::M,
             reserve_space: true,
             clock_seconds: false,
@@ -344,6 +348,13 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v13 lets the user pick the glass and the tone: Clear, and Auto.
         obj.entry("glass")
             .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
+    }
+    if from < 14 {
+        // v14 lets the dock stand on any screen edge: the bottom, where it
+        // has been until now.
+        if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
+            dock.entry("edge").or_insert_with(|| "bottom".into());
+        }
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -654,6 +665,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.taskbar.mode = HideMode::AutoHide;
         settings.dock = DockSettings {
+            edge: Edge::Right,
             size: DockSize::L,
             reserve_space: false,
             clock_seconds: true,
@@ -955,7 +967,7 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":13,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":14,"taskbar":{"mode":"full"},"dock":{"edge":"bottom","size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
@@ -1043,6 +1055,35 @@ mod tests {
         assert_eq!(store.read()?.dock, DockSettings::default());
         assert_eq!(std::fs::read(store.path())?, old);
         assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_dock_from_before_it_could_move_is_on_the_bottom_edge() -> TestResult {
+        let mut doc = serde_json::to_value(Settings::default())?;
+        doc["version"] = 13.into();
+        doc["dock"]
+            .as_object_mut()
+            .ok_or("no dock")?
+            .remove("edge")
+            .ok_or("no edge")?;
+        let (settings, from) = migrate(doc)?;
+        assert_eq!(from, 13);
+        assert_eq!(settings, Settings::default());
+        assert_eq!(settings.dock.edge, Edge::Bottom);
+        Ok(())
+    }
+
+    #[test]
+    fn the_docks_edge_is_kept() -> TestResult {
+        let (_dir, store) = store()?;
+        for edge in [Edge::Top, Edge::Left, Edge::Right, Edge::Bottom] {
+            let mut settings = Settings::default();
+            settings.dock.edge = edge;
+            store.save(&settings)?;
+            assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        }
+        assert_eq!(serde_json::to_value(Edge::Left)?, "left");
         Ok(())
     }
 

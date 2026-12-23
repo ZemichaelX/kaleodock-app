@@ -13,7 +13,7 @@ use specta::Type;
 use tauri_specta::Event;
 
 use crate::glass::{GlassName, ToneName};
-use crate::ipc::DockSizeName;
+use crate::ipc::{DockEdge, DockSizeName};
 
 #[cfg(windows)]
 mod win;
@@ -63,6 +63,8 @@ pub struct SettingsView {
     /// the window as it opened.
     pub dark: bool,
     pub hide: HideChoice,
+    /// "Position": the screen edge the dock is on.
+    pub edge: DockEdge,
     pub size: DockSizeName,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
@@ -87,6 +89,7 @@ pub struct SettingsChanged(pub SettingsView);
 #[serde(rename_all = "camelCase")]
 pub enum SettingChange {
     Hide(HideChoice),
+    Edge(DockEdge),
     Size(DockSizeName),
     Reserve(bool),
     Seconds(bool),

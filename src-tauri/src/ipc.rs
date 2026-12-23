@@ -40,6 +40,17 @@ impl From<Edge> for DockEdge {
     }
 }
 
+impl From<DockEdge> for Edge {
+    fn from(edge: DockEdge) -> Self {
+        match edge {
+            DockEdge::Bottom => Self::Bottom,
+            DockEdge::Top => Self::Top,
+            DockEdge::Left => Self::Left,
+            DockEdge::Right => Self::Right,
+        }
+    }
+}
+
 /// Dock size, as the UI sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
