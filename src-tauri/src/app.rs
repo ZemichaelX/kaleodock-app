@@ -250,6 +250,9 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
+    // WebView2's browser process starts now, beside the rest of the start,
+    // not on the UI thread inside the dock's first web view.
+    crate::preload::start();
     // This thread runs the UI. From here on, any time it stops taking
     // messages for over 250 ms, the log gets how long and where it was.
     let stall_file = paths::logs_dir().join("ui-stalls.log");
@@ -545,6 +548,36 @@ fn say_it_could_not_start() {
     }
 }
 
+/// The rest of the start, once the dock's web view may be built: the dock,
+/// then what needs it.
+fn start_dock(
+    app: &tauri::AppHandle,
+    taskbar: SharedTaskbar,
+    dock_settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
+    signals: Option<Signals>,
+) {
+    if let Err(err) = dock::start(app, taskbar, dock_settings, watchdog) {
+        // No dock, after two tries. Windows' taskbar must not be left
+        // hidden behind nothing, and a failed start is not a crash: Kaleo
+        // ends the way a quit does, which hands the taskbar back, and says
+        // why.
+        error!(
+            %err,
+            "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+        );
+        say_it_could_not_start();
+        app.exit(1);
+        return;
+    }
+    startup::mark("setup_done");
+    crate::shortcut::start(app);
+    crate::update::start(app);
+    if let Some(signals) = signals {
+        listen(app.clone(), signals);
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -617,25 +650,13 @@ fn build_and_run(
             start_notifications(app.handle());
             start_shelf(app.handle());
             crate::calendar::start(app.handle());
-            if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
-                // No dock, after two tries. Windows' taskbar must not be
-                // left hidden behind nothing, and a failed start is not a
-                // crash: Kaleo ends the way a quit does, which hands the
-                // taskbar back, and says why.
-                tracing::error!(
-                    %err,
-                    "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
-                );
-                say_it_could_not_start();
-                app.handle().exit(1);
-                return Ok(());
-            }
-            startup::mark("setup_done");
-            crate::shortcut::start(app.handle());
-            crate::update::start(app.handle());
-            if let Some(signals) = signals {
-                listen(app.handle().clone(), signals);
-            }
+            // The dock's web view waits for the early environment
+            // (`preload`): built beside it, the UI thread would wait on
+            // WebView2's lock for as long as the preload holds it.
+            let handle = app.handle().clone();
+            crate::preload::after_ready(app.handle(), move || {
+                start_dock(&handle, setup_taskbar, dock_settings, watchdog, signals);
+            });
             Ok(())
         })
         .build(tauri::generate_context!())?;
