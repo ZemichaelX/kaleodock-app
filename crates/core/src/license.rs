@@ -535,6 +535,10 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
 /// `created` (Windows' 100 ns ticks), to finish quitting first.
 pub const AFTER_ARG: &str = "--after";
 
+/// The argument the uninstaller runs this program with, once the dock is
+/// closed: frees this PC's spot on the key, if there is a key.
+pub const RELEASE_ARG: &str = "--release-license";
+
 /// The value that goes with [`AFTER_ARG`].
 pub fn after_value(pid: u32, created: u64) -> String {
     format!("{pid}:{created}")

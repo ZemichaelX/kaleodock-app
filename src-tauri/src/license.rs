@@ -14,6 +14,10 @@
 //! the daily check of a key already held. The trial never goes online.
 //! The key, the token and the device ID are never logged.
 //!
+//! Uninstalling frees this PC's spot on the key, when the site answers in
+//! time ([`release_for_uninstall`]). The key itself stays with the settings
+//! unless those go too, so a reinstall takes the spot back by itself.
+//!
 //! The state (`license.json`) is protected for the Windows user (DPAPI),
 //! so it isn't a text file to edit. The trial and a token's expiry are
 //! judged by the latest time this PC has seen, so setting the clock back
@@ -24,6 +28,8 @@
 //! `license-sandbox` feature, made for testing activation end to end
 //! before launch and never released, takes "sandbox" tokens only.
 
+use std::process::ExitCode;
+use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::Thread;
 use std::time::Duration;
@@ -63,6 +69,11 @@ const RETRY_MS: i64 = 60 * 60_000;
 /// The longest the watcher sleeps: a PC that slept wakes it this late at
 /// most, since its timer doesn't count the sleep.
 const LONGEST_WAIT_MS: i64 = 60 * 60_000;
+/// How long the uninstaller waits for the site to free this PC's spot.
+const RELEASE_WITHIN: Duration = Duration::from_secs(4);
+/// How long a reinstalled app whose trial is over waits for its spot back
+/// before the license window opens instead of the dock.
+const TAKE_BACK_WITHIN: Duration = Duration::from_secs(5);
 
 /// `license.json` in the app's data folder.
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -81,6 +92,9 @@ struct Stored {
     high_water_ms: Option<i64>,
     /// How many PCs the key is on, as the site last said.
     devices: Option<Devices>,
+    /// The app was uninstalled with this key and its spot was, or may have
+    /// been, freed: the next start takes the spot back.
+    uninstalled: bool,
 }
 
 struct State {
@@ -272,8 +286,17 @@ pub fn load() -> bool {
         gated: false,
         tried_ms: None,
     };
-    let standing = standing(&state, now);
+    let mut standing = standing(&state, now);
     state.gated = standing == Standing::TrialEnded;
+    let back = state
+        .stored
+        .key
+        .clone()
+        .filter(|_| state.gated && state.stored.uninstalled);
+    let _ = STATE.set(Mutex::new(state));
+    if let Some(key) = back {
+        standing = taken_back(key).unwrap_or(standing);
+    }
     match standing {
         Standing::Licensed => info!("license: active on this PC"),
         Standing::Trial { day, .. } => info!(day, "license: free trial"),
@@ -283,9 +306,28 @@ pub fn load() -> bool {
             );
         }
     }
-    let gated = state.gated;
-    let _ = STATE.set(Mutex::new(state));
-    !gated
+    !gated()
+}
+
+/// A reinstalled app with its key still here but its trial over: takes
+/// this PC's spot back before the start is decided, for a short while at
+/// most. Returns where this PC stands then.
+fn taken_back(key: String) -> Option<Standing> {
+    let (done, answered) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("license-back".into())
+        .spawn(move || {
+            check(&key);
+            let _ = done.send(());
+        })
+        .ok()?;
+    if answered.recv_timeout(TAKE_BACK_WITHIN).is_err() {
+        warn!("license: the site didn't give this PC's spot back in time");
+    }
+    let mut state = state()?;
+    let standing = standing(&state, now_ms());
+    state.gated = standing == Standing::TrialEnded;
+    Some(standing)
 }
 
 /// Whether the dock stays off: the trial ended with no key.
@@ -470,6 +512,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
         state.stored.token = Some(token);
         state.stored.checked_ms = Some(now);
         state.stored.devices = reply.devices;
+        state.stored.uninstalled = false;
         save(&state.stored);
     }
     tell();
@@ -483,7 +526,59 @@ fn forget(state: &mut State) {
     state.stored.key = None;
     state.stored.token = None;
     state.stored.checked_ms = None;
+    state.stored.uninstalled = false;
     save(&state.stored);
+}
+
+/// `kaleo-dock.exe --release-license`, run by the uninstaller once the dock
+/// is closed and the taskbar is back: the site takes this PC off its key.
+/// Best effort: with no key nothing goes online, and a site that doesn't
+/// answer within [`RELEASE_WITHIN`] changes nothing. It never fails the
+/// uninstall. The key stays in the saved state, marked, for a reinstall.
+pub fn release_for_uninstall() -> ExitCode {
+    let (mut stored, _) = read();
+    let device = machine::guid()
+        .map(|guid| license::device_id(&guid))
+        .or_else(|| stored.device.clone());
+    let (Some(key), Some(device)) = (stored.key.clone(), device) else {
+        info!("license: uninstalling, and there is no key to free");
+        return ExitCode::SUCCESS;
+    };
+    // Marked first: an answer that comes too late has still freed the spot.
+    stored.uninstalled = true;
+    save(&stored);
+    let url = format!("{}deactivate", api());
+    let body = license::request_body(&key, &device);
+    let (done, answered) = mpsc::channel();
+    let asked = std::thread::Builder::new()
+        .name("license-free".into())
+        .spawn(move || {
+            let _ = done.send(http::post_json(&url, USER_AGENT, &body));
+        });
+    if let Err(err) = asked {
+        warn!(%err, "license: uninstalling, and this PC's spot wasn't freed");
+        return ExitCode::SUCCESS;
+    }
+    match answered.recv_timeout(RELEASE_WITHIN) {
+        Ok(Ok(response)) => match license::answer(response.status, &response.body) {
+            Answer::Token(_) | Answer::Done => {
+                stored.token = None;
+                stored.checked_ms = None;
+                stored.devices = license::devices(&response.body);
+                save(&stored);
+                info!("license: uninstalling; this PC's spot was freed");
+            }
+            Answer::Refused(refusal) => {
+                info!(
+                    ?refusal,
+                    "license: uninstalling, and the site freed no spot"
+                );
+            }
+        },
+        Ok(Err(err)) => warn!(%err, "license: uninstalling, and the site wasn't reached"),
+        Err(_) => warn!("license: uninstalling, and the site didn't answer in time"),
+    }
+    ExitCode::SUCCESS
 }
 
 /// "Free this PC": the site takes this PC off the key, and the key is
@@ -517,9 +612,13 @@ pub fn free() -> bool {
 }
 
 /// The daily check of a held key. A key the site turned off is
-/// forgotten; a site that can't be reached changes nothing.
+/// forgotten; a site that can't be reached changes nothing. After a
+/// reinstall it is an activation instead, which takes back the spot the
+/// uninstall freed; if other PCs have every spot by now, the key is
+/// forgotten here and the user is asked for one.
 fn check(key: &str) {
-    let reply = ask("validate", key);
+    let back = state().is_some_and(|state| state.stored.uninstalled);
+    let reply = ask(if back { "activate" } else { "validate" }, key);
     let now = now_ms();
     let Some(mut state) = state() else {
         return;
@@ -532,6 +631,8 @@ fn check(key: &str) {
         Answer::Refused(Refusal::RateLimited | Refusal::Unavailable | Refusal::Other(_)) => {
             state.tried_ms = Some(now);
         }
+        // An activation always comes with a token.
+        Answer::Done if back => state.tried_ms = Some(now),
         Answer::Done => {
             state.stored.checked_ms = Some(now);
             state.stored.devices = reply.devices.or(state.stored.devices);
@@ -541,16 +642,22 @@ fn check(key: &str) {
         Answer::Token(token) => {
             if take_token(&mut state, &token, reply.server_ms, now).is_some() {
                 state.stored.token = Some(token);
+                if back {
+                    state.stored.uninstalled = false;
+                    info!("license: reinstalled; this PC has its spot back");
+                }
             } else {
                 warn!("license: the site's new token didn't check out; the old one stays");
             }
             state.stored.checked_ms = Some(now);
             state.stored.devices = reply.devices.or(state.stored.devices);
-            state.tried_ms = None;
+            // Still marked: this PC's spot isn't back, so it tries again,
+            // but not at once.
+            state.tried_ms = state.stored.uninstalled.then_some(now);
             save(&state.stored);
         }
         Answer::Refused(refusal) => {
-            if refusal.ends_license() {
+            if refusal.ends_license() || (back && refusal == Refusal::DeviceLimit) {
                 info!(?refusal, "license: the site turned the key off on this PC");
                 state.stored.devices = reply.devices;
                 forget(&mut state);
@@ -575,6 +682,12 @@ fn next(now: i64) -> Next {
         return Next::Wait(LONGEST_WAIT_MS);
     };
     observe(&mut state, now);
+    if state.stored.uninstalled
+        && state.tried_ms.is_none_or(|tried| tried + RETRY_MS <= now)
+        && let Some(key) = state.stored.key.clone()
+    {
+        return Next::Check(key);
+    }
     match standing(&state, now) {
         Standing::TrialEnded => Next::End,
         Standing::Trial { ends_ms, .. } => Next::Wait(ends_ms - judged(&state, now)),
