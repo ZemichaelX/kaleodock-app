@@ -1519,6 +1519,13 @@ button.kl-sticky:focus-visible {
   border-radius: 11px;
 }
 
+/* The date goes under a name that leaves it no room, and is never cut. */
+.kl-holiday-then {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.25em;
+}
+
 .kl-holiday-m {
   align-items: flex-start;
 }
