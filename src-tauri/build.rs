@@ -243,6 +243,8 @@ const COMMANDS: &[&str] = &[
     "get_switcher",
     "open_tray_tile",
     "open_bell",
+    "open_shelf",
+    "shelf_take_dropped",
     "panel_drawn",
     "panel_left",
     "peek_preview",

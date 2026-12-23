@@ -977,6 +977,8 @@ pub enum PanelKind {
     Search,
     /// The notifications list (Figma 463:27308), from the tray's bell.
     Notifications,
+    /// The File shelf's flyout (Figma 932:41930), from its tile in the dock.
+    Shelf,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1037,6 +1039,41 @@ fn open_bell(anchor: PxRect, keyboard: bool) {
     crate::panel::toggle(crate::panel::Opener::Bell, anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (anchor, keyboard);
+}
+
+/// A press on the File shelf's tile in the dock (or Enter on it): its
+/// flyout opens above it (`anchor`, in the dock window), or closes if it
+/// is open.
+#[tauri::command]
+#[specta::specta]
+fn open_shelf(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Shelf, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
+}
+
+/// Files were dropped on this window, at this place on its page in
+/// physical pixels. A File shelf there (its tile in the dock, or its
+/// widget) takes them with `shelf_take_dropped`. Only that window is told.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct ShelfDropped {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The File shelf under a drop takes what was dropped: its links are
+/// kept. Nothing passes through the page: the core holds the paths for a
+/// moment and the page only says "mine". Gives how many are new.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_take_dropped() -> u32 {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(crate::shelf::take_dropped)
+        .await
+        .map_or(0, |new| u32::try_from(new).unwrap_or(u32::MAX));
+    #[cfg(not(windows))]
+    0
 }
 
 /// The panel open now, for a page that (re)loads.
@@ -1513,6 +1550,7 @@ widget_kinds! {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    FileShelf,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -6277,6 +6315,8 @@ pub enum PanelOpener {
     Search,
     /// The tray's bell.
     Bell,
+    /// The File shelf's tile in the dock.
+    Shelf,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -6803,6 +6843,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         switcher_drawn,
         open_tray_tile,
         open_bell,
+        open_shelf,
+        shelf_take_dropped,
         preview_drawn,
         return_keyboard,
         scroll_preview,
@@ -7080,6 +7122,7 @@ fn events() -> tauri_specta::Events {
         ToastInput,
         KeepAwakeChanged,
         ShelfChanged,
+        ShelfDropped,
         KeysToDock,
         NowPlayingChanged,
         MenuChanged,

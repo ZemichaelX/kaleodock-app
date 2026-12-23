@@ -632,10 +632,26 @@ fn build_and_run(
             }
             // Files dropped on the widgets: Pinned files takes them.
             #[cfg(windows)]
-            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
-                && window.label() == crate::widgets::LABEL
-            {
-                crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
+                if window.label() == crate::widgets::LABEL {
+                    crate::local::files::dropped(
+                        window.app_handle(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
+                // And the File shelf, on the desktop or as a tile in the
+                // dock: the one under the drop takes them.
+                if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
+                    crate::shelf::dropped(
+                        window.app_handle(),
+                        window.label(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
             }
         })
         .setup(move |app| {

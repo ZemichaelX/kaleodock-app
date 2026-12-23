@@ -97,6 +97,8 @@ pub enum WidgetKind {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    /// Files parked for later (lane 4, `shelf`; Figma 930:41220).
+    FileShelf,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -217,6 +219,7 @@ impl WidgetKind {
             Self::Ruler => "Ruler",
             Self::ReferenceImage => "Reference image",
             Self::ExportProgress => "Export progress",
+            Self::FileShelf => "File shelf",
             _ => crate::online::kinds::name(self),
         }
     }
@@ -304,6 +307,7 @@ impl WidgetKind {
                     | Self::Ruler
                     | Self::ReferenceImage
                     | Self::ExportProgress
+                    | Self::FileShelf
             )
     }
 
@@ -326,7 +330,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 107] = [
+    pub const ALL: [Self; 108] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -434,6 +438,7 @@ impl WidgetKind {
         Self::Ruler,
         Self::ReferenceImage,
         Self::ExportProgress,
+        Self::FileShelf,
     ];
 }
 

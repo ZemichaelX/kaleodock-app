@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useMemo, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
-import type { DockWidgetsCore } from "../ipc/core";
+import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
 import { useListened } from "../widgets/NowPlayingWidget";
@@ -104,11 +104,13 @@ interface TileProps {
   label: string;
   /** A press on the tile; left out, the tile only shows. */
   onPress?: () => void;
+  /** The tile opens a panel above itself (`data-opener`, dock/opener.ts). */
+  opener?: PanelOpener;
   children: ReactNode;
 }
 
 /** One pinned widget: a 40 px glass pill; its menu has "Unpin from dock". */
-function Tile({ id, core, label, onPress, children }: TileProps) {
+function Tile({ id, core, label, onPress, opener, children }: TileProps) {
   const openMenu = (
     event: MouseEvent<HTMLElement> | KeyboardEvent<HTMLElement>,
     keyboard: boolean,
@@ -120,6 +122,7 @@ function Tile({ id, core, label, onPress, children }: TileProps) {
   const common = {
     className: "tile dock-w",
     "data-widget-id": id,
+    "data-opener": opener,
     "aria-label": label,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);

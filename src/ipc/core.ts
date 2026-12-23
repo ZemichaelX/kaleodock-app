@@ -17,6 +17,7 @@ import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { NotificationsListCore } from "../notifications/BellPanel";
 import type { BellCore } from "../notifications/bellCore";
+import type { ShelfCore } from "../shelf/shelfCore";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
@@ -286,6 +287,8 @@ export interface ControlCore extends IconCore {
   openSettings: (tile: SettingsTile) => Promise<void>;
   /** The bell's list, for the notifications panel. Missing where there is none. */
   notifications?: NotificationsListCore;
+  /** The File shelf, for its flyout. Missing where there is none. */
+  shelf?: ShelfCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -501,6 +504,40 @@ export const tauriTray: TrayCore = {
   openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
 };
 
+/** The File shelf (src/shelf): its widget, its tile in the dock and its flyout. */
+const tauriShelf: ShelfCore = {
+  read: async () => {
+    const view = await commands.shelfRead();
+    return view && { ...view, items: view.items.map(({ thumb, ...item }) => (thumb ? { ...item, thumb } : item)) };
+  },
+  listen: (hear) =>
+    events.shelfChanged.listen(() => {
+      hear();
+    }),
+  add: (paths) => commands.shelfAdd(paths),
+  remove: (path) => {
+    void commands.shelfRemove(path);
+  },
+  clearAll: () => {
+    void commands.shelfClear();
+  },
+  dragOut: (path) => {
+    void commands.shelfDrag(path);
+  },
+  // The core speaks in the window's physical pixels.
+  dropped: (hear) =>
+    events.shelfDropped.listen(({ payload }) => {
+      const ratio = window.devicePixelRatio || 1;
+      hear((payload.x ?? 0) / ratio, (payload.y ?? 0) / ratio);
+    }),
+  takeDropped: () => {
+    void commands.shelfTakeDropped();
+  },
+  openFlyout: (anchor, keyboard) => {
+    void commands.openShelf(anchor, keyboard);
+  },
+};
+
 /** The bell's list, in the notifications panel (src/notifications/BellPanel.tsx). */
 const tauriNotificationsList: NotificationsListCore = {
   read: (fresh) => commands.notificationsList(fresh),
@@ -528,6 +565,7 @@ const tauriNotificationsList: NotificationsListCore = {
 
 export const tauriControlCore: ControlCore = {
   notifications: tauriNotificationsList,
+  shelf: tauriShelf,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,
@@ -931,6 +969,7 @@ export const tauriWidgetsCore: WidgetsCore = {
         block: block && { from: count(block.from), to: count(block.to), tokens: count(block.tokens), cached: count(block.cached) },
       };
     },
+    shelf: tauriShelf,
     clips: {
       read: async (search) => {
         const view = await commands.readClips(search);

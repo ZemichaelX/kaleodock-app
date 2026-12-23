@@ -316,6 +316,39 @@ describe("Panel", () => {
     expect(list.closed).toHaveBeenCalledTimes(1);
   });
 
+  it("shows the File shelf's flyout when its dock tile opened it, as a group in the one dialog", async () => {
+    const shelf = {
+      read: vi.fn(() =>
+        Promise.resolve({
+          items: [
+            {
+              path: "C:\\Downloads\\Pitch deck v3.pdf",
+              name: "Pitch deck v3.pdf",
+              size: "4.8 MB",
+              detail: "PDF, 4.8 MB, Downloads",
+              glyph: "text" as const,
+              missing: false,
+            },
+          ],
+          count: "1 file",
+          total: "4.8 MB in 1 file",
+          summary: "1 file here",
+        }),
+      ),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      remove: vi.fn(),
+      clearAll: vi.fn(),
+    };
+    const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null } }), shelf };
+    render(<Panel core={core} />);
+    await screen.findByText("Pitch deck v3.pdf");
+    const dialog = screen.getByRole("dialog", { name: "File shelf" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog.querySelector(".shelf-flyout.kd-glass")?.getAttribute("role")).toBe("group");
+    fireEvent.click(screen.getByRole("button", { name: /Clear all/ }));
+    expect(shelf.clearAll).toHaveBeenCalledTimes(1);
+  });
+
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
     const core = fakeCore({ panel: { ...panel, kind: "clock", tile: "clock", keyboard: true } });
     await mounted(core);

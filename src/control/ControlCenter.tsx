@@ -14,6 +14,8 @@ import "./ControlCenter.css";
 // The notifications list, loaded when the bell first opens it: most
 // sessions never do, and the popups' window is lighter without it.
 const BellPanel = lazy(() => import("../notifications/BellPanel"));
+// And the File shelf's flyout, when its tile first opens it.
+const ShelfPanel = lazy(() => import("../shelf/ShelfWidget"));
 
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
@@ -512,6 +514,8 @@ const PANELS = {
   // The list draws its own glass card (src/notifications): the panel
   // only places it and carries its way on and off the screen.
   notifications: { className: "cc cc-notifications", label: "Notifications" },
+  // The File shelf's flyout, from its tile in the dock: its own card too.
+  shelf: { className: "cc cc-shelf", label: "File shelf" },
 } as const;
 
 /** The tray's panels; Start search draws itself (src/search). */
@@ -583,6 +587,11 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "notifications" && core.notifications ? (
         <Suspense fallback={null}>
           <BellPanel core={core.notifications} inPanel />
+        </Suspense>
+      ) : null}
+      {panel.kind === "shelf" && core.shelf ? (
+        <Suspense fallback={null}>
+          <ShelfPanel core={core.shelf} inPanel />
         </Suspense>
       ) : null}
     </section>
