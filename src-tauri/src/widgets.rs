@@ -457,8 +457,21 @@ pub fn take_keyboard() {
 
 /// A widget's menu: the other two sizes, then "Remove widget".
 pub fn open_menu(id: u32, keyboard: bool) {
-    let Some((size, dock)) = with(|state| {
+    let Some((size, on, dock)) = with(|state| {
         let item = state.layout.items.iter().find(|item| item.id == id)?;
+        let (area, scale) = state.area?;
+        let (width, height) = item.size.dip();
+        let widget = Rect {
+            left: area.left + to_px(item.x, scale),
+            top: area.top + to_px(item.y, scale),
+            right: area.left + to_px(item.x + width, scale),
+            bottom: area.top + to_px(item.y + height, scale),
+        };
+        let on = crate::menu::Anchor::Desk {
+            widget,
+            area,
+            scale,
+        };
         let dock = if state.layout.docked(id) {
             crate::menu::DockRow::Unpin
         } else if item.kind.docks() {
@@ -466,12 +479,12 @@ pub fn open_menu(id: u32, keyboard: bool) {
         } else {
             crate::menu::DockRow::None
         };
-        Some((item.size, dock))
+        Some((item.size, on, dock))
     })
     .flatten() else {
         return;
     };
-    crate::menu::open_widget_menu(id, size, dock, keyboard, move |choice| match choice {
+    crate::menu::open_widget_menu(id, on, size, dock, keyboard, move |choice| match choice {
         crate::menu::WidgetChoice::Size(size) => resize(id, size),
         crate::menu::WidgetChoice::Pin => set_docked(id, true),
         crate::menu::WidgetChoice::Unpin => set_docked(id, false),
