@@ -837,6 +837,15 @@ it, which the solid fill would cover anyway.
   a millisecond), so it never shows the wrong one first. What is on screen,
   a menu included, changes in place: no restart, nothing reopens. A popup
   open through the switch to solid takes the dock's tone too.
+- Solid too, whatever the setting, where no graphics adapter draws
+  Windows' blur (KD-071): a virtual machine or CI runner with no GPU, which
+  lists only Microsoft's software or basic display adapters
+  (`kaleo_core::adapters`). There Windows draws the blur black, and a Light
+  menu was dark text on #1A1919. Asked once at start through DXGI, which
+  only lists the adapters (`theme::blur_drawn`, its milliseconds logged);
+  if Windows won't list them the blur is taken as drawn, as before.
+  `KALEO_BLUR=off` (screenshots on such a PC) keeps the glass, without the
+  blur. The design job proves it where the blur draws black (`100-no-blur`).
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
   needs glass/guard. Switched back on, the next popup reads the screen
