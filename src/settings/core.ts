@@ -1,7 +1,9 @@
 // What the Settings window needs from the core. The window's own types
 // live here so its pages and tests don't depend on how the core is reached
 // (src/ipc/core.ts fills this in).
+import type { NextEventRowCore } from "../island/NextEventRow";
 import type { LibraryCore } from "../library/core";
+import type { CalendarRowCore } from "../widgets/online/CalendarRow";
 import type { LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always";
@@ -62,6 +64,10 @@ export interface SettingsCore {
   close: () => void;
   copyDiagnostics: () => void;
   library: LibraryCore;
+  /** The calendar link, which every part that shows events reads. */
+  calendar: CalendarRowCore;
+  /** "Next event on the Island". */
+  nextEvent: NextEventRowCore;
   update: {
     read: () => Promise<UpdateView>;
     listen: (next: (view: UpdateView) => void) => Promise<() => void>;

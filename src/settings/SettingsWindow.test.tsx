@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LicenseView } from "../ipc/bindings";
+import type { AgendaView, LicenseView } from "../ipc/bindings";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -34,13 +34,25 @@ const licensed: LicenseView = {
 
 const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
 
+const linked: AgendaView = {
+  connected: true,
+  name: "Fieldnote",
+  updatedMs: 0,
+  failed: false,
+  events: [],
+};
+
 function fakeCore(
   view = saved,
   license = trial,
   freed = true,
   update = noUpdates,
+  calendar = linked,
 ) {
-  const heard: { tell?: (view: SettingsView) => void } = {};
+  const heard: {
+    tell?: (view: SettingsView) => void;
+    calendar?: (view: AgendaView | null) => void;
+  } = {};
   const core = {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn((next: (view: SettingsView) => void) => {
@@ -54,6 +66,19 @@ function fakeCore(
     minimise: vi.fn(),
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
+    calendar: {
+      read: vi.fn(() => Promise.resolve(calendar)),
+      listen: vi.fn((next: (view: AgendaView | null) => void) => {
+        heard.calendar = next;
+        return Promise.resolve(() => undefined);
+      }),
+      remove: vi.fn(),
+    },
+    nextEvent: {
+      read: vi.fn(() => Promise.resolve(true)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      set: vi.fn(),
+    },
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -268,6 +293,31 @@ describe("Settings window", () => {
     fireEvent.keyDown(window, { key: "Escape" });
     expect(core.minimise).toHaveBeenCalledTimes(1);
     expect(core.close).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Settings > General, the calendar", () => {
+  it("removes the link, and says when there is none", async () => {
+    const { core, heard } = await open("General");
+    fireEvent.click(screen.getByRole("button", { name: "Remove calendar" }));
+    expect(core.calendar.remove).toHaveBeenCalledOnce();
+    act(() => heard.calendar?.({ ...linked, connected: false, name: null }));
+    expect(screen.queryByRole("button", { name: "Remove calendar" })).toBeNull();
+    expect(screen.getByText(/^No calendar\./)).toBeTruthy();
+  });
+
+  it("has the Island's switch right under it", async () => {
+    const { core } = await open("General");
+    const titles = ["Start with Windows", "Calendar", "Next event on the Island"];
+    const rows = titles.map((title) => screen.getByText(title));
+    rows.slice(1).forEach((row, at) => {
+      const after = rows[at]?.compareDocumentPosition(row) ?? 0;
+      expect(after & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+    const toggle = screen.getByRole("switch", { name: "Next event on the Island" });
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(toggle);
+    expect(core.nextEvent.set).toHaveBeenCalledWith(false);
   });
 });
 

@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Icon } from "../design/Icon";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { NextEventRow } from "../island/NextEventRow";
 import { PRICE } from "../license/LicenseWindow";
+import { CalendarRow } from "../widgets/online/CalendarRow";
 import {
   Button,
   ChoiceRow,
@@ -27,7 +29,10 @@ export interface PageProps {
 export function GeneralPage({ core, view }: PageProps) {
   return (
     <>
-      <PageHead title="General" text="How Kaleo Dock starts." />
+      <PageHead
+        title="General"
+        text="How Kaleo Dock starts, and the calendar it reads."
+      />
       <Rows>
         <ToggleRow
           title="Start with Windows"
@@ -41,6 +46,8 @@ export function GeneralPage({ core, view }: PageProps) {
             core.change({ startWithWindows });
           }}
         />
+        <CalendarRow core={core.calendar} />
+        <NextEventRow core={core.nextEvent} />
       </Rows>
     </>
   );

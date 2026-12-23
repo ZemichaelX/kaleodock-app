@@ -1166,6 +1166,14 @@ export const tauriSettingsCore: SettingsCore = {
   copyDiagnostics: () => {
     send(commands.copyDiagnostics());
   },
+  calendar: {
+    read: tauriWidgetsCore.agenda.read,
+    listen: tauriWidgetsCore.agenda.listen,
+    remove: () => {
+      send(commands.removeCalendar());
+    },
+  },
+  nextEvent: tauriNextEventRowCore,
   library: {
     read: () => commands.readLibrary(),
     // The widgets are saved with the settings.
