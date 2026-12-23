@@ -115,8 +115,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // A removed Stopwatch forgets its time, so a new one starts at zero.
   useEffect(() => {
     if (view) {
-      // One waiting for room keeps what it had, and so does one held back.
-      const saved = [...view.items, ...view.waiting];
+      // One waiting for room or put away with another Scene keeps what it
+      // had, and so does one held back.
+      const saved = [...view.items, ...view.waiting, ...view.away];
       pruneLocal(saved);
       pruneOnline(saved, view.held);
       prune(saved.filter((item) => item.kind === "stopwatch").map((item) => item.id));
@@ -217,8 +218,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
           </div>
         );
       })}
-      {view.waiting.map((item) =>
-        // Waiting for room, it isn't drawn, but its alarms still ring.
+      {[...view.waiting, ...view.away].map((item) =>
+        // Waiting for room or put away with another Scene, it isn't drawn,
+        // but its alarms still ring.
         isLocal(item.kind) && worksUnseen(item.kind) ? (
           <div key={item.id} hidden>
             <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />

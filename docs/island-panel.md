@@ -13,7 +13,7 @@ Click the Island and it opens to the full panel, 400 wide:
 - **Quick tiles**:
   - **Do Not Disturb**: turns it on or off. It says "On", "Off", or "Waiting for Windows" while Windows hasn't answered.
   - **Timer**: press it and it offers 5, 10 or 25. Pick one and a timer starts.
-  - **Scene**: shows the current Scene and its keys. It is built, and appears once Scenes are in the app.
+  - **Scene**: shows the current Scene and its keys. Press it and Settings opens at Scenes.
 - Esc closes it. So does a click anywhere else. The arrow keys move between its controls, Space or Enter presses one.
 - A click on a control never opens or closes the panel.
 - With a finger: the first tap opens the hover level, the second the panel.

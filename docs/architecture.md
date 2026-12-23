@@ -1221,9 +1221,29 @@ defaults (Desktop, Light or Dark as Windows says, Glass, App) sit on
 primitive is written out; an alias into another collection stays a `var()`.
 Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
-with its own `data-tone`. The Scene goes on the root element only: the app
-sets `data-scene="focus"` there today, which keeps the teal it had before
-Scenes, until the Scenes step switches it.
+with its own `data-tone`. The Scene goes on the root element: every page
+follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+
+## Scenes
+
+`kaleo_core::scenes` has the rules, `src-tauri/src/scenes/win.rs` puts one
+on. What is on screen is always the settings' own `apps.pinned` and
+`widgets`, so no other part needs to know about Scenes, and a change made
+while one is on is that Scene's. A switch puts both away under the Scene
+that was on (or as the user's Desktop) and takes out the next one's, in one
+write of settings.json by its one writer; what was written is then given to
+the apps service, the widgets, Do Not Disturb and the pages.
+
+- **Widgets put away aren't removed.** Their numbers are never given to
+  another widget (`WidgetLayout::above`), what they keep stays, and those
+  that ring, remind or tint the screen go on, unseen, as one that waits for
+  room does.
+- **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
+  puts it back. Leaving the Scene does too, unless it was on before or the
+  user has switched it since (`SceneQuiet`).
+- **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
+  which sleeps until a press. They are given back while a full-screen app
+  is in front. One that another app has is shown as such in Settings.
 
 ## Files on disk
 

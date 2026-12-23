@@ -15,6 +15,7 @@ use tauri_specta::{Builder, Event, collect_commands, collect_events};
 use crate::library;
 #[cfg(windows)]
 use crate::menu;
+use crate::scenes;
 use crate::settings_window;
 use crate::update;
 
@@ -1566,6 +1567,9 @@ pub struct WidgetsView {
     /// not in `items`. They keep their dock tile, what they do and what they
     /// chose.
     pub waiting: Vec<WaitingWidget>,
+    /// Widgets put away with the Desktop or another Scene: what they keep
+    /// stays, and those that ring or remind still do.
+    pub away: Vec<WaitingWidget>,
 }
 
 /// A widget no place on the desktop is free for. It comes back by itself.
@@ -6483,6 +6487,11 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         settings_window::close_settings,
         settings_window::copy_diagnostics,
         settings_window::open_license,
+        scenes::read_scenes,
+        scenes::switch_scene,
+        scenes::set_scene_quiet,
+        scenes::set_scene_keys,
+        scenes::open_scenes,
         library::read_library,
         library::add_from_library,
         library::remove_waiting,
@@ -6526,6 +6535,7 @@ fn events() -> tauri_specta::Events {
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,
+        crate::scenes::ScenesChanged,
         SearchIconsAdded,
         SearchIndexChanged,
         SolidChanged,

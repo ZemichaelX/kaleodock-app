@@ -281,6 +281,7 @@ pub fn run() -> ExitCode {
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
+    crate::scenes::configure(&settings.scenes);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -586,6 +587,7 @@ fn build_and_run(
             }
             startup::mark("setup_done");
             crate::shortcut::start(app.handle());
+            crate::scenes::start(app.handle());
             crate::update::start(app.handle());
             if let Some(signals) = signals {
                 listen(app.handle().clone(), signals);

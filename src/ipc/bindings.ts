@@ -789,6 +789,16 @@ export const commands = {
 	copyDiagnostics: (options?: InvokeOptions) => __TAURI_INVOKE<void>("copy_diagnostics", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
+	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */
+	readScenes: (options?: InvokeOptions) => __TAURI_INVOKE<ScenesView_Serialize>("read_scenes", undefined, options),
+	/**  Switches to a Scene, or back to the Desktop for `null`. */
+	switchScene: (scene: SceneName | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("switch_scene", { scene }, options),
+	/**  Whether a Scene turns Do Not Disturb on. */
+	setSceneQuiet: (scene: SceneName, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_quiet", { scene, on }, options),
+	/**  Alt+1 to Alt+7 and Alt+0, on or off. */
+	setSceneKeys: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_scene_keys", { on }, options),
+	/**  The Settings window at its Scenes page, for the Island's Scene tile. */
+	openScenes: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_scenes", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */
 	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
@@ -841,6 +851,7 @@ export const events = {
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
 	referenceChanged: makeEvent<ReferenceChanged, ReferenceChanged>("reference-changed"),
 	rulerChanged: makeEvent<RulerChanged, RulerChanged>("ruler-changed"),
+	scenesChanged: makeEvent<ScenesChanged_Serialize, ScenesChanged_Deserialize>("scenes-changed"),
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
@@ -3939,6 +3950,47 @@ export type RouterView_Serialize = {
 /**  The user measured something. */
 export type RulerChanged = MeasureView;
 
+export type SceneName = "focus" | "game" | "stream" | "chill" | "night" | "code" | "create";
+
+export type SceneView = {
+	id: SceneName,
+	/**  It turns Do Not Disturb on. */
+	quiet: boolean,
+};
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged = ScenesChanged_Serialize | ScenesChanged_Deserialize;
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged_Deserialize = ScenesView_Deserialize;
+
+/**  Another Scene is on, or a setting of theirs changed. */
+export type ScenesChanged_Serialize = ScenesView_Serialize;
+
+export type ScenesView = ScenesView_Serialize | ScenesView_Deserialize;
+
+export type ScenesView_Deserialize = {
+	/**  The Scene that is on; `null` for the Desktop. */
+	on?: SceneName | null,
+	/**  In the order of their keys, Alt+1 to Alt+7. */
+	scenes: SceneView[],
+	/**  Alt+1 to Alt+7 and Alt+0 switch. */
+	keys: boolean,
+	/**  The numbers whose key another app has. */
+	taken: number[],
+};
+
+export type ScenesView_Serialize = {
+	/**  The Scene that is on; `null` for the Desktop. */
+	on: SceneName | null,
+	/**  In the order of their keys, Alt+1 to Alt+7. */
+	scenes: SceneView[],
+	/**  Alt+1 to Alt+7 and Alt+0 switch. */
+	keys: boolean,
+	/**  The numbers whose key another app has. */
+	taken: number[],
+};
+
 /**  A screen whose brightness can be set (Brightness). */
 export type ScreenView = {
 	id: number,
@@ -4804,6 +4856,11 @@ export type WidgetsView = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  Widgets put away with the Desktop or another Scene: what they keep
+	 *  stays, and those that ring or remind still do.
+	 */
+	away: WaitingWidget[],
 };
 
 /**

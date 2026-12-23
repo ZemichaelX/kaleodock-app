@@ -1,0 +1,183 @@
+//! Scenes: what the pages can ask for, and what puts one on ([`win`]). The
+//! rules are `kaleo_core::scenes`.
+//!
+//! Every page follows [`ScenesChanged`]: the Scene's accent is Figma's
+//! Scene mode, `data-scene` on the page's root (`src/scenes/follow.ts`).
+
+use kaleo_core::scenes::{SceneId, ScenesSettings};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use tauri_specta::Event;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::{
+    away, by_hand, configure, fullscreen, heard_quiet, on, set_keys, set_quiet, start, switch,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SceneName {
+    Focus,
+    Game,
+    Stream,
+    Chill,
+    Night,
+    Code,
+    Create,
+}
+
+impl From<SceneId> for SceneName {
+    fn from(id: SceneId) -> Self {
+        match id {
+            SceneId::Focus => Self::Focus,
+            SceneId::Game => Self::Game,
+            SceneId::Stream => Self::Stream,
+            SceneId::Chill => Self::Chill,
+            SceneId::Night => Self::Night,
+            SceneId::Code => Self::Code,
+            SceneId::Create => Self::Create,
+        }
+    }
+}
+
+impl From<SceneName> for SceneId {
+    fn from(name: SceneName) -> Self {
+        match name {
+            SceneName::Focus => Self::Focus,
+            SceneName::Game => Self::Game,
+            SceneName::Stream => Self::Stream,
+            SceneName::Chill => Self::Chill,
+            SceneName::Night => Self::Night,
+            SceneName::Code => Self::Code,
+            SceneName::Create => Self::Create,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SceneView {
+    pub id: SceneName,
+    /// It turns Do Not Disturb on.
+    pub quiet: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ScenesView {
+    /// The Scene that is on; `null` for the Desktop.
+    pub on: Option<SceneName>,
+    /// In the order of their keys, Alt+1 to Alt+7.
+    pub scenes: Vec<SceneView>,
+    /// Alt+1 to Alt+7 and Alt+0 switch.
+    pub keys: bool,
+    /// The numbers whose key another app has.
+    pub taken: Vec<u8>,
+}
+
+impl ScenesView {
+    fn new(scenes: &ScenesSettings, taken: &[u8]) -> Self {
+        Self {
+            on: scenes.on.map(Into::into),
+            scenes: SceneId::ALL
+                .into_iter()
+                .map(|id| SceneView {
+                    id: id.into(),
+                    quiet: scenes.scene(id).quiet,
+                })
+                .collect(),
+            keys: scenes.keys,
+            taken: taken.to_vec(),
+        }
+    }
+}
+
+/// Another Scene is on, or a setting of theirs changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct ScenesChanged(pub ScenesView);
+
+/// A page asks once, as it starts, then follows [`ScenesChanged`].
+#[tauri::command]
+#[specta::specta]
+pub fn read_scenes() -> ScenesView {
+    #[cfg(windows)]
+    {
+        win::view()
+    }
+    #[cfg(not(windows))]
+    {
+        ScenesView::new(&ScenesSettings::default(), &[])
+    }
+}
+
+/// Switches to a Scene, or back to the Desktop for `null`.
+#[tauri::command]
+#[specta::specta]
+pub fn switch_scene(scene: Option<SceneName>) {
+    #[cfg(windows)]
+    switch(scene.map(Into::into), "asked for in Kaleo");
+    #[cfg(not(windows))]
+    let _ = scene;
+}
+
+/// Whether a Scene turns Do Not Disturb on.
+#[tauri::command]
+#[specta::specta]
+pub fn set_scene_quiet(scene: SceneName, on: bool) {
+    #[cfg(windows)]
+    set_quiet(scene.into(), on);
+    #[cfg(not(windows))]
+    let _ = (scene, on);
+}
+
+/// Alt+1 to Alt+7 and Alt+0, on or off.
+#[tauri::command]
+#[specta::specta]
+pub fn set_scene_keys(on: bool) {
+    #[cfg(windows)]
+    set_keys(on);
+    #[cfg(not(windows))]
+    let _ = on;
+}
+
+/// The Settings window at its Scenes page, for the Island's Scene tile.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands arguments over by value.
+pub fn open_scenes(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    crate::settings_window::open_scenes(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_sees_the_scenes_in_the_order_of_their_keys() {
+        let mut scenes = ScenesSettings {
+            on: Some(SceneId::Night),
+            ..ScenesSettings::default()
+        };
+        scenes.scene_mut(SceneId::Focus).quiet = true;
+        let view = ScenesView::new(&scenes, &[3]);
+        assert_eq!(view.on, Some(SceneName::Night));
+        assert_eq!(view.taken, [3]);
+        let ids: Vec<SceneId> = view.scenes.iter().map(|one| one.id.into()).collect();
+        assert_eq!(ids, SceneId::ALL);
+        let quiet: Vec<SceneName> = view
+            .scenes
+            .iter()
+            .filter(|one| one.quiet)
+            .map(|one| one.id)
+            .collect();
+        assert_eq!(
+            quiet,
+            [SceneName::Focus, SceneName::Stream, SceneName::Night]
+        );
+    }
+}

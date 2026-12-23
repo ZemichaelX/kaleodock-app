@@ -831,6 +831,7 @@ impl DockController {
                 info!(open, "dock: a full-screen app opened or closed");
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
+                crate::scenes::fullscreen(open);
                 crate::notifications::fullscreen(open);
                 crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
                 crate::widgets::sight_changed(Change::Fullscreen(open));

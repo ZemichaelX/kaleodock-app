@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "toast",
-  "description": "The toast's window: listen to core events, read the toast that shows, say where its box is, answer with one of its buttons, say its time ran out or it was dismissed, give the keyboard back, and read solid or glass. Nothing else.",
+  "description": "The toast's window: listen to core events, read the toast that shows, say where its box is, answer with one of its buttons, say its time ran out or it was dismissed, give the keyboard back, and read solid or glass and which Scene is on. Nothing else.",
   "windows": [
     "toast"
   ],
@@ -9,6 +9,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-solid",
+    "allow-read-scenes",
     "allow-toast-action",
     "allow-toast-dismiss",
     "allow-toast-done",
