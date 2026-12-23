@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
 import { useFirstFocus } from "../notifications/focus";
@@ -44,6 +44,18 @@ export default function LanguagePanel({ core, onPicked, takeFocus = false }: Lan
   // focus itself once its layouts are drawn (src/notifications/focus.ts):
   // the active layout, the group's one tab stop.
   useFirstFocus(root, takeFocus, view.layouts.length > 0);
+  // Five layouts show and more scroll: the list opens with the active one
+  // in sight, wherever it is in Windows' order (KD-104). Once, when the
+  // layouts are first drawn; a switch made while the list is open moves
+  // the tick, not the list under the pointer.
+  const listed = view.layouts.length > 0;
+  useEffect(() => {
+    if (!listed) return;
+    const row = root.current?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]');
+    // `nearest`: a row already in sight stays where it is. (A page
+    // without layout, as in the tests' browser, has no such call.)
+    if (row && "scrollIntoView" in row) row.scrollIntoView({ block: "nearest" });
+  }, [listed]);
   return (
     <div ref={root} className="language-list kd-glass">
       <div className="language-head">

@@ -22,7 +22,7 @@ Rules:
 
 - Read only. Kaleo changes nothing there or anywhere else for this.
 - Event driven. Kaleo asks Windows to say when that key changes (`RegNotifyChangeKeyValue`) and reads it then. Nothing is polled. The 3 seconds are one wait, started when the last app lets go.
-- A record left open from before Windows last started shows no dot. After a power cut Windows never closes the record of what was in use, and nothing from before a restart can still be in use.
+- A record left open by a power cut shows no dot. After one, Windows never closes the record of what was in use. A record is taken for that only when both hold: its start looks older than this run of Windows, and its program is not running now. The clock alone is not believed, because a missing dot is worse than one too many: on a PC whose clock was wrong and was then set right, a true record can look older than Windows' start (KD-095). So Windows' start is worked out at every read, from the clock and the uptime of that moment, never kept; and for a record that still looks older, the programs that run are looked at once (their paths; a Store app is found by its package's folder). If that look fails, the record counts.
 - App names are shown, never logged. The log has one line per change with the number of dots.
 - Names: a program's own description ("Google Chrome"), else its file name; a Store app's name as the Start menu has it, else its package's name.
 - No admin rights, nothing online.
@@ -45,6 +45,7 @@ Rules:
 - While one of Kaleo's own windows is in front (the dock was clicked, the list is open), the tile still speaks of the last other app: that is the one the user goes back to, and the one a pick is meant for.
 - The log has how many layouts there are and whether one is active. No names.
 
+- The list opens with the active layout in sight: with more than five layouts it scrolls to it (KD-104). A switch made while the list is open moves the tick, not the list.
 - In the dock's panel the list follows the bell list's two rules (docs/notifications.md): it is never taller than the room beside the dock (five layouts show, more scroll, fewer on a short screen), and opened from the keyboard the active layout takes the focus once the list is read. Up and Down move between layouts, Home and End go to the ends.
 
 Code: `crates/core/src/language.rs` (the rules, tested), `crates/core/src/win/language.rs` (the read, the switch and the watch), `src-tauri/src/language.rs` (run time), `src/language/` (the tile and the list).

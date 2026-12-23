@@ -217,6 +217,40 @@ describe("LanguagePanel", () => {
     expect(rows).toContain("overflow-y: auto");
   });
 
+  describe("with more layouts than fit (KD-104)", () => {
+    const MANY: Layout[] = ["DEU", "ESP", "ITA", "NLD", "POL", "SVE"].map((short, at) => ({
+      id: 100 + at,
+      short,
+      region: "",
+      badge: short.slice(0, 2),
+      name: `Language ${short}`,
+      keyboard: "",
+    }));
+    const scrolled: { row: string | null; block: string | undefined }[] = [];
+    const scrollIntoView = function (this: HTMLElement, options?: ScrollIntoViewOptions) {
+      scrolled.push({ row: this.getAttribute("aria-label"), block: options?.block });
+    };
+
+    it("opens with the active layout in sight, wherever it is in the list", async () => {
+      scrolled.length = 0;
+      const had = Object.getOwnPropertyDescriptor(Element.prototype, "scrollIntoView");
+      Object.defineProperty(Element.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+      try {
+        // Seven layouts, the last one active: it is below the five that show.
+        const fake = fakeCore({ layouts: [...MANY, FRENCH], active: FRENCH.id });
+        render(<LanguagePanel core={fake.core} />);
+        await settle();
+        expect(scrolled).toEqual([{ row: "French (France), AZERTY", block: "nearest" }]);
+        // A switch while the list is open moves the tick, not the list.
+        await tell(fake, { layouts: [...MANY, FRENCH], active: MANY[0]?.id ?? 0 });
+        expect(scrolled).toHaveLength(1);
+      } finally {
+        if (had) Object.defineProperty(Element.prototype, "scrollIntoView", had);
+        else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+    });
+  });
+
   it("is one stop for Tab, and the arrows move between layouts", async () => {
     const fake = fakeCore({ ...THREE, active: AMHARIC.id });
     render(<LanguagePanel core={fake.core} />);
