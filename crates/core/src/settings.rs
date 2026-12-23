@@ -24,7 +24,7 @@ mod known;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 14;
+pub const SETTINGS_VERSION: u32 = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -371,8 +371,9 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("glass")
             .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
     }
-    if from < 14 {
-        // v14 lets the dock stand on any screen edge: the bottom, where it
+    // v14 is the Scenes' and v15 the wallpapers', which land before this.
+    if from < 16 {
+        // v16 lets the dock stand on any screen edge: the bottom, where it
         // has been until now.
         if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
             dock.entry("edge").or_insert_with(|| "bottom".into());
@@ -1115,7 +1116,7 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":14,"taskbar":{"mode":"full"},"dock":{"edge":"bottom","size":"m","reserveSpace":true,
+            br#"{"version":16,"taskbar":{"mode":"full"},"dock":{"edge":"bottom","size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
@@ -1276,14 +1277,25 @@ mod tests {
         assert_eq!(from, 12);
         assert!(settings.apps.pinned.len() >= 3);
         assert!(settings.widgets.items.len() >= 2);
-        // Everything the v12 file held is still there, as it was.
-        let now = serde_json::to_value(&settings)?;
-        for (key, value) in doc.as_object().ok_or("not an object")? {
-            if key != "version" {
-                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
-            }
-        }
+        // Everything the v12 file held is still there, as it was. A part
+        // may have gained fields since (the dock its edge).
+        let mut before = doc;
+        before["version"] = SETTINGS_VERSION.into();
+        kept(&before, &serde_json::to_value(&settings)?, "settings");
         Ok(())
+    }
+
+    /// Checks that `now` still has every field of `before`, at any depth,
+    /// with the same value.
+    fn kept(before: &Value, now: &Value, name: &str) {
+        let (Value::Object(before), Value::Object(now)) = (before, now) else {
+            assert_eq!(now, before, "{name} changed on the way up");
+            return;
+        };
+        for (key, value) in before {
+            let name = format!("{name}.{key}");
+            kept(value, now.get(key).unwrap_or(&Value::Null), &name);
+        }
     }
 
     #[test]
@@ -1303,16 +1315,20 @@ mod tests {
     #[test]
     fn a_dock_from_before_it_could_move_is_on_the_bottom_edge() -> TestResult {
         let mut doc = serde_json::to_value(Settings::default())?;
-        doc["version"] = 13.into();
         doc["dock"]
             .as_object_mut()
             .ok_or("no dock")?
             .remove("edge")
             .ok_or("no edge")?;
-        let (settings, from) = migrate(doc)?;
-        assert_eq!(from, 13);
-        assert_eq!(settings, Settings::default());
-        assert_eq!(settings.dock.edge, Edge::Bottom);
+        for before in [13, 14, 15] {
+            doc["version"] = before.into();
+            let (settings, from) = migrate(doc.clone())?;
+            assert_eq!(from, before);
+            assert_eq!(settings, Settings::default());
+            assert_eq!(settings.dock.edge, Edge::Bottom);
+        }
+        // The file of the last version that shipped to testers.
+        assert_eq!(parse(V12.as_bytes())?.dock.edge, Edge::Bottom);
         Ok(())
     }
 
