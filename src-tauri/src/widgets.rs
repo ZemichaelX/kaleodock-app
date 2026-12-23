@@ -231,7 +231,7 @@ fn read_calendar() -> CalendarView {
     let calendar = desktop_layer::calendar();
     let format = clock::format();
     CalendarView {
-        locale: format.locale,
+        locale: format.page_locale(),
         first_day: calendar.first_day,
         first_week: calendar.first_week,
         hour12: format.hour12,

@@ -8,6 +8,15 @@ const LOG_LINES: usize = 200;
 const WATCHDOG_LOG_LINES: usize = 40;
 const LOG_WRITTEN_WITHIN: std::time::Duration = std::time::Duration::from_millis(500);
 
+#[cfg(windows)]
+use crate::local::clipboard::put;
+
+/// The app only runs on Windows; elsewhere it is only built for its tests.
+#[cfg(not(windows))]
+fn put(_: &str) -> Result<(), &'static str> {
+    Err("no clipboard here")
+}
+
 fn sections<R: Runtime>(app: &AppHandle<R>) -> Vec<Section> {
     let data_dir = taskbar_guard::paths::data_dir();
     let package = app.package_info();
@@ -66,7 +75,7 @@ pub fn copy_to_clipboard<R: Runtime>(app: &AppHandle<R>) {
             crate::logging::flush(LOG_WRITTEN_WITHIN);
             let profile = std::env::var("USERPROFILE").ok();
             let text = render(&sections(&app), profile.as_deref());
-            match arboard::Clipboard::new().and_then(|mut clipboard| clipboard.set_text(text)) {
+            match put(&text) {
                 Ok(()) => tracing::info!("diagnostics copied"),
                 Err(err) => tracing::warn!(%err, "could not copy diagnostics"),
             }

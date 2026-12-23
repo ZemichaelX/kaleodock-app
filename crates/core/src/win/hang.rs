@@ -95,6 +95,54 @@ impl Shared {
 
 static SHARED: OnceLock<Shared> = OnceLock::new();
 
+/// When the dock was first on screen (µs since the detector's epoch, at
+/// least 1); 0 until then.
+static FIRST_SHOWN_US: AtomicU64 = AtomicU64::new(0);
+
+/// The dock is on screen for the first time. A stall that began before
+/// this is start time: no one could touch the dock yet, and Windows'
+/// taskbar was still there. Its report says so, and the stall file gets
+/// this line with how long the start took, which CI holds to the start
+/// limit (scripts/ci/ui-stalls.ps1).
+pub fn first_shown(start_ms: Option<u64>) {
+    let Some(shared) = SHARED.get() else {
+        return;
+    };
+    if FIRST_SHOWN_US
+        .compare_exchange(
+            0,
+            shared.now_us().max(1),
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        )
+        .is_err()
+    {
+        return;
+    }
+    let line = start_ms.map_or_else(
+        || "dock: first shown".to_owned(),
+        |ms| format!("dock: first shown, {ms} ms after the start"),
+    );
+    if let Some(path) = &shared.stall_file
+        && let Err(err) = add_to_stall_file(path, &line)
+    {
+        warn!(%err, "ui: could not write the stall file");
+    }
+}
+
+/// A report of a stall that began (at `start`, µs) before the dock was
+/// first on screen says so on its first line.
+fn tagged(report: String, start: u64) -> String {
+    let shown = FIRST_SHOWN_US.load(Ordering::SeqCst);
+    if shown != 0 && start >= shown {
+        return report;
+    }
+    match report.split_once('\n') {
+        Some((first, rest)) => format!("{first} (before the dock's first show)\n{rest}"),
+        None => format!("{report} (before the dock's first show)"),
+    }
+}
+
 /// An unnamed auto-reset event.
 struct Event(OwnedHandle);
 
@@ -264,7 +312,10 @@ fn ping(shared: &Shared, took: u64) -> bool {
         }
         if at_ms == STILL_STUCK_MS {
             let ms = shared.now_us().saturating_sub(took) / 1000;
-            log(shared, &stall.report(StallReport::StillStuck(ms)));
+            log(
+                shared,
+                &tagged(stall.report(StallReport::StillStuck(ms)), took),
+            );
         } else {
             let at = shared.now_us().saturating_sub(took) / 1000;
             let lines = take_stack(shared);
@@ -297,7 +348,10 @@ fn ping(shared: &Shared, took: u64) -> bool {
         .saturating_sub(start)
         / 1000;
     if ms >= STALL_MS {
-        log(shared, &stall.report(StallReport::Answered(ms)));
+        log(
+            shared,
+            &tagged(stall.report(StallReport::Answered(ms)), start),
+        );
     }
     true
 }

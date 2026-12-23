@@ -6,6 +6,8 @@ pub mod activity;
 pub mod bluetooth;
 pub mod capacity;
 pub mod claude;
+#[cfg(windows)]
+pub mod clipboard;
 pub mod clips;
 pub mod com;
 pub mod cover;

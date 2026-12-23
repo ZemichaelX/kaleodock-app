@@ -16,6 +16,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::{
+    ASSOCF_INIT_IGNOREUNKNOWN, ASSOCF_IS_PROTOCOL, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW,
     BHID_EnumItems, FOLDERID_UserPinned, IEnumShellItems, IShellDispatch4, IShellItem, IShellItem2,
     IShellItemImageFactory, IShellLinkW, KF_FLAG_DEFAULT, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
     SHCreateItemFromIDList, SHCreateItemFromParsingName, SHELLEXECUTEINFOW, SHGetKnownFolderPath,
@@ -353,6 +354,26 @@ pub(super) fn execute(
     };
     // SAFETY: `info` and the strings it points to outlive the call.
     unsafe { ShellExecuteExW(&raw mut info) }
+}
+
+/// Whether an app on this PC opens links that start with `scheme`.
+#[must_use]
+pub fn has_app_for(scheme: &str) -> bool {
+    let scheme = HSTRING::from(scheme);
+    let mut length = 0;
+    // SAFETY: a string that outlives the call; with no buffer, only the
+    // name's length is written.
+    let found = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL | ASSOCF_INIT_IGNOREUNKNOWN,
+            ASSOCSTR_FRIENDLYAPPNAME,
+            &scheme,
+            None,
+            None,
+            &raw mut length,
+        )
+    };
+    found.is_ok() && length > 1
 }
 
 /// Starts an app the way its pin or window says, falling back to what else
