@@ -3,6 +3,7 @@
 //! long while Explorer hangs: never on a thread the user waits for.
 
 use std::io;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::ERROR_SUCCESS;
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
@@ -19,7 +20,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
-use super::{Background, Screen, Slides, Walls};
+use super::{Background, Screen, Slides, Walls, same};
+
+/// How long Windows gets to take a change over. It needs about 300 ms on
+/// GitHub's Windows Server 2025, and says it is done before that.
+const TAKES: Duration = Duration::from_secs(2);
+const LOOK_EVERY: Duration = Duration::from_millis(20);
 
 /// Windows' wallpaper on this thread.
 #[derive(Debug)]
@@ -61,6 +67,19 @@ impl WindowsWalls {
         Ok(screens)
     }
 
+    /// Whether a picture for every screen is on its way: Windows names it
+    /// at once for all of them, and a moment later for each. With another
+    /// one on each screen, or a slideshow, it names none for all.
+    fn changing(&self) -> io::Result<bool> {
+        // SAFETY: a plain getter on a live object; no id asks for all.
+        let every = take(unsafe { self.0.GetWallpaper(PCWSTR::null()) }?);
+        Ok(!every.is_empty()
+            && self
+                .screens()?
+                .iter()
+                .any(|screen| !same(&screen.file, &every)))
+    }
+
     /// Windows' slideshow, while one is on.
     fn slides(&self) -> io::Result<Option<Slides>> {
         // SAFETY: a plain getter on a live object.
@@ -99,6 +118,9 @@ impl WindowsWalls {
 
 impl Walls for WindowsWalls {
     fn read(&self) -> io::Result<Background> {
+        // Another process may have ended in the middle of a change. One that
+        // never comes is as good as none.
+        until(|| Ok(!self.changing()?))?;
         // SAFETY: a plain getter on a live object.
         let position = unsafe { self.0.GetPosition() }?;
         // SAFETY: as above.
@@ -119,7 +141,7 @@ impl Walls for WindowsWalls {
             .map_or(PCWSTR::null(), |id| PCWSTR(id.as_ptr()));
         // SAFETY: both strings outlive the call; no id means every screen.
         unsafe { self.0.SetWallpaper(id, &HSTRING::from(file)) }?;
-        Ok(())
+        came(until(|| Ok(!self.changing()?))?)
     }
 
     fn show_colour(&self) -> io::Result<()> {
@@ -154,7 +176,32 @@ impl Walls for WindowsWalls {
         });
         // SAFETY: a plain setter on a live object.
         unsafe { self.0.SetSlideshowOptions(options, slides.every_ms) }?;
+        came(until(|| Ok(self.slides()?.is_some()))?)
+    }
+}
+
+/// Looks until it is so, or [`TAKES`] is over: whether it is.
+fn until(so: impl Fn() -> io::Result<bool>) -> io::Result<bool> {
+    let start = Instant::now();
+    loop {
+        if so()? {
+            return Ok(true);
+        }
+        if start.elapsed() >= TAKES {
+            return Ok(false);
+        }
+        std::thread::sleep(LOOK_EVERY);
+    }
+}
+
+fn came(yes: bool) -> io::Result<()> {
+    if yes {
         Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "Windows took the change but doesn't show it",
+        ))
     }
 }
 
@@ -245,48 +292,19 @@ mod tests {
         PathBuf::from(files[at].to_str().unwrap().trim_start_matches(r"\\?\"))
     }
 
-    /// What Windows says it shows, from the moment of each change on: every
-    /// answer that differs from the last, with its time.
-    fn timings(walls: &WindowsWalls, one: &str, two: &str, folder: &Path) {
-        type Step<'a> = (&'a str, Box<dyn Fn() -> io::Result<()> + 'a>);
-        let id = walls.screens().unwrap()[0].id.clone();
-        let own = picture("focus").to_str().unwrap().to_owned();
-        let slides = Slides {
-            items: vec![folder.to_str().unwrap().to_owned()],
-            shuffle: false,
-            every_ms: 600_000,
+    /// Not a test: the process that `windows_gives_back_what_it_had` starts,
+    /// which ends as soon as Windows has taken its change.
+    #[test]
+    fn shows_one_and_ends() {
+        let Some(file) = std::env::var_os("KALEO_SHOW_AND_END") else {
+            return;
         };
-        let steps: [Step; 7] = [
-            ("one, every screen", Box::new(|| walls.show(None, one))),
-            (
-                "two, by its screen",
-                Box::new(|| walls.show(Some(&id), two)),
-            ),
-            ("ours, every screen", Box::new(|| walls.show(None, &own))),
-            ("a colour", Box::new(|| walls.show_colour())),
-            ("one, after a colour", Box::new(|| walls.show(None, one))),
-            ("a slideshow", Box::new(|| walls.start_slides(&slides))),
-            ("two, after a slideshow", Box::new(|| walls.show(None, two))),
-        ];
-        for (what, step) in &steps {
-            let start = std::time::Instant::now();
-            let came = step();
-            let mut said = Vec::new();
-            let mut last = String::new();
-            while start.elapsed().as_millis() < 4000 {
-                // SAFETY: no id asks about every screen.
-                let every = unsafe { walls.0.GetWallpaper(PCWSTR::null()) }.map(take);
-                let now = format!("{:?} every: {every:?}", walls.read());
-                if now != last {
-                    said.push(format!("{} ms: {now}", start.elapsed().as_millis()));
-                    last = now;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-            let said = format!("{what}: {came:?}\n  {}\n", said.join("\n  "));
-            // Past the test's own capture, so a run that passes shows it too.
-            std::io::Write::write_all(&mut io::stderr(), said.as_bytes()).unwrap();
-        }
+        // SAFETY: this thread's first COM call.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let walls = WindowsWalls::new().unwrap();
+        // SAFETY: the string outlives the call; no id means every screen.
+        unsafe { walls.0.SetWallpaper(PCWSTR::null(), &HSTRING::from(&file)) }.unwrap();
+        std::process::exit(0);
     }
 
     /// The real thing, one kind of background after the other. It changes
@@ -328,12 +346,23 @@ mod tests {
             (before, after, back)
         };
 
-        timings(&walls, &file("one.jpg"), &file("two.jpg"), dir.path());
-
         walls.show(None, &file("one.jpg")).unwrap();
         walls.set_position(3).unwrap();
         let (before, after, back) = round("a picture that fits");
         assert_eq!((after, back), (before, Back::Done));
+
+        // A crash right after a change: what is read then still holds later.
+        walls.show(None, &file("one.jpg")).unwrap();
+        let ended = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "wallpaper::windows::tests::shows_one_and_ends"])
+            .env("KALEO_SHOW_AND_END", file("two.jpg"))
+            .status()
+            .unwrap();
+        assert!(ended.success());
+        let read = walls.read().unwrap();
+        std::thread::sleep(TAKES);
+        assert_eq!(walls.read().unwrap(), read);
+        assert_eq!(read.screens[0].file, file("two.jpg"));
 
         walls.show_colour().unwrap();
         let (before, after, _) = round("a colour");

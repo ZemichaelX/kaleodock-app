@@ -12,6 +12,11 @@ Through Windows' documented `IDesktopWallpaper` only
 (`crates/taskbar-guard/src/wallpaper.rs`, tested on every OS;
 `wallpaper/windows.rs` makes the calls).
 
+Windows takes a picture over about 300 ms after it accepted it, and until
+then names the old one for each screen. Kaleo waits for that, up to two
+seconds, before it reads or goes on, so a Scene's picture is never mistaken
+for the user's.
+
 - **Picked for the desktop**, from the library or the user's own folder: the
   user's change. It stays after quit, and Kaleo never sets one by itself. A
   library wallpaper is copied to `Pictures\Kaleo Dock` first, so Windows

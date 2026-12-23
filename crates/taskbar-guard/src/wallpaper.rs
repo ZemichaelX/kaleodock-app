@@ -74,14 +74,17 @@ pub enum Trouble {
 
 /// Windows' wallpaper. A seam, so the rules are tested on any OS.
 pub trait Walls {
+    /// What is there, once a change that is on its way has come.
+    ///
     /// # Errors
     /// Windows doesn't say.
     fn read(&self) -> io::Result<Background>;
     /// Shows a file on one screen, or on all of them, also ones that are
-    /// connected later. This ends a slideshow.
+    /// connected later. This ends a slideshow. Comes back when it is up,
+    /// as do the others.
     ///
     /// # Errors
-    /// Windows refused.
+    /// Windows refused, or doesn't show it in time.
     fn show(&self, screen: Option<&str>, file: &str) -> io::Result<()>;
     /// Shows the background colour alone, on every screen.
     ///
