@@ -28,6 +28,8 @@
     "allow-read-keep-awake",
     "allow-moments-switches",
     "allow-set-moments-switches",
+    "allow-island-next-event",
+    "allow-set-island-next-event",
     "allow-read-warm",
     "allow-read-sleep-timer",
     "allow-read-quiet-until",

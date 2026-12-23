@@ -2347,6 +2347,38 @@ pub struct AgendaView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgendaChanged(pub AgendaView);
 
+/// "Next event on the Island" was switched in Settings: on or off.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandNextEventChanged(pub bool);
+
+/// Whether the Island shows the next event of the user's calendar: the
+/// switch in Settings, on unless they turned it off.
+#[tauri::command]
+#[specta::specta]
+fn island_next_event() -> bool {
+    #[cfg(windows)]
+    return crate::island::next_event();
+    #[cfg(not(windows))]
+    true
+}
+
+/// "Next event on the Island" was switched: kept, the Island and the
+/// Settings page hear it, and the calendar is no longer read for the
+/// Island while it is off.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn set_island_next_event<R: Runtime>(app: AppHandle<R>, on: bool) {
+    #[cfg(windows)]
+    if crate::island::set_next_event(on)
+        && let Err(err) = IslandNextEventChanged(on).emit(&app)
+    {
+        tracing::warn!(%err, "island: the pages were not told of the switch");
+    }
+    #[cfg(not(windows))]
+    let _ = (app, on);
+}
+
 /// A city from the built-in list.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -6552,6 +6584,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         set_keep_awake_options,
         moments_switches,
         set_moments_switches,
+        island_next_event,
+        set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
         end_tray_icon_drag,
         open_hidden_icons,
@@ -6577,6 +6611,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
 fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
+        IslandNextEventChanged,
         AlarmAnswered,
         AlarmsRinging,
         AlarmsMissed,
