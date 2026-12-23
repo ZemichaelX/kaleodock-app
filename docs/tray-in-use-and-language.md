@@ -1,0 +1,58 @@
+# The tray's "in use" dots and the input language tile
+
+The hidden taskbar was the only place Windows showed two things: that an app is using the camera, the microphone or location, and which keyboard language is active. Kaleo shows both in the dock's tray, from Figma "Dock - taskbar parts" (section 461:27193 in file z9CWaJptH31WsgsGn3m8hi).
+
+Pictures of every state, Light and Dark: `docs/screenshots/tray/in-use-and-language-light.png` and `-dark.png` (top row: text layout; second row: the dock short of room; left column: a dock on a side edge).
+
+## The dots
+
+Design: "Tray privacy" 462:27378 and "Privacy flyout" 462:27415.
+
+- A dot and its icon for each of camera, microphone and location, while any app uses it and for 3 seconds after. With nothing in use there is no tile.
+- It is the first tile in the tray, before other apps' icons. Like the bell, it is not one of the tiles the user orders.
+- Resting the pointer on it shows "In use now": each sensor with the app that uses it. A click on the tile opens Windows' own privacy settings (`ms-settings:privacy`).
+
+Where it comes from: Windows keeps, for the signed-in user, when each app last started and stopped using each sensor. It is the record Windows' own Settings page reads:
+
+    HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\{webcam,microphone,location}
+
+A Store app is a key named by its package; other programs are under `NonPackaged`, named by their path. An app with a start (`LastUsedTimeStart`) and no stop (`LastUsedTimeStop` is 0) is using the sensor.
+
+Rules:
+
+- Read only. Kaleo changes nothing there or anywhere else for this.
+- Event driven. Kaleo asks Windows to say when that key changes (`RegNotifyChangeKeyValue`) and reads it then. Nothing is polled. The 3 seconds are one wait, started when the last app lets go.
+- A record left open from before Windows last started shows no dot. After a power cut Windows never closes the record of what was in use, and nothing from before a restart can still be in use.
+- App names are shown, never logged. The log has one line per change with the number of dots.
+- Names: a program's own description ("Google Chrome"), else its file name; a Store app's name as the Start menu has it, else its package's name.
+- No admin rights, nothing online.
+
+Code: `crates/core/src/privacy.rs` (the rules, tested), `crates/core/src/win/privacy.rs` (the read and the watch), `src-tauri/src/privacy.rs` (run time), `src/privacy/` (the tile and the flyout's content).
+
+## The language tile
+
+Design: "Tray language" 462:27428 and "Language flyout" 462:27482.
+
+- "ENG" over "US": the input language of the app in front. It is there only with more than one keyboard layout installed.
+- It sits after other apps' icons and before the tiles the user orders.
+- A click opens the list of installed layouts, in Windows' order, with a tick on the active one. A pick asks the app the user came from to type in that layout, as the language bar does, and closes the list. "Language settings" opens Windows' own page (`ms-settings:regionlanguage`).
+- Windows' own Win + Space is left alone. The tile follows it.
+
+Rules:
+
+- Kaleo installs, removes and reorders nothing. It shows Windows' list (`GetKeyboardLayoutList`) and posts Windows' own request to switch (`WM_INPUTLANGCHANGEREQUEST`) to the app's window.
+- Event driven. A hidden window hears the shell say that a window came to the front or that the input language changed (the shell hook), and the layouts are read then. Nothing is polled.
+- While one of Kaleo's own windows is in front (the dock was clicked, the list is open), the tile still speaks of the last other app: that is the one the user goes back to, and the one a pick is meant for.
+- The log has how many layouts there are and whether one is active. No names.
+
+Code: `crates/core/src/language.rs` (the rules, tested), `crates/core/src/win/language.rs` (the read, the switch and the watch), `src-tauri/src/language.rs` (run time), `src/language/` (the tile and the list).
+
+## Not yet tried on Windows
+
+None of the Windows calls have run on a real PC. To check first:
+
+1. The dots follow the camera, the microphone and location for a Store app and for a normal program, and go 3 seconds after.
+2. The app names in "In use now" read well.
+3. The tile's language follows Win + Space and a switch of window.
+4. A pick in the list switches the language of the app the user came from. If "Let me use a different input method for each app window" is off in Windows, the switch should hold for every app.
+5. A console window: Windows may name no layout for it, and the tile then names the first layout.

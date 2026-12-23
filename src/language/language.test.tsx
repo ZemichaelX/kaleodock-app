@@ -1,0 +1,202 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import LanguagePanel, { SHORTCUT } from "./LanguagePanel";
+import { LanguageTile } from "./LanguageTile";
+import { currentLayout } from "./languageCore";
+import type { LanguageListCore, LanguageView, Layout } from "./languageCore";
+
+const ENGLISH: Layout = {
+  id: 0x04090409,
+  short: "ENG",
+  region: "US",
+  badge: "EN",
+  name: "English (United States)",
+  keyboard: "US keyboard",
+};
+const AMHARIC: Layout = {
+  id: 0x045e045e,
+  short: "AMH",
+  region: "ET",
+  badge: "AM",
+  name: "Amharic",
+  keyboard: "Ethiopic, phonetic",
+};
+const FRENCH: Layout = {
+  id: 0x040c040c,
+  short: "FRA",
+  region: "FR",
+  badge: "FR",
+  name: "French (France)",
+  keyboard: "AZERTY",
+};
+const THREE: LanguageView = { layouts: [ENGLISH, AMHARIC, FRENCH], active: ENGLISH.id };
+
+function fakeCore(first: LanguageView | null = THREE) {
+  let hear: ((view: LanguageView) => void) | undefined;
+  const core = {
+    read: vi.fn(() => Promise.resolve(first)),
+    listen: vi.fn((listener: (view: LanguageView) => void) => {
+      hear = listener;
+      return Promise.resolve(() => {
+        hear = undefined;
+      });
+    }),
+    pick: vi.fn<(id: number) => void>(),
+    openSettings: vi.fn<() => void>(),
+  } satisfies LanguageListCore;
+  return { core, tell: (view: LanguageView) => hear?.(view) };
+}
+
+async function settle() {
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
+async function tell(fake: { tell: (view: LanguageView) => void }, view: LanguageView) {
+  await act(async () => {
+    fake.tell(view);
+    await Promise.resolve();
+  });
+}
+
+describe("currentLayout", () => {
+  it("is the active layout, or the first while Windows names none", () => {
+    expect(currentLayout({ layouts: [ENGLISH, FRENCH], active: FRENCH.id })).toBe(FRENCH);
+    expect(currentLayout({ layouts: [ENGLISH, FRENCH], active: null })).toBe(ENGLISH);
+    expect(currentLayout({ layouts: [ENGLISH, FRENCH] })).toBe(ENGLISH);
+    // One Windows no longer lists is not named.
+    expect(currentLayout({ layouts: [ENGLISH, FRENCH], active: 7 })).toBe(ENGLISH);
+  });
+
+  it("is nothing with one layout or none: there is nothing to choose", () => {
+    expect(currentLayout({ layouts: [ENGLISH], active: ENGLISH.id })).toBeNull();
+    expect(currentLayout({ layouts: [] })).toBeNull();
+  });
+});
+
+describe("LanguageTile", () => {
+  it("is not there with only one layout installed", async () => {
+    const fake = fakeCore({ layouts: [ENGLISH], active: ENGLISH.id });
+    const { container } = render(<LanguageTile core={fake.core} open={false} onOpen={vi.fn()} />);
+    await settle();
+    expect(container.querySelector(".tile-language")).toBeNull();
+  });
+
+  it("shows the active layout's language over its region, and follows a switch", async () => {
+    const fake = fakeCore();
+    render(<LanguageTile core={fake.core} open={false} onOpen={vi.fn()} />);
+    await settle();
+    const tile = screen.getByRole("button");
+    expect(tile.textContent).toBe("ENGUS");
+    expect(tile.getAttribute("aria-label")).toBe("Keyboard: English (United States), US keyboard");
+    // Win + Space in Windows: the core says so and the tile follows.
+    await tell(fake, { ...THREE, active: AMHARIC.id });
+    expect(tile.textContent).toBe("AMHET");
+  });
+
+  it("drops the second line for a language with no region", async () => {
+    const fake = fakeCore({ layouts: [{ ...ENGLISH, region: "" }, FRENCH], active: ENGLISH.id });
+    const { container } = render(<LanguageTile core={fake.core} open={false} onOpen={vi.fn()} />);
+    await settle();
+    expect(container.querySelector(".language-region")).toBeNull();
+    expect(screen.getByRole("button").textContent).toBe("ENG");
+  });
+
+  it("goes when the second layout is removed in Windows", async () => {
+    const fake = fakeCore();
+    const { container } = render(<LanguageTile core={fake.core} open={false} onOpen={vi.fn()} />);
+    await settle();
+    await tell(fake, { layouts: [ENGLISH], active: ENGLISH.id });
+    expect(container.querySelector(".tile-language")).toBeNull();
+  });
+
+  it("opens its list on a click, saying whether the keyboard did it, and shows itself open", async () => {
+    const fake = fakeCore();
+    const onOpen = vi.fn(() => Promise.resolve());
+    const { rerender } = render(<LanguageTile core={fake.core} open={false} onOpen={onOpen} />);
+    await settle();
+    const tile = screen.getByRole("button");
+    expect(tile.getAttribute("data-opener")).toBe("language");
+    expect(tile.hasAttribute("data-panel")).toBe(false);
+    fireEvent.click(tile, { detail: 1 });
+    expect(onOpen).toHaveBeenLastCalledWith(expect.objectContaining({ width: 0 }), false);
+    fireEvent.click(tile, { detail: 0 });
+    expect(onOpen).toHaveBeenLastCalledWith(expect.anything(), true);
+    rerender(<LanguageTile core={fake.core} open onOpen={onOpen} />);
+    expect(tile.getAttribute("data-panel")).toBe("open");
+    expect(tile.getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("LanguagePanel", () => {
+  it("lists every layout in Windows' order with the tick on the active one", async () => {
+    const fake = fakeCore();
+    const { container } = render(<LanguagePanel core={fake.core} />);
+    await settle();
+    const rows = screen.getAllByRole("radio");
+    expect(rows.map((row) => row.getAttribute("aria-label"))).toEqual([
+      "English (United States), US keyboard",
+      "Amharic, Ethiopic, phonetic",
+      "French (France), AZERTY",
+    ]);
+    expect(rows.map((row) => row.getAttribute("aria-checked"))).toEqual(["true", "false", "false"]);
+    expect(rows.map((row) => row.querySelector(".language-tick") !== null)).toEqual([true, false, false]);
+    expect([...container.querySelectorAll(".language-badge")].map((badge) => badge.textContent)).toEqual(["EN", "AM", "FR"]);
+    expect(screen.getByText("Keyboard")).toBeTruthy();
+    expect(screen.getByText(SHORTCUT)).toBeTruthy();
+  });
+
+  it("moves the tick when the language is switched while it is open", async () => {
+    const fake = fakeCore();
+    render(<LanguagePanel core={fake.core} />);
+    await settle();
+    await tell(fake, { ...THREE, active: FRENCH.id });
+    expect(screen.getAllByRole("radio").map((row) => row.getAttribute("aria-checked"))).toEqual(["false", "false", "true"]);
+  });
+
+  it("asks for the layout that was picked and closes", async () => {
+    const fake = fakeCore();
+    const onPicked = vi.fn();
+    render(<LanguagePanel core={fake.core} onPicked={onPicked} />);
+    await settle();
+    fireEvent.click(screen.getByRole("radio", { name: "Amharic, Ethiopic, phonetic" }));
+    expect(fake.core.pick).toHaveBeenCalledExactlyOnceWith(AMHARIC.id);
+    expect(onPicked).toHaveBeenCalledTimes(1);
+    // The tick waits for Windows to say the language changed.
+    expect(screen.getAllByRole("radio")[0]?.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("opens Windows' language settings from its last line and closes", async () => {
+    const fake = fakeCore();
+    const onPicked = vi.fn();
+    render(<LanguagePanel core={fake.core} onPicked={onPicked} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Language settings" }));
+    expect(fake.core.openSettings).toHaveBeenCalledTimes(1);
+    expect(fake.core.pick).not.toHaveBeenCalled();
+    expect(onPicked).toHaveBeenCalledTimes(1);
+  });
+
+  it("is one stop for Tab, and the arrows move between layouts", async () => {
+    const fake = fakeCore({ ...THREE, active: AMHARIC.id });
+    render(<LanguagePanel core={fake.core} />);
+    await settle();
+    const rows = screen.getAllByRole("radio");
+    expect(rows.map((row) => row.tabIndex)).toEqual([-1, 0, -1]);
+    const [first, second, third] = rows;
+    if (!first || !second || !third) throw new Error("three layouts are listed");
+    second.focus();
+    fireEvent.keyDown(second, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(third);
+    // No further than the last.
+    fireEvent.keyDown(third, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(third);
+    fireEvent.keyDown(third, { key: "Home" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "End" });
+    expect(document.activeElement).toBe(third);
+    fireEvent.keyDown(third, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(second);
+  });
+});
