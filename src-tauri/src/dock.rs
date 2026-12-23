@@ -243,9 +243,6 @@ struct DockController {
     /// The watch for a window over the dock, while the choice is "When a
     /// window is in the way" and the dock has taken over.
     in_the_way: Option<InTheWay>,
-    /// The hiding choice the menu's row brings back once it is turned on
-    /// again: the user's last one other than Never (Never if none yet).
-    last_hide: DockHide,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
@@ -374,12 +371,12 @@ pub fn save_hide(app: &AppHandle, hide: DockHide) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
             let mut settings = dock.settings;
-            settings.hide = hide;
+            settings.set_hide(hide);
             dock.apply_settings(settings);
         });
     });
     crate::settings_write::change("dock: hide", move |settings| {
-        settings.dock.hide = hide;
+        settings.dock.set_hide(hide);
     });
 }
 
@@ -553,7 +550,6 @@ pub fn start(
         clipped: None,
         autohide: AutoHide::new(settings.hide),
         in_the_way: None,
-        last_hide: settings.hide,
         slide: Slide::Still,
         slide_count: 0,
         holding: None,
@@ -1148,9 +1144,6 @@ impl DockController {
         let gap_only = settings.size == self.settings.size && !self.autohide.hidden();
         info!(?settings, "dock settings changed");
         self.settings = settings;
-        if settings.hide != DockHide::Never {
-            self.last_hide = settings.hide;
-        }
         self.auto_hide(Event::ModeChanged(settings.hide));
         self.watch_in_the_way();
         let from = self
@@ -1466,9 +1459,9 @@ impl DockController {
     }
 
     /// The hiding choice the menu's row sets: Never if it hides now, else
-    /// the user's last choice (KD-068).
-    fn toggled_hide(&self) -> DockHide {
-        self.settings.hide.toggled(self.last_hide)
+    /// the user's last choice, which settings.json keeps (KD-068).
+    const fn toggled_hide(&self) -> DockHide {
+        self.settings.toggled_hide()
     }
 
     /// Arms a one-shot check: the hide check (`hide`) or the reveal's rest

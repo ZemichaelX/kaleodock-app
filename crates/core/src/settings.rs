@@ -23,8 +23,10 @@ use crate::widgets::WidgetLayout;
 mod known;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
-/// shape changes.
-pub const SETTINGS_VERSION: u32 = 12;
+/// shape changes. Tonight's numbers (docs/lanes.md): glass 13, Scenes 14,
+/// wallpapers 15, dock edges 16, in the way 17. A version this build skips
+/// is one of those: a field it doesn't know is never in a file it reads.
+pub const SETTINGS_VERSION: u32 = 17;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -90,6 +92,11 @@ pub struct DockSettings {
     pub tray_order: TrayOrder,
     /// "Hide the dock automatically" (Figma "Dock - Auto-hide").
     pub hide: DockHide,
+    /// The last hiding choice other than Never: what the dock menu's row
+    /// turns hiding back on to, after a restart too (KD-068). Kept by
+    /// [`Self::set_hide`].
+    #[serde(default = "DockHide::first_choice")]
+    pub last_hide: DockHide,
 }
 
 /// When the dock hides itself.
@@ -122,6 +129,13 @@ impl DockHide {
             (Self::Never, last) => last,
             _ => Self::Never,
         }
+    }
+
+    /// The hiding choice the menu's row turns on before the user has made
+    /// one.
+    #[must_use]
+    pub const fn first_choice() -> Self {
+        Self::Always
     }
 
     /// Its place in [`Self::ALL`].
@@ -220,6 +234,7 @@ impl Default for DockSettings {
             clock_seconds: false,
             tray_order: TrayOrder::DEFAULT,
             hide: DockHide::Never,
+            last_hide: DockHide::first_choice(),
         }
     }
 }
@@ -231,9 +246,26 @@ impl DockSettings {
     /// With the taskbar always shown, the defaults stay as they are.
     pub fn like_the_taskbar(&mut self, taskbar_auto_hides: bool) {
         if taskbar_auto_hides {
-            self.hide = DockHide::Always;
+            self.set_hide(DockHide::Always);
             self.reserve_space = false;
         }
+    }
+
+    /// Sets when the dock hides, keeping the last choice other than Never
+    /// so the menu's row can come back to it.
+    pub const fn set_hide(&mut self, hide: DockHide) {
+        self.hide = hide;
+        if !matches!(hide, DockHide::Never) {
+            self.last_hide = hide;
+        }
+    }
+
+    /// What the dock menu's "Hide the dock automatically" sets when clicked
+    /// (KD-068): Never while the dock hides, by either choice, else the
+    /// user's last hiding choice.
+    #[must_use]
+    pub const fn toggled_hide(&self) -> DockHide {
+        self.hide.toggled(self.last_hide)
     }
 }
 
@@ -390,6 +422,10 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
     }
+    // v17 hides the dock while a window is in the way ("inTheWay", which
+    // an older build can't read, hence the version) and keeps the last
+    // hiding choice ("lastHide", Always until the user picks one): both
+    // come with their defaults, so no step is needed.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
         serde_json::from_value(doc).map_err(|err| SettingsError::Invalid(err.to_string()))?;
@@ -791,9 +827,12 @@ mod tests {
         });
         let (settings, outcome) = store.load();
         assert!(freed.join().is_ok_and(|done| done.is_ok()));
-        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
         assert_eq!(settings, parse(V12.as_bytes())?);
-        assert_eq!(std::fs::read(store.path())?, V12.as_bytes());
+        // The user's file, brought up to this version as every start does,
+        // not defaults in its place.
+        assert_eq!(parse(&std::fs::read(store.path())?)?, settings);
+        assert!(settings.apps.pinned.len() >= 3);
         Ok(())
     }
 
@@ -819,6 +858,7 @@ mod tests {
             clock_seconds: true,
             tray_order: TrayOrder::new([TrayTile::Clock, TrayTile::Sound]),
             hide: DockHide::Always,
+            last_hide: DockHide::Always,
         };
         store.save(&settings)?;
         assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
@@ -1082,6 +1122,42 @@ mod tests {
         assert_eq!(Never.toggled(Never), Always);
     }
 
+    /// KD-068, round 1L: the last hiding choice was only in memory, so
+    /// after a restart the menu's row turned "When a window is in the way"
+    /// into "Always".
+    #[test]
+    fn the_last_hiding_choice_is_kept_over_a_restart() -> TestResult {
+        use DockHide::{Always, InTheWay, Never};
+        let (_dir, store) = store()?;
+        let mut settings = Settings::default();
+        assert_eq!(settings.dock.toggled_hide(), Always, "before any choice");
+        settings.dock.set_hide(InTheWay);
+        settings.dock.set_hide(settings.dock.toggled_hide());
+        assert_eq!(settings.dock.hide, Never);
+        store.save(&settings)?;
+        let (mut loaded, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(loaded.dock.last_hide, InTheWay);
+        let back = loaded.dock.toggled_hide();
+        loaded.dock.set_hide(back);
+        assert_eq!(loaded.dock.hide, InTheWay);
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_without_the_last_hiding_choice_reads_as_always() -> TestResult {
+        let (_dir, store) = store()?;
+        let mut doc = serde_json::to_value(Settings::default())?;
+        doc["dock"]
+            .as_object_mut()
+            .ok_or("no dock")?
+            .remove("lastHide");
+        std::fs::write(store.path(), serde_json::to_vec(&doc)?)?;
+        let (loaded, _) = store.load();
+        assert_eq!(loaded.dock.last_hide, DockHide::Always);
+        Ok(())
+    }
+
     #[test]
     fn hiding_when_a_window_is_in_the_way_is_kept() -> TestResult {
         let (_dir, store) = store()?;
@@ -1125,7 +1201,7 @@ mod tests {
                 "updates":{"check":true}}"#,
         )?;
         let (settings, outcome) = store.load();
-        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
         assert_eq!(
             settings.dock.tray_order.tiles(),
             [
@@ -1275,11 +1351,25 @@ mod tests {
         assert_eq!(from, 12);
         assert!(settings.apps.pinned.len() >= 3);
         assert!(settings.widgets.items.len() >= 2);
-        // Everything the v12 file held is still there, as it was.
+        // Everything the v12 file held is still there, as it was. A section
+        // may have gained fields since (v17's dock.lastHide); every field it
+        // had is checked.
         let now = serde_json::to_value(&settings)?;
         for (key, value) in doc.as_object().ok_or("not an object")? {
-            if key != "version" {
-                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
+            if key == "version" {
+                continue;
+            }
+            match (value.as_object(), now.get(key).and_then(Value::as_object)) {
+                (Some(was), Some(is)) => {
+                    for (field, value) in was {
+                        assert_eq!(
+                            is.get(field),
+                            Some(value),
+                            "{key}.{field} changed on the way up"
+                        );
+                    }
+                }
+                _ => assert_eq!(now.get(key), Some(value), "{key} changed on the way up"),
             }
         }
         Ok(())
