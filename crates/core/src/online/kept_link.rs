@@ -8,21 +8,15 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tracing::warn;
 
+use crate::patient::{patiently, read_at_start};
+
 /// The file the link is in, and the mark of one that was removed.
 pub const FILE: &str = "calendar.json";
 pub const MARK: &str = "calendar.removed";
-
-/// How often a file another program holds is tried, [`TRY_EVERY`] apart: for
-/// a change, and at the start.
-const TRIES: u32 = 5;
-const TRIES_AT_START: u32 = 60;
-const TRY_EVERY: Duration = Duration::from_millis(50);
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
@@ -69,19 +63,19 @@ impl KeptLink {
     }
 
     /// The link to use, or what is left of one that isn't. A removed one is
-    /// tried again. Takes up to six seconds if another program holds the
+    /// tried again. Takes over three seconds if another program holds the
     /// files.
     #[must_use]
     pub fn load(&self) -> (Option<String>, Option<Left>) {
-        self.load_with(TRIES_AT_START, clear)
+        self.load_with(read_at_start, clear)
     }
 
     fn load_with(
         &self,
-        tries: u32,
+        read: impl Fn(&Path) -> io::Result<Vec<u8>>,
         clear: impl Fn(&Path) -> io::Result<()>,
     ) -> (Option<String>, Option<Left>) {
-        match patiently(tries, || self.mark().try_exists()) {
+        match patiently(|| self.mark().try_exists()) {
             Ok(false) => {}
             Ok(true) => return (None, self.remove_with(clear)),
             Err(err) => {
@@ -89,7 +83,7 @@ impl KeptLink {
                 return (None, Some(Left::Unread));
             }
         }
-        match patiently(tries, || fs::read(self.file())) {
+        match read(&self.file()) {
             Ok(bytes) => {
                 let stored = serde_json::from_slice::<Stored>(&bytes);
                 (stored.ok().map(|stored| stored.link), None)
@@ -111,13 +105,11 @@ impl KeptLink {
         let bytes = serde_json::to_vec(&Stored {
             link: link.to_owned(),
         })?;
-        patiently(TRIES, || taskbar_guard::atomic::write(&self.file(), &bytes)).inspect_err(
-            |_| {
-                // What was written on the way holds the link too.
-                let _ = clear(&self.on_its_way());
-            },
-        )?;
-        patiently(TRIES, || gone(fs::remove_file(self.mark())))
+        patiently(|| taskbar_guard::atomic::write(&self.file(), &bytes)).inspect_err(|_| {
+            // What was written on the way holds the link too.
+            let _ = clear(&self.on_its_way());
+        })?;
+        patiently(|| gone(fs::remove_file(self.mark())))
     }
 
     /// Deletes the link. `None` once it is off this PC.
@@ -245,18 +237,6 @@ impl Linked {
     }
 }
 
-/// Another program (a virus scanner, a backup) may hold a file for a moment.
-/// One that isn't there needs no patience.
-fn patiently<T>(tries: u32, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
-    for _ in 1..tries {
-        match work() {
-            Err(err) if err.kind() != io::ErrorKind::NotFound => thread::sleep(TRY_EVERY),
-            done => return done,
-        }
-    }
-    work()
-}
-
 /// No file is as good as a deleted one.
 fn gone(deleted: io::Result<()>) -> io::Result<()> {
     deleted.or_else(|err| match err.kind() {
@@ -267,9 +247,7 @@ fn gone(deleted: io::Result<()>) -> io::Result<()> {
 
 /// Deletes the file, or else empties it.
 fn clear(file: &Path) -> io::Result<()> {
-    patiently(TRIES, || {
-        gone(fs::remove_file(file)).or_else(|_| fs::write(file, []))
-    })
+    patiently(|| gone(fs::remove_file(file)).or_else(|_| fs::write(file, [])))
 }
 
 #[cfg(test)]
@@ -307,8 +285,14 @@ mod tests {
         assert_eq!(kept.remove_with(held), Some(Left::Unused));
         assert!(fs::read_to_string(dir.path().join("calendar.json"))?.contains(LINK));
         // Every start while the file is held.
-        assert_eq!(kept.load_with(1, held), (None, Some(Left::Unused)));
-        assert_eq!(kept.load_with(1, held), (None, Some(Left::Unused)));
+        assert_eq!(
+            kept.load_with(|file| fs::read(file), held),
+            (None, Some(Left::Unused))
+        );
+        assert_eq!(
+            kept.load_with(|file| fs::read(file), held),
+            (None, Some(Left::Unused))
+        );
         // The first start after that deletes it.
         assert_eq!(kept.load(), (None, None));
         assert_eq!(fs::read_dir(dir.path())?.count(), 0);
@@ -355,7 +339,7 @@ mod tests {
         assert_eq!(kept.load(), (None, None));
         fs::create_dir(dir.path().join(FILE))?;
         let mut linked = Linked::new(kept.clone());
-        linked.loaded(kept.load_with(2, clear));
+        linked.loaded(kept.load_with(|file| fs::read(file), clear));
         assert_eq!(linked.left(), Some(Left::Unread));
         // The run writes nothing to it, whatever is asked.
         fs::remove_dir(dir.path().join(FILE))?;
@@ -369,29 +353,6 @@ mod tests {
         assert_eq!((linked.link(), linked.left()), (None, Some(Left::Unread)));
         // The next start has it.
         assert_eq!(kept.load(), (Some(LINK.to_owned()), None));
-        Ok(())
-    }
-
-    #[test]
-    fn a_file_held_for_a_moment_is_waited_for() -> io::Result<()> {
-        assert_eq!(TRY_EVERY * TRIES_AT_START, Duration::from_secs(3));
-        let tried = std::cell::Cell::new(0);
-        let held_twice = || {
-            tried.set(tried.get() + 1);
-            if tried.get() < 3 {
-                return Err(io::ErrorKind::PermissionDenied.into());
-            }
-            Ok(LINK)
-        };
-        assert_eq!(patiently(TRIES, held_twice)?, LINK);
-        // One that isn't there is not waited for.
-        tried.set(0);
-        let missing = || {
-            tried.set(tried.get() + 1);
-            Err::<(), _>(io::ErrorKind::NotFound.into())
-        };
-        assert!(patiently(TRIES, missing).is_err());
-        assert_eq!(tried.get(), 1);
         Ok(())
     }
 

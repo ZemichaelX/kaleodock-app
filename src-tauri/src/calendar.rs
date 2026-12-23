@@ -106,6 +106,9 @@ fn loaded_state() -> MutexGuard<'static, State> {
 fn load() {
     let kept = state().linked.kept();
     let found = kept.load();
+    if found.1 == Some(Left::Unread) {
+        crate::not_read::tell(crate::not_read::File::Calendar);
+    }
     let view = {
         let mut state = state();
         state.linked.loaded(found);
