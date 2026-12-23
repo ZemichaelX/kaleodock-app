@@ -83,10 +83,12 @@ function Get-Watchers {
         Where-Object CommandLine -match '--watch ')
 }
 
-# The installer warms the WebView2 profile (kaleo-dock --warm-up) unless it
-# runs elevated: then it leaves one line in install.log beside the program
-# and the first start warms up instead (src-tauri/nsis/hooks.nsh). Whether
-# the install just made left that line.
+# The installer warms the WebView2 profile (kaleo-dock --warm-up). Run
+# elevated, it starts the warm-up as the desktop user and leaves one line in
+# install.log beside the program; if it could not, the line says the warm-up
+# was skipped and the first start warms up instead (src-tauri/nsis/hooks.nsh).
+# Whether the install just made was elevated, and whether it skipped it.
+function Test-InstallerElevated([string]$Dock) { Test-Path (Join-Path (Split-Path $Dock) 'install.log') }
 function Test-WarmUpSkipped([string]$Dock) {
     $log = Join-Path (Split-Path $Dock) 'install.log'
     return (Test-Path $log) -and ("$(Get-Content $log -Raw)" -match 'warm-up skipped: the installer is elevated')

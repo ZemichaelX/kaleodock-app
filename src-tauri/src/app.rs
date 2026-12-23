@@ -330,6 +330,11 @@ fn wait_for_previous_copy() {
 /// real start then finds a warm profile (creating it took seconds on CI).
 /// Touches nothing else: no instance lock, no watchdog, no taskbar.
 fn warm_up() -> ExitCode {
+    // An elevated installer starts the warm-up as the desktop user, through
+    // the shell, and can't wait on that process: it waits while this name
+    // exists instead. Held until the process ends.
+    #[cfg(windows)]
+    let _running = warm_up_running();
     // Never hold up the installer, whatever WebView2 does.
     let _ = std::thread::Builder::new()
         .name("warm-up-limit".into())
@@ -367,6 +372,21 @@ fn warm_up() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// The name an elevated installer waits on while the warm-up it started as
+/// the desktop user runs (src-tauri/nsis/hooks.nsh, `KALEO_WAIT_WARM_UP`).
+#[cfg(windows)]
+fn warm_up_running() -> Option<windows::Win32::Foundation::HANDLE> {
+    // SAFETY: plain call; the handle closes when the process ends.
+    unsafe {
+        windows::Win32::System::Threading::CreateMutexW(
+            None,
+            false,
+            windows::core::w!("Local\\KaleoDock.WarmUp"),
+        )
+    }
+    .ok()
 }
 
 /// Starts the Island and gives it its pointer sensor. The Island's window

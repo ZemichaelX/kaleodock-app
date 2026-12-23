@@ -401,7 +401,12 @@ Against the budgets:
   screen, the first start after installing included. The installer creates
   the WebView2 profile in a hidden window (`kaleo-dock --warm-up`, 3.5 s, part
   of the 5.8 s silent install); without that, the first start took 5.5 s on a
-  fresh VM and 1.6 s with WebView2 already used once.
+  fresh VM and 1.6 s with WebView2 already used once. Run as administrator,
+  the installer starts the warm-up as the desktop user through the shell
+  (nothing of Kaleo's runs elevated) and waits while it holds the name
+  `Local\KaleoDock.WarmUp`; before that it skipped the warm-up, and the
+  first start took 7.4 to 14.4 s on CI with the taskbar still showing. The
+  performance job judges that first start against 3 s.
 - **First hover, under 100 ms:** 12.5 ms median, 18 ms worst, after 15 s idle
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.

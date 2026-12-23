@@ -123,7 +123,12 @@ if (Test-Path $script:LogFile) {
 # warmed by the same warm-up run by hand, so the first start that is
 # judged is still the one an ordinary install gives.
 $warmUpSkipped = Test-WarmUpSkipped $dock
-$warmedBy = 'the installer'
+$elevated = Test-InstallerElevated $dock
+$warmedBy = if ($elevated -and -not $warmUpSkipped) { 'the installer, as the desktop user' } else { 'the installer' }
+# The first start after an install run as administrator, judged: the
+# installer warms the profile for the desktop user, so it starts within
+# this. Without the warm-up it took 7.4 to 14.4 s (a48aefd, b914bfd, d76db1b).
+$ElevatedFirstStartMs = 3000
 
 # Memory as a user sees it: Task Manager's Memory column (the private
 # working set) summed over every Kaleo process, WebView2's included, with
@@ -197,12 +202,16 @@ function Measure-InUseMemory([string]$Exe, [string]$Label) {
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $all = @(
     if ($warmUpSkipped) {
-        # Reported, not judged: what an install run as administrator costs.
+        # Judged below: the installer could not warm the profile.
         Measure-Run 'Installed elevated, first start (no warm-up)' $dock
         Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
         $warmedBy = Invoke-WarmUpIfSkipped $dock
+        Measure-Run 'Installed, first start (profile warmed)' $dock
+    } elseif ($elevated) {
+        Measure-Run 'Installed elevated, first start (warmed as the desktop user)' $dock
+    } else {
+        Measure-Run 'Installed, first start (profile warmed)' $dock
     }
-    Measure-Run 'Installed, first start (profile warmed)' $dock
     Measure-Run 'Installed, second start' $dock
     Measure-Run 'Installed, third start' $dock
     Measure-Run 'Installed, 3 Notepad windows open' $dock '' 3
@@ -549,7 +558,7 @@ Mirrored tray icons: compare "shipped settings" with "without mirrored tray icon
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 $($lines -join "`n")
 
-"Profile warmed": by $warmedBy.$(if ($warmUpSkipped) { ' "Installed elevated, first start (no warm-up)" is the first start after an install run as administrator, which does not warm the profile; it is reported, not judged.' })
+"Profile warmed": by $warmedBy.$(if ($warmUpSkipped) { ' "Installed elevated, first start" is the first start after an install run as administrator, which warms the profile as the desktop user; it is judged against $ElevatedFirstStartMs ms.' })
 "@
 $wakeLines = $all | ForEach-Object { "| $($_.Label) | $($_.WakesPerSecond) | $($_.Busiest -join '; ') |" }
 $summary += @"
@@ -657,6 +666,10 @@ if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the pag
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
 # A regression: kept at Normal and used, more than the baseline allows.
+$elevatedRow = $all | Where-Object { $_.Label -like 'Installed elevated, first start*' } | Select-Object -First 1
+if ($elevatedRow -and $elevatedRow.StartupAppMs -gt $ElevatedFirstStartMs) {
+    throw "$($elevatedRow.Label): $($elevatedRow.StartupAppMs) ms, over $ElevatedFirstStartMs ms (the installer should warm the profile for the desktop user)"
+}
 $baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
 $used = $normal[-1].PrivateWsMB
 Write-Host "Kept at Normal, used: $used MB (baseline $($baseline.normalUsedMB) MB, allowed up to $($baseline.normalUsedMB + $baseline.toleranceMB) MB)"
