@@ -47,10 +47,6 @@ const SENT: usize = 200;
 
 /// What can show the calendar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(
-    dead_code,
-    reason = "lane 4 calls it for the Island and the Smart moments"
-)]
 pub enum For {
     /// A widget ([`shown_by`]), on the desktop or in the dock.
     Widgets = 1,
@@ -326,6 +322,7 @@ fn keep(state: &mut State, read: Option<Read>, now: i64) {
 }
 
 fn tell(view: AgendaView) {
+    crate::moments::calendar_changed();
     if let Some(app) = APP.get()
         && let Err(err) = AgendaChanged(view).emit(app)
     {
