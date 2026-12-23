@@ -5,7 +5,7 @@
 //! One rule for all of them, the one settings.json has:
 //! - A file that isn't there is an empty list.
 //! - One another program holds is tried again for three seconds
-//!   ([`patient`]). Then the widget says that it can't read its list, and
+//!   ([`found::look_at_start`]). Then the widget says that it can't read its list, and
 //!   this run writes nothing over the file, not even once it is free: what
 //!   the run knows isn't what the user has.
 //! - A damaged one is kept as a copy beside it before a new one is written.
@@ -15,9 +15,9 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
-use kaleo_core::patient;
+use kaleo_core::found::{self, Found};
 use tracing::{info, warn};
 
 /// How long after a write that failed it is tried again, and how often.
@@ -282,33 +282,21 @@ impl<T: Content> Kept<T> {
 /// the file, `patiently` tried for three seconds. One that is damaged is
 /// moved aside first; if it can't be, it is held as well.
 fn load<T: Content>(path: &Path, patiently: bool) -> io::Result<T> {
-    let bytes = if patiently {
-        patient::read_at_start(path)
+    let found = if patiently {
+        found::look_at_start(path, T::read)
     } else {
-        std::fs::read(path)
+        found::look(path, T::read)
     };
-    let bytes = match bytes {
-        Ok(bytes) => bytes,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(T::default()),
-        Err(err) => return Err(err),
-    };
-    if bytes.is_empty() {
-        return Ok(T::default());
+    match found {
+        Found::Whole(list) => Ok(list),
+        Found::Missing => Ok(T::default()),
+        Found::Held(err) => Err(err),
+        Found::Damaged => {
+            found::set_aside(path)?;
+            warn!(file = T::FILE, "kept: damaged, put aside for a new one");
+            Ok(T::default())
+        }
     }
-    if let Some(list) = T::read(&bytes) {
-        return Ok(list);
-    }
-    let since = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default();
-    let aside = path.with_extension(format!("corrupt-{}.json", since.as_millis()));
-    if patiently {
-        patient::patiently(|| std::fs::rename(path, &aside))?;
-    } else {
-        std::fs::rename(path, &aside)?;
-    }
-    warn!(file = T::FILE, "kept: damaged, put aside for a new one");
-    Ok(T::default())
 }
 
 /// Deletes `path` and every copy of it. Whether nothing is left.
