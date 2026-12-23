@@ -299,10 +299,10 @@ mod capture {
         let mut ear: Option<Ear> = None;
         let mut steps = 0_u32;
         loop {
-            let labels = PAGES.watching();
-            if labels.is_empty() {
+            if PAGES.over() {
                 break;
             }
+            let labels = PAGES.watching();
             // Every two seconds: the sound may go to another device now, or
             // there was none.
             if steps.is_multiple_of(2 * STEPS) {

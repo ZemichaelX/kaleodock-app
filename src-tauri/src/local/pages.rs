@@ -4,7 +4,7 @@
 //! measures ends.
 
 use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use tracing::warn;
 
@@ -38,7 +38,7 @@ impl Pages {
 
     /// The window `label` can see it, for the next few seconds. Starts
     /// `run` on a thread called `name` unless it runs already; it ends
-    /// itself once `watching` names no window.
+    /// itself once [`Pages::over`] says so.
     pub fn watch(&self, label: String, name: &str, run: impl FnOnce() + Send + 'static) {
         let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         asked
@@ -77,12 +77,24 @@ impl Pages {
             .ran_out
     }
 
-    /// The windows to tell, in order; none must end the thread.
+    /// The windows to tell, in order.
     pub fn watching(&self) -> Vec<String> {
-        self.at(ring::now())
+        self.at(ring::now()).0
     }
 
-    fn at(&self, now: i64) -> Vec<String> {
+    /// Whether the thread ends now, as no window can see it. It must then
+    /// do so: the next window to ask starts another.
+    pub fn over(&self) -> bool {
+        self.over_at(ring::now())
+    }
+
+    fn over_at(&self, now: i64) -> bool {
+        let (labels, mut asked) = self.at(now);
+        asked.runs = !labels.is_empty();
+        !asked.runs
+    }
+
+    fn at(&self, now: i64) -> (Vec<String>, MutexGuard<'_, Asked>) {
         let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let until = asked.until.get_or_insert_default();
         let before = until.len();
@@ -90,9 +102,8 @@ impl Pages {
         let ran_out = until.len() < before;
         let mut labels: Vec<String> = until.keys().cloned().collect();
         labels.sort_unstable();
-        asked.runs = !labels.is_empty();
         asked.ran_out |= ran_out;
-        labels
+        (labels, asked)
     }
 }
 
@@ -121,7 +132,7 @@ mod tests {
     fn a_page_without_a_word_is_gone_after_its_lease() {
         let pages = Pages::new();
         pages.watch("dock".into(), "pages-test", || {});
-        assert!(pages.at(ring::now() + 2 * LEASE).is_empty());
+        assert!(pages.over_at(ring::now() + 2 * LEASE));
         assert!(pages.ran_out());
     }
 
@@ -136,12 +147,34 @@ mod tests {
             });
         }
         let now = ring::now();
-        assert_eq!(pages.at(now), ["dock", "widgets"]);
-        assert!(pages.at(now + 2 * LEASE).is_empty());
+        assert_eq!(pages.at(now).0, ["dock", "widgets"]);
+        assert!(pages.over_at(now + 2 * LEASE));
         // It ended, so the next one to ask starts it again.
         pages.watch("dock".into(), "pages-test", move || {
             let _ = said.send(());
         });
         assert_eq!(heard.iter().count(), 2);
+    }
+
+    #[test]
+    fn a_window_back_before_the_thread_ends_starts_no_second_one() {
+        let pages = Pages::new();
+        let (said, heard) = mpsc::channel();
+        let watch = || {
+            let said = said.clone();
+            pages.watch("dock".into(), "pages-test", move || {
+                let _ = said.send(());
+            });
+        };
+        watch();
+        pages.leave("dock");
+        // The thread sees that nobody looks, and hasn't got round to ending.
+        assert!(pages.watching().is_empty());
+        watch();
+        assert!(!pages.over());
+        pages.leave("dock");
+        assert!(pages.over());
+        drop(said);
+        assert_eq!(heard.iter().count(), 1);
     }
 }

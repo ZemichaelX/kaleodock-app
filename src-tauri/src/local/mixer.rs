@@ -21,6 +21,9 @@ const FLOOR: f64 = -60.0;
 const LEVELS: u32 = 2;
 /// Steps a figure stands: half a second, so it can be read.
 const FIGURE: u32 = 5;
+/// Where a source clips, about -0.1 dB: the highest a 16-bit mic gets is a
+/// little under 1.
+const LOUDEST: f64 = 0.99;
 /// Steps a clip is told of: five seconds.
 const CLIP: u32 = 50;
 
@@ -79,7 +82,7 @@ impl Meter {
 
     fn close(&mut self, figure: bool) {
         let step = std::mem::take(&mut self.step);
-        self.clips = if step >= 1.0 {
+        self.clips = if step >= LOUDEST {
             CLIP
         } else {
             self.clips.saturating_sub(1)
@@ -243,7 +246,8 @@ fn sources_asks() -> [Ask; 2] {
 type Names = (Option<String>, Option<String>, Option<String>);
 
 /// The mic and the desktop audio from OBS' audio settings, or else the
-/// first of that kind in a scene; then the first other that sounds.
+/// first of that kind in the scene that is on (or in any, when none is);
+/// then the first other that sounds.
 fn picks(answers: &[Option<Value>], sounding: &[String]) -> Names {
     let at = |index: usize| answers.get(index).and_then(Option::as_ref);
     let special = |names: &[&str]| {
@@ -262,16 +266,22 @@ fn picks(answers: &[Option<Value>], sounding: &[String]) -> Names {
             Some((input["inputName"].as_str()?, kind))
         })
         .collect();
+    let sounds = |name: &str| sounding.iter().any(|sound| sound == name);
     let of_kind = |wanted: &str| {
-        list.iter()
-            .find_map(|(name, kind)| (*kind == wanted).then_some(*name))
+        let all = || {
+            list.iter()
+                .filter(|(_, kind)| *kind == wanted)
+                .map(|(name, _)| *name)
+        };
+        all().find(|name| sounds(name)).or_else(|| all().next())
     };
     let mic =
         special(&["mic1", "mic2", "mic3", "mic4"]).or_else(|| of_kind("wasapi_input_capture"));
     let desktop = special(&["desktop1", "desktop2"]).or_else(|| of_kind("wasapi_output_capture"));
-    let other = list.iter().map(|(name, _)| *name).find(|name| {
-        Some(*name) != mic && Some(*name) != desktop && sounding.iter().any(|sound| sound == name)
-    });
+    let other = list
+        .iter()
+        .map(|(name, _)| *name)
+        .find(|name| Some(*name) != mic && Some(*name) != desktop && sounds(name));
     let own = |name: Option<&str>| name.map(str::to_owned);
     (own(mic), own(desktop), own(other))
 }
@@ -331,11 +341,7 @@ mod follow {
     fn run(app: &AppHandle) {
         info!("mic level: listening");
         let obs = crate::online::obs::handle(app.clone());
-        loop {
-            let labels = PAGES.watching();
-            if labels.is_empty() {
-                break;
-            }
+        while !PAGES.over() {
             if let Ok((mut link, turn)) = obs.link_for(EVENTS) {
                 let left = follow(app, obs, &mut link, turn);
                 link.close();
@@ -344,9 +350,7 @@ mod follow {
                 }
             }
             tell(app, &PAGES.watching(), None);
-            if !wait(app, obs) {
-                break;
-            }
+            wait(app, obs);
         }
         let by = if PAGES.ran_out() {
             "its time ran out"
@@ -357,14 +361,14 @@ mod follow {
         info!("mic level: done");
     }
 
-    /// Until it is worth trying again; false once nobody watches.
-    fn wait(app: &AppHandle, obs: &Obs) -> bool {
+    /// Until it is worth trying again, or nobody watches.
+    fn wait(app: &AppHandle, obs: &Obs) {
         let was = obs.account();
         for _ in 0..AGAIN {
             std::thread::sleep(REST);
             let labels = PAGES.watching();
             if labels.is_empty() {
-                return false;
+                break;
             }
             if PAGES.asked_anew() {
                 tell(app, &labels, None);
@@ -373,7 +377,6 @@ mod follow {
                 break;
             }
         }
-        true
     }
 
     /// Tells what OBS sends, until nobody watches or OBS is set up anew;
@@ -526,6 +529,23 @@ mod tests {
     }
 
     #[test]
+    fn the_mic_of_the_scene_that_is_on_is_the_mic() {
+        let answers = [
+            None,
+            Some(list(&[
+                ("Desk mic", "wasapi_input_capture"),
+                ("Desk sound", "wasapi_output_capture"),
+                ("Sofa mic", "wasapi_input_capture"),
+                ("Sofa sound", "wasapi_output_capture"),
+            ])),
+        ];
+        let on = |mic: &str, desktop: &str| (Some(mic.into()), Some(desktop.into()), None);
+        let sofa = ["Sofa mic".to_owned(), "Sofa sound".to_owned()];
+        assert_eq!(picks(&answers, &sofa), on("Sofa mic", "Sofa sound"));
+        assert_eq!(picks(&answers, &[]), on("Desk mic", "Desk sound"));
+    }
+
+    #[test]
     fn levels_are_decibels_on_the_scale_of_obs() {
         let mut mixer = ready();
         // 0.251 is -12 dB, 0.1 is -20 and 0.0398 is -28: Figma's three.
@@ -561,7 +581,11 @@ mod tests {
     fn a_clip_is_told_of_for_five_seconds() {
         let mut mixer = ready();
         let clips = |mix: Mix| mix.mic.is_some_and(|mic| mic.clips);
-        let loud = meters(&[("Desktop audio", 0.0), ("Studio mic", 1.0), ("Music", 0.0)]);
+        let loud = meters(&[
+            ("Desktop audio", 0.0),
+            ("Studio mic", 32_767.0 / 32_768.0),
+            ("Music", 0.0),
+        ]);
         assert!(clips(after(&mut mixer, &loud, 1)));
         assert!(clips(after(&mut mixer, &quiet(), CLIP - 1)));
         assert!(!clips(after(&mut mixer, &quiet(), 1)));
