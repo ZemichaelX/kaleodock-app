@@ -171,6 +171,9 @@ pub fn take_keys(app: &AppHandle) {
         let _ = handle.run_on_main_thread(move || match press {
             Pressed::Shortcut(shortcut) => pressed(&app, shortcut),
             Pressed::Switch(key) => crate::switcher::key(key),
+            // Start opens: a hidden dock comes in, as the taskbar does
+            // (Figma, "Auto-hide - motion and rules": Reveal).
+            Pressed::WindowsKey => dock::shortcut(),
         });
     });
     if keys.is_some() {

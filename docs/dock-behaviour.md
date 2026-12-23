@@ -268,7 +268,10 @@ Notes, row by row:
   taskbar; each Win+T after moves to the next app, round to the first.
   Win+B puts focus on the tray: the Hidden icons chevron when it shows,
   else the first tile. Esc gives the keyboard back from either. A hidden
-  dock comes back for these and for Win+number. Scenario `win-t`.
+  dock comes back for these and for Win+number, and, as the taskbar does,
+  when the Windows key alone opens Start (the hook sees it come up with no
+  other key pressed since it went down; it takes nothing). Scenario
+  `win-t`; the Windows key alone in `in-the-way.ps1`.
 - How: while the dock stands in for the taskbar, a low-level keyboard hook
   on a thread of its own takes only Win+0 to Win+9, Win+T and Win+B (with
   the keys above) and lets every other key straight through. So that
