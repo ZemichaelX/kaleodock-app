@@ -16,12 +16,13 @@ use taskbar_guard::{HideMode, atomic};
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
 use crate::keep_awake::KeepAwakeOptions;
+use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
 use crate::widgets::WidgetLayout;
 
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
-pub const SETTINGS_VERSION: u32 = 12;
+pub const SETTINGS_VERSION: u32 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -40,6 +41,9 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// The Scenes: which is on, and what each has. While one is on, `apps`
+    /// and `widgets` above are its own.
+    pub scenes: ScenesSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,6 +221,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            scenes: ScenesSettings::default(),
         }
     }
 }
@@ -335,6 +340,12 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         // v12 can look for updates by itself: on, to start.
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
+    }
+    if from < 13 {
+        // v13 has Scenes: the user's own Desktop, to start.
+        let scenes = serde_json::to_value(ScenesSettings::default())
+            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+        obj.entry("scenes").or_insert(scenes);
     }
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let settings =
@@ -923,13 +934,13 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":13,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true}}"#,
+                "updates":{"check":true},"scenes":{"on":null,"keys":true}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
