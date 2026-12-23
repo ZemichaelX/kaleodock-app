@@ -116,9 +116,9 @@ fn told(what: Told) {
 fn apply(toast: Toast, bell: Bell) {
     match toast {
         Toast::Show(note) => {
-            // Its window is made for the first toast, unless an alarm or
-            // a timer had it made ahead. The page asks for the toast that
-            // shows when it loads, so this one is not lost.
+            // Its window is made for the first toast, unless an alarm
+            // about to ring had it made ahead. The page asks for the toast
+            // that shows when it loads, so this one is not lost.
             if let Some(run) = RUN.get() {
                 window::want(&run.app, window::Why::Toast);
             }
@@ -248,7 +248,7 @@ pub fn alarms_missed(alarms: &[Ringing]) {
     apply(toast, bell);
 }
 
-/// An alarm or a timer is armed, so a toast is wanted at a time already
+/// An alarm is about to ring, so a toast is wanted at a time already
 /// set: its window is made now, and that toast is never late. Any thread;
 /// cheap to call again.
 pub fn expect() {
@@ -378,7 +378,7 @@ mod window {
     pub enum Why {
         /// A toast is to show now.
         Toast,
-        /// An alarm or a timer is armed: a toast will be wanted on time.
+        /// An alarm is about to ring: a toast will be wanted on time.
         Armed,
     }
 
