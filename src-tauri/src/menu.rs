@@ -24,10 +24,12 @@ use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
-use kaleo_core::menu::{APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, fitted_height_dip, room_dip};
+use kaleo_core::menu::{
+    APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, room_dip,
+};
 use kaleo_core::settings::DockHide;
-use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
+use kaleo_core::win::{monitor, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -384,16 +386,11 @@ impl Menus {
         } else {
             WIDTH_DIP
         };
-        let room = room_dip(dock.edge, dock.glass, dock.monitor, dock.scale);
+        let work = monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
+        let area = area(dock.edge, dock.monitor, work);
+        let room = room_dip(dock.edge, dock.glass, area, dock.scale);
         let size = (width, fitted_height_dip(&parts, room));
-        let rect = place(
-            dock.edge,
-            dock.glass,
-            dock.monitor,
-            center,
-            size,
-            dock.scale,
-        );
+        let rect = place(dock.edge, dock.glass, area, center, size, dock.scale);
         let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
         if covered {
             popup::settle();
