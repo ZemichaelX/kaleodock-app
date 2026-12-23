@@ -1,5 +1,5 @@
-//! Dock auto-hide, "Always" (Figma "Dock - Auto-hide"): when the dock slides
-//! away and when it comes back. Pure logic: the dock controller tells it
+//! Dock auto-hide (Figma "Dock - Auto-hide"): when the dock slides away and
+//! when it comes back. Pure logic: the dock controller tells it
 //! what happened and does what it answers. Every wait is a one-shot timer
 //! the controller arms; nothing polls, and nothing runs while the dock is
 //! hidden and the pointer is elsewhere.
@@ -11,6 +11,16 @@
 //!   previews, a drag). A hold checks again after the same wait.
 //! - At start the dock shows as usual and first hides [`FIRST_HIDE`] after
 //!   it has taken the taskbar's place.
+//!
+//! "When a window is in the way" is the same, but only while a window's box
+//! overlaps the dock's ([`Event::Overlap`], from `win::in_the_way`):
+//!
+//! - One does for [`IN_THE_WAY_FOR`]: the dock hides, unless the pointer is
+//!   on it or something holds it. Then it waits as above. A window that is
+//!   gone again sooner leaves the dock where it is.
+//! - None does any more: [`RETURN_AFTER`] later a hidden dock comes back.
+//! - The edge and the shortcut bring it in over the window, and it hides
+//!   again as above.
 
 use std::time::Duration;
 
@@ -21,6 +31,10 @@ use crate::settings::DockHide;
 pub const REVEAL_REST: Duration = Duration::from_millis(120);
 /// How long after the pointer leaves the dock it hides.
 pub const HIDE_AFTER: Duration = Duration::from_millis(800);
+/// How long a window is in the way before the dock hides.
+pub const IN_THE_WAY_FOR: Duration = Duration::from_millis(120);
+/// How long after the last window left the dock's place it comes back.
+pub const RETURN_AFTER: Duration = Duration::from_millis(800);
 /// The first hide after start: a little longer, so the dock is seen.
 pub const FIRST_HIDE: Duration = Duration::from_millis(1500);
 /// Depth of the strip the hidden dock keeps at the screen edge, in
@@ -35,7 +49,8 @@ pub enum Event {
     PointerEntered,
     PointerLeft,
     /// The reveal timer `token` fired; `at_edge`: the pointer is still on
-    /// the dock's strip.
+    /// the dock's strip. It says nothing about the wait after a window has
+    /// moved off, which ends the same with the pointer elsewhere.
     RestCheck {
         token: u64,
         at_edge: bool,
@@ -50,6 +65,9 @@ pub enum Event {
     ModeChanged(DockHide),
     /// The dock's keyboard shortcut.
     Shortcut,
+    /// Whether any window overlaps the dock's place, when that changes.
+    /// Only "when a window is in the way" heeds it.
+    Overlap(bool),
 }
 
 /// A one-shot timer to arm: when it fires, send the matching check with
@@ -76,6 +94,7 @@ pub enum Action {
 
 /// The auto-hide state of one dock.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::struct_excessive_bools)] // Independent facts.
 pub struct AutoHide {
     mode: DockHide,
     /// The dock has taken over; before that it never hides.
@@ -87,6 +106,10 @@ pub struct AutoHide {
     tokens: u64,
     reveal_armed: Option<u64>,
     hide_armed: Option<u64>,
+    /// Coming back once no window is in the way.
+    return_armed: Option<u64>,
+    /// A window is in the way, in the mode that asks.
+    overlapped: bool,
 }
 
 impl AutoHide {
@@ -100,6 +123,8 @@ impl AutoHide {
             tokens: 0,
             reveal_armed: None,
             hide_armed: None,
+            return_armed: None,
+            overlapped: false,
         }
     }
 
@@ -127,7 +152,7 @@ impl AutoHide {
                 self.pointer_on = true;
                 // Back on the dock: a pending hide is off.
                 self.hide_armed = None;
-                if self.hiding() && self.hidden {
+                if self.hidden {
                     let timer = self.timer(REVEAL_REST);
                     self.reveal_armed = Some(timer.token);
                     Action::ArmReveal(timer)
@@ -141,12 +166,17 @@ impl AutoHide {
                 self.arm_hide(HIDE_AFTER)
             }
             Event::RestCheck { token, at_edge } => {
-                if self.reveal_armed != Some(token) {
+                let clear = self.return_armed == Some(token);
+                if !clear && self.reveal_armed != Some(token) {
                     return Action::None;
                 }
-                self.reveal_armed = None;
-                if self.hiding() && self.hidden && at_edge {
-                    self.hidden = false;
+                if clear {
+                    self.return_armed = None;
+                } else {
+                    self.reveal_armed = None;
+                }
+                if self.hidden && (clear || at_edge) {
+                    self.shown();
                     Action::Reveal(None)
                 } else {
                     Action::None
@@ -172,18 +202,39 @@ impl AutoHide {
             }
             Event::ModeChanged(mode) => self.mode_changed(mode),
             Event::Shortcut => {
-                if !(self.hiding() && self.hidden) {
+                if !self.hidden {
                     return Action::None;
                 }
-                self.hidden = false;
-                self.reveal_armed = None;
+                self.shown();
                 // Opened from the keyboard, so the pointer may never come:
                 // the hide check runs anyway.
                 let timer = self.timer(FIRST_HIDE);
                 self.hide_armed = Some(timer.token);
                 Action::Reveal(Some(timer))
             }
+            Event::Overlap(over) => self.overlap(over),
         }
+    }
+
+    fn overlap(&mut self, over: bool) -> Action {
+        if self.mode != DockHide::InTheWay || over == self.overlapped {
+            return Action::None;
+        }
+        self.overlapped = over;
+        if over {
+            self.return_armed = None;
+            self.arm_hide(IN_THE_WAY_FOR)
+        } else {
+            self.hide_armed = None;
+            self.arm_return()
+        }
+    }
+
+    /// The dock is back on screen: nothing waits to bring it back.
+    fn shown(&mut self) {
+        self.hidden = false;
+        self.reveal_armed = None;
+        self.return_armed = None;
     }
 
     fn mode_changed(&mut self, mode: DockHide) -> Action {
@@ -191,24 +242,45 @@ impl AutoHide {
             return Action::None;
         }
         self.mode = mode;
+        // Heard again from the start, by whoever watches the windows.
+        self.overlapped = false;
+        self.hide_armed = None;
+        self.return_armed = None;
         match mode {
             DockHide::Never => {
                 self.reveal_armed = None;
-                self.hide_armed = None;
                 if self.hidden {
-                    self.hidden = false;
+                    self.shown();
                     Action::Reveal(None)
                 } else {
                     Action::None
                 }
             }
             DockHide::Always => self.arm_hide(HIDE_AFTER),
+            // Hidden, it stays so for as long as it takes to hear of a
+            // window in the way.
+            DockHide::InTheWay => self.arm_return(),
         }
     }
 
-    /// Hiding is on and start-up is over.
+    /// The dock may hide now, and start-up is over.
     fn hiding(&self) -> bool {
-        self.arrived && self.mode == DockHide::Always
+        self.arrived
+            && match self.mode {
+                DockHide::Never => false,
+                DockHide::Always => true,
+                DockHide::InTheWay => self.overlapped,
+            }
+    }
+
+    /// Arms the wait before a hidden dock comes back by itself.
+    fn arm_return(&mut self) -> Action {
+        if !self.hidden {
+            return Action::None;
+        }
+        let timer = self.timer(RETURN_AFTER);
+        self.return_armed = Some(timer.token);
+        Action::ArmReveal(timer)
     }
 
     /// Arms the hide check, if the dock is shown, may hide and the pointer
@@ -500,6 +572,217 @@ mod tests {
             Action::None
         );
         armed_hide(dock.step(Event::PointerLeft))?;
+        Ok(())
+    }
+
+    /// A dock in the way of nothing, set to hide when a window is.
+    fn clear() -> AutoHide {
+        let mut dock = AutoHide::new(DockHide::InTheWay);
+        assert_eq!(dock.step(Event::Arrived), Action::None);
+        dock
+    }
+
+    /// The same once a window reached it and it has gone.
+    fn covered() -> Result<AutoHide, String> {
+        let mut dock = clear();
+        let timer = armed_hide(dock.step(Event::Overlap(true)))?;
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        Ok(dock)
+    }
+
+    /// The pointer is elsewhere on the screen when `timer` fires.
+    fn elsewhere(timer: Timer) -> Event {
+        Event::RestCheck {
+            token: timer.token,
+            at_edge: false,
+        }
+    }
+
+    /// Not sooner: a window there for 40 ms must not take the dock away.
+    #[test]
+    fn in_the_way_it_hides_once_a_window_overlaps_for_120_ms() -> TestResult {
+        let mut dock = clear();
+        dock.step(Event::PointerEntered);
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        let timer = armed_hide(dock.step(Event::Overlap(true)))?;
+        assert_eq!(timer.after, Duration::from_millis(120));
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        // Told again, nothing starts anew.
+        assert_eq!(dock.step(Event::Overlap(true)), Action::None);
+        Ok(())
+    }
+
+    /// Figma: "Comes back 800 ms after nothing overlaps."
+    #[test]
+    fn in_the_way_it_comes_back_once_nothing_overlaps() -> TestResult {
+        let mut dock = covered()?;
+        let timer = armed_reveal(dock.step(Event::Overlap(false)))?;
+        assert_eq!(timer.after, Duration::from_millis(800));
+        assert_eq!(dock.step(elsewhere(timer)), Action::Reveal(None));
+        assert!(!dock.hidden());
+        assert_eq!(dock.step(elsewhere(timer)), Action::None);
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        Ok(())
+    }
+
+    #[test]
+    fn in_the_way_a_newer_overlap_makes_the_return_stale() -> TestResult {
+        let mut dock = covered()?;
+        let first = armed_reveal(dock.step(Event::Overlap(false)))?;
+        assert_eq!(dock.step(Event::Overlap(true)), Action::None);
+        assert_eq!(dock.step(elsewhere(first)), Action::None);
+        let second = armed_reveal(dock.step(Event::Overlap(false)))?;
+        assert_eq!(dock.step(elsewhere(first)), Action::None);
+        assert_eq!(dock.step(elsewhere(second)), Action::Reveal(None));
+        Ok(())
+    }
+
+    /// Gone before the 120 ms are over; the next one has its own 120 ms.
+    #[test]
+    fn in_the_way_a_window_that_only_passes_leaves_the_dock() -> TestResult {
+        let mut dock = clear();
+        let timer = armed_hide(dock.step(Event::Overlap(true)))?;
+        assert_eq!(dock.step(Event::Overlap(false)), Action::None);
+        assert!(!dock.hide_pending(timer.token));
+        let next = armed_hide(dock.step(Event::Overlap(true)))?;
+        assert_eq!(next.after, IN_THE_WAY_FOR);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::None);
+        assert!(!dock.hidden());
+        assert_eq!(dock.step(hide_check(next.token)), Action::Hide);
+        Ok(())
+    }
+
+    /// Figma, "Reveal": 120 ms at the edge or the Windows key, "in over the
+    /// window". "Hide": 800 ms after the pointer leaves.
+    #[test]
+    fn in_the_way_the_edge_brings_it_in_over_the_window() -> TestResult {
+        let mut dock = covered()?;
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        assert_eq!(timer.after, REVEAL_REST);
+        assert_eq!(dock.step(elsewhere(timer)), Action::None);
+        dock.step(Event::PointerLeft);
+        let timer = armed_reveal(dock.step(Event::PointerEntered))?;
+        let rest = Event::RestCheck {
+            token: timer.token,
+            at_edge: true,
+        };
+        assert_eq!(dock.step(rest), Action::Reveal(None));
+        let timer = armed_hide(dock.step(Event::PointerLeft))?;
+        assert_eq!(timer.after, HIDE_AFTER);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        Ok(())
+    }
+
+    #[test]
+    fn in_the_way_the_shortcut_brings_it_in_over_the_window() -> TestResult {
+        let mut dock = covered()?;
+        let Action::Reveal(Some(timer)) = dock.step(Event::Shortcut) else {
+            return Err("expected a reveal with a hide check".into());
+        };
+        assert_eq!(timer.after, FIRST_HIDE);
+        // The window moved off meanwhile: the dock stays.
+        let mut stays = dock.clone();
+        assert_eq!(stays.step(Event::Overlap(false)), Action::None);
+        assert_eq!(stays.step(hide_check(timer.token)), Action::None);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        Ok(())
+    }
+
+    /// Brought in by the edge while it waits to come back: it stays.
+    #[test]
+    fn in_the_way_the_edge_works_during_the_wait_to_come_back() -> TestResult {
+        let mut dock = covered()?;
+        let back = armed_reveal(dock.step(Event::Overlap(false)))?;
+        let edge = armed_reveal(dock.step(Event::PointerEntered))?;
+        let rest = Event::RestCheck {
+            token: edge.token,
+            at_edge: true,
+        };
+        assert_eq!(dock.step(rest), Action::Reveal(None));
+        assert_eq!(dock.step(elsewhere(back)), Action::None);
+        assert_eq!(dock.step(Event::PointerLeft), Action::None);
+        assert!(!dock.hidden());
+        Ok(())
+    }
+
+    /// Figma, "Hide": "Held while a menu, preview, tooltip, drag or Control
+    /// Center is open."
+    #[test]
+    fn in_the_way_a_held_dock_goes_when_the_hold_ends() -> TestResult {
+        let mut dock = clear();
+        let timer = armed_hide(dock.step(Event::Overlap(true)))?;
+        let next = armed_hide(dock.step(Event::HideCheck {
+            token: timer.token,
+            over_dock: false,
+            held: true,
+        }))?;
+        assert_eq!(next.after, HIDE_AFTER);
+        assert_eq!(dock.step(hide_check(next.token)), Action::Hide);
+        // With the pointer on the dock, it goes once that has left.
+        let mut dock = clear();
+        dock.step(Event::PointerEntered);
+        assert_eq!(dock.step(Event::Overlap(true)), Action::None);
+        let timer = armed_hide(dock.step(Event::PointerLeft))?;
+        assert_eq!(dock.step(hide_check(timer.token)), Action::Hide);
+        Ok(())
+    }
+
+    #[test]
+    fn an_overlap_means_nothing_in_the_other_modes() -> TestResult {
+        for mode in [DockHide::Never, DockHide::Always] {
+            let mut dock = AutoHide::new(mode);
+            dock.step(Event::Arrived);
+            assert_eq!(dock.step(Event::Overlap(true)), Action::None);
+            assert_eq!(dock.step(Event::Overlap(false)), Action::None);
+        }
+        let mut dock = hidden()?;
+        assert_eq!(dock.step(Event::Overlap(false)), Action::None);
+        assert!(dock.hidden());
+        Ok(())
+    }
+
+    /// A window over the dock's place at start: the dock is seen first.
+    #[test]
+    fn in_the_way_at_start_it_is_seen_first() -> TestResult {
+        let mut dock = AutoHide::new(DockHide::InTheWay);
+        assert_eq!(dock.step(Event::Overlap(true)), Action::None);
+        assert_eq!(armed_hide(dock.step(Event::Arrived))?.after, FIRST_HIDE);
+        Ok(())
+    }
+
+    #[test]
+    fn changing_to_in_the_way_waits_to_hear_of_a_window() -> TestResult {
+        let to = Event::ModeChanged(DockHide::InTheWay);
+        // From Always, hidden: back unless a window is in the way.
+        let mut dock = hidden()?;
+        let timer = armed_reveal(dock.step(to))?;
+        let mut over = dock.clone();
+        assert_eq!(dock.step(elsewhere(timer)), Action::Reveal(None));
+        assert_eq!(over.step(Event::Overlap(true)), Action::None);
+        assert_eq!(over.step(elsewhere(timer)), Action::None);
+        assert!(over.hidden());
+        // Shown, its pending hide is off.
+        let (mut dock, timer) = arrived()?;
+        assert_eq!(dock.step(to), Action::None);
+        assert_eq!(dock.step(hide_check(timer.token)), Action::None);
+        Ok(())
+    }
+
+    #[test]
+    fn changing_from_in_the_way() -> TestResult {
+        let mut dock = covered()?;
+        let mut never = dock.clone();
+        assert_eq!(
+            never.step(Event::ModeChanged(DockHide::Never)),
+            Action::Reveal(None)
+        );
+        assert_eq!(
+            dock.step(Event::ModeChanged(DockHide::Always)),
+            Action::None
+        );
+        assert!(dock.hidden());
+        let mut dock = clear();
+        armed_hide(dock.step(Event::ModeChanged(DockHide::Always)))?;
         Ok(())
     }
 
