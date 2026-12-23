@@ -222,8 +222,18 @@ behind the queue: the calls still queued are dropped, calls sent after that
 (giving the band back) each get a thread of their own, and the restore runs
 at once on its own thread. If a taskbar change is still running on a hung
 Explorer (it holds the taskbar service), a fresh guard restores from the
-journal, as the panic hook does. The watchdog puts the taskbar back if
-Explorer takes longer. The CI safety suite suspends Explorer with a band
+journal, as the panic hook does, and once that change has finished the
+service restores again and stops hiding for good (`TaskbarService::end`),
+so a hide that was already running can't land after the restore. The
+watchdog puts the taskbar back if Explorer takes longer.
+
+A show is only posted to Explorer (`ShowWindowAsync`), so every restore
+waits, up to 2 s from its start, to see the primary taskbar visible, and
+posts the show again every 100 ms it isn't (`TaskbarGuard::restore`,
+`Shown`). "taskbar restored" is logged only once it is seen; otherwise a
+warning names how often the show was asked again. On CI the app once ended
+60 ms after asking, with the taskbar still hidden (safety job, run
+51317728937). The CI safety suite suspends Explorer with a band
 request stuck on it, presses Quit and checks the dock is gone within 5 s
 and the taskbar is back once Explorer runs again.
 
@@ -395,6 +405,38 @@ Against the budgets:
 - **First hover, under 100 ms:** 12.5 ms median, 18 ms worst, after 15 s idle
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
+
+### WebView2 preload
+
+The dock's first web view stalled the UI thread for 709 to 2,512 ms on CI
+runners (`surfaces::build`, inside wry's `new_in_hwnd`). The stack of one,
+1,812 ms in, was loading WebView2's client DLL (`EmbeddedBrowserWebView`)
+inside `CreateCoreWebView2EnvironmentWithOptions`. Since the preload
+(`src-tauri/src/preload.rs`), a thread of its own makes the same
+environment just after the instance check, with the folder and options
+wry uses (copied from wry 0.58.2's `create_environment`), so that loading
+is done by the time the dock asks. Making the environment does not start
+the browser process; the first web view does. The early environment is
+let go once the first web view is built.
+
+WebView2 refuses a second set of options for one folder while a browser
+process runs for it. With the bench's `preload-differs` (one more browser
+argument in the early environment) it did not refuse: no browser process
+was running yet. Should the dock's first web view be refused all the
+same, its second try lets the early environment go, waits up to 5 s for
+any browser process of its to end, and builds again, with a warning in
+the log. A Checks test (`src-tauri/tests/wry_version.rs`) fails when wry
+in Cargo.lock is no longer 0.58.2, to compare the two again.
+
+The dock's web view is built only once the preload is done, made or not,
+and at most 5 s after setup asks (`preload::after_ready`); the event loop
+runs meanwhile. Built while the preload was still inside WebView2, the UI
+thread waited on a lock in `CreateSharedWebViewEnvironmentInternal` for
+1,282 ms (the DND quit job of run 51361446310). The log says how long the
+dock waited, and warns if it was built before the preload was done.
+
+Before and after, on CI: measured on the preload's own run (to be filled in
+from that run before it lands).
 
 ### Memory on a PC in use (step 3)
 
@@ -589,7 +631,14 @@ When it runs. All of these at once, and nothing polls:
   minutes while it stays out of sight (a long night locked, a kiosk page
   that stays full screen).
 
-How. Every web view goes to `about:blank`, then the app ends the old
+How. Every web view goes to `about:blank`, and each says when it has got
+there (WebView2's NavigationCompleted with the blank address). Only once
+every page has, within 2 s, does the app end the old renderer; if one
+hasn't, nothing is ended, the pages load again and the recycle is skipped
+(`a page did not leave its process in time`). Ending the process as soon as
+the pages were asked to leave ended them mid-way: from f9eacdf to b914bfd
+every recycle job run reported each page's process ending "beside a
+recycle". The app ends the old
 renderer (`TerminateProcess` on its own child, exit code 1, which WebView2
 reports as ended, not crashed); a kernel wait on its process handle says
 when (5 s at most). Leaving alone never ended it: a blank page stays in the
@@ -612,6 +661,21 @@ the page to report it drew and logs `memory: the reloaded dock page drew
 drawn_ms=N drawn_unseen=true`. The recycle job fails if any run says
 `drawn_unseen=false`, and its `real-lock` run locks and unlocks the
 session for real and checks every grab from the first one of the desktop.
+GitHub's hosted runners refuse the unlock (`tscon`, Windows error 7045:
+the session access is denied), so there that run first asks `tscon` and,
+on 7045 only, locks nothing and reports "NOT JUDGED", never a pass; the
+real lock is on the owner's PC test list. Any other `tscon` error, and
+anything after an unlock that worked, still fails.
+
+A page that hasn't reached `about:blank` within 2 s: the recycle ends
+nothing, logs the page and how long it waited (`memory: a page did not
+leave its process`), loads the blank pages again and stops the late one's
+navigation, so a page still showing is never loaded again (if it went
+blank all the same, it loads again then). Nothing ended means nothing to
+count as a crash. The recycle is tried again 30 minutes later while the
+dock stays out of sight, as after any skip. The wait runs on the async
+runtime, driven by the web views' NavigationCompleted events and a timer;
+the UI thread never waits on it.
 WebView2's own `TrySuspend` with the Low target is measured beside the
 recycle (`suspend-compare.ps1`). If
 the dock comes back in sight while the pages are blank, the recycle still
@@ -852,7 +916,7 @@ loads none of them, and closed, none of them wakes the thread.
 | Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md) | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is) | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only) | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 
@@ -1134,6 +1198,33 @@ The rules in `taskbar-guard`:
    journal carries the user's original forward: a dock that starts meanwhile
    reads the original from it, never the live value, which may be ours or
    one Windows changed. A failed restore keeps the journal for the next try.
+   A restore counts as verified only when auto-hide held AND the primary
+   taskbar was seen on screen; no taskbar window yet is not verified either.
+   A show is only posted to Explorer, so when the restore doesn't see the
+   taskbar within 2 s the watchdog looks and asks again, a quarter second
+   first and each gap twice the last up to 8 s, for at least a minute
+   (`ShowRetry`), and `finish` refuses while it is not on screen. Until it
+   is seen the journal and the sign-in safety net stay; if it never is,
+   `--restore` fails. The uninstaller reads that: it asks once more, and if
+   that fails too it keeps `kaleo-watchdog.exe`, the safety net and the
+   journal, so the next sign-in shows the taskbar (the one case where an
+   uninstall leaves a file behind). CI judges "back" with a program of its
+   own (`scripts/ci/TaskbarSeen.cs`) that asks Windows what is on screen at
+   the bottom edge, right after every safety case's ending and before the
+   harness restores anything itself, and freezes Explorer for 10 s while
+   the dock ends (and for 15 s during an uninstall) to prove the journal
+   and the net stay.
+   A whole restore holds the restores' turn (`RestoreTurn`), so restores
+   run one after another and a busy instance lock means a dock, never a
+   restore: a `--restore` that finds one under way waits for it, then
+   restores and verifies itself and returns that (KD-032). A restore that
+   fails, an auto-hide call Windows refused included, is tried again on
+   the same growing gap for at least a minute, and one that isn't verified
+   arms the sign-in safety net again before it ends, as Windows deletes a
+   `RunOnce` value before running it (KD-033). The uninstaller counts only
+   "0" from `--restore` as seen: nsExec's "error" and a missing watchdog
+   are not. A start that shows no dock (the trial over, a key to check)
+   restores first when the journal says hidden (KD-034).
 5. After an unexpected end (End task, a crash: any exit code but 0) with
    the user's auto-hide on, the watchdog also shows the taskbar for 3 s,
    by moving its window to where Explorer shows it on hover, then back.
@@ -1202,7 +1293,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file from a newer version is never overwritten. |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out one piece at a time (an unknown field, an unknown value back to its default, one unreadable pin or widget dropped, not the list). Each version step is checked against `crates/core/src/settings/v12.json` (KD-048). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |
@@ -1238,3 +1329,25 @@ taskbar rather than hide it run alongside it.
   over 0.5 s, and the dock never has to pause its re-hide), and it stays
   hidden while TranslucentTB quits and starts again.
 
+
+## License: a saved key is never "the trial ended" (KD-017)
+
+A key's token is good for 30 days offline. Once it runs out, the saved key
+is its own state (`Standing::KeyToCheck`), never the trial's end:
+
+- At start, past the trial, the dock stays off and the license window says
+  Kaleo is checking the key. No Buy, no key box. The app asks the site
+  straight away, then every 30 s while the window is open, so a network
+  that comes back is noticed within half a minute. When the site confirms
+  the key (with a new token, or by activating this PC again if the site
+  no longer has it on the key) the dock starts by itself.
+- Offline, the window says to connect once so Kaleo can check the key.
+- While the dock runs, a token that runs out is checked once straight
+  away; if the site can't be reached, the dock quits to that window, with
+  the taskbar back.
+- Only the site's `revoked` or `invalid_key` makes a saved key go. Every
+  other answer keeps it and asks again.
+
+CI: the License path job runs the bench build against a stand-in for the
+site (`crates/core/examples/license_server.rs`, a test key) through four
+cases: online, offline then online, re-activation and revoked.

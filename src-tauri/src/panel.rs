@@ -417,6 +417,17 @@ pub fn close_now() {
     with_panels(Panels::close);
 }
 
+/// Closes the panel for a taskbar shortcut that sends the keyboard to the
+/// dock: the keyboard isn't given back first, or it would land on the
+/// window it came from after the shortcut moved it. Main thread.
+pub fn close_for_keys() {
+    with_panels(|panels| {
+        if !panels.close_quietly() {
+            info!("panels: closed for a shortcut");
+        }
+    });
+}
+
 /// Something was chosen in Start search: it closes, and the keyboard goes
 /// with what was chosen (`keep_keyboard` false) or back to where it was
 /// (`true`, a result copied). Main thread.

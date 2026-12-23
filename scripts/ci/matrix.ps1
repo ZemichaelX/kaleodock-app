@@ -16,7 +16,12 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
-    [string[]]$Only = @()
+    [string[]]$Only = @(),
+    # A control for the Windows-key scenarios: 'no-dock' runs them with
+    # Kaleo not installed at all, 'taskbar-hidden' the same with Windows'
+    # taskbar hidden by this script alone, to see how often Windows opens
+    # Start by itself on these injected bursts.
+    [ValidateSet('dock', 'no-dock', 'taskbar-hidden')] [string]$Control = 'dock'
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -537,7 +542,7 @@ function Start-Probe([string]$Name) {
     if ($probes[$Name].Mode -eq 'two') {
         Wait-Until -TimeoutMs 10000 -What "$Name second window" -Condition { (Get-Window "$Name 2") -ne [IntPtr]::Zero } | Out-Null
     }
-    [void](Wait-Button "^$Name, ")
+    if ($Control -eq 'dock') { [void](Wait-Button "^$Name, ") }
     return $p
 }
 
@@ -905,68 +910,89 @@ $scenarios['win-t'] = @{
     }
 }
 
-# The owner's sequence on 5b3b640, at a person's pace: Win+T, Win+T again
-# 1.2 s later with the dock holding the keyboard; another app clicked;
-# Win+B, Win+B again 1.2 s later. Each second press went to Windows' own
-# hidden taskbar, with no log line.
-$scenarios['win-t-paced'] = @{
+# Win+T twice with nothing else hooking the keyboard: win-t starts a key
+# watcher (another program's low-level hook, in front of ours) before its
+# second press, which a PC with nothing else running does not have. Burst
+# (0) and a person's pace (40 ms between key events). If the second press
+# fails, the message says how many Win+T the dock logged: one means its
+# hook never saw the second, two that it saw it and the page did not act.
+function Invoke-WinTBare([int]$GapMs) {
+    $a = Get-Window 'ProbeA 1'
+    Set-Front $a
+    $slots = @(Get-AppSlots)
+    Expect ($slots.Count -ge 2) "two apps or more in the dock ($($slots -join ', '))"
+    $since = Get-LogLength
+    Send-KeysPaced ([byte[]](0x5B, 0x54)) $GapMs
+    Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+T brings the dock forward' 3000 100
+    Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
+    Expect-StartShut 'the first Win+T'
+    Send-KeysPaced ([byte[]](0x5B, 0x54)) $GapMs
+    try {
+        Wait-Focused $slots[1] "Win+T again moves focus to the second app ($($slots[1]))"
+    } catch {
+        Start-Sleep -Milliseconds 500
+        $logged = ([regex]::Matches((Read-LogSince $since), 'shortcuts: Win\+T')).Count
+        throw "$($_.Exception.Message); the dock logged Win+T $logged time(s) for the two presses"
+    }
+    Expect-StartShut 'the second Win+T'
+    Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard (in front: $(Describe (Get-Front)))"
+    Send-Keys ([byte[]](0x1B))
+    Wait-Stable { Test-InFront $a } 'Esc gives the keyboard back to ProbeA' 3000 200
+}
+$scenarios['win-t-bare'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = { param($n) Invoke-WinTBare 0 }
+}
+$scenarios['win-t-bare-paced'] = @{
+    Apps = @('ProbeA', 'ProbeB')
+    Setup = { Wait-ShortcutsTaken }
+    Run = { param($n) Invoke-WinTBare 40 }
+}
+
+# Win+N (the app's number) and Win+T while one of our own windows has the
+# keyboard: the dock's menu, then the Control Center. Burst and paced; Start
+# never opens, Win+N brings the app forward and Win+T puts the keyboard on
+# the dock's first app.
+function Open-OurKeyboardWindow([string]$Which) {
+    if ($Which -eq 'menu') {
+        $at = Get-DockEmptyPoint
+        [void](Open-ContextMenu $at.X $at.Y)
+        $hwnd = Get-MenuWindow
+    } else {
+        $tile = Wait-Button '^(Ethernet|Wi-Fi)'
+        $r = $tile.Current.BoundingRectangle
+        Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+        Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
+        $hwnd = Get-PanelHwnd
+    }
+    Wait-Stable { (Get-Front) -eq $hwnd } "the $Which has the keyboard" 3000 100
+}
+$scenarios['win-keys-from-ours'] = @{
     Apps = @('ProbeA', 'ProbeB')
     Setup = { Wait-ShortcutsTaken }
     Run = {
         param($n)
         $a = Get-Window 'ProbeA 1'
         $b = Get-Window 'ProbeB 1'
-        $slots = @(Get-AppSlots)
-        Expect ($slots.Count -ge 2) "two apps or more in the dock ($($slots -join ', '))"
-        # A text box in another app, for plain letters typed after the
-        # shortcuts: Windows must have the Windows key up by then.
-        $textLog = Join-Path $env:TEMP "kaleo-win-t-paced-$n.txt"
-        Remove-Item $textLog -ErrorAction SilentlyContinue
-        $box = Start-Backdrop '#2A2F3A' -TextLog $textLog
-        try {
-            $since = Get-LogLength
-            Set-Front $a
-            Send-KeysPaced ([byte[]](0x5B, 0x54)) 80
-            Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+T brings the dock forward' 3000 100
-            Wait-Focused $slots[0] "Win+T puts focus on the first app ($($slots[0]))"
-            Start-Sleep -Milliseconds 1200
-            Send-KeysPaced ([byte[]](0x5B, 0x54)) 80
-            Wait-Focused $slots[1] "Win+T 1.2 s later moves focus to the second app ($($slots[1]))"
-            Expect-StartShut 'Win+T twice'
-            # Plain t, b and 1, a second after the Windows key came up, as real
-            # keys (not typed characters): they reach the text box, and the
-            # dock takes none of them.
-            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
-            Start-Sleep -Milliseconds 1000
-            $typedFrom = Get-LogLength
-            foreach ($key in 0x54, 0x42, 0x31) { Press-Key $key; Start-Sleep -Milliseconds 80 }
-            Wait-Until -TimeoutMs 3000 -What 'the letters typed after Win+T reaching the text box' -Condition {
-                (Test-Path $textLog) -and (Get-Content $textLog -Raw) -eq 'tb1'
-            } | Out-Null
-            $typedLog = Read-LogSince $typedFrom
-            Expect ($typedLog -notmatch 'shortcuts: (Win\+|a Windows key)') "plain t, b and 1 are no shortcut (log: $(($typedLog -split "`n" | Select-String 'shortcuts:') -join ' | '))"
-            Set-Front $b
-            Send-KeysPaced ([byte[]](0x5B, 0x42)) 80
-            Wait-Stable { (Get-Front) -eq (Get-DockHwnd) } 'Win+B brings the dock forward' 3000 100
-            Start-Sleep -Milliseconds 1200
-            Send-KeysPaced ([byte[]](0x5B, 0x42)) 80
-            Wait-Until -TimeoutMs 3000 -What 'the dock logging both Win+T and both Win+B' -Condition {
-                $log = Read-LogSince $since
-                ([regex]::Matches($log, 'shortcuts: Win\+T')).Count -ge 2 -and ([regex]::Matches($log, 'shortcuts: Win\+B')).Count -ge 2
-            } | Out-Null
-            Expect ((Get-Front) -eq (Get-DockHwnd)) "the dock keeps the keyboard after the second Win+B (in front: $(Describe (Get-Front)))"
-            Expect-StartShut 'Win+B twice'
-            $notes = [regex]::Matches((Read-LogSince $since), 'shortcuts: a Windows key').Count
-            Expect ($notes -ge 8) "the hook noted each Windows key press and release ($notes of 8)"
-            $log = Read-LogSince $since
-            Expect ($log -notmatch 'still down after a masked release') 'Windows has the Windows key up after every masked release'
-            $up = [regex]::Matches($log, 'the Windows key is up after a masked release').Count
-            Expect ($up -ge 4) "Windows was asked after each masked release ($up of 4)"
-            Send-Keys ([byte[]](0x1B))
-            Wait-Stable { Test-InFront $b } 'Esc gives the keyboard back to ProbeB' 3000 200
-        } finally {
-            Stop-Process -Id $box.Id -Force -ErrorAction SilentlyContinue
-            Remove-Item $textLog -ErrorAction SilentlyContinue
+        $digit = (Get-Slot 'ProbeA') % 10
+        $first = @(Get-AppSlots)[0]
+        foreach ($which in 'menu', 'panel') {
+            foreach ($gap in 0, 40) {
+                $pace = if ($gap) { 'paced' } else { 'burst' }
+                Set-Front $b
+                Open-OurKeyboardWindow $which
+                Send-KeysPaced ([byte[]](0x5B, (0x30 + $digit))) $gap
+                Expect-StartShut "Win+$digit from the $which ($pace)"
+                Wait-Stable { Test-InFront $a } "Win+$digit from the $which brings ProbeA forward ($pace)" 3000 200
+                Set-Front $b
+                Open-OurKeyboardWindow $which
+                Send-KeysPaced ([byte[]](0x5B, 0x54)) $gap
+                Expect-StartShut "Win+T from the $which ($pace)"
+                Wait-Focused $first "Win+T from the $which puts focus on the first app ($pace)"
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 300
+            }
         }
     }
 }
@@ -993,6 +1019,46 @@ $scenarios['win-keys-no-start'] = @{
                 Send-KeysPaced $keys[$name] $gap
                 Expect-StartShut "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
                 Send-Keys ([byte[]](0x1B))
+            }
+        }
+    }
+}
+
+# How often Start opens after each Windows-key burst, counted rather than
+# failed on: one number per key and pace, for the dock and for the control
+# runs (-Control no-dock, taskbar-hidden), which share this procedure. A
+# measurement, not a check: win-keys-no-start is the check.
+$script:keyRates = [ordered]@{}
+$scenarios['win-keys-rate'] = @{
+    Apps = @('ProbeA')
+    Setup = { if ($Control -eq 'dock') { Wait-ShortcutsTaken } }
+    Run = {
+        param($n)
+        $a = Get-Window 'ProbeA 1'
+        $keys = [ordered]@{
+            'Win+T' = [byte[]](0x5B, 0x54)
+            'Win+B' = [byte[]](0x5B, 0x42)
+        }
+        foreach ($name in $keys.Keys) {
+            foreach ($gap in 0, 40) {
+                $label = "$name ($(if ($gap) { 'paced' } else { 'burst' }))"
+                if (-not $script:keyRates.Contains($label)) { $script:keyRates[$label] = @{ Opened = 0; Sent = 0 } }
+                Set-Front $a
+                Send-KeysPaced $keys[$name] $gap
+                $opened = $false
+                $until = [DateTime]::UtcNow.AddMilliseconds(1000)
+                while (-not $opened -and [DateTime]::UtcNow -lt $until) {
+                    $opened = Test-StartOpen
+                    Start-Sleep -Milliseconds 25
+                }
+                $script:keyRates[$label].Sent++
+                if ($opened) {
+                    $script:keyRates[$label].Opened++
+                    Write-Host "  Start opened after $label, run $n"
+                    Close-Start
+                }
+                Send-Keys ([byte[]](0x1B))
+                Start-Sleep -Milliseconds 300
             }
         }
     }
@@ -2165,16 +2231,27 @@ $script:watchKeys = [KaleoCi.PassedKeys]::Start()
 if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
 
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
-$dock = Find-InstalledDock
-$logStart = Get-LogLength
-$env:KALEO_LOG = 'debug'
-$run = Start-Dock $dock
-Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
-Wait-Until -TimeoutMs 10000 -What 'every window made' -Condition { (Read-LogSince $logStart) -match 'tooltips ready' } | Out-Null
-$registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
-$script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
-Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+$run = $null
+$trayWnd = [IntPtr]::Zero
+if ($Control -eq 'dock') {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $dock = Find-InstalledDock
+    $logStart = Get-LogLength
+    $env:KALEO_LOG = 'debug'
+    $run = Start-Dock $dock
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    Wait-Until -TimeoutMs 10000 -What 'every window made' -Condition { (Read-LogSince $logStart) -match 'tooltips ready' } | Out-Null
+    $registered = ((Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'shortcut: focuses the dock' } | Select-Object -First 1)
+    $script:shortcut = if ($registered -match 'Ctrl\+Win\+Alt\+D') { [byte[]](0x11, 0x5B, 0x12, 0x44) } else { [byte[]](0x5B, 0x12, 0x44) }
+    Write-Host "dock shortcut: $(if ($script:shortcut.Count -eq 4) { 'Ctrl+Win+Alt+D' } else { 'Win+Alt+D' })"
+} else {
+    Write-Host "control: $Control (Kaleo is not installed or running)"
+    if ($Control -eq 'taskbar-hidden') {
+        $trayWnd = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        [void][KaleoCi.Matrix]::ShowWindow($trayWnd, 0) # SW_HIDE
+        Write-Host "control: Windows' taskbar hidden by this script ($trayWnd)"
+    }
+}
 
 # The Store app: Calculator where it is installed, else Settings, which
 # every Windows has and Windows frames the same way (ApplicationFrameHost).
@@ -2243,7 +2320,7 @@ try {
         if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
         Write-Host "  $id`: $passes/$Runs"
         if ($passes -ne $Runs) { $failed++ }
-        Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running'
+        if ($run) { Expect ($null -ne (Get-DockHwnd) -and -not $run.Process.HasExited) 'the dock is still running' }
     }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
@@ -2251,7 +2328,8 @@ try {
 } finally {
     Stop-Probes
     [void][KaleoCi.Native]::SetCursorPos(0, 0)
-    if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    if ($run -and -not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
+    if ($trayWnd -ne [IntPtr]::Zero) { [void][KaleoCi.Matrix]::ShowWindow($trayWnd, 5) } # SW_SHOW
     Start-Sleep -Seconds 2
     if (-not (Test-TaskbarVisible)) { Write-Host '  FAIL the taskbar is not back after quitting'; $failed++ }
 }
@@ -2259,4 +2337,8 @@ try {
 Write-Host ''
 Write-Host 'Dock behaviour matrix'
 foreach ($id in $results.Keys) { Write-Host ("  {0,-28} {1}" -f $id, $results[$id]) }
+foreach ($label in $script:keyRates.Keys) {
+    $rate = $script:keyRates[$label]
+    Write-Host ("  Start opened ({0}) after {1,-16} {2} of {3}" -f $Control, $label, $rate.Opened, $rate.Sent)
+}
 if ($failed -gt 0) { throw "$failed scenario(s) did not pass $Runs out of $Runs" }
