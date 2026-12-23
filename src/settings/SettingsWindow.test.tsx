@@ -22,6 +22,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
+  unreached: false,
 };
 const licensed: LicenseView = {
   ...trial,
@@ -276,7 +277,7 @@ describe("Settings > License", () => {
     const { core } = await open("License");
     expect(screen.getByText("2 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
-    fireEvent.click(screen.getByRole("button", { name: "Buy, $6.99" }));
+    fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
     expect(core.license.open).toHaveBeenCalledWith("buy");
     expect(core.license.enterKey).toHaveBeenCalledTimes(1);
