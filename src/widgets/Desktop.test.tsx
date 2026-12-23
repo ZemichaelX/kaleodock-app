@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { Desktop } from "./Desktop";
+import newer from "./fixtures/newer-settings.json";
 import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
@@ -14,6 +15,7 @@ const base: WidgetsView = {
   dock: [],
   held: [],
   waiting: [],
+  forget: true,
 };
 
 function fakeCore(view: WidgetsView) {
@@ -60,7 +62,7 @@ function fakeCore(view: WidgetsView) {
     agenda: {
       read: vi.fn(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
-      connect: vi.fn(() => Promise.resolve(null)),
+      connect: vi.fn(() => Promise.resolve("notLoaded" as const)),
       paste: vi.fn(() => Promise.resolve(null)),
       remove: vi.fn(() => Promise.resolve()),
       takeKeyboard: vi.fn(),
@@ -171,6 +173,31 @@ it("keeps what a widget held back or waiting for room chose, and forgets a remov
   expect(window.localStorage.getItem("kaleo.online.4")).toBe('{"site":"waiting"}');
   expect(window.localStorage.getItem("kaleo.online.2")).toBe('{"site":"held"}');
   expect(window.localStorage.getItem("kaleo.online.3")).toBeNull();
+  window.localStorage.clear();
+});
+
+it("forgets nothing while the user's widgets can't be read", async () => {
+  window.localStorage.setItem("kd.sticky.1", '{"text":"Call Sam"}');
+  window.localStorage.setItem("kaleo.online.3", '{"site":"theirs"}');
+  await mounted({ ...base, items: [], forget: false });
+  expect(window.localStorage.getItem("kd.sticky.1")).toBe('{"text":"Call Sam"}');
+  expect(window.localStorage.getItem("kaleo.online.3")).toBe('{"site":"theirs"}');
+  window.localStorage.clear();
+});
+
+it("forgets nothing with a settings file from a newer version", async () => {
+  // The core's own test makes this view from that file (src-tauri/src/ipc.rs).
+  // Widget 5 is in a part of it that this version doesn't know.
+  window.localStorage.setItem("kd.sticky.5", '{"text":"Call Sam"}');
+  window.localStorage.setItem("kaleo.online.6", '{"site":"theirs"}');
+  await mounted(newer.view as WidgetsView);
+  expect(screen.getByRole("group", { name: "Date widget" })).toBeTruthy();
+  expect(window.localStorage.getItem("kd.sticky.5")).toBe('{"text":"Call Sam"}');
+  expect(window.localStorage.getItem("kaleo.online.6")).toBe('{"site":"theirs"}');
+  // The same view of a file whose widgets are all known: they go.
+  await mounted({ ...(newer.view as WidgetsView), forget: true });
+  expect(window.localStorage.getItem("kd.sticky.5")).toBeNull();
+  expect(window.localStorage.getItem("kaleo.online.6")).toBeNull();
   window.localStorage.clear();
 });
 

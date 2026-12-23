@@ -361,10 +361,10 @@ export const commands = {
 	/**  The events around this month, for the Month widget. */
 	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
 	/**
-	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
-	 *  when it didn't load, and nothing changed.
+	 *  Reads the calendar at `link` and keeps the link if it is one. The events
+	 *  come with `AgendaChanged`.
 	 */
-	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize | null>("connect_calendar", { link }, options),
+	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkAnswer>("connect_calendar", { link }, options),
 	/**  The link on the clipboard, if it holds one ("Paste calendar link"). */
 	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
 	/**  Forgets the calendar link and its events. */
@@ -755,6 +755,24 @@ export const commands = {
 	stopKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_keep_awake", undefined, options),
 	/**  Keep awake's options (Figma 101:825), saved in settings.json. */
 	setKeepAwakeOptions: (switches: KeepAwakeSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_keep_awake_options", { switches }, options),
+	/**  Smart moments as they are set, for the Settings page when it loads. */
+	momentsSwitches: (options?: InvokeOptions) => __TAURI_INVOKE<MomentsView>("moments_switches", undefined, options),
+	/**
+	 *  A switch or the hours changed on the Smart moments page: kept, then
+	 *  applied.
+	 */
+	setMomentsSwitches: (switches: MomentSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_moments_switches", { switches }, options),
+	/**
+	 *  Whether the Island shows the next event of the user's calendar: the
+	 *  switch in Settings, on unless they turned it off.
+	 */
+	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
+	/**
+	 *  "Next event on the Island" was switched: kept, the Island and the
+	 *  Settings page hear it, and the calendar is no longer read for the
+	 *  Island while it is off.
+	 */
+	setIslandNextEvent: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_island_next_event", { on }, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -834,6 +852,7 @@ export const events = {
 	githubAccountChanged: makeEvent<GithubAccountChanged_Serialize, GithubAccountChanged_Deserialize>("github-account-changed"),
 	iconDragged: makeEvent<IconDragged_Serialize, IconDragged_Deserialize>("icon-dragged"),
 	islandInput: makeEvent<IslandInput, IslandInput>("island-input"),
+	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -931,6 +950,8 @@ export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
  */
 export type AgendaView_Deserialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft?: LinkLeft | null,
 	name?: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -945,6 +966,8 @@ export type AgendaView_Deserialize = {
  */
 export type AgendaView_Serialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft: LinkLeft | null,
 	name: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -2644,6 +2667,9 @@ export type IslandInput = {
 
 export type IslandInputKind = "move" | "leave" | "press" | "release" | "wheel";
 
+/**  "Next event on the Island" was switched in Settings: on or off. */
+export type IslandNextEventChanged = boolean;
+
 /**
  *  The Island lost the keyboard while its panel was open (a click
  *  elsewhere): the page closes the panel.
@@ -2742,8 +2768,13 @@ export type KeyFailure =
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
- *  Win+T: the first app, or the app after the one focused by the last
- *  Win+T.
+ *  Win+T with another window in front: the first app, as the taskbar's
+ *  does.
+ */
+"firstApp" | 
+/**
+ *  Win+T with the dock still in front from the last one: the app after
+ *  the one the keyboard is on, or the one the last Win+T focused.
  */
 "nextApp" | 
 /**  Win+B: the tray's Hidden icons chevron, else its first tile. */
@@ -2872,7 +2903,12 @@ export type LicenseLink = "buy" | "support";
 /**  Where the trial and the key stand. */
 export type LicenseStanding = "trial" | 
 /**  The trial is over and no key is active: the dock didn't start. */
-"ended" | "licensed";
+"ended" | "licensed" | 
+/**
+ *  A saved key whose token ran out is being checked with the site;
+ *  the dock starts by itself once it is confirmed. Never "ended".
+ */
+"check";
 
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
@@ -2894,10 +2930,13 @@ export type LicenseView_Deserialize = {
 	 */
 	devices?: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -2917,11 +2956,28 @@ export type LicenseView_Serialize = {
 	 */
 	devices: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
+
+/**  What came of a pasted calendar link. Only `Connected` changes anything. */
+export type LinkAnswer = "connected" | 
+/**  Not a link, not reached, or no calendar there. */
+"notLoaded" | 
+/**  The calendar read fine, but its link couldn't be kept. */
+"notSaved";
+
+/**  A removed calendar link that is still on the PC. */
+export type LinkLeft = 
+/**  It isn't used again; every start tries to delete it. */
+"unused" | 
+/**  The next start would use it again. */
+"returns";
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;
@@ -3238,6 +3294,30 @@ export type MixerAppView_Serialize = {
 	icon: string | null,
 	/**  0 to 100 of the PC's volume. */
 	percent: number,
+};
+
+/**
+ *  Smart moments' switches (Settings > Smart moments), as the core keeps
+ *  them (`kaleo_core::moments::Switches`). All off until the user turns
+ *  one on.
+ */
+export type MomentSwitches = {
+	meetingFocus: boolean,
+	pauseOnCall: boolean,
+	quietHours: boolean,
+	/**  Quiet hours start, in minutes after midnight (22:00 is 1320). */
+	quietFrom: number,
+	/**  Quiet hours end, in minutes after midnight (07:00 is 420). */
+	quietTo: number,
+};
+
+/**
+ *  The Smart moments page: the switches, and whether a calendar is
+ *  connected (without one no meeting can start Focus).
+ */
+export type MomentsView = {
+	switches: MomentSwitches,
+	calendar: boolean,
 };
 
 export type NearbyNetwork = {
@@ -4853,6 +4933,11 @@ export type WidgetsView = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**

@@ -851,12 +851,18 @@ function Test-PopupTone {
         $backdrop = $null
 
         # Windows' blur on again: the tooltip waits for its layout in a
-        # window whose blur covers its whole rectangle (black here), so it
-        # must read what is behind with its window off the screen. Over a
-        # white window it is Light. Start's (an app's would give way to its
-        # previews).
+        # window whose blur covers its whole rectangle, so it must read what
+        # is behind with its window off the screen. Over a white window it
+        # is Light. Start's (an app's would give way to its previews). Only
+        # where this machine draws the blur: elsewhere the dock never uses
+        # it, and KD-071's case runs instead.
         Stop-Dock $dock $run.Process
         Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        if ($script:blurCheck -notlike 'blur*') {
+            $run = $null
+            Test-NoBlurSolid $mail
+            return
+        }
         $at = Get-LogLength
         $run = Start-Dock $dock
         Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
@@ -882,6 +888,64 @@ function Test-PopupTone {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Move-Pointer 0 0
+        if ($run) { Stop-Dock $dock $run.Process }
+    }
+}
+
+# KD-071: where this machine draws Windows' blur black (blur-check.ps1; no
+# GPU, as on these runners), the dock finds out at start that no adapter
+# draws it and every surface is solid, as with transparency effects off.
+# Before, a Light menu here was dark text on #1A1919. With transparency
+# effects on and nothing set (no KALEO_BLUR), over the light wallpaper: the
+# start says why, the dock and its app menu are solid in the dock's tone,
+# and a tooltip over a white window takes that tone with no guard.
+function Test-NoBlurSolid($Mail) {
+    $script:prefix = '100-no-blur'
+    Write-Host '== No blur drawn here: surfaces solid at start (KD-071)'
+    Set-Tone 'light'
+    Set-Transparency $true
+    $at = Get-LogLength
+    $run = Start-Dock $dock
+    $backdrop = $null
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $log = Read-LogSince $at
+        Assert ($log -match 'graphics: no adapter here draws the blur') "$script:prefix the start finds that no adapter here draws the blur"
+        Assert ($log -match 'transparency effects: surfaces solid, as no adapter here draws the blur') "$script:prefix the dock starts solid"
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $dockTone = Get-DockTone $at
+        Assert ($null -ne $dockTone) "$script:prefix the dock logged its tone"
+        if (-not $dockTone) { $dockTone = 'Light' }
+        Assert-Solid 'dock' $dockTone 'no blur drawn here'
+        Save-Dock 'a-dock'
+        $c = Get-Centre (Wait-Button '^Mail, 1 window')
+        [void](Open-ContextMenu $c.X $c.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-Solid 'menu' $dockTone 'no blur drawn here, the app menu'
+        Save-Popup (Get-MenuWindow) 'b-menu'
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+
+        $start = Get-Centre (Wait-Button '^Start$')
+        $backdrop = Start-Backdrop '#FFFFFF'
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        Move-Pointer $start.X $start.Y
+        Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-FlyoutShown } | Out-Null
+        $look = Get-PopupLook $since 'tooltip'
+        if ($look) { Write-Host "  tooltip look: $($look.Tone), guard $($look.Guard)" }
+        Assert ($null -eq $look -or ($look.Tone -eq $dockTone -and -not $look.Guard)) "$script:prefix the tooltip over a white window takes the dock's tone, $dockTone, with no guard"
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
         Move-Pointer 0 0
         Stop-Dock $dock $run.Process
     }
@@ -953,6 +1017,9 @@ function Get-DockTone([long]$Since) {
 # dock's tone while solid (nothing shows through to pick another).
 function Test-TransparencyOff {
     Set-DisplayScale 100
+    # Where this machine draws no blur the dock would start solid whatever
+    # the switch (KD-071): KALEO_BLUR=off keeps the glass, without the blur.
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
     foreach ($tone in 'light', 'dark') {
         $script:prefix = "100-$tone-solid"
         Write-Host "== Transparency effects off and on again, over a $tone wallpaper"
@@ -1058,6 +1125,7 @@ function Test-TransparencyOff {
             Stop-Dock $dock $run.Process
         }
     }
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
 }
 
 # --- Tray tiles --------------------------------------------------------------
@@ -1112,6 +1180,7 @@ function Test-TrayTiles {
                 $env:KALEO_TRAY_SAMPLE = $sample.Json
                 [KaleoCi.Quiet]::Set($(if ($sample.Quiet) { 'Microsoft.QuietHoursProfile.PriorityOnly' } else { $runnerQuiet }))
                 $at = Get-LogLength
+                $startedAt = [DateTime]::UtcNow.AddSeconds(-1)
                 $run = Start-Dock $bench 'renderer-limit'
                 Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
                 try {
@@ -1128,7 +1197,15 @@ function Test-TrayTiles {
                         # in 38 ms. The check after the wait is unchanged.
                         $allowanceMs = if ($env:GITHUB_ACTIONS -eq 'true') { 120000 } else { 0 }
                         $quietTimer = [Diagnostics.Stopwatch]::StartNew()
-                        Wait-Until -TimeoutMs (30000 + $allowanceMs) -What 'quiet ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+                        # Only a line written since this start counts: the text
+                        # since $at can hold an earlier run's (the log rotates),
+                        # which once let the wait end in 1 ms, before this run
+                        # had heard from Windows.
+                        Wait-Until -TimeoutMs (30000 + $allowanceMs) -What 'quiet ready' -Condition {
+                            @((Read-LogSince $at) -split "`n" | Where-Object {
+                                $_ -match '^(\S+)\s.*quiet: ready' -and [DateTime]::Parse($Matches[1]).ToUniversalTime() -ge $startedAt
+                            }).Count -ge 1
+                        } | Out-Null
                         $quietMs = $quietTimer.ElapsedMilliseconds
                         if ($quietMs -gt 30000) {
                             Write-Host "  runner-only allowance used: quiet ready took $quietMs ms (limit 30000 ms, plus up to $allowanceMs ms on a CI runner)"
@@ -1457,7 +1534,9 @@ function Test-Widgets {
         # Stopwatch, which drop first when the dock is tight.
         [pscustomobject]@{
             Shot = 'l-dock'
-            Names = @('Dock widget tiles')
+            # Narrator's names are checked in the dock itself (below): the
+            # desktop's widget page holds none of these tiles.
+            Names = @()
             Items = @(
                 [pscustomobject]@{ id = 1; kind = 'focus'; size = 'S'; x = 24; y = 24 }
                 [pscustomobject]@{ id = 2; kind = 'nowPlaying'; size = 'S'; x = 204; y = 24 }
@@ -1549,7 +1628,12 @@ function Test-Widgets {
                         if ($set.Shot -eq 'a') {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
                         } elseif ($set.Shot -eq 'f-keep-awake') {
-                            $two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                            # The first look may find nothing: see g-stopwatch.
+                            Wait-Until -TimeoutMs 10000 -What 'the 2 h button' -Condition {
+                                $script:two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                                $null -ne $script:two
+                            } | Out-Null
+                            $two = $script:two
                             Assert ($null -ne $two) "$script:prefix Keep awake M offers 2 h"
                             $box = $two.Current.BoundingRectangle
                             Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
@@ -1704,6 +1788,12 @@ function Test-Widgets {
                             Wait-Until -TimeoutMs 30000 -What 'the pinned tiles in the dock' -Condition {
                                 (& $byName '^Widgets$').Count -eq 1 -and (& $byName '^Focus \d+:\d\d left\. (Start|Pause)$').Count -eq 1
                             } | Out-Null
+                            # Narrator names every pinned tile in the dock's
+                            # Widgets group (Memory and Stopwatch may drop
+                            # when the dock is tight, so four at least).
+                            $tiles = @($dockRoot.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.ClassName -match '(^| )dock-w( |$)' })
+                            $unnamed = @($tiles | Where-Object { [string]::IsNullOrWhiteSpace($_.Current.Name) })
+                            Assert ($tiles.Count -ge 4 -and $unnamed.Count -eq 0) "$script:prefix Narrator names every dock widget tile ($($tiles.Count) tiles, $($unnamed.Count) unnamed: $(($tiles | ForEach-Object { $_.Current.Name }) -join ' | '))"
                             Start-Sleep -Milliseconds 800
                             Save-Dock 'l-dock' 24
                             if ($percent -eq 100 -and $tone -eq 'light') {
@@ -1846,7 +1936,7 @@ function Test-Widgets {
                                     $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
                                     $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and
                                         @($Uia::FromHandle($script:islandHwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) |
-                                            Where-Object { $_.Current.Name -match '^Next event, Design review, (in \d+ min|now), ' }).Count -eq 1
+                                            Where-Object { $_.Current.Name -match '^Next event, Design review, (in \d+ min|now), ' -and $_.Current.ControlType -eq [Windows.Automation.ControlType]::Group }).Count -eq 1
                                 } | Out-Null
                                 Start-Sleep -Milliseconds 700
                                 $island = Get-WindowRect $script:islandHwnd
@@ -1962,6 +2052,12 @@ function Test-Widgets {
                             # before this one left these running. Pause and
                             # reset them first.
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # The page builds Narrator's tree once someone asks
+                            # for it: the first look may find nothing, and then
+                            # nothing would be pressed.
+                            Wait-Until -TimeoutMs 10000 -What 'the three stopwatches in the tree' -Condition {
+                                (& $named 'Stopwatch widget').Count -eq 3 -and (& $named 'Pause').Count + (& $named 'Start').Count -eq 3
+                            } | Out-Null
                             foreach ($name in 'Pause', 'Reset') {
                                 foreach ($button in (& $named $name)) {
                                     if (-not $button.Current.IsEnabled) { continue }

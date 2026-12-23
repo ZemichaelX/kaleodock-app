@@ -11,19 +11,19 @@ use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
 use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
-use taskbar_guard::windows::process::WatchedProcess;
+use taskbar_guard::windows::process::{self, Settled, Waited, WatchedProcess};
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
-    TaskbarGuard, TaskbarShell, Verify, paths,
+    COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    START_LIMIT, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
 
-use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS, Settle, SettleStep};
+use crate::{Command, Settle, SettleStep, ShowRetry};
 
 /// Watchdog log: small, it only records restores.
 const LOG_MAX_BYTES: u64 = 128 * 1024;
@@ -245,6 +245,12 @@ fn watch(pid: u32, created: u64) -> ExitCode {
             QUIET_WAIT,
         );
     };
+    if let Some(settled) = Settled::open(pid, created) {
+        let left = START_LIMIT.saturating_sub(process::age(created));
+        if app.wait_until_settled(&settled, left) == Waited::TimedOut {
+            return end_hung_start(&app, pid, created);
+        }
+    }
     if !app.wait_for_exit() {
         log("waiting on the app failed, restoring to be safe");
     }
@@ -265,63 +271,266 @@ fn watch(pid: u32, created: u64) -> ExitCode {
     restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
 }
 
+/// The exit code a hung start is ended with ("KD-065" in hex, more or
+/// less): the log and Windows' own records then say who ended it.
+const HUNG_START_CODE: u32 = 0x0000_4065;
+
+/// The app has run for [`START_LIMIT`] with no dock drawn and no license
+/// window (KD-065): WebView2 never answered, and the UI thread waits on it
+/// for good. Ends the app, restores the taskbar a copy before it may have
+/// left hidden, and says so once it is back. The message waits for OK in
+/// this process, never the app's: the app's UI thread is the one stuck.
+fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64) -> ExitCode {
+    let reason = format!(
+        "the dock hadn't drawn {} s after its start",
+        START_LIMIT.as_secs()
+    );
+    if process::end(pid, created, HUNG_START_CODE) {
+        log(&format!("{reason}; ended it"));
+    } else {
+        log(&format!("ERROR: {reason}; it couldn't be ended"));
+    }
+    if !app.wait_for_exit_within(ENDING_APP_WAIT) {
+        log(&format!(
+            "{reason}; it hadn't ended {} s later",
+            ENDING_APP_WAIT.as_secs()
+        ));
+    }
+    let outcome = restore_outcome(&reason, Ending::Unexpected, ENDING_APP_WAIT, QUIET_WAIT);
+    if outcome == Outcome::Done {
+        say_could_not_start();
+    }
+    exit_code(outcome)
+}
+
+/// One plain Windows message, with OK: the user started Kaleo Dock and
+/// would otherwise see nothing happen.
+fn say_could_not_start() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MessageBoxW,
+    };
+    use windows::core::{HSTRING, w};
+    log("told the user Kaleo Dock couldn't start");
+    // SAFETY: plain strings that outlive the call; no owner window.
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(COULD_NOT_START),
+            w!("Kaleo Dock"),
+            MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
+        );
+    }
+}
+
+/// How long a restore waits for one already under way (another watchdog,
+/// the uninstaller's `--restore`, the sign-in safety net) before it gives
+/// up and reports the taskbar not seen. Longer than one restore can take:
+/// a minute of asking to see it, its verification and Do Not Disturb's.
+const RESTORE_TURN_WAIT: Duration = Duration::from_mins(3);
+
+/// How long the instance lock may be held by something checking it (a
+/// `--status`, a Do Not Disturb helper asking whether a dock runs) before
+/// the holder counts as a running dock. Those let go within milliseconds.
+const BRIEF_HOLDER: Duration = Duration::from_secs(2);
+
+/// What came of a restore.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Outcome {
+    /// Shown, and auto-hide verified (or nothing to verify).
+    Done,
+    /// A dock runs: the taskbar is its to manage.
+    DockRunning,
+    /// Not seen, or not verified: the journal and the safety net stay.
+    Failed,
+}
+
 /// Restores the taskbar unless a Kaleo Dock instance is running: a new
-/// instance owns the taskbar state and restoring would undo its hide. Each
-/// attempt holds the instance lock, so a copy that starts meanwhile waits
-/// for the restore to finish instead of having its hide undone.
+/// instance owns the taskbar state and restoring would undo its hide.
+///
+/// The whole restore holds the restores' turn, so restores run one after
+/// another: a busy instance lock then means a dock, never another restore
+/// (KD-032: the uninstaller once read a watchdog still restoring as a
+/// running dock, took that for success and removed the safety net). One
+/// that finds a restore under way waits for it, then restores and verifies
+/// itself, and that is its result. A restore that isn't verified arms the
+/// sign-in safety net again before it ends (KD-033).
 fn restore_unless_running(
     reason: &str,
     ending: Ending,
     app_wait: Duration,
     quiet_wait: Duration,
 ) -> ExitCode {
-    for attempt in 1..=RESTORE_ATTEMPTS {
-        let patience = if attempt == 1 {
-            app_wait
-        } else {
-            Duration::ZERO
-        };
+    exit_code(restore_outcome(reason, ending, app_wait, quiet_wait))
+}
+
+/// [`restore_unless_running`], saying how it went.
+fn restore_outcome(
+    reason: &str,
+    ending: Ending,
+    app_wait: Duration,
+    quiet_wait: Duration,
+) -> Outcome {
+    let turn = match instance::claim_restore_turn(Duration::ZERO) {
+        Ok(Claim::Owned(turn)) => Some(turn),
+        Ok(_) => {
+            log(&format!(
+                "{reason}; another restore is under way; waiting for it, then checking"
+            ));
+            match instance::claim_restore_turn(RESTORE_TURN_WAIT) {
+                Ok(Claim::Owned(turn)) => Some(turn),
+                Ok(_) => {
+                    log(&format!(
+                        "ERROR: {reason}; the restore under way didn't end in {} s; \
+                         the taskbar counts as not seen",
+                        RESTORE_TURN_WAIT.as_secs()
+                    ));
+                    keep_net(reason);
+                    return Outcome::Failed;
+                }
+                Err(_) => None,
+            }
+        }
+        // Can't tell: restoring is the safe side.
+        Err(_) => None,
+    };
+    let outcome = restore_in_turn(reason, ending, app_wait, quiet_wait);
+    if outcome == Outcome::Failed {
+        keep_net(reason);
+    }
+    drop(turn);
+    outcome
+}
+
+fn exit_code(outcome: Outcome) -> ExitCode {
+    match outcome {
+        Outcome::Done | Outcome::DockRunning => ExitCode::SUCCESS,
+        Outcome::Failed => ExitCode::FAILURE,
+    }
+}
+
+/// Arms the sign-in safety net again, after a restore that wasn't verified.
+fn keep_net(reason: &str) {
+    if let Err(err) = guard().keep_net() {
+        log(&format!(
+            "ERROR: {reason}; the sign-in safety net could not be armed again: {err}"
+        ));
+    }
+}
+
+/// The restore itself, holding the restores' turn. A restore that fails
+/// (Explorer restarting, an auto-hide call refused) is tried again with a
+/// growing gap for at least [`ShowRetry::AT_LEAST`]. Each try holds the
+/// instance lock, so a copy that starts meanwhile waits for it instead of
+/// having its hide undone.
+fn restore_in_turn(
+    reason: &str,
+    ending: Ending,
+    app_wait: Duration,
+    quiet_wait: Duration,
+) -> Outcome {
+    let mut retry = ShowRetry::default();
+    let mut patience = app_wait.max(BRIEF_HOLDER);
+    let report = loop {
         let held = match instance::claim_within(patience) {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
                 log(&format!("{reason}; an instance is running, nothing to do"));
-                return ExitCode::SUCCESS;
+                return Outcome::DockRunning;
             }
             // Can't tell: restoring is the safe side.
             Err(_) => None,
         };
+        patience = BRIEF_HOLDER;
         let result = guard().restore();
         drop(held);
         match result {
-            Ok(report) => {
-                log(&format!("{reason}; restored ({report:?})"));
-                return match report.autohide_restored_to {
-                    None => {
-                        restore_quiet_unless_running(reason, quiet_wait);
-                        ExitCode::SUCCESS
-                    }
-                    Some(true) if ending == Ending::Unexpected => {
-                        verify_with_peek(reason, quiet_wait)
-                    }
-                    Some(_) => {
-                        restore_quiet_unless_running(reason, quiet_wait);
-                        verify_restore()
-                    }
-                };
-            }
-            Err(GuardError::ShellUnavailable) if attempt < RESTORE_ATTEMPTS => {
-                std::thread::sleep(Duration::from_millis(RESTORE_RETRY_DELAY_MS));
-            }
+            Ok(report) => break report,
             Err(err) => {
-                // The sign-in safety net stays armed and retries next time.
-                log(&format!("{reason}; restore failed: {err}"));
+                let Some(gap) = retry.next_gap() else {
+                    log(&format!(
+                        "ERROR: {reason}; restore failed for {} s: {err}; the journal and \
+                         the sign-in safety net stay",
+                        retry.waited().as_secs()
+                    ));
+                    restore_quiet_unless_running(reason, quiet_wait);
+                    return Outcome::Failed;
+                };
+                if retry.waited() == gap {
+                    log(&format!("{reason}; restore failed: {err}; trying again"));
+                }
+                std::thread::sleep(gap);
+            }
+        }
+    };
+    log(&format!("{reason}; restored ({report:?})"));
+    if !matches!(report.shown, Shown::Visible { .. }) {
+        match wait_until_seen(reason) {
+            Outcome::Done => {}
+            other => {
                 restore_quiet_unless_running(reason, quiet_wait);
-                return ExitCode::FAILURE;
+                return other;
             }
         }
     }
-    restore_quiet_unless_running(reason, quiet_wait);
-    ExitCode::FAILURE
+    match report.autohide_restored_to {
+        None => {
+            restore_quiet_unless_running(reason, quiet_wait);
+            Outcome::Done
+        }
+        Some(true) if ending == Ending::Unexpected => verify_with_peek(reason, quiet_wait),
+        Some(_) => {
+            restore_quiet_unless_running(reason, quiet_wait);
+            verify_restore()
+        }
+    }
+}
+
+/// After a restore that did not see the primary taskbar on screen (Explorer
+/// busy, restarting, or not acting on the show yet): looks again and asks
+/// again, with a growing gap, for at least [`ShowRetry::AT_LEAST`]. The
+/// journal and the sign-in safety net stay until it is seen. False if it
+/// never was. Each look holds the instance lock, so a dock that starts
+/// meanwhile is not undone; once one runs, the taskbar is its to manage.
+fn wait_until_seen(reason: &str) -> Outcome {
+    log(&format!(
+        "{reason}; the taskbar is not on screen yet; the journal and the sign-in \
+         safety net stay until it is"
+    ));
+    let mut retry = ShowRetry::default();
+    let mut asked = 0u32;
+    while let Some(gap) = retry.next_gap() {
+        std::thread::sleep(gap);
+        let held = match instance::claim_within(BRIEF_HOLDER) {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                log("a copy started before the taskbar was seen; it manages the taskbar now");
+                return Outcome::DockRunning;
+            }
+            Err(_) => None,
+        };
+        let seen = guard().seen_now();
+        drop(held);
+        if seen {
+            log(&format!(
+                "{reason}; the taskbar is on screen after {} ms more (asked again {asked} times)",
+                retry.waited().as_millis()
+            ));
+            return Outcome::Done;
+        }
+        asked += 1;
+        if asked.is_power_of_two() {
+            log(&format!(
+                "{reason}; the taskbar is still not on screen after {} ms more; asked again",
+                retry.waited().as_millis()
+            ));
+        }
+    }
+    log(&format!(
+        "ERROR: {reason}; the taskbar was not seen on screen in {} s; the journal and the \
+         sign-in safety net stay, so the next start or sign-in shows it",
+        retry.waited().as_secs()
+    ));
+    Outcome::Failed
 }
 
 /// Applies the exit rule to Do Not Disturb (Kaleo's own automatic change
@@ -371,7 +580,7 @@ fn restore_quiet_unless_running(reason: &str, wait: Duration) {
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek(reason: &str, quiet_wait: Duration) -> ExitCode {
+fn verify_with_peek(reason: &str, quiet_wait: Duration) -> Outcome {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
@@ -401,16 +610,16 @@ fn verify_with_peek(reason: &str, quiet_wait: Duration) -> ExitCode {
 /// again if Windows changes it back. Removes the journal only once it held.
 /// Each check holds the instance lock: a dock that starts meanwhile waits a
 /// moment, then takes over the journal (and with it the user's setting).
-fn verify_restore() -> ExitCode {
+fn verify_restore() -> Outcome {
     let mut settle = Settle::default();
     let mut delay = settle.delay();
     loop {
         std::thread::sleep(delay);
-        let held_lock = match instance::try_claim() {
+        let held_lock = match instance::claim_within(BRIEF_HOLDER) {
             Ok(Some(lock)) => Some(lock),
             Ok(None) => {
                 log("a copy started before the restore was verified; it verifies it");
-                return ExitCode::SUCCESS;
+                return Outcome::DockRunning;
             }
             Err(_) => None,
         };
@@ -424,8 +633,19 @@ fn verify_restore() -> ExitCode {
                 ));
                 false
             }
+            Ok(Verify::NotShown) => {
+                log("WARNING: the taskbar is not on screen; asked again, not verified yet");
+                false
+            }
+            Ok(Verify::Unreadable) => {
+                log("WARNING: the taskbar journal can't be read just now; auto-hide left as it is");
+                false
+            }
             // Already verified, or a dock hid the taskbar again.
-            Ok(Verify::Clean | Verify::Hidden) => return ExitCode::SUCCESS,
+            Ok(Verify::Clean) => return Outcome::Done,
+            // Holding the restores' turn and the instance lock, a hidden
+            // journal can only be a dock's that ended since: not verified.
+            Ok(Verify::Hidden) => return Outcome::Failed,
             Err(err) => {
                 log(&format!("WARNING: could not check auto-hide: {err}"));
                 false
@@ -439,11 +659,11 @@ fn verify_restore() -> ExitCode {
                 return match finished {
                     Ok(()) => {
                         log("auto-hide held; restore verified");
-                        ExitCode::SUCCESS
+                        Outcome::Done
                     }
                     Err(err) => {
-                        log(&format!("ERROR: could not remove the journal: {err}"));
-                        ExitCode::FAILURE
+                        log(&format!("ERROR: could not finish the restore: {err}"));
+                        Outcome::Failed
                     }
                 };
             }
@@ -452,7 +672,7 @@ fn verify_restore() -> ExitCode {
                     "ERROR: Windows kept changing auto-hide back; the journal stays so the \
                      next start and the sign-in safety net put the user's setting back again",
                 );
-                return ExitCode::FAILURE;
+                return Outcome::Failed;
             }
         }
     }
@@ -483,6 +703,7 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(journal) if journal.restored => "restored",
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
+        JournalRead::Unreadable => "unreadable",
     };
     let quiet_journal = match QuietStore::in_dir(&paths::data_dir()).read() {
         QuietRead::Missing => "missing",

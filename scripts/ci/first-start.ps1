@@ -186,7 +186,7 @@ try {
         Start-Sleep -Milliseconds 800
     }
 } finally {
-    Get-Process kaleo-dock -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $_.Path -ArgumentList '--quit' -Wait }
+    Stop-LeftDocks @('kaleo-dock')
     Set-TaskbarAutoHide $false
 }
 
