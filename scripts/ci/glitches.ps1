@@ -715,6 +715,13 @@ try {
             try {
                 $path = Join-Path $OutDir "shot-$($Label -replace '\W+', '-').png"
                 $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+                # The artifact store can't be reached from every reader:
+                # the picture goes into the log too.
+                $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+                $parts = [math]::Ceiling($text.Length / 3000)
+                for ($i = 0; $i -lt $parts; $i++) {
+                    Write-Host "PNG64 shot-$($Label -replace '\W+', '-') $($i + 1)/$parts $($text.Substring($i * 3000, [math]::Min(3000, $text.Length - $i * 3000)))"
+                }
                 Note "- $Label`: $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom), centre $(Format-Colour $bitmap.GetPixel([int]($w / 2), [int]($h / 2))) ($(Split-Path $path -Leaf))"
             } finally { $bitmap.Dispose() }
         }
