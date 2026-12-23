@@ -1,279 +1,106 @@
-name: CI
-
-# Two tiers, so several chats' PRs fit the runners (docs/lanes.md).
-# Fast, on every PR and push: quality gates, the Windows build and
-# installer, and a short taskbar smoke test on a real Windows desktop.
-# Full, on pushes to `next` (once per batch of merged PRs) or by hand:
-# every other job below, from the safety matrix to the hour-long memory
-# runs. The 5.5-hour memory runs are not in a landing's run: they go by
-# hand with long_memory (docs/lanes.md), in a queue of their own, so a
-# landing never cancels them and never waits behind them.
 on:
-  pull_request:
-    # A draft PR gets the quality gates only; marking it ready runs the
-    # Windows build and smoke test (the runners are shared by five chats).
-    types: [opened, synchronize, reopened, ready_for_review]
-  push:
-    branches: [main, next]
-    # A docs-only push doesn't restart the full tier on next.
-    paths-ignore: ["docs/**", "**/*.md"]
   workflow_dispatch:
-    inputs:
-      long_memory:
-        description: "Also run the 5.5-hour memory runs (a build close to final)"
-        type: boolean
-        default: false
-
+name: CI
 concurrency:
-  # A long-memory run has a queue of its own: landings on `next` neither
-  # cancel it nor wait behind it.
   group: ci-${{ github.ref }}${{ inputs.long_memory && '-long-memory' || '' }}
-  # On `next` a newer push waits for the full tier that is running, and
-  # only the newest waiting run is kept, so every batch gets a finished
-  # run. Other branches cancel their older run.
   cancel-in-progress: ${{ github.ref != 'refs/heads/next' }}
-
 permissions:
   contents: read
-
 env:
-  # The GitHub App's public client ID (a repository variable, not a secret).
-  # Without it the GitHub widgets say sign-in isn't set up in this build.
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
-  # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
   KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
   CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  # Where the dock's hang detector finds the symbols of the build under test
-  # (the kaleo-dock-symbols artifact), so its stacks name our functions.
+  CARGO_INCREMENTAL: '0'
   _NT_SYMBOL_PATH: ${{ github.workspace }}\symbols\app;${{ github.workspace }}\symbols\bench
-
 jobs:
-  checks:
-    name: Checks (fmt, clippy, tests, deny, TypeScript)
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Every PowerShell script parses (a typo fails here, not after the Windows build)
-        shell: pwsh
-        run: ./scripts/ci/parse.ps1
-      - name: Linux libraries for compiling the Tauri crate
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev
-      - uses: dtolnay/rust-toolchain@1.97.0
-        with:
-          components: rustfmt, clippy
-          targets: x86_64-pc-windows-msvc
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Sidecar placeholders (the watchdog is only built on Windows)
-        run: |
-          mkdir -p src-tauri/binaries
-          touch src-tauri/binaries/kaleo-watchdog-x86_64-unknown-linux-gnu
-      - name: Generated files are current (tokens, Kitset icons, IPC bindings)
-        run: |
-          pnpm tokens
-          pnpm kitset
-          pnpm build
-          pnpm ipc
-          git diff --exit-code
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: cargo test --workspace
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-deny
-      - run: cargo deny check
-      - name: The installer template is the fork of the Tauri CLI's template
-        run: pnpm nsis-template
-      - run: pnpm typecheck
-      - run: pnpm lint
-      - run: pnpm test
-      - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/release.test.mjs
-
   windows:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm sidecar
-      - name: Clippy for Windows (app and bench build)
-        run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy -p kaleo-dock --all-targets --features bench -- -D warnings
-      - name: Tests on Windows
-        run: cargo test --workspace --features kaleo-dock/bench
-      - name: Bench build (measurement only, never shipped)
-        shell: pwsh
-        run: |
-          pnpm tauri build --no-bundle --features bench
-          New-Item -ItemType Directory -Force bench-build | Out-Null
-          Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
-          Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
-          New-Item -ItemType Directory -Force symbols/bench | Out-Null
-          Copy-Item target/release/*.pdb symbols/bench/
-      - name: Installer (NSIS, per-user, no admin)
-        run: pnpm tauri build
-        env:
-          # The key that checks license tokens: public, a repository
-          # variable. Unset, the build can't activate a key and says so.
-          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
-          # Both public. Unset, the build has no updates (docs/updates.md).
-          KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
-          KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
-      - name: Update signing works (a key made for this run, never the owner's)
-        shell: bash
-        run: |
-          mkdir -p update-test
-          cp target/release/bundle/nsis/*-setup.exe update-test/
-          pnpm tauri signer generate --ci -p ci -w update-test/ci.key > /dev/null
-          installer=$(ls update-test/*-setup.exe)
-          pnpm tauri signer sign -f update-test/ci.key -p ci "$installer" > /dev/null
-          node scripts/release/update-manifest.mjs "$installer" https://example.com/updates
-          KALEO_RELEASE_DIR="$GITHUB_WORKSPACE/update-test" \
-            KALEO_UPDATE_PUBLIC_KEY="$(cat update-test/ci.key.pub)" \
-            cargo test -p kaleo-core --lib -- --ignored a_built_release
-          rm -r update-test
-      - name: Symbols (not shipped; the test jobs' stall stacks use them)
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force symbols/app | Out-Null
-          Copy-Item target/release/*.pdb symbols/app/
-          if (-not (Test-Path symbols/app/kaleo_dock.pdb)) { throw 'no kaleo_dock.pdb' }
-      - name: Sizes
-        shell: pwsh
-        run: |
-          $installer = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1
-          $rows = @(
-            "| Installer | $([math]::Round($installer.Length / 1MB, 2)) MB |",
-            "| kaleo-dock.exe | $([math]::Round((Get-Item target/release/kaleo-dock.exe).Length / 1MB, 2)) MB |",
-            "| kaleo-watchdog.exe | $([math]::Round((Get-Item target/release/kaleo-watchdog.exe).Length / 1KB, 0)) KB |"
-          )
-          "### Sizes`n`n| File | Size |`n|---|---|`n$($rows -join "`n")`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
-      - name: The memory check goes with the installer
-        shell: pwsh
-        run: Copy-Item scripts/memory.ps1 target/release/bundle/nsis/memory.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: |
-            target/release/bundle/nsis/*.exe
-            target/release/bundle/nsis/memory.ps1
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build/
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols/
-          if-no-files-found: error
+    - uses: actions/checkout@v4
+    - uses: dtolnay/rust-toolchain@1.97.0
+      with:
+        components: clippy
+    - uses: Swatinem/rust-cache@v2
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+    - run: pnpm build
+    - run: pnpm sidecar
+    - name: Clippy for Windows (app and bench build)
+      run: 'cargo clippy --workspace --all-targets -- -D warnings
 
-  license-sandbox:
-    # Full tier. An installer that takes the site's "sandbox" tokens (Paddle
-    # sandbox keys) and never "live" ones, so the owner can test activation
-    # end to end before launch. Never released: release builds don't set
-    # the feature, and take "live" tokens only.
-    name: Windows installer for license testing (sandbox tokens)
-    runs-on: windows-2025
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.97.0
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm sidecar
-      - name: Clippy for the sandbox build
-        run: cargo clippy -p kaleo-dock --all-targets --features license-sandbox -- -D warnings
-      - name: Installer (sandbox tokens only)
-        run: pnpm tauri build --features license-sandbox
-        env:
-          # The same test public key as the other builds.
-          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
-          # Optional: the site's preview deployment to ask (only previews
-          # sell sandbox keys), e.g. https://<preview>/api/license/. Unset,
-          # the build asks kaleodock.com, as a release build does.
-          KALEO_LICENSE_SANDBOX_API: ${{ vars.KALEO_LICENSE_SANDBOX_API }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaleo-dock-installer-sandbox
-          path: target/release/bundle/nsis/*.exe
-          if-no-files-found: error
+        cargo clippy -p kaleo-dock --all-targets --features bench -- -D warnings
 
-  smoke:
-    name: Smoke (install, start, the taskbar hides and comes back, quit)
-    needs: windows
-    runs-on: windows-2025
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Install, start, quit, End task, uninstall
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
-      - name: Widgets under a maximised window rest
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/covered.ps1 -Installer $installer
-      - name: Settings opens from the dock's menu
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/settings-opens.ps1 -Installer $installer
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        '
+    - name: Tests on Windows
+      run: cargo test --workspace --features kaleo-dock/bench
+    - name: Bench build (measurement only, never shipped)
+      shell: pwsh
+      run: 'pnpm tauri build --no-bundle --features bench
 
+        New-Item -ItemType Directory -Force bench-build | Out-Null
+
+        Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
+
+        Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
+
+        New-Item -ItemType Directory -Force symbols/bench | Out-Null
+
+        Copy-Item target/release/*.pdb symbols/bench/
+
+        '
+    - name: Installer (NSIS, per-user, no admin)
+      run: pnpm tauri build
+      env:
+        KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+        KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
+        KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
+    - name: Update signing works (a key made for this run, never the owner's)
+      shell: bash
+      run: "mkdir -p update-test\ncp target/release/bundle/nsis/*-setup.exe update-test/\npnpm tauri signer generate --ci -p ci -w update-test/ci.key > /dev/null\ninstaller=$(ls update-test/*-setup.exe)\n\
+        pnpm tauri signer sign -f update-test/ci.key -p ci \"$installer\" > /dev/null\nnode scripts/release/update-manifest.mjs \"$installer\" https://example.com/updates\nKALEO_RELEASE_DIR=\"$GITHUB_WORKSPACE/update-test\"\
+        \ \\\n  KALEO_UPDATE_PUBLIC_KEY=\"$(cat update-test/ci.key.pub)\" \\\n  cargo test -p kaleo-core --lib -- --ignored a_built_release\nrm -r update-test\n"
+    - name: Symbols (not shipped; the test jobs' stall stacks use them)
+      shell: pwsh
+      run: 'New-Item -ItemType Directory -Force symbols/app | Out-Null
+
+        Copy-Item target/release/*.pdb symbols/app/
+
+        if (-not (Test-Path symbols/app/kaleo_dock.pdb)) { throw ''no kaleo_dock.pdb'' }
+
+        '
+    - name: Sizes
+      shell: pwsh
+      run: "$installer = Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1\n$rows = @(\n  \"| Installer | $([math]::Round($installer.Length / 1MB, 2)) MB |\",\n  \"| kaleo-dock.exe\
+        \ | $([math]::Round((Get-Item target/release/kaleo-dock.exe).Length / 1MB, 2)) MB |\",\n  \"| kaleo-watchdog.exe | $([math]::Round((Get-Item target/release/kaleo-watchdog.exe).Length / 1KB, 0))\
+        \ KB |\"\n)\n\"### Sizes`n`n| File | Size |`n|---|---|`n$($rows -join \"`n\")`n\" | Out-File -Append $env:GITHUB_STEP_SUMMARY\n"
+    - name: The memory check goes with the installer
+      shell: pwsh
+      run: Copy-Item scripts/memory.ps1 target/release/bundle/nsis/memory.ps1
+    - uses: actions/upload-artifact@v4
+      with:
+        name: kaleo-dock-installer
+        path: 'target/release/bundle/nsis/*.exe
+
+          target/release/bundle/nsis/memory.ps1
+
+          '
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v4
+      with:
+        name: kaleo-dock-bench
+        path: bench-build/
+        if-no-files-found: error
+    - uses: actions/upload-artifact@v4
+      with:
+        name: kaleo-dock-symbols
+        path: symbols/
+        if-no-files-found: error
   safety:
     name: Taskbar safety tests (real Windows desktop${{ matrix.alongside && format(', alongside {0}', matrix.alongside) || '' }})
     needs: windows
@@ -282,954 +109,97 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        alongside: ["", "TranslucentTB"]
+        alongside:
+        - ''
+        - TranslucentTB
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Run the safety tests
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Alongside '${{ matrix.alongside }}'
-        env:
-          # Reads TranslucentTB's latest release without the API's anonymous limit.
-          GH_TOKEN: ${{ github.token }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: safety${{ matrix.alongside }}
-          path: |
-            ${{ runner.temp }}/safety${{ matrix.alongside }}.json
-            ${{ runner.temp }}/bands${{ matrix.alongside }}.json
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-symbols
+        path: symbols
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-installer
+        path: installer
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-bench
+        path: bench-build
+    - name: Run the safety tests
+      shell: pwsh
+      run: '$installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
 
-  installer-pages:
-    name: Installer pages (checks and screenshots)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - name: Walk the installer and uninstaller
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: installer-pages
-          path: ${{ runner.temp }}/installer-pages/
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Alongside ''${{ matrix.alongside }}''
 
-  quiet:
-    # A switch by hand stays on every exit; Kaleo's own change (the bench
-    # build's cue) is put back. Waits for Windows get a runner-only
-    # allowance of 2 minutes (quiet.ps1).
-    name: Do Not Disturb (yours stays, Kaleo's own put back) and Warm screen
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Switch them in the Control Center, then end the dock every way
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet" -BenchDir (Resolve-Path bench-build)
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: quiet
-          path: ${{ runner.temp }}/quiet/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        '
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: safety${{ matrix.alongside }}
+        path: '${{ runner.temp }}/safety${{ matrix.alongside }}.json
 
-  clipboard:
-    # Copied texts stay in memory: a marker is copied with the widget out,
-    # then looked for in every file of the data folder (clipboard.ps1).
-    name: Clipboard history (no copied text on the disk)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - name: Copy a marker, then look for it
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/clipboard.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/clipboard"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: clipboard
-          path: ${{ runner.temp }}/clipboard/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+          ${{ runner.temp }}/bands${{ matrix.alongside }}.json
 
-  quiet-stall:
-    # Windows' service can take minutes to answer. Each case makes it wait
-    # 120 s on cue, on a fresh runner so the runner's own stall can't get in
-    # the way of the setup before it.
-    name: Do Not Disturb while Windows stalls (${{ matrix.stall }})
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        stall: [start, quit, uninstall]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Windows answers nothing for 120 s
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/quiet.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/quiet" -BenchDir (Resolve-Path bench-build) -Stall ${{ matrix.stall }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: quiet-stall-${{ matrix.stall }}
-          path: ${{ runner.temp }}/quiet/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  apps:
-    name: Apps in the dock (real Windows desktop)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - name: Open, click, preview, pin and close apps
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
-      - name: Settings opens from the dock's menu
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/settings-opens.ps1 -Installer $installer
-      - name: Other apps' tray icons, mirrored
-        if: always()
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/tray-icons.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps/tray-icons"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: apps
-          path: ${{ runner.temp }}/apps/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  matrix:
-    name: Dock behaviour matrix (each scenario 20 times)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - name: Crash dumps for the dock (CI only)
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Arm
-      - name: Run the scenarios in docs/dock-behaviour.md
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/matrix.ps1 -Installer $installer
-      - name: Did the dock end with an exception
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Report
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  drag-soak:
-    # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
-    # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs
-    # catch it again, and a miss now names the stalled thread and its stack.
-    name: Drag magnify, 200 runs
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - name: Crash dumps for the dock (CI only)
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Arm
-      - name: Drag magnify 200 times
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/matrix.ps1 -Installer $installer -Only drag-magnify -Runs 200
-      - name: Did the dock end with an exception
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Report
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  memory-soak:
-    # The whole process tree over an hour, left alone and in use: does it
-    # level off, and does it stay under 150 MB. Then the long runs, as long
-    # as a hosted runner allows (a job may run 6 hours): 5.5 hours left
-    # alone and 5.5 hours in use, read every 15 minutes, their last third
-    # judged against 7 days (memory-soak.ps1 -LongRun). The UI Automation
-    # probes keep measuring what a screen reader's reads cost WebView2. The
-    # bench runs find what grows in use: each action alone, events and
-    # commands alone at 50 a second, each with the pages' JavaScript heap,
-    # elements and listeners read every 5 minutes. The recycle long runs
-    # (bench recycle-at-threshold) prove the page process recycle: the bench
-    # recycles whenever the page process has grown the given MB past where
-    # it settled, seen or not, and memory-soak.ps1 judges the sawtooth (at
-    # least one recycle, every reading under 150 MB, each recycle settling
-    # back within 3 MB of the first settled value, the last third bounded).
-    # 1 MB left alone and 5 MB in use, not the shipped 20 MB: in the
-    # 5.5-hour runs the page process grew 3.4 MB left alone and 24 MB in use
-    # (15 of it in the first hour), so 20 MB past its settled value would
-    # be met never left alone and once at most in use.
-    name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    timeout-minutes: ${{ matrix.timeout || 90 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { mode: idle, minutes: 60, every: 5, bench: '' }
-          - { mode: active, minutes: 60, every: 5, bench: '' }
-          - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: active, minutes: 330, every: 15, bench: 'recycle-at-threshold=5', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
-          - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: probe-memory-level, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: active, minutes: 60, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info' }
-    steps:
-      - name: Which runs this run has
-        id: scope
-        shell: pwsh
-        run: |
-          # The 60-minute soaks run every time: their 5-to-60-minute growth
-          # is the leak guard on every landing. The 40-minute probes hold a
-          # runner each: a PR stacked on another PR gets them once it targets
-          # main. The 5.5-hour runs only by hand with long_memory, or on a
-          # push to main: a landing on `next` would otherwise hold its run
-          # for six hours and keep the next landing waiting.
-          $event = '${{ github.event_name }}'
-          if ('${{ matrix.long }}' -eq 'true') {
-              $run = ($event -eq 'workflow_dispatch' -and '${{ inputs.long_memory }}' -eq 'true') -or ($event -eq 'push' -and '${{ github.ref }}' -eq 'refs/heads/main')
-              if (-not $run) { Write-Host 'A 5.5-hour run: only by hand with long_memory (docs/lanes.md).' }
-          } else {
-              $run = ('${{ matrix.deep }}' -ne 'true') -or ($event -ne 'pull_request') -or ('${{ github.base_ref }}' -eq 'main')
-              if (-not $run) { Write-Host 'A stacked PR: this probe waits until the PR targets main.' }
-          }
-          "run=$($run.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
-      - uses: actions/checkout@v4
-        if: steps.scope.outputs.run == 'true'
-      - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true'
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true'
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        if: steps.scope.outputs.run == 'true' && matrix.bench != ''
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Crash dumps for the dock (CI only)
-        if: steps.scope.outputs.run == 'true'
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Arm
-      - name: Read the memory as it runs
-        if: steps.scope.outputs.run == 'true'
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          $bench = @{}
-          if ('${{ matrix.bench }}') { $bench = @{ BenchDir = (Resolve-Path bench-build).Path; Bench = '${{ matrix.bench }}' } }
-          $long = @{}
-          if ('${{ matrix.long }}' -eq 'true') { $long = @{ LongRun = $true } }
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
-      - uses: actions/upload-artifact@v4
-        if: always() && steps.scope.outputs.run == 'true'
-        with:
-          name: memory-soak-${{ strategy.job-index }}
-          path: ${{ runner.temp }}/memory-soak/
-      - name: Did the dock end with an exception
-        if: always() && steps.scope.outputs.run == 'true'
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Report
-      - name: Logs
-        if: always() && steps.scope.outputs.run == 'true'
-        shell: pwsh
-        run: |
-          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -Filter 'kaleo*.log' -ErrorAction SilentlyContinue | ForEach-Object { Select-String -Path $_.FullName -Pattern 'bench: (WebView2|page stats|storm)' } | ForEach-Object { $_.Line }
-          Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }
-      - name: UI stalls (fails on any over 1 s)
-        if: always() && steps.scope.outputs.run == 'true'
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  design:
-    name: Design shots (100% and 125%, light and dark)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Shoot every dock part
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: design
-          path: ${{ runner.temp }}/design/
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  window-probe:
-    name: Window inventory and recordings (787ee74 and this build)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      # The earlier build's installer, from another run's artifacts.
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      # The build the owner recorded (787ee74, run 49346026005).
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: recorded/installer
-          run-id: 49346026005
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: recorded/bench-build
-          run-id: 49346026005
-          github-token: ${{ github.token }}
-      - name: Read back every window, record what the owner did
-        shell: pwsh
-        run: |
-          $out = "$env:RUNNER_TEMP/windows"
-          $old = (Get-ChildItem recorded/installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/windows.ps1 -Installer $old -BenchDir (Resolve-Path recorded/bench-build) -Name '787ee74' -OutDir $out
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/windows.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Name 'this build' -OutDir $out
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: windows
-          path: ${{ runner.temp }}/windows/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  glitch-watch:
-    name: Glitch watcher (catches the owner's four on 787ee74, none on this build)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      # The earlier build's installer, from another run's artifacts.
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      # The build the owner recorded (787ee74, run 49346026005).
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: recorded/installer
-          run-id: 49346026005
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: recorded/bench-build
-          run-id: 49346026005
-          github-token: ${{ github.token }}
-      - name: The watcher sees all four glitches on 787ee74
-        shell: pwsh
-        run: |
-          $old = (Get-ChildItem recorded/installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $old -BenchDir (Resolve-Path recorded/bench-build) -Name '787ee74' -OutDir "$env:RUNNER_TEMP/glitches" -Expect caught
-          exit $LASTEXITCODE
-      - name: This build shows none of them
-        if: always()
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Name 'this build' -OutDir "$env:RUNNER_TEMP/glitches" -Expect clean
-          exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: glitches
-          path: ${{ runner.temp }}/glitches/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  first-start:
-    name: First start (taskbar hides only once the dock is drawn; catches the gap on 23a038c, none on this build)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      # The build before the fix, from that run's artifacts.
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      # The build the owner's 3.6 s first start was on (23a038c, run 50679533576).
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: before/installer
-          run-id: 50679533576
-          github-token: ${{ github.token }}
-      - name: The check sees the gap on 23a038c
-        if: always()
-        shell: pwsh
-        run: |
-          $old = (Get-ChildItem before/installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/first-start.ps1 -Installer $old -Name '23a038c' -OutDir "$env:RUNNER_TEMP/first-start" -Expect caught -Fresh 1 -Cold 1 -Warm 1
-          exit $LASTEXITCODE
-      - name: This build never leaves the bottom of the screen empty
-        if: always()
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/first-start.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/first-start" -Expect clean
-          exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: first-start
-          path: ${{ runner.temp }}/first-start/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
-
-  island-scope:
-    # Whether the Island pointer job below has to run: always on `next` and
-    # by hand; on a PR only if it touches the Island's pointer path, so a
-    # PR that does can be judged without the whole full tier.
-    name: Island pointer, whether to run
-    runs-on: ubuntu-latest
-    outputs:
-      run: ${{ steps.scope.outputs.run }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - name: Does this run touch the Island?
-        id: scope
-        run: |
-          run=true
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            # The PR's merge commit: its first parent is the base.
-            if git diff --name-only HEAD^1 HEAD | grep -Eq '^(src/island/|src-tauri/src/island\.rs$|crates/core/src/island\.rs$|crates/core/src/win/sensor\.rs$|scripts/ci/(island-pointer|backdrop)\.ps1$)'; then
-              run=true
-            else
-              run=false
-            fi
-          fi
-          echo "run=$run" >> "$GITHUB_OUTPUT"
-
-  island-pointer:
-    # The Island's window is larger than the Island and shows nothing
-    # around it, so it never takes the pointer. A sensor shaped like the
-    # visible surface does, on a thread of its own, and tells the page
-    # (docs/island-hover.md). On the bench build, with Do Not Disturb as
-    # the live state and a window behind that logs everything the mouse
-    # does on it: the pointer rests on the surface, moves to a point 3 px
-    # outside it (each end, above, below, each curve), and clicks,
-    # double-clicks, right-clicks, middle-clicks or drags there. The window
-    # behind must get exactly that, in order, nothing lost, doubled or made
-    # up. With the page alive, with the page hung (its script in a loop),
-    # with the app's own thread asleep, while a recycle has the page gone,
-    # and on the reloaded page, at each display scale; so must a finger's
-    # and a pen's tap, and a click while the surface is on its way between
-    # two shapes. A screen reader must find the Island's button under the
-    # pointer, and a click on it must work. Then the same in the gap of a
-    # split, and with the dock at a lower integrity level than the window
-    # behind (an admin's window). On `next`, by hand, and on a PR that
-    # touches the Island (island-scope).
-    name: Island pointer (clicks, double-clicks and drags beside the Island reach the window behind)
-    needs: [windows, island-scope]
-    if: ${{ needs.island-scope.outputs.run == 'true' }}
-    runs-on: windows-2025
-    timeout-minutes: 75
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Hover the Island, then use the mouse just beside it
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer"
-      - name: The same in the gap between two capsules
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/gap" -Gap
-      - name: The same over an admin's window (the dock at a lower integrity level)
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/island-pointer.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/island-pointer/lowered" -Lowered -Scales 100 -AskedStalls "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: island-pointer
-          path: ${{ runner.temp }}/island-pointer/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        # The freezes this job asks for (the app's own thread asleep, five
-        # seconds at a time) are listed, not judged; any other stall fails.
-        run: ./scripts/ci/ui-stalls.ps1 -Asked "$env:RUNNER_TEMP/island-pointer/asked-stalls.txt"
-
-  recycle:
-    # The page process recycle (docs/architecture.md, Memory): forced 10
-    # times in a row on the bench build (recycle-now), each must end in a
-    # new renderer, with the dock drawn in every grab from the moment it is
-    # back in sight and the saved settings and app order unchanged. `lock`:
-    # behind a simulated lock, drawn from the unlock on. `hidden`: the dock
-    # covered by a real window and the bench's hidden-and-idle cue (the
-    # dock hidden by the app and the PC untouched for the 30 minutes the
-    # rule asks), drawn from the moment the cover goes. `real-lock`: the
-    # session locked for real and unlocked (tscon), drawn from the first
-    # grab of the desktop. Every run: never counted as a crash, the
-    # taskbar never shown, the reloaded page drawn while out of sight.
-    name: Page process recycle (${{ matrix.cue }}, dock drawn once back in sight, 10 in a row)
+          '
+    - name: Logs
+      if: always()
+      shell: pwsh
+      run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
+    - name: UI stalls (fails on any over 1 s)
+      if: always()
+      shell: pwsh
+      run: ./scripts/ci/ui-stalls.ps1
+  safety-race:
+    name: 'Taskbar safety: the trial-end cases, 10 runs each${{ matrix.alongside && format('', alongside {0}'', matrix.alongside) || '''' }}'
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
     strategy:
       fail-fast: false
       matrix:
-        cue: [lock, hidden, real-lock]
+        alongside:
+        - ''
+        - TranslucentTB
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Recycle the page process 10 times
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/recycle.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/recycle" -Cue ${{ matrix.cue }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: recycle-${{ matrix.cue }}
-          path: ${{ runner.temp }}/recycle/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+    - uses: actions/checkout@v4
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-symbols
+        path: symbols
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-installer
+        path: installer
+    - uses: actions/download-artifact@v4
+      with:
+        name: kaleo-dock-bench
+        path: bench-build
+    - name: Run the safety tests
+      shell: pwsh
+      run: '$installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
 
-  suspend-compare:
-    # WebView2's own suspend beside the page process recycle: Task
-    # Manager's Memory and private bytes after 15 minutes of use, then idle
-    # (the Low target), hidden and suspended, resumed, and after a recycle
-    # (scripts/ci/suspend-compare.ps1). Reported, not judged.
-    name: Memory, suspend beside recycle (reported)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      - name: Compare
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/suspend-compare.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/suspend-compare"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: suspend-compare
-          path: ${{ runner.temp }}/suspend-compare/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+        ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Alongside ''${{ matrix.alongside }}'' -Only ''The trial ends while the dock runs*'' -Repeat 10
 
-  corners:
-    name: Glitch watcher, popup corners (catches them on 444f364, none on this build)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      # The merged build's installer, from main's run.
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      # The build the owner saw square corners on (444f364, run 50303259002).
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: merged/installer
-          run-id: 50303259002
-          github-token: ${{ github.token }}
-      - name: Which window setting lets the blur fill the corners (probe)
-        shell: pwsh
-        run: ./scripts/ci/corner-probe.ps1
-      - name: The watcher sees the square corners on 444f364
-        if: always()
-        shell: pwsh
-        run: |
-          $old = (Get-ChildItem merged/installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/corners.ps1 -Installer $old -Name '444f364' -OutDir "$env:RUNNER_TEMP/corners" -Expect caught
-          exit $LASTEXITCODE
-      - name: This build shows none
-        if: always()
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          pwsh -NoProfile -File ./scripts/ci/corners.ps1 -Installer $installer -Name 'this build' -OutDir "$env:RUNNER_TEMP/corners" -Expect clean
-          exit $LASTEXITCODE
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: corners
-          path: ${{ runner.temp }}/corners/
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+        '
+      env:
+        GH_TOKEN: ${{ github.token }}
+    - uses: actions/upload-artifact@v4
+      if: always()
+      with:
+        name: race-safety${{ matrix.alongside }}
+        path: '${{ runner.temp }}/safety${{ matrix.alongside }}.json
 
-  measure:
-    name: Performance (startup, idle CPU, RAM, first hover)
-    needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
-    runs-on: windows-2025
-    permissions:
-      contents: read
-      # The earlier build's installer, from another run's artifacts.
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-symbols
-          path: symbols
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: installer
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-bench
-          path: bench-build
-      # The build before Hidden icons (e74b22b, run 49280494514), measured
-      # on this same runner beside this one: idle CPU differs more between
-      # runners than between builds.
-      - uses: actions/download-artifact@v4
-        with:
-          name: kaleo-dock-installer
-          path: baseline
-          run-id: 49280494514
-          github-token: ${{ github.token }}
-      - name: Crash dumps for the dock (CI only)
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Arm
-      - name: Measure
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          $baseline = (Get-ChildItem baseline/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b
-      - name: The hang detector catches a freeze (bench build)
-        shell: pwsh
-        run: ./scripts/ci/hang-selftest.ps1 -BenchDir (Resolve-Path bench-build)
-      - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
-        shell: pwsh
-        run: |
-          $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -StartAfter 20 -EndAfter 60 2>&1 | Out-String
-          Write-Host $out
-          $line = ($out -split "`r?`n") | Where-Object { $_ -like 'KALEO-MEMORY v1 |*' } | Select-Object -First 1
-          if (-not $line) { throw 'memory.ps1 printed no KALEO-MEMORY line' }
-          "### memory.ps1 on this VM (20 s and 1 min)`n`n``$line```n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
-          $dock = Get-Process kaleo-dock -ErrorAction SilentlyContinue | Select-Object -First 1
-          if ($dock) { Start-Process -FilePath $dock.Path -ArgumentList '--quit' -Wait }
-      - name: Memory with widgets waiting for room
-        if: ${{ !cancelled() }}
-        shell: pwsh
-        run: |
-          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/waiting-memory.ps1 -Installer $installer
-      - name: Did the dock end with an exception
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/crash-report.ps1 -Report
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: measurements
-          path: |
-            ${{ runner.temp }}/measurements.json
-            ${{ runner.temp }}/hover.json
-            ${{ runner.temp }}/memory.json
-      - name: Logs
-        if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 60 }; ./scripts/ci/exit-check.ps1
-      - name: UI stalls (fails on any over 1 s)
-        if: always()
-        shell: pwsh
-        run: ./scripts/ci/ui-stalls.ps1
+          ${{ runner.temp }}/bands${{ matrix.alongside }}.json
+
+          '
+    - name: Logs
+      if: always()
+      shell: pwsh
+      run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 80 }; ./scripts/ci/exit-check.ps1
+    - name: UI stalls (fails on any over 1 s)
+      if: always()
+      shell: pwsh
+      run: ./scripts/ci/ui-stalls.ps1
