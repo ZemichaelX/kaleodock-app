@@ -1,9 +1,8 @@
 import { useMemo } from "react";
-import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
 import { useOnline } from "./core";
 import { amountText, briefRate, codesOf, nameOf, pairOf, percent, settle } from "./money";
-import { Figure, labelled } from "./tile";
+import { Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
 import { typedAmount, useMoney } from "./useMoney";
@@ -29,7 +28,7 @@ export function ExchangeRatesTile(props: TileProps) {
     label: labelled(change ? `1 ${nameOf(money.from)} is ${rate} ${nameOf(to)}, ${change.words}` : "Exchange rates", say),
     children: (
       <>
-        <Icon name="exchange" size={20} />
+        <TileIcon name="exchange" />
         {change && (
           <>
             <span className="dock-w-label kd-on-ink">{`${to} ${rate}`}</span>
@@ -53,7 +52,7 @@ export function CurrencyConverterTile(props: TileProps) {
     label: labelled(worth ? `${money.text} ${nameOf(money.from)} is ${worth} ${nameOf(to)}` : "Currency converter", say),
     children: (
       <>
-        <Icon name="currency-exchange" size={20} />
+        <TileIcon name="currency-exchange" />
         <Figure value={worth} unit={to} say={say} />
       </>
     ),

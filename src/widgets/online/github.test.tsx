@@ -207,6 +207,16 @@ describe("the readings", () => {
     expect(grid.querySelectorAll("rect")).toHaveLength(fixture.streak.value.days.length);
   });
 
+  it("pull requests: leaves the drafts out where the numbers are long", async () => {
+    const { core, answers } = fake();
+    draw("githubPulls", "S", core);
+    expect(await screen.findByText(/open, \d+ drafts?$/)).toBeTruthy();
+    cleanup();
+    answers.pulls = { ...fixture.pulls, value: { ...fixture.pulls.value, reviewCount: 1000, mineCount: 1000, drafts: 1000 } } as typeof answers.pulls;
+    draw("githubPulls", "S", core);
+    expect(await screen.findByText("1,000 open")).toBeTruthy();
+  });
+
   it("pull requests: a row opens its page", async () => {
     const { core, github } = fake();
     draw("githubPulls", "M", core);

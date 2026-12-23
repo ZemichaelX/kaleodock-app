@@ -149,6 +149,12 @@ export function rateText(rate: number, locales: string[]): string {
 export const briefRate = (rate: number, locales: string[]): string =>
   rate < 1000 ? digits(rate, 4, locales) : decimals(rate, 0, locales);
 
+/** "1 GBP = 22,554 IDR"; a rate of many zeros is said the other way round, "1 EUR = 19,342 IDR". */
+export const quoteText = (rate: number, from: string, to: string, locales: string[]): string =>
+  rate > 0 && rate < 0.01
+    ? `1 ${to} = ${briefRate(1 / rate, locales)} ${from}`
+    : `1 ${from} = ${briefRate(rate, locales)} ${to}`;
+
 const whole = (code: string): boolean =>
   new Intl.NumberFormat("en", { style: "currency", currency: code }).resolvedOptions().maximumFractionDigits === 0;
 
