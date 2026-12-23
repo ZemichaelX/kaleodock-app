@@ -30,7 +30,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::moments::{
-    Action, Booked, Event, Kept, Left, Meeting, Moments, Said, Switches, clock_text, current,
+    Action, Booked, Event, Kept, Meeting, Moments, Said, Switches, TurnedDown, clock_text, current,
     local_minute, next_change, offset_minutes, same_night,
 };
 use kaleo_core::win::calls::CallWatch;
@@ -77,7 +77,7 @@ struct Saved {
     kept: KeptFile,
     switches: Switches,
     /// What the user turned down by hand, as the file has it (KD-110).
-    left: Left,
+    turned_down: TurnedDown,
 }
 
 impl Saved {
@@ -86,7 +86,7 @@ impl Saved {
     fn write(&mut self, what: &'static str) {
         let text = Kept {
             switches: self.switches,
-            left: self.left,
+            turned_down: self.turned_down,
         }
         .to_json();
         match self.kept.save(&text, now_ms()) {
@@ -114,13 +114,13 @@ impl Saved {
 /// What the user turned down by hand changed (a switch by hand, "End
 /// Focus", "Keep it on", or its reason ended): kept in the file, so it
 /// holds over a restart for as long as the reason does (KD-110).
-fn keep_left(left: Left) {
+fn keep_turned_down(turned_down: TurnedDown) {
     let mut guard = SWITCHES.lock().unwrap_or_else(PoisonError::into_inner);
     let Some(saved) = guard.as_mut() else {
         return;
     };
-    let same = saved.left.meeting == left.meeting
-        && match (saved.left.night, left.night) {
+    let same = saved.turned_down.meeting == turned_down.meeting
+        && match (saved.turned_down.night, turned_down.night) {
             (Some(one), Some(other)) => same_night(one, other),
             (None, None) => true,
             _ => false,
@@ -128,11 +128,11 @@ fn keep_left(left: Left) {
     if same {
         return;
     }
-    saved.left = left;
+    saved.turned_down = turned_down;
     saved.write("what was turned down by hand");
     info!(
-        meeting = left.meeting.is_some(),
-        night = left.night.is_some(),
+        meeting = turned_down.meeting.is_some(),
+        night = turned_down.night.is_some(),
         "moments: what the user turned down by hand is kept"
     );
 }
@@ -164,7 +164,10 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     // missing file is the user having switched nothing.
     let read = kaleo_core::patient::read_at_start(&file);
     let (kept, read) = KeptFile::open(file, read, Kept::parse);
-    let Kept { switches, left } = read.unwrap_or_default();
+    let Kept {
+        switches,
+        turned_down,
+    } = read.unwrap_or_default();
     match kept.found() {
         Found::Held => {
             warn!("moments: moments.json is held by another program; left alone for this run");
@@ -185,7 +188,7 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved {
         kept,
         switches,
-        left,
+        turned_down,
     });
     // The calendar is read for "Focus when a meeting starts" only while
     // that moment is on.
@@ -194,7 +197,7 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("moments".into())
-        .spawn(move || run(&app, say, &told, switches, left));
+        .spawn(move || run(&app, say, &told, switches, turned_down));
     match spawned {
         Ok(_) => {
             let _ = THREAD.set(sender);
@@ -377,12 +380,12 @@ fn run(
     say: fn(&AppHandle, &Said),
     told: &Receiver<Told>,
     saved: Switches,
-    left: Left,
+    turned_down: TurnedDown,
 ) {
     let mut switches = saved;
     // With what the user turned down by hand before the last quit, for
     // as long as its reason still holds (KD-110).
-    let mut moments = Moments::restored(switches, left, now_ms(), minute_now());
+    let mut moments = Moments::restored(switches, turned_down, now_ms(), minute_now());
     let mut tries = 0u8;
     // The clock first, then Do Not Disturb as the tray already has it (if
     // this started second): the rules must know what time it is before
@@ -393,7 +396,7 @@ fn run(
         act(app, say, moments.on(Event::Quiet(view.on)));
     }
     HOLDS.store(moments.holds(), Ordering::SeqCst);
-    keep_left(moments.left(now_ms(), minute_now()));
+    keep_turned_down(moments.turned_down(now_ms(), minute_now()));
     loop {
         let events = booked(switches);
         let mut wait =
@@ -446,7 +449,7 @@ fn run(
             actions.extend(moments.on(Event::KeptByScene));
         }
         HOLDS.store(moments.holds(), Ordering::SeqCst);
-        keep_left(moments.left(now_ms(), minute_now()));
+        keep_turned_down(moments.turned_down(now_ms(), minute_now()));
         act(app, say, actions);
         if !moments.missed() {
             tries = 0;
