@@ -246,13 +246,31 @@ describe("dock widget tiles", () => {
   });
 
   it("on a side edge says in its tooltip what the small tile leaves out", async () => {
-    const { core } = fakeCore([1, 4]);
+    const { core } = fakeCore([1]);
     const { getByRole, rerender } = render(<DockWidgets core={core} side />);
     await settled();
     expect(getByRole("group", { name: "CPU 24%" }).title).toBe("CPU 24%");
-    expect(getByRole("group", { name: "Low Tide Study, Mara Ilse" }).title).toBe("Low Tide Study, Mara Ilse");
     rerender(<DockWidgets core={core} />);
     expect(getByRole("group", { name: "CPU 24%" }).hasAttribute("title")).toBe(false);
+  });
+
+  it("on a side edge shows only the widgets that fit, and all of them again elsewhere", async () => {
+    // A track's name has no room, nor has a stopwatch past ten hours; the date is the clock tile's.
+    const { core } = fakeCore([4, 5, 6, 3, 1]);
+    const { container, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    const ids = () => [...container.querySelectorAll<HTMLElement>(".dock-w")].map((tile) => tile.dataset.widgetId);
+    expect(ids()).toEqual(["5", "3", "1"]);
+    rerender(<DockWidgets core={core} />);
+    await settled();
+    expect(ids()).toEqual(["4", "5", "6", "3", "1"]);
+  });
+
+  it("on a side edge with none that fit there is no group", async () => {
+    const { core } = fakeCore([4, 6]);
+    const { container } = render(<DockWidgets core={core} side />);
+    await settled();
+    expect(container.querySelector(".dock-widgets")).toBeNull();
   });
 
   it("on a side edge gives up a figure that doesn't fit, until one does", async () => {

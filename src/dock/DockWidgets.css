@@ -152,7 +152,9 @@ button.dock-w:hover {
 /* On a side edge (Figma "Dock vertical" 475:28721) the widgets follow the
    apps after a 28 by 1 px line, folded to small tiles 44 px wide, 6 px
    apart: the glyph at 20 over the figure in Text/Label, 48 px tall with
-   14 px corners, taller for a figure on two lines ("9:41 PM"). Words, a track's name and sparklines are left out. */
+   14 px corners, taller for a figure on two lines ("9:41 PM"). Words and
+   sparklines are left out, and widgets that don't fold to this aren't
+   shown (SIDE_KINDS). */
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets {
   flex-direction: column;
   gap: 6px;
@@ -187,7 +189,7 @@ button.dock-w:hover {
 
 .dock-band:is([data-edge="left"], [data-edge="right"])
   .dock-w
-  > :not(svg, img, .dock-w-figure, .dock-w-play, .kl-tile-plays, .dock-w-dot, .kl-server-dot, .kl-tile-dot, .kd-on-stage, .kd-on-check, .kl-wave, .kl-tile-swatch, .kl-clip-colour),
+  > :not(svg, .dock-w-figure),
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w > .dock-w-spark {
   display: none;
 }
@@ -209,15 +211,10 @@ button.dock-w:hover {
   color: inherit;
 }
 
-/* A dot beside a glyph and a figure (Docker) has no room under them. */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w > .dock-w-figure ~ .kl-tile-dot {
-  display: none;
-}
-
 /* A figure that doesn't fit, in one word or two short lines, leaves the
    glyph alone; it keeps its size, unseen, so the tile sees when it fits
    again (useTight). */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w[data-tight]:has(> :is(svg, img)) > .dock-w-figure {
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w[data-tight]:has(> svg) > .dock-w-figure {
   position: absolute;
   visibility: hidden;
 }
@@ -229,25 +226,7 @@ button.dock-w:hover {
 }
 
 .dock-band:is([data-edge="left"], [data-edge="right"])
-  .dock-w:is(:has(> .dock-w-ring), [data-tight]:has(> :is(svg, img)), :not(:has(> :is(.dock-w-figure, .dock-w-play, .kl-tile-plays)))) {
+  .dock-w:is(:has(> .dock-w-ring), [data-tight]:has(> svg), :not(:has(> .dock-w-figure))) {
   min-height: 44px;
   border-radius: 22px;
-}
-
-/* Tiles with buttons of their own stack them: the cover over play, the
-   launcher's apps one under the other. */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w:has(> .dock-w-play, > .kl-tile-plays) {
-  gap: 0;
-}
-
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w:has(> .kl-tile-launch) > svg {
-  display: none;
-}
-
-.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-plays {
-  flex-direction: column;
-}
-
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-play {
-  margin-inline-end: 0;
 }

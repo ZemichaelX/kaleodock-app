@@ -988,8 +988,9 @@ past its old edge, says `dockSlid`, and slides it in from the new one, both on
 the dock's 240 ms curve (reduced motion fades). On a side edge the docked
 widgets are small tiles after the apps: the glyph over its figure, on up to
 two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
-the rest in the tile's tooltip. `SIDE_KINDS` in `DockWidgets.tsx` says which
-kinds show there.
+the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
+one short value show there (`SIDE_KINDS` in `DockWidgets.tsx`); the others
+stay in `widgets.dock` and are back on the bottom or top edge.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
 

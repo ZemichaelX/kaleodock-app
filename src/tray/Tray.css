@@ -495,6 +495,17 @@ button.tile,
   margin: 0;
 }
 
+/* The bell's own 40 px square (notifications/bell.css) fills its tile here
+   (Figma 475:28662), rim and all, so its badge sits where it is drawn, and
+   the round tile doesn't cut the badge's corner. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile > .bell-icon {
+  flex: none;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile:has(> .bell-icon) {
+  overflow: visible;
+}
+
 /* The clock on a side edge (Figma 475:28721): a glass tile 44 by 52 with
    16 px corners, the time in 12/16 over the weekday and day in 11/14, and
    its status, when it has one, under them. */

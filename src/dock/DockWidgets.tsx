@@ -100,21 +100,69 @@ function Figure({ value, unit }: { value: string; unit?: string | undefined }) {
 }
 
 /**
- * The widgets a side dock shows: every pinned one as a small tile, or only
- * the kinds listed here (Figma 475:28721 draws the Focus ring and weather).
+ * The widgets a side dock shows: those that are a glyph or a ring over one
+ * short value, whole in a 44 px wide tile (Figma 475:28721 draws the Focus
+ * ring and weather). The others stay pinned and are back on the bottom or
+ * top edge. No date or calendar: the clock tile has the date. Keys, not
+ * strings: a kind in quotes that is also an icon's name would count as an
+ * icon the dock draws at start (scripts/icons-used.mjs).
  */
-const SIDE_KINDS: ReadonlySet<WidgetView["kind"]> | "all" = "all";
+const SIDE_KINDS: Partial<Record<WidgetView["kind"], true>> = {
+  cpu: true,
+  memory: true,
+  gpu: true,
+  gpuTemperature: true,
+  diskSpace: true,
+  networkSpeed: true,
+  batteryHealth: true,
+  uptime: true,
+  focus: true,
+  timer: true,
+  sleepTimer: true,
+  alarm: true,
+  eyeRest: true,
+  standUp: true,
+  water: true,
+  screenTime: true,
+  worldClock: true,
+  sun: true,
+  timeUntil: true,
+  weather: true,
+  hourlyForecast: true,
+  fiveDayForecast: true,
+  uvIndex: true,
+  wind: true,
+  volume: true,
+  brightness: true,
+  warmScreen: true,
+  bluetooth: true,
+  headphoneBattery: true,
+  controllerBattery: true,
+  pinnedFiles: true,
+  contrastChecker: true,
+  portMonitor: true,
+  dockerContainers: true,
+  claudeCode: true,
+  latency: true,
+  githubStreak: true,
+  githubPulls: true,
+  githubStars: true,
+  bitrate: true,
+  droppedFrames: true,
+  rssFeed: true,
+  readLater: true,
+};
 
 /** A widget has a tile on this dock. */
 function shown(kind: WidgetView["kind"], side: boolean): boolean {
-  return !side || SIDE_KINDS === "all" || SIDE_KINDS.has(kind);
+  return !side || SIDE_KINDS[kind] === true;
 }
 
 /** A small tile's figure takes two lines at most, of Text/Label's 16 px. */
 const FIGURE_LINES = 2 * 16;
 
 /**
- * A small tile's figure that doesn't fit it ("Downloading") gives way to its
+ * A small tile's figure that outgrows it ("10:00:00") gives way to its
  * glyph: marks the tile `data-tight` while so. Looked at when the tile's
  * own content changes and, for a font that arrives late, when the figure's
  * size does; never on a top or bottom dock.
