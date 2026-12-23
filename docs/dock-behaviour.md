@@ -529,3 +529,4 @@ longer.
 | `drag-windows-churn` | The dragged app's windows open and close during the drag; the drop still lands |
 | `drag-magnify` | A drag with magnify on lands where the slot showed |
 | `click-wobble` | A press that wobbles a few pixels is still a click |
+| `<id>-left`, `<id>-top` | `click-toggle`, `fast-clicks`, `click-during-animation`, `several-windows`, `click-wobble`, `drag-reorder-restart`, `drag-unpinned-between-pins` and `drag-esc` again, with the dock on the left and the top edge |
