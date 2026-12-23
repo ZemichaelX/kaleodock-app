@@ -253,6 +253,12 @@ pub fn heard_quiet(quiet: QuietView) {
     ask(heard.ask);
 }
 
+/// The Smart moment that turned Do Not Disturb on is over. Whether the
+/// Scene that is on wants it too: then it stays on, and is the Scene's.
+pub fn take_over_quiet() -> bool {
+    with(|now| now.quiet.take_over())
+}
+
 /// The user switched Do Not Disturb to `on`, or gave it an end: it is
 /// theirs, and leaving the Scene leaves it as it is.
 pub fn by_hand(on: bool) {
@@ -281,6 +287,12 @@ fn ask(what: Option<QuietAsk>) {
     let Some(what) = what else {
         return;
     };
+    if what == QuietAsk::Off && crate::moments::holds_quiet() {
+        info!("scenes: Do Not Disturb stays on for a Smart moment");
+        with(|now| now.quiet.kept_by_moment());
+        crate::moments::left_by_scene();
+        return;
+    }
     info!(?what, "scenes: Do Not Disturb");
     crate::tray::set_quiet_auto(what == QuietAsk::On);
 }

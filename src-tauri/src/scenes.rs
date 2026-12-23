@@ -14,7 +14,7 @@ mod win;
 #[cfg(windows)]
 pub use win::{
     away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_keys, set_quiet,
-    start, switch,
+    start, switch, take_over_quiet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]

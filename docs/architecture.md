@@ -1357,7 +1357,9 @@ and a toast and the Scenes page say so.
   room does.
 - **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
   puts it back. Leaving the Scene does too, unless it was on before or the
-  user has switched it since (`SceneQuiet`).
+  user has switched it since (`SceneQuiet`), or a Smart moment still wants
+  it: then it stays on and is the moment's (`moments::holds_quiet`). A
+  moment that ends in a Scene that wants it leaves it to the Scene in turn.
   Switched off by hand in a Scene, it stays off until that Scene is left,
   also after a restart (`quietOff`). Windows' first good answer after the
   start, which can take minutes, is not taken for the user's switch.
