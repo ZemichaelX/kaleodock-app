@@ -9,7 +9,8 @@ name: CI
 # runners are the limit): the hour-long soaks and the probes go by hand
 # with memory, and the 5.5-hour runs with long_memory (docs/lanes.md), in
 # a queue of their own, so a landing never cancels them and never waits
-# behind them.
+# behind them. The update from an older build goes by hand too, with
+# update.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -27,6 +28,10 @@ on:
         default: false
       long_memory:
         description: "Also run every memory run, the 5.5-hour ones too (a build close to final)"
+        type: boolean
+        default: false
+      update:
+        description: "Also run a whole update from an older build (settings version steps, a release)"
         type: boolean
         default: false
 
@@ -1035,9 +1040,10 @@ jobs:
     # version 12) finds this one, installs it and keeps every setting; then
     # an update that doesn't start, undone (update-path.ps1). The key is made
     # for this run and the host is the runner itself: nothing of the owner's.
+    # By hand only, with `update`: it builds the app twice, about 90 minutes.
     name: Update (an older build to this one with its settings, and back from one that doesn't start)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:

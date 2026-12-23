@@ -71,11 +71,12 @@ the installer again repairs it.
 
 ## Tested in CI
 
-The "Update" job of the full tier (`scripts/ci/update-path.ps1`) does one whole
-update on a real desktop: a build from 23 Dec 2026 finds this one by itself,
-"Restart to update" installs it, and every setting is as it was. Then an update
-that doesn't start is undone. It uses a key made for the run and a host on the
-runner itself.
+The "Update" job (`scripts/ci/update-path.ps1`) runs by hand only: dispatch CI
+with "Also run a whole update from an older build". It does one whole update
+on a real desktop: a build from 23 Dec 2026 finds this one by itself, "Restart
+to update" installs it, and every setting is as it was. Then an update that
+doesn't start is undone. It uses a key made for the run and a host on the runner
+itself.
 
 ## Making a release
 
