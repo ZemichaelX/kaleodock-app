@@ -228,6 +228,17 @@ pub struct ClockFormat {
     pub hour12: bool,
 }
 
+impl ClockFormat {
+    /// The locale the pages write dates with: the region's words, and always
+    /// the calendar every widget counts its days in. With its name alone a
+    /// Persian or Thai region has its own months and years, beside our days:
+    /// "23 Mehr 1405" for 23 September 2026.
+    #[must_use]
+    pub fn page_locale(&self) -> String {
+        format!("{}-u-ca-gregory", self.locale)
+    }
+}
+
 impl Default for ClockFormat {
     fn default() -> Self {
         Self {
@@ -398,5 +409,13 @@ mod tests {
         assert!(is_12_hour("h:mm tt"));
         assert!(is_12_hour("tt hh:mm"));
         assert!(!is_12_hour("HH'h'mm"));
+    }
+
+    #[test]
+    fn the_pages_count_in_our_calendar_in_every_region() {
+        let mut format = ClockFormat::default();
+        assert_eq!(format.page_locale(), "en-GB-u-ca-gregory");
+        format.locale = "fa-IR".into();
+        assert_eq!(format.page_locale(), "fa-IR-u-ca-gregory");
     }
 }

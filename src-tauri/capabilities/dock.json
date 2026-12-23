@@ -78,6 +78,7 @@
     "allow-open-start",
     "allow-show-desktop",
     "allow-open-tray-tile",
+    "allow-open-bell",
     "allow-place-tray-icon",
     "allow-press-media-button",
     "allow-open-recycle-bin",
@@ -169,6 +170,7 @@
     "allow-read-gpu",
     "allow-read-disks",
     "allow-read-capacity",
-    "allow-open-settings-tile"
+    "allow-open-settings-tile",
+    "allow-notifications-bell"
   ]
 }

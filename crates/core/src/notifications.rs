@@ -234,7 +234,10 @@ pub struct Group {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListView {
-    pub access: Access,
+    /// Whether Windows lets Kaleo read its notifications. `None` until
+    /// Windows has answered the list's first read: the list then shows
+    /// Kaleo's own and says nothing about access, on or off.
+    pub access: Option<Access>,
     /// Do Not Disturb is on: new ones wait here without a toast.
     pub quiet: bool,
     /// Groups, the one with the newest notification first.
@@ -286,8 +289,10 @@ pub struct WidgetView {
 #[serde(rename_all = "camelCase")]
 pub enum Bell {
     None,
-    /// Kaleo posted something since the list was last open.
-    Unread,
+    /// Kaleo posted this many since the list was last open, one or more:
+    /// the number on the bell's badge. Windows' own are not counted: they
+    /// are read only while the list is open.
+    Unread(u32),
     DoNotDisturb,
 }
 
@@ -731,10 +736,12 @@ impl Store {
     pub fn bell(&self) -> Bell {
         if self.quiet {
             Bell::DoNotDisturb
-        } else if self.notes.iter().any(|note| note.id > self.seen) {
-            Bell::Unread
         } else {
-            Bell::None
+            let unread = self.notes.iter().filter(|note| note.id > self.seen).count();
+            match u32::try_from(unread).unwrap_or(u32::MAX) {
+                0 => Bell::None,
+                count => Bell::Unread(count),
+            }
         }
     }
 
@@ -746,8 +753,16 @@ impl Store {
 
     /// The list: Kaleo's own and, with access, Windows' as read just now
     /// (`windows`), grouped by app, the group with the newest first.
+    ///
+    /// `access` is `None` while Windows has not answered yet.
     #[must_use]
-    pub fn list(&self, access: Access, windows: &[WindowsNote], now_ms: u64) -> ListView {
+    pub fn list(
+        &self,
+        access: impl Into<Option<Access>>,
+        windows: &[WindowsNote],
+        now_ms: u64,
+    ) -> ListView {
+        let access = access.into();
         // (newest time, group), in the order first seen.
         let mut groups: Vec<(u64, Group)> = Vec::new();
         let mut add = |app: &str, source: Option<Source>, at_ms: u64, item: Item| {
@@ -784,7 +799,7 @@ impl Store {
                 },
             );
         }
-        if access == Access::Allowed {
+        if access == Some(Access::Allowed) {
             let mut theirs: Vec<&WindowsNote> = windows.iter().collect();
             theirs.sort_by_key(|note| std::cmp::Reverse((note.at_ms, note.id)));
             for note in theirs.into_iter().take(LISTED) {
@@ -809,6 +824,121 @@ impl Store {
             access,
             quiet: self.quiet,
             groups: groups.into_iter().map(|(_, group)| group).collect(),
+        }
+    }
+}
+
+/// What the bell's list holds of Windows' notifications: only while the
+/// list is open, and only what its last read found. Closing the list
+/// drops it, and a read that comes back after a close is not kept.
+#[derive(Debug, Default)]
+pub struct OpenList {
+    state: Open,
+    /// How many times the list has closed. A read begun before a close
+    /// is not kept after it.
+    closings: u64,
+}
+
+#[derive(Debug, Default)]
+enum Open {
+    #[default]
+    Closed,
+    /// Open, and Windows has not answered the first read yet.
+    Reading,
+    /// Open, with whether access was on and what the last read found.
+    Read(Access, Vec<WindowsNote>),
+}
+
+/// A read of Windows begun for the list ([`OpenList::begin`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListRead(u64);
+
+/// How a read for the list ended ([`OpenList::finish`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListReadEnd {
+    /// The list closed while Windows was answering: nothing was kept.
+    Dropped,
+    /// The list shows it. `for_widget` is a copy for a Notifications
+    /// widget that is out, and `None` when none is.
+    Kept {
+        for_widget: Option<Vec<WindowsNote>>,
+    },
+}
+
+impl OpenList {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            state: Open::Closed,
+            closings: 0,
+        }
+    }
+
+    /// A read of Windows begins for the list: it has opened, or the user
+    /// acted in it. Until the first one is answered the list is reading.
+    pub fn begin(&mut self) -> ListRead {
+        if matches!(self.state, Open::Closed) {
+            self.state = Open::Reading;
+        }
+        ListRead(self.closings)
+    }
+
+    /// Windows answered `read`. What it found is kept only if the list
+    /// has not closed since the read began; otherwise it is dropped whole.
+    ///
+    /// `widget_out` says whether a Notifications widget is out. Only then,
+    /// and only for a read that is kept, is a copy given back for the
+    /// widget to show: with none out, nothing of Windows' outlives the
+    /// list.
+    pub fn finish(
+        &mut self,
+        read: ListRead,
+        access: Access,
+        windows: Vec<WindowsNote>,
+        widget_out: bool,
+    ) -> ListReadEnd {
+        if read.0 != self.closings {
+            return ListReadEnd::Dropped;
+        }
+        let for_widget = widget_out.then(|| windows.clone());
+        self.state = Open::Read(access, windows);
+        ListReadEnd::Kept { for_widget }
+    }
+
+    /// The list closed: nothing of Windows' is held any more.
+    pub fn close(&mut self) {
+        self.state = Open::Closed;
+        self.closings += 1;
+    }
+
+    /// Whether the list is open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        !matches!(self.state, Open::Closed)
+    }
+
+    /// What the list shows of Windows: whether access is on (`None`
+    /// while Windows has not answered, never "off" for want of an
+    /// answer) and what the last read found.
+    #[must_use]
+    pub fn held(&self) -> (Option<Access>, &[WindowsNote]) {
+        match &self.state {
+            Open::Closed | Open::Reading => (None, &[]),
+            Open::Read(access, windows) => (Some(*access), windows),
+        }
+    }
+
+    /// One of Windows' was dismissed: an open list no longer shows it.
+    pub fn forget(&mut self, id: u32) {
+        if let Open::Read(_, windows) = &mut self.state {
+            windows.retain(|note| note.id != id);
+        }
+    }
+
+    /// Windows' were all cleared.
+    pub fn clear(&mut self) {
+        if let Open::Read(_, windows) = &mut self.state {
+            windows.clear();
         }
     }
 }
@@ -916,6 +1046,107 @@ mod tests {
     }
 
     #[test]
+    fn the_list_is_reading_never_denied_until_windows_answers() {
+        // KD-045: asked again while Windows was still answering the first
+        // read, the list said access was off.
+        let mut open = OpenList::new();
+        assert_eq!(open.held(), (None, &[][..]));
+        let read = open.begin();
+        assert!(open.is_open());
+        assert_eq!(open.held(), (None, &[][..]), "reading, not denied");
+        let mut store = Store::default();
+        post(&mut store, "Tea is ready", NOW);
+        let (access, theirs) = open.held();
+        let view = store.list(access, theirs, NOW);
+        assert_eq!(view.access, None);
+        assert_eq!(view.groups.len(), 1, "Kaleo's own show meanwhile");
+
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs, false),
+            ListReadEnd::Kept { for_widget: None }
+        );
+        let (access, theirs) = open.held();
+        assert_eq!(access, Some(Access::Allowed));
+        assert_eq!(theirs.len(), 1);
+        // A later read that is still on its way leaves what is shown.
+        let again = open.begin();
+        assert_eq!(open.held().0, Some(Access::Allowed));
+        open.finish(again, Access::Denied, Vec::new(), false);
+        assert_eq!(open.held(), (Some(Access::Denied), &[][..]));
+    }
+
+    #[test]
+    fn a_read_that_comes_back_after_the_list_closed_is_dropped() {
+        // KD-046: Windows' text stayed in memory after the list closed.
+        let mut open = OpenList::new();
+        let read = open.begin();
+        open.close();
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        // Dropped whole: not for the list, and not for a widget either,
+        // even one that is out.
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs, true),
+            ListReadEnd::Dropped
+        );
+        assert!(!open.is_open());
+        assert_eq!(open.held(), (None, &[][..]));
+
+        // Closed and opened again before the first read came back: the
+        // old read is still dropped, the new one kept.
+        let old = open.begin();
+        open.close();
+        let new = open.begin();
+        let stale = vec![windows(2, "Slack", "Old", 1)];
+        assert_eq!(
+            open.finish(old, Access::Allowed, stale, false),
+            ListReadEnd::Dropped
+        );
+        assert_eq!(open.held(), (None, &[][..]));
+        let fresh = vec![windows(3, "Slack", "New", 2)];
+        open.finish(new, Access::Allowed, fresh, false);
+        assert_eq!(open.held().1[0].id, 3);
+
+        // Closing drops what a kept read found.
+        open.close();
+        assert_eq!(open.held(), (None, &[][..]));
+    }
+
+    #[test]
+    fn the_list_s_read_is_copied_for_the_widget_only_while_one_is_out() {
+        // KD-046: the list's read was copied for the Notifications widget
+        // with none out, and stayed in memory after the list closed.
+        let mut open = OpenList::new();
+        let theirs = vec![windows(1, "Slack", "Maya", 1)];
+        let read = open.begin();
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs.clone(), false),
+            ListReadEnd::Kept { for_widget: None },
+            "no widget out: no copy"
+        );
+        let read = open.begin();
+        assert_eq!(
+            open.finish(read, Access::Allowed, theirs.clone(), true),
+            ListReadEnd::Kept {
+                for_widget: Some(theirs)
+            }
+        );
+    }
+
+    #[test]
+    fn an_open_list_forgets_what_was_dismissed_or_cleared() {
+        let mut open = OpenList::new();
+        let read = open.begin();
+        let theirs = vec![windows(1, "Slack", "Maya", 1), windows(2, "Mail", "Hi", 2)];
+        open.finish(read, Access::Allowed, theirs, false);
+        open.forget(1);
+        assert_eq!(open.held().1.len(), 1);
+        assert_eq!(open.held().1[0].id, 2);
+        open.clear();
+        assert_eq!(open.held(), (Some(Access::Allowed), &[][..]));
+    }
+
+    #[test]
     fn ages_read_as_the_list_writes_them() {
         assert_eq!(age(NOW, NOW), "now");
         assert_eq!(age(NOW - 59_000, NOW), "now");
@@ -1014,11 +1245,13 @@ mod tests {
         let mut store = Store::default();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Tea is ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
+        post(&mut store, "Toast is ready", NOW);
+        assert_eq!(store.bell(), Bell::Unread(2));
         store.opened();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Eggs are ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
         // Dismissing what was unread leaves nothing unread.
         let id = store.list(Access::Denied, &[], NOW).groups[0].items[0].key;
         if let ItemKey::Kaleo(id) = id {
@@ -1110,7 +1343,7 @@ mod tests {
         ];
         // Access off: Kaleo's own only, and the view says access is off.
         let denied = store.list(Access::Denied, &theirs, NOW);
-        assert_eq!(denied.access, Access::Denied);
+        assert_eq!(denied.access, Some(Access::Denied));
         assert_eq!(denied.groups.len(), 1);
         // Access on: grouped by app, the group with the newest first, and
         // newest first inside a group.

@@ -858,11 +858,16 @@
   white-space: nowrap;
 }
 
-.kd-cpu-meter-text .kd-w-title {
+.kd-cpu-meter-value {
+  display: flex;
+  gap: 0.25em;
   min-width: 0;
+  color: var(--kd-ink-primary);
+}
+
+.kd-cpu-meter-value > :not(:last-child) {
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--kd-ink-primary);
 }
 
 .kd-cpu-meter-track {
@@ -894,8 +899,21 @@
 .kd-cpu-l-load {
   display: flex;
   flex: none;
+  gap: 12px;
   align-items: flex-end;
   justify-content: space-between;
+}
+
+/* A long app name is shortened, its load never. */
+.kd-cpu-top {
+  flex: 0 1 auto;
+  gap: 0.25em;
+  min-width: 0;
+}
+
+.kd-cpu-top > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .kd-cpu-per-core {

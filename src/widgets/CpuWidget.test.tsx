@@ -41,13 +41,13 @@ describe("CPU", () => {
     expect(getByText("9.8 of 16 GB")).toBeTruthy();
     expect(getByText("33%")).toBeTruthy();
     expect(getByText("Top app")).toBeTruthy();
-    expect(getByText("Chrome 9%")).toBeTruthy();
+    expect(getByText("Chrome").parentElement?.textContent).toBe("Chrome9%");
   });
 
   it("L: cores and speed, a chip for the busiest app, a bar per core", () => {
     const { container, getByText } = render(<CpuWidget size="L" locale="en-GB" read={never} reading={reading} />);
     expect(getByText("8 cores, 3.6 GHz")).toBeTruthy();
-    expect(getByText("Top: Chrome 9%")).toBeTruthy();
+    expect(getByText("Top: Chrome").parentElement?.textContent).toBe("Top: Chrome9%");
     expect(getByText("Peak 66%, core 4")).toBeTruthy();
     const cores = [...container.querySelectorAll(".kd-cpu-core")];
     expect(cores).toHaveLength(8);
