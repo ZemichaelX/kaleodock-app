@@ -28,7 +28,7 @@ import { HolidaysWidget } from "./HolidaysWidget";
 import { JsonWidget } from "./JsonWidget";
 import { MonthWidget } from "./MonthWidget";
 import { NotificationsWidget } from "../../notifications/NotificationsWidget";
-import { UNREAD } from "../../notifications/useNotifications";
+import { UNREAD } from "../../notifications/widgetCore";
 import { MicLevelWidget } from "./MicLevelWidget";
 import { MiniPlayerWidget } from "./MiniPlayerWidget";
 import { NetworkWidget } from "./NetworkWidget";

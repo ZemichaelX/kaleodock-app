@@ -1,5 +1,5 @@
 import type { AgendaView, MixView } from "../../ipc/bindings";
-import type { NotificationsWidgetCore } from "../../notifications/useNotifications";
+import type { NotificationsCore } from "../../notifications/widgetCore";
 import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
@@ -694,7 +694,7 @@ export interface LocalCore {
   /** Kept only while a Recently played widget is on the desktop. */
   readPlayed?: () => Promise<Played>;
   /** Windows' notifications and Kaleo's own (src/notifications/). */
-  notifications?: NotificationsWidgetCore;
+  notifications?: NotificationsCore;
   /** OBS' own levels, for Mic level (src-tauri/src/local/mixer.rs). */
   mixer?: {
     /** The connection every OBS widget shares. */

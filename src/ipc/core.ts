@@ -841,24 +841,16 @@ export const tauriWidgetsCore: WidgetsCore = {
         return (
           view && {
             ...view,
-            access: view.access ? "allowed" : "denied",
             rows: view.rows.map((row) => ({ ...row, atMs: row.atMs ?? 0 })),
           }
         );
       },
-      onChanged: (listener) => {
-        const listening = events.notificationsChanged.listen(listener);
-        return () => {
-          void listening.then((stop) => {
-            stop();
-          });
-        };
-      },
+      listen: (hear) => events.notificationsChanged.listen(hear),
       clear: async (keys) => {
-        await commands.dismissNotifications(keys);
+        await commands.notificationsClear(keys);
       },
       openAccess: () => {
-        void commands.openNotificationAccess();
+        void commands.notificationsOpenAccess();
       },
       apps: startApps,
     },

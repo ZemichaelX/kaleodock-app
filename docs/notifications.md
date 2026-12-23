@@ -127,20 +127,22 @@ The notifications that wait, on the desktop and in the dock: S is the count and 
 - **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do not disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
 - **Nothing is stored or logged.** What the last read found is held in memory (`HELD` in `src-tauri/src/notifications.rs`) and replaced by the next read. The log has counts only: `notifications: the widget was read access=… read=… count=…`.
 
-Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` and `NotificationsDockTile.tsx`, when they read in `useNotifications.ts`, on the local widgets' sheet and parts.
+Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget({ size, calendar, core })`), on the local widgets' sheet and parts; the dock's tile in `src/notifications/NotificationsTile.tsx` (`NotificationsTile({ core, frame })`, which imports none of the faces: the dock loads tiles only); what both ask of the core, and when, in `src/notifications/widgetCore.ts` (`NotificationsCore`, `useNotifications`).
+
+### The commands
+
+| Command or event | Arguments | Returns | Calls |
+|---|---|---|---|
+| `notifications_widget` (async, off the UI thread) | `read: bool` | `NotificationsView` | `notifications::widget(read)` |
+| `notifications_clear` (async, off the UI thread) | `keys: Vec<NotificationKey>` | | `notifications::dismiss(&keys)` |
+| `notifications_open_access` | | | `notifications::open_access()` |
+| event `NotificationsChanged` | | | `Told::Widget`, to every page that listens |
+
+`NotificationsView` and `NotificationsRow` in the bindings have the shape of `WidgetView` and `WidgetRow` in `src/notifications/types.ts`. The three commands are granted to the widgets' window (`capabilities/widgets.json`); all but `notifications_clear` to the dock's.
 
 ### How it is placed
 
-It is the kind `notifications` among the local widgets (`src/widgets/local/registry.tsx`; its tile in `tiles.tsx`), in the library under News.
-
-| What | Calls |
-|---|---|
-| `notifications_widget(read)` | `notifications::widget(read)`, off the UI thread |
-| `dismiss_notifications(keys)`, the desktop's page only | `notifications::dismiss(&keys)`; answers once they are gone, so the read after it no longer finds them |
-| `open_notification_access()` | `notifications::open_access()` |
-| `NotificationsChanged`, from `Told::Widget` | To the desktop's and the dock's pages. It has nothing of a notification in it: a page that shows the widget asks again |
-
-The page's core is `NotificationsWidgetCore` in `src/notifications/useNotifications.ts`: `read(fresh)`, `onChanged`, `clear(keys)`, `openAccess`, `apps`.
+It is the kind `notifications` among the local widgets (`src/widgets/local/registry.tsx`, its tile through `tiles.tsx`), in the library under News. The page's core is `NotificationsCore` in `src/ipc/core.ts`. Only the desktop's page may clear; the dock's reads the widget and opens Windows' page.
 
 ## Decisions
 

@@ -9,8 +9,8 @@ import { Chip, Head, TextButton } from "../widgets/local/parts";
 import { useToday } from "../widgets/useToday";
 import { SOURCE_ICON } from "./types";
 import type { WidgetRow, WidgetView } from "./types";
-import { useNotifications } from "./useNotifications";
-import type { NotificationsWidgetCore } from "./useNotifications";
+import { useNotifications } from "./widgetCore";
+import type { NotificationsCore } from "./widgetCore";
 import "./widget.css";
 
 // The Notifications widget (Figma "Notifications" 332:37556): the
@@ -18,14 +18,19 @@ import "./widget.css";
 // apps, M the latest two, L the latest four with Clear all; the dock tile
 // is the count. With notification access off, each says so, with a button
 // to Windows' own page.
-// When Windows is read: useNotifications.ts.
+//
+// It is not a live mirror. Windows is read when a face comes into sight
+// (it is made, or its page is shown again after being covered) and after
+// Clear all: never on a timer, never as notifications arrive. Kaleo's own
+// show at once, since they are ours (widgetCore.ts keeps that rule). The
+// dock's tile is NotificationsTile.tsx: the dock loads tiles only.
 
 export type Clock = Pick<CalendarView, "locale" | "hour12">;
 
 interface NotificationsWidgetProps {
   size: WidgetSize;
   calendar: Clock;
-  core: NotificationsWidgetCore;
+  core: NotificationsCore;
   /** For tests and the design shots: a fixed view and a fixed today. */
   view?: WidgetView;
   today?: Day;
@@ -76,7 +81,7 @@ export function moreText(rest: readonly WidgetRow[]): string {
 }
 
 /** Whose notification it is: the app's own icon, one of Kaleo's, or the name's first letter. */
-function Face({ core, row, px }: { core: NotificationsWidgetCore; row: WidgetRow; px: 22 | 24 }) {
+function Face({ core, row, px }: { core: NotificationsCore; row: WidgetRow; px: 22 | 24 }) {
   if (row.source !== null) {
     return (
       <span className="nw-face" style={{ width: px, height: px }} aria-hidden="true">
@@ -95,7 +100,7 @@ function Rows({
   calendar,
   today,
 }: {
-  core: NotificationsWidgetCore;
+  core: NotificationsCore;
   rows: readonly WidgetRow[];
   calendar: Clock;
   today: Day;
@@ -125,7 +130,7 @@ function Rows({
 }
 
 /** Notification access is off: one line and the way to Windows' own page. */
-function AccessOff({ size, core }: { size: WidgetSize; core: NotificationsWidgetCore }) {
+function AccessOff({ size, core }: { size: WidgetSize; core: NotificationsCore }) {
   const say = <span className="kd-w-body kl-quiet kl-say">Windows notifications show here once access is on.</span>;
   return (
     <div className="kl nw" data-size={size} data-state="access-off">

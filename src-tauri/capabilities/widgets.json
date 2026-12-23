@@ -109,9 +109,6 @@
     "allow-watch-wave",
     "allow-watch-mix",
     "allow-mute-in-obs",
-    "allow-notifications-widget",
-    "allow-dismiss-notifications",
-    "allow-open-notification-access",
     "allow-read-quiet-until",
     "allow-set-quiet-until",
     "allow-read-games",
@@ -180,6 +177,9 @@
     "allow-set-keep-awake-options",
     "allow-read-cpu",
     "allow-read-memory",
-    "allow-widgets-drawn"
+    "allow-widgets-drawn",
+    "allow-notifications-widget",
+    "allow-notifications-clear",
+    "allow-notifications-open-access"
   ]
 }

@@ -310,6 +310,25 @@ export const commands = {
 	 */
 	toastLeave: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_leave", undefined, options),
 	/**
+	 *  The Notifications widget's view. With `read`, Windows is asked now, and
+	 *  only with the user's notification access on: a face came into sight or
+	 *  Clear all was pressed. Without, the view is what the last read found,
+	 *  with Kaleo's own as they are now. Off the UI thread: Windows can take
+	 *  a moment.
+	 */
+	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
+	/**
+	 *  Clear all on the Notifications widget: clears the notifications the
+	 *  widget held when it was pressed, Windows' from Windows' own list too,
+	 *  and nothing that came since. Off the UI thread, as the read is.
+	 */
+	notificationsClear: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_clear", { keys }, options),
+	/**
+	 *  Windows' own Settings page for notification access. Kaleo never flips
+	 *  the switch.
+	 */
+	notificationsOpenAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("notifications_open_access", undefined, options),
+	/**
 	 *  Minutes until the battery is full at the rate it charges now, for the
 	 *  Island's Charging state; `None` while not charging or unknown (the rate
 	 *  reads 0 for a few seconds after plug-in).
@@ -645,19 +664,6 @@ export const commands = {
 	watchMix: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("watch_mix", { on }, options),
 	/**  Mutes one of OBS' sources, or lets it be heard; whether OBS did it. */
 	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
-	/**
-	 *  The Notifications widget. With `read`, Windows is asked now, which can
-	 *  take a moment; without, it is what the last read found. Null if it
-	 *  could not be told.
-	 */
-	notificationsWidget: (read: boolean, options?: InvokeOptions) => __TAURI_INVOKE<NotificationsView_Serialize | null>("notifications_widget", { read }, options),
-	/**
-	 *  Clears these notifications, Windows' from Windows' own list too.
-	 *  Answers once they are gone.
-	 */
-	dismissNotifications: (keys: NotificationKey[], options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_notifications", { keys }, options),
-	/**  Windows' page where the user lets apps read notifications. */
-	openNotificationAccess: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_notification_access", undefined, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
 	/**  Do not disturb until `to`, ms since 1970. */
@@ -3283,47 +3289,14 @@ export type NetlifyAccountChanged_Deserialize = KeyAccount_Deserialize;
 /**  The Netlify sign-in moved on. */
 export type NetlifyAccountChanged_Serialize = KeyAccount_Serialize;
 
-/**  Whose notification one is. */
-export type NotificationFrom = "kaleo" | "windows";
+/**  Whether Windows lets Kaleo read its notifications. */
+export type NotificationAccess = "allowed" | "denied";
 
-/**  Which notification a line of the Notifications widget is. */
-export type NotificationKey = {
-	from: NotificationFrom,
-	id: number,
-};
-
-/**  One line of the Notifications widget. */
-export type NotificationRow = NotificationRow_Serialize | NotificationRow_Deserialize;
-
-/**  One line of the Notifications widget. */
-export type NotificationRow_Deserialize = {
-	key: NotificationKey,
-	/**  The app's name, or a Kaleo source's. */
-	app: string,
-	/**  One of Kaleo's sources; null for a Windows app. */
-	source?: ToastSource | null,
-	/**  What `read_app_icon` takes; empty for one without an icon to read. */
-	appId: string,
-	title: string,
-	body: string,
-	/**  When it was posted, ms since 1970. */
-	atMs: number | null,
-};
-
-/**  One line of the Notifications widget. */
-export type NotificationRow_Serialize = {
-	key: NotificationKey,
-	/**  The app's name, or a Kaleo source's. */
-	app: string,
-	/**  One of Kaleo's sources; null for a Windows app. */
-	source: ToastSource | null,
-	/**  What `read_app_icon` takes; empty for one without an icon to read. */
-	appId: string,
-	title: string,
-	body: string,
-	/**  When it was posted, ms since 1970. */
-	atMs: number | null,
-};
+/**
+ *  Which notification a line of the Notifications widget is: one of
+ *  Kaleo's or one of Windows'.
+ */
+export type NotificationKey = { from: "kaleo"; id: number } | { from: "windows"; id: number };
 
 /**  The toast to show in the toast's window, or none. */
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
@@ -3335,34 +3308,67 @@ export type NotificationToast_Deserialize = ToastNote | null;
 export type NotificationToast_Serialize = ToastNote | null;
 
 /**
- *  What the Notifications widget shows may have changed: its page asks
- *  again, without a new read of Windows. Nothing of a notification is in it.
+ *  What the Notifications widget shows may have changed without a read
+ *  of the page's own: one of Kaleo's came or went, Do Not Disturb
+ *  switched, or another face read Windows. The page asks for its view
+ *  again with `read` false.
  */
 export type NotificationsChanged = null;
 
-/**  What the Notifications widget shows, newest first. */
-export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow = NotificationsRow_Serialize | NotificationsRow_Deserialize;
 
-/**  What the Notifications widget shows, newest first. */
-export type NotificationsView_Deserialize = {
-	/**  Whether Windows lets Kaleo read its notifications. */
-	access: boolean,
-	/**  Do Not Disturb is on. */
-	quiet: boolean,
-	/**  When it ends by itself, ms since 1970; null when Kaleo doesn't know. */
-	quietUntilMs?: number | null,
-	rows: NotificationRow_Deserialize[],
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Deserialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source?: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
 };
 
-/**  What the Notifications widget shows, newest first. */
-export type NotificationsView_Serialize = {
-	/**  Whether Windows lets Kaleo read its notifications. */
-	access: boolean,
-	/**  Do Not Disturb is on. */
+/**  One line of the Notifications widget (`kaleo_core::notifications::WidgetRow`). */
+export type NotificationsRow_Serialize = {
+	key: NotificationKey,
+	/**  The app's name, or a Kaleo source's. */
+	app: string,
+	/**  One of Kaleo's sources, or none for a Windows app. */
+	source: ToastSource | null,
+	/**  What the app's own icon is read by; empty when it has none. */
+	appId: string,
+	title: string,
+	body: string,
+	/**  When it was posted, ms since 1970. */
+	atMs: number | null,
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView = NotificationsView_Serialize | NotificationsView_Deserialize;
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Deserialize = {
+	access: NotificationAccess,
 	quiet: boolean,
-	/**  When it ends by itself, ms since 1970; null when Kaleo doesn't know. */
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
+	quietUntilMs?: number | null,
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Deserialize[],
+};
+
+/**  The Notifications widget (`kaleo_core::notifications::WidgetView`). */
+export type NotificationsView_Serialize = {
+	access: NotificationAccess,
+	quiet: boolean,
+	/**  When Do Not Disturb ends by itself, where Kaleo knows. */
 	quietUntilMs: number | null,
-	rows: NotificationRow_Serialize[],
+	/**  Every notification that waits, newest first. */
+	rows: NotificationsRow_Serialize[],
 };
 
 /**  Something changed in what is playing: `None` is nothing. */

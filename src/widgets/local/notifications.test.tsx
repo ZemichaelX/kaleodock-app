@@ -28,9 +28,9 @@ function core(first: WidgetView) {
   let changed: (() => void) | undefined;
   const notifications = {
     read: vi.fn<(fresh: boolean) => Promise<WidgetView>>(() => Promise.resolve(now)),
-    onChanged: (listener: () => void) => {
-      changed = listener;
-      return () => undefined;
+    listen: (hear: () => void) => {
+      changed = hear;
+      return Promise.resolve(() => undefined);
     },
     clear: vi.fn(),
     openAccess: vi.fn(),
