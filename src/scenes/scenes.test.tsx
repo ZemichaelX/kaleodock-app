@@ -16,6 +16,7 @@ const desktop: ScenesView = {
   scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night", when: null })),
   keys: true,
   taken: [],
+  unsaved: null,
 };
 
 function fakeCore(view: ScenesView) {
@@ -81,6 +82,17 @@ describe("Settings > Scenes", () => {
     expect(core.turnOn).toHaveBeenLastCalledWith(null);
   });
 
+  it("says why a switch that couldn't be saved wasn't made", async () => {
+    const { heard } = await open({ ...desktop, on: "focus" });
+    const why = "Kaleo Dock can’t save your settings. Check that the disk isn’t full.";
+    const said = screen.getByRole("alert");
+    expect(said.textContent).toBe("");
+    act(() => {
+      heard.tell?.({ ...desktop, on: "focus", unsaved: why });
+    });
+    expect(said.textContent).toBe(`Focus stayed on. ${why}`);
+  });
+
   it("sets Do Not Disturb for one Scene in its options", async () => {
     const { core } = await open();
     expect(screen.queryByRole("switch", { name: "Do Not Disturb" })).toBeNull();
@@ -142,11 +154,56 @@ describe("Settings > Scenes", () => {
     expect(screen.getByText(/, the next day\./)).toBeTruthy();
     const from = screen.getByLabelText("From");
     fireEvent.change(from, { target: { value: "" } });
+    fireEvent.blur(from);
     expect(core.setWhen).toHaveBeenCalledTimes(1);
+    expect((from as HTMLInputElement).value).toBe("22:00");
     fireEvent.change(from, { target: { value: "21:30" } });
+    fireEvent.blur(from);
     expect(core.setWhen).toHaveBeenLastCalledWith("night", { ...when, from: 1290 });
     fireEvent.click(screen.getByRole("radio", { name: "Never" }));
     expect(core.setWhen).toHaveBeenLastCalledWith("night", null);
+  });
+
+  // What Windows' field reports, key by key, for 11 30 PM over 10:00 PM.
+  const keys = ["13:00", "23:00", "23:03", "23:30"];
+
+  it("saves a time once it is typed, not at every key", async () => {
+    const when: SceneWhen = { kind: "time", from: 1320, to: 420 };
+    const { core, heard } = await open(withWhen("night", when));
+    fireEvent.click(screen.getByRole("button", { name: "Night options" }));
+    const from = screen.getByLabelText<HTMLInputElement>("From");
+    for (const value of keys) {
+      fireEvent.change(from, { target: { value } });
+      expect(from.value).toBe(value);
+      // Other news arrives meanwhile, as any switch brings.
+      act(() => {
+        heard.tell?.({ ...withWhen("night", when), taken: [3] });
+      });
+      expect(from.value).toBe(value);
+    }
+    expect(core.setWhen).not.toHaveBeenCalled();
+    fireEvent.keyDown(from, { key: "Enter" });
+    fireEvent.blur(from);
+    expect(core.setWhen.mock.calls).toEqual([["night", { ...when, from: 1410 }]]);
+    expect(from.value).toBe("23:30");
+    // The other one right after, before the core has answered.
+    const to = screen.getByLabelText<HTMLInputElement>("To");
+    fireEvent.change(to, { target: { value: "06:15" } });
+    fireEvent.blur(to);
+    expect(core.setWhen).toHaveBeenLastCalledWith("night", { kind: "time", from: 1410, to: 375 });
+  });
+
+  it("goes back to the saved time when a new one couldn't be saved", async () => {
+    const saved = withWhen("night", { kind: "time", from: 1320, to: 420 });
+    const { heard } = await open(saved);
+    fireEvent.click(screen.getByRole("button", { name: "Night options" }));
+    const from = screen.getByLabelText<HTMLInputElement>("From");
+    fireEvent.change(from, { target: { value: "23:30" } });
+    fireEvent.blur(from);
+    act(() => {
+      heard.tell?.({ ...saved });
+    });
+    expect(from.value).toBe("22:00");
   });
 
   it("asks about full-screen games for Game only", async () => {

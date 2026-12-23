@@ -10,6 +10,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kaleo_core::scenes::ScenesSettings;
 use kaleo_core::scenes::auto::{Cause, causes, timed};
 use kaleo_core::win::clock;
 use tracing::{info, warn};
@@ -60,11 +61,10 @@ pub fn look() {
     }
 }
 
-/// What holds now. The game that runs is the thread's to know.
-pub fn now(game: bool) -> Vec<Cause> {
-    let keys = open_apps().keys;
-    let minute = clock::minutes_now();
-    with(|now| causes(&now.scenes, &keys, minute, game))
+/// What holds now, as `scenes` are set. The game that runs is the thread's
+/// to know.
+pub fn now(scenes: &ScenesSettings, game: bool) -> Vec<Cause> {
+    causes(scenes, &open_apps().keys, clock::minutes_now(), game)
 }
 
 fn open_apps() -> Open {
@@ -130,13 +130,14 @@ fn watch(news: &Receiver<()>) {
         }
         // A window's title may change many times a second.
         while news.try_recv().is_ok() {}
-        let (fullscreen, games) = with(|now| (now.fullscreen, now.scenes.games));
-        playing = if games {
+        let (fullscreen, scenes, edits) =
+            with(|now| (now.fullscreen, now.scenes.clone(), now.edits));
+        playing = if scenes.games {
             play(playing, fullscreen, &open_apps(), &mut no_game)
         } else {
             None
         };
-        let found = now(playing.is_some());
+        let found = now(&scenes, playing.is_some());
         let left = if with(|now| now.auto.loses(&found)) {
             GONE.saturating_sub(away.get_or_insert_with(Instant::now).elapsed())
         } else {
@@ -146,6 +147,11 @@ fn watch(news: &Receiver<()>) {
             away = None;
             if with(|now| {
                 now.playing = playing.is_some();
+                // Changed since: `found` is of the old times, and the news
+                // of it is on its way here.
+                if now.edits != edits {
+                    return false;
+                }
                 now.auto.see(&found);
                 now.auto.next(now.scenes.on, now.scenes.back).is_some()
             }) {

@@ -10,6 +10,8 @@
     "core:event:allow-unlisten",
     "allow-drag-widget",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
     "allow-read-scenes",
     "allow-get-widgets",
     "allow-move-widget",

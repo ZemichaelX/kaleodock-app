@@ -1,0 +1,16 @@
+{
+  "settings": {
+    "version": 99,
+    "widgets": { "items": [{ "id": 1, "kind": "date", "size": "M", "x": 600, "y": 24 }], "dock": [1] },
+    "rooms": [{ "widgets": { "items": [{ "id": 5, "kind": "sticky", "size": "M", "x": 24, "y": 24 }] } }]
+  },
+  "view": {
+    "items": [{ "id": 1, "kind": "date", "size": "M", "x": 600, "y": 24 }],
+    "calendar": { "locale": "en-GB", "firstDay": 0, "firstWeek": 2, "hour12": false },
+    "dock": [1],
+    "held": [],
+    "waiting": [],
+    "away": [],
+    "forget": false
+  }
+}

@@ -113,3 +113,16 @@ function Find-InstalledDock {
     if ($found) { return $found.FullName }
     throw 'Installed kaleo-dock.exe not found'
 }
+
+# The clean-up after a script's cases: every dock still running is asked to
+# quit. A process can end between being listed and being read, and then has
+# no path; its path is read once, and an error here is written down, never
+# thrown, so it can't take the place of the script's verdict.
+function Stop-LeftDocks([string[]]$Names = @('kaleo-dock', 'kaleo-dock-bench')) {
+    foreach ($left in @(Get-Process -Name $Names -ErrorAction SilentlyContinue)) {
+        try {
+            $path = $left.Path
+            if ($path) { Start-Process -FilePath $path -ArgumentList '--quit' -Wait -ErrorAction Stop }
+        } catch { Write-Host "clean-up: a dock ending on its own ($($_.Exception.Message))" }
+    }
+}

@@ -6,6 +6,11 @@
 # by itself, with an app and at a time, and goes again. Windows' setting is
 # read back through the same shell object its own button uses. Exits
 # non-zero on any failure.
+#
+# Also: a pin made as the Scene changes stays with its own Scene, a switch
+# that can't be saved isn't made, off by hand stays off until the Scene is
+# left, and End task in the middle of switching leaves the Desktop, the
+# pins, Do Not Disturb and the taskbar as they were at the start.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir
@@ -172,6 +177,199 @@ Record 'Night is still on at the next start, and Quit puts Do Not Disturb back' 
     Stop-Dock $script:Dock $run.Process
     Wait-Profile $Off 'put back on Quit'
     Assert (Test-TaskbarVisible) 'the taskbar should be back'
+    Assert (-not (Read-Settings).scenes.quietOff) "Quit's own put-back is not the user switching it off"
+}
+
+Record 'Off by hand in Night it stays off, also after a restart, until Night is left' {
+    [KaleoCi.Quiet]::Set($Off)
+    Assert ((Read-Settings).scenes.on -eq 'night') 'the case before should have left Night on'
+    $run = Start-SceneDock
+    Wait-Profile $Priority 'on with Night'
+    # Kaleo has to have heard that it is on before the user's own switch.
+    Start-Sleep -Seconds 3
+    [KaleoCi.Quiet]::Set($Off)
+    Wait-Until -TimeoutMs $QuietWaitMs -What 'saved as off by hand' -Condition { $true -eq (Read-Settings).scenes.quietOff } | Out-Null
+    Stop-Dock $script:Dock $run.Process
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 8
+    Assert ([KaleoCi.Quiet]::Get() -eq $Off) "it should stay off after a restart, now $([KaleoCi.Quiet]::Get())"
+    Switch-Scene 0 $null
+    Switch-Scene 5 'night'
+    Wait-Profile $Priority 'on again with Night, entered anew'
+    Switch-Scene 0 $null
+    Wait-Profile $Off 'off after it'
+    Stop-Dock $script:Dock $run.Process
+}
+
+# Each place starts with one pin of its own, so a list saved to the wrong
+# one shows at once.
+$Marks = [ordered]@{ desktop = 'write'; focus = 'osk'; stream = 'magnify'; night = 'perfmon'; code = 'winver' }
+$Numbers = @{ desktop = 0; focus = 1; stream = 3; night = 5; code = 6 }
+function New-Pin([string]$Name) {
+    $exe = Join-Path $env:WINDIR "System32\$Name.exe"
+    [pscustomobject]@{ name = $Name; identity = @{ exe = $exe }; launch = @{ kind = 'exe'; path = $exe } }
+}
+function Set-Marks {
+    $settings = Read-Settings
+    $settings.apps.pinned = @(New-Pin $Marks.desktop)
+    $scenes = @{}
+    foreach ($name in @($Marks.Keys | Where-Object { $_ -ne 'desktop' })) {
+        $scenes[$name] = @{ quiet = $name -in 'stream', 'night'; set = @{ pinned = @(New-Pin $Marks[$name]); widgets = @{ items = @(); dock = @() } } }
+    }
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; scenes = $scenes }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+# The pins of every place, by name, whichever one is on.
+function Get-AllPins {
+    $now = Read-Settings
+    $on = if ($null -eq $now.scenes.on) { 'desktop' } else { $now.scenes.on }
+    $all = @{}
+    foreach ($name in $Marks.Keys) {
+        $pins = if ($name -eq $on) { $now.apps.pinned } elseif ($name -eq 'desktop') { $now.scenes.desktop.pinned } else { $now.scenes.scenes.$name.set.pinned }
+        $all[$name] = @($pins | ForEach-Object name)
+    }
+    return $all
+}
+function Assert-Marks([string]$When) {
+    $all = Get-AllPins
+    foreach ($name in $Marks.Keys) {
+        Write-Host "  $When, $name has: $($all[$name] -join ', ')"
+        foreach ($other in $Marks.Keys) {
+            $has = $all[$name] -contains $Marks[$other]
+            Assert ($has -eq ($name -eq $other)) "$When, $name should have its own pin and no other's: $($all[$name] -join ', ')"
+        }
+    }
+}
+
+# The dock's button of the test's own app, as UI Automation has it.
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+function Get-CharMapPoint {
+    $root = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
+    $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $found = $root.FindAll([Windows.Automation.TreeScope]::Descendants, $button) | Where-Object { $_.Current.Name -match '^Character Map' } | Select-Object -First 1
+    if ($null -eq $found) { return $null }
+    $r = $found.Current.BoundingRectangle
+    [pscustomobject]@{ X = [int]($r.X + $r.Width / 2); Y = [int]($r.Y + $r.Height / 2) }
+}
+
+Record '50 switches with a pin made or taken off in each: every Scene keeps its own pins' {
+    [KaleoCi.Quiet]::Set($Off)
+    Set-Marks
+    $run = Start-SceneDock
+    $charmap = Start-Process (Join-Path $env:WINDIR 'System32\charmap.exe') -PassThru
+    try {
+        Wait-Until -TimeoutMs 15000 -What 'Character Map in the dock' -Condition { $null -ne (Get-CharMapPoint) } | Out-Null
+        $at = Get-LogLength
+        $names = @($Marks.Keys)
+        $missed = 0
+        for ($i = 1; $i -le 50; $i++) {
+            $to = $names[$i % $names.Count]
+            # The menu is open on the Scene before; the key and the click on
+            # its first row then land within milliseconds of each other.
+            $point = Get-CharMapPoint
+            if ($null -eq $point) { Send-SceneKey $Numbers[$to]; $missed++; Start-Sleep -Milliseconds 200; continue }
+            try { [void](Open-ContextMenu $point.X $point.Y) } catch { Send-SceneKey $Numbers[$to]; $missed++; continue }
+            $row = Get-MenuRows | Where-Object { $_.Current.Name -match '^(Pin to|Unpin from) dock$' } | Select-Object -First 1
+            if ($null -eq $row) { Send-SceneKey $Numbers[$to]; $missed++; continue }
+            $r = $row.Current.BoundingRectangle
+            Move-Pointer ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+            Start-Sleep -Milliseconds 100
+            # Before the key and after it, by turns.
+            if ($i % 2) { Send-SceneKey $Numbers[$to] }
+            Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
+            if (-not ($i % 2)) { Send-SceneKey $Numbers[$to] }
+        }
+        Start-Sleep -Seconds 2
+        $log = Read-LogSince $at
+        $pins = [regex]::Matches($log, 'apps: (un)?pinned an app').Count
+        $switches = [regex]::Matches($log, 'scenes: switched').Count
+        Write-Host "  $switches switches, $pins pins made or taken off, $missed without the menu"
+        Assert ($switches -ge 45) "50 keys should switch, $switches did"
+        Assert ($pins -ge 20) "pins should be made as the Scenes change, only $pins were"
+        Assert-Marks 'after 50 switches'
+        # What the dock shows is what is saved.
+        Switch-Scene 0 $null
+        Assert-Marks 'back on the Desktop'
+    } finally { Stop-Process -Id $charmap.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'End task in the middle of fast switches: everything is as it was at the start' {
+    foreach ($endAfterMs in 5, 40, 130) {
+        [KaleoCi.Quiet]::Set($Off)
+        Set-Marks
+        $settings = Read-Settings
+        $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'stickyNote'; size = 'M'; x = 24; y = 24 })
+        Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+        $run = Start-SceneDock
+        $before = Get-Look
+        foreach ($number in 5, 1, 0, 3, 6, 5, 1, 3, 5) { Send-SceneKey $number; Start-Sleep -Milliseconds 20 }
+        Send-SceneKey 6
+        Start-Sleep -Milliseconds $endAfterMs
+        Stop-Process -Id $run.Process.Id -Force
+        Wait-Until -TimeoutMs 15000 -What 'the taskbar' -Condition { Test-TaskbarVisible } | Out-Null
+        Wait-Profile $Off "put back, ended $endAfterMs ms after a key"
+        Assert ($null -ne (Read-Settings)) 'settings.json should be whole'
+        Write-Host "  ended with $(if ($null -eq (Read-Settings).scenes.on) { 'the Desktop' } else { (Read-Settings).scenes.on }) on"
+        Assert-Marks 'after End task'
+        $run = Start-SceneDock
+        if ($null -ne (Read-Settings).scenes.on) { Switch-Scene 0 $null }
+        Assert ((Get-Look) -eq $before) "the Desktop should be as it was: $before, now $(Get-Look)"
+        Wait-Profile $Off 'as it was at the start'
+        Stop-Dock $script:Dock $run.Process
+        Assert (Test-TaskbarVisible) 'the taskbar should be back'
+    }
+}
+
+Record "A switch that can't be saved isn't made, and Alt+0 still works after it" {
+    [KaleoCi.Quiet]::Set($Off)
+    $run = Start-SceneDock
+    Switch-Scene 1 'focus'
+    $look = Get-Look
+    $at = Get-LogLength
+    # Held open like this, the file can be read but not replaced.
+    $held = [IO.File]::Open($SettingsFile, 'Open', 'Read', 'Read')
+    try {
+        Send-SceneKey 0
+        Wait-Until -TimeoutMs 10000 -What 'the switch refused' -Condition { (Read-LogSince $at) -match "scenes: not switched, it couldn't be saved" } | Out-Null
+        Start-Sleep -Milliseconds 700
+        Save-Screen 'not-saved'
+    } finally { $held.Dispose() }
+    Assert ((Read-Settings).scenes.on -eq 'focus') 'the file should still have Focus on'
+    Assert ((Get-Look) -eq $look) 'nothing in the file should have changed'
+    Assert ((Read-LogSince $at) -notmatch 'scenes: switched') 'nothing should be shown that is not saved'
+    Switch-Scene 0 $null
+    Assert ((Read-LogSince $at) -match 'scenes: switched') 'Alt+0 should work once the file can be written'
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record "Settings that can't be read at the start: said once, nothing written over, and all back at the next start" {
+    [KaleoCi.Quiet]::Set($Off)
+    $run = Start-SceneDock
+    $look = Get-Look
+    Stop-Dock $script:Dock $run.Process
+    $hash = (Get-FileHash $SettingsFile).Hash
+    $at = Get-LogLength
+    # Held like this, no other program can open it, as while a backup runs.
+    $held = [IO.File]::Open($SettingsFile, 'Open', 'Read', 'None')
+    try {
+        $run = Start-Dock $script:Dock
+        Wait-Until -TimeoutMs 20000 -What 'the toast' -Condition { (Read-LogSince $at) -match "the user was told that they couldn't be read" } | Out-Null
+        Start-Sleep -Milliseconds 700
+        Save-Screen 'not-read'
+    } finally { $held.Dispose() }
+    # Free again, and a change is still not saved over it.
+    Send-SceneKey 1
+    Start-Sleep -Seconds 3
+    Stop-Dock $script:Dock $run.Process
+    Assert ((Get-FileHash $SettingsFile).Hash -eq $hash) 'settings.json should be as it was'
+    $told = [regex]::Matches((Read-LogSince $at), "the user was told that they couldn't be read").Count
+    Assert ($told -eq 1) "it should be said once, not $told times"
+    Assert ((Read-LogSince $at) -notmatch 'scenes: switched') 'nothing should be switched in a run that keeps nothing'
+    $run = Start-SceneDock
+    Assert ((Get-Look) -eq $look) 'pins and widgets should be back'
+    Stop-Dock $script:Dock $run.Process
 }
 
 # Leaves the Desktop on and one Scene with a rule of its own.

@@ -1,6 +1,11 @@
 ; Kaleo Dock installer hooks. The rule: whatever the installer or uninstaller
 ; does, the Windows taskbar is back before files are touched.
 
+; 1 once a restore here failed twice: the taskbar was not seen on screen.
+; The uninstaller then keeps what the sign-in safety net runs
+; (kaleo-watchdog.exe), the net itself and the journal it reads.
+Var KaleoTaskbarNotSeen
+
 !macro KALEO_STOP_AND_RESTORE_TASKBAR
   ; Ask a running dock to quit cleanly. It restores the taskbar itself.
   ; (Conditions here, not counted jumps: a plugin call is several
@@ -18,9 +23,26 @@
   nsExec::Exec 'taskkill /F /IM kaleo-dock.exe'
   Pop $0
   DetailPrint "$(kaleoPuttingBack)"
+  ; It fails if the taskbar was not seen on screen within a minute or so
+  ; (kaleo-watchdog's ShowRetry): then once more, and if that fails too
+  ; the safety net and its program stay (KaleoTaskbarNotSeen). Its answer
+  ; is compared as text: nsExec gives "error" when the program can't be
+  ; started, and "error" read as a number is 0. Only "0" counts as seen.
+  ; A copy installed without its watchdog can't be checked: not seen.
   ${If} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
     nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
     Pop $0
+    ${If} $0 != "0"
+      nsExec::Exec '"$INSTDIR\kaleo-watchdog.exe" --restore'
+      Pop $0
+    ${EndIf}
+    ${If} $0 != "0"
+      StrCpy $KaleoTaskbarNotSeen 1
+      DetailPrint "$(kaleoTaskbarNotSeen)"
+    ${EndIf}
+  ${ElseIf} ${FileExists} "$INSTDIR\kaleo-dock.exe"
+    StrCpy $KaleoTaskbarNotSeen 1
+    DetailPrint "$(kaleoTaskbarNotSeen)"
   ${EndIf}
   nsExec::Exec 'taskkill /F /IM kaleo-watchdog.exe'
   Pop $0
@@ -118,13 +140,17 @@
   ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
   ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1
+  ${AndIf} $KaleoTaskbarNotSeen <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\RunOnce" "KaleoDockTaskbarRestore"
+  ${EndIf}
+  ${If} $UpdateMode <> 1
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "Kaleo Dock"
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run" "Kaleo Dock"
     DeleteRegKey HKCU "${MANUPRODUCTKEY}"
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
     SetShellVarContext current
     ${If} $DeleteAppDataCheckboxState = 1
+    ${AndIf} $KaleoTaskbarNotSeen <> 1
       RMDir /r "$LOCALAPPDATA\KaleoDock"
     ${Else}
       RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
