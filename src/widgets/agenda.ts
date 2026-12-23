@@ -24,20 +24,22 @@ export interface AgendaEvent {
 }
 
 /** Why a pasted calendar link wasn't kept. */
-export const LINK_PROBLEM: Record<Exclude<LinkAnswer, "connected">, string> = {
-  notLoaded: "That link did not load. Check that it ends in .ics and is the secret address, not the public one.",
-  notSaved: "Couldn’t save the link. Try again.",
-};
+export function linkProblem(answer: Exclude<LinkAnswer, "connected">, size: WidgetSize): string {
+  if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  return size === "S"
+    ? "That link did not load. Use the secret address that ends in .ics."
+    : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
+}
 
 /** What a calendar widget says after Remove, when the link's file could not be deleted. */
 export function leftText(left: LinkLeft, size: WidgetSize): string {
   if (left === "unused")
     return size === "S"
-      ? "Removed, but its link could not be deleted."
-      : "Calendar removed, but its link could not be deleted from this PC. Kaleo Dock won’t use it.";
+      ? "Removed, but its link couldn’t be deleted."
+      : "Calendar removed, but its link couldn’t be deleted from this PC. Kaleo Dock won’t use it.";
   return size === "S"
-    ? "The link could not be deleted. It comes back at the next start."
-    : "The link could not be deleted from this PC. The calendar comes back at the next start: remove it again then.";
+    ? "The link couldn’t be deleted. It comes back at the next start."
+    : "The link couldn’t be deleted from this PC. The calendar comes back at the next start: remove it again then.";
 }
 
 /** The calendar's events with their times; one without a start is dropped. */

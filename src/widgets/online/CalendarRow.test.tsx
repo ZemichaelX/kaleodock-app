@@ -37,7 +37,7 @@ it("removes the calendar, and says when there is none", async () => {
 });
 
 it.each([
-  ["unused", /^Calendar removed, but Windows could not delete its link/],
+  ["unused", /^Calendar removed, but Windows couldn’t delete its link/],
   ["returns", /would come back at the next start/],
 ] as const)("says when a removed link could not be deleted: %s", async (linkLeft, words) => {
   const core = {

@@ -7,12 +7,12 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent, Words } from "./agenda";
 import { useMinute } from "./useMinute";
 import {
-  LINK_PROBLEM,
   dayWord,
   eventsOf,
   freeAfter,
   laterEvents,
   leftText,
+  linkProblem,
   nextEvent,
   span,
   untilWord,
@@ -64,7 +64,7 @@ export function LinkForm({
     "idle" | "reading" | Exclude<LinkAnswer, "connected">
   >(first === "" ? "idle" : "reading");
   const problem =
-    state === "idle" || state === "reading" ? null : LINK_PROBLEM[state];
+    state === "idle" || state === "reading" ? null : linkProblem(state, size);
   const field = useRef<HTMLInputElement>(null);
   const mounted = useRef(false);
 

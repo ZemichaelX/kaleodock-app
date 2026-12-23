@@ -25,9 +25,9 @@ export function CalendarRow({ core }: { core: CalendarRowCore }) {
         view.connected
           ? "Your calendar link is kept on this PC. It’s read only while something shows your events."
           : left === "unused"
-            ? "Calendar removed, but Windows could not delete its link from this PC. Kaleo Dock won’t use it, and tries again at each start."
+            ? "Calendar removed, but Windows couldn’t delete its link from this PC. Kaleo Dock won’t use it, and tries again at each start."
             : left === "returns"
-              ? "Windows could not delete the calendar link from this PC, so the calendar would come back at the next start. Another program may be using the file."
+              ? "Windows couldn’t delete the calendar link from this PC, so the calendar would come back at the next start. Another program may be using the file."
               : "No calendar. Add yours in a calendar widget, like Next event."
       }
       control={({ describedby }) =>

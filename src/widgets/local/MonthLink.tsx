@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LinkAnswer, LinkLeft, WidgetSize } from "../../ipc/bindings";
-import { LINK_PROBLEM, leftText } from "../agenda";
+import { leftText, linkProblem } from "../agenda";
 import type { MonthCore } from "./core";
 import { Glyph } from "./Glyph";
 import { Head, TextButton } from "./parts";
@@ -24,7 +24,7 @@ export function MonthLink({
 }) {
   const [link, setLink] = useState(first);
   const [state, setState] = useState<"idle" | "reading" | Exclude<LinkAnswer, "connected">>(first === "" ? "idle" : "reading");
-  const problem = state === "idle" || state === "reading" ? null : LINK_PROBLEM[state];
+  const problem = state === "idle" || state === "reading" ? null : linkProblem(state, size);
   const field = useRef<HTMLInputElement>(null);
   const live = useRef(false);
 

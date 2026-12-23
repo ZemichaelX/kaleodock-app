@@ -146,7 +146,7 @@ describe("Next event", () => {
         await Promise.resolve();
       });
       expect(view.getByRole("status").textContent).toMatch(
-        /emoved, but its link could not be deleted/,
+        /emoved, but its link couldn’t be deleted/,
       );
       expect(view.getByRole("button", { name: /^Paste/ })).toBeTruthy();
       view.unmount();
