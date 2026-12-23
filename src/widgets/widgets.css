@@ -1326,6 +1326,11 @@
   min-width: 0;
 }
 
+.kd-awake-l-words > .kd-w-label,
+.kd-batt-none > .kd-w-label {
+  white-space: normal;
+}
+
 .kd-awake-options {
   display: flex;
   flex-direction: column;
