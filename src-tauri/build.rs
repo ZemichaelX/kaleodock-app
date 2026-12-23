@@ -181,6 +181,7 @@ const COMMANDS: &[&str] = &[
     "set_reference",
     "island_live",
     "island_look_drawn",
+    "toast_look_drawn",
     "island_hit",
     "island_panel",
     "island_open_link",

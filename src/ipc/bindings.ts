@@ -275,6 +275,11 @@ export const commands = {
 	 */
 	islandLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("island_look_drawn", undefined, options),
 	/**
+	 *  The toast's page has drawn with the look it was last told
+	 *  (`ToastLook`): its window may show.
+	 */
+	toastLookDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("toast_look_drawn", undefined, options),
+	/**
 	 *  The Island's page says on which parts of its window the pointer may
 	 *  be taken (none while nothing shows): what it draws of its surface now
 	 *  and will still draw once it has settled. The sensor takes the pointer
@@ -853,6 +858,7 @@ export const events = {
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
+	toastLook: makeEvent<ToastLook, ToastLook>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
 	trayIconsChanged: makeEvent<TrayIconsChanged_Serialize, TrayIconsChanged_Deserialize>("tray-icons-changed"),
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
@@ -4419,6 +4425,14 @@ export type ToastAction = {
  *  a sensor cut to the toast does, as for the Island.
  */
 export type ToastInput = IslandInput;
+
+/**
+ *  The toast's look changed: the tone of what is behind it on screen
+ *  (other programs' windows, not the wallpaper the dock reads), and
+ *  whether that patch is mixed enough to need the guard fill. The page
+ *  draws it and answers `toast_look_drawn`; a show waits for that.
+ */
+export type ToastLook = GlassLook;
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
 export type ToastNote = {

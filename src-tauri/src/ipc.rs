@@ -1700,6 +1700,22 @@ fn island_live(live: bool) {
     let _ = live;
 }
 
+/// The toast's look changed: the tone of what is behind it on screen
+/// (other programs' windows, not the wallpaper the dock reads), and
+/// whether that patch is mixed enough to need the guard fill. The page
+/// draws it and answers `toast_look_drawn`; a show waits for that.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ToastLook(pub GlassLook);
+
+/// The toast's page has drawn with the look it was last told
+/// (`ToastLook`): its window may show.
+#[tauri::command]
+#[specta::specta]
+fn toast_look_drawn() {
+    #[cfg(windows)]
+    crate::notifications::look_drawn();
+}
+
 /// The Island's page has drawn with the look it was last told
 /// (`IslandLook`): its window may show.
 #[tauri::command]
@@ -6359,6 +6375,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         widgets_drawn,
         island_live,
         island_look_drawn,
+        toast_look_drawn,
         island_hit,
         island_panel,
         island_open_link,
@@ -6586,6 +6603,7 @@ fn events() -> tauri_specta::Events {
         FocusApps,
         IslandShown,
         IslandLook,
+        ToastLook,
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
