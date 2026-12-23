@@ -91,6 +91,15 @@ fn held() -> MutexGuard<'static, (Access, Vec<WindowsNote>)> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+/// What Windows held when the bell's list was opened, and whether the
+/// user's access was on then: kept only while the list is open, in memory.
+static OPEN: Mutex<Option<(Access, Vec<WindowsNote>)>> = Mutex::new(None);
+
+fn open_list() -> MutexGuard<'static, Option<(Access, Vec<WindowsNote>)>> {
+    OPEN.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// The store, even after a panic elsewhere left the lock poisoned: the
 /// notifications are still good.
 fn store() -> MutexGuard<'static, Store> {
@@ -157,28 +166,67 @@ pub fn post(source: Source, title: &str, body: &str, actions: Vec<Action>) {
     apply(toast, bell);
 }
 
-/// The bell's list, read now. Windows is asked each time, never ahead of
-/// time, and only with the user's access on. Call it off the UI thread:
-/// Windows can take a moment.
-pub fn list() -> ListView {
-    let listener = RUN.get().and_then(|run| run.listener.as_deref());
-    let access = listener.map_or(Access::Denied, Listener::access);
-    let theirs = match (access, listener) {
-        (Access::Allowed, Some(listener)) => listener.read(),
-        _ => Vec::new(),
-    };
-    let (view, bell) = {
+/// The bell's list. With `read`, Windows is asked now, and only with the
+/// user's access on: the list was opened, or the user closed a group or
+/// pressed Clear all in it. Without, Windows is left alone: the list is
+/// what that read found, with Kaleo's own as they are now, so one of
+/// Kaleo's that arrives while the list is open shows without a new read.
+/// What Windows held is kept only while the list is open (`list_closed`
+/// drops it). Never called on a timer. Call it off the UI thread: Windows
+/// can take a moment.
+pub fn list(read: bool) -> ListView {
+    if read {
+        let listener = RUN.get().and_then(|run| run.listener.as_deref());
+        let access = listener.map_or(Access::Denied, Listener::access);
+        let theirs = match (access, listener) {
+            (Access::Allowed, Some(listener)) => listener.read(),
+            _ => Vec::new(),
+        };
+        // The Notifications widget shows the same read, without one of
+        // its own.
+        let changed = {
+            let mut held = held();
+            let changed = held.0 != access || held.1 != theirs;
+            *held = (access, theirs.clone());
+            changed
+        };
+        if changed {
+            told(Told::Widget);
+        }
+        *open_list() = Some((access, theirs));
+    }
+    let (access, theirs) = open_list().clone().unwrap_or((Access::Denied, Vec::new()));
+    let (view, before, after) = {
         let mut store = store();
+        let before = store.bell();
+        // The list is in front of the user: nothing in it is unread.
         store.opened();
-        (store.list(access, &theirs, now_ms()), store.bell())
+        (store.list(access, &theirs, now_ms()), before, store.bell())
     };
+    // Counts only: nothing of a notification's words reaches the log.
     info!(
         ?access,
+        read,
         groups = view.groups.len(),
         "notifications: the list was read"
     );
-    told(Told::Bell(bell));
+    // Only when this changed the bell: a page that asks again on the
+    // bell's word would otherwise be told for ever.
+    if before != after {
+        told(Told::Bell(after));
+    }
     view
+}
+
+/// The bell's list was closed: what Windows held when it opened is dropped.
+pub fn list_closed() {
+    *open_list() = None;
+    info!("notifications: the list was closed");
+}
+
+/// The bell's state now, for the tray's tile when its page loads.
+pub fn bell() -> Bell {
+    store().bell()
 }
 
 /// The Notifications widget's view. With `read`, Windows is asked now, and
@@ -251,8 +299,12 @@ pub fn dismiss(keys: &[ItemKey]) {
                 if let Some(listener) = listener {
                     listener.remove(id);
                 }
-                // The widget no longer shows it, before its next read.
+                // The widget no longer shows it, before its next read,
+                // nor does an open list.
                 held().1.retain(|note| note.id != id);
+                if let Some(found) = open_list().as_mut() {
+                    found.1.retain(|note| note.id != id);
+                }
             }
         }
     }
@@ -269,6 +321,9 @@ pub fn clear_all() {
         listener.clear();
     }
     held().1.clear();
+    if let Some(found) = open_list().as_mut() {
+        found.1.clear();
+    }
     let (toast, bell) = {
         let mut store = store();
         (store.clear(), store.bell())

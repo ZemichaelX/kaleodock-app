@@ -34,6 +34,13 @@ export interface ListView {
   groups: Group[];
 }
 
+/**
+ * The bell on the tray (Figma "Tray notifications" 463:27308): nothing
+ * new, so many of Kaleo's own since the list was last open, or Do Not
+ * Disturb on.
+ */
+export type Bell = "none" | "doNotDisturb" | { unread: number };
+
 /** One of a toast's buttons. */
 export interface ToastAction {
   label: string;

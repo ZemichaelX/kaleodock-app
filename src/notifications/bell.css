@@ -1,0 +1,33 @@
+/* The inside of the tray's bell tile (Figma 463:27308). It fills the
+   tile, so the badge sits where the frame puts it: 24 from the left and
+   2 from the top of the 40 px tile. */
+.bell-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  color: var(--kd-ink-primary);
+}
+
+.bell-badge {
+  position: absolute;
+  top: 2px;
+  left: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: var(--kd-badge-fill);
+  color: var(--kd-badge-text);
+  font: var(--kd-type-text-caption-weight) var(--kd-type-text-caption-size) / var(--kd-type-text-caption-line)
+    var(--kd-type-text-caption-family);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

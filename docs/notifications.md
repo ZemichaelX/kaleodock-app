@@ -8,13 +8,13 @@ Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Em
   - Access off: one line, "Windows notifications show here once access is on.", and a button that opens Windows' page (`ms-settings:privacy-notifications`). Kaleo's own notifications still show under it.
   - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1 h", "3 d").
   - A group's close removes those notifications. **Clear all** removes everything, Windows' too, as Windows' own notification centre does.
-  - Nothing read from Windows is kept once the list is drawn. Nothing is written to disk or logged in words, and nothing leaves the PC.
+  - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it. Nothing is written to disk or logged in words, and nothing leaves the PC.
 - **Kaleo's own toast**, from the dock's end: a timer that ended, a Focus round, the File shelf, a Smart moment.
   - One at a time. It shows for 6 seconds with a line that runs out. The pointer on it keeps it open ("Kept open") and shows a close button.
   - Up to two buttons. "Dismiss" removes it. Any other button goes back to what posted it.
   - It stays in the list until dismissed. Kaleo keeps its newest 50 while the dock runs.
 - **Do Not Disturb**: while it is on, a new Kaleo notification waits in the list without a toast. Turning it off doesn't replay what was missed.
-- **The bell**: a dot when Kaleo posted something since the list was last open, the Do Not Disturb mark while it is on.
+- **The bell**: a badge with how many Kaleo posted since the list was last open ("9+" from nine), the Do Not Disturb mark while it is on. Windows' own are not counted: they are read only while the list is open.
 - **Not in v1**: Kaleo's toast for other apps' notifications. That needs the listener's change event, which needs package identity, which needs the signed installer. Windows shows its own toasts for those until then.
 
 ## What is built, and where
@@ -112,6 +112,41 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 | `src-tauri/src/dock.rs` | `notifications::area_changed` and `notifications::fullscreen`, beside the Island's |
 | `src/main.tsx`, `src/ipc/{core,bindings}.ts` | The `?view=toast` view, loaded only by the toast's window; `tauriToastCore` |
 | `src-tauri/src/shortcut.rs` | Win+Alt+D goes to a toast that shows first, then on to the dock |
+
+## The bell and its list in the tray (Figma 463:27308, 463:27651)
+
+- **The tile's inside** is `BellIcon({ bell })` (`src/notifications/BellIcon.tsx`): the bell at 20, the badge (16, at 24 and 2 of the 40 px tile) with Kaleo's own count, or the bell struck through while Do Not Disturb is on. `bellLabel(bell)` is what it says to a screen reader. The tile itself, its hover and its backing while the list is open are the tray's.
+- **The bell's state** for the tile is `useBell(core)`: read once (`notifications_bell`), then heard (`NotificationBell`).
+- **The list in its panel** is `BellPanel({ core })` (`src/notifications/BellPanel.tsx`). It is made when the panel opens and taken away when it closes, and that is how it knows:
+  - it reads Windows when it is made (`notifications_list(true)`), and again after the user's own actions in it: a group's close, Clear all;
+  - when the bell changes while it is open (one of Kaleo's came or went, Do Not Disturb switched) it asks again without reading Windows (`notifications_list(false)`);
+  - when it is taken away it says so (`notifications_list_closed`), and the core drops what Windows held;
+  - never on a timer.
+- **Logs**: counts only. `notifications: the list was read access=… read=… groups=…` and `notifications: the list was closed`.
+- **Do Not Disturb** reaches the bell and the toast through `notifications::set_quiet(on)`, which the tray calls when it changes. That call is in the Smart moments PR's change to `tray.rs`; until it is on `next`, the bell never shows its Do Not Disturb state.
+
+### The commands (shared files, as a "For the lead" commit on the branch)
+
+| Command or event | Arguments | Returns | Calls |
+|---|---|---|---|
+| `notifications_bell` | | `BellState` | `notifications::bell()` |
+| `notifications_list` (async, off the UI thread) | `read: bool` | `NotificationsList` | `notifications::list(read)` |
+| `notifications_list_closed` | | | `notifications::list_closed()` |
+| `notifications_clear_all` (async, off the UI thread) | | | `notifications::clear_all()` |
+| `notifications_open_settings` | | | `notifications::open_settings()` |
+| `notifications_clear`, `notifications_open_access` | | | the Notifications widget's two, used here for a group's close and the access button |
+| event `NotificationBell` | `BellState` | | `Told::Bell`, to every page that listens |
+
+`BellState` is `"none"`, `"doNotDisturb"` or `{ unread: n }`; `NotificationsList` has the shape of `ListView` in `src/notifications/types.ts`. Granted so far: the list's commands to the popups' window, `notifications_bell` to the dock's.
+
+### What is left (the lead)
+
+| What | Where | Note |
+|---|---|---|
+| The bell's tile and its place among the tray's tiles | `src/tray` | Draws `BellIcon`, labelled with `bellLabel`. |
+| A panel for the list | the popups' window, `PanelKind` | Opened by the tile and the keyboard as the other panels are; hosts `<BellPanel core />`. The list draws its own glass card, 380 wide. |
+| The two cores | `src/ipc/core.ts` | `BellCore` (`read`, `listen`) and `NotificationsListCore` (`read(fresh)`, `listen`, `dismiss(keys)`, `clearAll`, `closed`, `setQuiet`, `openSettings`, `openAccess`), both declared in `BellPanel.tsx`. `setQuiet` is the tray's existing one. |
+| `pnpm kitset` | once the tray imports `BellIcon` | `bell` is in the later icon set today, and the tray is start-up code. |
 
 ## The Notifications widget (Figma 332:37556)
 

@@ -227,8 +227,10 @@ pub struct WidgetView {
 #[serde(rename_all = "camelCase")]
 pub enum Bell {
     None,
-    /// Kaleo posted something since the list was last open.
-    Unread,
+    /// Kaleo posted this many since the list was last open, one or more:
+    /// the number on the bell's badge. Windows' own are not counted: they
+    /// are read only while the list is open.
+    Unread(u32),
     DoNotDisturb,
 }
 
@@ -632,10 +634,12 @@ impl Store {
     pub fn bell(&self) -> Bell {
         if self.quiet {
             Bell::DoNotDisturb
-        } else if self.notes.iter().any(|note| note.id > self.seen) {
-            Bell::Unread
         } else {
-            Bell::None
+            let unread = self.notes.iter().filter(|note| note.id > self.seen).count();
+            match u32::try_from(unread).unwrap_or(u32::MAX) {
+                0 => Bell::None,
+                count => Bell::Unread(count),
+            }
         }
     }
 
@@ -884,11 +888,13 @@ mod tests {
         let mut store = Store::default();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Tea is ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
+        post(&mut store, "Toast is ready", NOW);
+        assert_eq!(store.bell(), Bell::Unread(2));
         store.opened();
         assert_eq!(store.bell(), Bell::None);
         post(&mut store, "Eggs are ready", NOW);
-        assert_eq!(store.bell(), Bell::Unread);
+        assert_eq!(store.bell(), Bell::Unread(1));
         // Dismissing what was unread leaves nothing unread.
         let id = store.list(Access::Denied, &[], NOW).groups[0].items[0].key;
         if let ItemKey::Kaleo(id) = id {
