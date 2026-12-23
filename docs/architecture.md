@@ -867,6 +867,15 @@ it, which the solid fill would cover anyway.
   a millisecond), so it never shows the wrong one first. What is on screen,
   a menu included, changes in place: no restart, nothing reopens. A popup
   open through the switch to solid takes the dock's tone too.
+- Solid too, whatever the setting, where no graphics adapter draws
+  Windows' blur (KD-071): a virtual machine or CI runner with no GPU, which
+  lists only Microsoft's software or basic display adapters
+  (`kaleo_core::adapters`). There Windows draws the blur black, and a Light
+  menu was dark text on #1A1919. Asked once at start through DXGI, which
+  only lists the adapters (`theme::blur_drawn`, its milliseconds logged);
+  if Windows won't list them the blur is taken as drawn, as before.
+  `KALEO_BLUR=off` (screenshots on such a PC) keeps the glass, without the
+  blur. The design job proves it where the blur draws black (`100-no-blur`).
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
   needs glass/guard. Switched back on, the next popup reads the screen
@@ -1209,6 +1218,8 @@ idempotent `restore`:
 | Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
+| The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
+| The start hangs: no dock drawn and no license window 20 s after the app started (WebView2 never answers, and the UI thread waits on it for good, KD-065) | The watchdog. The app makes a named event before it starts the watchdog (`Local\KaleoDock.Settled.<pid>.<created>`) and sets it once the dock has drawn or the license window runs instead; the watchdog waits on it beside the app's process handle, without polling. At 20 s it ends the app (exit code 0x4065), restores, and says the same in a message of its own. The slowest start CI measures is about 9 s (elevated, no warm-up). CI: `taskbar-safety.ps1`, a start that hangs where the dock is built (`start-hang`) and one with WebView2 blocked, each after both were killed with the taskbar hidden; the taskbar must be seen within 30 s |
 
 The rules in `taskbar-guard`:
 
@@ -1261,7 +1272,16 @@ The rules in `taskbar-guard`:
    Otherwise the restored taskbar is back but hidden, and the screen's edge
    looks empty. The setting is not touched, and if the pointer is on the
    taskbar when the 3 s end, Explorer hides it as usual.
-6. A corrupt journal restores to a pinned, visible taskbar.
+6. A corrupt journal (read, and not JSON or of an unknown version)
+   restores to a pinned, visible taskbar. A journal that is there but
+   can't be read (another program holding it) is not corrupt (KD-080):
+   every read of it tries again for up to 1 s (`read_patiently`), and if
+   it still can't be read the restore shows the taskbar, leaves auto-hide
+   alone, keeps the journal and the safety net, and fails
+   (`JournalUnreadable`), so the watchdog tries again, for at least a
+   minute, until it can. A hide refuses to start on one, as the live
+   setting may be one an earlier run set. Before, a journal held for a
+   moment at a Quit switched the user's auto-hide off for good.
 7. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
    They hold the lock while they restore, so a new instance can't start
@@ -1337,7 +1357,9 @@ and a toast and the Scenes page say so.
   room does.
 - **Do Not Disturb** is Kaleo's own change (`Origin::Auto`), so every way out
   puts it back. Leaving the Scene does too, unless it was on before or the
-  user has switched it since (`SceneQuiet`).
+  user has switched it since (`SceneQuiet`), or a Smart moment still wants
+  it: then it stays on and is the moment's (`moments::holds_quiet`). A
+  moment that ends in a Scene that wants it leaves it to the Scene in turn.
   Switched off by hand in a Scene, it stays off until that Scene is left,
   also after a restart (`quietOff`). Windows' first good answer after the
   start, which can take minutes, is not taken for the user's switch.
@@ -1375,7 +1397,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 
 | File | Written how |
 |---|---|
-| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). A damaged file is kept as `settings.corrupt-<time>.json` and defaults are used. A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone: that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out one piece at a time (an unknown field, an unknown value back to its default, one unreadable pin or widget dropped, not the list). The files in `crates/core/src/settings/`, v12 to v14, each written by its own version, must load with nothing reset (KD-048, KD-062). |
+| `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start that read all of it. Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile |

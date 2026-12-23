@@ -124,6 +124,41 @@ Rules for these parts:
 
 New folders: lane 2 `src/glass/**`, `src-tauri/src/glass.rs`, `crates/core/src/glass.rs`; lane 3 `src/wallpapers/**`, `src-tauri/src/wallpapers.rs`, `crates/core/src/wallpapers.rs`; lane 5 `src/scenes/**`, `src-tauri/src/scenes.rs`, `crates/core/src/scenes.rs`. Lane 4's folders already cover the bell, toasts and the shelf. `src/styles/glass.css` stays the lead's: lane 2 asks for its changes.
 
+## v1 gaps found by the tester (23 Dec, evening)
+
+KD Tester compared everything promised for v1 with the code. All 109 launch widgets are drawn at S, M and L; what is missing is mostly the connections between parts that already exist. Assigned by the orchestrator on 23 Dec 2026. A lane's open review fixes and tester bugs still come first.
+
+| Part | Lane | Can start tonight | Waits for |
+|---|---|---|---|
+| Alarms file: the settings rule. 3 s of tries; after that, the run writes nothing to `alarms.json`; one toast for both files; an alarm set in such a run rings but isn't kept | 5 | yes, first | nothing |
+| Quit in Settings, General | 5 | yes | nothing |
+| Send feedback in Settings, About: opens an email to support@kaleodock.com with the Kaleo and Windows versions filled in. The app itself sends nothing | 5 | yes | nothing |
+| Each Scene's starting set, as the site says (`src/lib/scenes.ts` in the site repo): Game Steam and Discord, Night Notion and Spotify, Code VS Code, Create Figma, only apps that are installed, else the Desktop's; PRs and CI on Code's desk, a colour picker on Create's | 5 | yes | #134 and #139 on `next` |
+| Focus and Create start the timer in the Island | 5 | the request | lane 4's Island timer, through IPC the lead lands |
+| Each Scene sets its wallpaper | 5 with 3 | no | lane 3's wallpapers (#132, #141, #140) and v15 |
+| The Wallpapers and Glass pages in Settings | 5 | no | lane 3's wallpapers and lane 2's glass styles on `next` |
+| KD-070, the toast reads what's behind it | 4 | yes, first | #117 before #120 |
+| The bell's tile and panel | 4 | yes | #129 |
+| File shelf: registry entry, window, drop on the tile | 4 | yes | the registry line is a request to the lead |
+| Mic, camera and location dots; the input language tile (Figma, Dock - taskbar parts). The hidden taskbar was the only place that showed them | 4 | yes | nothing |
+| KD-069, menu and panel text over fine stripes | 2 | yes, first | the tester's pictures (through the orchestrator) |
+| KD-072 (S2): apps that don't fit go behind a "More apps" button, on every edge; the tray and clock always stay. Seen as a side dock with 16 apps at 150% pushing the clock and tray off the end, where `Apps.tsx` stops shrinking at half size | 2 | yes | nothing |
+| Show desktop: a strip at the dock's far end and a row in the dock menu | 2 | yes | the show-desktop command is a request to the lead |
+| Kaleo's commands in the dock's search, the same list as the Commands widget | 2 | yes | nothing |
+| KD-073 (S3): Remove while Connect still reads is undone; `connect()` saves after the read without looking | 3 | yes | nothing |
+| KD-075: `USER_FILES` in `crates/core/src/update.rs` keeps `calendar.json` but not its "removed" mark | 3 | yes | the file is lane 5's: a commit marked "(request to lane 5)" |
+| KD-076: a held `calendar.json` at start says "Add your calendar" | 3 | yes | nothing |
+| The 20 made-up pictures out of the wallpaper list | 3 | yes | nothing |
+| The watchdog puts a Scene's wallpaper back | 3 with the lead | no | v15 |
+| "In the way" wired to the dock, with KD-066 to KD-068 | lead | yes | lane 3's `lane-3/in-the-way` |
+| KD-064, KD-065 | lead | yes | nothing |
+| KD-071, the solid surface where the popups' blur draws black | lead | yes | nothing |
+| The dock's window on the top, left and right edges | lead | yes | lane 2's `lane-2/dock-edges` |
+
+For KD-072, Show desktop and the search commands, lane 2 may change `src/dock/Apps.tsx`, the dock's search list and the dock menu's rows; the lead doesn't touch them until those parts land. Everything else in `src/dock/**` and `src/menu` stays the lead's.
+
+After launch, not now: the compact pill, the battery's Ring and Dots, a Scene's own keys, a glass style per Scene, more Settings pages. Badges and progress on app icons stay out of v1.
+
 ## Not in a lane yet
 
 The lead keeps these until the owner assigns them: the dock and its apps (`src/dock/**` other than the registry files above, `src/menu`, `src/preview`, Peek), the tray and Control Center (`src/tray`, `src/control`, `src/clock`, `src/flyout`), Do Not Disturb and Warm screen (`src-tauri/src/{quiet,warm,tray,tray_icons,flyout}.rs`), Start search, Alt+Tab, keyboard shortcuts and jump lists.
@@ -131,7 +166,25 @@ The lead keeps these until the owner assigns them: the dock and its apps (`src/d
 ## CI tiers
 
 - **Fast tier, on every PR:** Checks (fmt, clippy, Rust tests, cargo deny, TypeScript, ESLint, Vitest), the Windows build and installer (with Windows clippy and tests), and a smoke test on a real Windows desktop: install, start, the taskbar hides, quit, End task, uninstall, and the taskbar comes back each time.
-- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, the hour-long memory runs and probes, design shots, the glitch watchers, first start, performance, recycle and the installer pages. The 60-minute idle run's growth from minute 5 to 60 (at most 10 MB) is the leak guard on every landing.
-- **Long memory, by hand only:** the four 5.5-hour memory runs are not in a landing's run. The lead starts them on a chosen `next` build (Actions, CI, Run workflow, branch `next`, "Also run the 5.5-hour memory runs"), in a queue of their own: landings never cancel them and never wait behind them. At least once each evening, on that day's last landing; and always on the exact build that goes into main. The next-to-main PR names that run and the build it ran on.
+- **Full tier, on pushes to `next` (or by hand):** everything else: the taskbar safety matrix, Do Not Disturb, apps, the behaviour matrix, drag, design shots, the glitch watchers, first start, performance, recycle and the installer pages.
+- **Memory, by hand only** (the orchestrator, 23 Dec 2026, as the runners are the limit): no memory run is in a landing's run. "Also run the memory soaks and probes" (`memory`) runs the hour-long soaks and the probes, for a group that touches memory; "Also run every memory run" (`long_memory`) adds the four 5.5-hour runs. Both have a queue of their own: landings never cancel them and never wait behind them. The 60-minute idle run's growth from minute 5 to 60 (at most 10 MB) stays the leak guard. All of them run on the night's last build and on the exact build that goes into main; the next-to-main PR names that run and the build it ran on.
 - **On `next`, runs don't cancel each other:** a newer push waits for the full tier that is running, and only the newest waiting run is kept. Every other branch cancels its older run.
 - A newer push cancels an older run on the same branch or PR.
+
+## Tonight's landings (23 to 24 Dec)
+
+The owner is asleep; the orchestrator gave its word for every landing on `next` that holds under these rules, nothing into main. Landings go in groups, one Windows run each; a PR that turns its group red comes out, and the group goes on without it.
+
+1. #114, #136, #144, #152, #145, and the lead's KD-064, KD-065 and KD-080.
+2. Everything that changes no settings version: #110, #117, #118, #120, #121, #125, #126, #127, #128, #130, #133, #137, #138, #142, #143, #148, #149, #153, #154, and Win+T from an open menu.
+3. Lane 5's tolerant loader (KD-077, KD-078, KD-079, with settings.last-good.json) first, then #131, #146, #134, #139, #150.
+4. #132, #141, #140, #147, #151 with the dock edges' window part, the hide wiring (KD-066 to 068), the bell #129 and the File shelf #135.
+
+Settings versions: glass 13, Scenes 14, wallpapers 15, edges 16, in the way 17.
+
+Second lists, for while a lane waits for a machine:
+- **Lane 2:** every widget and dock tile by keyboard and with a screen reader's names, and in German, Arabic and Amharic text lengths, nothing cut off.
+- **Lane 3:** every online widget with no network, a slow one, a server error and a wrong clock: it says what is wrong, tries again without hammering, and never shows old data as new.
+- **Lane 4:** each Island state, toast and the shelf beside Figma at 100, 125 and 150%, light and dark; fix what differs.
+- **Lane 5:** every Settings page beside Figma; the first start from install to the first widget; one update from an older build to a newer one with test keys, kept settings included.
+- **Lead:** a build for the owner to try in the morning, from the newest `next` whose safety jobs are green, with a short list of what to try.

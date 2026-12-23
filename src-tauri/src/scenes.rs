@@ -19,7 +19,7 @@ pub use auto::look as apps_changed;
 #[cfg(windows)]
 pub use win::{
     away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_games, set_keys,
-    set_quiet, set_when, start, switch,
+    set_quiet, set_when, start, switch, take_over_quiet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
