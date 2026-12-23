@@ -258,7 +258,14 @@ pub async fn obs_act(app: AppHandle, action: ObsAction) -> bool {
 /// Whether a Live timer is out, seen or not: its streams are followed.
 #[cfg(windows)]
 pub fn follow(app: &AppHandle, wanted: bool) {
-    dock::obs(app.clone()).follow(wanted);
+    handle(app.clone()).follow(wanted);
+}
+
+/// The user's OBS, for a widget with a link of its own
+/// ([`Obs::link_for`]).
+#[cfg(windows)]
+pub fn handle(app: AppHandle) -> &'static Obs {
+    dock::obs(app)
 }
 
 #[cfg(windows)]

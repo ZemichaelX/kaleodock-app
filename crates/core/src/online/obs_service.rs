@@ -223,8 +223,30 @@ impl Obs {
         })
     }
 
-    pub(super) fn is_turn(&self, turn: u32) -> bool {
+    /// Whether connect `turn` is still the one: not once the user
+    /// disconnects OBS or sets it up again. It may wait for a look at OBS.
+    #[must_use]
+    pub fn is_turn(&self, turn: u32) -> bool {
         self.with(|state| state.turn == turn)
+    }
+
+    /// One more connection to the user's OBS, for a widget that hears
+    /// events ([`Link::next_event`]): `events` is the `eventSubscriptions`
+    /// mask. With it comes the connect it is from: the caller lets go of it
+    /// once [`Self::is_turn`] says no, and when nothing draws from it.
+    ///
+    /// It waits for OBS, so never on the app's own thread.
+    pub fn link_for(&self, events: u32) -> Result<(Link, u32), Trouble> {
+        let (port, password, turn) = self.server().ok_or(Trouble::NotReached)?;
+        match Link::open_for(port, &password, events) {
+            Ok(link) => Ok((link, turn)),
+            Err(trouble) => {
+                if trouble == Trouble::Password {
+                    self.refused(turn);
+                }
+                Err(trouble)
+            }
+        }
     }
 
     /// OBS no longer takes the password of connect `turn`.
@@ -545,6 +567,9 @@ mod tests {
     /// The protocol guide's own answer to those three.
     const PROOF: &str = "1Ct943GAT+6YQUUX47Ia/ncufilbe6+oD6lY+5kaCu4=";
 
+    /// obs-websocket's `InputVolumeMeters` and `Inputs`.
+    const LEVELS: u32 = 1 << 16 | 1 << 3;
+
     /// A stand-in for OBS on this PC, answering as the protocol says.
     #[derive(Default)]
     struct Fake {
@@ -586,9 +611,11 @@ mod tests {
                 .ok()?;
             let hello: Value = serde_json::from_str(socket.read().ok()?.to_text().ok()?).ok()?;
             assert_eq!(hello["op"], 1);
-            // Only the stream's own events, and only for Live timer.
-            let follows = hello["d"]["eventSubscriptions"] == 64;
-            assert!(follows || hello["d"]["eventSubscriptions"] == 0);
+            // The stream's own events are only for Live timer, the levels
+            // and the inputs only for a link of their own.
+            let events = &hello["d"]["eventSubscriptions"];
+            let follows = *events != 0;
+            assert!(!follows || *events == 64 || *events == LEVELS);
             if hello["d"]["authentication"].as_str() != *lock(&self.proof) {
                 let _ = socket.close(Some(CloseFrame {
                     code: CloseCode::from(4009),
@@ -828,6 +855,10 @@ mod tests {
         })
     }
 
+    fn other(trouble: Trouble) -> std::io::Error {
+        std::io::Error::other(format!("{trouble:?}"))
+    }
+
     fn set_up() -> std::io::Result<Bench> {
         let bench = bench()?;
         bench.obs.connect(bench.port, PASSWORD.into());
@@ -871,6 +902,49 @@ mod tests {
         assert!(lock(&bench.safe.0).is_empty());
         assert_eq!(bench.obs.account(), Account::Out(None));
         assert!(bench.clients_become(0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_link_of_its_own_hears_events_until_obs_is_let_go_of() -> std::io::Result<()> {
+        let bench = set_up()?;
+        bench
+            .fake
+            .set("GetInputMute", json!({ "inputMuted": false }));
+        let (mut link, turn) = bench.obs.link_for(LEVELS).map_err(other)?;
+        // Beside the widgets' own link.
+        assert!(bench.clients_become(2));
+        let mute = link.ask(&[("GetInputMute", json!({ "inputName": "Mic" }))]);
+        assert_eq!(mute, Ok(vec![Some(json!({ "inputMuted": false }))]));
+        assert!((0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            !lock(&bench.fake.followers).is_empty()
+        }));
+        let levels =
+            json!({ "inputs": [{ "inputName": "Mic", "inputLevelsMul": [[0.1, 0.2, 0.2]] }] });
+        for follower in lock(&bench.fake.followers).iter() {
+            let event = json!({ "eventType": "InputVolumeMeters", "eventIntent": 1 << 16, "eventData": levels });
+            let _ = follower.send(json!({ "op": 5, "d": event }));
+        }
+        assert_eq!(link.next_event(), Ok(("InputVolumeMeters".into(), levels)));
+        assert!(bench.obs.is_turn(turn));
+        bench.obs.disconnect();
+        assert!(!bench.obs.is_turn(turn));
+        assert!(matches!(
+            bench.obs.link_for(LEVELS),
+            Err(Trouble::NotReached)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn a_link_of_its_own_says_when_the_password_is_no_longer_taken() -> std::io::Result<()> {
+        let bench = set_up()?;
+        let changes = bench.dock.changes.load(Ordering::SeqCst);
+        *lock(&bench.fake.proof) = Some("another");
+        assert!(matches!(bench.obs.link_for(LEVELS), Err(Trouble::Password)));
+        assert_eq!(bench.obs.account(), Account::Ended);
+        assert_eq!(bench.dock.changes.load(Ordering::SeqCst), changes + 1);
         Ok(())
     }
 

@@ -57,6 +57,15 @@ export function dockClock(ms: number): string {
     : `${two(minutes)}:${two(seconds % 60)}`;
 }
 
+/**
+ * Time left on a countdown, rounded up like the desktop widget and the
+ * Island (`minutesSeconds`), so all three show the same second and 00:00
+ * means done. A stopwatch counts up and keeps `dockClock`'s rounding down.
+ */
+export function dockCountdown(ms: number): string {
+  return dockClock(Math.ceil(Math.max(0, ms) / 1000) * 1000);
+}
+
 /** The time now, moving on every second while `on`; no timer otherwise. */
 function useSecond(on: boolean, fixed: number | undefined): number {
   const [now, setNow] = useState(() => fixed ?? Date.now());
@@ -225,7 +234,7 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
     <Tile
       id={id}
       core={core}
-      label={`${phase} ${dockClock(rest)} left. ${on ? "Pause" : "Start"}`}
+      label={`${phase} ${dockCountdown(rest)} left. ${on ? "Pause" : "Start"}`}
       onPress={() => {
         change((was, at) =>
           focusRunning(settle(was, at))
@@ -251,7 +260,7 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
           transform="rotate(-90 10 10)"
         />
       </svg>
-      <Figure value={dockClock(rest)} />
+      <Figure value={dockCountdown(rest)} />
     </Tile>
   );
 }

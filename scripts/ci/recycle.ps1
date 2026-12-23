@@ -111,6 +111,40 @@ function Get-SavedState {
     return ($files | ForEach-Object { "$($_.FullName.Substring($script:DataDir.Length)) $((Get-FileHash $_.FullName).Hash)" }) -join "`n"
 }
 
+# Which saved files differ between two states: each file's name, and for a
+# JSON file the names of the top-level keys whose values differ (names
+# only, never the values).
+function Compare-SavedState([string]$Before, [string]$After) {
+    $parse = { param($state) $map = @{}; foreach ($line in ($state -split "`n")) { if ($line) { $at = $line.LastIndexOf(' '); $map[$line.Substring(0, $at)] = $line.Substring($at + 1) } }; $map }
+    $old = & $parse $Before
+    $new = & $parse $After
+    $names = @($old.Keys) + @($new.Keys) | Sort-Object -Unique
+    $out = foreach ($name in $names) {
+        if (-not $old.ContainsKey($name)) { "$name (new)"; continue }
+        if (-not $new.ContainsKey($name)) { "$name (gone)"; continue }
+        if ($old[$name] -eq $new[$name]) { continue }
+        $keys = ''
+        if ($name -like '*.json' -and $script:SavedJson.ContainsKey($name)) {
+            try {
+                $was = $script:SavedJson[$name] | ConvertFrom-Json -AsHashtable
+                $is = Get-Content (Join-Path $script:DataDir $name) -Raw | ConvertFrom-Json -AsHashtable
+                $differ = @(@($was.Keys) + @($is.Keys) | Sort-Object -Unique | Where-Object { ($was[$_] | ConvertTo-Json -Depth 20 -Compress) -ne ($is[$_] | ConvertTo-Json -Depth 20 -Compress) })
+                $keys = " keys: $($differ -join ', ')"
+            } catch { $keys = ' (not read as JSON)' }
+        }
+        "$name (changed$keys)"
+    }
+    return ($out -join '; ')
+}
+
+# The saved JSON files' text at the start, to name the keys that change.
+function Save-JsonTexts {
+    $script:SavedJson = @{}
+    Get-ChildItem $script:DataDir -File -Recurse -Filter *.json -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch '\\(logs|WebView2|EBWebView)\\' } |
+        ForEach-Object { $script:SavedJson[$_.FullName.Substring($script:DataDir.Length)] = Get-Content $_.FullName -Raw }
+}
+
 function Send-Bench([string]$Name) {
     $handle = [Threading.EventWaitHandle]::OpenExisting("Local\$Name")
     try { [void]$handle.Set() } finally { $handle.Dispose() }
@@ -181,6 +215,22 @@ function Unlock-Session {
     if ($LASTEXITCODE -ne 0) { throw "the runner can't be unlocked here (tscon $session /dest:console: $out); real-lock can't run" }
 }
 
+# Before anything is locked: whether this runner lets tscon reconnect the
+# session to the console, the only way the job can unlock it. Windows'
+# error 7045 (the session access is denied) means it can't, so the job
+# judges nothing and says so; any other failure fails, and so does
+# anything after a successful unlock, as before.
+function Test-CanUnlock {
+    $session = (Get-Process -Id $PID).SessionId
+    $out = (& tscon.exe $session /dest:console 2>&1) -join ' '
+    $code = $LASTEXITCODE
+    if ($code -eq 0) { return $true }
+    $windowsCode = if ($out -match 'Error code (\d+)') { [int]$Matches[1] } else { $null }
+    Write-Host "tscon $session /dest:console ended with $code, Windows error $(if ($null -ne $windowsCode) { $windowsCode } else { 'not given' }): $out"
+    if ($windowsCode -ne 7045) { throw "tscon failed with a different error ($out); real-lock fails" }
+    return $false
+}
+
 # Whether a grab of the strip shows the desktop again (not the lock
 # screen): its top-left corner, away from the dock, matches the bare
 # desktop's.
@@ -201,6 +251,14 @@ $results = [Collections.Generic.List[object]]::new()
 $failures = [Collections.Generic.List[string]]::new()
 $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $process = $null
+if ($Cue -eq 'real-lock' -and -not (Test-CanUnlock)) {
+    $verdict = 'NOT JUDGED: a real lock and unlock. This runner refuses to reconnect the session (tscon, Windows error 7045: the session access is denied), so the job could not unlock it, ran no recycle and says nothing about one behind a real lock. Not a pass: it is on the owner''s PC test list (lock with Windows+L, wait, unlock).'
+    Note $verdict
+    if ($env:GITHUB_STEP_SUMMARY) { @("### Page process recycle ($Cue)", '', $verdict, '') | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+    Write-Host "::warning::$verdict"
+    exit 0
+}
+
 try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
@@ -211,6 +269,7 @@ try {
     $process = $started.Process
     Start-Sleep -Seconds 8
     $stateBefore = Get-SavedState
+    Save-JsonTexts
     Note "Strip watched: the bottom $stripH px of a $screenW x $screenH screen, $watchMs ms from each $back. A grab showing less than $([KaleoCi.FirstStart]::MinShown * 100)% of the dock before the recycle is a gap."
 
     for ($n = 1; $n -le $Runs; $n++) {
@@ -285,7 +344,9 @@ try {
         if ($log -match 'new=\[([^\]]*)\]') { $new = Get-Pids $Matches[1] }
         $stillAlive = @($old | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
         $changed = $new.Count -gt 0 -and $old.Count -gt 0 -and @($new | Where-Object { $old -contains $_ }).Count -eq 0 -and $stillAlive.Count -eq 0
-        $sameState = (Get-SavedState) -eq $stateBefore
+        $stateNow = Get-SavedState
+        $sameState = $stateNow -eq $stateBefore
+        if (-not $sameState) { Write-Host "  run ${n}: saved files changed: $(Compare-SavedState $stateBefore $stateNow)" }
 
         $problems = @()
         if (-not $recycled) {

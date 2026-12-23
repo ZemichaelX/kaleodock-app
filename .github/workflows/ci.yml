@@ -54,6 +54,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Every PowerShell script parses (a typo fails here, not after the Windows build)
+        shell: pwsh
+        run: ./scripts/ci/parse.ps1
       - name: Linux libraries for compiling the Tauri crate
         run: |
           sudo apt-get update
@@ -229,7 +232,6 @@ jobs:
   smoke:
     name: Smoke (install, start, the taskbar hides and comes back, quit)
     needs: windows
-    if: ${{ !(github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 20
     steps:

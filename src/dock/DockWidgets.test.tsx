@@ -10,7 +10,8 @@ import type {
 import type { DockWidgetsCore } from "../ipc/core";
 import { load as loadFocus, save as saveFocus } from "../widgets/focus";
 import { load as loadWatch } from "../widgets/stopwatch";
-import { DockWidgets, dockClock, pinned } from "./DockWidgets";
+import { DockWidgets, dockClock, dockCountdown, pinned } from "./DockWidgets";
+import { minutesSeconds } from "../widgets/focus";
 import { quietOnlineCore } from "../widgets/online/quiet";
 
 const cpu: CpuView = {
@@ -151,6 +152,15 @@ describe("dock widget tiles", () => {
     expect(dockClock(221_400)).toBe("03:41");
     expect(dockClock(3_725_000)).toBe("1:02:05");
     expect(dockClock(-5)).toBe("00:00");
+  });
+
+  it("shows a countdown's second as the desktop widget and the Island do", () => {
+    for (const ms of [1_500_000, 1_499_999, 1_495_001, 1_494_400, 600_000]) {
+      expect(dockCountdown(ms)).toBe(minutesSeconds(ms));
+    }
+    expect(dockCountdown(1_494_400)).toBe("24:55");
+    expect(dockCountdown(0)).toBe("00:00");
+    expect(dockCountdown(-5)).toBe("00:00");
   });
 
   it("shows nothing until a widget is pinned, then follows the layout", async () => {
