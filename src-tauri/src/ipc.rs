@@ -130,8 +130,11 @@ pub struct FocusApps;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum KeysTo {
-    /// Win+T: the first app, or the app after the one focused by the last
-    /// Win+T.
+    /// Win+T with another window in front: the first app, as the taskbar's
+    /// does.
+    FirstApp,
+    /// Win+T with the dock still in front from the last one: the app after
+    /// the one the keyboard is on, or the one the last Win+T focused.
     NextApp,
     /// Win+B: the tray's Hidden icons chevron, else its first tile.
     Tray,
@@ -2388,6 +2391,9 @@ pub enum LicenseStanding {
     /// The trial is over and no key is active: the dock didn't start.
     Ended,
     Licensed,
+    /// A saved key whose token ran out is being checked with the site;
+    /// the dock starts by itself once it is confirmed. Never "ended".
+    Check,
 }
 
 /// The license window's and the dock menu's view of the license.
@@ -2406,9 +2412,12 @@ pub struct LicenseView {
     /// (after an activation, a check, freeing this PC or a refusal for 3
     /// PCs). Kept, so it shows when the window opens again.
     pub devices: Option<LicenseDevices>,
-    /// The dock didn't start (the trial ended with no key): closing the
-    /// window quits, and an activated key starts the dock.
+    /// The dock didn't start (the trial ended with no key, or a saved key
+    /// waits for the site): closing the window quits, and an activated or
+    /// confirmed key starts the dock.
     pub gated: bool,
+    /// The last check of the key didn't reach the site.
+    pub unreached: bool,
 }
 
 /// "On 2 of 3 PCs".

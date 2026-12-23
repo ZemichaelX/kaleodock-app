@@ -37,7 +37,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MapVirtualKeyExW, RegisterHotKey, ToUnicodeEx, UnregisterHotKey, VK_CONTROL, VK_MENU,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
+    GetForegroundWindow, GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP,
+    WM_HOTKEY,
 };
 
 use crate::dock;
@@ -116,8 +117,9 @@ pub fn start(app: &AppHandle) {
 /// The dock is in front: a hidden dock comes back, and keyboard focus goes
 /// into its page, then to an app.
 fn focus_dock(app: &AppHandle) {
-    crate::menu::close_now();
-    crate::panel::close_now();
+    // The keyboard goes to the dock: no give-back from what closes.
+    crate::menu::close_for_keys();
+    crate::panel::close_for_keys();
     dock::shortcut();
     let Some(window) = app.get_webview_window(dock::LABEL) else {
         return;
@@ -197,8 +199,16 @@ pub fn give_back_keys() {
 /// A taskbar shortcut, on the main thread. A hidden dock comes back for
 /// each, and an open menu or panel closes, as the taskbar's do.
 fn pressed(app: &AppHandle, shortcut: Shortcut) {
-    crate::menu::close_now();
-    crate::panel::close_now();
+    // A shortcut that sends the keyboard to the dock decides where it goes:
+    // what it closes must not give the keyboard back as well. Opening an
+    // app goes through the apps thread after the give-back, in order.
+    if keys_to_dock_for(shortcut) {
+        crate::menu::close_for_keys();
+        crate::panel::close_for_keys();
+    } else {
+        crate::menu::close_now();
+        crate::panel::close_now();
+    }
     dock::shortcut();
     match shortcut {
         Shortcut::App {
@@ -223,13 +233,33 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
         Shortcut::App { slot, how } => crate::apps::shortcut(slot, how),
         Shortcut::Apps => {
             info!("shortcuts: Win+T");
-            keys_to_dock(app, KeysTo::NextApp);
+            // Whether this Win+T follows one with the dock still in front is
+            // read here, from Windows, not guessed by the page from its own
+            // focus: the dock focusing its web view again on a second Win+T
+            // blurs the page for a moment, and the page took that as the
+            // dock having been left (CI: the second Win+T went back to the
+            // first app in every run).
+            let to = if dock_in_front(app) {
+                KeysTo::NextApp
+            } else {
+                KeysTo::FirstApp
+            };
+            keys_to_dock(app, to);
         }
         Shortcut::Tray => {
             info!("shortcuts: Win+B");
             keys_to_dock(app, KeysTo::Tray);
         }
     }
+}
+
+/// Whether `shortcut` sends the keyboard to the dock itself: Win+T, Win+B
+/// and an app's menu (Win+Alt+N). Opening or switching an app doesn't.
+const fn keys_to_dock_for(shortcut: Shortcut) -> bool {
+    !matches!(
+        shortcut,
+        Shortcut::App { how, .. } if !matches!(how, AppKeys::Menu)
+    )
 }
 
 /// The keyboard hook is installed again, in front (`KeyHook::rearm`): once
@@ -244,6 +274,19 @@ pub fn rearm_keys(why: shortcut_keys::Rearm) {
     {
         hook.rearm(why);
     }
+}
+
+/// Whether the dock's window has the keyboard now (a shortcut brought it
+/// forward; a click never does).
+fn dock_in_front(app: &AppHandle) -> bool {
+    let Some(hwnd) = app
+        .get_webview_window(dock::LABEL)
+        .and_then(|window| window.hwnd().ok())
+    else {
+        return false;
+    };
+    // SAFETY: takes nothing; only reads which window is in front.
+    unsafe { GetForegroundWindow() == hwnd }
 }
 
 /// The dock takes the keyboard and its page puts focus on `to`.

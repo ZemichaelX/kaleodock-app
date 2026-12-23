@@ -63,11 +63,13 @@ fn new_guard() -> TaskbarGuard<WindowsShell, RunOnceRecovery> {
     )
 }
 
-/// With the dock off (the trial is over with no key), this copy holds the
-/// instance lock for its whole life, so the previous copy's watchdog leaves
-/// the restore it started to this copy: checks, on a thread of its own,
-/// that Windows kept the user's auto-hide setting, then removes the
-/// journal. The dock never hides the taskbar in this copy (a key entered
+/// With the dock off (the trial is over with no key, or a saved key waits
+/// for the site), this copy holds the instance lock for its whole life, so
+/// the previous copy's watchdog leaves the restore it started to this copy.
+/// On a thread of its own: a journal that still says hidden (the dock and
+/// its watchdog were both killed, KD-034) is restored first, as no dock
+/// will start here to take it over; then it checks that Windows kept the
+/// user's auto-hide setting, and removes the journal. The dock never hides the taskbar in this copy (a key entered
 /// here starts a new one), so nothing else changes the journal meanwhile.
 fn verify_restore_later() {
     let spawned = std::thread::Builder::new()
@@ -80,6 +82,15 @@ fn verify_restore_later() {
 
 fn verify_restore() {
     let guard = new_guard();
+    if matches!(guard.verify(), Ok(Verify::Hidden)) {
+        match guard.restore() {
+            Ok(report) => info!(
+                ?report,
+                "the dock stays off; the taskbar a copy left hidden is restored"
+            ),
+            Err(err) => error!(%err, "the dock stays off, and the taskbar could not be restored"),
+        }
+    }
     let mut settle = Settle::default();
     let mut delay = settle.delay();
     loop {
@@ -88,6 +99,10 @@ fn verify_restore() {
             Ok(Verify::Held { .. }) => true,
             Ok(Verify::Reapplied { want, live, saved }) => {
                 warn!(want, live, ?saved, "auto-hide did not hold; set it again");
+                false
+            }
+            Ok(Verify::NotShown) => {
+                warn!("the taskbar is not on screen; asked again, not verified yet");
                 false
             }
             // Nothing left to verify.
@@ -255,6 +270,9 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
+    // WebView2's browser process starts now, beside the rest of the start,
+    // not on the UI thread inside the dock's first web view.
+    crate::preload::start();
     // This thread runs the UI. From here on, any time it stops taking
     // messages for over 250 ms, the log gets how long and where it was.
     let stall_file = paths::logs_dir().join("ui-stalls.log");
@@ -351,6 +369,7 @@ fn warm_up() -> ExitCode {
         });
     let started = std::time::Instant::now();
     let app = tauri::Builder::default()
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .setup(move |app| {
             crate::surfaces::build(
                 crate::surfaces::builder(app, "warm-up", "index.html", "Kaleo Dock warm-up")
@@ -377,6 +396,28 @@ fn warm_up() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// Logs the raw input devices this process has registered, once: none,
+/// with the device event filter at Always.
+#[cfg(windows)]
+fn log_raw_input() {
+    use windows::Win32::UI::Input::{GetRegisteredRawInputDevices, RAWINPUTDEVICE};
+    let size = u32::try_from(std::mem::size_of::<RAWINPUTDEVICE>()).unwrap_or(u32::MAX);
+    let mut count = 0;
+    // SAFETY: asks for the count only; `count` outlives the call.
+    unsafe { GetRegisteredRawInputDevices(None, &raw mut count, size) };
+    let mut devices = vec![RAWINPUTDEVICE::default(); count as usize];
+    if count > 0 {
+        // SAFETY: `devices` holds `count` entries and outlives the call.
+        unsafe { GetRegisteredRawInputDevices(Some(devices.as_mut_ptr()), &raw mut count, size) };
+    }
+    let listed: Vec<String> = devices
+        .iter()
+        .take(count as usize)
+        .map(|d| format!("{}/{} flags {:#x}", d.usUsagePage, d.usUsage, d.dwFlags.0))
+        .collect();
+    tracing::info!(count, devices = ?listed, "raw input: devices registered by this process");
 }
 
 /// Starts the Island and gives it its pointer sensor. The Island's window
@@ -518,6 +559,37 @@ fn say_it_could_not_start() {
     }
 }
 
+/// The rest of the start, once the dock's web view may be built: the dock,
+/// then what needs it.
+fn start_dock(
+    app: &tauri::AppHandle,
+    taskbar: SharedTaskbar,
+    dock_settings: DockSettings,
+    watchdog: Option<watchdog::Starting>,
+    signals: Option<Signals>,
+) {
+    if let Err(err) = dock::start(app, taskbar, dock_settings, watchdog) {
+        // No dock, after two tries. Windows' taskbar must not be left
+        // hidden behind nothing, and a failed start is not a crash: Kaleo
+        // ends the way a quit does, which hands the taskbar back, and says
+        // why.
+        error!(
+            %err,
+            "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
+        );
+        say_it_could_not_start();
+        app.exit(1);
+        return;
+    }
+    startup::mark("setup_done");
+    crate::shortcut::start(app);
+    crate::scenes::start(app);
+    crate::update::start(app);
+    if let Some(signals) = signals {
+        listen(app.clone(), signals);
+    }
+}
+
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -532,6 +604,12 @@ fn build_and_run(
     let exit_taskbar = Arc::clone(taskbar);
 
     let app = tauri::Builder::default()
+        // No raw input. tao registers the keyboard and mouse for raw input
+        // unless told not to, and a process with raw keyboard input in
+        // front keeps low-level keyboard hooks from running, ours included:
+        // a Windows key's release then gets past the dock and opens Start.
+        // Nothing here reads device events.
+        .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(ipc.invoke_handler())
         .manage(ipc::PlacementState::default())
@@ -553,6 +631,8 @@ fn build_and_run(
         })
         .setup(move |app| {
             startup::mark("tauri_setup");
+            #[cfg(windows)]
+            log_raw_input();
             ipc.mount_events(app);
             if crate::license::start(app.handle()) {
                 verify_restore_later();
@@ -582,26 +662,13 @@ fn build_and_run(
             start_notifications(app.handle());
             start_shelf(app.handle());
             crate::calendar::start(app.handle());
-            if let Err(err) = dock::start(app.handle(), setup_taskbar, dock_settings, watchdog) {
-                // No dock, after two tries. Windows' taskbar must not be
-                // left hidden behind nothing, and a failed start is not a
-                // crash: Kaleo ends the way a quit does, which hands the
-                // taskbar back, and says why.
-                tracing::error!(
-                    %err,
-                    "dock: its web view could not be made, twice; the taskbar stays and Kaleo ends"
-                );
-                say_it_could_not_start();
-                app.handle().exit(1);
-                return Ok(());
-            }
-            startup::mark("setup_done");
-            crate::shortcut::start(app.handle());
-            crate::scenes::start(app.handle());
-            crate::update::start(app.handle());
-            if let Some(signals) = signals {
-                listen(app.handle().clone(), signals);
-            }
+            // The dock's web view waits for the early environment
+            // (`preload`): built beside it, the UI thread would wait on
+            // WebView2's lock for as long as the preload holds it.
+            let handle = app.handle().clone();
+            crate::preload::after_ready(app.handle(), move || {
+                start_dock(&handle, setup_taskbar, dock_settings, watchdog, signals);
+            });
             Ok(())
         })
         .build(tauri::generate_context!())?;

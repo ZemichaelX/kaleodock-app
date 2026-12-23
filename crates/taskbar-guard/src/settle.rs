@@ -52,6 +52,40 @@ impl Settle {
     }
 }
 
+/// After a restore that did not see the taskbar on screen, how often the
+/// watchdog looks and asks again: a quarter second first, each gap twice the
+/// last up to 8 s, for at least [`ShowRetry::AT_LEAST`]. The journal and the
+/// sign-in safety net stay until it is seen.
+#[derive(Debug, Default)]
+pub struct ShowRetry {
+    waited: std::time::Duration,
+    next: Option<std::time::Duration>,
+}
+
+impl ShowRetry {
+    pub const AT_LEAST: std::time::Duration = std::time::Duration::from_mins(1);
+    const FIRST: std::time::Duration = std::time::Duration::from_millis(250);
+    const LONGEST: std::time::Duration = std::time::Duration::from_secs(8);
+
+    /// The next gap to wait before looking again, or `None` once it has
+    /// waited [`Self::AT_LEAST`].
+    pub fn next_gap(&mut self) -> Option<std::time::Duration> {
+        if self.waited >= Self::AT_LEAST {
+            return None;
+        }
+        let gap = self.next.unwrap_or(Self::FIRST);
+        self.next = Some((gap * 2).min(Self::LONGEST));
+        self.waited += gap;
+        Some(gap)
+    }
+
+    /// How long it has waited so far.
+    #[must_use]
+    pub fn waited(&self) -> std::time::Duration {
+        self.waited
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -93,5 +127,18 @@ mod tests {
         };
         assert_eq!(last, SettleStep::GiveUp);
         assert_eq!(steps, 10);
+    }
+
+    #[test]
+    fn a_taskbar_not_seen_is_asked_for_again_for_at_least_a_minute() {
+        let mut retry = ShowRetry::default();
+        let mut gaps = Vec::new();
+        while let Some(gap) = retry.next_gap() {
+            gaps.push(gap.as_millis());
+        }
+        assert_eq!(&gaps[..6], &[250, 500, 1000, 2000, 4000, 8000]);
+        assert!(gaps.iter().all(|gap| *gap <= 8000));
+        assert!(retry.waited() >= ShowRetry::AT_LEAST);
+        assert!(retry.waited() < ShowRetry::AT_LEAST + std::time::Duration::from_secs(8));
     }
 }

@@ -642,5 +642,51 @@ static class NameProbe {
     Write-Shots
 }
 
+# KD-062: another program holds settings.json as the dock starts. For a
+# moment: the dock waits for it. For longer: that run says so once and
+# writes nothing, and the next start has everything back.
+Write-Host '== settings.json held by another program at the start'
+$settingsFile = Join-Path $script:DataDir 'settings.json'
+$run = $null
+try {
+    $hash = (Get-FileHash $settingsFile).Hash
+    $pins = @((Get-Content $settingsFile -Raw | ConvertFrom-Json).apps.pinned).Count
+    Write-Host "  $pins pinned apps in the file"
+    foreach ($case in @(@{ Name = 'for 2 s'; Seconds = 2; Told = 0 }, @{ Name = 'for the whole start'; Seconds = 90; Told = 1 })) {
+        $since = Get-LogLength
+        # Nobody else can open it, as while a backup or a virus scan runs.
+        # A process of its own holds it: Start-Dock waits for the dock.
+        $free = Join-Path $OutDir 'free.txt'
+        Remove-Item $free, "$free.held", "$free.go" -ErrorAction SilentlyContinue
+        $holder = Start-Process pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "`"`$f = [IO.File]::Open('$settingsFile', 'Open', 'Read', 'None'); Set-Content '$free.held' x; while (-not (Test-Path '$free.go')) { Start-Sleep -Milliseconds 20 }; `$t = [Diagnostics.Stopwatch]::StartNew(); while (-not (Test-Path '$free') -and `$t.Elapsed.TotalSeconds -lt $($case.Seconds)) { Start-Sleep -Milliseconds 20 }; `$f.Dispose()`""
+        try {
+            Wait-Until -TimeoutMs 20000 -What 'the file held' -Condition { Test-Path "$free.held" } | Out-Null
+            # The time counts from here, right before the dock starts.
+            Set-Content "$free.go" x
+            $run = Start-Dock $dock
+            if ($case.Told) {
+                Wait-Until -TimeoutMs 20000 -What 'the toast' -Condition { (Read-LogSince $since) -match "the user was told that they couldn't be read" } | Out-Null
+                Start-Sleep -Milliseconds 700
+                $screen = Get-DisplayResolution
+                Save-Region 0 0 $screen.Width $screen.Height '7-settings-not-read'
+            } else { Start-Sleep -Seconds 8 }
+        } finally {
+            Set-Content $free, "$free.go" x
+            if (-not $holder.WaitForExit(5000)) { $holder.Kill() }
+        }
+        Stop-Dock $dock $run.Process
+        $run = $null
+        $log = Read-LogSince $since
+        $told = [regex]::Matches($log, "the user was told that they couldn't be read").Count
+        Assert ($told -eq $case.Told) "held $($case.Name): the toast shows $($case.Told) time(s), not $told"
+        Assert ((Get-FileHash $settingsFile).Hash -eq $hash) "held $($case.Name): settings.json is as it was"
+        Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*').Count -eq 0) "held $($case.Name): it isn't put aside as damaged"
+        Assert (Test-TaskbarVisible) "held $($case.Name): the taskbar is back after quitting"
+    }
+} catch {
+    Write-Host "  FAIL $($_.Exception.Message)"
+    $script:failures++
+} finally { if ($run) { Stop-Dock $dock $run.Process } }
+
 if ($script:failures -gt 0) { throw "$script:failures apps check(s) failed" }
 Write-Host 'All apps checks passed.'

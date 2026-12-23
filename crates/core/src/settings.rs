@@ -676,6 +676,8 @@ fn unix_seconds() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::glass::{GlassStyle, ToneChoice};
+    use crate::scenes::SceneId;
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -1343,35 +1345,88 @@ mod tests {
     /// later version's step is checked against it.
     const V12: &str = include_str!("settings/v12.json");
 
-    #[test]
-    fn a_v12_file_keeps_every_field_through_every_step() -> TestResult {
-        let doc: Value = serde_json::from_str(V12)?;
-        let (settings, from) = migrate(doc.clone())?;
-        assert_eq!(from, 12);
-        assert!(settings.apps.pinned.len() >= 3);
-        assert!(settings.widgets.items.len() >= 2);
-        // Everything the v12 file held is still there, as it was.
-        let now = serde_json::to_value(&settings)?;
-        for (key, value) in doc.as_object().ok_or("not an object")? {
-            if key != "version" {
-                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
-            }
-        }
-        // And what came with v13 and v14, as a new install has it.
-        assert_eq!(settings.glass, GlassSettings::default());
-        assert_eq!(settings.scenes, ScenesSettings::default());
-        let mut new: Vec<_> = now.as_object().ok_or("not an object")?.keys().collect();
-        new.retain(|key| doc.get(key.as_str()).is_none());
-        new.sort();
-        assert_eq!(new, ["glass", "scenes"]);
+    /// Real files, each written by the version it is of: v12 by the first
+    /// combined build, v13 by the glass (#131), v14 with Scenes in use. Each
+    /// has pins and widgets of the user's.
+    const FILES: [(u32, &str); 3] = [
+        (12, V12),
+        (13, include_str!("settings/v13.json")),
+        (14, include_str!("settings/v14.json")),
+    ];
 
-        // Through the store: saved once, then it is a v14 file.
-        let (_dir, store) = store()?;
-        std::fs::write(store.path(), V12)?;
-        let (loaded, outcome) = store.load();
-        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
-        assert_eq!(loaded, settings);
-        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+    /// Whether `now` has all of `was`, as it was. A field added since is fine.
+    fn holds(now: &Value, was: &Value) -> bool {
+        match (now, was) {
+            (Value::Object(now), Value::Object(was)) => was
+                .iter()
+                .all(|(key, was)| now.get(key).is_some_and(|now| holds(now, was))),
+            _ => now == was,
+        }
+    }
+
+    /// No upgrade resets anything (KD-062's list): the pins, the widgets,
+    /// the glass and the Scenes each file holds are there after it, and
+    /// nothing is put aside as damaged.
+    #[test]
+    fn every_file_since_v12_loads_whole() -> TestResult {
+        assert_eq!(
+            FILES.last().map(|(version, _)| *version),
+            Some(SETTINGS_VERSION),
+            "a new version adds its own file here"
+        );
+        for (version, file) in FILES {
+            let doc: Value = serde_json::from_str(file)?;
+            let (dir, store) = store()?;
+            std::fs::write(store.path(), file)?;
+            let (settings, outcome) = store.load();
+            if version == SETTINGS_VERSION {
+                assert_eq!(outcome, LoadOutcome::Loaded);
+            } else {
+                assert_eq!(outcome, LoadOutcome::Migrated { from: version });
+            }
+            assert!(!settings.apps.pinned.is_empty(), "v{version}: pins");
+            assert!(settings.widgets.items.len() >= 2, "v{version}: widgets");
+
+            // In what is used now, and in what is on the disk.
+            let saved = serde_json::from_slice::<Value>(&std::fs::read(store.path())?)?;
+            for now in [serde_json::to_value(&settings)?, saved] {
+                for (key, value) in doc.as_object().ok_or("not an object")? {
+                    let kept = now.get(key).is_some_and(|now| holds(now, value));
+                    assert!(key == "version" || kept, "v{version}: {key} changed");
+                }
+            }
+            // What came after it starts as a new install has it.
+            if version < 13 {
+                assert_eq!(settings.glass, GlassSettings::default());
+            }
+            if version < 14 {
+                assert_eq!(settings.scenes, ScenesSettings::default());
+            }
+            assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+            assert_eq!(std::fs::read_dir(dir.path())?.count(), 1, "nothing aside");
+        }
+        Ok(())
+    }
+
+    /// What the v13 and v14 files hold isn't what a new install has, so the
+    /// test above would see it reset.
+    #[test]
+    fn the_kept_files_hold_choices() -> TestResult {
+        let [_, (_, v13), (_, v14)] = FILES;
+        let glass = GlassSettings {
+            style: GlassStyle::Frost,
+            tone: ToneChoice::Dark,
+        };
+        assert_eq!(parse(v13.as_bytes())?.glass, glass);
+        let settings = parse(v14.as_bytes())?;
+        assert_eq!(settings.glass, glass);
+        let scenes = settings.scenes;
+        assert_eq!(scenes.on, Some(SceneId::Stream));
+        assert!(scenes.quiet_off);
+        let desktop = scenes.desktop.ok_or("no Desktop put away")?;
+        assert_eq!((desktop.pinned.len(), desktop.widgets.items.len()), (3, 2));
+        let focus = scenes.scenes.get(&SceneId::Focus).ok_or("no Focus")?;
+        assert!(focus.quiet && focus.set.is_some());
         Ok(())
     }
 
