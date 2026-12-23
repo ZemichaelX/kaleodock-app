@@ -7,6 +7,7 @@ pub mod apps;
 pub mod audio;
 pub mod autostart;
 pub mod backdrop;
+pub mod behind;
 pub mod brightness;
 pub mod clipboard;
 pub mod clock;

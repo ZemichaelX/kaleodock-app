@@ -887,6 +887,127 @@ function Test-PopupTone {
     }
 }
 
+# The Island takes its tone from what is behind it, not from the dock. The
+# dock reads the wallpaper behind it; the Island sits at the top of the
+# screen over other programs' windows. The owner's case: Windows in Light
+# mode, a dark wallpaper (so the dock is Dark), and the Island over a
+# light window came out light grey with white text. Here, in Windows
+# Light with a dark wallpaper and in Windows Dark with a light one, the
+# Island shows Do Not Disturb over a white window and then over a black
+# one. Each time the core's log says which tone it picked and the least
+# contrast its ink keeps, and the shot is measured too. Windows' blur is
+# off for these (KALEO_BLUR), as for the popups.
+function Test-IslandTone {
+    if (-not $BenchDir) { Write-Host '== Island tone: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    Set-DisplayScale 100
+    Write-Host '== The Island picks its tone from what is behind it'
+    $themeKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
+    $appsWere = (Get-ItemProperty -Path $themeKey -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
+    $wallWas = (Get-ItemProperty -Path 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
+    $env:KALEO_BLUR = 'off'
+    $cue = {
+        param([string]$Name)
+        $handle = $null
+        Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+            try { $script:islandCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+        } | Out-Null
+        try { [void]$script:islandCue.Set() } finally { $script:islandCue.Dispose() }
+    }
+    $modes = @(
+        @{ Windows = 'light'; Wallpaper = 'dark'; Letter = 'a' }
+        @{ Windows = 'dark'; Wallpaper = 'light'; Letter = 'b' }
+    )
+    foreach ($mode in $modes) {
+        $script:prefix = "100-island-$($mode.Letter)-windows-$($mode.Windows)"
+        Set-AppTheme $mode.Windows
+        Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
+        Start-Sleep -Seconds 2
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,quiet-auto'
+        $backdrop = $null
+        try {
+            # The dock drops a switch made before Windows has said how Do
+            # Not Disturb stands.
+            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
+                $backdrop = Start-Backdrop $step.Colour
+                Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+                Move-Pointer 5 ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+                Start-Sleep -Milliseconds 800
+                # Shown with the window already there: read before it shows.
+                $since = Get-LogLength
+                & $cue 'KaleoBench.QuietAuto.On'
+                $islandHwnd = [IntPtr]::Zero
+                Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition {
+                    $script:islandHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+                    $script:islandHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:islandHwnd)
+                } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'the Island at rest' -Condition { (Read-LogSince $since) -match 'island: surface spans=' } | Out-Null
+                Start-Sleep -Milliseconds 900
+                $what = "over a $($step.Kind) window"
+                $look = Get-PopupLook $since 'island'
+                Assert ($null -ne $look) "$script:prefix $what`: the Island logged its look"
+                $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: surface spans=' })[-1]
+                if ($look -and "$line" -match 'spans=\[\((-?\d+), (-?\d+)\)\] top=(-?\d+) bottom=(-?\d+)') {
+                    $left = [int]$Matches[1]; $right = [int]$Matches[2]; $top = [int]$Matches[3]; $bottom = [int]$Matches[4]
+                    Assert ($look.Tone -eq $step.Tone) "$script:prefix $what`: the Island is $($look.Tone) (wanted $($step.Tone)), Windows in $($mode.Windows) mode and the dock over a $($mode.Wallpaper) wallpaper"
+                    Assert (-not $look.Guard) "$script:prefix $what`: Clear glass, no guard"
+                    Assert ($look.Worst -ge 4.5) "$script:prefix $what`: its ink keeps $($look.Worst):1 over what is behind it"
+                    # On the glass, clear of the icon and the words: just
+                    # inside the left end at mid-height, and just above the
+                    # bottom edge at the middle.
+                    $midY = [int](($top + $bottom) / 2)
+                    Assert-InkContrast $look.Tone @(@{ X = $left + 6; Y = $midY }, @{ X = [int](($left + $right) / 2); Y = $bottom - 5 }) "the Island $what"
+                    Save-Region ($left - 40) ([math]::Max(0, $top - 16)) ($right + 40) ($bottom + 40) "$script:prefix-over-$($step.Kind)"
+                } else {
+                    Assert $false "$script:prefix $what`: the Island's surface in the log"
+                }
+                # Away again, so the next window is there before it shows.
+                & $cue 'KaleoBench.QuietAuto.Off'
+                Wait-Until -TimeoutMs 15000 -What 'the Island hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+                Stop-Backdrop $backdrop
+                $backdrop = $null
+            }
+            # And while it shows: the white window under it goes and a
+            # black one comes, and the Island turns Dark without being
+            # hidden and shown again.
+            $backdrop = Start-Backdrop '#FFFFFF'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Start-Sleep -Milliseconds 800
+            & $cue 'KaleoBench.QuietAuto.On'
+            Wait-Until -TimeoutMs 30000 -What 'the Island showing Do Not Disturb' -Condition { [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
+            Start-Sleep -Milliseconds 1500
+            $since = Get-LogLength
+            Stop-Backdrop $backdrop
+            $backdrop = Start-Backdrop '#000000'
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            try {
+                Wait-Until -TimeoutMs 8000 -What 'the Island told of a new look' -Condition { (Read-LogSince $since) -match 'island: look dark=true' } | Out-Null
+            } catch { Write-Host "  $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 1200
+            $told = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'island: look' })
+            Assert ($told.Count -gt 0 -and "$($told[-1])" -match 'dark=true') "$script:prefix a black window came under the Island while it showed, and it turned Dark ($(if ($told.Count) { "$($told[-1])".Trim() } else { 'no look was told' }))"
+            Assert ([KaleoCi.Native]::IsWindowVisible($script:islandHwnd) -and (Read-LogSince $since) -notmatch 'island: hidden') "$script:prefix the Island stayed on screen while its tone changed"
+            $island = Get-WindowRect $script:islandHwnd
+            Save-Region $island.Left $island.Top $island.Right ($island.Top + 140) "$script:prefix-a-black-window-came-under"
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'island|quiet|popup tone|WARN|ERROR' } | Select-Object -Last 60 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            try { & $cue 'KaleoBench.QuietAuto.Off' } catch { Write-Host '  Do Not Disturb was not switched back by cue; the exit puts it back.' }
+            if ($backdrop) { Stop-Backdrop $backdrop }
+            Move-Pointer 0 0
+            Start-Sleep -Seconds 1
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    # As it was found.
+    if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
+    if ($wallWas) { Set-Wallpaper $wallWas }
+}
+
 # --- Transparency effects off ----------------------------------------------
 
 # Windows' "Transparency effects" switch, as Settings does it: the value,
@@ -2807,6 +2928,7 @@ try {
     }
     Test-WallpaperTone
     Test-PopupTone
+    Test-IslandTone
     Test-TransparencyOff
     Test-TrayTiles
     Test-ControlCenter

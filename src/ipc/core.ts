@@ -1070,6 +1070,11 @@ export const tauriIslandCore: IslandCore = {
     events.islandShown.listen((event) => {
       listener(event.payload);
     }),
+  onLook: (listener) =>
+    events.islandLook.listen((event) => {
+      listener(event.payload);
+    }),
+  lookDrawn: () => commands.islandLookDrawn(),
   controls: {
     surface: (parts, resting) =>
       commands.islandHit(physical(parts, window.devicePixelRatio || 1), resting),
