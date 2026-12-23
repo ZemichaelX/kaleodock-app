@@ -341,40 +341,50 @@ Add-Type -Namespace KaleoCi -Name Freeze -MemberDefinition @'
 # may count the restore as done: the journal and the sign-in safety net
 # stay the whole time. Then it must come back and the restore finish.
 Record 'Explorer frozen for 10 s when the dock ends: the journal and safety net stay until the taskbar is seen' {
-    $since = Get-LogLength
-    $run = Start-Dock $dock
-    Assert-Hidden
-    $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
-    $explorerPid = 0
-    [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
-    $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
-    Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+    # What this case is for needs the taskbar off screen while Explorer is
+    # frozen. On f591cbd7's run it showed all the same (Windows drew it from
+    # what it had, the watchdog saw it at 0 ms and was right not to wait), so
+    # nothing here was tried. Such a try is made again, once.
     $journal = Join-Path $script:DataDir 'taskbar-journal.json'
-    $gone = @()
-    try {
-        [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        Stop-Process -Id $run.Process.Id -Force
-        while ($clock.ElapsedMilliseconds -lt 9500) {
-            if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
-            if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
-            if ($gone.Count) { break }
-            Start-Sleep -Milliseconds 250
+    for ($try = 1; ; $try++) {
+        $since = Get-LogLength
+        $watchdogSince = @(Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content).Count
+        $run = Start-Dock $dock
+        Assert-Hidden
+        $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $explorerPid = 0
+        [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
+        $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
+        Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+        $gone = @()
+        try {
+            [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Stop-Process -Id $run.Process.Id -Force
+            while ($clock.ElapsedMilliseconds -lt 9500) {
+                if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
+                if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
+                if ($gone.Count) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            $said = & $script:TaskbarSeenExe
+            Write-Host "while Explorer was frozen (try $try): $said"
+        } finally {
+            [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
+            [void][KaleoCi.Freeze]::CloseHandle($explorer)
         }
-        $said = & $script:TaskbarSeenExe
-        Write-Host "while Explorer was frozen: $said"
-    } finally {
-        [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
-        [void][KaleoCi.Freeze]::CloseHandle($explorer)
+        Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
+        Assert-Restored
+        $watchdogLog = (@(Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content) | Select-Object -Skip $watchdogSince) -join "`n"
+        Write-Host "watchdog: $(($watchdogLog -split "`n" | Select-Object -Last 12) -join ' | ')"
+        Assert-KeysGivenBack $since $false
+        if ("$said" -notmatch '^seen') { break }
+        Assert ($try -lt 2) "the taskbar was on screen while Explorer was frozen, twice: the frozen case could not be made on this runner"
+        Write-Host 'the taskbar was on screen while Explorer was frozen: the case did not happen; once more'
     }
-    Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
-    Assert-Restored
-    $watchdogLog = (Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content) -join "`n"
-    Write-Host "watchdog: $(($watchdogLog -split "`n" | Select-Object -Last 12) -join ' | ')"
     # The watchdog must have known it hadn't seen it (fails before bd9cca3,
     # which counted the restore done at once).
     Assert ($watchdogLog -match 'the taskbar is not on screen yet') "the watchdog never said the taskbar wasn't on screen yet"
-    Assert-KeysGivenBack $since $false
 }
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
