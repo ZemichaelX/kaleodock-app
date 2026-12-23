@@ -197,6 +197,7 @@ pub struct Listed {
 /// whole. Never called on a timer. Call it off the UI thread: Windows can
 /// take a moment.
 pub fn list(read: bool) -> Listed {
+    let started = std::time::Instant::now();
     if read {
         let began = open_list().begin();
         let listener = RUN.get().and_then(|run| run.listener.as_deref());
@@ -245,10 +246,13 @@ pub fn list(read: bool) -> Listed {
         (Listed { made, view }, before, store.bell())
     };
     // Counts only: nothing of a notification's words reaches the log.
+    // `ms` is how long this answer took, Windows' read included: beside
+    // "panels: shown" it says what the list's opening waited for.
     info!(
         access = ?listed.view.access,
         read,
         groups = listed.view.groups.len(),
+        ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
         "notifications: the list was read"
     );
     // Only when this changed the bell: a page that asks again on the
