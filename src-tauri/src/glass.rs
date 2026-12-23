@@ -10,6 +10,9 @@
 //!   whether they can be read where they are (`kaleo_core::glass::Desk`):
 //!   the tone thread keeps the wallpaper in small cells, and a look is worked
 //!   out once for each place, size, wallpaper and style.
+//! - On Clear and Prism, which don't blur, it reads the picture once more, at
+//!   a pixel for every 2 DIP, when the wallpaper, the screen or the style
+//!   changes: fine stripes only show there.
 //! - Frost's blurred wallpaper is made on that same thread, from the small
 //!   picture it already holds, when the wallpaper, the screen or the style
 //!   changes, and dropped when the style does. Nothing runs in between.
@@ -23,7 +26,7 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_tone, looked, settings, settle_dock, start,
+    SCENE, ask_dark, choose_style, choose_tone, dock_tone, looked, settings, settle_dock, start,
     widget_looks,
 };
 
@@ -170,13 +173,14 @@ pub fn read_frost(window: tauri::WebviewWindow) -> Option<FrostView> {
 
 #[cfg(windows)]
 mod win {
+    use std::path::Path;
     use std::sync::Mutex;
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
         Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
-        ToneChoice, desk_guard, frost, screen_cells,
+        ToneChoice, desk_guard, fine_size, frost, screen_cells,
     };
     use kaleo_core::tone::{Placement, Tone};
     use kaleo_core::widgets::WidgetKind;
@@ -190,7 +194,7 @@ mod win {
 
     /// The Scene whose accent the pages draw (`data-scene`): the desktop's
     /// until the Scenes come.
-    const SCENE: &str = "desktop";
+    pub const SCENE: &str = "desktop";
 
     /// What the wallpaper's cells and Frost's picture were made from: the
     /// same again needs no new ones.
@@ -200,6 +204,8 @@ mod win {
         monitor: Rect,
         desktop: Rect,
         scale: f64,
+        /// Whether the picture is looked at finely too.
+        fine: bool,
     }
 
     struct Blurred {
@@ -344,7 +350,7 @@ mod win {
             });
             desk_guard(glass, &cells.unwrap_or_default(), apps_dark)
         };
-        let source = source(sampler, monitor);
+        let source = source(sampler, monitor, glass.style);
         let known = with(|state| {
             let (desk, made_from) = state.desk.as_ref()?;
             (*made_from == source).then(|| desk.ground.clone())
@@ -449,16 +455,52 @@ mod win {
     }
 
     fn cells(sampler: &Sampler, source: &Source) -> Ground {
+        let started = Instant::now();
         let picture = sampler.last().and_then(|(_, picture)| picture);
-        Ground::new(
+        let placement = placement(&source.shown, picture, source.monitor, source.desktop);
+        let size = fine_size(&placement, source.scale);
+        let path = source.shown.path.as_deref();
+        let fine = match (path, picture) {
+            (Some(path), Some(_)) if source.fine => read_at(path, size),
+            // Nothing but the desktop's colour, the same everywhere.
+            _ => None,
+        };
+        let ground = Ground::new(
             picture.map(small),
-            &placement(&source.shown, picture, source.monitor, source.desktop),
+            fine.as_deref().map(|bgra| Small {
+                bgra,
+                width: size.0,
+                height: size.1,
+            }),
+            &placement,
             source.shown.background,
             source.scale,
-        )
+        );
+        debug!(
+            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            fine = fine.is_some(),
+            ?size,
+            "glass: the wallpaper was read for the texts over it"
+        );
+        ground
     }
 
-    fn source(sampler: &Sampler, monitor: Rect) -> Option<Source> {
+    /// The picture in `path`, scaled to `size`: held only while the desk is
+    /// made from it. `None` judges the texts by the small one.
+    fn read_at(path: &Path, size: (u32, u32)) -> Option<Vec<u8>> {
+        let whole = Rect {
+            left: 0,
+            top: 0,
+            right: i32::try_from(size.0).ok()?,
+            bottom: i32::try_from(size.1).ok()?,
+        };
+        wallpaper::Decoded::open(path)
+            .and_then(|picture| picture.part(size, whole))
+            .inspect_err(|err| warn!(%err, "glass: the wallpaper could not be read finely"))
+            .ok()
+    }
+
+    fn source(sampler: &Sampler, monitor: Rect, style: GlassStyle) -> Option<Source> {
         let (shown, _) = sampler.last()?;
         let scale = monitor::primary_monitor()
             .filter(|(primary, _)| *primary == monitor)
@@ -468,6 +510,7 @@ mod win {
             monitor,
             desktop: wallpaper::desktop(),
             scale,
+            fine: matches!(style, GlassStyle::Clear | GlassStyle::Prism),
         })
     }
 

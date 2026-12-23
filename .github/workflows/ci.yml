@@ -129,6 +129,9 @@ jobs:
           New-Item -ItemType Directory -Force bench-build | Out-Null
           Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
           Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
+          # The license job's stand-in for the site: a test key, never the owner's.
+          cargo build --release -p kaleo-core --example license_server --features signing
+          Copy-Item target/release/examples/license_server.exe bench-build/license-server.exe
           New-Item -ItemType Directory -Force symbols/bench | Out-Null
           Copy-Item target/release/*.pdb symbols/bench/
       - name: Installer (NSIS, per-user, no admin)
@@ -419,6 +422,35 @@ jobs:
         if: always()
         shell: pwsh
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+
+  license-path:
+    # KD-017: a saved key whose token ran out is checked with the site and
+    # never taken for the trial's end, online, offline, re-activated and
+    # revoked, against a stand-in for the site (license-path.ps1).
+    name: License path (stand-in site)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Expired token, four ways
+        shell: pwsh
+        run: |
+          $bench = (Resolve-Path bench-build).Path
+          ./scripts/ci/license-path.ps1 -BenchDir $bench -Server (Join-Path $bench 'license-server.exe') -OutDir "$env:RUNNER_TEMP/license-path"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: license-path
+          path: ${{ runner.temp }}/license-path/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
 
   quiet-stall:
     # Windows' service can take minutes to answer. Each case makes it wait
@@ -831,6 +863,28 @@ jobs:
           path: recorded/bench-build
           run-id: 49346026005
           github-token: ${{ github.token }}
+      # A build with the pale bar at the dock's top corners (KD-007):
+      # 8fb183a, the last build before every web view window lost its
+      # redirection surface (run 51383440448).
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: barred/installer
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: barred/bench-build
+          run-id: 51383440448
+          github-token: ${{ github.token }}
+      - name: The corner check sees the pale bar on 8fb183a
+        if: always()
+        shell: pwsh
+        run: |
+          $old = (Get-ChildItem barred/installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/glitches.ps1 -Installer $old -BenchDir (Resolve-Path barred/bench-build) -Name '8fb183a' -OutDir "$env:RUNNER_TEMP/glitches" -Expect corners
+          exit $LASTEXITCODE
       - name: The watcher sees all four glitches on 787ee74
         shell: pwsh
         run: |

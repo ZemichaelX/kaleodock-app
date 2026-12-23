@@ -2464,13 +2464,13 @@ export type GithubStreakReading_Serialize = {
 export type GlassChanged = GlassView;
 
 /**
- *  How a popup draws its glass: the tone picked from what is behind it,
- *  and whether that patch is mixed enough to need the guard fill (the
- *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
  */
 export type GlassLook = {
 	dark: boolean,
-	guard: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
 };
 
 /**  A glass style, as the pages name it. */
@@ -2794,8 +2794,13 @@ export type KeyFailure =
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
- *  Win+T: the first app, or the app after the one focused by the last
- *  Win+T.
+ *  Win+T with another window in front: the first app, as the taskbar's
+ *  does.
+ */
+"firstApp" | 
+/**
+ *  Win+T with the dock still in front from the last one: the app after
+ *  the one the keyboard is on, or the one the last Win+T focused.
  */
 "nextApp" | 
 /**  Win+B: the tray's Hidden icons chevron, else its first tile. */
@@ -2933,7 +2938,12 @@ export type LicenseLink = "buy" | "support";
 /**  Where the trial and the key stand. */
 export type LicenseStanding = "trial" | 
 /**  The trial is over and no key is active: the dock didn't start. */
-"ended" | "licensed";
+"ended" | "licensed" | 
+/**
+ *  A saved key whose token ran out is being checked with the site;
+ *  the dock starts by itself once it is confirmed. Never "ended".
+ */
+"check";
 
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
@@ -2955,10 +2965,13 @@ export type LicenseView_Deserialize = {
 	 */
 	devices?: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -2978,10 +2991,13 @@ export type LicenseView_Serialize = {
 	 */
 	devices: LicenseDevices | null,
 	/**
-	 *  The dock didn't start (the trial ended with no key): closing the
-	 *  window quits, and an activated key starts the dock.
+	 *  The dock didn't start (the trial ended with no key, or a saved key
+	 *  waits for the site): closing the window quits, and an activated or
+	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
+	/**  The last check of the key didn't reach the site. */
+	unreached: boolean,
 };
 
 /**  A connection in use (Network speed, Wi-Fi). */
@@ -4933,6 +4949,11 @@ export type WidgetsView_Deserialize = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**  The desktop's widgets, back to front, and the calendar they count with. */
@@ -4949,6 +4970,11 @@ export type WidgetsView_Serialize = {
 	 *  chose.
 	 */
 	waiting: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
 };
 
 /**

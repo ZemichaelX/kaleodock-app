@@ -486,10 +486,11 @@ menus, tooltip, the dragged tile and its label) uses one style,
   its own tone from what is behind it, the way the dock does from the
   wallpaper: just before it shows, the screen where it goes is read in
   16 px cells (Windows' blur mixes about that much into one), and the tone
-  that keeps its ink at 4.5:1 over every cell wins, the dock's rule first.
-  Where neither does (light and dark both behind it), the fill is
-  glass/guard: the Clear base at 62% Light, 55% Dark (`--kd-glass-guard`,
-  the same rule as the site and Figma). The pixels are averaged and
+  that keeps every text of that popup at 4.5:1 over every cell wins, the
+  dock's rule first. Where neither does (light and dark both behind it, or
+  mid grey under small text), the fill is glass/guard (`--kd-glass-guard`,
+  the site's and Figma's): the Clear base from 62% Light or 55% Dark up, as
+  much as the faintest text needs. The pixels are averaged and
   dropped at once; nothing is kept. Previews and the dragged tile keep the
   look read when they first show (read again while on screen, they would
   read themselves).

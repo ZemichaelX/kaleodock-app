@@ -27,10 +27,13 @@ const scenes = [...tokens.matchAll(/^\[data-scene="(\w+)"\] \{/gm)].map(([, name
 const folder = mkdtempSync(join(tmpdir(), "readable-"));
 
 function states() {
-  execFileSync(process.execPath, ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"], {
-    env: { ...process.env, READABLE_OUT: folder },
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
+  try {
+    // In one time zone, so a time is as wide on every computer.
+    execFileSync(process.execPath, run, { env: { ...process.env, READABLE_OUT: folder, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
+  } catch ({ stdout, message }) {
+    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
+  }
   const lines = readdirSync(folder).filter((name) => name.endsWith(".jsonl")).flatMap((name) => readFileSync(join(folder, name), "utf8").trim().split("\n"));
   // In one order, however the tests were shared out.
   const all = [...new Set(lines)].sort().map((line) => JSON.parse(line));
@@ -79,9 +82,9 @@ async function browser() {
       if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     };
-    await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 2400, deviceScaleFactor: 1, mobile: false });
     await send("Page.navigate", { url });
-    await run("new Promise((done) => { const wait = () => (window.readable ? document.fonts.ready.then(() => done()) : setTimeout(wait, 50)); wait(); })");
+    await run("new Promise((done) => { const wait = () => (window.readable ? Promise.all([...document.fonts].map((font) => font.load())).then(() => done()) : setTimeout(wait, 50)); wait(); })");
     return run;
   };
   const ended = new Promise((done) => chrome.once("exit", done));
@@ -95,7 +98,7 @@ async function browser() {
   };
 }
 
-const DRAWS = (faces, scene) => `readable.draw(${JSON.stringify(faces.map(({ place, html }) => ({ place, html })))}, ${JSON.stringify(scene)}); readable.read()`;
+const DRAWS = (faces, scene) => `readable.draw(${JSON.stringify(faces.map(({ place, html, root }) => ({ place, html, root })))}, ${JSON.stringify(scene)}); readable.read()`;
 
 async function measured(page, faces, scene) {
   const read = [];
@@ -128,11 +131,45 @@ function covers(one, other) {
   );
 }
 
-function written(texts, sets) {
+const sum = (list) => list.reduce((all, one) => all + one, 0);
+/** How easily a text reads all in all: of two that cover another, the higher is the closer to it. */
+const ease = (text) => sum(text.flatMap((scene) => TONES.flatMap((tone) => BASES.map((base) => Math.log(contrast(scene[tone], base))))));
+
+/** The boxes a line is kept in are this fine, in CSS pixels. */
+const GRAIN = 4;
+const snapped = ({ x, y, width, height }) => [Math.max(0, Math.floor(x / GRAIN)), Math.max(0, Math.floor(y / GRAIN)), Math.ceil((x + width) / GRAIN), Math.ceil((y + height) / GRAIN)];
+
+/** The fewest boxes that hold the same: none within another, and two that make up one box as that one. */
+function joined(boxes) {
+  const list = [...boxes];
+  for (let one = 0; one < list.length; one += 1) {
+    for (let two = 0; two < list.length; two += 1) {
+      if (one === two) continue;
+      const [a, b] = [list[one], list[two]];
+      const both = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+      const inside = a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3];
+      const row = a[1] === b[1] && a[3] === b[3] && a[0] <= b[2] && b[0] <= a[2];
+      const column = a[0] === b[0] && a[2] === b[2] && a[1] <= b[3] && b[1] <= a[3];
+      if (!inside && !row && !column) continue;
+      list[two] = both;
+      list.splice(one, 1);
+      one = -1;
+      break;
+    }
+  }
+  return list.sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[3] - b[3] || a[2] - b[2]);
+}
+
+function written(texts, sets, lines) {
   const rgba = (c) => `[${c.join(", ")}]`;
   const row = (text) => `Text { light: Pair { ink: ${rgba(text.light.ink)}, ground: ${rgba(text.light.ground)} }, dark: Pair { ink: ${rgba(text.dark.ink)}, ground: ${rgba(text.dark.ground)} } }`;
   const list = (key) => (sets.has(key) ? `&[${sets.get(key).join(", ")}]` : "ALL");
-  const kinds = [...new Set([...sets.keys()].map((key) => key.split(".")[0]))].filter(Boolean).sort();
+  const drawn = [...sets.keys()].flatMap((key) => key.match(/^(\w+)\.popup$/)?.[1] ?? []);
+  // An icon dragged off the dock has a tooltip under it and no other text.
+  const popups = [...drawn.map((name) => [name, name]), ["dragged icon", "tooltip"]].sort();
+  const kinds = [...new Set([...sets.keys()].map((key) => key.split(".")[0]))].filter((kind) => kind && !drawn.includes(kind)).sort();
+  const line = ([nth, box]) => `(${nth}, [${box.join(", ")}])`;
+  const listed = (key) => (lines.has(key) ? `&[${lines.get(key).map(line).join(", ")}]` : "&[]");
   const named = (kind) => `WidgetKind::${kind[0].toUpperCase()}${kind.slice(1)}`;
   return `//! What each widget's texts are drawn in and on, over its glass. Written by
 //! \`node scripts/readable.mjs --write\` from the widgets as a browser draws
@@ -157,10 +194,44 @@ pub(super) const ALL: &[usize] = &[${texts.map((_, at) => at).join(", ")}];
 /// The tray's own, in every dock.
 const TRAY: &[usize] = ${list(".dock")};
 
+/// Each popup's, by its name in \`tone::look_behind\`.
+static POPUPS: &[(&str, &[usize])] = &[
+${popups.map(([name, as]) => `    ("${name}", ${list(`${as}.popup`)}),`).join("\n")}
+];
+
+/// Which of [\`TEXTS\`] the popup \`name\` has.
+pub(super) fn of_popup(name: &str) -> &'static [usize] {
+    let listed = POPUPS.iter().find(|(listed, _)| *listed == name);
+    listed.map_or(ALL, |(_, texts)| texts)
+}
+
 /// Which of [\`TEXTS\`] each widget has at S, M, L and in the dock.
 static OF: &[(WidgetKind, [&[usize]; 4])] = &[
 ${kinds.map((kind) => `    (${named(kind)}, [${PLACES.map((place) => list(`${kind}.${place}`)).join(", ")}]),`).join("\n")}
 ];
+
+/// Where on it each widget's lines stand at S, M and L: which of [\`TEXTS\`]
+/// a line reads like, and its left, top, right and bottom from the widget's
+/// corner, in [\`GRAIN\`].
+static LINES: &[(WidgetKind, [&[Line]; 3])] = &[
+${kinds.map((kind) => `    (${named(kind)}, [${PLACES.slice(0, 3).map((place) => listed(`${kind}.${place}`)).join(", ")}]),`).join("\n")}
+];
+
+/// A line of a widget: its text, and its box.
+pub(super) type Line = (u8, [u8; 4]);
+/// The unit of a line's box, in DIP.
+pub(super) const GRAIN: f64 = ${GRAIN.toFixed(1)};
+
+/// Where a widget's lines stand; \`None\` where that isn't known.
+pub(super) fn lines(kind: WidgetKind, place: Place) -> Option<&'static [Line]> {
+    let (_, places) = LINES.iter().find(|(listed, _)| *listed == kind)?;
+    match place {
+        Place::S => Some(places[0]),
+        Place::M => Some(places[1]),
+        Place::L => Some(places[2]),
+        Place::Dock => None,
+    }
+}
 
 /// Which of [\`TEXTS\`] a widget has. No widget: the tray's.
 pub(super) fn of(kind: Option<WidgetKind>, place: Place) -> &'static [usize] {
@@ -199,12 +270,14 @@ try {
   read.forEach((texts, face) => {
     const { kind, place } = faces[face];
     const key = `${kind ?? ""}.${place}`;
-    if (!has.has(key)) has.set(key, new Set());
+    if (!has.has(key)) has.set(key, new Map());
     texts.forEach((text, nth) => {
       if (THEIR_OWN.has(kind) && text.light.ground[3] > 0.99) return;
       const id = JSON.stringify(plain(text));
       if (!found.has(id)) found.set(id, { face, nth, words: text.words, kind, place, pictured: text.pictured });
-      has.get(key).add(id);
+      if (!has.get(key).has(id)) has.get(key).set(id, new Map());
+      const box = snapped(text.at);
+      has.get(key).get(id).set(box.join(), box);
     });
   });
   const ids = [...found.keys()];
@@ -233,7 +306,7 @@ try {
   // Of a widget's texts, only the hardest.
   const kept = new Map();
   for (const [key, set] of has) {
-    const list = [...set].filter((id) => !TONES.every((tone) => inScenes.get(id).every((text) => text[tone].ground[3] === 255)));
+    const list = [...set.keys()].filter((id) => !TONES.every((tone) => inScenes.get(id).every((text) => text[tone].ground[3] === 255)));
     const hardest = [];
     for (const id of list) {
       if (hardest.some((other) => covers(inScenes.get(other), inScenes.get(id)))) continue;
@@ -243,10 +316,25 @@ try {
     kept.set(key, hardest);
   }
   const used = [...new Set([...kept.values()].flat())].sort();
-  const source = written(used.map((id) => inScenes.get(id)), new Map([...kept].map(([key, list]) => [key, list.map((id) => used.indexOf(id)).sort((a, b) => a - b)])));
+  // Where its lines are, each as the kept text that is the closest to it.
+  const easy = used.map((id) => ease(inScenes.get(id)));
+  const like = new Map(ids.map((id) => {
+    const all = used.map((_, nth) => nth).filter((nth) => covers(inScenes.get(used[nth]), inScenes.get(id)));
+    return [id, all.sort((a, b) => easy[b] - easy[a])[0]];
+  }));
+  const lines = new Map([...has].map(([key, set]) => {
+    const boxes = new Map();
+    for (const [id, at] of set) {
+      // On a ground of its own, whatever is behind the glass.
+      if (TONES.every((tone) => inScenes.get(id).every((text) => text[tone].ground[3] === 255))) continue;
+      boxes.set(like.get(id), [...(boxes.get(like.get(id)) ?? []), ...at.values()]);
+    }
+    return [key, [...boxes].sort(([a], [b]) => a - b).flatMap(([nth, list]) => joined(list).map((box) => [nth, box]))];
+  }));
+  const source = written(used.map((id) => inScenes.get(id)), new Map([...kept].map(([key, list]) => [key, list.map((id) => used.indexOf(id)).sort((a, b) => a - b)])), lines);
   if (process.argv.includes("--write")) writeFileSync(FILE, source);
   else if (!existsSync(FILE) || readFileSync(FILE, "utf8") !== source) wrong.push(`${FILE} is out of date: node scripts/readable.mjs --write`);
-  console.log(`${faces.length} faces of ${new Set(faces.map(({ kind }) => kind)).size - 1} widgets, ${ids.length} texts that differ, ${used.length} kept, ${((Date.now() - started) / 1000).toFixed(0)} s`);
+  console.log(`${faces.length} faces of ${new Set(faces.map(({ kind }) => kind)).size - 1} widgets and popups, ${ids.length} texts that differ, ${used.length} kept, ${((Date.now() - started) / 1000).toFixed(0)} s`);
 } finally {
   await chrome.close();
   await server.close();

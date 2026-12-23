@@ -20,6 +20,8 @@ use crate::keep_awake::KeepAwakeOptions;
 use crate::tray_places::TrayPlaces;
 use crate::widgets::WidgetLayout;
 
+mod known;
+
 /// Current settings format. Bump it and add a step to [`migrate`] when the
 /// shape changes.
 pub const SETTINGS_VERSION: u32 = 14;
@@ -252,11 +254,31 @@ pub enum LoadOutcome {
     RecoveredFromCorrupt {
         backup: PathBuf,
     },
-    /// A newer app wrote the file. We use defaults in memory and never
-    /// overwrite it, so going back to the newer version loses nothing.
+    /// A newer app wrote the file. Every field this version knows is used
+    /// (a newer file is never taken as damaged, so the pins and widgets stay),
+    /// a copy is kept beside it, and it is never overwritten, so going back to
+    /// the newer version loses nothing.
     NewerVersionKept {
         version: u32,
+        /// Fields, entries or values this version couldn't read.
+        left_out: usize,
     },
+    /// The file is there but couldn't be read: another program held it. It
+    /// is left as it is and defaults are used until the next start. Nothing
+    /// may be saved meanwhile ([`SettingsStore::shut`]): what is on screen
+    /// isn't the user's.
+    UnreadableKept,
+}
+
+impl LoadOutcome {
+    /// Whether what was loaded is all the user has. If not, they may have
+    /// widgets this run doesn't know of (the file couldn't be read, or is
+    /// from a newer version), and nothing is saved: what a widget kept, its
+    /// text or its alarm, must not be forgotten.
+    #[must_use]
+    pub const fn all_known(&self) -> bool {
+        !matches!(self, Self::NewerVersionKept { .. } | Self::UnreadableKept)
+    }
 }
 
 /// Brings any older settings document up to [`SETTINGS_VERSION`].
@@ -364,14 +386,30 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
 
 pub struct SettingsStore {
     path: PathBuf,
+    shut: bool,
 }
+
+/// How often a read or a write of a file another program holds is tried,
+/// [`TRY_EVERY`] apart: a quarter of a second for a change, three seconds
+/// at the start, when all that is shown depends on it.
+const TRIES: u32 = 5;
+const TRIES_AT_START: u32 = 60;
+const TRY_EVERY: std::time::Duration = std::time::Duration::from_millis(50);
 
 impl SettingsStore {
     #[must_use]
     pub fn in_dir(dir: &Path) -> Self {
         Self {
             path: dir.join("settings.json"),
+            shut: false,
         }
+    }
+
+    /// Changes through a writer of this store are refused: for a run that
+    /// started without the user's settings ([`LoadOutcome::UnreadableKept`]).
+    #[must_use]
+    pub fn shut(self) -> Self {
+        Self { shut: true, ..self }
     }
 
     #[must_use]
@@ -382,7 +420,7 @@ impl SettingsStore {
     /// Loads settings. Never fails: every problem ends in usable settings
     /// and a [`LoadOutcome`] that says what happened.
     pub fn load(&self) -> (Settings, LoadOutcome) {
-        let bytes = match std::fs::read(&self.path) {
+        let bytes = match patiently(TRIES_AT_START, || std::fs::read(&self.path)) {
             Ok(bytes) => bytes,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 let settings = Settings::default();
@@ -390,7 +428,7 @@ impl SettingsStore {
                 let _ = self.save(&settings);
                 return (settings, LoadOutcome::CreatedDefaults);
             }
-            Err(_) => return self.recover(),
+            Err(_) => return (Settings::default(), LoadOutcome::UnreadableKept),
         };
         let parsed = serde_json::from_slice::<Value>(&bytes)
             .map_err(|err| SettingsError::Invalid(err.to_string()))
@@ -401,29 +439,48 @@ impl SettingsStore {
                 let _ = self.save(&settings);
                 (settings, LoadOutcome::Migrated { from })
             }
-            Err(SettingsError::FromNewerVersion(version)) => (
-                Settings::default(),
-                LoadOutcome::NewerVersionKept { version },
-            ),
+            Err(SettingsError::FromNewerVersion(version)) => self.newer(&bytes, version),
             Err(_) => self.recover(),
         }
+    }
+
+    /// The path of the copy kept of a file from settings `version`.
+    #[must_use]
+    pub fn newer_copy(&self, version: u32) -> PathBuf {
+        self.path
+            .with_file_name(format!("settings.v{version}.json"))
+    }
+
+    fn newer(&self, bytes: &[u8], version: u32) -> (Settings, LoadOutcome) {
+        let copy = self.newer_copy(version);
+        if !copy.exists() && atomic::write(&copy, bytes).is_err() {
+            tracing::warn!(version, "settings: could not keep a copy of the newer file");
+        }
+        let known = serde_json::from_slice::<Value>(bytes)
+            .ok()
+            .and_then(known::read_known);
+        let (settings, left_out) = known.map_or_else(
+            || (Settings::default(), usize::MAX),
+            |known| (known.settings, known.left_out),
+        );
+        (
+            settings,
+            LoadOutcome::NewerVersionKept { version, left_out },
+        )
     }
 
     /// Reads the file without changing anything on disk: no migration
     /// write, no recovery. For picking up edits while the app runs, where a
     /// half-written or broken file must just be ignored until it is fixed.
     pub fn read(&self) -> Result<Settings, SettingsError> {
-        let bytes = std::fs::read(&self.path)?;
-        let doc = serde_json::from_slice::<Value>(&bytes)
-            .map_err(|err| SettingsError::Invalid(err.to_string()))?;
-        migrate(doc).map(|(settings, _)| settings)
+        parse(&std::fs::read(&self.path)?)
     }
 
     pub fn save(&self, settings: &Settings) -> Result<(), SettingsError> {
         let mut bytes = serde_json::to_vec_pretty(settings)
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         bytes.push(b'\n');
-        atomic::write(&self.path, &bytes)?;
+        patiently(TRIES, || atomic::write(&self.path, &bytes))?;
         Ok(())
     }
 
@@ -519,21 +576,51 @@ impl SettingsWriter {
 pub enum WriteError {
     #[error("the settings file is from a newer Kaleo Dock (version {0}), so it is kept as it is")]
     NewerVersion(u32),
+    #[error("the settings file couldn't be read at the start, so it is kept as it is")]
+    NotRead,
     #[error(transparent)]
     Settings(#[from] SettingsError),
 }
 
+fn parse(bytes: &[u8]) -> Result<Settings, SettingsError> {
+    let doc = serde_json::from_slice::<Value>(bytes)
+        .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+    migrate(doc).map(|(settings, _)| settings)
+}
+
+/// Another program (a virus scanner, a backup) may hold the file for a
+/// moment: tries again, `tries` times. A file that isn't there needs no
+/// patience.
+fn patiently<T>(tries: u32, work: impl Fn() -> io::Result<T>) -> io::Result<T> {
+    for _ in 0..tries {
+        match work() {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => {
+                std::thread::sleep(TRY_EVERY);
+            }
+            done => return done,
+        }
+    }
+    work()
+}
+
 /// Reads the file as it is now, changes it and saves it. A file from a
-/// newer Kaleo Dock is never overwritten.
+/// newer Kaleo Dock is never overwritten, nor is one that is there but
+/// can't be read now.
 fn apply(
     store: &SettingsStore,
     change: Box<dyn FnOnce(&mut Settings) + Send>,
 ) -> Result<(), WriteError> {
-    let (mut settings, outcome) = match store.read() {
-        Ok(settings) => (settings, LoadOutcome::Loaded),
-        Err(_) => store.load(),
+    if store.shut {
+        return Err(WriteError::NotRead);
+    }
+    let read = match patiently(TRIES, || std::fs::read(&store.path)) {
+        Ok(bytes) => parse(&bytes).ok(),
+        Err(err) if err.kind() == io::ErrorKind::NotFound => None,
+        Err(err) => return Err(SettingsError::from(err).into()),
     };
-    if let LoadOutcome::NewerVersionKept { version } = outcome {
+    let (mut settings, outcome) =
+        read.map_or_else(|| store.load(), |settings| (settings, LoadOutcome::Loaded));
+    if let LoadOutcome::NewerVersionKept { version, .. } = outcome {
         return Err(WriteError::NewerVersion(version));
     }
     change(&mut settings);
@@ -593,7 +680,7 @@ mod tests {
             });
         }
         writer.finish();
-        let saved = SettingsStore { path }.read()?;
+        let saved = SettingsStore { path, shut: false }.read()?;
         assert_eq!(saved.dock.tray_order, orders[0]);
         Ok(())
     }
@@ -625,7 +712,7 @@ mod tests {
             part.join().map_err(|_| "a part panicked")?;
         }
         writer.finish();
-        let saved = SettingsStore { path }.read()?;
+        let saved = SettingsStore { path, shut: false }.read()?;
         assert_eq!(saved.dock.tray_order, order);
         assert!(saved.dock.clock_seconds);
         assert_eq!(saved.dock.size, DockSize::L);
@@ -645,6 +732,67 @@ mod tests {
         writer.change("after the end", |settings| {
             settings.dock.clock_seconds = false;
         });
+        Ok(())
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_now_is_not_replaced() -> TestResult {
+        let (_dir, store) = store()?;
+        let path = store.path().to_owned();
+        // There, but no bytes to be had from it, as with one held by
+        // another program.
+        std::fs::create_dir(&path)?;
+        let writer = SettingsWriter::new(store)?;
+        writer.change("seconds", |settings| settings.dock.clock_seconds = true);
+        writer.finish();
+        assert!(path.is_dir(), "still where it was");
+        Ok(())
+    }
+
+    /// At the start too: the pins and widgets of a file that is only held by
+    /// another program are never lost, not even to the first save after it.
+    #[test]
+    fn a_start_that_cannot_read_the_file_leaves_it_alone() -> TestResult {
+        let (dir, store) = store()?;
+        std::fs::create_dir(store.path())?;
+        let (settings, outcome) = store.load();
+        assert_eq!(settings, Settings::default());
+        assert_eq!(outcome, LoadOutcome::UnreadableKept);
+        assert!(store.path().is_dir());
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1, "no copy, no new");
+
+        // Free again: the user's file, which this run must not write to.
+        std::fs::remove_dir(store.path())?;
+        std::fs::write(store.path(), V12)?;
+        let path = store.path().to_owned();
+        let writer = SettingsWriter::new(store.shut())?;
+        writer.change("pinned apps", |settings| settings.apps.pinned.clear());
+        writer.finish();
+        assert_eq!(std::fs::read(path)?, V12.as_bytes());
+        Ok(())
+    }
+
+    /// The tester's case (KD-062): held for two seconds, longer than a
+    /// change waits. The start waits, and has the user's own settings.
+    #[test]
+    fn a_start_waits_for_a_file_held_for_two_seconds() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::create_dir(store.path())?;
+        let path = store.path().to_owned();
+        // As this version wrote it, so the load has no reason to.
+        let own = parse(V12.as_bytes())?;
+        let bytes = serde_json::to_vec(&own)?;
+        let held = bytes.clone();
+        let freed = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            std::fs::remove_dir(&path)?;
+            atomic::write(&path, &held)
+        });
+        let (settings, outcome) = store.load();
+        assert!(freed.join().is_ok_and(|done| done.is_ok()));
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(settings, own);
+        assert_eq!(std::fs::read(store.path())?, bytes);
         Ok(())
     }
 
@@ -1038,9 +1186,103 @@ mod tests {
         let newer = br#"{"version":99,"taskbar":{"mode":"full"},"future":true}"#;
         std::fs::write(store.path(), newer)?;
         let (settings, outcome) = store.load();
-        assert_eq!(settings, Settings::default());
-        assert_eq!(outcome, LoadOutcome::NewerVersionKept { version: 99 });
+        let expected = Settings {
+            taskbar: TaskbarSettings {
+                mode: HideMode::Full,
+            },
+            ..Settings::default()
+        };
+        assert_eq!(settings, expected);
+        // "future", and every section but the version and the taskbar.
+        let own = serde_json::to_value(Settings::default())?;
+        let sections = own.as_object().ok_or("not an object")?.len();
+        assert_eq!(
+            outcome,
+            LoadOutcome::NewerVersionKept {
+                version: 99,
+                left_out: 1 + sections - 2
+            }
+        );
         assert_eq!(std::fs::read(store.path())?, newer);
+        assert_eq!(std::fs::read(store.newer_copy(99))?, newer);
+        Ok(())
+    }
+
+    /// KD-048: a file from a newer build keeps the pins, the widgets and
+    /// every other field this build knows. Unknown fields, nested ones, an
+    /// unknown value and one pin this build can't read cost only themselves.
+    #[test]
+    fn a_newer_file_keeps_what_this_version_knows() -> TestResult {
+        let (_dir, store) = store()?;
+        let (base, _) = migrate(serde_json::from_str(V12)?)?;
+        let mut doc = serde_json::to_value(&base)?;
+        doc["version"] = Value::from(SETTINGS_VERSION + 3);
+        doc["scenes"] = serde_json::json!({ "focus": { "pins": [] } });
+        doc["dock"]["placement"] = Value::from("top");
+        doc["dock"]["hide"] = Value::from("whenScenesSayHide");
+        doc["apps"]["pinned"][0]["scene"] = Value::from("focus");
+        doc["apps"]["pinned"][1]["launch"] = serde_json::json!({ "kind": "teleport" });
+        doc["widgets"]["items"][0]["tone"] = Value::from("auto");
+        let bytes = serde_json::to_vec(&doc)?;
+        std::fs::write(store.path(), &bytes)?;
+
+        let (settings, outcome) = store.load();
+        assert_eq!(
+            outcome,
+            LoadOutcome::NewerVersionKept {
+                version: SETTINGS_VERSION + 3,
+                left_out: 6
+            }
+        );
+        let mut pinned = base.apps.pinned.clone();
+        pinned.remove(1);
+        assert_eq!(settings.apps.pinned, pinned);
+        assert!(settings.apps.pinned.len() >= 2);
+        assert_eq!(settings.widgets, base.widgets);
+        assert!(!settings.widgets.items.is_empty());
+        assert_eq!(settings.dock.hide, DockSettings::default().hide);
+        assert_eq!(settings.dock.size, base.dock.size);
+        assert_eq!(settings.tray_icons, base.tray_icons);
+        assert_eq!(settings.keep_awake, base.keep_awake);
+        assert_eq!(std::fs::read(store.path())?, bytes);
+        assert_eq!(
+            std::fs::read(store.newer_copy(SETTINGS_VERSION + 3))?,
+            bytes
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_newer_file_that_isnt_settings_still_starts() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), br#"{"version":99,"taskbar":7}"#)?;
+        let (settings, outcome) = store.load();
+        assert_eq!(settings, Settings::default());
+        assert!(matches!(
+            outcome,
+            LoadOutcome::NewerVersionKept { version: 99, .. }
+        ));
+        Ok(())
+    }
+
+    /// A v12 file as the v12 build wrote it, with pins and widgets. Every
+    /// later version's step is checked against it.
+    const V12: &str = include_str!("settings/v12.json");
+
+    #[test]
+    fn a_v12_file_keeps_every_field_through_every_step() -> TestResult {
+        let doc: Value = serde_json::from_str(V12)?;
+        let (settings, from) = migrate(doc.clone())?;
+        assert_eq!(from, 12);
+        assert!(settings.apps.pinned.len() >= 3);
+        assert!(settings.widgets.items.len() >= 2);
+        // Everything the v12 file held is still there, as it was.
+        let now = serde_json::to_value(&settings)?;
+        for (key, value) in doc.as_object().ok_or("not an object")? {
+            if key != "version" {
+                assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
+            }
+        }
         Ok(())
     }
 

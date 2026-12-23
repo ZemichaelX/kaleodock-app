@@ -79,18 +79,16 @@
   --kd-glass-edge: inset 0 1.5px 0.5px var(--kd-rim-highlight), inset 0 -1.5px 2px var(--kd-rim-shade);
 }
 
-/* A popup over a mixed patch (light and dark both behind it), where the
-   Clear glass can't hold its ink at 4.5:1: glass/guard, Light 62%, Dark
-   55%. The core decides (kaleo_core::tone::pick_patch). */
+/* The Island and the toast against a wallpaper that calls for the other tone
+   than the one the user asked for: glass/guard, Light 62%, Dark 55%. The core
+   decides (kaleo_core::glass, desk_guard). */
 .kd-glass[data-guard],
 [data-guard] .kd-glass {
   --kd-glass-fill: var(--kd-glass-guard);
 }
 
-/* The same in a tone the user asked for, and for the Island and the toast
-   against a wallpaper that calls for the other: the guard lies over the style's own fill, since Dark guard alone leaves
-   its ink at 3.8:1 over a bright wallpaper (kaleo_core::glass,
-   Fills::guarded). */
+/* It lies over the style's own fill, since Dark guard alone leaves its ink at
+   3.8:1 over a bright wallpaper (Fills::guarded). */
 [data-asked] .kd-glass[data-guard],
 [data-asked] [data-guard] .kd-glass,
 [data-asked][data-guard] .kd-glass {
@@ -99,10 +97,10 @@
   background: linear-gradient(var(--kd-glass-fill) 0 0), linear-gradient(var(--kd-glass-under) 0 0);
 }
 
-/* The dock, or a widget, whose texts can't be read on the style's own glass
-   where it is, in either tone: as much of glass/guard's colour as they need
+/* The dock, a widget or a popup whose texts can't be read on the style's own
+   glass where it is, in either tone: as much of glass/guard's colour as they need
    (`--kd-guard`, from the token's 62% and 55% up), in place of the style's
-   fill. The core works it out for each one (kaleo_core::glass, text_look).
+   fill. The core works it out for each one (kaleo_core::glass, text_look and popup_look).
    A widget in the other tone than the desk has `data-tone`. */
 [data-guarded] .kd-glass,
 .kd-glass[data-guarded] {
