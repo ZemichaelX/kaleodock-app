@@ -96,7 +96,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/release.test.mjs
+        run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
 
   windows:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
@@ -122,6 +122,9 @@ jobs:
           cargo clippy -p kaleo-dock --all-targets --features bench -- -D warnings
       - name: Tests on Windows
         run: cargo test --workspace --features kaleo-dock/bench
+      # After the tests, which are about the made-up ones.
+      - name: The owner's wallpapers, once they are uploaded
+        run: node scripts/release/wallpapers.mjs
       - name: Bench build (measurement only, never shipped)
         shell: pwsh
         run: |
