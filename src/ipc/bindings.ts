@@ -385,7 +385,12 @@ export const commands = {
 	 */
 	activateLicense: (key: string, options?: InvokeOptions) => __TAURI_INVOKE<ActivateOutcome>("activate_license", { key }, options),
 	/**
-	 *  Frees this PC from the key ("Free this PC"). `false` when the site
+	 *  "Try again": checks the saved key with the site now. Then
+	 *  `LicenseChanged` says how it stands.
+	 */
+	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
+	/**
+	 *  Frees this PC from the key ("Release this PC"). `false` when the site
 	 *  wasn't reached, and the key stays.
 	 */
 	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
@@ -892,7 +897,11 @@ export const events = {
 
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
-export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline";
+export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline" | 
+/**  Activated and kept, but this PC's clock is wrong. */
+"clockWrong" | 
+/**  Activated, but not saved yet. It is saved again by itself. */
+"notSaved";
 
 /**  The calendar was read again, set or removed. */
 export type AgendaChanged = AgendaChanged_Serialize | AgendaChanged_Deserialize;
@@ -2918,6 +2927,27 @@ export type LicenseStanding = "trial" |
  */
 "check";
 
+/**  What is in the way of a saved key, or why it went. */
+export type LicenseTrouble = 
+/**  The last check didn't reach the site. */
+"offline" | 
+/**  The site's token is good by the site's time, not by this PC's clock. */
+"clockWrong" | 
+/**  Other PCs have every spot of the key. */
+"deviceLimit" | 
+/**
+ *  The license isn't in its file (a full disk, a locked file). It is
+ *  saved again by itself.
+ */
+"notSaved" | 
+/**  The site took this PC off the key, and the key is forgotten here. */
+"takenOff" | 
+/**
+ *  Neither license file can be read (a Windows password reset by an
+ *  administrator does that), so whether there is a key isn't known.
+ */
+"unreadable";
+
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
 
@@ -2943,8 +2973,8 @@ export type LicenseView_Deserialize = {
 	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
-	/**  The last check of the key didn't reach the site. */
-	unreached: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble?: LicenseTrouble | null,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -2969,8 +2999,8 @@ export type LicenseView_Serialize = {
 	 *  confirmed key starts the dock.
 	 */
 	gated: boolean,
-	/**  The last check of the key didn't reach the site. */
-	unreached: boolean,
+	/**  What is in the way of the key, for the window to say. */
+	trouble: LicenseTrouble | null,
 };
 
 /**  What came of a pasted calendar link. Only `Connected` changes anything. */

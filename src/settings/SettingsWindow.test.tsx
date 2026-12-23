@@ -22,7 +22,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
-  unreached: false,
+  trouble: null,
 };
 const licensed: LicenseView = {
   ...trial,
@@ -279,7 +279,7 @@ describe("Settings > License", () => {
     expect(screen.getByText("2 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     expect(core.license.open).toHaveBeenCalledWith("buy");
     expect(core.license.enterKey).toHaveBeenCalledTimes(1);
   });
@@ -295,7 +295,7 @@ describe("Settings > License", () => {
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, false);
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Free this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(

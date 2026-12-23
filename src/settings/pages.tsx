@@ -238,7 +238,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             Buy a license
           </Button>
           <Button icon="key" onClick={core.license.enterKey}>
-            Enter key
+            Enter license key
           </Button>
         </div>
       </section>
@@ -281,7 +281,7 @@ function Licensed({
         <p className="kd-set-row-title">{license.keyHint}</p>
         <div className="kd-set-actions">
           <Button disabled={busy} onClick={free}>
-            Free this PC
+            Release this PC
           </Button>
         </div>
       </section>
