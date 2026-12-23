@@ -1473,19 +1473,30 @@ try {
             if ($before -match 'toast: window made|a web view is asked for label="?toast') {
                 $failures.Add("the toast's window was made at start, before any toast was asked for")
             }
-            $shown = { @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'toast: shown ms=(\d+) window_made_for_it=(true|false)' }) }
+            # The app's own lines, each as its time and whether its window
+            # had to be made. Always read as a list: one line alone would
+            # come back as a string, and its first letter is not a line.
+            $shown = {
+                @((Read-LogSince $offset) -split "`n" | ForEach-Object {
+                    if ($_ -match 'toast: shown ms=(\d+) window_made_for_it=(true|false)') {
+                        [pscustomobject]@{ Ms = [int]$Matches[1]; Made = ($Matches[2] -eq 'true'); Line = "$_".Trim() }
+                    }
+                })
+            }
             Send-Bench 'KaleoBench.Toast'
-            Wait-Until -TimeoutMs 30000 -What 'the first toast shown' -Condition { (& $shown).Count -ge 1 } | Out-Null
-            $null = "$((& $shown)[0])" -match 'ms=(\d+) window_made_for_it=(true|false)'
-            $firstMs = [int]$Matches[1]; $firstMade = $Matches[2]
-            if ($firstMade -ne 'true') { $failures.Add("the first toast did not have its window made for it ($((& $shown)[0]))") }
+            Wait-Until -TimeoutMs 30000 -What 'the first toast shown' -Condition { @(& $shown).Count -ge 1 } | Out-Null
+            $first = @(& $shown)[0]
+            Write-Host "      $($first.Line)"
+            if (-not $first.Made) { $failures.Add("the first toast did not have its window made for it ($($first.Line))") }
             # The next one, once the first has gone: the window is there.
             Wait-Until -TimeoutMs 30000 -What 'the first toast gone' -Condition { (Read-LogSince $offset) -match 'toast: hidden' } | Out-Null
             Start-Sleep -Seconds 1
             Send-Bench 'KaleoBench.Toast'
-            Wait-Until -TimeoutMs 30000 -What 'the second toast shown' -Condition { (& $shown).Count -ge 2 } | Out-Null
-            $null = "$((& $shown)[1])" -match 'ms=(\d+) window_made_for_it=(true|false)'
-            Note "First toast (reported, not judged yet): with no alarm about to ring, the toast's window was not made at start. The first toast showed $firstMs ms after it was asked for, its window made for it. The next showed $($Matches[1]) ms after it was asked for, the window already there."
+            Wait-Until -TimeoutMs 30000 -What 'the second toast shown' -Condition { @(& $shown).Count -ge 2 } | Out-Null
+            $second = @(& $shown)[1]
+            Write-Host "      $($second.Line)"
+            if ($second.Made) { $failures.Add("the second toast had its window made again ($($second.Line))") }
+            Note "First toast (reported, not judged yet): with no alarm about to ring, the toast's window was not made at start. The first toast showed $($first.Ms) ms after it was asked for, its window made for it. The next showed $($second.Ms) ms after it was asked for, the window already there."
         } catch {
             Note "First toast: not measured ($($_.Exception.Message))."
             if ($null -ne $toastRun) { @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'toast|bench|notifications' } | Select-Object -Last 30) | ForEach-Object { Write-Host "      $("$_".Trim())" } }
