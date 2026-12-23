@@ -390,6 +390,82 @@ describe("Island transients and Do Not Disturb", () => {
     expect(shown().getByText(`In 12 min, ${time}`)).toBeTruthy();
     expect(screen.getByRole("group").getAttribute("aria-label")).toBe(`Next event, Design review, in 12 min, ${time}`);
   });
+
+  describe("with \"Next event on the Island\" in Settings (KD-021)", () => {
+    const soon = () => {
+      const start = NOW + 12 * 60_000;
+      return {
+        connected: true,
+        name: "Work",
+        updatedMs: NOW,
+        failed: false,
+        events: [
+          { title: "Design review", startMs: start, endMs: start + 3_600_000, allDay: false, location: null, notes: null },
+        ],
+      };
+    };
+    const tick = () =>
+      act(async () => {
+        await Promise.resolve();
+      });
+
+    it("switched off, no event shows, though the calendar has one", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      island.agenda.shown = {
+        read: () => Promise.resolve(false),
+        listen: () => Promise.resolve(() => undefined),
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      await tick();
+      expect(screen.queryByText("Design review")).toBeNull();
+      expect(screen.getByRole("group").getAttribute("data-kind")).not.toBe("event");
+    });
+
+    it("shows nothing until the switch has answered, then the event if it is on", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      let answer: ((on: boolean) => void) | undefined;
+      island.agenda.shown = {
+        read: () => new Promise<boolean>((done) => (answer = done)),
+        listen: () => Promise.resolve(() => undefined),
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      expect(screen.queryByText("Design review")).toBeNull();
+      await act(async () => {
+        answer?.(true);
+        await Promise.resolve();
+      });
+      expect(shown().getByText("Design review")).toBeTruthy();
+    });
+
+    it("follows the switch while the Island runs", async () => {
+      const island = core();
+      island.agenda.read = vi.fn(() => Promise.resolve(soon()));
+      let hear: ((on: boolean | null) => void) | undefined;
+      island.agenda.shown = {
+        read: () => Promise.resolve(true),
+        listen: (heard) => {
+          hear = heard;
+          return Promise.resolve(() => undefined);
+        },
+      };
+      render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await tick();
+      await tick();
+      expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
+      act(() => {
+        hear?.(false);
+      });
+      expect(screen.getByRole("group").getAttribute("data-kind")).not.toBe("event");
+      act(() => {
+        hear?.(true);
+      });
+      expect(screen.getByRole("group").getAttribute("data-kind")).toBe("event");
+    });
+  });
 });
 
 describe("Island words", () => {

@@ -851,12 +851,18 @@ function Test-PopupTone {
         $backdrop = $null
 
         # Windows' blur on again: the tooltip waits for its layout in a
-        # window whose blur covers its whole rectangle (black here), so it
-        # must read what is behind with its window off the screen. Over a
-        # white window it is Light. Start's (an app's would give way to its
-        # previews).
+        # window whose blur covers its whole rectangle, so it must read what
+        # is behind with its window off the screen. Over a white window it
+        # is Light. Start's (an app's would give way to its previews). Only
+        # where this machine draws the blur: elsewhere the dock never uses
+        # it, and KD-071's case runs instead.
         Stop-Dock $dock $run.Process
         Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        if ($script:blurCheck -notlike 'blur*') {
+            $run = $null
+            Test-NoBlurSolid $mail
+            return
+        }
         $at = Get-LogLength
         $run = Start-Dock $dock
         Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
@@ -882,6 +888,64 @@ function Test-PopupTone {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Move-Pointer 0 0
+        if ($run) { Stop-Dock $dock $run.Process }
+    }
+}
+
+# KD-071: where this machine draws Windows' blur black (blur-check.ps1; no
+# GPU, as on these runners), the dock finds out at start that no adapter
+# draws it and every surface is solid, as with transparency effects off.
+# Before, a Light menu here was dark text on #1A1919. With transparency
+# effects on and nothing set (no KALEO_BLUR), over the light wallpaper: the
+# start says why, the dock and its app menu are solid in the dock's tone,
+# and a tooltip over a white window takes that tone with no guard.
+function Test-NoBlurSolid($Mail) {
+    $script:prefix = '100-no-blur'
+    Write-Host '== No blur drawn here: surfaces solid at start (KD-071)'
+    Set-Tone 'light'
+    Set-Transparency $true
+    $at = Get-LogLength
+    $run = Start-Dock $dock
+    $backdrop = $null
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        $log = Read-LogSince $at
+        Assert ($log -match 'graphics: no adapter here draws the blur') "$script:prefix the start finds that no adapter here draws the blur"
+        Assert ($log -match 'transparency effects: surfaces solid, as no adapter here draws the blur') "$script:prefix the dock starts solid"
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $dockTone = Get-DockTone $at
+        Assert ($null -ne $dockTone) "$script:prefix the dock logged its tone"
+        if (-not $dockTone) { $dockTone = 'Light' }
+        Assert-Solid 'dock' $dockTone 'no blur drawn here'
+        Save-Dock 'a-dock'
+        $c = Get-Centre (Wait-Button '^Mail, 1 window')
+        [void](Open-ContextMenu $c.X $c.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-Solid 'menu' $dockTone 'no blur drawn here, the app menu'
+        Save-Popup (Get-MenuWindow) 'b-menu'
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+
+        $start = Get-Centre (Wait-Button '^Start$')
+        $backdrop = Start-Backdrop '#FFFFFF'
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        Move-Pointer $start.X $start.Y
+        Wait-Until -TimeoutMs 4000 -What 'the tooltip' -Condition { Test-FlyoutShown } | Out-Null
+        $look = Get-PopupLook $since 'tooltip'
+        if ($look) { Write-Host "  tooltip look: $($look.Tone), guard $($look.Guard)" }
+        Assert ($null -eq $look -or ($look.Tone -eq $dockTone -and -not $look.Guard)) "$script:prefix the tooltip over a white window takes the dock's tone, $dockTone, with no guard"
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
         Move-Pointer 0 0
         Stop-Dock $dock $run.Process
     }
@@ -953,6 +1017,9 @@ function Get-DockTone([long]$Since) {
 # dock's tone while solid (nothing shows through to pick another).
 function Test-TransparencyOff {
     Set-DisplayScale 100
+    # Where this machine draws no blur the dock would start solid whatever
+    # the switch (KD-071): KALEO_BLUR=off keeps the glass, without the blur.
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
     foreach ($tone in 'light', 'dark') {
         $script:prefix = "100-$tone-solid"
         Write-Host "== Transparency effects off and on again, over a $tone wallpaper"
@@ -1058,6 +1125,7 @@ function Test-TransparencyOff {
             Stop-Dock $dock $run.Process
         }
     }
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
 }
 
 # --- Tray tiles --------------------------------------------------------------
