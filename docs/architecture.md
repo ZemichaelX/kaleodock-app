@@ -1198,6 +1198,33 @@ The rules in `taskbar-guard`:
    journal carries the user's original forward: a dock that starts meanwhile
    reads the original from it, never the live value, which may be ours or
    one Windows changed. A failed restore keeps the journal for the next try.
+   A restore counts as verified only when auto-hide held AND the primary
+   taskbar was seen on screen; no taskbar window yet is not verified either.
+   A show is only posted to Explorer, so when the restore doesn't see the
+   taskbar within 2 s the watchdog looks and asks again, a quarter second
+   first and each gap twice the last up to 8 s, for at least a minute
+   (`ShowRetry`), and `finish` refuses while it is not on screen. Until it
+   is seen the journal and the sign-in safety net stay; if it never is,
+   `--restore` fails. The uninstaller reads that: it asks once more, and if
+   that fails too it keeps `kaleo-watchdog.exe`, the safety net and the
+   journal, so the next sign-in shows the taskbar (the one case where an
+   uninstall leaves a file behind). CI judges "back" with a program of its
+   own (`scripts/ci/TaskbarSeen.cs`) that asks Windows what is on screen at
+   the bottom edge, right after every safety case's ending and before the
+   harness restores anything itself, and freezes Explorer for 10 s while
+   the dock ends (and for 15 s during an uninstall) to prove the journal
+   and the net stay.
+   A whole restore holds the restores' turn (`RestoreTurn`), so restores
+   run one after another and a busy instance lock means a dock, never a
+   restore: a `--restore` that finds one under way waits for it, then
+   restores and verifies itself and returns that (KD-032). A restore that
+   fails, an auto-hide call Windows refused included, is tried again on
+   the same growing gap for at least a minute, and one that isn't verified
+   arms the sign-in safety net again before it ends, as Windows deletes a
+   `RunOnce` value before running it (KD-033). The uninstaller counts only
+   "0" from `--restore` as seen: nsExec's "error" and a missing watchdog
+   are not. A start that shows no dock (the trial over, a key to check)
+   restores first when the journal says hidden (KD-034).
 5. After an unexpected end (End task, a crash: any exit code but 0) with
    the user's auto-hide on, the watchdog also shows the taskbar for 3 s,
    by moving its window to where Explorer shows it on hover, then back.
