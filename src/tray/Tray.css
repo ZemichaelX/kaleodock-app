@@ -585,7 +585,16 @@ button.tile,
   background: var(--kd-glass-clear);
 }
 
-[data-surface="solid"] .tray .tile[data-dragging] {
+/* In the glass the user picked, as every other tile has it (below). */
+[data-glass="prism"] .tray .tile.tile[data-dragging] {
+  background: var(--kd-glass-prism);
+}
+
+[data-glass="frost"] .tray .tile.tile[data-dragging] {
+  background: var(--kd-glass-frost);
+}
+
+[data-surface="solid"] .tray .tile.tile[data-dragging] {
   background: var(--kd-surface-cover);
 }
 

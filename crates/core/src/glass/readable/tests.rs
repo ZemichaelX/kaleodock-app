@@ -1,0 +1,447 @@
+mod popups;
+mod stripes;
+
+use super::*;
+use crate::glass::Small;
+use crate::glass::texts::{ALL, of_listed};
+use crate::tone::{Fit, Placement};
+
+const STYLES: [GlassStyle; 4] = [
+    GlassStyle::Clear,
+    GlassStyle::Prism,
+    GlassStyle::Frost,
+    GlassStyle::Solid,
+];
+const SIZES: [WidgetSize; 3] = [WidgetSize::S, WidgetSize::M, WidgetSize::L];
+const MONITOR: Rect = Rect {
+    left: 0,
+    top: 0,
+    right: 1920,
+    bottom: 1080,
+};
+
+/// A wallpaper of 192 by 108, by its colour at each point (0 to 1), and never
+/// read finely: that is `stripes`.
+fn wallpaper(at: impl Fn(f64, f64) -> [u8; 3]) -> Ground {
+    let bgra: Vec<u8> = (0..108)
+        .flat_map(|y| (0..192).map(move |x| (x, y)))
+        .flat_map(|(x, y)| {
+            let [red, green, blue] = at(f64::from(x) / 192.0, f64::from(y) / 108.0);
+            [blue, green, red, 255]
+        })
+        .collect();
+    let placement = Placement {
+        width: 1920,
+        height: 1080,
+        fit: Fit::Fill,
+        monitor: MONITOR,
+        desktop: MONITOR,
+    };
+    let small = Small {
+        bgra: &bgra,
+        width: 192,
+        height: 108,
+    };
+    Ground::new(Some(small), None, &placement, [0; 3], 1.0)
+}
+
+/// The tester's five, by name.
+fn wallpapers() -> Vec<(&'static str, Ground)> {
+    vec![
+        ("bright", wallpaper(|_, _| [255; 3])),
+        ("black", wallpaper(|_, _| [0; 3])),
+        ("mid grey", wallpaper(|_, _| [128; 3])),
+        (
+            "sky over ground",
+            wallpaper(|_, y| {
+                if y < 0.6 {
+                    [176, 212, 240]
+                } else {
+                    [30, 32, 24]
+                }
+            }),
+        ),
+        (
+            "half and half",
+            wallpaper(|x, _| if x < 0.5 { [0; 3] } else { [255; 3] }),
+        ),
+    ]
+}
+
+fn colour_behind(ground: &Ground, area: Rect) -> crate::tone::Linear {
+    let cells: Vec<_> = ground.grid.under(ground.monitor, area).collect();
+    let count = f64::from(u32::try_from(cells.len()).unwrap_or(1));
+    let mut sum = [0.0; 3];
+    for cell in cells {
+        let crate::tone::Linear(linear) = crate::tone::Linear::from_rgb(cell);
+        for at in 0..3 {
+            sum[at] += linear[at] / count;
+        }
+    }
+    crate::tone::Linear(sum)
+}
+
+const DOCK: Rect = Rect {
+    left: 200,
+    top: 1008,
+    right: 1720,
+    bottom: 1072,
+};
+
+/// The desk as the tone thread makes it.
+fn desk(ground: &Ground, style: GlassStyle, tone: ToneChoice, scene: &'static str) -> Desk {
+    let glass = GlassSettings { style, tone };
+    let behind = colour_behind(ground, DOCK);
+    Desk {
+        glass,
+        tone: crate::glass::desk_look(glass, Some(behind), false).tone,
+        solid: style == GlassStyle::Solid,
+        ground: Some(ground.clone()),
+        scene,
+    }
+}
+
+/// Places all over the screen, across its edges between light and dark too.
+fn places(size: WidgetSize) -> Vec<Rect> {
+    let (width, height) = size.dip();
+    let corner = |x: i32, y: i32| Rect {
+        left: x,
+        top: y,
+        right: x + width,
+        bottom: y + height,
+    };
+    vec![
+        corner(16, 16),
+        corner(880, 16),
+        corner(1920 - width - 16, 16),
+        corner(16, 560),
+        corner(880, 560),
+        corner(1400, 640),
+    ]
+}
+
+/// The share of the contrast it needs that the least readable line has, with
+/// the contrast worked out apart from the rule: on the style's fill or as much
+/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends.
+fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
+    if desk.solid {
+        // Nothing shows through: glass/solid is opaque.
+        return f64::INFINITY;
+    }
+    let dark = look.tone.is_dark();
+    let own = desk.glass.style.fills();
+    let own = if dark { own.dark } else { own.light };
+    let page = if dark {
+        [14.0, 16.0, 20.0]
+    } else {
+        [251.0, 250.0, 247.0]
+    };
+    let share = look.guard.map_or(f64::from(own[3]) / 255.0, |percent| {
+        f64::from(percent) / 100.0
+    });
+    let mix = |top: [f64; 3], share: f64, under: [f64; 3]| {
+        [0, 1, 2].map(|at| top[at] * share + under[at] * (1.0 - share))
+    };
+    let light = |colour: [f64; 3]| {
+        let [r, g, b] = colour.map(|c| {
+            let c = c.round() / 255.0;
+            if c <= 0.040_45 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055_f64).powf(2.4)
+            }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let paint = |[r, g, b, a]: [u8; 4], under| {
+        mix(
+            [f64::from(r), f64::from(g), f64::from(b)],
+            f64::from(a) / 255.0,
+            under,
+        )
+    };
+    let Some(ground) = &desk.ground else {
+        return 0.0;
+    };
+    let mut least = f64::INFINITY;
+    for (nths, line) in surface.lines(1.0) {
+        let on = ground.behind_line(line, desk.glass.style == GlassStyle::Frost);
+        for (cell, needs) in on.into_iter().zip([3.0, 4.5, 4.5, 3.0]) {
+            let glass = mix(page, share, cell.map(f64::from));
+            for text in in_scene(desk.scene, &nths) {
+                let pair = if dark { text.dark } else { text.light };
+                let under = paint(pair.ground, glass);
+                let (one, two) = (light(paint(pair.ink, under)), light(under));
+                least = least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / needs);
+            }
+        }
+    }
+    least
+}
+
+fn widgets() -> Vec<Surface> {
+    WidgetKind::ALL
+        .into_iter()
+        .flat_map(|kind| SIZES.map(|size| (kind, size)))
+        .flat_map(|(kind, size)| {
+            places(size).into_iter().map(move |area| Surface {
+                shows: Shows::Widget(kind, size),
+                area,
+            })
+        })
+        .collect()
+}
+
+fn docks() -> Vec<Surface> {
+    let of = |kinds| Surface {
+        shows: Shows::Dock(kinds),
+        area: DOCK,
+    };
+    let mut docks = vec![of(Vec::new()), of(WidgetKind::ALL.to_vec())];
+    docks.extend(WidgetKind::ALL.map(|kind| of(vec![kind])));
+    docks
+}
+
+/// Each place with its own lines once: some widgets have the same.
+fn apart(surfaces: Vec<Surface>) -> Vec<Surface> {
+    let mut seen = std::collections::HashSet::new();
+    surfaces
+        .into_iter()
+        .filter(|surface| {
+            let lines = surface.lines(1.0).into_iter();
+            let lines = lines.map(|(nths, at)| (nths, [at.left, at.top, at.right, at.bottom]));
+            seen.insert(lines.collect::<Vec<_>>())
+        })
+        .collect()
+}
+
+/// How many surfaces have a line that can't be read, of how many, and the
+/// share of what it needs that the worst has.
+struct Found {
+    under: usize,
+    of: usize,
+    worst: (f64, String),
+}
+
+/// Every one of `surfaces`, in every style and tone, in `scene`.
+fn look_over(ground: &Ground, name: &str, scene: &'static str, surfaces: &[Surface]) -> Found {
+    let mut found = Found {
+        under: 0,
+        of: 0,
+        worst: (f64::INFINITY, String::new()),
+    };
+    for style in STYLES {
+        for tone in [ToneChoice::Auto, ToneChoice::Light, ToneChoice::Dark] {
+            let desk = desk(ground, style, tone, scene);
+            for surface in surfaces {
+                let look = desk.look(surface);
+                let ratio = faintest(&desk, surface, look);
+                found.of += 1;
+                found.under += usize::from(ratio < 1.0);
+                if ratio < found.worst.0 {
+                    let case =
+                        format!("{name}, {style:?}, {tone:?}, {scene}: {surface:?} {look:?}");
+                    found.worst = (ratio, case);
+                }
+            }
+        }
+    }
+    found
+}
+
+/// KD-049 and KD-054: every widget in every size and the dock with each of
+/// them, in every style, tone and Scene, over the tester's wallpapers.
+/// Each widget and size in one or two of the six places, by turns; and in the
+/// other Scenes, which are other accents on the same lines, a part of those.
+#[test]
+fn every_text_of_every_widget_reads_on_every_wallpaper() {
+    every_text_reads(5, 7);
+}
+
+#[test]
+#[ignore = "takes minutes: the full set, for once a night"]
+fn full_every_text_reads_in_every_place_and_scene() {
+    every_text_reads(1, 1);
+}
+
+fn every_text_reads(places: usize, scenes: usize) {
+    let widgets = widgets().into_iter().step_by(places);
+    let surfaces = apart(widgets.chain(docks()).collect());
+    let some: Vec<_> = surfaces.iter().step_by(scenes).cloned().collect();
+    let wallpapers = wallpapers();
+    let found: Vec<Found> = std::thread::scope(|scope| {
+        let scenes = SCENES.map(|scene| {
+            let surfaces = if scene == "desktop" { &surfaces } else { &some };
+            let wallpapers = &wallpapers;
+            scope.spawn(move || {
+                let over = wallpapers.iter();
+                over.map(|(name, ground)| look_over(ground, name, scene, surfaces))
+                    .collect::<Vec<_>>()
+            })
+        });
+        let looked = scenes.into_iter().map(std::thread::ScopedJoinHandle::join);
+        looked.flat_map(Result::unwrap_or_default).collect()
+    });
+    let of: usize = found.iter().map(|found| found.of).sum();
+    let looked = surfaces.len() + (SCENES.len() - 1) * some.len();
+    assert_eq!(of, wallpapers.len() * 12 * looked);
+    let under: usize = found.iter().map(|found| found.under).sum();
+    let worst = found
+        .into_iter()
+        .map(|found| found.worst)
+        .min_by(|one, two| one.0.total_cmp(&two.0));
+    assert_eq!(
+        under, 0,
+        "of {of} have a line that can't be read, the worst {worst:?}"
+    );
+}
+
+/// Where the desk's tone reads, nothing is touched: a widget looks as it did.
+#[test]
+fn a_widget_that_reads_keeps_the_desks_tone_and_the_plain_glass() {
+    for (value, tone) in [(255, Tone::Light), (0, Tone::Dark)] {
+        let ground = wallpaper(|_, _| [value; 3]);
+        for style in STYLES {
+            let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+            for surface in apart(widgets().into_iter().chain(docks()).collect()) {
+                let look = desk.look(&surface);
+                assert_eq!(look, TextLook { tone, guard: None }, "{surface:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_widget_over_the_other_half_takes_the_other_tone_before_any_guard() {
+    let (_, ground) = wallpapers().remove(3);
+    let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
+    let look = |top: i32| {
+        desk.look(&Surface {
+            shows: Shows::Widget(WidgetKind::Weather, WidgetSize::S),
+            area: Rect {
+                left: 100,
+                top,
+                right: 264,
+                bottom: top + 164,
+            },
+        })
+    };
+    // The dock is over the dark ground, so the desk is dark.
+    assert_eq!(desk.tone, Tone::Dark);
+    let plain = |tone| TextLook { tone, guard: None };
+    assert_eq!(look(800), plain(Tone::Dark));
+    assert_eq!(look(100), plain(Tone::Light));
+    // Over both, neither tone reads alone.
+    assert!(look(570).guard.is_some());
+}
+
+#[test]
+fn an_asked_tone_stays_and_only_the_widgets_that_need_it_get_guard() {
+    let (_, ground) = wallpapers().remove(3);
+    for (tone, bare, held) in [(ToneChoice::Dark, 800, 100), (ToneChoice::Light, 100, 800)] {
+        let desk = desk(&ground, GlassStyle::Clear, tone, "desktop");
+        let asked = Tone::from_dark(tone == ToneChoice::Dark);
+        for (top, guarded) in [(bare, false), (held, true), (570, true)] {
+            let look = desk.look(&Surface {
+                shows: Shows::Widget(WidgetKind::Calculator, WidgetSize::L),
+                area: Rect {
+                    left: 100,
+                    top,
+                    right: 264,
+                    bottom: top + 164,
+                },
+            });
+            assert_eq!(look.tone, asked, "{tone:?} at {top}");
+            assert_eq!(look.guard.is_some(), guarded, "{tone:?} at {top}");
+        }
+    }
+}
+
+/// The accent and a letter on a tile are fainter than the main ink: over this
+/// grey the main ink still reads and they don't.
+#[test]
+fn the_faintest_text_decides_and_not_the_main_ink() {
+    let glass = GlassSettings::default();
+    let cells = [[125; 3]];
+    let main = Pair {
+        ink: crate::tokens::INK_LIGHT,
+        ground: [0; 4],
+    };
+    let main = Text {
+        light: main,
+        dark: main,
+    };
+    let plain = |texts: &[Text]| text_look(glass, Tone::Light, &cells, texts).guard;
+    assert_eq!(plain(&[main]), None);
+    for (kind, size) in [
+        (WidgetKind::Calculator, WidgetSize::L),
+        (WidgetKind::QuickLauncher, WidgetSize::M),
+    ] {
+        assert!(plain(&Shows::Widget(kind, size).texts("desktop")).is_some());
+    }
+}
+
+#[test]
+fn an_unread_wallpaper_counts_as_both_bright_and_black() {
+    let texts = Shows::Dock(Vec::new()).texts("desktop");
+    let look = text_look(GlassSettings::default(), Tone::Dark, &[], &texts);
+    assert!(look.guard.is_some());
+}
+
+#[test]
+fn solid_and_windows_without_transparency_need_nothing() {
+    let (_, ground) = wallpapers().remove(4);
+    for (style, solid) in [(GlassStyle::Solid, false), (GlassStyle::Clear, true)] {
+        let desk = Desk {
+            solid,
+            ..desk(&ground, style, ToneChoice::Auto, "desktop")
+        };
+        for surface in widgets() {
+            let TextLook { tone, guard } = desk.look(&surface);
+            assert_eq!((tone, guard), (desk.tone, None));
+        }
+    }
+}
+
+#[test]
+fn a_scene_or_a_widget_it_does_not_know_counts_as_the_hardest() {
+    let one = Shows::Widget(WidgetKind::Calculator, WidgetSize::L);
+    assert_eq!(
+        one.texts("later").len(),
+        one.texts("desktop").len() * SCENES.len()
+    );
+    // One that was never drawn has them all, until readable.mjs runs again.
+    let unlisted = of_listed(&[], WidgetKind::AnalogClock, Place::Dock);
+    assert_eq!(unlisted, ALL);
+}
+
+/// A look is worked out once, and again only where something changed.
+#[test]
+fn a_look_is_kept_until_its_widget_or_the_desk_changes() {
+    let work = std::cell::Cell::new(0);
+    let look = |_: &Surface| {
+        work.set(work.get() + 1);
+        TextLook {
+            tone: Tone::Light,
+            guard: None,
+        }
+    };
+    let mut looks = Looks::new();
+    let mut surfaces = widgets()[..3].to_vec();
+    let worked = |surfaces: &[Surface], looks: &mut Looks| {
+        work.set(0);
+        let _ = looks.of(surfaces.to_vec(), look);
+        work.get()
+    };
+    assert_eq!(worked(&surfaces, &mut looks), 3);
+    assert_eq!(worked(&surfaces, &mut looks), 0);
+    // One is moved.
+    surfaces[1].area.left += 40;
+    assert_eq!(worked(&surfaces, &mut looks), 1);
+    // One is made larger.
+    surfaces[2].shows = Shows::Widget(WidgetKind::Date, WidgetSize::L);
+    assert_eq!(worked(&surfaces, &mut looks), 1);
+    // The wallpaper, the style or the tone changed.
+    looks.forget();
+    assert_eq!(worked(&surfaces, &mut looks), 3);
+}

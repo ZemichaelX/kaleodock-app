@@ -1,0 +1,132 @@
+// Beside the usual setup, with vitest.config.ts here: writes down every
+// face the widgets' and the popups' tests draw, at every step, with its kind. So the check of
+// what text is drawn on (scripts/readable.mjs) sees the paused, failed and
+// empty ones too, and a state someone adds with its test is seen by itself.
+import { appendFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, vi } from "vitest";
+
+/** One face: `kind` as the page names it, or its component where it was drawn without one. */
+export interface State {
+  kind: string | null;
+  component: string | null;
+  place: "S" | "M" | "L" | "dock" | "popup";
+  html: string;
+  /** A popup's own classes. */
+  root?: string;
+}
+
+/**
+ * The popups, by the test that draws them: what the core calls each
+ * (`tone::look_behind`), and its card's classes, for a test that draws only
+ * what is on it.
+ */
+const POPUPS: Record<string, readonly [kind: string, root: string]> = {
+  "clock/ClockFlyout": ["panel", "cc cc-clock"],
+  "control/ControlCenter": ["panel", "cc"],
+  "flyout/Flyout": ["tooltip", "tooltip"],
+  "menu/Menu": ["menu", "menu"],
+  "preview/Previews": ["previews", "previews"],
+  "search/Search": ["panel", "cc cc-search"],
+  "settings/SettingsWindow": ["settings", "kd-set"],
+  "tray/HiddenIcons": ["panel", "cc cc-hidden"],
+};
+
+interface Fiber {
+  return: Fiber | null;
+  type: unknown;
+  memoizedProps: Record<string, unknown> | null;
+}
+
+const out = join(process.env.READABLE_OUT ?? ".", `${String(process.pid)}.jsonl`);
+const seen = new Set<string>();
+
+function fiberOf(element: Element): Fiber | null {
+  const key = Object.keys(element).find((name) => name.startsWith("__reactFiber$"));
+  return key ? (element as unknown as Record<string, Fiber>)[key] ?? null : null;
+}
+
+/** What drew it: the kind it was asked for by, and its nearest component. */
+function drawnBy(element: Element): Pick<State, "kind" | "component"> {
+  let component: string | null = null;
+  for (let at = fiberOf(element); at; at = at.return) {
+    if (typeof at.type === "function") {
+      const { name } = at.type;
+      if (/(?:Widget|Tile|Clock|Number|Face)$/.test(name)) component ??= name;
+    }
+    const props = at.memoizedProps ?? {};
+    const item = (props.item ?? props.widget) as { kind?: unknown } | undefined;
+    const kind = typeof at.type === "string" ? undefined : (item?.kind ?? props.kind);
+    if (typeof kind === "string") return { kind, component };
+  }
+  return { kind: null, component };
+}
+
+function write(element: Element, place: State["place"], html: string) {
+  add({ ...drawnBy(element), place, html });
+}
+
+function add(state: State) {
+  const line = JSON.stringify(state);
+  if (seen.has(line)) return;
+  seen.add(line);
+  appendFileSync(out, `${line}\n`);
+}
+
+function lookAtPopups() {
+  const popup = POPUPS[/src\/(\w+\/\w+)\.test/.exec(expect.getState().testPath?.replaceAll("\\", "/") ?? "")?.[1] ?? ""];
+  if (!popup) return;
+  const [kind, root] = popup;
+  const cards = [...document.querySelectorAll(`.${root.split(" ")[0] ?? ""}`)];
+  for (const card of cards) add({ kind, component: null, place: "popup", html: card.innerHTML, root: card.className });
+  if (cards.length > 0) return;
+  for (const { innerHTML: html } of document.querySelectorAll("body > div")) if (html) add({ kind, component: null, place: "popup", html, root });
+}
+
+function look() {
+  lookAtPopups();
+  for (const element of document.querySelectorAll<HTMLElement>("[data-size]")) {
+    const place = element.dataset.size;
+    if ((place !== "S" && place !== "M" && place !== "L") || element.parentElement?.closest("[data-size]")) continue;
+    const frame = element.classList.contains("kd-widget");
+    write(frame ? (element.firstElementChild ?? element) : element, place, frame ? element.innerHTML : element.outerHTML);
+  }
+  for (const tile of document.querySelectorAll(".tile")) {
+    if (!tile.closest("[data-size]") && !tile.parentElement?.closest(".tile")) write(tile, "dock", tile.outerHTML);
+  }
+}
+
+/**
+ * Every test is at the same moment and draws the same lots, so a face that
+ * shows the time or an ID is the same one tomorrow.
+ */
+const RealDate = Date;
+const THEN = new RealDate(2026, 11, 5, 21, 27, 10).getTime();
+class Then extends RealDate {
+  constructor(...at: [] | ConstructorParameters<DateConstructor>) {
+    super(...((at.length === 0 ? [THEN] : at) as [number]));
+  }
+  static override now() {
+    return THEN;
+  }
+}
+
+function sameLots() {
+  let lots = 0;
+  vi.spyOn(crypto, "randomUUID").mockImplementation(() => {
+    lots += 1;
+    return `4f9d2c6e-8a1b-4d37-b5e0-${lots.toString(16).padStart(12, "0")}`;
+  });
+}
+
+let watch: MutationObserver | undefined;
+
+beforeEach(() => {
+  globalThis.Date = Then as DateConstructor;
+  sameLots();
+  watch?.disconnect();
+  watch = new MutationObserver(look);
+  watch.observe(document.body, { attributes: true, childList: true, subtree: true });
+});
+
+afterEach(look);

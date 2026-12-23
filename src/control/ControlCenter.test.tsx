@@ -37,7 +37,7 @@ const panel: PanelView = {
   kind: "control",
   tile: "wifi",
   keyboard: false,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
   stage: "show",
 };
 
@@ -258,11 +258,11 @@ describe("Panel", () => {
   });
 
   it("is a dialog in the tone the core picked, and Esc closes it", async () => {
-    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: true } } });
+    const core = fakeCore({ panel: { ...panel, look: { dark: true, guard: 68 } } });
     await mounted(core);
     const dialog = screen.getByRole("dialog", { name: "Control Center" });
     expect(dialog.dataset.tone).toBe("dark");
-    expect(dialog.dataset.guard).toBe("true");
+    expect(dialog.style.getPropertyValue("--kd-guard")).toBe("68%");
     fireEvent.keyDown(dialog, { key: "Escape" });
     expect(core.closePanel).toHaveBeenCalledWith(7);
   });
