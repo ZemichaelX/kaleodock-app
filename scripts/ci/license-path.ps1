@@ -1,30 +1,43 @@
-# The license path against a stand-in for the site (KD-017): a saved key
-# whose 30-day token ran out, with the trial long over, is checked with
-# the site and never taken for "the trial ended". Runs the bench build,
-# told to trust the stand-in's test key and to ask it, not kaleodock.com.
+# The license path against a stand-in for the site (KD-017, KD-035 to
+# KD-043): a paid key is never lost, never taken for "the trial ended", and
+# never makes the app ask the site or restart without a pause. Runs the
+# bench build, told to trust the stand-in's test key and to ask it, not
+# kaleodock.com. The stand-in sends the site's Date with every reply.
 #
-# Cases, each from a fresh license.json written as the app would have it
-# after 31 days offline:
-#   1. the site answers: the dock starts by itself, with no window;
-#      the new token is kept, so a second start with the site gone starts
-#      the dock straight away
-#   2. offline: the dock stays off and the taskbar stays on screen; the
-#      key is asked for again, and the dock starts by itself once the site
-#      answers
-#   3. the site says this PC isn't on the key: it is activated again
-#   4. the site says revoked: only then is the key gone
+# Each case starts from its own license.json; most are a paid key 31 days
+# offline with the trial long over. What the build before these fixes
+# (8aeb0f3) does in each:
+#    1. the site answers: the dock starts, the new token is kept. Passes
+#    2. offline, then online: starts by itself. Passes
+#    3. not_activated: the key goes and the window asks for it (KD-040).
+#       Fails: it activates again by itself
+#    4. revoked: only then is the key off. Passes
+#    5. the PC's clock 60 days ahead (KD-035). Fails: asks without a pause
+#    6. the clock 5 hours ahead, then put right (KD-042). Fails: the next
+#       try waits 5 hours
+#    7. 503. Passes: the pause was already there for a refusal
+#    8. device_limit (KD-039). Fails: "Connect once", no key field
+#    9. license.json cut in half (KD-037). Fails: a new trial, no key
+#   10. unreadable for one start (KD-037). Fails: written over
+#   11. a save that fails (KD-036). Fails: restarts without end
+#   12. an offline reinstall (KD-038). Can't fail: 8aeb0f3 has no uninstall
+#       marker; the bug was in the uninstall change it is merged with
+#   13. the token runs out while the dock runs, offline. Passes: KD-017
 param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Server,
     [Parameter(Mandatory)] [string]$OutDir
 )
 . (Join-Path $PSScriptRoot 'Kaleo.ps1')
+. (Join-Path $PSScriptRoot 'Win32.ps1')
+Add-Type -AssemblyName System.Drawing, UIAutomationClient, UIAutomationTypes
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $exe = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $port = 48123
 $answers = Join-Path $OutDir 'answer.txt'
 $serverLog = Join-Path $OutDir 'server.log'
 $license = Join-Path $script:DataDir 'license.json'
+$copy = Join-Path $script:DataDir 'license.copy.json'
 $guid = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Cryptography').MachineGuid
 
 $env:KALEO_BENCH_LICENSE_PUBLIC_KEY = (& $Server public-key).Trim()
@@ -72,18 +85,59 @@ function Stop-All {
         catch { Get-Docks | Stop-Process -Force }
     }
 }
-function Write-Stale {
+# license.json as `license_server state` writes it: a paid key 31 days
+# offline unless $Options say otherwise.
+function Write-State([string[]]$Options = @()) {
     Stop-All
-    Remove-Item $license -ErrorAction SilentlyContinue
+    Remove-Item $license, $copy -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force $script:DataDir | Out-Null
-    & $Server stale $guid $license
-    if ($LASTEXITCODE -ne 0) { throw 'the stale license.json was not written' }
+    & $Server state $guid $license @Options
+    if ($LASTEXITCODE -ne 0) { throw 'license.json was not written' }
 }
 function Start-Bench {
     $script:offset = Get-LogLength
     Start-Process -FilePath $exe | Out-Null
 }
 function Get-Since { Read-LogSince $script:offset }
+function Wait-Log([string]$Pattern, [int]$Seconds, [string]$What) {
+    Wait-Until -TimeoutMs ($Seconds * 1000) -What $What -Condition { (Get-Since) -match $Pattern } | Out-Null
+}
+function Wait-Dock([int]$Seconds, [string]$What) { Wait-Log 'dock_visible_ms=' $Seconds $What }
+function Get-Asked { @((Get-SiteLog) -split "`n" | Where-Object { $_ -match '^\w+ \w+' }) }
+
+# Over 12 s the site is asked once (a second try is 30 s later), and no
+# new copy of the app starts.
+function Assert-Quiet {
+    Start-Sleep -Seconds 12
+    $asked = (Get-Asked).Count
+    if ($asked -gt 2) { throw "the site was asked $asked times in 12 s" }
+    $restarts = [regex]::Matches((Get-Since), 'the dock starts\r?\n').Count
+    if ($restarts -gt 0) { throw "$restarts restarts in 12 s" }
+    Write-Host "quiet for 12 s: asked $asked time(s), no restart"
+}
+
+# What the license window shows, read as a screen reader reads it.
+function Assert-WindowSays([string]$Text) {
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Text)
+    Wait-Until -TimeoutMs 15000 -What "the license window saying: $Text" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+        if ($hwnd -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($hwnd)) { return $false }
+        $null -ne [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+    } | Out-Null
+    Write-Host "the window says: $Text"
+}
+$q = [char]0x2019 # the page's apostrophe
+
+# Whether everyone's right to read a file is taken away. It can still be
+# replaced, as a file that is only unreadable for a moment can.
+function Set-Readable([string[]]$Files, [bool]$Readable) {
+    foreach ($file in $Files) {
+        if ($Readable) { icacls $file /remove:d '*S-1-1-0' | Out-Null } else { icacls $file /deny '*S-1-1-0:(RD)' | Out-Null }
+        if ($LASTEXITCODE -ne 0) { throw "icacls failed on $(Split-Path $file -Leaf)" }
+    }
+}
+function Get-StateFiles { @($license, $copy | Where-Object { Test-Path $_ }) }
+
 function Assert-NeverEnded {
     $log = Get-Since
     if ($log -match 'trial is over') { throw "the saved key was taken for the trial's end" }
@@ -111,7 +165,7 @@ function Invoke-Case([string]$Name, [scriptblock]$Body) {
 }
 
 Invoke-Case '1. The site answers: the dock starts by itself, and the new token is kept' {
-    Write-Stale
+    Write-State
     Start-Site 'token'
     Start-Bench
     Wait-Until -TimeoutMs 45000 -What 'the dock started after the key checked out' -Condition { (Get-Since) -match 'dock_visible_ms=' } | Out-Null
@@ -128,7 +182,7 @@ Invoke-Case '1. The site answers: the dock starts by itself, and the new token i
 }
 
 Invoke-Case '2. Offline: the dock stays off, the taskbar stays, and the dock starts once the site answers' {
-    Write-Stale
+    Write-State
     Start-Bench
     Wait-Until -TimeoutMs 30000 -What 'the expired token noticed' -Condition { (Get-Since) -match "token can't be used" } | Out-Null
     Start-Sleep -Seconds 8
@@ -141,24 +195,164 @@ Invoke-Case '2. Offline: the dock stays off, the taskbar stays, and the dock sta
     Assert-NeverEnded
 }
 
-Invoke-Case '3. This PC is not on the key any more: it is activated again' {
-    Write-Stale
+Invoke-Case '3. This PC was taken off the key: the key goes, and only typing it brings it back' {
+    Write-State
+    # `reactivate`: an activation would work, so it must not be tried.
     Start-Site 'reactivate'
     Start-Bench
-    Wait-Until -TimeoutMs 45000 -What 'the dock started after activating again' -Condition { (Get-Since) -match 'dock_visible_ms=' } | Out-Null
-    $site = Get-SiteLog
-    if ($site -notmatch 'validate not_activated' -or $site -notmatch 'activate token') { throw "the key was not activated again: $site" }
-    Assert-NeverEnded
+    Wait-Log 'taken off the key' 30 'the key forgotten'
+    Start-Sleep -Seconds 3
+    if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started with no key' }
+    if ((Get-SiteLog) -match 'activate ') { throw "the key was activated again by itself: $(Get-SiteLog)" }
+    Assert-WindowSays 'This PC was taken off your license'
+    Assert-WindowSays 'Enter your license key to use Kaleo Dock here again.'
+    Assert-TaskbarSeen 'after the key went'
 }
 
 Invoke-Case '4. Revoked: only then is the key gone, and the dock stays off' {
-    Write-Stale
+    Write-State
     Start-Site 'revoked'
     Start-Bench
     Wait-Until -TimeoutMs 30000 -What 'the key turned off' -Condition { (Get-Since) -match 'turned the key off' } | Out-Null
     Start-Sleep -Seconds 3
     if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started on a revoked key' }
     Assert-TaskbarSeen 'after the key was revoked'
+}
+
+Invoke-Case '5. The clock 60 days ahead: one ask in 30 s, the window says the clock is wrong, then it starts by itself' {
+    Write-State
+    # The site 60 days behind this PC is this PC 60 days ahead of it,
+    # without moving the runner's own clock that far.
+    Start-Site 'token -5184000'
+    Start-Bench
+    Wait-Log 'clock is wrong' 30 'the wrong clock noticed'
+    Assert-Quiet
+    Assert-WindowSays "This PC${q}s clock is wrong"
+    Assert-WindowSays 'Set the date and time, then Kaleo Dock starts by itself.'
+    Assert-NeverEnded
+    Start-Site 'token'
+    Wait-Dock 45 'the dock started once the clocks agree'
+}
+
+Invoke-Case '6. The clock 5 hours ahead, then put right: the next try is 30 s away, not 5 hours' {
+    Write-State
+    $time = Get-Service w32time -ErrorAction SilentlyContinue
+    $ran = $time -and $time.Status -eq 'Running'
+    if ($ran) { Stop-Service w32time -Force }
+    $ahead = $false
+    try {
+        Set-Date -Adjust ([TimeSpan]::FromHours(5)) | Out-Null
+        $ahead = $true
+        Start-Bench
+        Wait-Log "the site wasn't reached" 30 'the first try, with no site'
+        Set-Date -Adjust ([TimeSpan]::FromHours(-5)) | Out-Null
+        $ahead = $false
+        Start-Site 'token'
+        Wait-Dock 45 'the dock started after the clock was put right'
+    } finally {
+        if ($ahead) { Set-Date -Adjust ([TimeSpan]::FromHours(-5)) | Out-Null }
+        if ($ran) { Start-Service w32time }
+    }
+}
+
+Invoke-Case '7. The site is down (503): one ask in 30 s, the key stays, then it starts by itself' {
+    Write-State
+    Start-Site 'unavailable'
+    Start-Bench
+    Wait-Log "didn't confirm the key" 30 'the first answer'
+    Assert-Quiet
+    Assert-WindowSays 'Checking your license'
+    Assert-NeverEnded
+    Start-Site 'token'
+    Wait-Dock 45 'the dock started once the site was back'
+}
+
+Invoke-Case '8. Reinstalled, and other PCs have every spot: the window says so, with the key field and Try again' {
+    Write-State 'token=none', 'uninstalled=yes'
+    Start-Site 'device_limit'
+    Start-Bench
+    Wait-Log "didn't confirm the key" 30 'the refusal'
+    Assert-Quiet
+    Assert-WindowSays 'Your key is on 3 other PCs'
+    Assert-WindowSays 'License key'
+    Assert-WindowSays 'Try again'
+    Assert-NeverEnded
+    Start-Site 'token'
+    Wait-Dock 45 'the dock started once a spot was free'
+}
+
+Invoke-Case '9. license.json cut in half: the second copy has the key' {
+    Write-State 'token=1728000', 'checked=5'
+    Start-Bench
+    Wait-Dock 30 'the dock started, licensed'
+    Stop-All
+    $bytes = [IO.File]::ReadAllBytes($license)
+    [IO.File]::WriteAllBytes($license, $bytes[0..([int]($bytes.Length / 2))])
+    Start-Bench
+    Wait-Dock 30 'the dock started again'
+    if ((Get-Since) -notmatch 'active on this PC') { throw 'the half file was taken for a new install' }
+}
+
+Invoke-Case '10. The files unreadable for one start: nothing is written over them, and the next start is licensed' {
+    Write-State 'token=1728000', 'checked=5'
+    Start-Bench
+    Wait-Dock 30 'the dock started, licensed'
+    Stop-All
+    $files = Get-StateFiles
+    $before = ($files | ForEach-Object { (Get-FileHash $_).Hash }) -join ' '
+    Set-Readable $files $false
+    try {
+        Start-Bench
+        Wait-Dock 40 'the dock started without its files'
+        Start-Sleep -Seconds 5
+        Stop-All
+    } finally { Set-Readable $files $true }
+    $after = ($files | ForEach-Object { (Get-FileHash $_).Hash }) -join ' '
+    if ($before -ne $after) { throw 'the good files were written over' }
+    Start-Bench
+    Wait-Dock 30 'the dock started with its files back'
+    if ((Get-Since) -notmatch 'active on this PC') { throw 'the key is gone' }
+}
+
+Invoke-Case '11. A save that fails: no restart until it works, and the site is asked once' {
+    Write-State
+    Start-Site 'token'
+    # Open without letting others replace it: readable, not writable.
+    $held = [IO.File]::Open($license, 'Open', 'Read', 'Read')
+    try {
+        Start-Bench
+        Wait-Log 'not saved' 30 'the failed save'
+        Assert-Quiet
+        Assert-WindowSays "Kaleo Dock can${q}t save your license"
+        Assert-WindowSays "Check that the disk isn${q}t full."
+        $asked = (Get-Asked).Count
+    } finally { $held.Dispose() }
+    Wait-Dock 45 'the dock started once the license was saved'
+    if ((Get-Asked).Count -ne $asked) { throw 'the site was asked again for a save that failed' }
+}
+
+Invoke-Case '12. Reinstalled offline: a key to check, never the end of the trial' {
+    Write-State 'token=none', 'uninstalled=yes'
+    Start-Bench
+    Wait-Log "token can't be used" 40 'the saved key waiting for the site'
+    Assert-NeverEnded
+    Assert-WindowSays 'Connect once to check your license'
+    Start-Site 'token'
+    Wait-Dock 45 'the dock started once the site answered'
+    if ((Get-SiteLog) -notmatch 'activate token') { throw 'the spot was not taken back' }
+}
+
+Invoke-Case '13. The token runs out while the dock runs, offline: the taskbar comes back, then the dock' {
+    Write-State 'token=40', 'checked=5'
+    Start-Bench
+    Wait-Dock 30 'the dock started, licensed'
+    Wait-Log 'the taskbar comes back' 60 'the token running out'
+    $script:offset = Get-LogLength
+    Wait-Log "token can't be used" 30 'the new copy with the license window'
+    Assert-TaskbarSeen 'after the token ran out'
+    Assert-WindowSays 'Connect once to check your license'
+    Start-Site 'token'
+    Wait-Dock 45 'the dock back once the site answered'
 }
 
 Remove-Item Env:\KALEO_BENCH_LICENSE_PUBLIC_KEY, Env:\KALEO_BENCH_LICENSE_API -ErrorAction SilentlyContinue

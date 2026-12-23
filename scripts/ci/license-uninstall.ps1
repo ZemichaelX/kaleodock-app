@@ -31,6 +31,7 @@ $key = 'KD-2345-6789-ABCD-EFGH'
 $oldToken = 'ci-old-token'
 $dayMs = 86400000
 $stateFile = Join-Path $script:DataDir 'license.json'
+$copyFile = Join-Path $script:DataDir 'license.copy.json'
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $folder = Join-Path $env:RUNNER_TEMP "license-api-$([guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $folder | Out-Null
@@ -112,7 +113,7 @@ try {
     Assert ($done.Code -eq 0 -and $done.Ms -lt 3000) "it ends at once ($($done.Ms) ms, code $($done.Code))"
     Assert (@(Get-Requests).Count -eq 0) 'nothing was asked'
     Assert ((Get-Content $stateFile -Raw) -eq $before) 'the trial is as it was'
-    Remove-Item $stateFile
+    Remove-Item $stateFile, $copyFile -ErrorAction SilentlyContinue
     $done = Invoke-Release
     Assert ($done.Code -eq 0 -and -not (Test-Path $stateFile)) 'with nothing saved, no trial is started'
 
@@ -185,8 +186,8 @@ try {
             $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
             $hwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($hwnd)
         } | Out-Null
-        Assert (Test-TaskbarVisible) 'the taskbar stays and the license window asks for a key'
-        Assert ($null -eq (Read-State).key) 'the key with no spot for this PC is forgotten'
+        Assert (Test-TaskbarVisible) 'the taskbar stays and the license window says the key is on other PCs'
+        Assert ((Read-State).key -eq $key) 'the key stays, for when a spot is free'
     } finally { Stop-Dock $script:dock $started }
 
     Write-Host '== the trial reminder on day 5'

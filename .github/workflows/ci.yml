@@ -424,20 +424,21 @@ jobs:
         run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
 
   license-path:
-    # KD-017: a saved key whose token ran out is checked with the site and
-    # never taken for the trial's end, online, offline, re-activated and
-    # revoked, against a stand-in for the site (license-path.ps1).
+    # A paid key is never lost, never taken for the trial's end, and never
+    # makes the app ask or restart without a pause: thirteen cases against a
+    # stand-in for the site (license-path.ps1).
     name: License path (stand-in site)
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Expired token, four ways
+      - name: The key against every answer, clock and file
         shell: pwsh
         run: |
           $bench = (Resolve-Path bench-build).Path
