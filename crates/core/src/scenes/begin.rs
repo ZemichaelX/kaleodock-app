@@ -19,7 +19,7 @@ const STEAM: &str = "Steam";
 
 impl SceneId {
     /// The apps it starts with, in dock order, by their names in the Start
-    /// menu: the same in every language.
+    /// menu, the same in every language ([`find`] has more ways).
     #[must_use]
     pub const fn starts_with_apps(self) -> &'static [&'static str] {
         match self {
@@ -52,37 +52,112 @@ impl SceneId {
 }
 
 impl Settings {
-    /// Gives the Scene that has just turned on for the first time its own
-    /// apps, of those `installed`, the Start menu's. With none of them it
-    /// keeps the Desktop's, which it was given. Returns how many it got.
-    pub fn start_pins(&mut self, installed: &[PinnedApp]) -> usize {
-        let Some(id) = self.scenes.on else {
-            return 0;
-        };
-        let own: Vec<PinnedApp> =
-            id.starts_with_apps()
-                .iter()
-                .filter_map(|name| {
-                    let app = installed.iter().find(|app| called(app, name))?;
-                    // The user's own pin of it goes first: its shortcut can
-                    // carry arguments.
-                    let pinned =
-                        self.apps.pinned.iter().find(|pin| {
-                            called(pin, name) || app.identity.belongs_to(&pin.identity)
-                        });
-                    Some(pinned.unwrap_or(app).clone())
-                })
-                .collect();
-        let many = own.len();
-        if many > 0 {
-            self.apps.pinned = own;
+    /// Whether a Scene still waits for its own apps ([`Scene::given`]).
+    #[must_use]
+    pub fn waits_for_apps(&self) -> bool {
+        let mut scenes = self.scenes.scenes.values();
+        scenes.any(|scene| scene.given.is_some())
+    }
+
+    /// The Start menu's apps are known, `installed`: every Scene that waited
+    /// for them gets its own of those, on or not. With none of them, or once
+    /// the user has changed its pins, it keeps what it has. Returns who got
+    /// how many.
+    ///
+    /// [`Scene::given`]: super::Scene::given
+    pub fn start_pins(&mut self, installed: &[PinnedApp]) -> Vec<(SceneId, usize)> {
+        let on = self.scenes.on;
+        let mut got = Vec::new();
+        for (&id, scene) in &mut self.scenes.scenes {
+            let Some(given) = scene.given.take() else {
+                continue;
+            };
+            let pins = if on == Some(id) {
+                &mut self.apps.pinned
+            } else if let Some(set) = &mut scene.set {
+                &mut set.pinned
+            } else {
+                continue;
+            };
+            if *pins != given {
+                continue;
+            }
+            let own = own_apps(id, installed, &given);
+            if !own.is_empty() {
+                got.push((id, own.len()));
+                *pins = own;
+            }
         }
-        many
+        got
     }
 }
 
+/// The apps of `id` that are `installed`. The user's own pin of one goes
+/// first: its shortcut can carry arguments.
+fn own_apps(id: SceneId, installed: &[PinnedApp], pinned: &[PinnedApp]) -> Vec<PinnedApp> {
+    let apps = id.starts_with_apps().iter();
+    apps.filter_map(|name| {
+        let app = find(installed, name)?;
+        let own = pinned
+            .iter()
+            .find(|pin| called(pin, name) || app.identity.belongs_to(&pin.identity));
+        Some(own.unwrap_or(app).clone())
+    })
+    .collect()
+}
+
+/// The app the Start menu calls `name`, first with that name alone, then
+/// with something in brackets behind it ("OBS Studio (64bit)"), then under
+/// any name, by its program or by the end of its AUMID. So "Notion Calendar"
+/// is never Notion.
+fn find<'a>(installed: &'a [PinnedApp], name: &str) -> Option<&'a PinnedApp> {
+    let by = |is: &dyn Fn(&PinnedApp) -> bool| installed.iter().find(|app| is(app));
+    by(&|app| app.name.trim().eq_ignore_ascii_case(name))
+        .or_else(|| by(&|app| called(app, name)))
+        .or_else(|| by(&|app| runs(app, program(name))))
+}
+
 fn called(app: &PinnedApp, name: &str) -> bool {
-    app.name.trim().eq_ignore_ascii_case(name)
+    without_brackets(&app.name).eq_ignore_ascii_case(name)
+}
+
+/// `name` without the bracketed part at its end.
+fn without_brackets(name: &str) -> &str {
+    let name = name.trim();
+    name.strip_suffix(')')
+        .and_then(|open| open.rsplit_once('('))
+        .map_or(name, |(before, _)| before.trim_end())
+}
+
+/// The program of the app the Start menu calls `name`, without ".exe".
+fn program(name: &str) -> &str {
+    match name {
+        CHROME => "chrome",
+        CODE => "Code",
+        OBS => "obs64",
+        // Discord, Figma, Notion, Spotify and Steam.
+        same => same,
+    }
+}
+
+/// Whether `app` starts `program`: its file has that name, or its AUMID
+/// ends in it. Discord and Figma have an updater for their file
+/// (`com.squirrel.Discord.Discord`), and an app from the Store has none
+/// (`SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify`).
+fn runs(app: &PinnedApp, program: &str) -> bool {
+    let file = app.identity.exe.as_ref().map(|exe| exe.to_string_lossy());
+    let file = file
+        .as_deref()
+        .and_then(|exe| exe.rsplit(['\\', '/']).next());
+    let stem = file
+        .and_then(|file| file.rsplit_once('.'))
+        .map(|(stem, _)| stem);
+    let id = app.identity.aumid.as_deref();
+    let end = id.and_then(|id| id.rsplit(['.', '!']).next());
+    [stem, end]
+        .iter()
+        .flatten()
+        .any(|one| one.eq_ignore_ascii_case(program))
 }
 
 #[cfg(test)]
@@ -156,6 +231,123 @@ mod tests {
         assert_eq!(names(&settings), ["Notion"]);
         settings.switch_scene(None, AREA, 0);
         assert_eq!(names(&settings), ["File Explorer", "spotify"]);
-        assert_eq!(settings.start_pins(&[app("Notion", "notion")]), 0);
+        assert_eq!(settings.start_pins(&[app("Notion", "notion")]), []);
+    }
+
+    fn program_at(name: &str, exe: &str) -> PinnedApp {
+        PinnedApp::listed(
+            name.into(),
+            format!(r"{{6D809377}}\{exe}"),
+            Some(exe.into()),
+        )
+    }
+
+    /// KD-082: Stream started without OBS, which its installer lists as
+    /// "OBS Studio (64bit)".
+    #[test]
+    fn an_app_is_found_with_a_bracketed_part_behind_its_name() {
+        let installed = [
+            program_at(
+                "OBS Studio (64bit)",
+                r"C:\Program Files\obs-studio\bin\64bit\other.exe",
+            ),
+            app("Discord Tools (beta)", "no"),
+        ];
+        let settings = begun(SceneId::Stream, &installed);
+        assert_eq!(names(&settings), ["OBS Studio (64bit)"]);
+        // The whole name goes first.
+        let both = [app("Notion (old)", "old"), app("Notion", "new")];
+        assert_eq!(names(&begun(SceneId::Night, &both)), ["Notion"]);
+        assert_eq!(without_brackets("(x)"), "");
+        assert_eq!(without_brackets("a) b"), "a) b");
+    }
+
+    /// KD-082, the second way: a renamed entry.
+    #[test]
+    fn an_app_is_found_by_its_program_under_any_name() {
+        let installed = [
+            program_at(
+                "Recording",
+                r"C:\Program Files\obs-studio\bin\64bit\OBS64.EXE",
+            ),
+            app("Voice", "com.squirrel.Discord.Discord"),
+            app("Beta voice", "com.squirrel.DiscordPTB.DiscordPTB"),
+            program_at(
+                "Browser",
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            ),
+            app("Music", "SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"),
+            program_at(
+                "Editor",
+                r"C:\Users\me\AppData\Local\Programs\Microsoft VS Code\Code.exe",
+            ),
+            program_at(
+                "Notes",
+                r"C:\Users\me\AppData\Local\Programs\Notion\Notion.exe",
+            ),
+            program_at("Dates", r"C:\Users\me\Notion Calendar\Notion Calendar.exe"),
+            app("Design", "com.squirrel.Figma.Figma"),
+            program_at("Games", r"C:\Program Files (x86)\Steam\steam.exe"),
+        ];
+        let start = |id| {
+            let mut settings = Settings::default();
+            settings.switch_scene(Some(id), AREA, 0);
+            settings.start_pins(&installed);
+            names(&settings).join(", ")
+        };
+        assert_eq!(start(SceneId::Stream), "Recording, Voice, Browser");
+        assert_eq!(start(SceneId::Game), "Games, Voice, Music");
+        assert_eq!(start(SceneId::Create), "Design, Browser, Music, Notes");
+        assert_eq!(start(SceneId::Code), "Editor, Browser, Notes, Music");
+    }
+
+    /// KD-083: a list that came late, or never in that run, used up the
+    /// Scene's first time.
+    #[test]
+    fn a_scene_waits_for_its_apps_until_the_start_menu_is_listed() -> Result<(), serde_json::Error>
+    {
+        let mut settings = Settings::default();
+        settings.apps.pinned = vec![app("File Explorer", "explorer")];
+        settings.switch_scene(Some(SceneId::Night), AREA, 0);
+        assert!(settings.waits_for_apps());
+        assert_eq!(
+            names(&settings),
+            ["File Explorer"],
+            "the Desktop's meanwhile"
+        );
+        // Off and on again, with another one new and a restart in between.
+        settings.switch_scene(Some(SceneId::Game), AREA, 0);
+        settings.switch_scene(None, AREA, 0);
+        let mut settings: Settings = serde_json::from_slice(&serde_json::to_vec(&settings)?)?;
+        settings.switch_scene(Some(SceneId::Night), AREA, 0);
+        assert!(settings.waits_for_apps());
+
+        let installed = [app("Notion", "notion"), app("Steam", "steam")];
+        let got = settings.start_pins(&installed);
+        assert_eq!(got, [(SceneId::Game, 1), (SceneId::Night, 1)]);
+        assert_eq!(names(&settings), ["Notion"]);
+        settings.switch_scene(Some(SceneId::Game), AREA, 0);
+        assert_eq!(names(&settings), ["Steam"], "put away when they came");
+        assert!(!settings.waits_for_apps());
+        Ok(())
+    }
+
+    #[test]
+    fn pins_the_user_changed_while_it_waited_stay() {
+        let mut settings = Settings::default();
+        settings.apps.pinned = vec![app("File Explorer", "explorer")];
+        settings.switch_scene(Some(SceneId::Night), AREA, 0);
+        settings.apps.pinned.push(app("Paint", "paint"));
+        assert_eq!(settings.start_pins(&[app("Notion", "notion")]), []);
+        assert_eq!(names(&settings), ["File Explorer", "Paint"]);
+        assert!(!settings.waits_for_apps(), "for good");
+    }
+
+    #[test]
+    fn an_empty_list_that_came_counts() {
+        let mut settings = begun(SceneId::Night, &[]);
+        assert!(!settings.waits_for_apps());
+        assert_eq!(settings.start_pins(&[app("Notion", "notion")]), []);
+        assert_eq!(names(&settings), ["File Explorer", "spotify"]);
     }
 }

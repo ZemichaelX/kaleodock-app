@@ -10,7 +10,7 @@
 //! ([`SceneQuiet`]).
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::Source;
@@ -44,9 +44,12 @@ pub(super) struct Now {
     pub fullscreen: bool,
 }
 
-/// It takes milliseconds; this is for a shell that hangs.
-const LIST_WAIT: Duration = Duration::from_secs(2);
+/// Listing the Start menu takes milliseconds. After this long the shell
+/// hangs, and the next switch may ask it again.
+const LIST_AGAIN: Duration = Duration::from_secs(30);
 
+/// Since when the Start menu is being listed.
+static LISTING: Mutex<Option<Instant>> = Mutex::new(None);
 static NOW: Mutex<Option<Now>> = Mutex::new(None);
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -78,6 +81,7 @@ pub fn view() -> ScenesView {
 /// Once, after the tray has started.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    crate::settings_write::look("scene: its first apps", list_apps_if_waited_for);
     if let Some(scene) = on() {
         info!(?scene, "scenes: on since last time");
     }
@@ -113,29 +117,60 @@ fn go(settings: &mut Settings, to: Option<SceneId>, area: (i32, i32)) -> bool {
     // isn't in the file yet.
     let many = new.map_or(0, SceneId::starts_with_many);
     let above = crate::widgets::take_numbers(settings.highest_widget(), many);
-    let switched = settings.switch_scene(to, area, above);
-    if switched && new.is_some() {
-        let own = settings.start_pins(&installed());
-        info!(own, "scenes: its first apps");
-    }
-    switched
+    settings.switch_scene(to, area, above)
 }
 
-/// The Start menu's apps, as pins. None if Windows takes too long: the
-/// settings' writer waits here, once for each Scene.
-fn installed() -> Vec<PinnedApp> {
-    let (send, listed) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let _com = crate::local::com::Com::enter();
-        let _ = send.send(shell::start_apps());
-    });
-    match listed.recv_timeout(LIST_WAIT) {
-        Ok(apps) => apps.into_iter().map(shell::StartApp::pin).collect(),
-        Err(err) => {
-            warn!(%err, "scenes: the Start menu's apps weren't listed");
-            Vec::new()
-        }
+/// Lists the Start menu's apps while a Scene that turned on for the first
+/// time waits for its own, on a thread of its own however long Windows
+/// takes, and then gives them. A list that didn't come leaves the Scene
+/// waiting, for the next switch or the next start.
+fn list_apps_if_waited_for(settings: &Settings) {
+    if !settings.waits_for_apps() {
+        return;
     }
+    {
+        let mut listing = LISTING.lock().unwrap_or_else(PoisonError::into_inner);
+        if listing.is_some_and(|since| since.elapsed() < LIST_AGAIN) {
+            return;
+        }
+        *listing = Some(Instant::now());
+    }
+    let spawned = std::thread::Builder::new()
+        .name("scene apps".into())
+        .spawn(|| {
+            let (apps, whole) = {
+                let _com = crate::local::com::Com::enter();
+                shell::list_start_apps()
+            };
+            *LISTING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+            if whole {
+                give_apps(apps.into_iter().map(shell::StartApp::pin).collect());
+            } else {
+                warn!("scenes: the Start menu's apps weren't listed");
+            }
+        });
+    if let Err(err) = spawned {
+        *LISTING.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        warn!(%err, "scenes: no thread to list the Start menu's apps");
+    }
+}
+
+/// Gives the Scenes that wait for them their own of `installed`.
+fn give_apps(installed: Vec<PinnedApp>) {
+    crate::settings_write::change_then(
+        "scene: its first apps",
+        move |settings| settings.start_pins(&installed),
+        |saved| match saved {
+            Ok((got, settings)) => {
+                info!(?got, "scenes: their first apps");
+                took(settings);
+                if got.iter().any(|(id, _)| settings.scenes.on == Some(*id)) {
+                    crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
+                }
+            }
+            Err(err) => warn!(%err, "scenes: their first apps weren't saved"),
+        },
+    );
 }
 
 /// Who wants another Scene.
@@ -323,6 +358,7 @@ fn show(settings: &Settings) {
     }
     took(settings);
     want_quiet();
+    list_apps_if_waited_for(settings);
 }
 
 /// settings.json changed, maybe by hand: the dock shows the pins it has for

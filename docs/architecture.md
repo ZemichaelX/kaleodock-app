@@ -1343,9 +1343,13 @@ and a toast and the Scenes page say so.
   start, which can take minutes, is not taken for the user's switch.
 - **The first time** a Scene turns on it gets what the site shows for it
   (`scenes/begin.rs`): its widgets, and in the dock its apps that the Start
-  menu lists, by name, with the user's own pin of one where there is one.
-  With none of them installed, or no list from Windows within 2 s, it keeps
-  a copy of the Desktop's.
+  menu lists, with the user's own pin of one where there is one. An app is
+  found by its name, by its name with something in brackets behind it ("OBS
+  Studio (64bit)"), or else by its program or AUMID. The Start menu is listed
+  on a thread of its own; until the list is there, the Scene has a copy of the
+  Desktop's apps and remembers it (`Scene::given`), also over a restart. It
+  gets its own once the list comes, unless the user has changed its pins by
+  then. With none of its apps installed it keeps the copy.
 - **Widget numbers** are given out by `widgets::take_numbers` alone, for the
   user's new widgets and for those a Scene starts with, so two made at the
   same moment never share one.

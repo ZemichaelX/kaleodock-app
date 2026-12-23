@@ -136,6 +136,8 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         # Its apps the Start menu lists, or else the Desktop's.
         $listed = @($apps[$scene[1]] | Where-Object { $_ -in $startMenu })
         $wanted = if ($listed) { $listed } else { $desktopPins }
+        # They come a moment after the switch, once Windows has listed them.
+        try { Wait-Until -What "$($scene[1])'s own apps" -Condition { $null -eq (Read-Settings).scenes.scenes.($scene[1]).given } | Out-Null } catch { }
         $pins = @((Read-Settings).apps.pinned | ForEach-Object name)
         Write-Host "  $($scene[1]) has: $($pins -join ', ')"
         Assert (($pins -join ',') -eq ($wanted -join ',')) "$($scene[1])'s dock should start with $($wanted -join ', ')"
