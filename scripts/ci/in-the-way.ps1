@@ -9,7 +9,7 @@
 # - it is back: the shadow is there again.
 #
 # The slide itself takes about 0.3 s (the Island's close spring, 640/50),
-# so "within 150 ms" is when it starts to leave.
+# so "within 150 ms" is when it starts to leave; it is gone within 600.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$Runs = 20,
@@ -23,6 +23,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 namespace KaleoCi {
 public static class InTheWay {
@@ -59,10 +60,39 @@ public static class InTheWay {
         }
         return true;
     }
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+    [DllImport("dwmapi.dll", EntryPoint = "DwmGetWindowAttribute")] static extern int DwmGetFrame(IntPtr hwnd, int attribute, out RECT value, int size);
+    // The classes of the windows on screen whose box overlaps this one.
+    public static string Over(int left, int top, int right, int bottom) {
+        var found = new StringBuilder();
+        EnumWindows((hwnd, data) => {
+            int cloaked;
+            RECT frame;
+            if (!IsWindowVisible(hwnd) || (DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0)) return true;
+            if (DwmGetFrame(hwnd, 9, out frame, 16) != 0) return true;
+            if (frame.Left >= right || frame.Right <= left || frame.Top >= bottom || frame.Bottom <= top) return true;
+            var name = new StringBuilder(128);
+            GetClassNameW(hwnd, name, 128);
+            found.Append(name).Append("; ");
+            return true;
+        }, IntPtr.Zero);
+        return found.ToString();
+    }
+    // The Windows key alone (0), or with another.
+    public static void WithWin(byte key) {
+        keybd_event(0x5B, 0, 1, UIntPtr.Zero);
+        if (key != 0) {
+            keybd_event(key, 0, 0, UIntPtr.Zero);
+            keybd_event(key, 0, 2, UIntPtr.Zero);
+        }
+        keybd_event(0x5B, 0, 3, UIntPtr.Zero);
+    }
     public static void Press(byte key) {
-        uint extended = key == 0x5B ? 1u : 0u;
-        keybd_event(key, 0, extended, UIntPtr.Zero);
-        keybd_event(key, 0, extended | 2, UIntPtr.Zero);
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
     }
 }
 }
@@ -117,7 +147,7 @@ function Assert-Between([double]$Ms, [double]$From, [double]$To, [string]$What) 
 
 function Assert-Gone([double[]]$Times, [string]$What) {
     Assert-Between $Times[0] 0 150 "$What`: the dock started to leave"
-    Assert-Between $Times[1] 0 1200 "$What`: the dock was gone"
+    Assert-Between $Times[1] 0 600 "$What`: the dock was gone"
 }
 
 function Assert-OnTop {
@@ -238,7 +268,7 @@ try {
     Test-Case 'The Windows key: it comes in over the window' {
         Assert-Gone (Cover-Dock) 'the window reached the dock'
         [KaleoCi.InTheWay]::Start()
-        [KaleoCi.InTheWay]::Press(0x5B)
+        [KaleoCi.InTheWay]::WithWin(0)
         try {
             $times = [KaleoCi.InTheWay]::Wait($false, 2000)
             Assert-Between $times[0] 0 600 'the dock started to come in'
@@ -254,6 +284,7 @@ try {
         $times = [KaleoCi.InTheWay]::Wait($true, 3000)
         # Windows sizes the window before it says so.
         Assert-Between $times[0] 0 400 'maximised: the dock started to leave'
+        Assert-Between $times[1] 0 850 'maximised: the dock was gone'
         # No room is kept, and nothing resizes when the dock comes in.
         $before = Get-FrameBounds $one
         if ($before.Bottom -lt $screenH) { throw "a maximised window ends at $($before.Bottom), not at the screen's edge $screenH" }
@@ -285,6 +316,22 @@ try {
         $times = [KaleoCi.InTheWay]::Wait($false, 4000)
         Assert-Between $times[0] 700 1200 'the second window moved off, the dock started to come back'
         $times[0]
+    }
+
+    # With nothing in the way, what the Windows key opens leaves the dock be.
+    # What came up is printed: a pane this Windows doesn't have proves
+    # nothing, and a new class name is the first thing to look for.
+    $panes = [ordered]@{ Start = 0; Search = 0x53; 'Quick settings' = 0x41; Notifications = 0x4E; 'Task view' = 0x09; Clipboard = 0x56; Widgets = 0x57 }
+    foreach ($pane in $panes.Keys) {
+        try {
+            Reset-Desktop
+            [KaleoCi.InTheWay]::WithWin([byte]$panes[$pane])
+            $stays = [KaleoCi.InTheWay]::Stays($false, 2000)
+            Write-Host "  $pane | over the dock: $([KaleoCi.InTheWay]::Over($glass.Left, $glass.Top, $glass.Right, $glass.Bottom))"
+            if (-not $stays) { throw "the dock left as Windows opened: $pane" }
+        } catch { $failures += "$_" }
+        [KaleoCi.InTheWay]::Press(0x1B)
+        Start-Sleep -Milliseconds 600
     }
 
     # Nothing moves: nothing may wake. Then the pointer alone, which
