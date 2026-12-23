@@ -144,6 +144,11 @@ pub enum Action {
     /// Turn Do Not Disturb on or off (Windows' own, through the same
     /// guarded path as the Control Center's tile).
     SetQuiet(bool),
+    /// The user said to keep Do Not Disturb on ("Keep it on"): it is
+    /// written down as their own switch at that moment, the way the
+    /// Control Center's tile does, so that no exit puts it back
+    /// (KD-108). Kaleo turned it on; from here it is the user's.
+    KeepQuiet,
     /// Pause what plays.
     PauseMusic,
     /// Play it again.
@@ -294,7 +299,15 @@ impl Moments {
                     self.ask(false, &mut actions);
                 }
             }
-            Event::KeepFocus => self.hand_over(),
+            Event::KeepFocus => {
+                // Only what Kaleo turned on needs writing down as the
+                // user's: what they had on themselves already is.
+                let was_ours = self.ours;
+                self.hand_over();
+                if was_ours && self.is_on() {
+                    actions.push(Action::KeepQuiet);
+                }
+            }
             Event::Switches(switches) => {
                 self.switches = switches;
                 self.forget_ended();
@@ -763,10 +776,24 @@ mod tests {
         let mut kept = afternoon();
         kept.on(clock(14 * 60, Some(review())));
         kept.on(Event::Quiet(true));
-        assert!(kept.on(Event::KeepFocus).is_empty());
+        // KD-108: it is written down as the user's own at that moment,
+        // or Quit would put back what Kaleo turned on.
+        assert_eq!(kept.on(Event::KeepFocus), [Action::KeepQuiet]);
+        // Windows answers to that (nothing changed): nothing more.
+        assert!(kept.on(Event::Quiet(true)).is_empty());
         // The meeting ends and it stays on: the user asked for that.
         assert!(kept.on(clock(15 * 60, None)).is_empty());
         assert!(kept.on(Event::Exit).is_empty());
+    }
+
+    #[test]
+    fn keep_it_on_writes_nothing_down_for_what_the_user_had_on_themselves() {
+        let mut moments = Moments::new(all_on());
+        moments.on(clock(13 * 60, None));
+        // Their own Do Not Disturb, on before the meeting.
+        moments.on(Event::Quiet(true));
+        assert!(moments.on(clock(14 * 60, Some(review()))).is_empty());
+        assert!(moments.on(Event::KeepFocus).is_empty());
     }
 
     #[test]

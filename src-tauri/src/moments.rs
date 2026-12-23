@@ -402,6 +402,12 @@ fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) {
                 info!(on, "moments: switching Do Not Disturb");
                 crate::tray::set_quiet_auto(on);
             }
+            Action::KeepQuiet => {
+                // As the tile's own switch: journaled as the user's, so
+                // every exit leaves it on (KD-108).
+                info!("moments: Do Not Disturb is the user's now; written down as their switch");
+                crate::tray::set_quiet(true);
+            }
             Action::PauseMusic => {
                 info!("moments: pausing the music for a call");
                 crate::now_playing::toggle();
