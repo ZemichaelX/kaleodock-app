@@ -114,6 +114,13 @@ impl<S: TaskbarShell, R: LogonRecovery> TaskbarGuard<S, R> {
         &self.shell
     }
 
+    /// Whether the user's own taskbar hides itself: an earlier session's
+    /// journal if there is one, else Windows now. `None` when unknown.
+    #[must_use]
+    pub fn user_autohide(&self) -> Option<bool> {
+        self.original_autohide().ok().map(|(autohide, _)| autohide)
+    }
+
     /// Takes the taskbar out of the way. The original state is on disk before
     /// the first change. On error the caller must call [`Self::restore`].
     pub fn hide(&self, mode: HideMode) -> Result<HideReport, GuardError> {

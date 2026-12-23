@@ -60,13 +60,6 @@ const MAX_PLACEMENTS: u32 = 30;
 /// the page draws there (magnified icons) shows and takes the pointer.
 const HOVER_ROOM_DIP: f64 = 16.0;
 const PLACEMENT_WINDOW: Duration = Duration::from_secs(10);
-/// The longest the UI waits for a taskbar change (Explorer answers each
-/// step, and applying auto-hide alone can take it up to 1 s); past it the
-/// dock goes on and hears when the change is done.
-const TASKBAR_WAIT: Duration = Duration::from_millis(750);
-/// At sign-out the taskbar must be back before the process is ended: this
-/// one waits longer. The watchdog puts it back if even that isn't enough.
-const EXIT_WAIT: Duration = Duration::from_secs(3);
 
 /// If the UI never says its gap animation ended (a hung web view), the dock
 /// window is shrunk back to its final size anyway after this long. The
@@ -229,6 +222,9 @@ struct DockController {
     /// shadow stays hidden until the page reports a frame drawn, so the
     /// dock never shows a shadow without its glass.
     reloading: bool,
+    /// When the taskbar's hide at start was sent to Explorer, until it has
+    /// finished: its start-up mark waits for it.
+    hide_sent: Option<Instant>,
     placements: u32,
     placement_window_start: Instant,
     raised: Raised,
@@ -258,6 +254,14 @@ enum Slide {
 
 /// How far the dock has come in taking the taskbar's place (the module
 /// doc's three steps).
+/// Which band the dock is placed by: asked of Explorer again (its answer
+/// comes later, [`ShellEvent::BandAnswered`]), or the one it has granted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Band {
+    Ask,
+    Granted,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Arrival {
     /// Not shown: the watchdog isn't up yet.
@@ -516,6 +520,7 @@ pub fn start(
         shadow_deferred: false,
         fullscreen: false,
         reloading: false,
+        hide_sent: None,
         placements: 0,
         placement_window_start: Instant::now(),
         raised: Raised::default(),
@@ -537,6 +542,12 @@ pub fn start(
         let _ = app.run_on_main_thread(|| with_dock(|dock| dock.on_watchdog_ready(false)));
         return Ok(());
     };
+    // The Explorer thread ending is handled as a lost watchdog: nothing
+    // may stay hidden without it.
+    let lost = app.clone();
+    shell_calls::on_lost(move || {
+        let _ = lost.run_on_main_thread(|| with_dock(DockController::on_watchdog_lost));
+    });
     let handle = app.clone();
     std::thread::Builder::new()
         .name("watchdog".into())
@@ -733,18 +744,14 @@ impl DockController {
         self.arrival = Arrival::TookOver;
         startup::mark("drawn_on_screen");
         crate::startup_step(crate::StartupStep::Painted);
-        let state = self.taskbar_call("hide the taskbar", TASKBAR_WAIT, move |taskbar| {
-            taskbar.hide(running)
+        // Marked and logged when Explorer has done it (`TaskbarSettled`).
+        self.hide_sent = Some(Instant::now());
+        self.taskbar_call("hide the taskbar", move |taskbar| {
+            let _ = taskbar.hide(running);
         });
-        startup::mark("taskbar_hidden");
-        info!(
-            startup_age_ms = kaleo_core::win::startup::process_age_ms(),
-            "the dock is on screen and drawn: taskbar hidden"
-        );
         crate::update::started();
-        if let Some(state) = state {
-            self.watch_taskbar(state);
-        }
+        // Asked for behind the hide, on the same thread: Explorer grants
+        // the band once the taskbar is gone.
         self.place();
         self.auto_hide(Event::Arrived);
         crate::shortcut::take_keys(&self.app);
@@ -762,39 +769,30 @@ impl DockController {
     fn on_watchdog_lost(&mut self) {
         self.rehide = None;
         crate::shortcut::give_back_keys();
-        self.taskbar_call("put the taskbar back", TASKBAR_WAIT, |taskbar| {
+        self.taskbar_call("put the taskbar back", |taskbar| {
             let _ = taskbar.restore();
         });
         self.place();
     }
 
-    /// Runs `change` on the taskbar from the Explorer thread, waiting at
-    /// most `wait`: Explorer answers each step, and a hung Explorer mustn't
-    /// freeze the dock. If it takes longer, the dock goes on, and is told
-    /// when it has finished ([`ShellEvent::TaskbarSettled`]).
-    fn taskbar_call<T: Send + 'static>(
-        &self,
-        what: &'static str,
-        wait: Duration,
-        change: impl FnOnce(&mut Taskbar) -> T + Send + 'static,
-    ) -> Option<T> {
+    /// Runs `change` on the taskbar from the Explorer thread, without
+    /// waiting: Explorer answers each step (applying auto-hide alone can
+    /// take it up to 1 s), and a slow or hung Explorer mustn't hold the
+    /// dock. When it has finished, the dock is told
+    /// ([`ShellEvent::TaskbarSettled`]) and logs how long Explorer took.
+    fn taskbar_call(&self, what: &'static str, change: impl FnOnce(&mut Taskbar) + Send + 'static) {
         let taskbar = Arc::clone(&self.taskbar);
         let dock = self.hwnd.0 as isize;
-        shell_calls::call(
-            what,
-            wait,
-            move || change(&mut lock(&taskbar)),
-            move |_| {
-                info!(
-                    what,
-                    "the taskbar change Explorer was slow to answer has finished"
-                );
-                shell_window::post(
-                    HWND(dock as *mut core::ffi::c_void),
-                    ShellEvent::TaskbarSettled,
-                );
-            },
-        )
+        shell_calls::send(what, move || {
+            let started = Instant::now();
+            change(&mut lock(&taskbar));
+            let explorer_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            info!(what, explorer_ms, "taskbar: Explorer has done it");
+            shell_window::post(
+                HWND(dock as *mut core::ffi::c_void),
+                ShellEvent::TaskbarSettled,
+            );
+        });
     }
 
     /// The taskbar's state, unless a change to it is still running.
@@ -814,7 +812,23 @@ impl DockController {
                 }
             }
             ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::FullscreenApp(true) if !kaleo_core::win::cover::shell_sees_fullscreen() => {
+                // Owner's PC on 5b3b640: after Windows took a Win+T, a
+                // plain window covered the dock until a display change
+                // put it back on top, with nothing logged.
+                warn!(
+                    "dock: Windows said a full-screen app opened, but it counts none; the dock stays on top"
+                );
+                self.keep_on_top();
+            }
+            ShellEvent::TaskbarInFront => {
+                if !self.fullscreen {
+                    info!("dock: Windows brought its own taskbar forward; the dock stays on top");
+                    self.keep_on_top();
+                }
+            }
             ShellEvent::FullscreenApp(open) => {
+                info!(open, "dock: a full-screen app opened or closed");
                 self.fullscreen = open;
                 crate::island::fullscreen(open);
                 crate::notifications::fullscreen(open);
@@ -828,17 +842,14 @@ impl DockController {
             ShellEvent::TaskbarCreated => {
                 info!("Explorer restarted; claiming the dock band again");
                 self.appbar = None;
-                let state = self.taskbar_call("hide the new taskbar", TASKBAR_WAIT, |taskbar| {
-                    taskbar.shell_started()
+                self.taskbar_call("hide the new taskbar", |taskbar| {
+                    let _ = taskbar.shell_started();
                 });
-                if let Some(state) = state {
-                    self.watch_taskbar(state);
-                }
                 self.place();
                 crate::tray_icons::rebind();
             }
             ShellEvent::Resumed => {
-                self.taskbar_call("hide the taskbar after sleep", TASKBAR_WAIT, |taskbar| {
+                self.taskbar_call("hide the taskbar after sleep", |taskbar| {
                     taskbar.reassert();
                 });
                 self.place();
@@ -852,16 +863,10 @@ impl DockController {
                 // may be ended as soon as this returns.
                 self.rehide = None;
                 crate::shortcut::give_back_keys();
-                self.taskbar_call("put the taskbar back", EXIT_WAIT, |taskbar| {
-                    let _ = taskbar.restore();
-                });
+                self.restore_before_the_end();
             }
-            ShellEvent::TaskbarSettled => {
-                if let Some(state) = self.taskbar_state() {
-                    self.watch_taskbar(state);
-                }
-                self.place();
-            }
+            ShellEvent::TaskbarSettled => self.on_taskbar_settled(),
+            ShellEvent::BandAnswered => self.place_by(Band::Granted),
             ShellEvent::SettingsChanged => {
                 // The wallpaper, the app theme, transparency effects or high
                 // contrast may have changed: the surfaces turn solid or back
@@ -898,6 +903,28 @@ impl DockController {
         }
     }
 
+    /// Sign-out or shutdown: the process may be ended as soon as the
+    /// message returns, so the restore is waited for (`app::restore_at_the_end`).
+    fn restore_before_the_end(&self) {
+        crate::app::restore_at_the_end(&self.taskbar);
+    }
+
+    /// A taskbar change sent to Explorer has finished.
+    fn on_taskbar_settled(&mut self) {
+        if let Some(sent) = self.hide_sent.take() {
+            startup::mark("taskbar_hidden");
+            info!(
+                startup_age_ms = kaleo_core::win::startup::process_age_ms(),
+                since_drawn_ms = u64::try_from(sent.elapsed().as_millis()).unwrap_or(u64::MAX),
+                "the dock is on screen and drawn: taskbar hidden"
+            );
+        }
+        if let Some(state) = self.taskbar_state() {
+            self.watch_taskbar(state);
+        }
+        self.place();
+    }
+
     /// Hooks the current taskbar window so we hear when Windows shows it.
     fn watch_taskbar(&mut self, state: TaskbarState) {
         let hidden_full = matches!(
@@ -929,18 +956,14 @@ impl DockController {
     /// Before the taskbar is hidden the band isn't asked for (Windows would
     /// put it above the taskbar): the dock goes where it will be once the
     /// taskbar is gone.
-    fn layout(&mut self) -> Option<Placed> {
+    fn layout(&mut self, band: Band) -> Option<Placed> {
         let Some((monitor, scale)) = primary_monitor() else {
             warn!("no primary monitor");
             return None;
         };
-        if self.appbar.is_none() {
-            match AppBar::register(self.hwnd, APPBAR_CALLBACK) {
-                Ok(appbar) => self.appbar = Some(appbar),
-                Err(err) => warn!(%err, "AppBar registration failed"),
-            }
-        }
-        let appbar = self.appbar.as_ref()?;
+        let appbar = self
+            .appbar
+            .get_or_insert_with(|| AppBar::register(self.hwnd, APPBAR_CALLBACK));
         // A dock that hides itself floats and reserves nothing, so windows
         // keep their size when it comes and goes.
         let hides = self.settings.hide == DockHide::Always;
@@ -949,10 +972,12 @@ impl DockController {
             self.settings.reserve_space && !hides,
             scale,
         );
-        let band = if self.arrival == Arrival::TookOver {
+        let band = if self.arrival != Arrival::TookOver {
+            kaleo_core::appbar::proposed_band(monitor, self.edge, layout.reserved())
+        } else if band == Band::Ask {
             appbar.reserve(self.edge, monitor, layout.reserved())
         } else {
-            kaleo_core::appbar::proposed_band(monitor, self.edge, layout.reserved())
+            appbar.granted(self.edge, monitor, layout.reserved())
         };
         Some(Placed {
             layout,
@@ -970,9 +995,22 @@ impl DockController {
     /// Puts the dock in its final place, ending any gap animation. Does
     /// nothing visible when nothing changed: the shell answers every move
     /// with a "position changed" that lands back here.
+    /// Puts the dock back at the top of the topmost windows.
+    fn keep_on_top(&self) {
+        if let Some(appbar) = &self.appbar {
+            appbar.set_topmost(true);
+        }
+    }
+
     fn place(&mut self) {
+        self.place_by(Band::Ask);
+    }
+
+    /// As [`Self::place`], with the band asked of Explorer again, or the
+    /// one it has granted (when its answer comes).
+    fn place_by(&mut self, band: Band) {
         let was_moving = self.moving.take().is_some();
-        let Some(placed) = self.layout() else {
+        let Some(placed) = self.layout(band) else {
             return;
         };
         // The band may be new although the dock stays where it is: that is
@@ -1082,7 +1120,7 @@ impl DockController {
             self.place();
             return;
         };
-        let Some(to) = self.layout() else {
+        let Some(to) = self.layout(Band::Ask) else {
             return;
         };
         // The window covers both places while the glass travels, then

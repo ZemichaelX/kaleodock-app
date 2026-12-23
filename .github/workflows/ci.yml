@@ -263,6 +263,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/covered.ps1 -Installer $installer
+      - name: Settings opens from the dock's menu
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/settings-opens.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -390,6 +396,34 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  clipboard:
+    # Copied texts stay in memory: a marker is copied with the widget out,
+    # then looked for in every file of the data folder (clipboard.ps1).
+    name: Clipboard history (no copied text on the disk)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Copy a marker, then look for it
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/clipboard.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/clipboard"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: clipboard
+          path: ${{ runner.temp }}/clipboard/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+
   quiet-stall:
     # Windows' service can take minutes to answer. Each case makes it wait
     # 120 s on cue, on a fresh runner so the runner's own stall can't get in
@@ -456,6 +490,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: Settings opens from the dock's menu
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/settings-opens.ps1 -Installer $installer
       - name: Other apps' tray icons, mirrored
         if: always()
         shell: pwsh

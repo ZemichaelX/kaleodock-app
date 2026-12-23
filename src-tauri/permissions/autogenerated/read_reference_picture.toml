@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-reference-picture"
+description = "Enables the read_reference_picture command without any pre-configured scope."
+commands.allow = ["read_reference_picture"]
+
+[[permission]]
+identifier = "deny-read-reference-picture"
+description = "Denies the read_reference_picture command without any pre-configured scope."
+commands.deny = ["read_reference_picture"]

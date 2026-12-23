@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-clips"
+description = "Enables the read_clips command without any pre-configured scope."
+commands.allow = ["read_clips"]
+
+[[permission]]
+identifier = "deny-read-clips"
+description = "Denies the read_clips command without any pre-configured scope."
+commands.deny = ["read_clips"]

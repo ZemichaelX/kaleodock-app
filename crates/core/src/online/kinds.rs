@@ -37,6 +37,41 @@ pub const fn owns(kind: WidgetKind) -> bool {
     )
 }
 
+/// What it is called in menus and by Narrator; empty for the other lanes'
+/// kinds, which `WidgetKind::name` lists.
+#[must_use]
+pub const fn name(kind: WidgetKind) -> &'static str {
+    use WidgetKind as K;
+    match kind {
+        K::GithubStreak => "GitHub streak",
+        K::GithubPulls => "GitHub PRs",
+        K::GithubChecks => "GitHub CI",
+        K::GithubStars => "GitHub stars",
+        K::LiveTimer => "Live timer",
+        K::Bitrate => "Bitrate",
+        K::DroppedFrames => "Dropped frames",
+        K::Recording => "Recording",
+        K::HourlyForecast => "Hourly forecast",
+        K::FiveDayForecast => "5-day forecast",
+        K::UvIndex => "UV index",
+        K::Wind => "Wind",
+        K::ExchangeRates => "Exchange rates",
+        K::CurrencyConverter => "Currency converter",
+        K::Headlines => "Headlines",
+        K::RssFeed => "RSS feed",
+        K::ReadLater => "Read later",
+        K::CalendarToday => "Calendar - Today",
+        K::WeekAgenda => "Week agenda",
+        K::JoinMeeting => "Join meeting",
+        K::OnThisDay => "On this day",
+        K::Latency => "Latency",
+        K::BuildStatus => "Build status",
+        K::VercelDeploys => "Vercel deploys",
+        K::NetlifyDeploys => "Netlify deploys",
+        _ => "",
+    }
+}
+
 /// Whether it has a dock tile. Every online widget is drawn with one
 /// (Figma's Size=Dock).
 #[must_use]

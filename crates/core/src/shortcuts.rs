@@ -82,6 +82,8 @@ pub enum Shortcut {
 #[allow(clippy::struct_excessive_bools)] // Independent keys.
 pub struct Held {
     pub win: bool,
+    /// The right Windows key is the one down (the left one isn't).
+    pub right_win: bool,
     pub shift: bool,
     pub ctrl: bool,
     pub alt: bool,
@@ -110,12 +112,47 @@ pub struct Keys {
     used: bool,
     /// The keys taken and not yet released, one bit per key ([`bit`]).
     taken: u16,
+    /// Where the hook's own count of the Windows keys and Windows' differed
+    /// since a Windows key last went down.
+    differed: Differed,
+}
+
+/// Where the hook's count of the Windows keys and Windows' own differed,
+/// counted between a Windows key's press and its release, for the log
+/// line at the release. It never says which keys.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Differed {
+    /// Windows had a Windows key down that the hook counted as up: Windows'
+    /// word decided and the shortcut was taken.
+    hook_had_it_up: u8,
+    /// The hook counted a Windows key down that Windows had up: the key
+    /// passed on.
+    hook_had_it_down: u8,
+}
+
+impl Differed {
+    /// How many shortcut presses Windows counted the Windows key down for
+    /// while the hook had it up.
+    #[must_use]
+    pub const fn hook_had_it_up(self) -> u8 {
+        self.hook_had_it_up
+    }
+
+    /// How many shortcut presses the hook counted the Windows key down for
+    /// while Windows had it up.
+    #[must_use]
+    pub const fn hook_had_it_down(self) -> u8 {
+        self.hook_had_it_down
+    }
 }
 
 impl Keys {
     /// One key event: virtual key `vk`, `up` for a release. `held` reads
     /// the keys Windows has down; it is asked only for a press that may be
-    /// a shortcut, or a Windows key that repeats.
+    /// a shortcut, or a Windows key that repeats. Whether a Windows key is
+    /// down is Windows' word at that moment, not the hook's own count: on
+    /// the owner's PC (5b3b640) every second Win+T and Win+B while the dock
+    /// held the keyboard reached Windows, and nothing was logged.
     pub fn key(&mut self, vk: u32, up: bool, held: impl FnOnce() -> Held) -> Verdict {
         if vk == VK_LWIN || vk == VK_RWIN {
             return self.win_key(vk == VK_LWIN, up, held);
@@ -132,15 +169,29 @@ impl Keys {
                 Verdict::Pass
             };
         }
-        if !self.win_down() {
-            return Verdict::Pass;
-        }
         let held = held();
         if !held.win {
-            // A Windows key's release went to a window the hook can't see
-            // (an administrator's): it is up.
-            *self = Self::default();
+            if self.win_down() {
+                // A Windows key's release went to a window the hook can't
+                // see (an administrator's): it is up.
+                let mut differed = self.differed;
+                differed.hook_had_it_down = differed.hook_had_it_down.saturating_add(1);
+                *self = Self {
+                    differed,
+                    ..Self::default()
+                };
+            }
             return Verdict::Pass;
+        }
+        if !self.win_down() {
+            // Windows has a Windows key down that the hook counted as up:
+            // Windows' word decides, and its release will be masked.
+            if held.right_win {
+                self.right_win = true;
+            } else {
+                self.left_win = true;
+            }
+            self.differed.hook_had_it_up = self.differed.hook_had_it_up.saturating_add(1);
         }
         if was_taken {
             // Held down: Windows repeats it. One press, one action.
@@ -162,8 +213,17 @@ impl Keys {
         self.used && self.win_down()
     }
 
-    fn win_down(self) -> bool {
+    /// Whether the hook counts a Windows key down.
+    #[must_use]
+    pub const fn win_down(self) -> bool {
         self.left_win || self.right_win
+    }
+
+    /// Where the hook's count and Windows' differed since a Windows key
+    /// last went down.
+    #[must_use]
+    pub const fn differed(self) -> Differed {
+        self.differed
     }
 
     fn win_key(&mut self, left: bool, up: bool, held: impl FnOnce() -> Held) -> Verdict {
@@ -186,6 +246,7 @@ impl Keys {
         if !self.win_down() {
             self.used = false;
             self.taken = 0;
+            self.differed = Differed::default();
         } else if !held().win {
             // Seen down, but Windows has it up: its release went to a
             // window the hook can't see. A fresh press.
@@ -335,6 +396,7 @@ mod tests {
 
     const WIN: Held = Held {
         win: true,
+        right_win: false,
         shift: false,
         ctrl: false,
         alt: false,
@@ -361,7 +423,7 @@ mod tests {
         assert_eq!(down(&mut keys, VK_2, WIN), app(2, AppKeys::Open));
         assert_eq!(up(&mut keys, VK_2), Verdict::Swallow);
         assert_eq!(up(&mut keys, VK_LWIN), Verdict::MaskThenPass);
-        assert_eq!(keys, Keys::default());
+        assert!(!keys.win_down() && !keys.needs_mask());
     }
 
     #[test]
@@ -422,6 +484,7 @@ mod tests {
             let mut keys = Keys::default();
             let held = Held {
                 win: true,
+                right_win: false,
                 shift,
                 ctrl,
                 alt,
@@ -506,7 +569,8 @@ mod tests {
         down(&mut keys, VK_LWIN, WIN);
         down(&mut keys, VK_2, WIN);
         assert_eq!(down(&mut keys, VK_2, Held::default()), Verdict::Pass);
-        assert_eq!(keys, Keys::default());
+        assert!(!keys.win_down() && !keys.needs_mask());
+        assert_eq!(keys.differed().hook_had_it_down(), 1);
         assert_eq!(up(&mut keys, VK_2), Verdict::Pass);
         assert_eq!(down(&mut keys, VK_1, Held::default()), Verdict::Pass);
         assert!(!keys.needs_mask());
@@ -524,21 +588,46 @@ mod tests {
     }
 
     #[test]
-    fn modifiers_are_read_only_when_they_matter() {
+    fn windows_is_asked_only_for_keys_that_may_be_shortcuts() {
         let mut keys = Keys::default();
         let asked = std::cell::Cell::new(0);
         let held = || {
             asked.set(asked.get() + 1);
-            WIN
+            Held::default()
         };
         keys.key(0x41, false, held);
-        keys.key(VK_1, false, held);
+        keys.key(0x41, true, held);
         keys.key(VK_LWIN, false, held);
-        assert_eq!(asked.get(), 0, "a key typed without the Windows key");
-        keys.key(0x41, false, held);
-        assert_eq!(asked.get(), 0, "Win+A is not ours");
+        assert_eq!(asked.get(), 0, "A, and a fresh Windows key press");
         keys.key(VK_1, false, held);
-        assert_eq!(asked.get(), 1);
+        keys.key(VK_T, false, held);
+        assert_eq!(asked.get(), 2, "a number and T, pressed");
+        keys.key(VK_1, true, held);
+        assert_eq!(asked.get(), 2, "a release");
+    }
+
+    /// The owner's PC on 5b3b640: the hook's count of the Windows key
+    /// differed from Windows' after a shortcut while the dock held the
+    /// keyboard, and every second Win+T and Win+B went to Windows. Windows'
+    /// word decides now, and the release is still masked.
+    #[test]
+    fn windows_word_decides_whether_the_windows_key_is_down() {
+        let mut keys = Keys::default();
+        // The hook never counted this press.
+        assert_eq!(down(&mut keys, VK_T, WIN), Verdict::Take(Shortcut::Apps));
+        assert_eq!(keys.differed().hook_had_it_up(), 1);
+        assert_eq!(up(&mut keys, VK_T), Verdict::Swallow);
+        assert_eq!(up(&mut keys, VK_LWIN), Verdict::MaskThenPass);
+        // The right key, likewise.
+        let right = Held {
+            right_win: true,
+            ..WIN
+        };
+        assert_eq!(down(&mut keys, VK_B, right), Verdict::Take(Shortcut::Tray));
+        assert_eq!(up(&mut keys, VK_RWIN), Verdict::MaskThenPass);
+        // A fresh press clears the count.
+        down(&mut keys, VK_LWIN, WIN);
+        assert_eq!(keys.differed(), Differed::default());
     }
 
     #[test]

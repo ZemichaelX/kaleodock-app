@@ -575,6 +575,42 @@ export const commands = {
 	/**  Joins a network by the settings Windows saved for it. */
 	joinNetwork: (profile: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("join_network", { profile }, options),
 	readDevices: (options?: InvokeOptions) => __TAURI_INVOKE<DevicesView_Serialize>("read_devices", undefined, options),
+	/**
+	 *  The containers on this PC, the running ones first; none if no engine
+	 *  answers. They are only read.
+	 */
+	readDocker: (options?: InvokeOptions) => __TAURI_INVOKE<ContainerView_Serialize[] | null>("read_docker", undefined, options),
+	readRuler: (options?: InvokeOptions) => __TAURI_INVOKE<MeasureView | null>("read_ruler", undefined, options),
+	/**
+	 *  Lets the user drag over something on the screen; `RulerChanged` says how
+	 *  large it is.
+	 */
+	measure: (options?: InvokeOptions) => __TAURI_INVOKE<void>("measure", undefined, options),
+	/**  Ruler's shortcut on or off. Whether it works now. */
+	armRuler: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("arm_ruler", { on }, options),
+	readReference: (options?: InvokeOptions) => __TAURI_INVOKE<ReferenceView_Serialize | null>("read_reference", undefined, options),
+	/**  A small copy of the picture, its longer side `side`, as a `data:` URL. */
+	readReferencePicture: (side: number, options?: InvokeOptions) => __TAURI_INVOKE<string | null>("read_reference_picture", { side }, options),
+	/**  Reference image's shortcut on or off. Whether it works now. */
+	armReference: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("arm_reference", { on }, options),
+	/**  Windows' own dialog for one picture. False when it can't be read. */
+	pickReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("pick_reference", undefined, options),
+	/**  Takes the picture just dropped. False when there was none. */
+	dropReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("drop_reference", undefined, options),
+	/**  Changes how the picture is shown. */
+	setReference: (to: ReferenceChange_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_reference", { to }, options),
+	/**  The files being written, the newest first, and then those done today. */
+	readExports: (options?: InvokeOptions) => __TAURI_INVOKE<ExportView_Serialize[]>("read_exports", undefined, options),
+	/**  The folders Export progress watches. */
+	readExportFolders: (options?: InvokeOptions) => __TAURI_INVOKE<ExportFolder[]>("read_export_folders", undefined, options),
+	/**  Windows' own dialog for one more folder to watch. */
+	addExportFolder: (options?: InvokeOptions) => __TAURI_INVOKE<void>("add_export_folder", undefined, options),
+	/**  Watches this folder no longer; nothing in it changes. */
+	removeExportFolder: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("remove_export_folder", { id }, options),
+	/**  Shows the file in its folder; without one, the first folder. */
+	showExport: (id: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_export", { id }, options),
+	/**  The user has seen that this one is done. */
+	dismissExport: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("dismiss_export", { id }, options),
 	/**  Connects or disconnects headphones or a speaker. */
 	linkDevice: (id: number, on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("link_device", { id, on }, options),
 	/**  Reads the counters and the driver; `apps` lists the busiest apps too. */
@@ -666,6 +702,34 @@ export const commands = {
 	 *  app ends. Whether Windows took it.
 	 */
 	setTheme: (dark: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("set_theme", { dark }, options),
+	/**  The state of the repositories these folders are in; git isn't run. */
+	readRepos: (folders: string[], options?: InvokeOptions) => __TAURI_INVOKE<(RepoView_Serialize | null)[]>("read_repos", { folders }, options),
+	/**  Lets the user pick a folder in Windows' own dialog. */
+	pickRepo: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("pick_repo", undefined, options),
+	/**  The programs that wait for connections. */
+	readPorts: (options?: InvokeOptions) => __TAURI_INVOKE<PortView_Serialize[]>("read_ports", undefined, options),
+	/**  Opens the page of a port on this PC in the browser. */
+	openPort: (port: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_port", { port }, options),
+	/**  What Claude Code used on this PC, from the logs it keeps itself. */
+	readClaude: (options?: InvokeOptions) => __TAURI_INVOKE<ClaudeView_Serialize>("read_claude", undefined, options),
+	/**
+	 *  What was copied while a Clipboard history widget is out, with all the
+	 *  words of `search` in it.
+	 */
+	readClips: (search: string, options?: InvokeOptions) => __TAURI_INVOKE<ClipsView>("read_clips", { search }, options),
+	/**  Puts one back on the clipboard, whole. Whether Windows took it. */
+	copyClip: (id: number, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("copy_clip", { id }, options),
+	/**  A pinned one stays when newer ones push the others out. */
+	pinClip: (id: number, pinned: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pin_clip", { id, pinned }, options),
+	/**
+	 *  Whether the clipboard history is paused, and nothing of what it holds:
+	 *  the widget library says what a waiting widget goes on doing.
+	 */
+	clipsPaused: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("clips_paused", undefined, options),
+	/**  Keeps nothing that is copied, until it is resumed. */
+	pauseClips: (paused: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("pause_clips", { paused }, options),
+	/**  Forgets all of them, the pinned ones too. */
+	clearClips: (options?: InvokeOptions) => __TAURI_INVOKE<void>("clear_clips", undefined, options),
 	/**
 	 *  A right-click on a widget's tile in the dock (or the menu key on it):
 	 *  "Unpin from dock", beside the tile (`anchor`, in the dock window).
@@ -750,10 +814,12 @@ export const events = {
 	alarmsRinging: makeEvent<AlarmsRinging, AlarmsRinging>("alarms-ringing"),
 	appIconsAdded: makeEvent<AppIconsAdded, AppIconsAdded>("app-icons-added"),
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
+	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
 	focusApps: makeEvent<FocusApps, FocusApps>("focus-apps"),
@@ -773,6 +839,8 @@ export const events = {
 	obsAccountChanged: makeEvent<ObsAccountChanged_Serialize, ObsAccountChanged_Deserialize>("obs-account-changed"),
 	panelChanged: makeEvent<PanelChanged_Serialize, PanelChanged_Deserialize>("panel-changed"),
 	previewChanged: makeEvent<PreviewChanged_Serialize, PreviewChanged_Deserialize>("preview-changed"),
+	referenceChanged: makeEvent<ReferenceChanged, ReferenceChanged>("reference-changed"),
+	rulerChanged: makeEvent<RulerChanged, RulerChanged>("ruler-changed"),
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
@@ -1103,6 +1171,66 @@ export type CityView = {
 	longitude: number | null,
 };
 
+/**  The five hours going on. */
+export type ClaudeBlockView = {
+	from: number | null,
+	to: number | null,
+	tokens: number | null,
+	cached: number | null,
+};
+
+/**  The tokens of a quarter of an hour. */
+export type ClaudeQuarterView = {
+	/**  ms since 1970. */
+	at: number | null,
+	tokens: number | null,
+	cached: number | null,
+};
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView = ClaudeView_Serialize | ClaudeView_Deserialize;
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView_Deserialize = {
+	found: boolean,
+	quarters: ClaudeQuarterView[],
+	block?: ClaudeBlockView | null,
+};
+
+/**  What Claude Code used on this PC over two weeks. */
+export type ClaudeView_Serialize = {
+	found: boolean,
+	quarters: ClaudeQuarterView[],
+	block: ClaudeBlockView | null,
+};
+
+/**  Something the user copied: the start of its text, to show. */
+export type ClipView = {
+	id: number,
+	text: string,
+	/**  There is more than the text here. */
+	cut: boolean,
+	/**  ms since 1970. */
+	at: number | null,
+	pinned: boolean,
+};
+
+/**
+ *  Something was copied, pinned, paused or cleared: `read_clips` again. It
+ *  says nothing of what.
+ */
+export type ClipsChanged = null;
+
+/**  Clipboard history, the last one first. It is only ever in memory. */
+export type ClipsView = {
+	paused: boolean,
+	/**  How many there are, found or not. */
+	kept: number,
+	/**  No more can be pinned. */
+	full: boolean,
+	clips: ClipView[],
+};
+
 /**  How the clock tile (Figma "Dock tile/Clock" 425:22900) writes the time. */
 export type ClockView = {
 	/**  The user's regional format, for `Intl` ("en-GB"). */
@@ -1110,6 +1238,43 @@ export type ClockView = {
 	hour12: boolean,
 	/**  "Show seconds on the clock". */
 	seconds: boolean,
+};
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView = ContainerView_Serialize | ContainerView_Deserialize;
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView_Deserialize = {
+	id: string,
+	name: string,
+	image: string,
+	/**  Docker Compose's project, and what it calls this one in it. */
+	project?: string | null,
+	service?: string | null,
+	running: boolean,
+	/**  The ports of this PC that lead to it. */
+	ports: number[],
+	/**  0 to 100 of all the PC's processors; none until it was read twice. */
+	cpu?: number | null,
+	/**  In bytes. */
+	memory?: number | null,
+};
+
+/**  A container of the Docker engine on this PC. */
+export type ContainerView_Serialize = {
+	id: string,
+	name: string,
+	image: string,
+	/**  Docker Compose's project, and what it calls this one in it. */
+	project: string | null,
+	service: string | null,
+	running: boolean,
+	/**  The ports of this PC that lead to it. */
+	ports: number[],
+	/**  0 to 100 of all the PC's processors; none until it was read twice. */
+	cpu: number | null,
+	/**  In bytes. */
+	memory: number | null,
 };
 
 /**  What is on Windows' drive. */
@@ -1527,6 +1692,54 @@ export type DownloadView_Serialize = {
  *  with `dragApp`, as `escape`).
  */
 export type DragEscape = null;
+
+/**  A folder that Export progress watches. */
+export type ExportFolder = {
+	id: string,
+	name: string,
+	gone: boolean,
+};
+
+/**  How far a file is that an app writes. */
+export type ExportState = "writing" | 
+/**  Not grown for ten seconds, and still open. */
+"paused" | "done";
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView = ExportView_Serialize | ExportView_Deserialize;
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView_Deserialize = {
+	id: number,
+	name: string,
+	bytes: number | null,
+	/**  Bytes a second; none until it can be told. */
+	speed?: number | null,
+	state: ExportState,
+	/**  Milliseconds since 1970; `ended` is 0 until it is done. */
+	started: number | null,
+	ended: number | null,
+	/**  Done, and the user has seen it. */
+	dismissed: boolean,
+};
+
+/**  A file that an app writes, or wrote today, in a watched folder. */
+export type ExportView_Serialize = {
+	id: number,
+	name: string,
+	bytes: number | null,
+	/**  Bytes a second; none until it can be told. */
+	speed: number | null,
+	state: ExportState,
+	/**  Milliseconds since 1970; `ended` is 0 until it is done. */
+	started: number | null,
+	ended: number | null,
+	/**  Done, and the user has seen it. */
+	dismissed: boolean,
+};
+
+/**  A file, or a folder that is watched, changed: `read_exports` again. */
+export type ExportsChanged = null;
 
 /**  What an address the user typed led to. */
 export type FeedFound = { result: "feed"; url: string; title: string } | 
@@ -2751,6 +2964,12 @@ export type ListedAppView = {
 	pinned: boolean,
 };
 
+/**  What Ruler measured last, in pixels. */
+export type MeasureView = {
+	width: number,
+	height: number,
+};
+
 /**  A media button in the Now playing widget. */
 export type MediaButton = "previous" | "playPause" | "next";
 
@@ -3425,6 +3644,39 @@ export type PlayedView_Serialize = {
 	times: TimesView[],
 };
 
+export type PortKind = "web" | "database" | "other";
+
+/**  A program that waits for connections. */
+export type PortView = PortView_Serialize | PortView_Deserialize;
+
+/**  A program that waits for connections. */
+export type PortView_Deserialize = {
+	port: number,
+	pid: number,
+	program: string,
+	runs?: string | null,
+	project?: string | null,
+	/**  When it was started, ms since 1970. */
+	since?: number | null,
+	kind: PortKind,
+	dev: boolean,
+	windows: boolean,
+};
+
+/**  A program that waits for connections. */
+export type PortView_Serialize = {
+	port: number,
+	pid: number,
+	program: string,
+	runs: string | null,
+	project: string | null,
+	/**  When it was started, ms since 1970. */
+	since: number | null,
+	kind: PortKind,
+	dev: boolean,
+	windows: boolean,
+};
+
 /**  Windows' power mode (Settings, Power). */
 export type PowerModeView = "bestPowerEfficiency" | "balanced" | "bestPerformance";
 
@@ -3531,6 +3783,125 @@ export type RecycleBinView_Serialize = {
 	latest: BinFileView[],
 };
 
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange = ReferenceChange_Serialize | ReferenceChange_Deserialize;
+
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange_Deserialize = {
+	opacity?: number | null,
+	through?: boolean | null,
+	top?: boolean | null,
+	shown?: boolean | null,
+};
+
+/**  How the picture is shown; what is null stays as it is. */
+export type ReferenceChange_Serialize = {
+	opacity: number | null,
+	through: boolean | null,
+	top: boolean | null,
+	shown: boolean | null,
+};
+
+/**  The picture or how it is shown changed: `read_reference` again. */
+export type ReferenceChanged = null;
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView = ReferenceView_Serialize | ReferenceView_Deserialize;
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView_Deserialize = {
+	/**  The file's name without its ending; none until one was picked. */
+	name?: string | null,
+	/**  Another one for another file, for `read_reference_picture`. */
+	key: string,
+	/**  15 to 100. */
+	opacity: number,
+	/**  Clicks go to what is under it. */
+	through: boolean,
+	/**  Above every other window. */
+	top: boolean,
+	/**  On the screen now. */
+	shown: boolean,
+};
+
+/**  Reference image, as it is shown now. */
+export type ReferenceView_Serialize = {
+	/**  The file's name without its ending; none until one was picked. */
+	name: string | null,
+	/**  Another one for another file, for `read_reference_picture`. */
+	key: string,
+	/**  15 to 100. */
+	opacity: number,
+	/**  Clicks go to what is under it. */
+	through: boolean,
+	/**  Above every other window. */
+	top: boolean,
+	/**  On the screen now. */
+	shown: boolean,
+};
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView = RepoChangeView_Serialize | RepoChangeView_Deserialize;
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView_Deserialize = {
+	path: string,
+	added?: number | null,
+	removed?: number | null,
+};
+
+/**  A file that isn't as in the last commit; no lines for a picture. */
+export type RepoChangeView_Serialize = {
+	path: string,
+	added: number | null,
+	removed: number | null,
+};
+
+/**  The commit a repository is at. */
+export type RepoCommitView = {
+	title: string,
+	author: string,
+	/**  By the one the repository's settings name. */
+	mine: boolean,
+	/**  ms since 1970. */
+	at: number | null,
+};
+
+/**  A folder git keeps track of. */
+export type RepoView = RepoView_Serialize | RepoView_Deserialize;
+
+/**  A folder git keeps track of. */
+export type RepoView_Deserialize = {
+	name: string,
+	branch: string,
+	/**  Not on any branch. */
+	loose: boolean,
+	/**  What it is compared with. */
+	base?: string | null,
+	ahead?: number | null,
+	behind?: number | null,
+	/**  None when the folder is too big to look through. */
+	changed?: number | null,
+	files: RepoChangeView_Deserialize[],
+	last?: RepoCommitView | null,
+};
+
+/**  A folder git keeps track of. */
+export type RepoView_Serialize = {
+	name: string,
+	branch: string,
+	/**  Not on any branch. */
+	loose: boolean,
+	/**  What it is compared with. */
+	base: string | null,
+	ahead: number | null,
+	behind: number | null,
+	/**  None when the folder is too big to look through. */
+	changed: number | null,
+	files: RepoChangeView_Serialize[],
+	last: RepoCommitView | null,
+};
+
 /**  A sound a widget has coming. */
 export type RingView = {
 	/**  Milliseconds since 1970. */
@@ -3564,6 +3935,9 @@ export type RouterView_Deserialize = {
 export type RouterView_Serialize = {
 	ms: number | null,
 };
+
+/**  The user measured something. */
+export type RulerChanged = MeasureView;
 
 /**  A screen whose brightness can be set (Brightness). */
 export type ScreenView = {
@@ -4396,7 +4770,7 @@ export type WeatherView_Serialize = {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress";
 
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";

@@ -4,7 +4,7 @@ import type { KeepAwakeView, WidgetKind } from "../ipc/bindings";
 import { LOCAL, worksUnseen } from "../widgets/local/registry";
 import type { AlarmAnswer } from "../widgets/local/core";
 import type { LocalKind } from "../widgets/local/registry";
-import type { LibraryCore, LibraryView } from "./core";
+import type { Doing, LibraryCore, LibraryView } from "./core";
 import { goesOn } from "./live";
 import { Waiting } from "./Waiting";
 
@@ -48,7 +48,7 @@ function viewOf(kind: WidgetKind): LibraryView {
   };
 }
 
-async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: false, offAt: null }) {
+async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: false, offAt: null }, more: Partial<Pick<Doing, "readSleep" | "readQuietUntil" | "clips">> = {}) {
   const heard: { tell?: (view: KeepAwakeView) => void; answer?: (answer: AlarmAnswer) => void } = {};
   const core = {
     place: vi.fn<LibraryCore["place"]>(() => Promise.resolve({ kind: "placed" })),
@@ -62,6 +62,9 @@ async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: fal
         },
       },
       readWarm: () => Promise.resolve(warm),
+      readSleep: undefined,
+      readQuietUntil: undefined,
+      clips: undefined,
       alarm: {
         stop: vi.fn(() => Promise.resolve()),
         snooze: vi.fn(() => Promise.resolve()),
@@ -71,6 +74,7 @@ async function show(kind: WidgetKind, keepAwake = awake(false), warm = { on: fal
           return Promise.resolve(() => undefined);
         },
       },
+      ...more,
     },
   };
   render(<Waiting view={viewOf(kind)} core={core} onEmptied={() => undefined} />);
@@ -221,6 +225,45 @@ describe("What a waiting widget goes on doing", () => {
     keep("kd.water.0", { glass: 250, goal: 1, sound: true, drunk: [NOW - MINUTE] });
     await show("water");
     expect(title()).toBe("Water");
+  });
+
+  it("says when the sleep timer pauses the music, until it has", async () => {
+    const on = { from: NOW, to: NOW + 30 * MINUTE };
+    await show("sleepTimer", undefined, undefined, { readSleep: () => Promise.resolve({ on, minutes: 30, fade: true, keptOn: null }) });
+    expect(title()).toBe("sleepTimer: pauses the music at 13:30");
+    await later(30 * MINUTE + 100);
+    expect(title()).toBe("sleepTimer");
+  });
+
+  it("says when Do not disturb ends, and nothing for one without an end", async () => {
+    await show("doNotDisturb", undefined, undefined, { readQuietUntil: () => Promise.resolve({ until: { from: NOW, to: NOW + 60 * MINUTE } }) });
+    expect(title()).toBe("doNotDisturb: on until 14:00");
+    cleanup();
+    await show("doNotDisturb", undefined, undefined, { readQuietUntil: () => Promise.resolve({ until: null }) });
+    expect(title()).toBe("doNotDisturb");
+  });
+
+  it("says whether what is copied is kept", async () => {
+    let paused = false;
+    let tell = () => undefined as unknown;
+    const clips: Doing["clips"] = {
+      paused: () => Promise.resolve(paused),
+      listen: (hear) => {
+        tell = hear;
+        return Promise.resolve(() => undefined);
+      },
+    };
+    await show("clipboardHistory", undefined, undefined, { clips });
+    expect(title()).toBe("clipboardHistory: keeps what you copy");
+    paused = true;
+    tell();
+    await later(0);
+    expect(title()).toBe("clipboardHistory: paused");
+  });
+
+  it.each(["recentlyPlayed", "sessionTimer", "gameLibrary", "screenTime", "quickLauncher", "exportProgress", "liveTimer"] as const)("says that the core goes on with %s", async (kind) => {
+    await show(kind);
+    expect(title()).toMatch(/: (?:notes|counts|watches) /);
   });
 
   it("has words for every local widget that works unseen", () => {

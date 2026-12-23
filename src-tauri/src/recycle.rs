@@ -10,9 +10,9 @@
 //! grown [`plan::RECYCLE_ABOVE`] past where it settled, every page goes to
 //! `about:blank` and the app ends the old process. Leaving alone never ends
 //! it: a blank page stays in the process it left, and with one shared
-//! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Each
-//! page then loads again in a new process and asks the core for its state,
-//! as on any load. Windows stay shown or hidden as they were. WebView2
+//! renderer (`dock::SHARED_RENDERER`) there is no other to move to. Once
+//! every page has heard the old process end ([`page_told`]), each loads
+//! again in a new process and asks the core for its state, as on any load. Windows stay shown or hidden as they were. WebView2
 //! reports the ended process to every web view; only the exact processes
 //! the recycle ended, with its exit code, are its own and never count as
 //! crashes (`page_crash::recycle_ends`, `kaleo_core::page_crash::whose`).
@@ -69,6 +69,9 @@ static SETTLED: AtomicU64 = AtomicU64::new(0);
 static RUNNING: AtomicBool = AtomicBool::new(false);
 /// While the pages are blank: tells the recycle the dock is back in sight.
 static BACK: Mutex<Option<mpsc::UnboundedSender<Ended>>> = Mutex::new(None);
+/// While the pages are blank: tells the recycle a web view heard its page
+/// process end ([`page_told`]).
+static TOLD: Mutex<Option<mpsc::UnboundedSender<String>>> = Mutex::new(None);
 /// The pages that went blank and where each was, until they load again.
 /// Main thread.
 static LEFT: Mutex<Vec<(String, Url)>> = Mutex::new(Vec::new());
@@ -83,6 +86,9 @@ const UI_WAIT: Duration = Duration::from_secs(2);
 const AFTER_WAIT: Duration = Duration::from_secs(3);
 /// How long the recycle waits for the reloaded dock page to draw.
 const DRAW_WAIT: Duration = Duration::from_secs(10);
+/// How long, once the old process is gone, the recycle waits for every page
+/// that left to hear it end before the pages load again.
+const TOLD_WAIT: Duration = Duration::from_secs(2);
 
 /// What the wait for the old process heard.
 #[derive(Debug, Clone, Copy)]
@@ -349,6 +355,7 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
     // process id used again later can't be mistaken for them.
     watch_exit(&old, tell.clone(), ending)?;
     *BACK.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+    let heard = listen_for_reports();
     let on_ui = app.clone();
     let blanked = on_main(app, move || blank_all(&on_ui), UI_WAIT).await;
     let waited = match blanked {
@@ -360,13 +367,17 @@ async fn recycle(app: &AppHandle, overrides: Overrides) -> Result<(), &'static s
             crate::page_crash::recycle_ends(&old);
             let _ = end.send(());
             let seen = !overrides.any_sight && !sight_now().0.unseen();
-            Some(wait_gone(told, seen).await)
+            let waited = wait_gone(told, seen).await;
+            if waited.gone {
+                reports_heard(heard).await;
+            }
+            Some(waited)
         }
         // The pages may not have left: the process isn't ended (dropping
         // `end` lets the wait go).
         None => None,
     };
-    BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
+    stop_listening();
     let (drew, drawn) = oneshot::channel();
     *DREW.lock().unwrap_or_else(PoisonError::into_inner) = Some(drew);
     // Every page that left goes back, whatever happened. If the UI thread
@@ -451,6 +462,59 @@ async fn wait_gone(mut told: mpsc::UnboundedReceiver<Ended>, seen: bool) -> Wait
             }
             Ok(None) | Err(_) => return Waited { gone: false, seen },
         }
+    }
+}
+
+/// A web view heard its page process end (`page_crash`). While the pages
+/// are blank, the recycle waits for every page that left to hear it.
+pub fn page_told(label: &str) {
+    if let Some(tell) = TOLD.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        let _ = tell.send(label.to_owned());
+    }
+}
+
+fn listen_for_reports() -> mpsc::UnboundedReceiver<String> {
+    let (tell, heard) = mpsc::unbounded_channel();
+    *TOLD.lock().unwrap_or_else(PoisonError::into_inner) = Some(tell);
+    heard
+}
+
+fn stop_listening() {
+    BACK.lock().unwrap_or_else(PoisonError::into_inner).take();
+    TOLD.lock().unwrap_or_else(PoisonError::into_inner).take();
+}
+
+/// Waits, up to [`TOLD_WAIT`], until every page that left has heard its
+/// old process end, so each report finds its page still blank and leaves
+/// it to the recycle. WebView2 tells the web views on the UI thread some
+/// time after the process has gone; loading the pages first (CI on 5b3b640
+/// and 503050a) loaded every page twice, and judged each report beside the
+/// recycle.
+async fn reports_heard(mut heard: mpsc::UnboundedReceiver<String>) {
+    let mut waiting: Vec<String> = LEFT
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|(label, _)| label.clone())
+        .collect();
+    let pages = waiting.len();
+    let started = Instant::now();
+    let deadline = tokio::time::Instant::now() + TOLD_WAIT;
+    while !waiting.is_empty() {
+        match tokio::time::timeout_at(deadline, heard.recv()).await {
+            Ok(Some(label)) => waiting.retain(|left| *left != label),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    let ms = started.elapsed().as_millis();
+    if waiting.is_empty() {
+        info!(pages, ms, "memory: every page heard its old process end");
+    } else {
+        warn!(
+            unheard = ?waiting,
+            ms,
+            "memory: not every page heard its old process end; the pages load again"
+        );
     }
 }
 

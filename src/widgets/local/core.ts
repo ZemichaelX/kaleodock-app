@@ -389,6 +389,29 @@ export interface FileEntry {
   gone: boolean;
 }
 
+/** A file that an app writes, or wrote today, in a watched folder. */
+export interface Export {
+  id: number;
+  name: string;
+  bytes: number;
+  /** Bytes a second; null until it can be told. */
+  speed: number | null;
+  /** Paused: not grown for ten seconds, and still open. */
+  state: "writing" | "paused" | "done";
+  started: number;
+  /** 0 until it is done. */
+  ended: number;
+  /** Done, and the user has seen it. */
+  dismissed: boolean;
+}
+
+export interface ExportFolder {
+  id: string;
+  name: string;
+  /** Moved, deleted, or on a drive that is away. */
+  gone: boolean;
+}
+
 /** A download a browser is still writing. */
 export interface FilePart {
   id: string;
@@ -445,7 +468,146 @@ export interface Found {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
+/** Something the user copied (src-tauri/src/local/clips): the start of its text. */
+export interface Clip {
+  id: number;
+  text: string;
+  /** There is more than the text here. */
+  cut: boolean;
+  at: number;
+  pinned: boolean;
+}
+
+/** Clipboard history, the last one first. The core keeps it in memory only. */
+export interface Clips {
+  paused: boolean;
+  /** How many there are, found or not. */
+  kept: number;
+  /** No more can be pinned. */
+  full: boolean;
+  clips: readonly Clip[];
+}
+
+export interface ClipsCore {
+  /** The ones with all the words of `search` in them. */
+  read: (search: string) => Promise<Clips | null>;
+  /** Hears that something was copied, pinned, paused or cleared. */
+  listen: (hear: () => void) => Promise<() => void>;
+  /** Puts one back on the clipboard; false when it can't. */
+  copy: (id: number) => Promise<boolean>;
+  pin: (id: number, pinned: boolean) => void;
+  pause: (paused: boolean) => void;
+  /** Forgets all of them, the pinned ones too. */
+  clear: () => void;
+}
+
 export type OneShot = "lock" | "sleep" | "forget" | "explorer";
+
+/** A file that isn't as in the last commit; no lines for a picture. */
+export interface RepoChange {
+  path: string;
+  lines: { added: number; removed: number } | null;
+}
+
+/** A folder git keeps track of (src-tauri/src/local/git). */
+export interface Repo {
+  /** The folder's name. */
+  name: string;
+  /** The branch, or the start of the commit's id without one. */
+  branch: string;
+  /** Not on any branch. */
+  loose: boolean;
+  /** What it is compared with: "main", or "origin" on that one itself. */
+  base: string | null;
+  /** Commits only this branch has, and only the other one, as last fetched. */
+  apart: { ahead: number; behind: number } | null;
+  /** Null when the folder is too big to look through. */
+  changed: number | null;
+  files: readonly RepoChange[];
+  last: { title: string; author: string; mine: boolean; at: number } | null;
+}
+
+/** By the folder asked for; null where there is no repository. */
+export type Repos = Readonly<Record<string, Repo | null>>;
+
+/** A program that waits for connections (src-tauri/src/local/ports.rs). */
+export interface Port {
+  port: number;
+  pid: number;
+  /** "node" */
+  program: string;
+  /** "next dev", when that says more. */
+  runs: string | null;
+  /** Its project's folder. */
+  project: string | null;
+  /** When it was started. */
+  since: number | null;
+  kind: "web" | "database" | "other";
+  /** Something a developer would have started. */
+  dev: boolean;
+  /** One of Windows' own. */
+  windows: boolean;
+}
+
+/** `cached` were read again from the cache, which counts far less. */
+export interface Tokens {
+  tokens: number;
+  cached: number;
+}
+
+/** What Claude Code used on this PC (src-tauri/src/local/claude.rs). */
+export interface ClaudeUse {
+  /** False when it was never used here. */
+  found: boolean;
+  /** By the quarter of an hour, over two weeks, the oldest first. */
+  quarters: readonly (Tokens & { at: number })[];
+  /** The five hours going on. */
+  block: (Tokens & { from: number; to: number }) | null;
+}
+
+/** A container of the Docker engine on this PC. */
+export interface Container {
+  id: string;
+  name: string;
+  image: string;
+  /** Docker Compose's project, and what it calls this one in it. */
+  project: string | null;
+  service: string | null;
+  running: boolean;
+  /** The ports of this PC that lead to it. */
+  ports: number[];
+  /** 0 to 100 of all the PC's processors; null until it was read twice. */
+  cpu: number | null;
+  /** In bytes. */
+  memory: number | null;
+}
+
+export interface Docker {
+  /** The running ones first; null when no engine answers. */
+  containers: Container[] | null;
+}
+
+/** What Ruler measured, in the screen's own pixels. */
+export interface Measure {
+  width: number;
+  height: number;
+}
+
+/** The picture above the user's work: one for the PC. */
+export interface Reference {
+  /** Without its ending; null until one was picked. */
+  name: string | null;
+  /** Another one for another file. */
+  key: string;
+  /** 15 to 100. */
+  opacity: number;
+  /** Clicks go to what is under it. */
+  through: boolean;
+  /** Above every other window. */
+  top: boolean;
+  /** On the screen now. */
+  shown: boolean;
+}
 
 /** What the local widgets ask of the core. Everything else they work out in the page. */
 export interface LocalCore {
@@ -582,6 +744,41 @@ export interface LocalCore {
     /** Pins the files dropped last. */
     pinDropped: () => void;
   };
+  /** The containers of the Docker engine on this PC; nothing here starts or stops one. */
+  readDocker?: () => Promise<Docker | null>;
+  ruler?: {
+    read: () => Promise<Measure | null>;
+    listen: (listener: (measure: Measure | null) => void) => Promise<() => void>;
+    /** Lets the user drag over something on the screen. */
+    measure: () => void;
+    /** The shortcut on or off; whether it works now. */
+    arm: (on: boolean) => Promise<boolean>;
+  };
+  exports?: {
+    /** Those being written first, the newest first. */
+    read: () => Promise<readonly Export[]>;
+    /** Hears of a file or a folder that changed. */
+    listen: (listener: (exports: readonly Export[]) => void) => Promise<() => void>;
+    folders: () => Promise<readonly ExportFolder[]>;
+    /** Windows' own dialog. */
+    addFolder: () => Promise<void>;
+    removeFolder: (id: string) => Promise<void>;
+    /** In its folder; with null the first folder that is watched. */
+    show: (id: number | null) => void;
+    dismiss: (id: number) => void;
+  };
+  reference?: {
+    read: () => Promise<Reference | null>;
+    listen: (listener: (reference: Reference | null) => void) => Promise<() => void>;
+    /** A small copy, its longer side `side`; null when the picture is gone. */
+    picture: (side: number) => Promise<string | null>;
+    /** Windows' own dialog. False when Windows can't read what was picked. */
+    pick: () => Promise<boolean>;
+    /** Takes the picture dropped last. False when there was none. */
+    drop: () => Promise<boolean>;
+    arm: (on: boolean) => Promise<boolean>;
+    set: (to: Partial<Pick<Reference, "opacity" | "through" | "top" | "shown">>) => void;
+  };
   /** The apps Windows' Start menu lists, those pinned to the dock first. */
   apps?: {
     list: () => Promise<(AppName & { pinned: boolean })[]>;
@@ -605,6 +802,7 @@ export interface LocalCore {
   /** False when Windows didn't take it. */
   oneShot?: (act: OneShot) => Promise<boolean>;
   emptyBin?: () => void;
+  clips?: ClipsCore;
   /** Whether the microphone is off for every app; null inside without one. */
   mic?: {
     read: () => Promise<{ muted: boolean | null }>;
@@ -615,4 +813,16 @@ export interface LocalCore {
     read: () => Promise<{ dark: boolean | null }>;
     set: (dark: boolean) => Promise<boolean>;
   };
+  git?: {
+    /** The folders asked for, one a line. */
+    read: (folders: string) => Promise<Repos | null>;
+    /** Windows' own dialog for a folder; null when it is closed. */
+    pick: () => Promise<string | null>;
+  };
+  ports?: {
+    read: () => Promise<Port[] | null>;
+    /** Opens the page of a port on this PC. */
+    open: (port: number) => void;
+  };
+  readClaude?: () => Promise<ClaudeUse | null>;
 }

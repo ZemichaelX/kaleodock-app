@@ -550,6 +550,9 @@ unsafe extern "system" fn on_event(
                 false
             }
             EVENT_SYSTEM_FOREGROUND => {
+                if super::shell_window::is_taskbar(hwnd) {
+                    super::shell_window::tell(super::shell_window::ShellEvent::TaskbarInFront);
+                }
                 let front = front_now(state.own_pid);
                 state.tracker.set_front(front)
             }

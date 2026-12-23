@@ -13,15 +13,30 @@
 //! And, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu), Alt+Tab opens
 //! the dock's switcher (`switcher`) through the same hook. Given back with
 //! the rest: off, any open switcher closed, Alt's release masked.
+//!
+//! And the widgets' own, Ctrl+Alt with a letter ([`WidgetKey`]): off until
+//! the user switches one on in its widget.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
+use std::thread::JoinHandle;
+use std::time::Duration;
 
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
 use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{info, warn};
+use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyboardLayoutList, HKL, MAPVK_VK_TO_VSC, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+    MapVirtualKeyExW, RegisterHotKey, ToUnicodeEx, UnregisterHotKey, VK_CONTROL, VK_MENU,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
+};
 
 use crate::dock;
 use crate::ipc::{APPS, FocusApps, KeysTo, KeysToDock};
@@ -252,5 +267,249 @@ fn keys_to_dock(app: &AppHandle, to: KeysTo) {
     rearm_keys(shortcut_keys::Rearm::KeysToDock);
     if let Err(err) = KeysToDock(to).emit_to(app, dock::LABEL) {
         warn!(%err, "shortcuts: could not tell the dock");
+    }
+}
+
+/// The shortcuts of widgets: Ctrl+Alt with a letter, as the design has
+/// them. Off until the user switches one on at the key cap in its widget,
+/// because Word and `AltGr` use them too, and given back when it is
+/// switched off there and with the last such widget. The exit does nothing
+/// about them: Windows frees them with the process, and nothing may hold
+/// up the taskbar's way back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WidgetKey {
+    Ruler = 1,
+    Reference = 2,
+}
+
+impl WidgetKey {
+    const fn letter(self) -> char {
+        match self {
+            Self::Ruler => 'M',
+            Self::Reference => 'R',
+        }
+    }
+}
+
+type Press = Box<dyn Fn() + Send>;
+
+/// One key to hold or, without `press`, to give back.
+struct KeyAsk {
+    key: WidgetKey,
+    press: Option<Press>,
+    tell: Sender<Held>,
+}
+
+struct Held {
+    works: bool,
+    /// The thread still holds a key; without one it ends.
+    any: bool,
+}
+
+/// The thread that holds the widgets' shortcuts: Windows sends a press to
+/// the one that asked for it. It sleeps until then, and there is none while
+/// no such shortcut is on.
+struct WidgetKeys {
+    id: u32,
+    asks: Sender<KeyAsk>,
+    thread: JoinHandle<()>,
+}
+
+static WIDGET_KEYS: Mutex<Option<WidgetKeys>> = Mutex::new(None);
+
+/// The most the asking thread, sometimes the dock's own, waits for it.
+const WIDGET_KEY_WAIT: Duration = Duration::from_millis(500);
+
+/// Holds a widget's shortcut, or gives it back without `press`. Whether it
+/// works now: it doesn't when another program has it, or when it types a
+/// letter on one of the user's keyboards.
+pub fn widget_key(key: WidgetKey, press: Option<Press>) -> bool {
+    let mut keys = WIDGET_KEYS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if keys.as_ref().is_some_and(|keys| keys.thread.is_finished()) {
+        *keys = None;
+    }
+    if keys.is_none() {
+        if press.is_none() {
+            return false;
+        }
+        *keys = start_widget_keys();
+    }
+    let (tell, told) = mpsc::channel();
+    let asked = keys.as_ref().is_some_and(|keys| {
+        keys.asks.send(KeyAsk { key, press, tell }).is_ok()
+            // SAFETY: plain values; the thread looks for the ask at this.
+            && unsafe { PostThreadMessageW(keys.id, WM_APP, WPARAM(0), LPARAM(0)) }.is_ok()
+    });
+    if !asked {
+        // The next ask starts anew.
+        *keys = None;
+        warn!(?key, "shortcuts: a widget's, nobody to ask");
+        return false;
+    }
+    let Ok(held) = told.recv_timeout(WIDGET_KEY_WAIT) else {
+        // It is busy with a press and does this one after it.
+        warn!(?key, "shortcuts: a widget's, no answer yet");
+        return false;
+    };
+    if !held.any
+        && let Some(keys) = keys.take()
+        && keys.thread.join().is_err()
+    {
+        warn!("shortcuts: the widgets' thread failed");
+    }
+    info!(?key, works = held.works, "shortcuts: a widget's");
+    held.works
+}
+
+fn start_widget_keys() -> Option<WidgetKeys> {
+    let (asks, asked) = mpsc::channel();
+    let (tell, told) = mpsc::channel();
+    let thread = std::thread::Builder::new()
+        .name("widget shortcuts".into())
+        .spawn(move || {
+            let mut message = MSG::default();
+            // SAFETY: a local to fill; this makes the thread's queue, so
+            // that nothing posted from now on is lost.
+            let _ = unsafe { PeekMessageW(&raw mut message, None, 0, 0, PM_NOREMOVE) };
+            // SAFETY: takes no arguments.
+            let _ = tell.send(unsafe { GetCurrentThreadId() });
+            hold_widget_keys(&asked);
+        })
+        .map_err(|err| warn!(%err, "shortcuts: no thread for the widgets'"))
+        .ok()?;
+    let id = told.recv().ok()?;
+    Some(WidgetKeys { id, asks, thread })
+}
+
+fn hold_widget_keys(asked: &Receiver<KeyAsk>) {
+    let mut held: Vec<(WidgetKey, Press)> = Vec::new();
+    let mut message = MSG::default();
+    // SAFETY: a local to fill. 0 is WM_QUIT and -1 an error: both end it.
+    while unsafe { GetMessageW(&raw mut message, None, 0, 0) }.0 > 0 {
+        if message.message == WM_HOTKEY {
+            let pressed = held
+                .iter()
+                .find(|(key, _)| usize::try_from(*key as i32) == Ok(message.wParam.0));
+            if let Some((_, press)) = pressed {
+                press();
+            }
+        }
+        while let Ok(KeyAsk { key, press, tell }) = asked.try_recv() {
+            let at = held.iter().position(|(one, _)| *one == key);
+            match (at, press) {
+                (None, Some(press)) => {
+                    if register(key) {
+                        held.push((key, press));
+                    }
+                }
+                (Some(at), None) => {
+                    drop(held.remove(at));
+                    // SAFETY: a hotkey of this thread.
+                    if let Err(err) = unsafe { UnregisterHotKey(None, key as i32) } {
+                        warn!(?key, %err, "shortcuts: a widget's stayed");
+                    }
+                }
+                _ => {}
+            }
+            let any = !held.is_empty();
+            let works = held.iter().any(|(one, _)| *one == key);
+            let _ = tell.send(Held { works, any });
+            if !any {
+                return;
+            }
+        }
+    }
+}
+
+fn register(key: WidgetKey) -> bool {
+    let letter = u32::from(key.letter());
+    if types_a_letter(letter) {
+        info!(?key, "shortcuts: a keyboard types a letter with it");
+        return false;
+    }
+    let how = MOD_CONTROL | MOD_ALT | MOD_NOREPEAT;
+    // SAFETY: a hotkey of this thread, with no window; freed with the thread.
+    unsafe { RegisterHotKey(None, key as i32, how, letter) }.is_ok()
+}
+
+/// `AltGr` is Ctrl+Alt to Windows: German keyboards type µ with it and M.
+/// A shortcut there would take the letter from the user.
+fn types_a_letter(key: u32) -> bool {
+    let mut layouts = [HKL::default(); 16];
+    // SAFETY: an array to fill, of the length Windows is told.
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) };
+    let count = usize::try_from(count).unwrap_or(0);
+    layouts.iter().take(count).any(|layout| {
+        let mut state = [0u8; 256];
+        for down in [VK_CONTROL, VK_MENU] {
+            if let Some(key) = state.get_mut(usize::from(down.0)) {
+                *key = 0x80;
+            }
+        }
+        // SAFETY: plain values; a layout Windows just gave.
+        let scan = unsafe { MapVirtualKeyExW(key, MAPVK_VK_TO_VSC, Some(*layout)) };
+        let mut typed = [0u16; 8];
+        // Bit 2: the user's own dead keys stay as they are.
+        // SAFETY: arrays that outlive the call.
+        let letters = unsafe { ToUnicodeEx(key, scan, &state, &mut typed, 1 << 2, Some(*layout)) };
+        letters != 0 && typed.first().is_some_and(|first| *first >= 0x20)
+    })
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test")]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::Input::KeyboardAndMouse::UnregisterHotKey;
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_HOTKEY};
+
+    use super::{WIDGET_KEYS, WidgetKey, register, widget_key};
+
+    /// Whether another program could have the shortcut now.
+    fn is_free(key: WidgetKey) -> bool {
+        let free = register(key);
+        if free {
+            // SAFETY: a hotkey of this thread.
+            let _ = unsafe { UnregisterHotKey(None, key as i32) };
+        }
+        free
+    }
+
+    #[test]
+    fn a_widget_s_shortcut_is_held_only_while_it_is_on() {
+        let keys = [WidgetKey::Ruler, WidgetKey::Reference];
+        // Nobody asked: neither is taken.
+        assert!(keys.into_iter().all(is_free));
+        assert!(keys.into_iter().all(|key| !widget_key(key, None)));
+        assert!(
+            keys.into_iter()
+                .all(|key| widget_key(key, Some(Box::new(|| {}))))
+        );
+        assert!(!keys.into_iter().any(is_free));
+        assert!(!widget_key(WidgetKey::Ruler, None));
+        assert_eq!(keys.map(is_free), [true, false]);
+        widget_key(WidgetKey::Reference, None);
+        assert!(keys.into_iter().all(is_free));
+
+        // Asked while a press still runs, it answers in time all the same,
+        // and gives the key back after the press.
+        let slow = || std::thread::sleep(Duration::from_millis(1500));
+        assert!(widget_key(WidgetKey::Ruler, Some(Box::new(slow))));
+        let thread = WIDGET_KEYS.lock().unwrap().as_ref().unwrap().id;
+        let pressed = WPARAM(WidgetKey::Ruler as usize);
+        // SAFETY: plain values, to the thread started above.
+        unsafe { PostThreadMessageW(thread, WM_HOTKEY, pressed, LPARAM(0)) }.unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        let asked = Instant::now();
+        assert!(!widget_key(WidgetKey::Ruler, None));
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        while !is_free(WidgetKey::Ruler) {
+            assert!(asked.elapsed() < Duration::from_secs(10));
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }

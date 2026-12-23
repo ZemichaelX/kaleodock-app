@@ -1,0 +1,215 @@
+# Clipboard history on a real Windows desktop (owner, 2026-12-22,
+# docs/decisions.md): what the user copies is in the dock's memory and
+# nowhere else. The installed dock runs with the widget at L on the desktop
+# while texts with a marker of this run are copied, then:
+#   1. the widget shows them (or the rest would prove nothing);
+#   2. what an app marks as not for clipboard histories, and what is copied
+#      while it is paused, isn't kept;
+#   3. the marker is in no file of %LOCALAPPDATA%\KaleoDock, logs and the
+#      WebView2 profile included, while the dock runs and after Quit;
+#   4. after Clear, and after a restart, the widget has none of them.
+# The search is tried on a file that has the marker first. Exits non-zero
+# on any failure.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$OutDir
+)
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+Add-Type -AssemblyName System.Drawing, System.Windows.Forms
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+namespace KaleoCi {
+    public static class Marker {
+        // Whether a file has the text in it, as UTF-8 or as UTF-16. Read as
+        // others write to it.
+        public static bool In(string path, string text) {
+            byte[] bytes;
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (var copy = new MemoryStream()) { file.CopyTo(copy); bytes = copy.ToArray(); }
+            return bytes.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0
+                || bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
+        }
+    }
+}
+'@
+
+$Uia = [Windows.Automation.AutomationElement]
+$Tree = [Windows.Automation.TreeScope]
+$marker = "kaleo-marker-$([guid]::NewGuid().ToString('N'))"
+$dock = $null
+$process = $null
+
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+
+# The names of everything on the widgets' page.
+function Get-WidgetNames {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+    if ($hwnd -eq [IntPtr]::Zero) { return @() }
+    return @($Uia::FromHandle($hwnd).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name })
+}
+
+function Test-Shown([string]$Text) { @(Get-WidgetNames | Where-Object { $_ -like "*$Text*" }).Count -gt 0 }
+
+function Wait-Shown([string]$Text) {
+    Wait-Until -TimeoutMs 20000 -What "the widget to show $Text" -Condition { Test-Shown $Text } | Out-Null
+}
+
+function Invoke-WidgetButton([string]$Pattern) {
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $script:found = $null
+    Wait-Until -TimeoutMs 10000 -What "the widget's button $Pattern" -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $script:found = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants, $button) |
+            Where-Object { $_.Current.Name -match $Pattern -and $_.Current.IsEnabled } | Select-Object -First 1
+        $null -ne $script:found
+    } | Out-Null
+    $script:found.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+# Copies a text; with a format's name, with that beside it (a number, 0), as
+# password managers do.
+function Copy-Text([string]$Text, [string]$Format = '') {
+    $data = New-Object Windows.Forms.DataObject
+    $data.SetText($Text, [Windows.Forms.TextDataFormat]::UnicodeText)
+    if ($Format) { $data.SetData($Format, $false, [IO.MemoryStream]::new([byte[]](0, 0, 0, 0))) }
+    [Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)
+    Write-Host "  copied$(if ($Format) { " with $Format" })"
+}
+
+# Every file under a folder that has the marker. A file that can't be read
+# (WebView2 locks a few while it runs) is named, and fails with $All.
+function Find-Marker([string]$Folder, [bool]$All) {
+    $files = @(Get-ChildItem $Folder -File -Recurse -Force -ErrorAction SilentlyContinue)
+    $unread = 0
+    $found = foreach ($file in $files) {
+        try { if ([KaleoCi.Marker]::In($file.FullName, $marker)) { $file.FullName } }
+        catch {
+            # Gone since the list was made is not unread.
+            if (Test-Path $file.FullName) {
+                $unread++
+                Write-Host "  not read: $($file.FullName) ($($_.Exception.InnerException.Message))"
+            }
+        }
+    }
+    Write-Host "  searched $($files.Count) files in $Folder, $unread not read"
+    if ($All) { Assert ($unread -eq 0) "$unread files could not be read" }
+    return @($found)
+}
+
+function Assert-NoMarker([string]$When, [bool]$All = $false) {
+    Assert ((Get-ChildItem $script:DataDir -File -Recurse -Force -ErrorAction SilentlyContinue).Count -gt 10) "the data folder should have files to search $When"
+    $found = @(Find-Marker $script:DataDir $All)
+    Assert ($found.Count -eq 0) "a copied text is on the disk ${When}: $($found -join ', ')"
+    Write-Host "  no copied text on the disk $When"
+}
+
+function Start-ClipDock {
+    $script:process = (Start-Dock $script:dock).Process
+    # The widgets sit under every app, the runner's terminal included.
+    (New-Object -ComObject Shell.Application).MinimizeAll()
+    Wait-Shown 'Search clips'
+}
+
+try {
+    # The search finds what it should.
+    $control = Join-Path $OutDir 'control'
+    New-Item -ItemType Directory -Force -Path $control | Out-Null
+    [IO.File]::WriteAllText((Join-Path $control 'utf8.txt'), "before $marker after")
+    [IO.File]::WriteAllText((Join-Path $control 'utf16.txt'), "before $marker after", [Text.Encoding]::Unicode)
+    [IO.File]::WriteAllText((Join-Path $control 'other.txt'), 'before after')
+    Assert (@(Find-Marker $control $true).Count -eq 2) 'the search should find the marker in two of three files'
+    Remove-Item $control -Recurse
+
+    Write-Host "Installing $Installer"
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $script:dock = Find-InstalledDock
+    # A first start leaves the settings to add the widget to.
+    $first = Start-Dock $script:dock
+    $settingsFile = Join-Path $script:DataDir 'settings.json'
+    Wait-Until -TimeoutMs 15000 -What 'settings.json' -Condition { Test-Path $settingsFile } | Out-Null
+    Stop-Dock $script:dock $first.Process
+    $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'clipboardHistory'; size = 'L'; x = 24; y = 24 })
+    Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+
+    # Copied before the dock starts: not its business.
+    Copy-Text "$marker before"
+    Start-ClipDock
+    Copy-Text "$marker one"
+    Wait-Shown "$marker one"
+    Assert (-not (Test-Shown "$marker before")) 'what was copied before the dock started should not be there'
+
+    foreach ($format in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory') {
+        Copy-Text "$marker secret $format" $format
+        # A text copied after it shows that Windows' word of it has come.
+        Copy-Text "$marker after $format"
+        Wait-Shown "$marker after $format"
+        Assert (-not (Test-Shown "$marker secret")) "a text with $format should not be kept"
+    }
+
+    Invoke-WidgetButton '^Pause$'
+    Wait-Shown 'Paused'
+    Copy-Text "$marker paused"
+    Start-Sleep -Seconds 2
+    Invoke-WidgetButton '^Resume$'
+    Copy-Text "$marker resumed"
+    Wait-Shown "$marker resumed"
+    Assert (-not (Test-Shown "$marker paused")) 'what was copied while paused should not be there'
+
+    # Pressed in the widget it is on the clipboard again, whole.
+    Invoke-WidgetButton "^Copy $marker one\."
+    Wait-Until -TimeoutMs 5000 -What 'the first text on the clipboard' -Condition { [Windows.Forms.Clipboard]::GetText() -eq "$marker one" } | Out-Null
+
+    # Long enough for WebView2 to write its profile.
+    Start-Sleep -Seconds 10
+    Assert-NoMarker 'while the dock runs'
+
+    # A page that crashes leaves a dump of its memory here (clips/mod.rs).
+    # The folder is WebView2's: this fails if it ever moves.
+    $reports = Join-Path $script:DataDir 'WebView2/EBWebView/Crashpad/reports'
+    Assert (Test-Path $reports) "WebView2 should keep its crash dumps in $reports"
+    $dump = Join-Path $reports 'kaleo-ci.dmp'
+    Set-Content -Path $dump -Value "$marker dump"
+    Copy-Text "$marker two"
+    Wait-Shown "$marker two"
+    Assert (-not (Test-Path $dump)) 'a crash dump should go with the next copy'
+
+    Invoke-WidgetButton '^Clear$'
+    Invoke-WidgetButton 'Press again'
+    Wait-Until -TimeoutMs 5000 -What 'the texts cleared' -Condition { -not (Test-Shown $marker) } | Out-Null
+
+    Copy-Text "$marker last"
+    Wait-Shown "$marker last"
+    Stop-Dock $script:dock $process
+    # WebView2's processes end a moment after the dock and let go of their files.
+    Wait-Until -TimeoutMs 30000 -What 'WebView2 to end' -Condition {
+        @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -like "*$($script:DataDir)*").Count -eq 0
+    } | Out-Null
+    Assert-NoMarker 'after Quit' $true
+
+    Start-ClipDock
+    Copy-Text 'something else'
+    Wait-Shown 'something else'
+    Assert (-not (Test-Shown $marker)) 'after a restart none of the texts should be there'
+    Stop-Dock $script:dock $process
+    $verdict = 'PASS: the texts were shown, those marked or copied while paused were not, and none is in any file of the data folder'
+} catch {
+    $verdict = "FAIL: $_"
+    Write-Host "::error::$verdict"
+    Write-Host $_.ScriptStackTrace
+    Get-WidgetNames | ForEach-Object { Write-Host "  widget: $_" }
+    if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 60 | ForEach-Object { Write-Host "  log: $_" } }
+} finally {
+    [Windows.Forms.Clipboard]::Clear()
+    Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
+}
+Write-Host $verdict
+if ($env:GITHUB_STEP_SUMMARY) { "### Clipboard history`n`n$verdict`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+$verdict | Set-Content (Join-Path $OutDir 'clipboard.txt')
+if ($verdict.StartsWith('FAIL')) { exit 1 }

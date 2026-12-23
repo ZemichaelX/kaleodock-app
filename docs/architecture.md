@@ -197,6 +197,42 @@ dock's top for every size at 100, 125, 150 and 175%, with the scale and the
 setting changed while the dock runs. With the setting off, it checks that the
 dock floats 20 px up and that a click under it reaches the app.
 
+### Never waiting on Explorer
+
+Every AppBar message and every taskbar change waits for Explorer to answer,
+and Explorer can be slow (a display scale change: 276 to 410 ms on the
+owner's PC) or never answer (a limited-token dock on the CI runner). They
+all go to one thread of their own (`shell_calls`), in order, and the UI
+thread doesn't wait for any of them:
+
+- At start and on a display change the dock is placed at once by the band
+  it asks for, or by the band Explorer granted that same request before.
+  When Explorer grants another, it posts `BandAnswered` and the dock is
+  placed by it. Requests made while Explorer is busy go as one.
+- Registering the AppBar, hiding the taskbar (at start, after Explorer
+  restarts, after sleep) and putting it back when the watchdog is lost are
+  sent the same way. When one has finished, `TaskbarSettled` is posted;
+  the start-up mark `taskbar_hidden` is taken then.
+- Every answer is logged with `explorer_ms`, how long Explorer took.
+
+Two waits are left, both at the very end, where the taskbar must be back
+before the process goes: sign-out or shutdown (`SessionEnding`) and the
+app's own quit, up to 3 s each (`app::restore_at_the_end`). Neither waits
+behind the queue: the calls still queued are dropped, calls sent after that
+(giving the band back) each get a thread of their own, and the restore runs
+at once on its own thread. If a taskbar change is still running on a hung
+Explorer (it holds the taskbar service), a fresh guard restores from the
+journal, as the panic hook does. The watchdog puts the taskbar back if
+Explorer takes longer. The CI safety suite suspends Explorer with a band
+request stuck on it, presses Quit and checks the dock is gone within 5 s
+and the taskbar is back once Explorer runs again.
+
+If the Explorer thread's loop ever ended, the dock would treat it as a lost
+watchdog and put the taskbar back; later calls are then made inline. A panic
+on that thread ends the process (`panic = "abort"`) after the panic hook has
+restored the taskbar, the same path as any panic, so it adds no new exit
+and no row to the crash rules table.
+
 ### Turning the setting on or off
 
 The glass moves 12 px (at 100%) between its two gaps, animated with a
@@ -624,7 +660,7 @@ always left to the recycle, which loads it again, unless the app quits.
 | 2 | The recycle's processes, a clean exit (0) | Yes | The recycle's | No | Loads again |
 | 3 | The recycle's process, with any other code | Yes | The recycle's | Yes | Loads again |
 | 4 | The recycle's process and another | Yes | New | Yes | Loads again |
-| 5 | A process that isn't the recycle's | Yes | New | Yes | Loads again |
+| 5 | A process that isn't the recycle's, with any code but 0 | Yes | New | Yes | Loads again |
 | 6 | A process started after the last counted crash | No | New | Yes | Loads again |
 | 7 | Only processes running at the last counted crash, to a web view not told of it | No | Same | No | Loads again |
 | 8 | Nothing, to a web view not told of the last ending | Either | Same | No | As decided then |
@@ -635,13 +671,18 @@ always left to the recycle, which loads it again, unless the app quits.
 | 13 | Any process, to a web view told already | No | New | Yes | Loads again |
 | 14 | A counted crash, more than 3 within 10 minutes | Either | Either | Yes | Quits (the taskbar comes back) |
 | 15 | A counted crash, older ones past 10 minutes | Either | Either | Yes | Loads again |
+| 16 | A process that isn't the recycle's, a clean exit (0) | Yes | The recycle's | No | Loads again |
+| 17 | Any process, a clean exit (0) | No | New | Yes | Loads again |
 
 Rows 9 and 13 are the told-before rule: each web view is told of one
 ending once, so a second report to it is a new ending even before Windows
 marks its process ended (CI on e38f461: the third crash passed uncounted
 without it). Row 10 holds it off while a recycle is under way, whose
 ending can be told early. Row 12 is the same for the first ending the app
-ever sees. Counting may pass a crash over; loading the page again never
+ever sees. Row 16: while the recycle runs, Chromium can start and close a
+page process of its own, which exits cleanly; a crash never does (CI on
+5b3b640 and 503050a: without it every recycle counted as a crash, and a
+real crash soon after quit the app at once). Counting may pass a crash over; loading the page again never
 does (`page_crash::act`).
 
 CI (taskbar safety): one page process crashes, 30 s later every process

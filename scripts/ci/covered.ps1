@@ -232,6 +232,12 @@ try {
     Set-Content -Path $settingsFile -Value $settingsWere -Encoding utf8NoBOM -NoNewline
 }
 
+# The limit under the full-screen windows: half of "in view again", read
+# just before them in the same conditions (decisions.md, test thresholds).
+# Half of the first reading failed healthy runs: it runs high.
+$againRate = $again.RendererMegaCycles / $again.Seconds
+$floor = $againRate / 2
+
 @"
 ### Widgets nobody can see (clock, Memory and CPU)
 
@@ -241,6 +247,8 @@ $((@($inView, $covered, $again) + $through | ForEach-Object { "| $($_.When) | $(
 
 Back in view after: $($back -join ', ') ms (restored, minimised, closed, opaque window closed).
 
+Quiet limit under the full-screen windows: $([math]::Round($floor, 1))M cycles a second, half of "in view again" ($([math]::Round($againRate, 1))M), taken just before them. The first "in view" reading ($([math]::Round($inView.RendererMegaCycles / $inView.Seconds, 1))M) runs high, so it no longer sets the limit.
+
 "@ | Tee-Object -Variable summary | Out-File -Append $env:GITHUB_STEP_SUMMARY
 Write-Host $summary
 
@@ -248,7 +256,8 @@ if ($covered.RendererMegaCycles -ge $inView.RendererMegaCycles / 2) { throw "the
 if ($again.RendererMegaCycles -le $covered.RendererMegaCycles) { throw "the page did not go on once in view: $($again.RendererMegaCycles)M cycles, $($covered.RendererMegaCycles)M covered" }
 $slow = @($back | Where-Object { $_ -gt 1000 })
 if ($slow.Count) { throw "the widgets took over 1 s to come back: $($back -join ', ') ms" }
+# Both are hard fails: the page never says it rested under these windows,
+# and it never runs at or below the limit under them.
 if ($wrong.Count) { throw "the widgets rest under a window they can be seen through, or that isn't there: $($wrong -join ', ')" }
-$floor = $inView.RendererMegaCycles / $inView.Seconds / 2
 $still = @($through | Where-Object { $_.RendererMegaCycles / $_.Seconds -le $floor })
-if ($still.Count) { throw "the page went quiet in sight: $(($still | ForEach-Object When) -join ', ')" }
+if ($still.Count) { throw "the page went quiet in sight: $(($still | ForEach-Object { "$($_.When) at $([math]::Round($_.RendererMegaCycles / $_.Seconds, 1))M" }) -join ', '); limit $([math]::Round($floor, 1))M, half of in view again ($([math]::Round($againRate, 1))M)" }

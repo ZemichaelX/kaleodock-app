@@ -88,6 +88,15 @@ pub enum WidgetKind {
     Search,
     Commands,
     ScreenTime,
+    GitBranch,
+    DevServers,
+    PortMonitor,
+    ClaudeCode,
+    ClipboardHistory,
+    DockerContainers,
+    Ruler,
+    ReferenceImage,
+    ExportProgress,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -187,31 +196,6 @@ impl WidgetKind {
             Self::RecentlyPlayed => "Recently played",
             Self::Waveform => "Waveform",
             Self::DoNotDisturb => "Do not disturb",
-            Self::GithubStreak => "GitHub streak",
-            Self::GithubPulls => "GitHub PRs",
-            Self::GithubChecks => "GitHub CI",
-            Self::GithubStars => "GitHub stars",
-            Self::LiveTimer => "Live timer",
-            Self::Bitrate => "Bitrate",
-            Self::DroppedFrames => "Dropped frames",
-            Self::Recording => "Recording",
-            Self::HourlyForecast => "Hourly forecast",
-            Self::FiveDayForecast => "5-day forecast",
-            Self::UvIndex => "UV index",
-            Self::Wind => "Wind",
-            Self::ExchangeRates => "Exchange rates",
-            Self::CurrencyConverter => "Currency converter",
-            Self::Headlines => "Headlines",
-            Self::RssFeed => "RSS feed",
-            Self::ReadLater => "Read later",
-            Self::CalendarToday => "Calendar - Today",
-            Self::WeekAgenda => "Week agenda",
-            Self::JoinMeeting => "Join meeting",
-            Self::OnThisDay => "On this day",
-            Self::Latency => "Latency",
-            Self::BuildStatus => "Build status",
-            Self::VercelDeploys => "Vercel deploys",
-            Self::NetlifyDeploys => "Netlify deploys",
             Self::SessionTimer => "Session timer",
             Self::GameLibrary => "Game library",
             Self::DownloadQueue => "Download queue",
@@ -224,6 +208,16 @@ impl WidgetKind {
             Self::Search => "Search",
             Self::Commands => "Commands",
             Self::ScreenTime => "Screen time",
+            Self::GitBranch => "Git branch",
+            Self::DevServers => "Dev servers",
+            Self::PortMonitor => "Port monitor",
+            Self::ClaudeCode => "Claude Code usage",
+            Self::ClipboardHistory => "Clipboard history",
+            Self::DockerContainers => "Docker containers",
+            Self::Ruler => "Ruler",
+            Self::ReferenceImage => "Reference image",
+            Self::ExportProgress => "Export progress",
+            _ => crate::online::kinds::name(self),
         }
     }
 
@@ -301,6 +295,15 @@ impl WidgetKind {
                     | Self::Search
                     | Self::Commands
                     | Self::ScreenTime
+                    | Self::GitBranch
+                    | Self::DevServers
+                    | Self::PortMonitor
+                    | Self::ClaudeCode
+                    | Self::ClipboardHistory
+                    | Self::DockerContainers
+                    | Self::Ruler
+                    | Self::ReferenceImage
+                    | Self::ExportProgress
             )
     }
 
@@ -323,7 +326,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 98] = [
+    pub const ALL: [Self; 107] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -422,6 +425,15 @@ impl WidgetKind {
         Self::Search,
         Self::Commands,
         Self::ScreenTime,
+        Self::GitBranch,
+        Self::DevServers,
+        Self::PortMonitor,
+        Self::ClaudeCode,
+        Self::ClipboardHistory,
+        Self::DockerContainers,
+        Self::Ruler,
+        Self::ReferenceImage,
+        Self::ExportProgress,
     ];
 }
 
@@ -1147,6 +1159,7 @@ mod tests {
         }
         assert_eq!(WidgetKind::ALL.len(), kinds);
         for (at, kind) in WidgetKind::ALL.iter().enumerate() {
+            assert!(!kind.name().is_empty(), "{kind:?} has no name");
             assert!(
                 !WidgetKind::ALL[..at].contains(kind),
                 "{kind:?} is listed twice"

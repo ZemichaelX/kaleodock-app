@@ -532,14 +532,16 @@ function Invoke-DockMenuQuit([int]$HoldMs = 0) {
 # A bright or a dark window behind the dock and its popups, in a process of
 # its own (backdrop.ps1); with -SplitX, $Color left of that x and $Right
 # from it on; with -ClickLog, the presses it gets go to that file; with
-# -EventLog, everything the mouse does on it, in order. Returns the
+# -EventLog, everything the mouse does on it, in order; with -TextLog, an
+# empty text box has the keyboard and its text goes to that file. Returns the
 # process; stop it when done.
-function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '', [string]$ClickLog = '', [string]$EventLog = '') {
+function Start-Backdrop([string]$Color, [int]$SplitX = -1, [string]$Right = '', [string]$ClickLog = '', [string]$EventLog = '', [string]$TextLog = '') {
     $shell = (Get-Process -Id $PID).Path
     $arguments = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'backdrop.ps1'), '-Color', $Color)
     if ($SplitX -ge 0) { $arguments += @('-SplitX', "$SplitX", '-Right', $Right) }
     if ($ClickLog) { $arguments += @('-ClickLog', "`"$ClickLog`"") }
     if ($EventLog) { $arguments += @('-EventLog', "`"$EventLog`"") }
+    if ($TextLog) { $arguments += @('-TextLog', "`"$TextLog`"") }
     $process = Start-Process -FilePath $shell -PassThru -WindowStyle Hidden -ArgumentList $arguments
     Wait-Until -TimeoutMs 15000 -What "backdrop $Color" -Condition {
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')

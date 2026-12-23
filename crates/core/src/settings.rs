@@ -190,6 +190,19 @@ impl Default for DockSettings {
     }
 }
 
+impl DockSettings {
+    /// At first start, with Windows' taskbar on auto-hide: the dock does as
+    /// the taskbar did. It hides itself and keeps no room, so maximised
+    /// windows and desktop icons stay where they were (owner, 23 Dec 2026).
+    /// With the taskbar always shown, the defaults stay as they are.
+    pub fn like_the_taskbar(&mut self, taskbar_auto_hides: bool) {
+        if taskbar_auto_hides {
+            self.hide = DockHide::Always;
+            self.reserve_space = false;
+        }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -524,6 +537,24 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let store = SettingsStore::in_dir(dir.path());
         Ok((dir, store))
+    }
+
+    #[test]
+    fn the_dock_starts_as_the_taskbar_was() {
+        let mut dock = DockSettings::default();
+        dock.like_the_taskbar(false);
+        assert_eq!(dock, DockSettings::default());
+        dock.like_the_taskbar(true);
+        assert_eq!(dock.hide, DockHide::Always);
+        assert!(!dock.reserve_space);
+        assert_eq!(
+            DockSettings {
+                hide: DockHide::Never,
+                reserve_space: true,
+                ..dock
+            },
+            DockSettings::default()
+        );
     }
 
     #[test]
