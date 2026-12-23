@@ -1547,7 +1547,12 @@ function Test-Widgets {
                         if ($set.Shot -eq 'a') {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
                         } elseif ($set.Shot -eq 'f-keep-awake') {
-                            $two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                            # The first look may find nothing: see g-stopwatch.
+                            Wait-Until -TimeoutMs 10000 -What 'the 2 h button' -Condition {
+                                $script:two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                                $null -ne $script:two
+                            } | Out-Null
+                            $two = $script:two
                             Assert ($null -ne $two) "$script:prefix Keep awake M offers 2 h"
                             $box = $two.Current.BoundingRectangle
                             Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
@@ -1907,6 +1912,12 @@ function Test-Widgets {
                             # before this one left these running. Pause and
                             # reset them first.
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # The page builds Narrator's tree once someone asks
+                            # for it: the first look may find nothing, and then
+                            # nothing would be pressed.
+                            Wait-Until -TimeoutMs 10000 -What 'the three stopwatches in the tree' -Condition {
+                                (& $named 'Stopwatch widget').Count -eq 3 -and (& $named 'Pause').Count + (& $named 'Start').Count -eq 3
+                            } | Out-Null
                             foreach ($name in 'Pause', 'Reset') {
                                 foreach ($button in (& $named $name)) {
                                     if (-not $button.Current.IsEnabled) { continue }
