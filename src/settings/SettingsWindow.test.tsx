@@ -260,10 +260,21 @@ describe("Settings window", () => {
     ]);
   });
 
-  it("says that a dock that hides keeps no space", async () => {
-    await open("Dock", { ...saved, hide: "always" });
-    expect(screen.getByText(/keeps no space, so this/)).toBeTruthy();
+  it("hides the dock when a window is in the way", async () => {
+    const { core } = await open("Dock");
+    fireEvent.click(
+      screen.getByRole("radio", { name: "When a window is in the way" }),
+    );
+    expect(core.change.mock.calls).toEqual([[{ hide: "inTheWay" }]]);
   });
+
+  it.each(["always", "inTheWay"] as const)(
+    "says that a dock that hides keeps no space: %s",
+    async (hide) => {
+      await open("Dock", { ...saved, hide });
+      expect(screen.getByText(/keeps no space, so this/)).toBeTruthy();
+    },
+  );
 
   it("sets Alt+Tab and starting with Windows", async () => {
     const { core } = await open();

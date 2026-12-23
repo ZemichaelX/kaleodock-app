@@ -26,6 +26,7 @@ pub use win::{LABEL, open, open_library, open_scenes, windows_changed};
 pub enum HideChoice {
     Never,
     Always,
+    InTheWay,
 }
 
 impl From<DockHide> for HideChoice {
@@ -33,6 +34,7 @@ impl From<DockHide> for HideChoice {
         match hide {
             DockHide::Never => Self::Never,
             DockHide::Always => Self::Always,
+            DockHide::InTheWay => Self::InTheWay,
         }
     }
 }
@@ -42,6 +44,7 @@ impl From<HideChoice> for DockHide {
         match hide {
             HideChoice::Never => Self::Never,
             HideChoice::Always => Self::Always,
+            HideChoice::InTheWay => Self::InTheWay,
         }
     }
 }
@@ -247,7 +250,7 @@ mod tests {
 
     #[test]
     fn choices_go_both_ways() {
-        for hide in [DockHide::Never, DockHide::Always] {
+        for hide in [DockHide::Never, DockHide::Always, DockHide::InTheWay] {
             assert_eq!(DockHide::from(HideChoice::from(hide)), hide);
         }
         for size in [DockSize::S, DockSize::M, DockSize::L] {

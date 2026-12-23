@@ -2721,7 +2721,7 @@ export type GpuView_Serialize = {
 };
 
 /**  When the dock hides itself, as the page names it. */
-export type HideChoice = "never" | "always";
+export type HideChoice = "never" | "always" | "inTheWay";
 
 /**  The day's events, the shortest first. */
 export type HistoryDay = {

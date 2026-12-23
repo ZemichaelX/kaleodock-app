@@ -7,14 +7,15 @@ use crate::widgets::WidgetKind;
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 /// Files as the builds of tonight's branches wrote them, with everything in
-/// them set to something: next, glass, Scenes, the dock's edges, wallpapers.
-/// Two of them are version 14.
-const FILES: [(&str, &str); 5] = [
+/// them set to something: next, glass, Scenes, the dock's edges, wallpapers,
+/// in the way. Two of them are version 14.
+const FILES: [(&str, &str); 6] = [
     ("next", include_str!("../v12.json")),
     ("glass", include_str!("../v13.json")),
     ("scenes", include_str!("../v14.json")),
     ("edges", include_str!("../v14-edges.json")),
     ("wallpapers", include_str!("../v15.json")),
+    ("in the way", include_str!("../v17.json")),
 ];
 
 fn store() -> io::Result<(tempfile::TempDir, SettingsStore)> {
@@ -45,6 +46,21 @@ fn change(
 
 fn file(store: &SettingsStore) -> Result<Value, Box<dyn std::error::Error>> {
     Ok(serde_json::from_slice(&std::fs::read(store.path())?)?)
+}
+
+/// What both know is the same, at every depth: a field only one of them
+/// has (one an older file never had, one a newer build added) is not
+/// compared here.
+fn agrees(here: &Value, file: &Value, at: &str) {
+    if let (Value::Object(here), Value::Object(file)) = (here, file) {
+        for (key, value) in here {
+            if let Some(was) = file.get(key) {
+                agrees(value, was, &format!("{at}.{key}"));
+            }
+        }
+    } else {
+        assert_eq!(here, file, "{at} changed");
+    }
 }
 
 /// Every field of `file` that `now` has, by its value; `now` may have more.
@@ -88,7 +104,7 @@ fn every_branchs_file_loads_here() -> TestResult {
             let here = serde_json::to_value(&settings)?;
             for (key, value) in here.as_object().ok_or("not an object")? {
                 if let (Some(was), false) = (doc.get(key), key == "version") {
-                    holds(was, value, &format!("{as_read} {key}"));
+                    agrees(value, was, &format!("{as_read} {key}"));
                 }
             }
             assert!(!settings.apps.pinned.is_empty(), "{as_read}");

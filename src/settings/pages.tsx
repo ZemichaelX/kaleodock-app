@@ -61,12 +61,15 @@ export function GeneralPage({ core, view }: PageProps) {
 const HIDE: readonly { value: HideChoice; label: string }[] = [
   { value: "never", label: "Never" },
   { value: "always", label: "Always" },
+  { value: "inTheWay", label: "When a window is in the way" },
 ];
 
 const HIDE_TEXT: Record<HideChoice, string> = {
   never: "The dock stays on screen and keeps its space.",
   always:
     "The dock slides off its edge and windows get the whole screen. Rest the pointer on that edge or press the Windows key to bring it back.",
+  inTheWay:
+    "The dock stays until a window covers it, then slides off its edge. Windows get the whole screen while it’s away.",
 };
 
 const SIZES: readonly { value: SizeChoice; label: string }[] = [
@@ -83,7 +86,7 @@ const SIZE_TEXT: Record<SizeChoice, string> = {
 
 /** What "Keep windows clear" does now; a dock that hides keeps no space. */
 function reserveText({ hide, reserve }: SettingsView): string {
-  if (hide === "always")
+  if (hide !== "never")
     return "A dock that hides keeps no space, so this has no effect now.";
   return reserve
     ? "A maximised window stops at the dock."
