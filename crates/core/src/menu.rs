@@ -96,9 +96,52 @@ pub fn room_dip(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     f64::from(px.max(0)) / scale - ROOM_MARGIN_DIP
 }
 
+/// The rows of a menu that follows a list while it is open ("More apps"):
+/// a row keeps its number as others come and go, so a click on its way
+/// still means the row it was on.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct RowIds(Vec<String>);
+
+impl RowIds {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(Vec::new())
+    }
+
+    /// The number of `key`'s row, a new one the first time.
+    pub fn id(&mut self, key: &str) -> u32 {
+        let at = self.0.iter().position(|known| known == key);
+        let at = at.unwrap_or_else(|| {
+            self.0.push(key.to_owned());
+            self.0.len() - 1
+        });
+        u32::try_from(at).unwrap_or(u32::MAX)
+    }
+
+    /// What row `id` is for.
+    #[must_use]
+    pub fn key(&self, id: u32) -> Option<&str> {
+        let at = usize::try_from(id).ok()?;
+        self.0.get(at).map(String::as_str)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// KD-085: "More apps" follows the apps while it is open.
+    #[test]
+    fn a_row_keeps_its_number_while_others_come_and_go() {
+        let mut ids = RowIds::new();
+        let first = ["a", "b", "c"].map(|key| ids.id(key));
+        assert_eq!(first, [0, 1, 2]);
+        // "a" closed and "d" came: a click on "c" is still for "c".
+        assert_eq!(["b", "c", "d"].map(|key| ids.id(key)), [1, 2, 3]);
+        assert_eq!(ids.key(2), Some("c"));
+        assert_eq!(ids.key(0), Some("a"));
+        assert_eq!(ids.key(9), None);
+    }
 
     #[test]
     fn the_app_menu_is_as_tall_as_its_parts() {

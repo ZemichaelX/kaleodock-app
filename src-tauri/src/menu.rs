@@ -89,6 +89,8 @@ struct Open {
     seq: u32,
     owner: Owner,
     rect: Rect,
+    /// Where it opens from, in physical pixels on the screen.
+    center: (i32, i32),
     radius: i32,
     scale: f64,
     look: GlassLook,
@@ -243,13 +245,57 @@ pub fn open_more_apps(
     keyboard: bool,
     chosen: Chosen,
 ) {
-    let sections = vec![MenuSection {
+    let sections = more_sections(items);
+    let anchor = Anchor::Slot(anchor);
+    open_with(Owner::MoreApps, sections, apps, anchor, keyboard, chosen);
+}
+
+fn more_sections(items: Vec<MenuItem>) -> Vec<MenuSection> {
+    vec![MenuSection {
         heading: None,
         scrolls: true,
         items,
-    }];
-    let anchor = Anchor::Slot(anchor);
-    open_with(Owner::MoreApps, sections, apps, anchor, keyboard, chosen);
+    }]
+}
+
+/// The apps, or which of them the dock has no room for, changed: "More
+/// apps", if it is open, shows `rows` as they are now, and closes once
+/// there are none.
+pub fn refresh_more_apps(rows: fn() -> (Vec<MenuItem>, Vec<MenuApp>)) {
+    on_main(move |menus| menus.refresh_more(rows));
+}
+
+/// Where a menu's card goes, for the dock as it is now.
+fn card(
+    dock: &crate::dock::Geometry,
+    owner: &Owner,
+    sections: &[MenuSection],
+    center: (i32, i32),
+) -> Rect {
+    let parts: Vec<Part> = sections
+        .iter()
+        .map(|section| Part {
+            heading: section.heading.is_some(),
+            rows: section.items.len(),
+            scrolls: section.scrolls,
+        })
+        .collect();
+    // An app's menu is wider, for its jump list (Figma 826:35045).
+    let width = if matches!(owner, Owner::App(_)) {
+        APP_WIDTH_DIP
+    } else {
+        WIDTH_DIP
+    };
+    let room = room_dip(dock.edge, dock.glass, dock.monitor, dock.scale);
+    let size = (width, fitted_height_dip(&parts, room));
+    place(
+        dock.edge,
+        dock.glass,
+        dock.monitor,
+        center,
+        size,
+        dock.scale,
+    )
 }
 
 fn open_with(
@@ -430,30 +476,7 @@ impl Menus {
                 )
             }
         };
-        let parts: Vec<Part> = sections
-            .iter()
-            .map(|section| Part {
-                heading: section.heading.is_some(),
-                rows: section.items.len(),
-                scrolls: section.scrolls,
-            })
-            .collect();
-        // An app's menu is wider, for its jump list (Figma 826:35045).
-        let width = if matches!(owner, Owner::App(_)) {
-            APP_WIDTH_DIP
-        } else {
-            WIDTH_DIP
-        };
-        let room = room_dip(dock.edge, dock.glass, dock.monitor, dock.scale);
-        let size = (width, fitted_height_dip(&parts, room));
-        let rect = place(
-            dock.edge,
-            dock.glass,
-            dock.monitor,
-            center,
-            size,
-            dock.scale,
-        );
+        let rect = card(&dock, &owner, &sections, center);
         let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
         if covered {
             popup::settle();
@@ -476,6 +499,7 @@ impl Menus {
             seq: self.seq,
             owner,
             rect,
+            center,
             radius,
             scale: dock.scale,
             look,
@@ -505,6 +529,48 @@ impl Menus {
             )
         };
         debug!(seq = self.seq, ?rect, keyboard, "menus: opened");
+    }
+
+    fn refresh_more(&mut self, rows: fn() -> (Vec<MenuItem>, Vec<MenuApp>)) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|open| open.owner == Owner::MoreApps)
+        else {
+            return;
+        };
+        let (items, apps) = rows();
+        if items.is_empty() {
+            debug!("menus: every app has room again");
+            self.close(None);
+            return;
+        }
+        let sections = more_sections(items);
+        let Some(mut view) =
+            current().filter(|view| view.sections != sections || view.apps != apps)
+        else {
+            return;
+        };
+        if let Some(dock) = crate::dock::geometry() {
+            let rect = card(&dock, &open.owner, &sections, open.center);
+            if rect != open.rect {
+                open.rect = rect;
+                if let Err(err) = popup::place(self.hwnd, rect) {
+                    warn!(%err, "menus: could not resize the menu");
+                }
+                if open.revealed {
+                    let (width, height) = (rect.width(), rect.height());
+                    popup::round(self.hwnd, width, height, open.radius);
+                    let dark = open.look.dark;
+                    self.shadow
+                        .show(self.hwnd, rect, RADIUS_DIP, open.scale, dark);
+                }
+            }
+        }
+        debug!(rows = apps.len(), "menus: More apps changed");
+        view.sections = sections;
+        view.apps = apps;
+        set_shown(Some(view));
     }
 
     fn reveal(&mut self, seq: u32) {

@@ -2688,6 +2688,15 @@ function Test-MoreApps {
                     Move-Pointer 0 0
                     Start-Sleep -Milliseconds 400
                     Save-Popup (Get-MenuWindow) 'b-open'
+                    # KD-085: open, it follows the dock. The last pin goes,
+                    # as in Settings, and so does its row.
+                    $settings.apps.pinned = @($pins | Select-Object -SkipLast 1)
+                    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+                    $gone = 'Pin{0:00}' -f $count
+                    Wait-Until -TimeoutMs 5000 -What "the row of $gone gone from the open list" -Condition {
+                        (Test-MenuShown) -and $gone -notin @(Get-MenuRows | ForEach-Object { $_.Current.Name })
+                    } | Out-Null
+                    Assert $true "$script:prefix the open list drops the row of a pin that went ('$gone')"
                     Send-Keys ([byte[]](0x1B))
                     Wait-Until -TimeoutMs 3000 -What 'the list closed by Esc' -Condition { -not (Test-MenuShown) } | Out-Null
                 }

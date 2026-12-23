@@ -118,6 +118,12 @@ export const commands = {
 	 */
 	openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_more_apps", { keys, anchor, keyboard }, options),
 	/**
+	 *  What the dock has no room for, whenever it changes: `apps`, behind "More
+	 *  apps", whose list follows while it is open, and `icons`, other apps'
+	 *  tray icons, behind the arrow that opens Hidden icons.
+	 */
+	reportBehind: (apps: string[], icons: number[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_behind", { apps, icons }, options),
+	/**
 	 *  A right-click on the clock (or the menu key on it): its menu beside
 	 *  the tile (`anchor`, in the dock window), with "Show seconds".
 	 */
@@ -3216,6 +3222,8 @@ export type MirroredIcon_Deserialize = {
 	picture?: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+	/**  In the dock, which has no room for it now: Hidden icons shows it. */
+	behind: boolean,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -3231,6 +3239,8 @@ export type MirroredIcon_Serialize = {
 	picture: string | null,
 	/**  In Hidden icons (Figma 462:27334), not in the dock. */
 	hidden: boolean,
+	/**  In the dock, which has no room for it now: Hidden icons shows it. */
+	behind: boolean,
 };
 
 /**  One program in Windows' volume mixer; Windows' own sounds are number 0. */

@@ -177,6 +177,8 @@ export interface DockCore extends IconSource {
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
   /** A menu of the apps without room in the dock, beside `anchor`; or closes it. */
   openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** What the dock has no room for: the apps behind "More apps", and the tray icons behind the Hidden icons arrow. */
+  reportBehind: (apps: string[], icons: number[]) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
   /**
@@ -381,6 +383,7 @@ export const tauriCore: DockCore = {
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
   openMoreApps: (keys, anchor, keyboard) => commands.openMoreApps(keys, anchor, keyboard),
+  reportBehind: (apps, icons) => commands.reportBehind(apps, icons),
   openStart: () => commands.openStart(),
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),

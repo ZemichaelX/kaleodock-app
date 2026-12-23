@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use kaleo_core::apps::{AppsSettings, PinnedApp};
 use kaleo_core::jumplist::ItemKind;
+use kaleo_core::menu::RowIds;
 use kaleo_core::win::apps::{
     AppMenu, AppView, AppsService, ClickInput, Command, JumpItem, JumpList, Listener, WindowAction,
 };
@@ -28,6 +29,20 @@ static HANDLE: OnceLock<AppHandle> = OnceLock::new();
 /// The app clicked last and its slot, for the previews a click opens.
 static CLICKED: Mutex<Option<(String, PxRect)>> = Mutex::new(None);
 
+/// The apps the dock has no room for, and the rows "More apps" last had.
+static MORE: Mutex<More> = Mutex::new(More {
+    behind: Vec::new(),
+    rows: RowIds::new(),
+    shown: Vec::new(),
+});
+
+struct More {
+    /// Their keys, in the dock's order.
+    behind: Vec<String>,
+    rows: RowIds,
+    shown: Vec<DockAppInfo>,
+}
+
 /// How long a right-click waits for the app's jump list (the apps thread
 /// stops loading it after 250 ms).
 const MENU_WAIT: Duration = Duration::from_millis(400);
@@ -42,7 +57,7 @@ const END_TASK: u32 = 8;
 /// Jump list item `n` (pinned, then each group, then the tasks) is item
 /// `JUMP + n`.
 const JUMP: u32 = 100;
-/// In "More apps", app `n` is item `n`, and its own menu `OWN_MENU + n`.
+/// In "More apps", row `n` is item `n`, and its app's own menu `OWN_MENU + n`.
 const OWN_MENU: u32 = 1000;
 
 /// Starts the service. Never fails the app: without it the dock shows no
@@ -64,6 +79,7 @@ pub fn start(settings: &AppsSettings, icon_px: u32) {
                 let keys: Vec<String> = apps.iter().map(|app| app.key.clone()).collect();
                 crate::flyout::apps_changed(keys.clone());
                 crate::menu::apps_changed(keys);
+                crate::menu::refresh_more_apps(more_rows);
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
             }
@@ -288,57 +304,38 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
 }
 
 /// The "More apps" menu: `keys`, the apps without room in the dock, as the
-/// dock would show them. A row does what a click on the app's icon does,
-/// its previews beside the button (`anchor`); a right-click or the menu key
-/// opens the app's own menu there.
-pub fn open_more(keys: &[String], anchor: PxRect, keyboard: bool) {
-    let Ok(all) = APPS.lock().map(|apps| apps.clone()) else {
-        return;
-    };
-    let icons = ICONS.lock().map(|icons| icons.clone()).unwrap_or_default();
-    let apps: Vec<DockAppInfo> = keys
-        .iter()
-        .filter_map(|key| all.iter().find(|app| app.key == *key).cloned())
-        .collect();
-    if apps.is_empty() {
+/// dock would show them, and following them while it is open. A row does
+/// what a click on the app's icon does, its previews beside the button
+/// (`anchor`); a right-click or the menu key opens the app's own menu there.
+pub fn open_more(keys: Vec<String>, anchor: PxRect, keyboard: bool) {
+    if let Ok(mut more) = MORE.lock() {
+        more.behind = keys;
+        more.rows = RowIds::new();
+    }
+    let (items, rows) = more_rows();
+    if items.is_empty() {
         return;
     }
-    let items = apps.iter().zip(0..).map(|(app, id)| MenuItem {
-        id,
-        label: app.name.clone(),
-        icon: MenuIcon::None,
-        hint: None,
-    });
-    let rows = apps.iter().zip(0..).map(|(app, id)| MenuApp {
-        id,
-        icon: icons
-            .iter()
-            .find(|icon| icon.key == app.key)
-            .map(|icon| icon.url.clone()),
-        running: !app.windows.is_empty(),
-        active: app.active,
-        attention: app.attention,
-        menu: OWN_MENU + id,
-    });
     crate::menu::open_more_apps(
-        items.collect(),
-        rows.collect(),
+        items,
+        rows,
         anchor,
         keyboard,
         Box::new(move |chosen| {
             let Some(chosen) = chosen else {
                 return;
             };
-            let own_menu = chosen >= OWN_MENU;
-            let at = usize::try_from(chosen % OWN_MENU).unwrap_or(usize::MAX);
-            let Some(app) = apps.get(at) else {
+            let app = MORE.lock().ok().and_then(|more| {
+                let key = more.rows.key(chosen % OWN_MENU)?;
+                more.shown.iter().find(|app| app.key == key).cloned()
+            });
+            let Some(app) = app else {
                 return;
             };
-            if own_menu {
-                let key = app.key.clone();
+            if chosen >= OWN_MENU {
                 // It waits for the apps service: not on the main thread.
                 drop(tauri::async_runtime::spawn_blocking(move || {
-                    open_menu(&key, anchor, keyboard, false);
+                    open_menu(&app.key, anchor, keyboard, false);
                 }));
                 return;
             }
@@ -346,9 +343,59 @@ pub fn open_more(keys: &[String], anchor: PxRect, keyboard: bool) {
                 seen_running: !app.windows.is_empty(),
                 ..ClickInput::default()
             };
-            click(app.key.clone(), input, anchor);
+            click(app.key, input, anchor);
         }),
     );
+}
+
+/// The apps the dock has no room for now: "More apps" follows.
+pub fn set_behind(keys: Vec<String>) {
+    if let Ok(mut more) = MORE.lock() {
+        more.behind = keys;
+    }
+    crate::menu::refresh_more_apps(more_rows);
+}
+
+/// The rows of "More apps" as the apps are now.
+fn more_rows() -> (Vec<MenuItem>, Vec<MenuApp>) {
+    let Ok(all) = APPS.lock().map(|apps| apps.clone()) else {
+        return (Vec::new(), Vec::new());
+    };
+    let icons = ICONS.lock().map(|icons| icons.clone()).unwrap_or_default();
+    let Ok(mut more) = MORE.lock() else {
+        return (Vec::new(), Vec::new());
+    };
+    let shown: Vec<DockAppInfo> = more
+        .behind
+        .iter()
+        .filter_map(|key| all.iter().find(|app| app.key == *key).cloned())
+        .collect();
+    let rows = shown
+        .iter()
+        .map(|app| {
+            let id = more.rows.id(&app.key);
+            let item = MenuItem {
+                id,
+                label: app.name.clone(),
+                icon: MenuIcon::None,
+                hint: None,
+            };
+            let row = MenuApp {
+                id,
+                icon: icons
+                    .iter()
+                    .find(|icon| icon.key == app.key)
+                    .map(|icon| icon.url.clone()),
+                running: !app.windows.is_empty(),
+                active: app.active,
+                attention: app.attention,
+                menu: OWN_MENU + id,
+            };
+            (item, row)
+        })
+        .unzip();
+    more.shown = shown;
+    rows
 }
 
 /// Every item of a jump list in menu order: pinned, each group, tasks.

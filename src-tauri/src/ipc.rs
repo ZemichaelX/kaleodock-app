@@ -557,6 +557,8 @@ pub struct MirroredIcon {
     pub picture: Option<String>,
     /// In Hidden icons (Figma 462:27334), not in the dock.
     pub hidden: bool,
+    /// In the dock, which has no room for it now: Hidden icons shows it.
+    pub behind: bool,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
@@ -1321,12 +1323,26 @@ fn open_app_menu(key: String, anchor: PxRect, keyboard: bool, window_menu: bool)
 /// window; or closes if it is open.
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
 fn open_more_apps(keys: Vec<String>, anchor: PxRect, keyboard: bool) {
     #[cfg(windows)]
-    crate::apps::open_more(&keys, anchor, keyboard);
+    crate::apps::open_more(keys, anchor, keyboard);
     #[cfg(not(windows))]
     let _ = (keys, anchor, keyboard);
+}
+
+/// What the dock has no room for, whenever it changes: `apps`, behind "More
+/// apps", whose list follows while it is open, and `icons`, other apps'
+/// tray icons, behind the arrow that opens Hidden icons.
+#[tauri::command]
+#[specta::specta]
+fn report_behind(apps: Vec<String>, icons: Vec<u32>) {
+    #[cfg(windows)]
+    {
+        crate::apps::set_behind(apps);
+        crate::tray_icons::set_behind(icons);
+    }
+    #[cfg(not(windows))]
+    let _ = (apps, icons);
 }
 
 /// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
@@ -6337,6 +6353,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         menu_drawn,
         open_app_menu,
         open_more_apps,
+        report_behind,
         open_clock_menu,
         open_dock_menu,
         open_settings_tile,

@@ -95,10 +95,21 @@ export function Menu({ core }: MenuProps) {
   const card = useRef<HTMLDivElement>(null);
 
   // Keyboard focus: the first row when opened from the keyboard, else the
-  // card itself, so the arrow keys work from the first press.
+  // card itself, so the arrow keys work from the first press. "More apps"
+  // follows the dock while it is open: the keyboard stays on its row, or on
+  // the card once that row is gone.
+  const focused = useRef<number | null>(null);
   useLayoutEffect(() => {
     const element = card.current;
-    if (!menu || !element) return;
+    if (!menu || !element) {
+      focused.current = null;
+      return;
+    }
+    if (focused.current === menu.seq) {
+      if (!element.contains(document.activeElement)) element.focus({ preventScroll: true });
+      return;
+    }
+    focused.current = menu.seq;
     const first = element.querySelector<HTMLButtonElement>("[role=menuitem]");
     if (menu.keyboard && first) first.focus({ focusVisible: true });
     else element.focus({ preventScroll: true });

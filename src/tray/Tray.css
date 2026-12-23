@@ -102,6 +102,11 @@ button.tile,
   cursor: default;
 }
 
+/* No room: behind the arrow, in Hidden icons (src/dock/fit.ts). */
+.mirror[data-dropped] {
+  display: none;
+}
+
 .mirror:hover {
   background: var(--kd-page-raised);
 }

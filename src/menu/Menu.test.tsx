@@ -214,7 +214,10 @@ describe("Menu", () => {
     const rust = readFileSync("crates/core/src/menu.rs", "utf8");
     const dip = (name: string) => Number(new RegExp(`${name}: f64 = ([0-9.]+);`).exec(rust)?.[1]);
     const rule = (selector: string) => new RegExp(`\\n${selector} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
-    expect(rule("\\.menu")).toMatch(new RegExp(`padding: ${String(dip("PADDING_DIP"))}px;`));
+    // The card's border is inside the size the core gives it (KD-088).
+    const border = Number(/border: (\d+)px solid transparent/.exec(readFileSync("src/styles/glass.css", "utf8"))?.[1]);
+    expect(border).toBe(1);
+    expect(rule("\\.menu")).toMatch(new RegExp(`padding: ${String(dip("PADDING_DIP") - border)}px;`));
     expect(rule("\\.menu")).toMatch(new RegExp(`border-radius: ${String(dip("RADIUS_DIP"))}px;`));
     expect(rule("\\.menu-row")).toMatch(new RegExp(`height: ${String(dip("ROW_DIP"))}px;`));
     // Heading: 8 above, a 14 px line, 4 below.
@@ -268,5 +271,39 @@ describe("More apps", () => {
     expect(core.choose).toHaveBeenLastCalledWith(9, 1);
     fireEvent.contextMenu(screen.getByRole("menuitem", { name: "Slack" }));
     expect(core.choose).toHaveBeenLastCalledWith(9, 1002);
+  });
+
+  /** The list with app 1 closed and gone, and app 2 started. */
+  const later: MenuView = {
+    ...more,
+    sections: more.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.id !== 1) })),
+    apps: more.apps.filter((app) => app.id !== 1).map((app) => (app.id === 2 ? { ...app, running: true } : app)),
+  };
+
+  it("follows the dock while it is open, with the keyboard on the same row (KD-085)", async () => {
+    const { emit, core } = await mounted({ ...more, keyboard: true });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    const slack = screen.getByRole("menuitem", { name: "Slack" });
+    expect(document.activeElement).toBe(slack);
+    act(() => {
+      emit(later);
+    });
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Figma, running, in front", "Slack, running"]);
+    expect(slack.querySelector(".menu-dot")).not.toBeNull();
+    expect(document.activeElement).toBe(slack);
+    fireEvent.click(slack);
+    expect(core.choose).toHaveBeenLastCalledWith(9, 2);
+  });
+
+  it("keeps the keyboard in the list when the row it was on goes", async () => {
+    const { emit } = await mounted({ ...more, keyboard: true });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /^Telegram/ }));
+    act(() => {
+      emit(later);
+    });
+    expect(document.activeElement).toBe(screen.getByRole("menu"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows()[0]);
   });
 });
