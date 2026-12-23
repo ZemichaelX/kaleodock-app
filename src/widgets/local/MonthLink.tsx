@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import type { WidgetSize } from "../../ipc/bindings";
+import type { LinkLeft, WidgetSize } from "../../ipc/bindings";
+import { leftText } from "../agenda";
 import type { MonthCore } from "./core";
 import { Glyph } from "./Glyph";
 import { Head, TextButton } from "./parts";
@@ -121,9 +122,10 @@ export function MonthLink({
 }
 
 /** Before there is a calendar (Figma 196:3269, State=Add calendar). */
-export function AddMonth({ size, onPaste }: { size: Exclude<WidgetSize, "S">; onPaste: () => void }) {
-  const words =
-    size === "M"
+export function AddMonth({ size, left, onPaste }: { size: Exclude<WidgetSize, "S">; left: LinkLeft | null | undefined; onPaste: () => void }) {
+  const words = left
+    ? leftText(left, size)
+    : size === "M"
       ? "Paste the secret iCal address from your Google Calendar or Outlook settings."
       : "Google Calendar and Outlook both have a secret iCal address in their settings. It stays on this PC.";
   return (
@@ -138,7 +140,9 @@ export function AddMonth({ size, onPaste }: { size: Exclude<WidgetSize, "S">; on
             <span className="kd-w-title">Add your calendar</span>
           </>
         ) : null}
-        <span className={size === "L" ? "kd-w-body kd-agenda-quiet" : "kd-w-label kd-agenda-wrap"}>{words}</span>
+        <span role={left ? "status" : undefined} className={size === "L" ? "kd-w-body kd-agenda-quiet" : "kd-w-label kd-agenda-wrap"}>
+          {words}
+        </span>
       </div>
       <span className="kl-foot">
         <TextButton icon="link" primary onClick={onPaste}>

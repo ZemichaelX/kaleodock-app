@@ -328,6 +328,12 @@ describe("Month", () => {
     expect(text()).toContain("Add your calendar");
   });
 
+  it("says when a removed calendar's link could not be deleted", async () => {
+    show(link(view([], { connected: false, linkLeft: "unused" })).month);
+    await pass();
+    expect(text()).toContain("Calendar removed, but its link could not be deleted from this PC.");
+  });
+
   it("removes the link from the form behind the month's name", async () => {
     const remove = vi.fn(() => Promise.resolve());
     show(link(view([PLAN]), { remove }).month);
