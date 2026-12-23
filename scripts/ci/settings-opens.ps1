@@ -84,8 +84,10 @@ foreach ($case in @(
         $since = Get-LogLength
         Select-FromDockMenu $entry
         try { Wait-Until -TimeoutMs 10000 -What 'the Settings window' -Condition { Test-SettingsShown } | Out-Null } catch { }
-        $log = Read-LogSince $since
         Assert (Test-SettingsShown) "$entry`: the Settings window is on screen"
+        # The dock writes the line just after the window shows.
+        try { Wait-Until -TimeoutMs 2000 -What 'its log line' -Condition { (Read-LogSince $since) -match 'settings window: shown ms' } | Out-Null } catch { }
+        $log = Read-LogSince $since
         # By the log's own times: this script's clicks and looks take longer.
         $clicked = Get-LogTime $log 'menus: closed choice'
         $shown = Get-LogTime $log 'settings window: shown'
