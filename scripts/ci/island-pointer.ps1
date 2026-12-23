@@ -824,11 +824,32 @@ function Test-Frozen($Set, $Point) {
 
 # A recycle: every page leaves and loads again, in well under a second.
 # While the Island's page is gone the Island draws nothing and is hidden,
-# so a press where its surface was lands behind. The press is sent the
-# moment the log says the Island is hidden, and judged only if the app had
-# not shown the Island again by then: a press on an Island that is back is
-# the Island's own (what can be seen can be clicked). If the page was back
-# first, another recycle is tried, three in all.
+# so a press where its surface was lands behind. The press is judged only
+# if the app had not shown the Island again by then: a press on an Island
+# that is back is the Island's own (what can be seen can be clicked). If
+# the page was back first, another recycle is tried, three in all.
+#
+# The press is sent when the app's log says "memory: every page heard its
+# old process end": every page has left and every page's old process is
+# gone. That is the moment the page is gone, and nothing of the dock's
+# changes from then until the pages load again.
+#
+# It used to be sent on "island: hidden", which says only that the
+# Island's page has left. The pages leave in no set order, so the press
+# then raced the others: when the dock's own page left after the Island's,
+# the dock's window changed under a held button, and Windows sent the
+# window behind a move at the place of the press. Run 158512545640 shows
+# it at 175%: the window behind got [down L 1, drag L, up L], with the
+# dock's page_started and page_loaded 4 and 6 ms after the press; in the
+# tries where the dock's page had left 13 to 31 ms before the press there
+# was no move. "memory: every page has left its process" comes too early
+# to be the cue as well: in that run the dock's old page process ended 9
+# to 11 ms after it, every time, and the script takes 7 to 16 ms from a
+# log line to a press. From "every page heard its old process end" to the
+# dock's page starting to load again was 105 to 127 ms, with nothing
+# logged in between.
+#
+# What is judged has not changed: any move, any other button event, fails.
 function Test-Gone($Compact) {
     $where = [pscustomobject]@{ Name = 'where the surface was'; X = $Compact.HoverX; Y = $Compact.HoverY; Dx = 0.0; Dy = 1.0 }
     $problems = @('never tried'); $lines = @(); $ms = -1
@@ -838,14 +859,17 @@ function Test-Gone($Compact) {
         $offset = Get-LogLength
         $script:checkOffset = $offset
         $before = (Get-Events).Count
-        $hidden = $false; $said = ''; $new = $null; $ms = -1
+        $hidden = $false; $gone = $false; $said = ''; $new = $null; $ms = -1
         # When the press was sent and when its release was seen at the
         # window behind, by this PC's clock, which is the app's log's too.
         $pressedAt = $null; $releasedBy = $null
         Send-Bench 'KaleoBenchRecycle'
         try {
             $hidden = Wait-Log $offset 'island: hidden' 30000
+            # The pointer goes there while the pages are still leaving, so
+            # only the press itself follows the cue.
             Send-PointerTo $where.X $where.Y
+            $gone = Wait-Log $offset 'memory: every page heard its old process end' 30000
             $pressedAt = [DateTime]::UtcNow
             $clock = Invoke-Action 'left' $where
             # What the app had said by the time the press was sent.
@@ -918,6 +942,8 @@ function Test-Gone($Compact) {
             $problems = @('the recycle never hid the Island')
         } elseif ($skipped) {
             $problems = @("the recycle was skipped: $why")
+        } elseif (-not $gone) {
+            $problems = @('the log never said "memory: every page heard its old process end" (the app warns when a page did not), so the pages were not known to be gone when the press was sent')
         } elseif (($said -match 'island: hidden[\s\S]*island: shown') -or ($null -ne $backAfter -and $backAfter -le 0)) {
             $problems = @('the page was back and the Island shown again before the press was sent: not a press while the page was gone')
             Write-Host "  page gone: try $try was not a press while the page was gone (the Island was back first; $times)"
