@@ -107,6 +107,8 @@
     "allow-stop-sleep-timer",
     "allow-read-played",
     "allow-watch-wave",
+    "allow-watch-mix",
+    "allow-mute-in-obs",
     "allow-read-quiet-until",
     "allow-set-quiet-until",
     "allow-read-games",

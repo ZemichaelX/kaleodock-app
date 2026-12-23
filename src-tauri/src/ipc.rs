@@ -1496,6 +1496,7 @@ widget_kinds! {
     Ruler,
     ReferenceImage,
     ExportProgress,
+    MicLevel,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -3947,6 +3948,90 @@ fn watch_wave(window: tauri::WebviewWindow) {
     );
     #[cfg(not(windows))]
     let _ = window;
+}
+
+/// One of OBS' sources on Mic level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MixSourceView {
+    /// Its name in OBS.
+    pub name: String,
+    pub muted: bool,
+    /// The loudest of the last half second, -60 to 0.
+    pub db: i8,
+    /// How far its meter goes, 0 to 100.
+    pub lit: u8,
+    /// It was as loud as OBS goes in the last seconds.
+    pub clips: bool,
+}
+
+/// OBS' levels for a tenth of a second.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MixView {
+    pub mic: Option<MixSourceView>,
+    pub desktop: Option<MixSourceView>,
+    /// The first of the others that sounds.
+    pub other: Option<MixSourceView>,
+}
+
+impl From<&crate::local::mixer::Mix> for MixView {
+    fn from(mix: &crate::local::mixer::Mix) -> Self {
+        let view = |source: &Option<crate::local::mixer::Source>| {
+            source.as_ref().map(|source| MixSourceView {
+                name: source.name.clone(),
+                muted: source.muted,
+                db: source.db,
+                lit: source.lit,
+                clips: source.clips,
+            })
+        };
+        Self {
+            mic: view(&mix.mic),
+            desktop: view(&mix.desktop),
+            other: view(&mix.other),
+        }
+    }
+}
+
+/// Only to the windows that asked with `watch_mix`; null when OBS isn't open.
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type, Event)]
+pub struct MixChanged(pub Option<MixView>);
+
+/// This window can see a Mic level: it hears `MixChanged` for the next few
+/// seconds. Or, with `on` false, it can't any more.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn watch_mix(window: tauri::WebviewWindow, on: bool) {
+    #[cfg(windows)]
+    if on {
+        crate::local::mixer::watch(
+            tauri::Manager::app_handle(&window),
+            window.label().to_owned(),
+        );
+    } else {
+        crate::local::mixer::leave(window.label());
+    }
+    #[cfg(not(windows))]
+    let _ = (window, on);
+}
+
+/// Mutes one of OBS' sources, or lets it be heard; whether OBS did it.
+#[tauri::command]
+#[specta::specta]
+async fn mute_in_obs(app: AppHandle, name: String, muted: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::mixer::mute(app, &name, muted))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, name, muted);
+        std::future::ready(false).await
+    }
 }
 
 /// When Do not disturb began and ends; none when it has no end.
@@ -6425,6 +6510,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         fade_sleep_timer,
         read_played,
         watch_wave,
+        watch_mix,
+        mute_in_obs,
         read_quiet_until,
         set_quiet_until,
         read_games,
@@ -6532,6 +6619,7 @@ fn events() -> tauri_specta::Events {
         SwitcherChanged,
         TrayChanged,
         WaveChanged,
+        MixChanged,
         GamesChanged,
         FilesDropped,
         ClipsChanged,

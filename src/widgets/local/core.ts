@@ -1,5 +1,6 @@
-import type { AgendaView } from "../../ipc/bindings";
+import type { AgendaView, MixView } from "../../ipc/bindings";
 import type { NowPlayingCore } from "../NowPlayingWidget";
+import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
 
 /** A sound to come: once for a timer, over and over until it is stopped for an alarm. */
@@ -691,6 +692,19 @@ export interface LocalCore {
   fadeSleep?: (fade: boolean) => void;
   /** Kept only while a Recently played widget is on the desktop. */
   readPlayed?: () => Promise<Played>;
+  /** OBS' own levels, for Mic level (src-tauri/src/local/mixer.rs). */
+  mixer?: {
+    /** The connection every OBS widget shares. */
+    obs: ObsCore;
+    /** Asks for levels for the next few seconds. */
+    watch: () => Promise<null>;
+    /** No Mic level can be seen here any more. */
+    leave: () => void;
+    /** Null while OBS isn't open. */
+    listen: (listener: (mix: MixView | null) => void) => Promise<() => void>;
+    /** Whether OBS did it. */
+    mute: (name: string, muted: boolean) => Promise<boolean>;
+  };
   wave?: {
     /** Asks for steps for the next few seconds. */
     watch: () => Promise<null>;

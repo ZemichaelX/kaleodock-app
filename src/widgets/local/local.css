@@ -4537,3 +4537,67 @@ button.kl-swatch:focus-visible {
 .kl-export-folders > li[data-gone] > .kl-cut {
   opacity: 0.6;
 }
+
+/* Mic level (Figma 251:24553): a meter of 6 px segments that touch, on the
+   track's colour. The core moves the fill, by whole segments. */
+.kl-gauge {
+  display: block;
+  flex: none;
+  height: 14px;
+  background: var(--kd-fill-track);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5.9615' height='14'%3E%3Crect width='5.9615' height='14' rx='1.5'/%3E%3C/svg%3E") 0 0 / calc(100% / 52) 100% repeat-x;
+}
+
+.kl-gauge[data-small] {
+  mask-size: calc(100% / 23) 100%;
+}
+
+.kl-gauge > span {
+  display: block;
+  height: 100%;
+  background: var(--kd-accent-mark);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+.kl-gauge[data-clips] > span {
+  background: var(--kd-state-down);
+}
+
+.kd-on.kl-mic[data-size="S"] {
+  gap: 8px;
+}
+
+.kd-on.kl-mic[data-size="M"] {
+  gap: 12px;
+}
+
+.kl-mic[data-size="L"] .kl-gauge {
+  height: 12px;
+}
+
+.kl-mixer {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kl-source {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kl-source > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kl-source > :last-child {
+  flex: none;
+  color: var(--kd-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
