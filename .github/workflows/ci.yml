@@ -251,6 +251,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/taskbar-safety.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -Smoke
+      - name: The dock's menu stays on the screen
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-menu.ps1 -Installer $installer
       - name: Widgets under a maximised window rest
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -456,6 +462,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/tray-icons.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps/tray-icons"
+      - name: The dock's menu stays on the screen
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/dock-menu.ps1 -Installer $installer
       - uses: actions/upload-artifact@v4
         if: always()
         with:
