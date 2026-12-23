@@ -10,13 +10,15 @@
 # and "drag L x,y" (a move with that button held). It then also holds a
 # text box that has the keyboard: "focus x,y" when the box gets it, "blur
 # x,y" when it loses it, "inactive x,y" when the window stops being the
-# one in front.
+# one in front. With -TextLog, an empty text box has the keyboard and its
+# text, as it is after each change, is written to that file.
 param(
     [Parameter(Mandatory)] [string]$Color,
     [int]$SplitX = -1,
     [string]$Right = '',
     [string]$ClickLog = '',
-    [string]$EventLog = ''
+    [string]$EventLog = '',
+    [string]$TextLog = ''
 )
 if ($ClickLog -or $EventLog) {
     # Physical pixels at every display scale (per-monitor aware, v2).
@@ -67,5 +69,14 @@ if ($EventLog) {
     $box.Add_GotFocus({ & $note 'focus' }.GetNewClosure())
     $box.Add_LostFocus({ & $note 'blur' }.GetNewClosure())
     $form.Add_Deactivate({ & $note 'inactive' }.GetNewClosure())
+}
+if ($TextLog) {
+    $typed = New-Object Windows.Forms.TextBox
+    $typed.Width = 240
+    $typed.Left = 40
+    $typed.Top = 40
+    $form.Controls.Add($typed)
+    $form.ActiveControl = $typed
+    $typed.Add_TextChanged({ Set-Content -Path $TextLog -Value $typed.Text -NoNewline }.GetNewClosure())
 }
 [Windows.Forms.Application]::Run($form)
