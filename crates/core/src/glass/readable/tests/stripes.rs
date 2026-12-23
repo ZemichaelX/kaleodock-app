@@ -28,32 +28,72 @@ fn patterns() -> Vec<(String, Pattern)> {
     all
 }
 
-/// `at` as Windows reads it at 960 by 540: averaged down.
+/// Traces of 1 to 3 px, or solder points, thrown on a dark board: every 64
+/// px others, as chance has it.
+fn boards() -> Vec<(String, Pattern)> {
+    let chance = |one: i32, two: i32, nth: i32| {
+        let mixed = [one, two, nth]
+            .iter()
+            .fold(2_166_136_261_u32, |mixed, part| {
+                (mixed ^ part.cast_unsigned()).wrapping_mul(16_777_619)
+            });
+        ((mixed ^ (mixed >> 13)).wrapping_mul(0x5BD1_E995) >> 12).cast_signed()
+    };
+    let lit = |bright: i32| {
+        let value = u8::try_from(150 + bright % 100).unwrap_or(u8::MAX);
+        [value, value, value.saturating_sub(12)]
+    };
+    let mut all: Vec<(String, Pattern)> = Vec::new();
+    for many in [2, 4, 7] {
+        let traces = move |x: i32, y: i32| {
+            let (left, top) = (x.div_euclid(64), y.div_euclid(64));
+            let (x, y) = (x.rem_euclid(64), y.rem_euclid(64));
+            let on = (0..many).find(|nth| {
+                let of = |what: i32| chance(left, top, nth * 8 + what);
+                let (at, from, long) = (of(0) % 61, of(1) % 40, 12 + of(2) % 50);
+                let (along, across) = if of(3) % 2 == 0 { (x, y) } else { (y, x) };
+                (at..at + 1 + of(4) % 3).contains(&across) && (from..from + long).contains(&along)
+            });
+            on.map_or(DARK, |nth| lit(chance(left, top, nth * 8 + 5)))
+        };
+        all.push((format!("{many} traces"), Box::new(traces)));
+    }
+    for share in [6, 9, 14] {
+        let points = move |x: i32, y: i32| {
+            let on = chance(x.div_euclid(2), y.div_euclid(3), 77);
+            if on % 100 < share {
+                lit(on / 100)
+            } else {
+                DARK
+            }
+        };
+        all.push((format!("{share}% points"), Box::new(points)));
+    }
+    all
+}
+
+/// `at` as Windows reads it, a pixel for each DIP.
 fn read(at: &Pattern) -> Vec<u8> {
-    let pixels = (0..540).flat_map(|y| (0..960).map(move |x| (x * 2, y * 2)));
+    let pixels = (0..1080).flat_map(|y| (0..1920).map(move |x| (x, y)));
     pixels
         .flat_map(|(x, y)| {
-            let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-            let [red, green, blue] = [0, 1, 2].map(|channel| {
-                let sum: u32 = four.iter().map(|colour| u32::from(colour[channel])).sum();
-                u8::try_from(sum / 4).unwrap_or(u8::MAX)
-            });
+            let [red, green, blue] = at(x, y);
             [blue, green, red, 255]
         })
         .collect()
 }
 
-/// `fine` read small, at 240 by 135.
+/// `fine` read small, at 240 by 135: averaged down.
 fn smaller(fine: &[u8]) -> Vec<u8> {
     let mut bgra = Vec::new();
     for (row, column) in (0..135).flat_map(|row| (0..240).map(move |column| (row, column))) {
         for channel in 0..4 {
-            let sixteen = (0..4).flat_map(|y| (0..4).map(move |x| (x, y)));
-            let sum: u32 = sixteen
-                .map(|(x, y)| fine[((row * 4 + y) * 960 + column * 4 + x) * 4 + channel])
+            let square = (0..8).flat_map(|y| (0..8).map(move |x| (x, y)));
+            let sum: u32 = square
+                .map(|(x, y)| fine[((row * 8 + y) * 1920 + column * 8 + x) * 4 + channel])
                 .map(u32::from)
                 .sum();
-            bgra.push(u8::try_from(sum / 16).unwrap_or(u8::MAX));
+            bgra.push(u8::try_from(sum / 64).unwrap_or(u8::MAX));
         }
     }
     bgra
@@ -77,7 +117,7 @@ fn ground(at: &Pattern) -> Ground {
     };
     Ground::new(
         Some(picture(&small, 240, 135)),
-        Some(picture(&fine, 960, 540)),
+        Some(picture(&fine, 1920, 1080)),
         &PLACED,
         [0; 3],
         1.0,
@@ -145,7 +185,7 @@ fn full_every_line_reads_on_fine_stripes() {
 
 fn stripes_read(every: usize) {
     std::thread::scope(|scope| {
-        for (name, at) in patterns() {
+        for (name, at) in patterns().into_iter().chain(boards()) {
             scope.spawn(move || every_line_reads_on(&name, &at, every));
         }
     });
@@ -254,7 +294,7 @@ fn frost_and_a_picture_read_small_go_by_the_average() {
 }
 
 #[test]
-fn a_picture_is_read_at_a_pixel_for_every_2_dip_it_is_shown_at() {
+fn a_picture_is_read_at_a_pixel_for_every_dip_it_is_shown_at() {
     let screen = |width, height| Rect {
         left: 0,
         top: 0,
@@ -272,10 +312,10 @@ fn a_picture_is_read_at_a_pixel_for_every_2_dip_it_is_shown_at() {
         fine_size(&placement, scale)
     };
     let (hd, uhd) = (screen(1920, 1080), screen(3840, 2160));
-    assert_eq!(sized((3840, 2160), hd, Fit::Fill, 1.0), (960, 540));
-    assert_eq!(sized((3840, 2160), uhd, Fit::Fill, 2.0), (960, 540));
+    assert_eq!(sized((3840, 2160), hd, Fit::Fill, 1.0), (1920, 1080));
+    assert_eq!(sized((3840, 2160), uhd, Fit::Fill, 2.0), (1920, 1080));
     // Wider than the screen: what hangs over is read as finely.
-    assert_eq!(sized((4000, 1000), hd, Fit::Fill, 1.0), (2048, 540));
+    assert_eq!(sized((4000, 1000), hd, Fit::Fill, 1.0), (3840, 1000));
     // Never more than the picture has.
     assert_eq!(sized((640, 360), uhd, Fit::Fill, 1.0), (640, 360));
     assert_eq!(sized((1, 1), hd, Fit::Stretch, 1.0), (1, 1));

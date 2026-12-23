@@ -409,9 +409,9 @@ const LOOK_DIP: f64 = 2.0;
 /// middle it is [`TEXT_CONTRAST`].
 const END_CONTRAST: f64 = 3.0;
 /// The percentiles that are looked at, a little beyond the 5th, the 50th and
-/// the 95th. A look is 2 DIP across, so a thin bright line is dimmer in it
-/// than on the screen; a line's box is known to 4 DIP; and where half of it
-/// is dark and half light, a hair decides which one is the middle.
+/// the 95th. A look is one pixel of the four it stands for; a line's box is
+/// known to 4 DIP; and where half of it is dark and half light, a hair
+/// decides which one is the middle.
 const SPOTS: [(usize, f64); 4] = [
     (2, END_CONTRAST),
     (42, TEXT_CONTRAST),
@@ -421,14 +421,15 @@ const SPOTS: [(usize, f64); 4] = [
 
 /// How large to read a picture of `size` for [`Ground::new`]'s `fine`, where
 /// it is shown as `placement` says on a screen of `scale`: a pixel for each
-/// look, and never more than there are.
+/// DIP, and never more than there are. At a pixel for each look, a thin
+/// bright line would already be mixed with the dark beside it.
 #[must_use]
 pub fn fine_size(placement: &Placement, scale: f64) -> (u32, u32) {
     let shown = shown_at(placement);
-    let step = LOOK_DIP * scale.max(0.5);
+    let step = scale.max(0.5);
     let side = |length: f64, full: u32| {
-        let looks = u32::try_from(whole((length / step).ceil())).unwrap_or(1);
-        looks.clamp(1, full.clamp(1, MOST_FINE))
+        let pixels = u32::try_from(whole((length / step).ceil())).unwrap_or(1);
+        pixels.clamp(1, full.clamp(1, MOST_READ))
     };
     (
         side(shown.right - shown.left, placement.width),
@@ -436,7 +437,10 @@ pub fn fine_size(placement: &Placement, scale: f64) -> (u32, u32) {
     )
 }
 
-/// The most looks along a side, and so pixels the picture is read at.
+/// The most pixels along a side the picture is read at: 8 MB for a moment on
+/// a screen of 1920 by 1080 DIP, 33 on one of 3840 by 2160.
+const MOST_READ: u32 = 3840;
+/// The most looks along a side.
 const MOST_FINE: u32 = 2048;
 
 /// The wallpaper on one monitor.
@@ -524,7 +528,20 @@ fn looks_in(from: i32, to: i32, start: i32, end: i32, count: u32) -> Range<u32> 
     from..first(to).max(from + 1)
 }
 
-/// What `placement.monitor` shows every `step` pixels.
+/// Which quarter of its square the look at `x`, `y` is taken in: as good as
+/// by chance, so a pattern can't hide between the looks.
+fn quarter(x: u32, y: u32) -> (usize, usize) {
+    let mixed = x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA6B);
+    let mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x2C1B_3C6D);
+    (
+        usize::from(mixed & 1 << 30 != 0),
+        usize::from(mixed >> 31 != 0),
+    )
+}
+
+/// What `placement.monitor` shows every `step` pixels: one pixel of each
+/// square, not the square's average, so that of a line's looks as many are
+/// bright as of its pixels.
 fn looks(picture: Small<'_>, placement: &Placement, background: [u8; 3], step: f64) -> Grid {
     let monitor = placement.monitor;
     let across = |length: i32| {
@@ -532,10 +549,11 @@ fn looks(picture: Small<'_>, placement: &Placement, background: [u8; 3], step: f
         u32::try_from(looks).unwrap_or(1).clamp(1, MOST_FINE)
     };
     let (width, height) = (across(monitor.width()), across(monitor.height()));
-    // Where each look along a side falls in the picture, if it does.
+    // Where each look along a side falls in the picture, if it does: in the
+    // first half of its square, and in the second.
     let along = |looks: u32, length: i32, start: i32, from: f64, to: f64, own: u32, size: u32| {
-        let at = move |look: u32| {
-            let on = f64::from(length) * (f64::from(look) + 0.5) / f64::from(looks);
+        let at = move |look: u32, half: f64| {
+            let on = f64::from(length) * (f64::from(look) + half) / f64::from(looks);
             let share = if placement.fit == Fit::Tile {
                 (on / f64::from(own.max(1))).fract()
             } else {
@@ -544,7 +562,9 @@ fn looks(picture: Small<'_>, placement: &Placement, background: [u8; 3], step: f
             let pixel = whole((share * f64::from(size)).floor());
             u32::try_from(pixel).ok().filter(|pixel| *pixel < size)
         };
-        (0..looks).map(at).collect::<Vec<_>>()
+        (0..looks)
+            .map(|look| [at(look, 0.25), at(look, 0.75)])
+            .collect::<Vec<_>>()
     };
     let shown = shown_at(placement);
     let (own, size) = (
@@ -574,9 +594,14 @@ fn looks(picture: Small<'_>, placement: &Placement, background: [u8; 3], step: f
         let pixel = picture.bgra.get(at..at + 3)?;
         Some([pixel[2], pixel[1], pixel[0]])
     };
-    let rgb = down
-        .iter()
-        .flat_map(|y| across.iter().map(|x| colour(*x, *y).unwrap_or(background)))
+    let rgb = (0_u32..)
+        .zip(&down)
+        .flat_map(|(row, y)| {
+            (0_u32..).zip(&across).map(move |(column, x)| {
+                let (right, low) = quarter(column, row);
+                colour(x[right], y[low]).unwrap_or(background)
+            })
+        })
         .collect();
     Grid { rgb, width, height }
 }
