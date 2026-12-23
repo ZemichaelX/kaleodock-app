@@ -55,7 +55,8 @@ function fakeCore(view: WidgetsView) {
       setMuted: vi.fn(),
     },
     weather: {
-      read: vi.fn(() => Promise.resolve(null)),
+      read: vi.fn(() => Promise.resolve({ value: null, updatedMs: 0, health: "waiting" as const, nextMs: 0 })),
+      backOnline: vi.fn(() => Promise.resolve()),
       search: vi.fn(() => Promise.resolve([])),
       takeKeyboard: vi.fn(),
     },

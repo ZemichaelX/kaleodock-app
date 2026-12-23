@@ -552,7 +552,7 @@ export interface DockWidgetsCore {
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
-  weather: Pick<WeatherCore, "read">;
+  weather: Pick<WeatherCore, "read" | "backOnline">;
   local: LocalCore;
   online: OnlineCore;
 }
@@ -618,6 +618,7 @@ export const tauriWidgetsCore: WidgetsCore = {
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    backOnline: () => commands.weatherBackOnline(),
     search: (query) => commands.searchCities(query),
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
