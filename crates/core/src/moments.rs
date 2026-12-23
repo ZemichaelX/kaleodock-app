@@ -65,6 +65,71 @@ impl Default for Switches {
     }
 }
 
+/// What the user turned down by hand, with the reason Do Not Disturb was
+/// on for, kept in `moments.json` so that it holds over a restart
+/// (KD-110). The owner's rule: a switch by hand wins until the reason
+/// has ended and begun again. So each is kept with what names that one
+/// time the reason held, and at the start it counts only while the same
+/// reason still holds: the same meeting is still on, or it is still the
+/// same night.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Left {
+    /// A meeting, by its start (ms since 1970).
+    pub meeting: Option<u64>,
+    /// Quiet hours, by the start of that night (ms since 1970).
+    pub night: Option<u64>,
+}
+
+/// `moments.json`: the switches, and what the user turned down by hand.
+/// The switches lie at the top of the file, as they did before `left`
+/// was kept, so an older file reads whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Kept {
+    #[serde(flatten)]
+    pub switches: Switches,
+    pub left: Left,
+}
+
+impl Kept {
+    /// What `text` keeps, or `None` when it is not this file: it is
+    /// damaged, which is not the user having switched nothing
+    /// (`crate::kept`).
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        value
+            .is_object()
+            .then(|| serde_json::from_value(value).ok())
+            .flatten()
+    }
+
+    /// As it is kept.
+    #[must_use]
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned())
+    }
+}
+
+/// When the quiet hours that are on at `now_ms` began (ms since 1970):
+/// what names one night. `minute` is the local minute of the day at
+/// `now_ms`, `from` the hours' start. Only meaningful inside the hours.
+#[must_use]
+pub fn night_start(now_ms: u64, minute: u16, from: u16) -> u64 {
+    let since = (minute % 1440 + 1440 - from % 1440) % 1440;
+    (now_ms / 60_000 * 60_000).saturating_sub(u64::from(since) * 60_000)
+}
+
+/// Whether two starts name the same night. They are worked out from the
+/// clock, which a summer-time change moves by an hour in the middle of
+/// a night; the next night starts a day later, so two hours apart is
+/// still the same one.
+#[must_use]
+pub fn same_night(one: u64, other: u64) -> bool {
+    one.abs_diff(other) <= 2 * 3_600_000
+}
+
 /// Whether `minute` of the day is inside quiet hours `from` to `to`. They
 /// may run over midnight (22:00 to 07:00). The same time twice is no
 /// hours at all.
@@ -220,6 +285,38 @@ impl Moments {
         Self {
             switches,
             ..Self::default()
+        }
+    }
+
+    /// The moments as the app starts, with what the user turned down by
+    /// hand before it quit (`left`, from the file), at `now_ms`, whose
+    /// local minute of the day is `minute`. Each counts only while the
+    /// same reason still holds (KD-110): quiet hours left that night
+    /// stay left until the morning, and no longer. A meeting that was
+    /// left is forgotten at the first look at the clock unless it is
+    /// still on.
+    #[must_use]
+    pub fn restored(switches: Switches, left: Left, now_ms: u64, minute: u16) -> Self {
+        let mut moments = Self::new(switches);
+        moments.minute = minute % 1440;
+        moments.left_meeting = left.meeting;
+        moments.left_hours = in_hours(minute, switches.quiet_from, switches.quiet_to)
+            && left.night.is_some_and(|night| {
+                same_night(night, night_start(now_ms, minute, switches.quiet_from))
+            });
+        moments
+    }
+
+    /// What the user has turned down by hand, to keep in the file: the
+    /// meeting by its start, quiet hours by the start of this night.
+    /// `minute` is the local minute of the day at `now_ms`.
+    #[must_use]
+    pub fn left(&self, now_ms: u64, minute: u16) -> Left {
+        Left {
+            meeting: self.left_meeting,
+            night: self
+                .left_hours
+                .then(|| night_start(now_ms, minute, self.switches.quiet_from)),
         }
     }
 
@@ -946,6 +1043,134 @@ mod tests {
         assert!(moments.on(clock(7 * 60, None)).is_empty());
         // The next night it goes on again.
         assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    /// Ms since 1970 at a local minute of day `day` days on, for a PC
+    /// whose clock is on UTC.
+    fn at(day: u64, minute: u16) -> u64 {
+        (20_000 + day) * 86_400_000 + u64::from(minute) * 60_000
+    }
+
+    /// The app starts: the file's `left`, then the clock, then Windows'
+    /// Do Not Disturb as it is.
+    fn started(
+        left: Left,
+        now_ms: u64,
+        minute: u16,
+        meeting: Option<Meeting>,
+        quiet_on: bool,
+    ) -> (Moments, Vec<bool>) {
+        let mut moments = Moments::restored(all_on(), left, now_ms, minute);
+        let mut asked = quiet(&moments.on(clock(minute, meeting)));
+        asked.extend(quiet(&moments.on(Event::Quiet(quiet_on))));
+        (moments, asked)
+    }
+
+    #[test]
+    fn switched_off_by_hand_at_night_it_stays_off_after_a_restart_that_night() {
+        // KD-110. 23:00: Kaleo's quiet hours are on, the user turns Do
+        // Not Disturb off by hand.
+        let mut moments = afternoon();
+        moments.on(clock(22 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        let left = moments.left(at(0, 23 * 60), 23 * 60);
+        assert_eq!(left.night, Some(at(0, 22 * 60)));
+        // Kaleo is restarted at 01:00 that night: it stays off.
+        let (restarted, asked) = started(left, at(1, 60), 60, None, false);
+        assert!(asked.is_empty(), "turned on again: {asked:?}");
+        // And it is still kept as left, with the same night's start.
+        assert_eq!(restarted.left(at(1, 60), 60), left);
+    }
+
+    #[test]
+    fn the_next_night_the_reason_has_begun_again_and_it_is_on() {
+        let left = Left {
+            meeting: None,
+            night: Some(at(0, 22 * 60)),
+        };
+        // The morning after: the hours are over, nothing is asked.
+        let (morning, asked) = started(left, at(1, 8 * 60), 8 * 60, None, false);
+        assert!(asked.is_empty());
+        assert_eq!(morning.left(at(1, 8 * 60), 8 * 60), Left::default());
+        // Restarted the next night: quiet hours begin as on any night.
+        let (_, asked) = started(left, at(1, 23 * 60), 23 * 60, None, false);
+        assert_eq!(asked, [true]);
+    }
+
+    #[test]
+    fn a_night_is_the_same_one_across_a_summer_time_change() {
+        // The clock went forward an hour at 02:00: by the new clock the
+        // night began at 23:00 the day before, not 22:00.
+        let left = Left {
+            meeting: None,
+            night: Some(at(0, 22 * 60)),
+        };
+        let (_, asked) = started(left, at(1, 3 * 60) - 3_600_000, 3 * 60, None, false);
+        assert!(asked.is_empty());
+        assert!(same_night(at(0, 22 * 60), at(0, 23 * 60)));
+        assert!(!same_night(at(0, 22 * 60), at(1, 22 * 60)));
+    }
+
+    #[test]
+    fn a_meeting_the_user_left_stays_left_after_a_restart_and_the_next_one_does_not() {
+        let mut moments = afternoon();
+        moments.on(clock(14 * 60, Some(review())));
+        moments.on(Event::Quiet(true));
+        moments.on(Event::EndFocus);
+        moments.on(Event::Quiet(false));
+        let left = moments.left(at(0, 14 * 60 + 5), 14 * 60 + 5);
+        assert_eq!(left.meeting, Some(review().start_ms));
+        // Restarted while the same meeting is on: Focus stays off.
+        let (_, asked) = started(
+            left,
+            at(0, 14 * 60 + 10),
+            14 * 60 + 10,
+            Some(review()),
+            false,
+        );
+        assert!(asked.is_empty(), "turned on again: {asked:?}");
+        // Restarted into another meeting: Focus is on for that one.
+        let later = Meeting {
+            start_ms: review().start_ms + 2 * HOUR,
+            end_ms: review().end_ms + 2 * HOUR,
+            ..review()
+        };
+        let (other, asked) = started(left, at(0, 16 * 60), 16 * 60, Some(later), false);
+        assert_eq!(asked, [true]);
+        // And the meeting that is over is no longer kept.
+        assert_eq!(other.left(at(0, 16 * 60), 16 * 60).meeting, None);
+    }
+
+    #[test]
+    fn the_file_keeps_the_switches_where_they_were_and_what_was_left_beside_them() {
+        // A file from before `left` was kept reads whole.
+        let old = Kept::parse("{\"quietHours\":true,\"quietFrom\":1380}");
+        assert_eq!(
+            old,
+            Some(Kept {
+                switches: Switches {
+                    quiet_hours: true,
+                    quiet_from: 1380,
+                    ..Switches::default()
+                },
+                left: Left::default(),
+            })
+        );
+        let kept = Kept {
+            switches: all_on(),
+            left: Left {
+                meeting: Some(START),
+                night: Some(at(0, 22 * 60)),
+            },
+        };
+        let text = kept.to_json();
+        // The switches are still at the top of the file.
+        assert!(text.contains("\"meetingFocus\":true") && text.contains("\"left\":{"));
+        assert_eq!(Kept::parse(&text), Some(kept));
+        for damaged in ["", "[]", "null", "{\"left\":7}"] {
+            assert_eq!(Kept::parse(damaged), None, "{damaged}");
+        }
     }
 
     #[test]

@@ -79,6 +79,14 @@ The page is `src/moments/MomentsPage.tsx`: the card with the switches as the cor
 - **A switch Windows did not take is tried again after a minute, three times**, then waits for the next thing that happens. Windows' Do Not Disturb can stay silent for minutes (docs/research-system-features.md); it is not asked in a loop.
 - **A switch made by hand in the same second Kaleo asked** counts as Kaleo's. The tray reports one state, not who made it.
 
+## Do Not Disturb, after the tester's 4,500 random runs (KD-106 to KD-111)
+
+- **A moment that ends before Windows answered to its beginning still ends (KD-106).** Windows takes one Do Not Disturb call at a time and can answer late. Two things hold together. The app's switch (`src-tauri/src/quiet.rs`) keeps the last switch asked for while a call waits, and sends it as the next call once Windows has answered; the tile keeps showing that it waits meanwhile. And the rules (`crates/core/src/moments.rs`) know when an earlier ask of their own for the other value is still unanswered: its answer arriving late is Kaleo's own doing, not the user's hand, and what Kaleo wants now is asked for once more. A race test plays 13,038 runs of quiet hours beginning and ending against a Windows that answers late; Do Not Disturb is off at the end of every one. The Do Not Disturb CI job has the same case against a Windows that stalls for 60 s (`quiet.ps1 -Stall switch`).
+- **"Keep it on" is the user's own switch (KD-108).** It is written down as theirs at that moment, through the same path as the Control Center's tile, so Quit and every other exit leave it on.
+- **A switch by hand holds over a restart, for as long as its reason does (KD-110).** The owner's rule: a switch by hand wins until the reason has ended and begun again. `moments.json` keeps, beside the switches, `left: { meeting, night }`: the meeting the user said no to, by its start, and the quiet hours they turned down, by the start of that night. At the start each counts only while the same reason still holds: the same meeting is still on, or it is still the same night (two starts within two hours name one night, so a summer-time change in the middle of it changes nothing). The morning after, or at the next meeting, Kaleo acts again. The Scenes keep theirs the same way (lane 5, KD-109).
+- **At the start the rules hear the time first**, then how Do Not Disturb stands. The other way round they took midnight for now, and with quiet hours on could switch Do Not Disturb on and off again at any hour.
+- **The page keeps a time on Enter or when its field is left (KD-107)**, not at every key, and **says the hours the way the PC's clock does (KD-111)**: "10:00 PM to 7:00 AM" on a 12 hour clock.
+
 ## How to test (on Windows 11)
 
 Until the IPC is in, set the switches by hand: quit Kaleo, write `%LOCALAPPDATA%\KaleoDock\moments.json`, start Kaleo. All on: `{"meetingFocus":true,"pauseOnCall":true,"quietHours":true,"quietFrom":1320,"quietTo":420}`.
