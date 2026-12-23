@@ -128,7 +128,7 @@ function useDeletedText(locale: string, today: Day) {
 
 function Heading() {
   return (
-    <span className="kd-mem-title kd-w-label kd-bin-title">
+    <span className="kd-mem-title kd-w-label">
       <Icon name="trash" size={16} />
       <span>Recycle Bin</span>
     </span>

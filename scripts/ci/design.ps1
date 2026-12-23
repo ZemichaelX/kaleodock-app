@@ -1645,6 +1645,17 @@ function Test-Widgets {
                             }
                         } elseif ($set.Shot -eq 'j-focus') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
+                            # A button cut off by its widget's edge is still in
+                            # Narrator's tree, but its box is cut as well.
+                            Wait-Until -TimeoutMs 10000 -What 'the Focus buttons' -Condition {
+                                (& $named 'Focus timer widget').Count -eq 3 -and @(& $named 'Start'; & $named 'Pause').Count -eq 2
+                            } | Out-Null
+                            $frames = @((& $named 'Focus timer widget') | ForEach-Object { $_.Current.BoundingRectangle })
+                            foreach ($button in @(& $named 'Start'; & $named 'Pause')) {
+                                $box = $button.Current.BoundingRectangle
+                                $around = @($frames | Where-Object { $_.Contains($box) })
+                                Assert ($around.Count -eq 1 -and $box.Height -ge 30 * $scale) "$script:prefix $($button.Current.Name) sits whole inside its Focus timer ($([int]$box.Width) x $([int]$box.Height) at $([int]$box.X), $([int]$box.Y))"
+                            }
                             # Timers are kept across restarts: an earlier
                             # tone may have started them already.
                             foreach ($button in (& $named 'Start')) {
@@ -1929,8 +1940,16 @@ function Test-Widgets {
                             Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
+                        # The page builds Narrator's tree once someone asks for it,
+                        # and says nothing until then: the first question may come
+                        # too early, so it is asked again for a while.
                         foreach ($name in $set.Names) {
-                            $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                            $asked = [Diagnostics.Stopwatch]::StartNew()
+                            do {
+                                $found = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $name)))
+                                if ($found.Count -eq 3) { break }
+                                Start-Sleep -Milliseconds 200
+                            } while ($asked.ElapsedMilliseconds -lt 10000)
                             Assert ($found.Count -eq 3) "$script:prefix Narrator finds three named $name ($($found.Count))"
                         }
 
