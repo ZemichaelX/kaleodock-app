@@ -257,6 +257,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/covered.ps1 -Installer $installer
+      - name: Settings opens from the dock's menu
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/settings-opens.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -478,6 +484,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: Settings opens from the dock's menu
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/settings-opens.ps1 -Installer $installer
       - name: Other apps' tray icons, mirrored
         if: always()
         shell: pwsh
