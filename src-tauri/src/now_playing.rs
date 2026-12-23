@@ -162,6 +162,7 @@ impl Reader {
         );
         self.view.clone_from(&view);
         crate::local::played::hear(view.as_ref());
+        crate::moments::music_changed(view.as_ref().is_some_and(|view| view.playing));
         if let Some(app) = APP.get() {
             // The desktop widgets, the tile of one pinned to the dock, and
             // the Island.

@@ -748,6 +748,13 @@ export const commands = {
 	stopKeepAwake: (options?: InvokeOptions) => __TAURI_INVOKE<void>("stop_keep_awake", undefined, options),
 	/**  Keep awake's options (Figma 101:825), saved in settings.json. */
 	setKeepAwakeOptions: (switches: KeepAwakeSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_keep_awake_options", { switches }, options),
+	/**  Smart moments as they are set, for the Settings page when it loads. */
+	momentsSwitches: (options?: InvokeOptions) => __TAURI_INVOKE<MomentsView>("moments_switches", undefined, options),
+	/**
+	 *  A switch or the hours changed on the Smart moments page: kept, then
+	 *  applied.
+	 */
+	setMomentsSwitches: (switches: MomentSwitches, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_moments_switches", { switches }, options),
 	/**
 	 *  The window under a dragged icon from the other window shows it would
 	 *  land at `slot` (`null`: nowhere).
@@ -3189,6 +3196,30 @@ export type MixerAppView_Serialize = {
 	icon: string | null,
 	/**  0 to 100 of the PC's volume. */
 	percent: number,
+};
+
+/**
+ *  Smart moments' switches (Settings > Smart moments), as the core keeps
+ *  them (`kaleo_core::moments::Switches`). All off until the user turns
+ *  one on.
+ */
+export type MomentSwitches = {
+	meetingFocus: boolean,
+	pauseOnCall: boolean,
+	quietHours: boolean,
+	/**  Quiet hours start, in minutes after midnight (22:00 is 1320). */
+	quietFrom: number,
+	/**  Quiet hours end, in minutes after midnight (07:00 is 420). */
+	quietTo: number,
+};
+
+/**
+ *  The Smart moments page: the switches, and whether a calendar is
+ *  connected (without one no meeting can start Focus).
+ */
+export type MomentsView = {
+	switches: MomentSwitches,
+	calendar: boolean,
 };
 
 export type NearbyNetwork = {

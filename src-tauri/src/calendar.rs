@@ -294,6 +294,7 @@ fn keep(state: &mut State, read: Option<Read>, now: i64) {
 }
 
 fn tell(view: AgendaView) {
+    crate::moments::calendar_changed();
     if let Some(app) = APP.get()
         && let Err(err) = AgendaChanged(view).emit(app)
     {
