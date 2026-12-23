@@ -1,0 +1,25 @@
+{
+  "release": "wallpapers-test",
+  "wallpapers": [
+    {"id": "test-desktop-1", "name": "Desktop test 1", "set": "desktop", "dark": false, "file": "test-desktop-1.jpg", "bytes": 19563, "sha256": "695c904b097937ddd315e347c1c0b0f59fcd929b705d8e8fcabaf42b6cf097c3", "shipped": true},
+    {"id": "test-desktop-2", "name": "Desktop test 2", "set": "desktop", "dark": true, "file": "test-desktop-2.jpg", "bytes": 22006, "sha256": "6095ee16bfe4290e152f51164fb40e8e80c839cba592d909c1b66fd45e6b5942"},
+    {"id": "test-focus-1", "name": "Focus test 1", "set": "focus", "dark": false, "file": "test-focus-1.jpg", "bytes": 25142, "sha256": "9819e38ec029423a63f4976a4b71b3f585679a13f7ade53fb59faff3b1daa04b", "shipped": true},
+    {"id": "test-focus-2", "name": "Focus test 2", "set": "focus", "dark": false, "file": "test-focus-2.jpg", "bytes": 22842, "sha256": "117442c1304063b971fbace69c9fde2db796d41b7900c4f511fb0a2b7fa2d47c"},
+    {"id": "test-game-1", "name": "Game test 1", "set": "game", "dark": true, "file": "test-game-1.jpg", "bytes": 24650, "sha256": "11c5396804fe6d565120b99b743e1aa1d675b61f158d59551c65c32dfb501843", "shipped": true},
+    {"id": "test-game-2", "name": "Game test 2", "set": "game", "dark": true, "file": "test-game-2.jpg", "bytes": 24361, "sha256": "f67a979f4c1ea5274314195cd7c71f7871befed56a3602491ad549808260ac7e"},
+    {"id": "test-stream-1", "name": "Stream test 1", "set": "stream", "dark": true, "file": "test-stream-1.jpg", "bytes": 33362, "sha256": "676a9458b88a545ebd5e55b04200df7dce2aacc56b03b44773bdc0fe1444d8ed", "shipped": true},
+    {"id": "test-stream-2", "name": "Stream test 2", "set": "stream", "dark": true, "file": "test-stream-2.jpg", "bytes": 28757, "sha256": "204cdff570d6ff0c624aa1a853c0f6f9fca12e8aafa31fb9e332e49bc994c5cd"},
+    {"id": "test-chill-1", "name": "Chill test 1", "set": "chill", "dark": false, "file": "test-chill-1.jpg", "bytes": 25257, "sha256": "5d260dfff4df7c0f42def14eb27647aaeed0fd27a5401177e405f733568d80f0", "shipped": true},
+    {"id": "test-chill-2", "name": "Chill test 2", "set": "chill", "dark": false, "file": "test-chill-2.jpg", "bytes": 24822, "sha256": "10c55d109887cb3174dcfa3f833b6a78350117ee6f835813a20a8ea44f13c04e"},
+    {"id": "test-night-1", "name": "Night test 1", "set": "night", "dark": true, "file": "test-night-1.jpg", "bytes": 26882, "sha256": "5d035851ca0e2af5c85c836dd2028a66b10c820ad6be8adda0fa46a8291044f2", "shipped": true},
+    {"id": "test-night-2", "name": "Night test 2", "set": "night", "dark": true, "file": "test-night-2.jpg", "bytes": 22018, "sha256": "fe71725e89f6cf5a337dd6d3b7e6a8f08766c1d25fd3f302e5b12251416d20a6"},
+    {"id": "test-code-1", "name": "Code test 1", "set": "code", "dark": true, "file": "test-code-1.jpg", "bytes": 26634, "sha256": "e92b4d7086c8633f566c9d22550d4e05fd6ecfd200d14ad0f2c81c8df6057e2c", "shipped": true},
+    {"id": "test-code-2", "name": "Code test 2", "set": "code", "dark": true, "file": "test-code-2.jpg", "bytes": 26663, "sha256": "37491b3067458f96625904f4e81a0811f3fbeeaa6fe607fa4456f69296da3085"},
+    {"id": "test-create-1", "name": "Create test 1", "set": "create", "dark": false, "file": "test-create-1.jpg", "bytes": 25618, "sha256": "64d47421518a384341247603524e2f22a3743b00a54c7f096096b7bc995fb0ba", "shipped": true},
+    {"id": "test-create-2", "name": "Create test 2", "set": "create", "dark": false, "file": "test-create-2.jpg", "bytes": 28136, "sha256": "85b261b9f0740a9df950a90e7f7d0b2fc586d7a7b7dcdea8f4a57b824f795d90"},
+    {"id": "test-abstract-1", "name": "Abstract test 1", "set": "abstract", "dark": false, "file": "test-abstract-1.jpg", "bytes": 27943, "sha256": "50b834c35071482b636b277e277ec1aa4853c0fc52b3cf04ac36e622f22dc1a5"},
+    {"id": "test-abstract-2", "name": "Abstract test 2", "set": "abstract", "dark": true, "file": "test-abstract-2.jpg", "bytes": 29019, "sha256": "ae9fbe6243c6cfac5c44c4d046cecf68dae56473da53fc6ae19201ca6ea9b7ac"},
+    {"id": "test-minimal-1", "name": "Minimal test 1", "set": "minimal", "dark": false, "file": "test-minimal-1.jpg", "bytes": 13787, "sha256": "8a1eab5c8a924be64b0e8882991337095361253aea400cbc94129e4777a1764c"},
+    {"id": "test-minimal-2", "name": "Minimal test 2", "set": "minimal", "dark": true, "file": "test-minimal-2.jpg", "bytes": 13786, "sha256": "879bd6e6b5f76fdc424da9c054fce31930f21c18643701ceef1250fee5bd492d"}
+  ]
+}

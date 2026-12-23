@@ -99,6 +99,16 @@ What the app carries or fetches that someone else made, and the terms.
 - How often: once a day while the widget is out, with the app's name and contact address in the User-Agent, as Wikimedia asks. A 429 is waited out.
 - To confirm before launch: Wikimedia's user agent policy and API rules were read through search results only, because this build environment can't open their sites.
 
+## GitHub Releases (wallpapers)
+
+- Not built into anything the user can reach yet. The library's other wallpapers are files of one release on github.com/ZemichaelX/kaleodock-releases (docs/wallpapers.md). No account, no key, no API: a plain download, as a browser makes it.
+- Terms: a release's files are under 2 GiB each and at most 1,000, with no limit on their total size or bandwidth (docs.github.com/en/repositories/releasing-projects-on-github/about-releases). The Acceptable Use Policies, section 9 (docs.github.com/en/site-policy/acceptable-use-policies/github-acceptable-use-policies), let GitHub slow or suspend an account whose bandwidth is far above that of others who use the same feature. Both read through a search engine's excerpts on 23 Dec 2026; to be read in full before launch, with the Terms of Service.
+- Asked only when the user picks a wallpaper that isn't on the PC, one file at a time, never again by itself after a failure. Looking at the list asks nothing: its small pictures come with the installer.
+- A redirect is followed only to release-assets.githubusercontent.com or objects.githubusercontent.com, over https, three times at most.
+- What is sent: the file's address. The app adds no cookie, no key, no User-Agent and nothing about the user or the PC. GitHub sees the IP address, as with any download.
+- A file is kept only if its size and SHA-256 are those in the list the installer brought (crates/core/src/wallpapers/library.json). Downloads go to `%LOCALAPPDATA%\KaleoDock\wallpapers`, which uninstall removes.
+- The wallpapers in this repository are test gradients made by scripts/gen-test-wallpapers.py. The real ones never go in it.
+
 ## Pings (Latency)
 
 - What goes out: Windows' own ping (ICMP, 32 fixed bytes) to the one server the user typed. No server is built in, and nothing is sent to anyone else but the name lookup Windows does.
