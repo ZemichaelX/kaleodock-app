@@ -412,6 +412,43 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  scenes:
+    # The real keys switch, Alt+0 brings the Desktop back exactly, and Do
+    # Not Disturb from a Scene is put back on every way out (scenes.ps1).
+    name: Scenes (switched by their keys, everything put back)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Switch Scenes, then end the dock in one
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/scenes.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/scenes"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scenes
+          path: ${{ runner.temp }}/scenes/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   clipboard:
     # Copied texts stay in memory: a marker is copied with the widget out,
     # then looked for in every file of the data folder (clipboard.ps1).

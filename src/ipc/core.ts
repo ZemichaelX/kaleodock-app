@@ -5,6 +5,9 @@ import { commands, events } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
+import type { GlassSource } from "../glass/follow";
+import type { ScenesCore, ScenesView } from "../scenes/core";
+import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
@@ -24,6 +27,7 @@ import type { Note, SessionEnded } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
+  ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
   WidgetsView,
   FileList,
@@ -410,6 +414,48 @@ export const tauriSolid: SolidSource = {
     }),
 };
 
+/** The user's glass, for every page. */
+export const tauriGlass: GlassSource = {
+  readGlass: () => commands.readGlass(),
+  onGlass: (listener) =>
+    events.glassChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  readFrost: () => commands.readFrost(),
+};
+
+/** The core leaves nothing out, but the event's type says it may. */
+const scenesView = (view: BoundScenes): ScenesView => ({
+  ...view,
+  on: view.on ?? null,
+  scenes: view.scenes.map((scene) => ({ ...scene, when: scene.when ?? null })),
+});
+
+/** The Scene that is on, for every page. */
+export const tauriScenes: ScenesCore = {
+  read: async () => scenesView(await commands.readScenes()),
+  listen: (next) =>
+    events.scenesChanged.listen((event) => {
+      next(scenesView(event.payload));
+    }),
+  turnOn: (scene) => {
+    send(commands.switchScene(scene));
+  },
+  setQuiet: (scene, on) => {
+    send(commands.setSceneQuiet(scene, on));
+  },
+  setKeys: (on) => {
+    send(commands.setSceneKeys(on));
+  },
+  setWhen: (scene, when) => {
+    send(commands.setSceneWhen(scene, when));
+  },
+  setGames: (on) => {
+    send(commands.setSceneGames(on));
+  },
+  apps: () => commands.readSceneApps(),
+};
+
 export const tauriPreviewCore: PreviewCore = {
   getAppIcons: () => commands.getAppIcons(),
   onAppIcons: tauriCore.onAppIcons,
@@ -570,6 +616,15 @@ export interface DockWidgetsCore {
   local: LocalCore;
   online: OnlineCore;
 }
+
+/** The apps Windows' Start menu lists. */
+const startApps: NonNullable<LocalCore["apps"]> = {
+  list: () => commands.readApps(),
+  icon: (id) => commands.readAppIcon(id),
+  open: (id) => {
+    void commands.launchApp(id);
+  },
+};
 
 /** A timer ran out: Kaleo's toast for it, posted once however many pages tell it. */
 const sessionEnded = ({ kind, key, minutes, endedAt }: SessionEnded) => {
@@ -845,12 +900,25 @@ export const tauriWidgetsCore: WidgetsCore = {
       const all = await commands.readDownloads();
       return all.map((one) => ({ ...one, had: one.had ?? 0, wanted: one.wanted ?? 0 }));
     },
-    apps: {
-      list: () => commands.readApps(),
-      icon: (id) => commands.readAppIcon(id),
-      open: (id) => {
-        void commands.launchApp(id);
+    apps: startApps,
+    notifications: {
+      read: async (fresh) => {
+        const view = await commands.notificationsWidget(fresh);
+        return (
+          view && {
+            ...view,
+            rows: view.rows.map((row) => ({ ...row, atMs: row.atMs ?? 0 })),
+          }
+        );
       },
+      listen: (hear) => events.notificationsChanged.listen(hear),
+      clear: async (keys) => {
+        await commands.notificationsClear(keys);
+      },
+      openAccess: () => {
+        void commands.notificationsOpenAccess();
+      },
+      apps: startApps,
     },
     readUsage: async () => {
       const { apps, slots } = await commands.readUsage();
@@ -1165,6 +1233,14 @@ export const tauriIslandCore: IslandCore = {
         listener();
       }),
     open: (link) => commands.islandOpenLink(link),
+    scene: {
+      read: async () => sceneTile(await tauriScenes.read()),
+      listen: (next) =>
+        tauriScenes.listen((view) => {
+          next(sceneTile(view));
+        }),
+      open: () => commands.openScenes(),
+    },
   },
 };
 
@@ -1223,6 +1299,7 @@ export const tauriSettingsCore: SettingsCore = {
   copyDiagnostics: () => {
     send(commands.copyDiagnostics());
   },
+  scenes: tauriScenes,
   quit: () => {
     send(commands.quitFromSettings());
   },

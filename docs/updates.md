@@ -56,13 +56,27 @@ run, signs the installer with it, checks the result and throws the key away.
 4. The dock starts a guard (a copy of itself in
    `%LOCALAPPDATA%\KaleoDock\update`) and quits the normal way, so the Windows
    taskbar is back before any file changes. If the dock doesn't quit within
-   30 s, the guard changes nothing.
+   30 s, the guard changes nothing; if it quits after that, the guard starts
+   it again.
 5. The guard runs the installer and starts the new version, which has 90 s to
    get its dock on screen.
 6. If it crashes, hangs or never shows a dock, the guard ends it, restores the
    taskbar with the old watchdog, puts the old programs back with the settings,
    license and linked calendar as they were, and starts the old version. Settings > About says so, and that version isn't
    offered again. An installer that failed can be tried again.
+
+The guard and the new version talk through `update\trying.json`, which goes
+when the new version is on screen. Another program can hold that file (a virus
+scanner, a backup), and held is never taken for gone or for missing:
+
+- Held as the new version comes up: it writes `update\started.json` at once,
+  which counts as much, and tries for 10 s to take the held file away. If it
+  can't, it tries again two minutes later and at the next start.
+- Held as the guard starts: it is tried for 10 s. If it still can't be read,
+  nothing is installed, the old version starts again and offers the update as
+  before.
+- A version is only marked as one that didn't start when it said nothing in
+  either file.
 
 Known limits: after going back, Windows' list of installed apps can show the
 newer number until the next update. If the PC loses power while the installer

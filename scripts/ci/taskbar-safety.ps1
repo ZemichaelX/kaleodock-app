@@ -341,40 +341,50 @@ Add-Type -Namespace KaleoCi -Name Freeze -MemberDefinition @'
 # may count the restore as done: the journal and the sign-in safety net
 # stay the whole time. Then it must come back and the restore finish.
 Record 'Explorer frozen for 10 s when the dock ends: the journal and safety net stay until the taskbar is seen' {
-    $since = Get-LogLength
-    $run = Start-Dock $dock
-    Assert-Hidden
-    $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
-    $explorerPid = 0
-    [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
-    $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
-    Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+    # What this case is for needs the taskbar off screen while Explorer is
+    # frozen. On f591cbd7's run it showed all the same (Windows drew it from
+    # what it had, the watchdog saw it at 0 ms and was right not to wait), so
+    # nothing here was tried. Such a try is made again, once.
     $journal = Join-Path $script:DataDir 'taskbar-journal.json'
-    $gone = @()
-    try {
-        [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
-        $clock = [Diagnostics.Stopwatch]::StartNew()
-        Stop-Process -Id $run.Process.Id -Force
-        while ($clock.ElapsedMilliseconds -lt 9500) {
-            if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
-            if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
-            if ($gone.Count) { break }
-            Start-Sleep -Milliseconds 250
+    for ($try = 1; ; $try++) {
+        $since = Get-LogLength
+        $watchdogSince = @(Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content).Count
+        $run = Start-Dock $dock
+        Assert-Hidden
+        $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $explorerPid = 0
+        [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
+        $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
+        Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+        $gone = @()
+        try {
+            [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            Stop-Process -Id $run.Process.Id -Force
+            while ($clock.ElapsedMilliseconds -lt 9500) {
+                if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
+                if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
+                if ($gone.Count) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            $said = & $script:TaskbarSeenExe
+            Write-Host "while Explorer was frozen (try $try): $said"
+        } finally {
+            [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
+            [void][KaleoCi.Freeze]::CloseHandle($explorer)
         }
-        $said = & $script:TaskbarSeenExe
-        Write-Host "while Explorer was frozen: $said"
-    } finally {
-        [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
-        [void][KaleoCi.Freeze]::CloseHandle($explorer)
+        Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
+        Assert-Restored
+        $watchdogLog = (@(Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content) | Select-Object -Skip $watchdogSince) -join "`n"
+        Write-Host "watchdog: $(($watchdogLog -split "`n" | Select-Object -Last 12) -join ' | ')"
+        Assert-KeysGivenBack $since $false
+        if ("$said" -notmatch '^seen') { break }
+        Assert ($try -lt 2) "the taskbar was on screen while Explorer was frozen, twice: the frozen case could not be made on this runner"
+        Write-Host 'the taskbar was on screen while Explorer was frozen: the case did not happen; once more'
     }
-    Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
-    Assert-Restored
-    $watchdogLog = (Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content) -join "`n"
-    Write-Host "watchdog: $(($watchdogLog -split "`n" | Select-Object -Last 12) -join ' | ')"
     # The watchdog must have known it hadn't seen it (fails before bd9cca3,
     # which counted the restore done at once).
     Assert ($watchdogLog -match 'the taskbar is not on screen yet') "the watchdog never said the taskbar wasn't on screen yet"
-    Assert-KeysGivenBack $since $false
 }
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
@@ -1142,6 +1152,47 @@ Record 'A corrupted settings file is set aside, the dock still starts' {
     Assert (@(Get-ChildItem $script:DataDir -Filter 'settings.corrupt-*.json').Count -ge 1) 'corrupt file kept for support'
     Stop-Dock $dock $run.Process
     Assert-Restored
+}
+
+# KD-077 to KD-079. A start that reads the whole file keeps a copy; a
+# damaged file is replaced by it, and what widgets kept stays: here the
+# games' times, which an ordinary start without a games widget deletes.
+Record 'A damaged settings file costs neither the settings nor what widgets kept' {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $good = Join-Path $script:DataDir 'settings.last-good.json'
+    $games = Join-Path $script:DataDir 'games.json'
+    $before = if (Test-Path $file) { [IO.File]::ReadAllBytes($file) } else { $null }
+    try {
+        # A field from another build, one it doesn't know, and a choice it
+        # can't read: only the last is lost.
+        $json = '{"version": 12, "dock": {"size": "s", "hide": "sometimes", "later": 5}, "later": {"n": 1}, "widgets": {"items": []}, "apps": {"pinned": [], "importedTaskbarPins": true}}'
+        [IO.File]::WriteAllText($file, $json)
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        $saved = Get-Content $file -Raw | ConvertFrom-Json
+        Assert ($saved.dock.size -eq 's' -and $saved.later.n -eq 1) 'an odd field costs only itself'
+
+        [IO.File]::WriteAllText($file, $json.Replace('sometimes', 'never'))
+        $run = Start-Dock $dock
+        Stop-Dock $dock $run.Process
+        Assert (Test-Path $good) 'a file read whole is copied'
+
+        [IO.File]::WriteAllBytes($file, [byte[]]::new(700))
+        [IO.File]::WriteAllText($games, '{}')
+        foreach ($start in 'the start with the damaged file', 'the one after it') {
+            $run = Start-Dock $dock
+            Start-Sleep -Seconds 2
+            Stop-Dock $dock $run.Process
+            $saved = Get-Content $file -Raw | ConvertFrom-Json
+            Assert ($saved.dock.size -eq 's') "the last good settings are used at $start"
+            Assert ($saved.lostWidgets -gt 0) "the file says that widgets may be missing at $start"
+            Assert (Test-Path $games) "what a widget kept is still there at $start"
+        }
+        Assert-Restored
+    } finally {
+        Remove-Item $good, $games -ErrorAction SilentlyContinue
+        if ($before) { [IO.File]::WriteAllBytes($file, $before) }
+    }
 }
 
 # "Hide the dock automatically" (dock.hide = "always"): the dock reserves

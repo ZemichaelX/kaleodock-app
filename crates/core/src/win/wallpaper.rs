@@ -284,6 +284,14 @@ pub struct Sampler {
 }
 
 impl Sampler {
+    /// What [`Sampler::behind`] last read: what Windows shows, and its
+    /// picture if there is one.
+    #[must_use]
+    pub fn last(&self) -> Option<(&Shown, Option<&Picture>)> {
+        let (shown, picture) = self.last.as_ref()?;
+        Some((shown, picture.as_ref()))
+    }
+
     /// The colour behind `area` on `monitor` (both physical pixels), in
     /// linear light. None when the wallpaper can't be read.
     pub fn behind(&mut self, monitor: Rect, area: Rect) -> Option<Linear> {

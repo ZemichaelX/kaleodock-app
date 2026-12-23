@@ -10,6 +10,9 @@
     "core:event:allow-unlisten",
     "allow-drag-widget",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
+    "allow-read-scenes",
     "allow-get-widgets",
     "allow-move-widget",
     "allow-open-settings-tile",
@@ -178,6 +181,9 @@
     "allow-set-keep-awake-options",
     "allow-read-cpu",
     "allow-read-memory",
-    "allow-widgets-drawn"
+    "allow-widgets-drawn",
+    "allow-notifications-widget",
+    "allow-notifications-clear",
+    "allow-notifications-open-access"
   ]
 }
