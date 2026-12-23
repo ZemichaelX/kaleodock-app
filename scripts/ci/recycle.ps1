@@ -111,11 +111,11 @@ function Get-SavedState {
     return ($files | ForEach-Object { "$($_.FullName.Substring($script:DataDir.Length)) $((Get-FileHash $_.FullName).Hash)" }) -join "`n"
 }
 
-# A saved state without license.json: the license watcher saves the latest
+# A saved state without license.json and its copy: the license watcher saves the latest
 # time it has seen each time it wakes (clock-rollback check), which is
 # neither a setting nor the app order. A change to it is still printed.
 function Get-UserState([string]$State) {
-    return (($State -split "`n") | Where-Object { $_ -notmatch '^\\?license\.json ' }) -join "`n"
+    return (($State -split "`n") | Where-Object { $_ -notmatch '^\\?license(\.copy)?\.json ' }) -join "`n"
 }
 
 # Which saved files differ between two states: each file's name, and for a

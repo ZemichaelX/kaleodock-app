@@ -26,7 +26,7 @@ export interface PageProps {
 export function GeneralPage({ core, view }: PageProps) {
   return (
     <>
-      <PageHead title="General" text="How Kaleo Dock starts." />
+      <PageHead title="General" text="How Kaleo Dock starts and quits." />
       <Rows>
         <ToggleRow
           title="Start with Windows"
@@ -39,6 +39,19 @@ export function GeneralPage({ core, view }: PageProps) {
           onChange={(startWithWindows) => {
             core.change({ startWithWindows });
           }}
+        />
+        <Row
+          title="Quit Kaleo Dock"
+          text={
+            view.startWithWindows
+              ? "Windows’ taskbar comes back until you open Kaleo Dock or sign in again."
+              : "Windows’ taskbar comes back until you open Kaleo Dock again."
+          }
+          control={({ describedby }) => (
+            <Button describedby={describedby} label="Quit Kaleo Dock" onClick={core.quit}>
+              Quit
+            </Button>
+          )}
         />
       </Rows>
     </>
@@ -238,7 +251,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             Buy a license
           </Button>
           <Button icon="key" onClick={core.license.enterKey}>
-            Enter key
+            Enter license key
           </Button>
         </div>
       </section>
@@ -281,7 +294,7 @@ function Licensed({
         <p className="kd-set-row-title">{license.keyHint}</p>
         <div className="kd-set-actions">
           <Button disabled={busy} onClick={free}>
-            Free this PC
+            Release this PC
           </Button>
         </div>
       </section>
@@ -324,7 +337,7 @@ function updateText({ phase, version }: UpdateView): string {
     case "unreachable":
       return "No answer. Check that this PC is online and try again.";
     case "refused":
-      return "The update couldn't start. Nothing was changed.";
+      return "The update couldn’t start. Nothing was changed.";
     case "waiting":
     case "off":
       return "Not checked since the dock started.";
@@ -338,12 +351,12 @@ function updateRowText(update: UpdateView, current: string): string {
     return updateText(update);
   }
   if (!failed.installed) {
-    return `Version ${failed.version} couldn't be installed, so ${current} is back. ${updateText(update)}`;
+    return `Version ${failed.version} couldn’t be installed, so ${current} is back. ${updateText(update)}`;
   }
-  const back = `Version ${failed.version} didn't start, so ${current} is back.`;
+  const back = `Version ${failed.version} didn’t start, so ${current} is back.`;
   return phase === "looking" || phase === "unreachable"
     ? `${back} ${updateText(update)}`
-    : `${back} You get the next version once it's out.`;
+    : `${back} You get the next version once it’s out.`;
 }
 
 function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) {
@@ -409,16 +422,11 @@ export function AboutPage({ core, view }: PageProps) {
           )}
         />
         <Row
-          title="Support"
-          text="Opens an email to support@kaleodock.com."
+          title="Send feedback"
+          text="An email to support@kaleodock.com, with your Kaleo Dock and Windows versions in it."
           control={({ describedby }) => (
-            <Button
-              describedby={describedby}
-              onClick={() => {
-                core.license.open("support");
-              }}
-            >
-              Write to support
+            <Button describedby={describedby} onClick={core.writeFeedback}>
+              Write an email
             </Button>
           )}
         />

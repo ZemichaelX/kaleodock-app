@@ -37,6 +37,8 @@ export const TOOLTIP_DWELL_MS = 400;
 export const START_TOOLTIP_KEY = "start";
 /** The key the Search button's tooltip is asked for by: the core says "Search". */
 export const SEARCH_TOOLTIP_KEY = "search";
+/** The Show desktop strip's: the core says "Show desktop". */
+export const DESKTOP_TOOLTIP_KEY = "showDesktop";
 
 export interface PreviewTrigger {
   /** The pointer arrived on an app's slot. */
