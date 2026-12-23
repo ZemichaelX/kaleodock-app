@@ -1,11 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import type { LinkLeft, WidgetSize } from "../../ipc/bindings";
-import { leftText } from "../agenda";
+import type { LinkAnswer, LinkLeft, WidgetSize } from "../../ipc/bindings";
+import { LINK_PROBLEM, leftText } from "../agenda";
 import type { MonthCore } from "./core";
 import { Glyph } from "./Glyph";
 import { Head, TextButton } from "./parts";
-
-const FAILED = "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
 
 /** The calendar's link, to set, change or remove: Next event's form (Figma 478:30087), on the same sheet. */
 export function MonthLink({
@@ -25,7 +23,8 @@ export function MonthLink({
   onDone: () => void;
 }) {
   const [link, setLink] = useState(first);
-  const [state, setState] = useState<"idle" | "reading" | "failed">(first === "" ? "idle" : "reading");
+  const [state, setState] = useState<"idle" | "reading" | Exclude<LinkAnswer, "connected">>(first === "" ? "idle" : "reading");
+  const problem = state === "idle" || state === "reading" ? null : LINK_PROBLEM[state];
   const field = useRef<HTMLInputElement>(null);
   const live = useRef(false);
 
@@ -39,19 +38,14 @@ export function MonthLink({
   }, [takeKeyboard]);
 
   const read = (asked: string) => {
-    const end = (worked: boolean) => {
+    const end = (answer: LinkAnswer) => {
       if (!live.current) return;
-      if (worked) onDone();
-      else setState("failed");
+      if (answer === "connected") onDone();
+      else setState(answer);
     };
-    void core.connect(asked).then(
-      (view) => {
-        end(view !== null);
-      },
-      () => {
-        end(false);
-      },
-    );
+    void core.connect(asked).then(end, () => {
+      end("notLoaded");
+    });
   };
   // Once, for the link that came off the clipboard.
   const begin = useRef(first === "" ? null : read);
@@ -75,7 +69,7 @@ export function MonthLink({
         }}
       >
         <span className="kd-w-label">Secret iCal link</span>
-        <label className="kd-agenda-field" data-failed={state === "failed" ? "" : undefined}>
+        <label className="kd-agenda-field" data-failed={problem ? "" : undefined}>
           <Glyph name="link" />
           <input
             ref={field}
@@ -89,12 +83,12 @@ export function MonthLink({
             readOnly={state === "reading"}
             onChange={(event) => {
               setLink(event.target.value);
-              if (state === "failed") setState("idle");
+              if (problem) setState("idle");
             }}
           />
         </label>
-        <span className="kd-w-caption kd-agenda-note" role="status" data-failed={state === "failed" ? "" : undefined}>
-          {state === "reading" ? "Reading the calendar..." : state === "failed" ? FAILED : ""}
+        <span className="kd-w-caption kd-agenda-note" role="status" data-failed={problem ? "" : undefined}>
+          {state === "reading" ? "Reading the calendar..." : problem}
         </span>
         <div className="kd-agenda-buttons">
           {connected ? (
@@ -113,7 +107,7 @@ export function MonthLink({
             Back
           </button>
           <button type="submit" className="kd-wbtn kd-w-title" data-primary="" disabled={state === "reading"}>
-            {state === "failed" ? "Try again" : "Connect"}
+            {problem ? "Try again" : "Connect"}
           </button>
         </div>
       </form>
