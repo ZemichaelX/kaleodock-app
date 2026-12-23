@@ -214,10 +214,16 @@ export interface IslandCore extends IslandSourcesCore {
   sessionEnded?: (session: SessionEnded) => void;
   /**
    * A Scene that starts with a timer came on (Focus and Create): hears
-   * what it asks for. The Island's page starts it, as the page that is
+   * that an ask waits. The Island's page starts it, as the page that is
    * always there (src/island/startTimer.ts).
    */
-  onStartTimer?: (listener: (ask: StartTimer) => void) => Promise<() => void>;
+  onStartTimer?: (listener: () => void) => Promise<() => void>;
+  /**
+   * Takes the ask that waits, if one does: once. The page asks when it
+   * is told and when it loads, since a Scene can come on before the page
+   * is there; whichever comes first starts the timer.
+   */
+  takeStartTimer?: () => Promise<StartTimer | null>;
 }
 
 type Kind = "music" | "timer" | "done" | "charging" | "launched" | "event" | "quiet";
@@ -516,22 +522,31 @@ function useLook(core: IslandCore): GlassLook | null {
 
 /** Starts the timer a Scene asks for when it comes on. */
 function useSceneTimer(core: IslandCore, timers: FocusTimers | undefined) {
-  const { onStartTimer } = core;
+  const { onStartTimer, takeStartTimer } = core;
   useEffect(() => {
-    if (!onStartTimer) return undefined;
+    if (!onStartTimer || !takeStartTimer) return undefined;
     let live = true;
     let stop: (() => void) | null = null;
-    void onStartTimer((ask) => {
-      if (live) startSceneTimer(ask, timers, Date.now());
-    }).then((unlisten) => {
+    const take = () => {
+      void takeStartTimer()
+        .then((ask) => {
+          if (live && ask) startSceneTimer(ask, timers, Date.now());
+        })
+        .catch(() => undefined);
+    };
+    void onStartTimer(take).then((unlisten) => {
       if (live) stop = unlisten;
       else unlisten();
+      // An ask made before this page was there: a Scene can come on as
+      // the app starts. Asked once the page listens, so none falls
+      // between the two.
+      if (live) take();
     });
     return () => {
       live = false;
       stop?.();
     };
-  }, [onStartTimer, timers]);
+  }, [onStartTimer, takeStartTimer, timers]);
 }
 
 function useShown(core: IslandCore) {

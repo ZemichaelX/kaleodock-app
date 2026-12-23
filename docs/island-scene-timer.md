@@ -2,12 +2,16 @@
 
 The site says Focus and Create start a 25 minute focus timer. Scenes are switched in the core, and a Scene can come on by itself, so no page is in that call. The core sends an event and the Island's page starts the timer, because it is the page that is always there.
 
-## The event
+## How a Scene asks
 
-`IslandStartTimer { minutes, focusWidget }` (`src-tauri/src/ipc.rs`), sent where a Scene comes on (lane 5):
+Where a Scene comes on, by hand or by itself, also as the app starts, it calls one function:
+
+    crate::island::start_timer(app, minutes, focus_widget)
 
 - `minutes`: how long. 25 for Focus and Create.
-- `focusWidget`: the id of that Scene's Focus widget, or none when the user took it off.
+- `focus_widget`: the id of that Scene's Focus widget, or `None` when the user took it off.
+
+The ask is kept in the core until the Island's page has taken it once. A Scene can come on before that page has loaded, so the page asks for what waits (`island_take_timer`) both when it is told (the `IslandStartTimer` event) and when it loads. Whichever comes first starts the timer; the other finds nothing, so it never starts twice. An ask nobody took within two minutes is dropped: a timer that starts minutes late is not what the Scene asked for.
 
 ## What the Island does with it
 
@@ -27,4 +31,4 @@ Leaving the Scene stops nothing. The timer is the user's from then on.
 
 ## Limit
 
-Only the Island's page listens. If a build ever runs without that page, nothing starts the timer; the desktop widgets' page would then need the same listener.
+Only the Island's page takes the ask. If a build ever runs without that page, nothing starts the timer; the desktop widgets' page would then need to take it the same way.
