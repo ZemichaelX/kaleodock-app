@@ -4,10 +4,11 @@ import { Icon } from "../../design/Icon";
 import type { IconSize } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
-import { localesOf, shortTimeFormatter } from "../../tray/clock";
+import { localesOf } from "../../tray/clock";
+import { apart } from "../apart";
 import { Picker, noWeather, useWeather } from "../WeatherWidget";
 import type { WeatherCore } from "../WeatherWidget";
-import { current } from "../weather";
+import { current, hourFormatter } from "../weather";
 import type { Place } from "../weather";
 import { Head, Quiet } from "./parts";
 import { usePlace } from "./usePlace";
@@ -31,9 +32,9 @@ export function useWords(calendar: CalendarView) {
     const long = new Intl.DateTimeFormat(locales, { weekday: "long" });
     return {
       locale: calendar.locale,
-      time: shortTimeFormatter({ locale: calendar.locale, hour12: calendar.hour12, seconds: false }),
-      weekday: (date: Date) => short.format(date),
-      longDay: (date: Date) => long.format(date),
+      time: hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
+      weekday: (date: Date) => apart(short.format(date)),
+      longDay: (date: Date) => apart(long.format(date)),
     };
   }, [calendar.locale, calendar.hour12]);
 }

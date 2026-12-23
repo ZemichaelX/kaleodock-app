@@ -8,7 +8,7 @@ import type {
   WeatherView,
   WidgetSize,
 } from "../ipc/bindings";
-import { localesOf, shortTimeFormatter } from "../tray/clock";
+import { localesOf } from "../tray/clock";
 import { useOnline } from "./online/core";
 import type { Reading } from "./online/core";
 import { missing, stale } from "./online/words";
@@ -24,6 +24,7 @@ import {
   sky,
   today,
   upcoming,
+  hourFormatter,
 } from "./weather";
 
 /** What the Weather widget asks of the core. */
@@ -202,11 +203,7 @@ export function WeatherWidget({
   const now = useMinute(fixedNow);
   const time = useMemo(
     () =>
-      shortTimeFormatter({
-        locale: calendar.locale,
-        hour12: calendar.hour12,
-        seconds: false,
-      }),
+      hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
     [calendar.locale, calendar.hour12],
   );
   const weekday = useMemo(

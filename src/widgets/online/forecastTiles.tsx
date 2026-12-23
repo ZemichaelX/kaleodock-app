@@ -1,10 +1,8 @@
 import { useMemo } from "react";
-import { Icon } from "../../design/Icon";
-import { shortTimeFormatter } from "../../tray/clock";
 import { useWeather } from "../WeatherWidget";
-import { current, degrees, sky, today, upcoming } from "../weather";
+import { current, degrees, hourFormatter, sky, today, upcoming } from "../weather";
 import { compass, level, pace, paceUnit } from "./forecast";
-import { Figure, labelled } from "./tile";
+import { Figure, TileIcon, labelled } from "./tile";
 import { usePlace } from "./usePlace";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
@@ -23,7 +21,7 @@ export function HourlyTile(props: TileProps) {
   const { place, view, now, say } = useTile(props);
   const { calendar, frame } = props;
   const time = useMemo(
-    () => shortTimeFormatter({ locale: calendar.locale, hour12: calendar.hour12, seconds: false }),
+    () => hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
     [calendar.locale, calendar.hour12],
   );
   const next = view && upcoming(view, now, 1)[0];
@@ -34,8 +32,8 @@ export function HourlyTile(props: TileProps) {
     label: labelled(warmth ? `${place.name} at ${when ?? ""}, ${warmth}, ${look?.words ?? ""}` : `Hourly forecast for ${place.name}`, say),
     children: (
       <>
-        <Icon name={look ? look.icon : "cloud"} size={20} />
-        <Figure value={warmth} unit={when ?? ""} say={say} />
+        <TileIcon name={look ? look.icon : "cloud"} />
+        <Figure value={warmth?.replace("°", "")} tail="°" unit={when ?? ""} say={say} />
       </>
     ),
   });
@@ -51,8 +49,8 @@ export function DaysTile(props: TileProps) {
     label: labelled(high && low ? `${place.name} today, high ${high}, low ${low}` : `5-day forecast for ${place.name}`, say),
     children: (
       <>
-        <Icon name={look ? look.icon : "cloud"} size={20} />
-        <Figure value={high} unit={low ?? ""} say={say} />
+        <TileIcon name={look ? look.icon : "cloud"} />
+        <Figure value={high?.replace("°", "")} tail="°" unit={low ?? ""} say={say} />
       </>
     ),
   });
@@ -66,7 +64,7 @@ export function UvTile(props: TileProps) {
     label: labelled(uv === null ? `UV index in ${place.name}` : `UV index in ${place.name}, ${index}, ${level(uv).word.toLowerCase()}`, say),
     children: (
       <>
-        <Icon name="sun" size={20} />
+        <TileIcon name="sun" />
         <Figure value={uv === null ? null : `UV ${index}`} say={say} />
       </>
     ),
@@ -87,7 +85,7 @@ export function WindTile(props: TileProps) {
     ),
     children: (
       <>
-        <Icon name="wind" size={20} />
+        <TileIcon name="wind" />
         <Figure value={wind === null ? null : said} unit={point?.short ?? ""} say={say} />
       </>
     ),
