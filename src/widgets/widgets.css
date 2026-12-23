@@ -341,6 +341,12 @@
   min-width: 0;
 }
 
+.kd-clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+}
+
 .kd-clock-place {
   display: flex;
   align-items: center;
@@ -661,6 +667,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-mem-apps,
@@ -865,6 +872,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-cpu-l-load {
@@ -1267,6 +1275,7 @@
   gap: 12px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-awake-l-now {
@@ -1318,6 +1327,11 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+.kd-awake-l-words > .kd-w-label,
+.kd-batt-none > .kd-w-label {
+  white-space: normal;
 }
 
 .kd-awake-options {
@@ -1486,6 +1500,7 @@
   gap: 8px;
   min-height: 0;
   overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-watch-laps {
@@ -1559,7 +1574,8 @@
   flex-direction: column;
   gap: 12px;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 1px;
 }
 
 .kd-bin-body .kd-bin-figure {
@@ -1685,8 +1701,10 @@
   gap: 4px;
 }
 
+/* Clipped at its sides only: the display styles' box ends at the baseline,
+   and the tails of g, p and y hang below it. */
 .kd-np-title {
-  overflow: hidden;
+  overflow-x: clip;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--kd-ink-primary);
