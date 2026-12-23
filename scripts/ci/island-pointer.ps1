@@ -1457,7 +1457,7 @@ try {
         # The first toast. The toast's window is not made at start any
         # more (a web view kept hidden cost about 7 MB that most sessions
         # never use): it is made for the first toast, or ahead of one when
-        # an alarm or a timer is armed. Here nothing is armed. The window
+        # an alarm is about to ring. Here no alarm is set. The window
         # must not exist before the first toast is asked for; then the app
         # says how long that toast took to show with its window made for
         # it, and how long the next one took with the window there. The
@@ -1485,7 +1485,7 @@ try {
             Send-Bench 'KaleoBench.Toast'
             Wait-Until -TimeoutMs 30000 -What 'the second toast shown' -Condition { (& $shown).Count -ge 2 } | Out-Null
             $null = "$((& $shown)[1])" -match 'ms=(\d+) window_made_for_it=(true|false)'
-            Note "First toast (reported, not judged yet): with no alarm and no timer armed, the toast's window was not made at start. The first toast showed $firstMs ms after it was asked for, its window made for it. The next showed $($Matches[1]) ms after it was asked for, the window already there."
+            Note "First toast (reported, not judged yet): with no alarm about to ring, the toast's window was not made at start. The first toast showed $firstMs ms after it was asked for, its window made for it. The next showed $($Matches[1]) ms after it was asked for, the window already there."
         } catch {
             Note "First toast: not measured ($($_.Exception.Message))."
             if ($null -ne $toastRun) { @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'toast|bench|notifications' } | Select-Object -Last 30) | ForEach-Object { Write-Host "      $("$_".Trim())" } }
