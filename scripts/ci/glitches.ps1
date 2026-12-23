@@ -356,6 +356,12 @@ function Send-Cue([string]$Name) {
     try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
 }
 
+# Whether a build's bench offers a cue at all. 787ee74's bench came
+# before the toast and Do Not Disturb cues.
+function Test-CueOffered([string]$Name) {
+    try { [Threading.EventWaitHandle]::OpenExisting("Local\$Name").Dispose(); $true } catch { $false }
+}
+
 function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
     $script:shownHwnd = [IntPtr]::Zero
     Wait-Until -TimeoutMs $TimeoutMs -What "the window $Title showing" -Condition {
@@ -1020,19 +1026,25 @@ try {
         $script:band = Get-DockWindowRect
         Test-Corners 'corners, dock'
         Test-MenuCorners 'corners, menu'
-        Send-Cue 'KaleoBench.Toast'
-        $toast = Wait-Shown 'Kaleo Dock toast'
-        Start-Sleep -Milliseconds 500
-        Test-SurfaceCorners $toast 'corners, toast'
-        # The dock drops a Do Not Disturb switch made before Windows has
-        # said how it stands; on a runner that has taken 40 s.
-        Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
-        Send-Cue 'KaleoBench.QuietAuto.On'
-        $island = Wait-Shown 'Kaleo Dock Island' 30000
-        Start-Sleep -Milliseconds 800
-        Test-SurfaceCorners $island 'corners, Island'
-        Send-Cue 'KaleoBench.QuietAuto.Off'
-        Start-Sleep -Milliseconds 800
+        # Only an older build's run, where the corners are not judged
+        # (-Expect caught), may go on without the cues; this build's never.
+        if ($Expect -eq 'caught' -and -not (Test-CueOffered 'KaleoBench.Toast')) {
+            Note "  $Name's bench has no toast or Do Not Disturb cue: its toast and Island corners are not looked at"
+        } else {
+            Send-Cue 'KaleoBench.Toast'
+            $toast = Wait-Shown 'Kaleo Dock toast'
+            Start-Sleep -Milliseconds 500
+            Test-SurfaceCorners $toast 'corners, toast'
+            # The dock drops a Do Not Disturb switch made before Windows has
+            # said how it stands; on a runner that has taken 40 s.
+            Wait-Until -TimeoutMs 120000 -What 'quiet: ready' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            Send-Cue 'KaleoBench.QuietAuto.On'
+            $island = Wait-Shown 'Kaleo Dock Island' 30000
+            Start-Sleep -Milliseconds 800
+            Test-SurfaceCorners $island 'corners, Island'
+            Send-Cue 'KaleoBench.QuietAuto.Off'
+            Start-Sleep -Milliseconds 800
+        }
 
         Note '- theme change: apps and Windows dark'
         $toneWas = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize' -Name AppsUseLightTheme -ErrorAction SilentlyContinue).AppsUseLightTheme
