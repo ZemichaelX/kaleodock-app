@@ -16,6 +16,7 @@ export interface CalendarRowCore {
 export function CalendarRow({ core }: { core: CalendarRowCore }) {
   const view = useCoreValue(core.read, core.listen);
   if (!view) return null;
+  const left = view.connected ? null : view.linkLeft;
   return (
     <Row
       title="Calendar"
@@ -23,12 +24,16 @@ export function CalendarRow({ core }: { core: CalendarRowCore }) {
       text={
         view.connected
           ? "Your calendar link is kept on this PC. It’s read only while something shows your events."
-          : "No calendar. Add yours in a calendar widget, like Next event."
+          : left === "unused"
+            ? "Calendar removed, but Windows couldn’t delete its link from this PC. Kaleo Dock won’t use it, and tries again at each start."
+            : left === "returns"
+              ? "Windows couldn’t delete the calendar link from this PC, so the calendar would come back at the next start. Another program may be using the file."
+              : "No calendar. Add yours in a calendar widget, like Next event."
       }
       control={({ describedby }) =>
-        view.connected && (
+        (view.connected || left) && (
           <Button describedby={describedby} onClick={core.remove}>
-            Remove calendar
+            {left ? "Try again" : "Remove calendar"}
           </Button>
         )
       }

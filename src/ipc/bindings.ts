@@ -361,10 +361,10 @@ export const commands = {
 	/**  The events around this month, for the Month widget. */
 	readMonth: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_month", undefined, options),
 	/**
-	 *  Reads the calendar at `link` and keeps the link if it is one. `null`
-	 *  when it didn't load, and nothing changed.
+	 *  Reads the calendar at `link` and keeps the link if it is one. The events
+	 *  come with `AgendaChanged`.
 	 */
-	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize | null>("connect_calendar", { link }, options),
+	connectCalendar: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<LinkAnswer>("connect_calendar", { link }, options),
 	/**  The link on the clipboard, if it holds one ("Paste calendar link"). */
 	pasteCalendarLink: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("paste_calendar_link", undefined, options),
 	/**  Forgets the calendar link and its events. */
@@ -942,6 +942,8 @@ export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
  */
 export type AgendaView_Deserialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft?: LinkLeft | null,
 	name?: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -956,6 +958,8 @@ export type AgendaView_Deserialize = {
  */
 export type AgendaView_Serialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft: LinkLeft | null,
 	name: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -2952,6 +2956,20 @@ export type LicenseView_Serialize = {
 	/**  The last check of the key didn't reach the site. */
 	unreached: boolean,
 };
+
+/**  What came of a pasted calendar link. Only `Connected` changes anything. */
+export type LinkAnswer = "connected" | 
+/**  Not a link, not reached, or no calendar there. */
+"notLoaded" | 
+/**  The calendar read fine, but its link couldn't be kept. */
+"notSaved";
+
+/**  A removed calendar link that is still on the PC. */
+export type LinkLeft = 
+/**  It isn't used again; every start tries to delete it. */
+"unused" | 
+/**  The next start would use it again. */
+"returns";
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;

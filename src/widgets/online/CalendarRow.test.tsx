@@ -35,3 +35,22 @@ it("removes the calendar, and says when there is none", async () => {
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByRole("status").textContent).toMatch(/^No calendar\./);
 });
+
+it.each([
+  ["unused", /^Calendar removed, but Windows couldn’t delete its link/],
+  ["returns", /would come back at the next start/],
+] as const)("says when a removed link could not be deleted: %s", async (linkLeft, words) => {
+  const core = {
+    read: () => Promise.resolve({ ...view(false), linkLeft }),
+    listen: () => Promise.resolve(() => undefined),
+    remove: vi.fn(),
+  };
+  await act(async () => {
+    render(<CalendarRow core={core} />);
+    await Promise.resolve();
+  });
+  expect(screen.getByRole("status").textContent).toMatch(words);
+  expect(screen.queryByText(/^No calendar/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(core.remove).toHaveBeenCalledOnce();
+});
