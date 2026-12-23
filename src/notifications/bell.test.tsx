@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { badgeText, BellIcon, bellLabel } from "./BellIcon";
 import { BellPanel, useBell, type BellCore, type NotificationsListCore } from "./BellPanel";
-import type { Bell, ListView } from "./types";
+import type { Bell, Listed, ListView } from "./types";
 
 const VIEW: ListView = {
   access: "allowed",
@@ -26,8 +26,12 @@ const VIEW: ListView = {
 
 function listCore(first: ListView | null = VIEW) {
   let hear: (() => void) | undefined;
+  // The app counts its answers as it makes them.
+  let count = 0;
   const made = {
-    read: vi.fn<(fresh: boolean) => Promise<ListView | null>>(() => Promise.resolve(first)),
+    read: vi.fn<(fresh: boolean) => Promise<Listed | null>>(() =>
+      Promise.resolve(first && { ...first, made: ++count }),
+    ),
     listen: vi.fn((heard: () => void) => {
       hear = heard;
       return Promise.resolve(() => {
@@ -186,6 +190,72 @@ describe("the bell's list, when Windows is read", () => {
     expect(core.read.mock.calls).toEqual([[true], [true]]);
   });
 
+  it("while Windows is still answering it shows Kaleo's own, never that access is off, and keeps the first read's answer", async () => {
+    // KD-045. The first read is slow; one of Kaleo's own arrives meanwhile.
+    const { core, change } = listCore();
+    let windowsAnswers: ((view: Listed) => void) | undefined;
+    core.read.mockImplementationOnce(() => new Promise<Listed>((done) => (windowsAnswers = done)));
+    core.read.mockImplementationOnce(() =>
+      Promise.resolve({ made: 1, access: null, quiet: false, groups: VIEW.groups.slice(1) }),
+    );
+    render(<BellPanel core={core} />);
+    await settle();
+    act(change);
+    await settle();
+    expect(core.read.mock.calls).toEqual([[true], [false]]);
+    expect(screen.getByText("Timer done")).toBeTruthy();
+    expect(screen.queryByText("Windows notifications show here once access is on.")).toBeNull();
+    expect(screen.queryByText("All caught up")).toBeNull();
+    // Windows answers: the first ask's answer is the newer one, and is kept.
+    await act(async () => {
+      windowsAnswers?.({ ...VIEW, made: 2 });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Maya in #launch")).toBeTruthy();
+  });
+
+  it("drops an answer the app made before the one it shows, when it arrives late", async () => {
+    const { core, change } = listCore();
+    const answers: ((view: Listed) => void)[] = [];
+    core.read.mockImplementation(() => new Promise<Listed>((done) => answers.push(done)));
+    render(<BellPanel core={core} />);
+    await settle();
+    act(change);
+    await settle();
+    expect(answers).toHaveLength(2);
+    const older: Listed = { made: 1, access: "denied", quiet: false, groups: [] };
+    // The second ask's answer was made later and arrives first.
+    await act(async () => {
+      answers[1]?.({ ...VIEW, made: 2 });
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Maya in #launch")).toBeTruthy();
+    // The older one arrives after it: the list stays as it is.
+    await act(async () => {
+      answers[0]?.(older);
+      await Promise.resolve();
+    });
+    expect(screen.getByText("Maya in #launch")).toBeTruthy();
+    expect(screen.queryByText("Windows notifications show here once access is on.")).toBeNull();
+  });
+
+  it("asks nothing more once it has closed", async () => {
+    // A read of Windows begun after the close would be held for nobody.
+    const { core } = listCore();
+    let dismissed: (() => void) | undefined;
+    core.dismiss.mockImplementationOnce(() => new Promise<void>((done) => (dismissed = done)));
+    const { unmount } = render(<BellPanel core={core} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss Slack" }));
+    unmount();
+    await act(async () => {
+      dismissed?.();
+      await Promise.resolve();
+    });
+    expect(core.read).toHaveBeenCalledTimes(1);
+    expect(core.closed).toHaveBeenCalledTimes(1);
+  });
+
   it("tells the core when it closes, and stops hearing", async () => {
     const { core, change } = listCore();
     const { unmount } = render(<BellPanel core={core} />);
@@ -210,7 +280,7 @@ describe("the bell's list, when Windows is read", () => {
 
   it("draws nothing before the first answer", () => {
     const { core } = listCore();
-    core.read.mockImplementationOnce(() => new Promise<ListView>(() => undefined));
+    core.read.mockImplementationOnce(() => new Promise<Listed>(() => undefined));
     const { container } = render(<BellPanel core={core} />);
     expect(container.firstChild).toBeNull();
   });

@@ -27,11 +27,24 @@ export interface Group {
 }
 
 export interface ListView {
-  /** Whether Windows lets Kaleo read its notifications. */
-  access: "allowed" | "denied";
+  /**
+   * Whether Windows lets Kaleo read its notifications. Null until Windows
+   * has answered the list's first read: the list then shows Kaleo's own
+   * and says nothing about access, on or off.
+   */
+  access: "allowed" | "denied" | null;
   /** Do Not Disturb is on: new ones wait in the list without a toast. */
   quiet: boolean;
   groups: Group[];
+}
+
+/**
+ * One answer of the bell's list. `made` counts the answers in the order
+ * the app made them: the page keeps the one with the highest count,
+ * whichever order they reach it in.
+ */
+export interface Listed extends ListView {
+  made: number;
 }
 
 /**

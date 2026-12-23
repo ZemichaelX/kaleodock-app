@@ -8,7 +8,8 @@ Lane 4. Design: Figma "Notification list" 463:27651 (Default, Do not disturb, Em
   - Access off: one line, "Windows notifications show here once access is on.", and a button that opens Windows' page (`ms-settings:privacy-notifications`). Kaleo's own notifications still show under it.
   - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1 h", "3 d").
   - A group's close removes those notifications. **Clear all** removes everything, Windows' too, as Windows' own notification centre does.
-  - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it. Nothing is written to disk or logged in words, and nothing leaves the PC.
+  - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it, and a read that comes back after the list closed is dropped whole. The list's read is copied for the Notifications widget only while one is out (`notifications::widget_wanted`); with none out, nothing of Windows' outlives the list. Nothing is written to disk or logged in words, and nothing leaves the PC.
+  - Until Windows has answered the list's first read, the list shows Kaleo's own and says nothing about access (`access` is null): it never says access is off for want of an answer.
 - **Kaleo's own toast**, from the dock's end: a timer that ended, a Focus round, the File shelf, a Smart moment.
   - One at a time. It shows for 6 seconds with a line that runs out. The pointer on it keeps it open ("Kept open") and shows a close button.
   - Up to two buttons. "Dismiss" removes it. Any other button goes back to what posted it.
@@ -120,7 +121,8 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 - **The list in its panel** is `BellPanel({ core })` (`src/notifications/BellPanel.tsx`). It is made when the panel opens and taken away when it closes, and that is how it knows:
   - it reads Windows when it is made (`notifications_list(true)`), and again after the user's own actions in it: a group's close, Clear all;
   - when the bell changes while it is open (one of Kaleo's came or went, Do Not Disturb switched) it asks again without reading Windows (`notifications_list(false)`);
-  - when it is taken away it says so (`notifications_list_closed`), and the core drops what Windows held;
+  - when it is taken away it says so (`notifications_list_closed`), and the core drops what Windows held; it asks nothing more after that;
+  - every answer carries `made`, the app's count of its answers in the order it made them. The page keeps the one with the highest count, whichever order they arrive in: the first read's answer comes after the quick ones asked while Windows was still answering, and it is the newer;
   - never on a timer.
 - **Logs**: counts only. `notifications: the list was read access=… read=… groups=…` and `notifications: the list was closed`.
 - **Do Not Disturb** reaches the bell and the toast through `notifications::set_quiet(on)`, which the tray calls when it changes. That call is in the Smart moments PR's change to `tray.rs`; until it is on `next`, the bell never shows its Do Not Disturb state.

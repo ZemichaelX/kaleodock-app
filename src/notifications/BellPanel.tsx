@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NotificationList } from "./NotificationList";
 import type { ListActions } from "./NotificationList";
-import type { Bell, ItemKey, ListView } from "./types";
+import type { Bell, ItemKey, Listed, ListView } from "./types";
 
 // The bell's list in its panel, and the bell's state for its tile, with
 // the rule for when Windows is read (docs/notifications.md, the owner's
@@ -17,7 +17,7 @@ export interface NotificationsListCore {
    * The list. With `fresh`, Windows is read now; without, it is what the
    * last read found, with Kaleo's own as they are now.
    */
-  read: (fresh: boolean) => Promise<ListView | null>;
+  read: (fresh: boolean) => Promise<Listed | null>;
   /** Hears when the bell changes (one of Kaleo's came or went, Do Not Disturb switched). */
   listen?: (hear: () => void) => Promise<() => void>;
   /** Dismisses these: Kaleo's own, and Windows' from Windows' own list too. */
@@ -75,15 +75,29 @@ export function useBell(core: BellCore, fixed?: Bell): Bell {
  */
 export function BellPanel({ core, view: fixed }: { core: NotificationsListCore; view?: ListView }) {
   const [read, setRead] = useState<ListView | null>(null);
-  const asked = useRef(0);
+  // Which opening this is. An answer to an ask made before the list
+  // closed belongs to no list any more.
+  const opening = useRef(0);
+  const open = useRef(false);
+  // The count of the answer shown (`Listed.made`).
+  const shown = useRef(0);
   const view = fixed ?? read;
 
   const ask = useCallback(
     (fresh: boolean) => {
-      const mine = ++asked.current;
+      // Nothing is asked for a list that has closed: a read of Windows
+      // begun then would have nobody to show it to.
+      if (!open.current) return;
+      const mine = opening.current;
       void core.read(fresh).then((next) => {
-        // An answer that a later ask overtook is dropped.
-        if (next !== null && mine === asked.current) setRead(next);
+        if (next === null || mine !== opening.current) return;
+        // The app counts its answers as it makes them. One made before
+        // the one shown is late, whenever it was asked for: the first
+        // read's answer comes after the quick ones asked while Windows
+        // was still answering, and it is the newer.
+        if (next.made <= shown.current) return;
+        shown.current = next.made;
+        setRead(next);
       });
     },
     [core],
@@ -91,6 +105,8 @@ export function BellPanel({ core, view: fixed }: { core: NotificationsListCore; 
 
   useEffect(() => {
     if (fixed) return undefined;
+    open.current = true;
+    shown.current = 0;
     // The list opened: the one moment Windows is read unasked.
     ask(true);
     let gone = false;
@@ -105,7 +121,8 @@ export function BellPanel({ core, view: fixed }: { core: NotificationsListCore; 
       });
     return () => {
       gone = true;
-      asked.current += 1;
+      open.current = false;
+      opening.current += 1;
       stop?.();
       core.closed();
     };
