@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { LicenseView } from "../ipc/bindings";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
@@ -7,6 +7,7 @@ import { SettingsWindow } from "./SettingsWindow";
 const saved: SettingsView = {
   dark: false,
   hide: "never",
+  edge: "bottom",
   size: "m",
   reserve: true,
   seconds: false,
@@ -217,6 +218,22 @@ describe("Settings window", () => {
       [{ hide: "always" }],
       [{ reserve: false }],
     ]);
+  });
+
+  it("puts the dock on another edge, and says what that changes", async () => {
+    const { core, heard } = await open("Dock");
+    const place = screen.getByRole("radiogroup", { name: "Position" });
+    const edges = within(place).getAllByRole<HTMLInputElement>("radio");
+    expect(edges.map((edge) => edge.labels?.[0]?.textContent)).toEqual(["Bottom", "Top", "Left", "Right"]);
+    expect(edges.map((edge) => edge.checked)).toEqual([true, false, false, false]);
+    expect(screen.getByText("The default. Every tile at full size.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Left" }));
+    expect(core.change.mock.calls).toEqual([[{ edge: "left" }]]);
+    act(() => {
+      heard.tell?.({ ...saved, edge: "left" });
+    });
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: "Left" }).checked).toBe(true);
+    expect(screen.getByText("Widgets fold into small tiles. Panels open toward the screen.")).toBeTruthy();
   });
 
   it("says that a dock that hides keeps no space", async () => {

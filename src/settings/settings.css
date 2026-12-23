@@ -300,6 +300,84 @@ body:has(.kd-set) {
   opacity: 0;
 }
 
+/* Position: a 64 by 40 screen for each edge, the dock drawn on it */
+
+.kd-set-edges {
+  display: flex;
+  flex: none;
+  gap: 16px;
+}
+
+.kd-set-edge {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  color: var(--kd-ink-secondary);
+  font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
+    var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+.kd-set-edge:has(:checked) {
+  color: var(--kd-ink-primary);
+}
+
+.kd-set-edge > input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+}
+
+.kd-set-screen {
+  position: relative;
+  width: 64px;
+  height: 40px;
+  border-radius: 6px;
+  background: var(--kd-fill-well);
+  /* The radio is under it. */
+  pointer-events: none;
+}
+
+.kd-set-edge:not(:has(:checked)):hover > .kd-set-screen {
+  background: var(--kd-fill-well-strong);
+}
+
+.kd-set-edge > :checked + .kd-set-screen {
+  box-shadow: inset 0 0 0 1.5px var(--kd-accent-mark);
+}
+
+.kd-set-edge > :focus-visible + .kd-set-screen {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
+}
+
+.kd-set-screen::before {
+  content: "";
+  position: absolute;
+  inset: auto 6px 4px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--kd-ink-primary);
+}
+
+.kd-set-edge[data-edge="top"] > .kd-set-screen::before {
+  inset: 4px 6px auto;
+}
+
+.kd-set-edge[data-edge="left"] > .kd-set-screen::before {
+  inset: 4px auto 4px 4px;
+  width: 5px;
+  height: auto;
+}
+
+.kd-set-edge[data-edge="right"] > .kd-set-screen::before {
+  inset: 4px 4px 4px auto;
+  width: 5px;
+  height: auto;
+}
+
 /* Buttons */
 
 .kd-set-button {
@@ -484,8 +562,14 @@ body:has(.kd-set) {
 
   .kd-set-track,
   .kd-set-segment:has(:checked),
+  .kd-set-edge > :checked + .kd-set-screen,
   .kd-set-nav-item[aria-current] {
     outline: 1px solid ButtonText;
+  }
+
+  .kd-set-screen::before {
+    background: ButtonText;
+    forced-color-adjust: none;
   }
 
   .kd-set-knob,

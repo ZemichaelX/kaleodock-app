@@ -6,12 +6,14 @@ import { PRICE } from "../license/LicenseWindow";
 import {
   Button,
   ChoiceRow,
+  EdgeRow,
   PageHead,
   Row,
   Rows,
   ToggleRow,
 } from "./controls";
 import type {
+  EdgeChoice,
   HideChoice,
   SettingsCore,
   SettingsView,
@@ -57,6 +59,21 @@ const HIDE_TEXT: Record<HideChoice, string> = {
     "The dock slides off its edge and windows get the whole screen. Rest the pointer on that edge or press the Windows key to bring it back.",
 };
 
+const EDGES: readonly { value: EdgeChoice; label: string }[] = [
+  { value: "bottom", label: "Bottom" },
+  { value: "top", label: "Top" },
+  { value: "left", label: "Left" },
+  { value: "right", label: "Right" },
+];
+
+/** Figma 475:30120. */
+const EDGE_TEXT: Record<EdgeChoice, string> = {
+  bottom: "The default. Every tile at full size.",
+  top: "Panels open downward. The Island moves under the dock.",
+  left: "Widgets fold into small tiles. Panels open toward the screen.",
+  right: "Widgets fold into small tiles. Panels open toward the screen.",
+};
+
 const SIZES: readonly { value: SizeChoice; label: string }[] = [
   { value: "s", label: "S" },
   { value: "m", label: "M" },
@@ -83,9 +100,18 @@ export function DockPage({ core, view }: PageProps) {
     <>
       <PageHead
         title="Dock"
-        text="How big the dock is, and when it gets out of the way."
+        text="Where the dock is, how big, and when it gets out of the way."
       />
       <Rows>
+        <EdgeRow
+          title="Position"
+          text={EDGE_TEXT[view.edge]}
+          options={EDGES}
+          value={view.edge}
+          onChange={(edge) => {
+            core.change({ edge });
+          }}
+        />
         <ChoiceRow
           title="Size"
           text={SIZE_TEXT[view.size]}
