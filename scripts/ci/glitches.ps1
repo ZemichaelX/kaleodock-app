@@ -39,7 +39,7 @@ param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Name,
     [Parameter(Mandatory)] [string]$OutDir,
-    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners')] [string]$Expect
+    [Parameter(Mandatory)] [ValidateSet('clean', 'caught', 'corners', 'split')] [string]$Expect
 )
 $ErrorActionPreference = 'Stop'
 . $PSScriptRoot/Kaleo.ps1
@@ -700,7 +700,56 @@ try {
     }
     Note "Reference caption: $($script:captions[0].Top) px tall over a $($script:captions[0].Width) px window, inactive and active (PNGs reference-caption-*)"
 
-    if ($Expect -eq 'corners') {
+    if ($Expect -eq 'split') {
+        # KD-007 split (diagnostic): one start per variant of the dock
+        # (KALEO_KD007, crates/core/src/win/kd007.rs).
+        function Show-Strip([string]$Label) {
+            $w = $script:frame.Right - $script:frame.Left
+            $bitmap = Get-ScreenBitmap $script:frame.Left $script:frame.Top $w 12
+            try {
+                Write-Host "strip $Label (screen rows from the dock window's top, $($script:frame.Left),$($script:frame.Top)):"
+                for ($y = 0; $y -lt 12; $y++) {
+                    $cols = foreach ($x in @(0, 1, 3, 8, 16, [int]($w / 4), [int]($w / 2), $w - 17, $w - 9, $w - 4, $w - 2, $w - 1)) { "$x`:$(Format-Colour $bitmap.GetPixel($x, $y))" }
+                    Write-Host "  y+$y $($cols -join ' ')"
+                }
+                $script:pngs++
+                $path = Join-Path $OutDir "split-$($Label -replace '\W+', '-').png"
+                $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Png)
+                $text = [Convert]::ToBase64String([IO.File]::ReadAllBytes($path))
+                $parts = [math]::Ceiling($text.Length / 3000)
+                for ($i = 0; $i -lt $parts; $i++) {
+                    Write-Host "PNG64 split-$($Label -replace '\W+', '-') $($i + 1)/$parts $($text.Substring($i * 3000, [math]::Min(3000, $text.Length - $i * 3000)))"
+                }
+            } finally { $bitmap.Dispose() }
+            Test-Corners "split $Label"
+        }
+        Show-Strip 'none'
+        foreach ($v in @('a', 'b', 'c', 'd')) {
+            Note ''
+            Note "### KD-007 split, variant $v"
+            try {
+                Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+                $env:KALEO_KD007 = $v
+                $at = Get-LogLength
+                $run = Start-Watched
+                Wait-Until -TimeoutMs 15000 -What 'kd007: done' -Condition { (Read-LogSince $at) -match 'kd007: done' } | Out-Null
+                $script:frame = Get-DockWindowFrame
+                Start-Sleep -Milliseconds 300
+                Show-Strip "$v, right after"
+                if ($v -eq 'c') {
+                    Wait-Until -TimeoutMs 15000 -What 'kd007: after-clear log done' -Condition { (Read-LogSince $at) -match 'after-clear log done' } | Out-Null
+                    Show-Strip "$v, 4 s after the clear"
+                }
+                Start-Sleep -Seconds 3
+                Show-Strip "$v, 3 s later"
+            } catch {
+                Note "  - variant $v stopped: $_"
+            } finally {
+                Remove-Item Env:\KALEO_KD007 -ErrorAction SilentlyContinue
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'kd007|frameless|dock shown' } | ForEach-Object { Write-Host "LOG $_" }
+            }
+        }
+    } elseif ($Expect -eq 'corners') {
         # Only the dock's top corners, on six starts.
         Test-Corners 'corners, right after a start'
         for ($n = 0; $n -lt 5; $n++) {
@@ -1091,6 +1140,7 @@ foreach ($g in $groups.Keys) {
 }
 $summary -join "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 $summary -join "`n" | Out-File (Join-Path $OutDir 'report.md')
+if ($Expect -eq 'split') { exit 0 }
 if ($Expect -eq 'corners') {
     $corners = '5. pale bar at the top corners (KD-007)'
     if ($seen[$corners] -eq 0 -or $seen['other']) {

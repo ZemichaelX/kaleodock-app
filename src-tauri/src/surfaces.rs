@@ -109,6 +109,7 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         "surfaces: a web view is asked for"
     );
     NEXT_LABEL.with(|next| next.borrow_mut().clone_from(&label));
+    let no_surface = label == crate::dock::LABEL && kaleo_core::win::kd007::variant() == Some('d');
     WebviewWindowBuilder::new(manager, label, WebviewUrl::App(page.into()))
         .title(title)
         .decorations(false)
@@ -124,6 +125,7 @@ pub fn builder<'a, R: Runtime, M: Manager<R>>(
         .theme(Some(crate::tone::window_theme()))
         .data_directory(data)
         .additional_browser_args(&args)
+        .no_redirection_bitmap(no_surface)
 }
 
 /// Builds the window and makes it frameless. Returns it with its handle.

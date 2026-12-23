@@ -714,6 +714,7 @@ impl DockController {
             }
         }
         crate::startup_step(crate::StartupStep::Shown);
+        kaleo_core::win::kd007::after_shown(self.hwnd);
         shell_window::post(self.hwnd, ShellEvent::Shown);
         info!("dock shown over the taskbar; the taskbar hides once the dock has drawn");
     }

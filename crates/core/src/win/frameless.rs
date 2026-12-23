@@ -149,6 +149,7 @@ pub fn adopt(hwnd: HWND) -> windows::core::Result<()> {
     reshape(hwnd);
     no_dwm_frame(hwnd);
     clear_surface(hwnd, Moment::Adopted);
+    super::kd007::begin_log();
     Ok(())
 }
 
@@ -322,6 +323,7 @@ unsafe extern "system" fn frameless_proc(
     _id: usize,
     _data: usize,
 ) -> LRESULT {
+    super::kd007::seen(msg);
     match msg {
         // The whole window is client area: nothing outside it to paint, and
         // no caption to draw.
@@ -391,6 +393,7 @@ unsafe extern "system" fn frameless_proc(
             // WINDOWPOS that was applied.
             if let Some(pos) = unsafe { (lparam.0 as *const WINDOWPOS).as_ref() }
                 && clears_after(pos.flags)
+                && !super::kd007::clear_later()
             {
                 let when = if pos.flags.0 & SWP_SHOWWINDOW.0 != 0 {
                     Moment::Shown

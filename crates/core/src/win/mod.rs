@@ -19,6 +19,7 @@ pub mod hang;
 pub mod hotkey;
 pub mod http;
 pub mod instance;
+pub mod kd007;
 pub mod machine;
 pub mod media;
 pub mod monitor;
