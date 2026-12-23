@@ -1017,19 +1017,65 @@ mod tests {
         Ok(())
     }
 
-    /// Holds the journal the way another program can: the file is moved
-    /// aside and a directory stands in its place, so it is there and can't
-    /// be read. Gives the place the journal was moved to.
-    fn hold(journal: &QuietStore) -> io::Result<PathBuf> {
-        let aside = journal.path().with_extension("aside");
-        std::fs::rename(journal.path(), &aside)?;
-        std::fs::create_dir(journal.path())?;
-        Ok(aside)
+    /// The journal, held the way another program can hold it: it is
+    /// there and can't be read, and reading it is an error, never
+    /// "missing". [`Held::free`] lets go in one step, so a reader trying
+    /// again never finds the place empty between the two.
+    struct Held {
+        /// Windows: the file itself, open and shared with nobody.
+        #[cfg(windows)]
+        handle: std::fs::File,
+        /// Elsewhere: where the file waits while a link that points at
+        /// itself stands in its place (reading it fails, as too many
+        /// links); the file is renamed back over it, which is one step.
+        #[cfg(not(windows))]
+        aside: PathBuf,
+        #[cfg(not(windows))]
+        path: PathBuf,
     }
 
-    fn free(journal: &QuietStore, aside: &Path) -> io::Result<()> {
-        std::fs::remove_dir(journal.path())?;
-        std::fs::rename(aside, journal.path())
+    impl Held {
+        #[cfg_attr(
+            windows,
+            expect(
+                clippy::unnecessary_wraps,
+                reason = "letting go can fail elsewhere, where it is a rename"
+            )
+        )]
+        fn free(self) -> io::Result<()> {
+            #[cfg(windows)]
+            {
+                drop(self.handle);
+                Ok(())
+            }
+            #[cfg(not(windows))]
+            std::fs::rename(&self.aside, &self.path)
+        }
+    }
+
+    fn hold(journal: &QuietStore) -> io::Result<Held> {
+        let path = journal.path().to_owned();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let handle = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(&path)?;
+            Ok(Held { handle })
+        }
+        #[cfg(not(windows))]
+        {
+            let aside = path.with_extension("aside");
+            std::fs::rename(&path, &aside)?;
+            std::os::unix::fs::symlink(&path, &path)?;
+            Ok(Held { aside, path })
+        }
+    }
+
+    /// The journal's place holds something, readable or not.
+    fn there(journal: &QuietStore) -> bool {
+        std::fs::symlink_metadata(journal.path()).is_ok()
     }
 
     #[test]
@@ -1040,7 +1086,7 @@ mod tests {
         let guard = QuietGuard::new(&hours, journal.clone());
         guard.set(true, Auto)?;
         let sets = hours.sets.get();
-        let aside = hold(&journal)?;
+        let held = hold(&journal)?;
         let begun = std::time::Instant::now();
         assert!(matches!(
             guard.restore(),
@@ -1055,13 +1101,10 @@ mod tests {
             (hours.now(), hours.sets.get()),
             (PRIORITY_ONLY.to_owned(), sets)
         );
-        assert!(
-            journal.path().exists(),
-            "the journal stays for the next try"
-        );
+        assert!(there(&journal), "the journal stays for the next try");
         // Once it is free, the next try (the watchdog, the next start, the
         // sign-in safety net) puts back what was owed.
-        free(&journal, &aside)?;
+        held.free()?;
         assert_eq!(guard.restore()?, QuietRestore::Restored { on: false });
         assert_eq!(hours.now(), UNRESTRICTED);
         assert_eq!(journal.read(), QuietRead::Missing);
@@ -1077,7 +1120,7 @@ mod tests {
         let guard = QuietGuard::new(&hours, journal.clone());
         guard.set(true, Auto)?;
         let sets = hours.sets.get();
-        let aside = hold(&journal)?;
+        let held = hold(&journal)?;
         for on in [false, true] {
             assert!(matches!(
                 guard.set(on, Auto),
@@ -1092,7 +1135,7 @@ mod tests {
             (hours.now(), hours.sets.get()),
             (PRIORITY_ONLY.to_owned(), sets)
         );
-        free(&journal, &aside)?;
+        held.free()?;
         assert_eq!(
             journal.read(),
             QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
@@ -1104,14 +1147,11 @@ mod tests {
     fn a_patient_read_takes_the_quiet_journal_once_it_is_free() -> TestResult {
         let (_dir, journal) = store()?;
         journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
-        let aside = hold(&journal)?;
-        let freeing = {
-            let (journal, aside) = (journal.clone(), aside.clone());
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(200));
-                free(&journal, &aside)
-            })
-        };
+        let held = hold(&journal)?;
+        let freeing = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            held.free()
+        });
         assert_eq!(
             journal.read_patiently(),
             QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))

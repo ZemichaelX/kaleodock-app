@@ -3415,6 +3415,12 @@ button.kl-swatch:focus-visible {
   gap: 8px;
 }
 
+/* Many files' names are one long word. */
+.kl-recent-file > .kl-stack {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
 .kl-recents {
   display: flex;
   flex: 1 0 0;
@@ -3566,6 +3572,12 @@ button.kl-swatch:focus-visible {
   max-width: calc(100% + 8px);
   margin-inline: -4px;
   color: var(--kd-ink-primary);
+}
+
+/* An app's name may be as long as it likes: it keeps its distance. */
+.kl-launch-app > .kl-cut {
+  max-width: 100%;
+  margin-inline: 0;
 }
 
 .kl-launch-tile {
