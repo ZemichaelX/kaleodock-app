@@ -9,7 +9,7 @@ import type { LatencyCore } from "./latency";
 import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
 import type { OnlineKind } from "./kinds";
-import { CLOCK_MOVED } from "../useMinute";
+import { onClockMoved } from "../useMinute";
 import type { WeatherCore } from "../WeatherWidget";
 
 /** The online widgets' way to the core: one part for each service. */
@@ -90,13 +90,13 @@ export function useOnline<T>(
     document.addEventListener("visibilitychange", go);
     window.addEventListener("online", online);
     // The clock was put right, or the PC slept: what was due may be long gone.
-    window.addEventListener(CLOCK_MOVED, go);
+    const deaf = onClockMoved(go);
     return () => {
       live = false;
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", go);
       window.removeEventListener("online", online);
-      window.removeEventListener(CLOCK_MOVED, go);
+      deaf();
     };
   }, [read, backOnline, soonest]);
   return got !== null && got.read === read ? got.reading : null;
