@@ -222,16 +222,21 @@ impl WidgetKind {
     }
 
     /// Whether the kind has a dock tile (Figma's Size=Dock) yet, so its
-    /// menu offers "Pin to dock". Step 7 brings the core set's live
-    /// readings; the clock and battery are already the tray's.
+    /// menu offers "Pin to dock".
     #[must_use]
     pub const fn docks(self) -> bool {
         crate::online::kinds::docks(self)
             || matches!(
                 self,
-                Self::Memory
+                Self::Date
+                    | Self::AnalogClock
+                    | Self::WeekNumber
+                    | Self::Memory
                     | Self::Cpu
+                    | Self::Battery
+                    | Self::KeepAwake
                     | Self::Stopwatch
+                    | Self::RecycleBin
                     | Self::NowPlaying
                     | Self::Focus
                     | Self::Weather
@@ -1092,12 +1097,12 @@ mod tests {
         let area = (1920, 1032);
         let mut layout = WidgetLayout::default();
         let weather = layout.add(WidgetKind::Weather, WidgetSize::M, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
+        let event = layout.add(WidgetKind::NextEvent, WidgetSize::S, area).id();
         let cpu = layout.add(WidgetKind::Cpu, WidgetSize::S, area).id();
         assert!(layout.pin(cpu));
         assert!(layout.pin(weather));
         assert!(!layout.pin(weather), "already there");
-        assert!(!layout.pin(date), "Date has no dock tile yet");
+        assert!(!layout.pin(event), "Next event has no dock tile yet");
         assert!(!layout.pin(99), "no such widget");
         assert_eq!(layout.dock, vec![cpu, weather]);
         assert!(layout.unpin(cpu));
@@ -1127,8 +1132,8 @@ mod tests {
         let mut layout = WidgetLayout::default();
         let area = (1920, 1032);
         let focus = layout.add(WidgetKind::Focus, WidgetSize::S, area).id();
-        let date = layout.add(WidgetKind::Date, WidgetSize::S, area).id();
-        layout.dock = vec![focus, 42, date, focus];
+        let event = layout.add(WidgetKind::NextEvent, WidgetSize::S, area).id();
+        layout.dock = vec![focus, 42, event, focus];
         assert!(layout.tidy());
         assert_eq!(layout.dock, vec![focus]);
         assert!(!layout.tidy());

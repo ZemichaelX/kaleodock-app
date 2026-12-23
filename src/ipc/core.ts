@@ -551,6 +551,9 @@ export interface DockWidgetsCore {
   openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
+  readBattery: WidgetsCore["readBattery"];
+  keepAwake: Pick<KeepAwakeCore, "read" | "listen" | "start" | "stop">;
+  recycleBin: Pick<RecycleBinCore, "read" | "open">;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
   weather: Pick<WeatherCore, "read">;
   local: LocalCore;
@@ -1003,6 +1006,9 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
   readMemory: tauriWidgetsCore.readMemory,
   readCpu: tauriWidgetsCore.readCpu,
+  readBattery: tauriWidgetsCore.readBattery,
+  keepAwake: tauriWidgetsCore.keepAwake,
+  recycleBin: tauriWidgetsCore.recycleBin,
   nowPlaying: tauriWidgetsCore.nowPlaying,
   weather: tauriWidgetsCore.weather,
   local: tauriWidgetsCore.local,
