@@ -82,11 +82,12 @@ static STORE: Mutex<Store> = Mutex::new(Store::new());
 static RUN: OnceLock<Run> = OnceLock::new();
 
 /// What Windows held when the Notifications widget last read it, and
-/// whether the user's access was on then. In memory only, and replaced
-/// whole by each read.
-static HELD: Mutex<(Access, Vec<WindowsNote>)> = Mutex::new((Access::Denied, Vec::new()));
+/// whether the user's access was on then: `None` until Windows has
+/// answered once, never "off" for want of an answer. In memory only, and
+/// replaced whole by each read.
+static HELD: Mutex<(Option<Access>, Vec<WindowsNote>)> = Mutex::new((None, Vec::new()));
 
-fn held() -> MutexGuard<'static, (Access, Vec<WindowsNote>)> {
+fn held() -> MutexGuard<'static, (Option<Access>, Vec<WindowsNote>)> {
     HELD.lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
@@ -186,11 +187,12 @@ pub fn list() -> ListView {
 /// was uncovered, the dock tile was pressed, Kaleo started) or Clear
 /// all was pressed. Without, Windows is left alone: the view is what the
 /// last read found, with Kaleo's own as they are now. Never called on a
-/// timer. Call it off the UI thread: Windows can take a moment.
+/// timer. Call it off the UI thread: Windows can take a moment. `None`
+/// while Windows has not answered yet: there is nothing true to show.
 ///
 /// Clear all sends `dismiss` the keys of the view the user pressed it on,
 /// so nothing that came since is cleared unseen.
-pub fn widget(read: bool) -> WidgetView {
+pub fn widget(read: bool) -> Option<WidgetView> {
     if read {
         let listener = RUN.get().and_then(|run| run.listener.as_deref());
         let access = listener.map_or(Access::Denied, Listener::access);
@@ -200,8 +202,8 @@ pub fn widget(read: bool) -> WidgetView {
         };
         let changed = {
             let mut held = held();
-            let changed = held.0 != access || held.1 != theirs;
-            *held = (access, theirs);
+            let changed = held.0 != Some(access) || held.1 != theirs;
+            *held = (Some(access), theirs);
             changed
         };
         // Another face (the dock's tile beside the desktop's list) shows
@@ -215,7 +217,7 @@ pub fn widget(read: bool) -> WidgetView {
     let until = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
     let view = {
         let held = held();
-        store().widget(held.0, &held.1, until)
+        store().widget(held.0?, &held.1, until)
     };
     // Counts only: nothing of a notification's words reaches the log.
     info!(
@@ -224,7 +226,7 @@ pub fn widget(read: bool) -> WidgetView {
         count = view.rows.len(),
         "notifications: the widget was read"
     );
-    view
+    Some(view)
 }
 
 /// Dismisses notifications: Kaleo's own from the store, Windows' from

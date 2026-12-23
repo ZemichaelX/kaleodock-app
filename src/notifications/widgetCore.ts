@@ -15,7 +15,8 @@ import type { ItemKey, WidgetView } from "./types";
 export interface NotificationsCore {
   /**
    * The view. With `fresh`, Windows is read now; without, the view is
-   * what the last read found, with Kaleo's own as they are now.
+   * what the last read found, with Kaleo's own as they are now, and null
+   * while Windows has not answered yet.
    */
   read: (fresh: boolean) => Promise<WidgetView | null>;
   /**
@@ -49,18 +50,28 @@ export function useNotifications(
 ): { view: WidgetView | null; clear: () => void; again: () => void } {
   const [read, setRead] = useState<WidgetView | null>(null);
   const asked = useRef(0);
+  // The latest ask with an answer.
+  const answered = useRef(0);
   const view = fixed ?? read;
 
   const ask = useCallback(
     (fresh: boolean) => {
       const mine = ++asked.current;
       void core.read(fresh).then((next) => {
-        // An answer that a later ask overtook is dropped.
-        if (next !== null && mine === asked.current) setRead(next);
+        // An answer older than the one shown is dropped. A later ask with
+        // nothing to say yet doesn't count: the slow first read still shows.
+        if (next === null || mine <= answered.current) return;
+        answered.current = mine;
+        setRead(next);
       });
     },
     [core],
   );
+
+  // Nothing that is still on its way is shown.
+  const drop = useCallback(() => {
+    answered.current = asked.current;
+  }, []);
 
   useEffect(() => {
     if (fixed) return undefined;
@@ -84,12 +95,11 @@ export function useNotifications(
       });
     return () => {
       gone = true;
-      // Nothing that is still on its way is shown.
-      asked.current += 1;
+      drop();
       document.removeEventListener("visibilitychange", seen);
       stop?.();
     };
-  }, [ask, core, fixed]);
+  }, [ask, core, drop, fixed]);
 
   const clear = useCallback(() => {
     // Only what was on the widget at the press: nothing that came to

@@ -1882,6 +1882,7 @@ async fn notifications_widget(read: bool) -> Option<NotificationsView> {
     return tauri::async_runtime::spawn_blocking(move || crate::notifications::widget(read))
         .await
         .ok()
+        .flatten()
         .map(Into::into);
     #[cfg(not(windows))]
     {
