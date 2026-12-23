@@ -16,7 +16,7 @@ import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { ToastCore } from "../notifications/ToastWindow";
-import type { Note } from "../notifications/types";
+import type { Note, SessionEnded } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
 import type {
@@ -539,6 +539,8 @@ export interface WidgetsCore {
   nowPlaying: NowPlayingCore;
   weather: WeatherCore;
   agenda: AgendaCore;
+  /** A Focus round or break ran out by itself: Kaleo's toast for it. */
+  sessionEnded?: (session: SessionEnded) => void;
   local: LocalCore;
   online: OnlineCore;
 }
@@ -557,7 +559,13 @@ export interface DockWidgetsCore {
   online: OnlineCore;
 }
 
+/** A timer ran out: Kaleo's toast for it, posted once however many pages tell it. */
+const sessionEnded = ({ kind, key, minutes, endedAt }: SessionEnded) => {
+  void commands.sessionEnded(kind, key, minutes, endedAt);
+};
+
 export const tauriWidgetsCore: WidgetsCore = {
+  sessionEnded,
   getWidgets: () => commands.getWidgets(),
   onWidgets: (listener) =>
     events.widgetsChanged.listen((event) => {
@@ -1066,9 +1074,7 @@ export const tauriIslandCore: IslandCore = {
   },
   minutesToFull: () => commands.readMinutesToFull(),
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
-  sessionEnded: ({ kind, key, minutes, endedAt }) => {
-    void commands.sessionEnded(kind, key, minutes, endedAt);
-  },
+  sessionEnded,
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
