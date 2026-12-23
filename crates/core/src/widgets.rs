@@ -239,6 +239,7 @@ impl WidgetKind {
                     | Self::RecycleBin
                     | Self::NowPlaying
                     | Self::Focus
+                    | Self::NextEvent
                     | Self::Weather
                     | Self::Timer
                     | Self::WorldClock
@@ -1097,12 +1098,10 @@ mod tests {
         let area = (1920, 1032);
         let mut layout = WidgetLayout::default();
         let weather = layout.add(WidgetKind::Weather, WidgetSize::M, area).id();
-        let event = layout.add(WidgetKind::NextEvent, WidgetSize::S, area).id();
         let cpu = layout.add(WidgetKind::Cpu, WidgetSize::S, area).id();
         assert!(layout.pin(cpu));
         assert!(layout.pin(weather));
         assert!(!layout.pin(weather), "already there");
-        assert!(!layout.pin(event), "Next event has no dock tile yet");
         assert!(!layout.pin(99), "no such widget");
         assert_eq!(layout.dock, vec![cpu, weather]);
         assert!(layout.unpin(cpu));
@@ -1128,12 +1127,18 @@ mod tests {
     }
 
     #[test]
-    fn tidying_drops_unknown_twice_and_tileless_entries() {
+    fn every_kind_has_a_dock_tile() {
+        for kind in WidgetKind::ALL {
+            assert!(kind.docks(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn tidying_drops_unknown_and_twice_listed_entries() {
         let mut layout = WidgetLayout::default();
         let area = (1920, 1032);
         let focus = layout.add(WidgetKind::Focus, WidgetSize::S, area).id();
-        let event = layout.add(WidgetKind::NextEvent, WidgetSize::S, area).id();
-        layout.dock = vec![focus, 42, event, focus];
+        layout.dock = vec![focus, 42, focus];
         assert!(layout.tidy());
         assert_eq!(layout.dock, vec![focus]);
         assert!(!layout.tidy());
