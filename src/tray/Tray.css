@@ -48,6 +48,16 @@
   cursor: default;
 }
 
+/* The user's glass (styles/glass.css): a tile has its fill as well, as
+   Figma's Dock size does in each style. */
+[data-glass="prism"] .tile {
+  background: var(--kd-glass-prism);
+}
+
+[data-glass="frost"] .tile {
+  background: var(--kd-glass-frost);
+}
+
 /* Transparency effects off: the tiles are solid too (Figma 811:102608). */
 [data-surface="solid"] .tile {
   background: var(--kd-surface-cover);

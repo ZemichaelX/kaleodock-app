@@ -1,13 +1,11 @@
 /* The one glass every Kaleo surface is made of: the dock, the lifted tile,
    window previews, menus, the tooltip and an app dragged off the dock.
-   Figma "Glass" recipe (389:20361), Clear material:
+   Figma "Glass" recipe (389:20361), Clear material; the other styles the
+   user can pick (Prism, Frost, Solid) are further down:
 
    - Fill glass/clear: Light #FBFAF7 at 10%, Dark #0E1014 at 20%.
    - Rim: paint style Glass/Rim, 1 px inside, top to bottom rim/top at 0%,
      rim/side at 45%, rim/bottom at 100% (Light 55/55/55%, Dark 22/10/3%).
-     Prism surfaces will swap the side and bottom stops for
-     --kd-rim-prism-side and --kd-rim-prism-bottom (the Scene accent at 30%
-     and 6%); no surface is Prism yet.
    - Highlight: inner shadow 0 1 blur 0.5, rim/highlight.
    - Inner shadow: 0 -2 blur 8, rim/shade.
    - Drop shadow: 0 12 blur 32, shadow/drop. A surface with a window of its
@@ -26,14 +24,14 @@
    that clips its content uses `overflow: clip` with
    `overflow-clip-margin: 1px`, so the clip keeps the rim. */
 .kd-glass {
-  --kd-glass-fill: var(--kd-glass-clear);
+  --kd-glass-style: var(--kd-glass-clear);
+  --kd-glass-fill: var(--kd-glass-style);
+  --kd-glass-edge: inset 0 1px 0.5px var(--kd-rim-highlight), inset 0 -2px 8px var(--kd-rim-shade);
 
   box-sizing: border-box;
   border: 1px solid transparent;
   background: var(--kd-glass-fill);
-  box-shadow:
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
+  box-shadow: var(--kd-glass-edge);
 }
 
 .kd-glass::before {
@@ -51,10 +49,34 @@
 }
 
 .kd-glass-drop {
-  box-shadow:
-    var(--kd-shadow-clear),
-    inset 0 1px 0.5px var(--kd-rim-highlight),
-    inset 0 -2px 8px var(--kd-rim-shade);
+  box-shadow: var(--kd-shadow-clear), var(--kd-glass-edge);
+}
+
+/* The glass the user picked, on the page's root (src/glass/follow.ts).
+
+   Prism (effect style Prism glass/Scene, paint style Glass/Rim Prism): its
+   fill is Light 26%, Dark 24%, the rim's side and bottom stops are the
+   Scene's accent at 30% and 6%, and the accent glows in from the lower
+   right. The rim's stops are swapped on the ring alone, so nothing on the
+   glass that borrows them changes. */
+[data-glass="prism"] .kd-glass {
+  --kd-glass-style: var(--kd-glass-prism);
+  --kd-glass-edge:
+    inset 0 1.5px 0.5px var(--kd-rim-highlight), inset -6px -8px 14px var(--kd-accent-glow),
+    inset 0 -1.5px 2px var(--kd-rim-shade);
+}
+
+[data-glass="prism"] .kd-glass::before {
+  --kd-rim-side: var(--kd-rim-prism-side);
+  --kd-rim-bottom: var(--kd-rim-prism-bottom);
+}
+
+/* Frost (effect style Material/Frost): Light 38%, Dark 40%, over a blur. A
+   popup has Windows' blur behind its window; the dock and the widgets lie
+   over the wallpaper and show it blurred (below). */
+[data-glass="frost"] .kd-glass {
+  --kd-glass-style: var(--kd-glass-frost);
+  --kd-glass-edge: inset 0 1.5px 0.5px var(--kd-rim-highlight), inset 0 -1.5px 2px var(--kd-rim-shade);
 }
 
 /* A popup over a mixed patch (light and dark both behind it), where the
@@ -65,7 +87,44 @@
   --kd-glass-fill: var(--kd-glass-guard);
 }
 
-/* Windows' transparency effects off: every surface solid, Figma's Surface
+/* In a tone the user asked for, against a wallpaper that calls for the other:
+   the guard lies over the style's own fill, since Dark guard alone leaves
+   its ink at 3.8:1 over a bright wallpaper (kaleo_core::glass,
+   Fills::guarded). */
+[data-asked] .kd-glass[data-guard],
+[data-asked] [data-guard] .kd-glass,
+[data-asked][data-guard] .kd-glass {
+  --kd-glass-under: var(--kd-glass-style);
+
+  background: linear-gradient(var(--kd-glass-fill) 0 0), linear-gradient(var(--kd-glass-under) 0 0);
+}
+
+/* Frost over the wallpaper: a small, already blurred picture of the whole
+   screen, stretched back over it, so each surface shows the part behind it
+   (`--kd-at-x`, `--kd-at-y`: where it is on the page, src/glass/place.ts).
+   The Island and the toast move and lie over apps, so they show its average
+   colour there instead; an Island with a tone of its own (`data-tone`, from
+   what is behind it) shows what that tone was picked for, never the
+   wallpaper's colour under it. Without a picture (it can't be read, or isn't there
+   yet) the fill stands alone. */
+@media not (forced-colors: active) {
+  [data-glass="frost"] :is(.dock, .kd-desktop > .kd-widget).kd-glass {
+    background:
+      linear-gradient(var(--kd-glass-fill) 0 0) border-box,
+      linear-gradient(var(--kd-glass-under, transparent) 0 0) border-box,
+      var(--kd-frost-url, none) calc(var(--kd-frost-left, 0px) - var(--kd-at-x, 0px))
+        calc(var(--kd-frost-top, 0px) - var(--kd-at-y, 0px)) / var(--kd-frost-size, auto) no-repeat border-box;
+  }
+
+  [data-glass="frost"] :is(.island:not([data-tone]) *, .note-toast).kd-glass {
+    background:
+      linear-gradient(var(--kd-glass-fill) 0 0),
+      linear-gradient(var(--kd-glass-under, transparent) 0 0),
+      var(--kd-frost-tint, transparent);
+  }
+}
+
+/* Windows' transparency effects off, or the user's glass is Solid: every surface solid, Figma's Surface
    mode Solid, whose surface/cover is page/raised in the element's own tone
    (Figma 811:102608 Light, 811:102613 Dark), with its rim, highlight,
    shade and shadow as before. The core sets `data-surface="solid"` on each
@@ -73,6 +132,13 @@
    (src/styles/solid.ts). Last, so it wins over glass/guard. */
 [data-surface="solid"] .kd-glass {
   --kd-glass-fill: var(--kd-surface-cover);
+}
+
+/* The user's Solid (effect style Material/Solid) has a fill of its own,
+   glass/solid, a step under page/raised, and a tighter edge. */
+[data-glass="solid"] .kd-glass {
+  --kd-glass-fill: var(--kd-glass-solid);
+  --kd-glass-edge: inset 0 1px 0.5px var(--kd-rim-highlight), inset 0 -1px 1px var(--kd-rim-shade);
 }
 
 /* Windows high contrast: system colours, no glass. */
