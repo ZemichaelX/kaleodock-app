@@ -1,0 +1,116 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FrostView, GlassView } from "../ipc/bindings";
+import { followGlass } from "./follow";
+
+const clear: GlassView = { style: "clear", asked: false, guardDock: false, guardDesk: false, frost: 0 };
+const picture: FrostView = {
+  url: "data:image/bmp;base64,Qk0=",
+  left: -0,
+  top: -40,
+  width: 1920,
+  height: 1080,
+  tint: [10, 20, 30],
+};
+
+function fake(now = clear, frost: FrostView | null = picture) {
+  const heard: { tell: (glass: GlassView) => void } = { tell: () => undefined };
+  const source = {
+    readGlass: vi.fn(() => Promise.resolve(now)),
+    onGlass: vi.fn((listener: (glass: GlassView) => void) => {
+      heard.tell = listener;
+      return Promise.resolve(() => undefined);
+    }),
+    readFrost: vi.fn(() => Promise.resolve(frost)),
+  };
+  return { source, heard };
+}
+
+let root: HTMLElement;
+beforeEach(() => {
+  root = document.createElement("div");
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+const frostOf = (name: string) => root.style.getPropertyValue(`--kd-frost-${name}`);
+
+describe("the glass on a page's root", () => {
+  it("leaves Clear and Auto as the page is", async () => {
+    const { source } = fake();
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.getAttributeNames()).toEqual([]);
+    expect(source.readFrost).not.toHaveBeenCalled();
+  });
+
+  it("says the style, that the tone was asked for and the guard, and takes them back", async () => {
+    const { source, heard } = fake({ style: "prism", asked: true, guardDock: true, guardDesk: false, frost: 0 });
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.dataset).toMatchObject({ glass: "prism", asked: "", guard: "" });
+    heard.tell(clear);
+    expect(root.getAttributeNames().filter((name) => name.startsWith("data-"))).toEqual([]);
+  });
+
+  it("guards the dock and what is anywhere on the desk each for itself", async () => {
+    const { source } = fake({ ...clear, asked: true, guardDesk: true });
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.hasAttribute("data-guard")).toBe(false);
+    await followGlass(source, { over: "desk" }, root);
+    expect(root.hasAttribute("data-guard")).toBe(true);
+  });
+
+  it("keeps the desk's guard and picture off a popup, which has its own look", async () => {
+    const { source } = fake({ style: "frost", asked: true, guardDock: true, guardDesk: true, frost: 1 });
+    await followGlass(source, { over: null }, root);
+    expect(root.dataset).toMatchObject({ glass: "frost", asked: "" });
+    expect(root.hasAttribute("data-guard")).toBe(false);
+    expect(source.readFrost).not.toHaveBeenCalled();
+  });
+
+  it("places Frost's picture, once for each new one, and drops it with the style", async () => {
+    const { source, heard } = fake({ ...clear, style: "frost", frost: 1 });
+    await followGlass(source, { over: "dock" }, root);
+    await vi.waitFor(() => {
+      expect(frostOf("url")).toContain("data:image/bmp");
+    });
+    expect(frostOf("top")).toBe("-40px");
+    expect(frostOf("size")).toBe("1920px 1080px");
+    expect(frostOf("tint")).toBe("rgb(10 20 30)");
+    heard.tell({ ...clear, style: "frost", frost: 1, guardDock: true });
+    expect(source.readFrost).toHaveBeenCalledTimes(1);
+    heard.tell({ ...clear, style: "frost", frost: 2 });
+    expect(source.readFrost).toHaveBeenCalledTimes(2);
+    heard.tell(clear);
+    await vi.waitFor(() => {
+      expect(frostOf("url")).toBe("");
+    });
+    expect(frostOf("tint")).toBe("");
+  });
+
+  it("lets a change heard before the answer win", async () => {
+    const { source, heard } = fake();
+    source.readGlass.mockImplementation(() => {
+      heard.tell({ ...clear, style: "solid" });
+      return Promise.resolve(clear);
+    });
+    await followGlass(source, { over: "dock" }, root);
+    expect(root.dataset.glass).toBe("solid");
+  });
+
+  it("shows no picture where it can't be read", async () => {
+    const { source } = fake({ ...clear, style: "frost", frost: 1 });
+    source.readFrost.mockRejectedValue(new Error("no"));
+    await followGlass(source, { over: "dock" }, root);
+    await Promise.resolve();
+    expect(frostOf("url")).toBe("");
+    expect(root.dataset.glass).toBe("frost");
+  });
+
+  it("asks where it is again once the window has been sized", async () => {
+    vi.useFakeTimers();
+    const { source } = fake({ ...clear, style: "frost", frost: 1 });
+    await followGlass(source, { over: "dock" }, root);
+    for (let i = 0; i < 5; i += 1) window.dispatchEvent(new Event("resize"));
+    vi.advanceTimersByTime(150);
+    expect(source.readFrost).toHaveBeenCalledTimes(2);
+  });
+});
