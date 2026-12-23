@@ -2897,12 +2897,26 @@ pub struct LicenseChanged(pub LicenseView);
 pub enum ActivateOutcome {
     Done,
     WrongKey,
+    /// The key was refunded.
+    Refunded,
     DeviceLimit,
     Offline,
+    /// The site was reached and couldn't say: too many tries, or its own
+    /// trouble.
+    Busy,
     /// Activated and kept, but this PC's clock is wrong.
     ClockWrong,
     /// Activated, but not saved yet. It is saved again by itself.
     NotSaved,
+}
+
+/// How "Release this PC" went. After all but `done` the key stays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum FreeOutcome {
+    Done,
+    Offline,
+    Busy,
 }
 
 /// The links at the foot of the license window.
@@ -2956,20 +2970,19 @@ async fn check_license() {
     }
 }
 
-/// Frees this PC from the key ("Release this PC"). `false` when the site
-/// wasn't reached, and the key stays.
+/// Frees this PC from the key ("Release this PC").
 #[tauri::command]
 #[specta::specta]
-async fn free_license() -> bool {
+async fn free_license() -> FreeOutcome {
     #[cfg(windows)]
     {
         tauri::async_runtime::spawn_blocking(crate::license::free)
             .await
-            .unwrap_or(false)
+            .unwrap_or(FreeOutcome::Offline)
     }
     #[cfg(not(windows))]
     {
-        false
+        FreeOutcome::Offline
     }
 }
 

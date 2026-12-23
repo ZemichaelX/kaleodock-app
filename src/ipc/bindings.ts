@@ -430,11 +430,8 @@ export const commands = {
 	 *  `LicenseChanged` says how it stands.
 	 */
 	checkLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("check_license", undefined, options),
-	/**
-	 *  Frees this PC from the key ("Release this PC"). `false` when the site
-	 *  wasn't reached, and the key stays.
-	 */
-	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("free_license", undefined, options),
+	/**  Frees this PC from the key ("Release this PC"). */
+	freeLicense: (options?: InvokeOptions) => __TAURI_INVOKE<FreeOutcome>("free_license", undefined, options),
 	/**
 	 *  The license card's height in CSS pixels: the window takes its size and
 	 *  shows.
@@ -870,9 +867,10 @@ export const commands = {
 	quitFromSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("quit_from_settings", undefined, options),
 	/**
 	 *  "Send feedback": an email to support in the user's own mail app, with
-	 *  this version and Windows' filled in. Nothing is sent from here.
+	 *  this version and Windows' filled in. Nothing is sent from here. Returns
+	 *  whether a mail app answered; if none did, Settings shows the address.
 	 */
-	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<void>("write_feedback", undefined, options),
+	writeFeedback: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("write_feedback", undefined, options),
 	/**  "Enter key": the license window, where a key is typed. */
 	openLicense: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_license", undefined, options),
 	/**  A page asks once, as it starts, then follows [`ScenesChanged`]. */
@@ -966,7 +964,14 @@ export const events = {
 
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
-export type ActivateOutcome = "done" | "wrongKey" | "deviceLimit" | "offline" | 
+export type ActivateOutcome = "done" | "wrongKey" | 
+/**  The key was refunded. */
+"refunded" | "deviceLimit" | "offline" | 
+/**
+ *  The site was reached and couldn't say: too many tries, or its own
+ *  trouble.
+ */
+"busy" | 
 /**  Activated and kept, but this PC's clock is wrong. */
 "clockWrong" | 
 /**  Activated, but not saved yet. It is saved again by itself. */
@@ -2164,6 +2169,9 @@ export type FoundView_Serialize = {
 	place: string | null,
 	kind: FoundKind,
 };
+
+/**  How "Release this PC" went. After all but `done` the key stays. */
+export type FreeOutcome = "done" | "offline" | "busy";
 
 /**  Frost's blurred wallpaper, placed for the page that asked. */
 export type FrostView = {

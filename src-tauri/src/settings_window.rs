@@ -186,21 +186,38 @@ pub fn quit_from_settings(app: tauri::AppHandle) {
 }
 
 /// "Send feedback": an email to support in the user's own mail app, with
-/// this version and Windows' filled in. Nothing is sent from here.
+/// this version and Windows' filled in. Nothing is sent from here. Returns
+/// whether a mail app answered; if none did, Settings shows the address.
 #[tauri::command]
 #[specta::specta]
-pub fn write_feedback() {
+pub async fn write_feedback() -> bool {
     // Off the calling thread: the shell can take a moment.
     #[cfg(windows)]
-    std::thread::spawn(|| {
-        let email = kaleo_core::feedback::email(
-            env!("CARGO_PKG_VERSION"),
-            &kaleo_core::win::version::name(),
-        );
-        if let Err(err) = kaleo_core::win::apps::shell::open(&email, None, false) {
-            tracing::warn!(%err, "feedback: no email opened");
-        }
-    });
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            use kaleo_core::win::apps::shell;
+            let email = kaleo_core::feedback::email(
+                env!("CARGO_PKG_VERSION"),
+                &kaleo_core::win::version::name(),
+            );
+            if let Err(err) = shell::open(&email, None, false) {
+                tracing::warn!(%err, "feedback: no email opened");
+                return false;
+            }
+            // Windows' own "pick an app" counts as opened, too.
+            let answered = shell::has_app_for("mailto");
+            if !answered {
+                tracing::info!("feedback: no mail app on this PC");
+            }
+            answered
+        })
+        .await
+        .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
 }
 
 /// "Enter key": the license window, where a key is typed.

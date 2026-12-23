@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ActivateOutcome, LicenseView } from "../ipc/bindings";
+import type { ActivateOutcome, FreeOutcome, LicenseView } from "../ipc/bindings";
 import {
   LicenseWindow,
   MISREAD,
@@ -41,7 +41,7 @@ const licensed: LicenseView = {
 function fakeCore(
   view: LicenseView,
   outcome: ActivateOutcome = "done",
-  freed = true,
+  freed: FreeOutcome = "done",
 ) {
   return {
     read: vi.fn(() => Promise.resolve(view)),
@@ -139,9 +139,12 @@ describe("LicenseWindow", () => {
       "offline",
       "Can’t reach the license server. Check your connection and try again. Your key stays here.",
     ],
+    ["busy", "The license server is busy. Try again in a minute."],
+    ["refunded", "This key was refunded, so it no longer works."],
     [
+      // The trial runs, and so does the dock.
       "clockWrong",
-      "This PC’s clock is wrong. Set the date and time, then Kaleo Dock starts by itself.",
+      "This PC’s clock is wrong. Set the date and time, and Kaleo Dock activates your key within an hour. Your trial goes on until then.",
     ],
     [
       "notSaved",
@@ -152,7 +155,7 @@ describe("LicenseWindow", () => {
     render(<LicenseWindow core={core} view={trial} />);
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("alert").textContent).toBe(text);
-    const invalid = outcome === "wrongKey" || outcome === "deviceLimit";
+    const invalid = ["wrongKey", "refunded", "deviceLimit"].includes(outcome);
     expect(
       screen.getByLabelText("License key").getAttribute("aria-invalid"),
     ).toBe(String(invalid));
@@ -162,8 +165,29 @@ describe("LicenseWindow", () => {
     );
   });
 
+  it("says that the dock starts by itself only while it is off", async () => {
+    const off = { ...ended, gated: true };
+    render(<LicenseWindow core={fakeCore(off, "clockWrong")} view={off} />);
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
+    await activate("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This PC’s clock is wrong. Set the date and time, then Kaleo Dock starts by itself.",
+    );
+  });
+
+  it("doesn't blame the connection when the server is busy", async () => {
+    render(
+      <LicenseWindow core={fakeCore(licensed, "done", "busy")} view={licensed} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The license server is busy. Try again in a minute.",
+    );
+  });
+
   it("shows the held key and frees this PC", async () => {
-    const core = fakeCore(licensed, "done", false);
+    const core = fakeCore(licensed, "done", "offline");
     render(<LicenseWindow core={core} view={licensed} />);
     expect(screen.getByText("KD-7Q4M-••••-••••-MW3B")).toBeTruthy();
     expect(screen.getByText("On 2 of 3 PCs")).toBeTruthy();

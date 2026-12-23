@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LicenseView } from "../ipc/bindings";
+import type { FreeOutcome, LicenseView } from "../ipc/bindings";
 import type { ScenesView } from "../scenes/core";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
@@ -52,7 +52,7 @@ const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
 function fakeCore(
   view = saved,
   license = trial,
-  freed = true,
+  freed: FreeOutcome = "done",
   update = noUpdates,
 ) {
   const heard: { tell?: (view: SettingsView) => void } = {};
@@ -70,7 +70,8 @@ function fakeCore(
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
     quit: vi.fn(),
-    writeFeedback: vi.fn(),
+    writeFeedback: vi.fn(() => Promise.resolve(true)),
+    copyText: vi.fn(),
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -335,15 +336,44 @@ describe("Settings > License", () => {
   });
 
   it("frees this PC, and says so when the site can't be reached", async () => {
-    const { core } = await open("License", saved, licensed, false);
+    const { core } = await open("License", saved, licensed, "offline");
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(
-      "This PC keeps its key.",
+      "Can’t reach the license server. Check your connection and try again. This PC keeps its key.",
     );
   });
+
+  it("doesn't blame the connection when the server is busy", async () => {
+    await open("License", saved, licensed, "busy");
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The license server is busy. Try again in a minute. This PC keeps its key.",
+    );
+  });
+
+  it.each(["trial", "ended"] as const)(
+    "has no trial days, and no trial over, for files nobody can read: %s",
+    async (standing) => {
+      const { core } = await open("License", saved, {
+        ...trial,
+        standing,
+        trouble: "unreadable",
+      });
+      expect(
+        screen.getByText("Kaleo Dock can’t read your license on this PC"),
+      ).toBeTruthy();
+      expect(screen.queryByRole("meter")).toBeNull();
+      expect(document.body.textContent).not.toMatch(/trial|days? left|free/i);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Enter license key" }),
+      );
+      expect(core.license.enterKey).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 describe("Settings > General", () => {
@@ -367,8 +397,25 @@ describe("Settings > About", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
+  it("shows the address to copy when no mail app answers", async () => {
+    const { core } = await open("About");
+    const write = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Write an email" }));
+      return settle();
+    };
+    await write();
+    expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+
+    core.writeFeedback.mockImplementation(() => Promise.resolve(false));
+    await write();
+    expect(screen.getByText("support@kaleodock.com")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(core.copyText).toHaveBeenCalledWith("support@kaleodock.com");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
   const withUpdate = (update: Partial<UpdateView>) =>
-    open("About", saved, trial, true, {
+    open("About", saved, trial, "done", {
       ...noUpdates,
       phase: "waiting",
       ...update,
