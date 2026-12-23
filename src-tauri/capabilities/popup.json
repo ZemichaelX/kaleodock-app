@@ -48,6 +48,10 @@
     "allow-set-output",
     "allow-set-preview-hovered",
     "allow-set-radio",
+    "allow-shelf-read",
+    "allow-shelf-add",
+    "allow-shelf-remove",
+    "allow-shelf-clear",
     "allow-set-volume"
   ]
 }

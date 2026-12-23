@@ -3969,6 +3969,135 @@ fn set_quiet_until(to: f64) {
     crate::local::quiet_until::start(to as i64);
 }
 
+/// Which picture stands for a file on the File shelf where it has no
+/// thumbnail (`kaleo_core::shelf::Glyph`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShelfGlyph {
+    File,
+    Text,
+    Zip,
+    Image,
+    Folder,
+    Missing,
+}
+
+/// One file as the File shelf draws it (`kaleo_core::shelf::Item`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfItem {
+    /// The link: sent back to remove it.
+    pub path: String,
+    pub name: String,
+    /// "4.8 MB", or empty for a folder or a missing file.
+    pub size: String,
+    /// "PDF, 4.8 MB, Downloads", or "Moved or deleted".
+    pub detail: String,
+    pub glyph: ShelfGlyph,
+    pub missing: bool,
+}
+
+/// The File shelf as its widget, its dock tile and its flyout draw it
+/// (`kaleo_core::shelf::ShelfView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfContents {
+    /// Newest first.
+    pub items: Vec<ShelfItem>,
+    /// "4 files", "1 file", "No files".
+    pub count: String,
+    /// "24.9 MB in 4 files", or empty with none there.
+    pub total: String,
+    /// "3 files here, 1 missing", or empty with none.
+    pub summary: String,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::shelf::ShelfView> for ShelfContents {
+    fn from(view: kaleo_core::shelf::ShelfView) -> Self {
+        use kaleo_core::shelf::Glyph;
+        Self {
+            items: view
+                .items
+                .into_iter()
+                .map(|item| ShelfItem {
+                    path: item.path,
+                    name: item.name,
+                    size: item.size,
+                    detail: item.detail,
+                    glyph: match item.glyph {
+                        Glyph::File => ShelfGlyph::File,
+                        Glyph::Text => ShelfGlyph::Text,
+                        Glyph::Zip => ShelfGlyph::Zip,
+                        Glyph::Image => ShelfGlyph::Image,
+                        Glyph::Folder => ShelfGlyph::Folder,
+                        Glyph::Missing => ShelfGlyph::Missing,
+                    },
+                    missing: item.missing,
+                })
+                .collect(),
+            count: view.count,
+            total: view.total,
+            summary: view.summary,
+        }
+    }
+}
+
+/// The File shelf changed: a file was parked or taken off, or it was
+/// cleared. A page that shows it reads it again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ShelfChanged;
+
+/// The File shelf, with what the disk says now. Off the UI thread: a link
+/// to a drive that sleeps or a share that is away can take a moment.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_read() -> Option<ShelfContents> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(crate::shelf::view)
+        .await
+        .ok()
+        .map(Into::into);
+    #[cfg(not(windows))]
+    None
+}
+
+/// Files were dropped on the shelf's tile or its widget: their full paths
+/// are parked. Only links are kept; the files are not copied or moved.
+/// Returns how many are new. Off the UI thread, as the read is.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_add(paths: Vec<String>) -> u32 {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::shelf::add(&paths))
+        .await
+        .map_or(0, |new| u32::try_from(new).unwrap_or(u32::MAX));
+    #[cfg(not(windows))]
+    {
+        let _ = paths;
+        0
+    }
+}
+
+/// Takes one link off the File shelf. The file itself is never touched.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn shelf_remove(path: String) {
+    #[cfg(windows)]
+    crate::shelf::remove(&path);
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
+/// Clear all on the File shelf: every link goes, no file is touched.
+#[tauri::command]
+#[specta::specta]
+fn shelf_clear() {
+    #[cfg(windows)]
+    crate::shelf::clear();
+}
+
 /// Where a game comes from.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -6289,6 +6418,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         place_tray_icon,
         drag_tray_icon,
         get_widgets,
+        shelf_read,
+        shelf_add,
+        shelf_remove,
+        shelf_clear,
         widgets_drawn,
         island_live,
         island_hit,
@@ -6522,6 +6655,7 @@ fn events() -> tauri_specta::Events {
         NotificationToast,
         ToastInput,
         KeepAwakeChanged,
+        ShelfChanged,
         KeysToDock,
         NowPlayingChanged,
         MenuChanged,

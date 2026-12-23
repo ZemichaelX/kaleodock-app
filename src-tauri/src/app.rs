@@ -405,11 +405,16 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
-/// Loads the File shelf's links. Until the shelf has its tile, its flyout
-/// and its IPC, a change is only counted in the log.
+/// Loads the File shelf's links. Every page that shows the shelf hears
+/// when it changes, and reads it again.
 #[cfg(windows)]
 fn start_shelf(app: &tauri::AppHandle) {
-    crate::shelf::start(app, |_| tracing::debug!("shelf: changed"));
+    crate::shelf::start(app, |app| {
+        tracing::debug!("shelf: changed");
+        if let Err(err) = tauri_specta::Event::emit(&crate::ipc::ShelfChanged, app) {
+            tracing::warn!(%err, "shelf: a page was not told");
+        }
+    });
 }
 
 /// Starts Kaleo's own notifications, the bell's list and the toast. The

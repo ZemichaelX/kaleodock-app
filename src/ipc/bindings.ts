@@ -262,6 +262,21 @@ export const commands = {
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
 	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView | null>("get_widgets", undefined, options),
+	/**
+	 *  The File shelf, with what the disk says now. Off the UI thread: a link
+	 *  to a drive that sleeps or a share that is away can take a moment.
+	 */
+	shelfRead: (options?: InvokeOptions) => __TAURI_INVOKE<ShelfContents | null>("shelf_read", undefined, options),
+	/**
+	 *  Files were dropped on the shelf's tile or its widget: their full paths
+	 *  are parked. Only links are kept; the files are not copied or moved.
+	 *  Returns how many are new. Off the UI thread, as the read is.
+	 */
+	shelfAdd: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_add", { paths }, options),
+	/**  Takes one link off the File shelf. The file itself is never touched. */
+	shelfRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_remove", { path }, options),
+	/**  Clear all on the File shelf: every link goes, no file is touched. */
+	shelfClear: (options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_clear", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -844,6 +859,7 @@ export const events = {
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
+	shelfChanged: makeEvent<ShelfChanged, ShelfChanged>("shelf-changed"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
@@ -4133,6 +4149,46 @@ export type SettingsView = {
 	startWithWindows: boolean,
 	checkForUpdates: boolean,
 	version: string,
+};
+
+/**
+ *  The File shelf changed: a file was parked or taken off, or it was
+ *  cleared. A page that shows it reads it again.
+ */
+export type ShelfChanged = null;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents = {
+	/**  Newest first. */
+	items: ShelfItem[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+};
+
+/**
+ *  Which picture stands for a file on the File shelf where it has no
+ *  thumbnail (`kaleo_core::shelf::Glyph`).
+ */
+export type ShelfGlyph = "file" | "text" | "zip" | "image" | "folder" | "missing";
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
 };
 
 /**  A smaller copy of a screenshot, and the size of the real one. */
