@@ -289,6 +289,14 @@ export const commands = {
 	 *  app. Only a plain `https://` address is opened.
 	 */
 	islandOpenLink: (link: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("island_open_link", { link }, options),
+	/**
+	 *  A timer, a Focus round or a break ran out by itself (not stopped,
+	 *  skipped or reset): Kaleo's toast for it. `key` names the timer
+	 *  ("quick", "focus:4") and `ended_at` when it ran out, ms since 1970;
+	 *  together they name one end, so two pages that tell the same end get
+	 *  one toast. The words are written here, not by the page.
+	 */
+	sessionEnded: (kind: SessionKind, key: string, minutes: number, endedAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("session_ended", { kind, key, minutes, endedAt }, options),
 	/**  The toast that shows now, for its page when it loads. */
 	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote | null>("toast_now", undefined, options),
 	/**
@@ -4080,6 +4088,9 @@ export type SearchWindowHit = {
 	app: string,
 	icon: string,
 };
+
+/**  What ran out (`kaleo_core::notifications::SessionKind`). */
+export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
 export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };

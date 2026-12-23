@@ -13,6 +13,7 @@
     "allow-get-solid",
     "allow-get-tray",
     "allow-island-hit",
+    "allow-session-ended",
     "allow-island-live",
     "allow-island-open-link",
     "allow-island-panel",

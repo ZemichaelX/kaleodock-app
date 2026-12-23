@@ -15,6 +15,7 @@
     "allow-open-settings-tile",
     "allow-open-widget-menu",
     "allow-read-battery",
+    "allow-session-ended",
     "allow-read-keep-awake",
     "allow-read-recycle-bin",
     "allow-read-now-playing",

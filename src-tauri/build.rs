@@ -183,6 +183,7 @@ const COMMANDS: &[&str] = &[
     "island_hit",
     "island_panel",
     "island_open_link",
+    "session_ended",
     "toast_now",
     "toast_hit",
     "toast_action",

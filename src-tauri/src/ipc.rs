@@ -1771,6 +1771,55 @@ pub struct NotificationToast(pub Option<ToastNote>);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct ToastInput(pub IslandInput);
 
+/// What ran out (`kaleo_core::notifications::SessionKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SessionKind {
+    Timer,
+    Focus,
+    Break,
+}
+
+/// A timer, a Focus round or a break ran out by itself (not stopped,
+/// skipped or reset): Kaleo's toast for it. `key` names the timer
+/// ("quick", "focus:4") and `ended_at` when it ran out, ms since 1970;
+/// together they name one end, so two pages that tell the same end get
+/// one toast. The words are written here, not by the page.
+#[tauri::command]
+#[specta::specta]
+#[allow(
+    clippy::needless_pass_by_value,
+    reason = "a command takes what the page sends, whole"
+)]
+fn session_ended(kind: SessionKind, key: String, minutes: u32, ended_at: f64) {
+    #[cfg(windows)]
+    {
+        use kaleo_core::notifications::{Session, SessionKind as Kind};
+        // A time that is no time is no end.
+        if !(0.0..9e15).contains(&ended_at) {
+            return;
+        }
+        crate::notifications::session_ended(&Session {
+            kind: match kind {
+                SessionKind::Timer => Kind::Timer,
+                SessionKind::Focus => Kind::Focus,
+                SessionKind::Break => Kind::Break,
+            },
+            // A timer's key is short; anything longer is not one.
+            key: key.chars().take(40).collect(),
+            minutes,
+            #[allow(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "checked above"
+            )]
+            ended_at_ms: ended_at as u64,
+        });
+    }
+    #[cfg(not(windows))]
+    let _ = (kind, key, minutes, ended_at);
+}
+
 /// The toast that shows now, for its page when it loads.
 #[tauri::command]
 #[specta::specta]
@@ -6294,6 +6343,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         island_hit,
         island_panel,
         island_open_link,
+        session_ended,
         toast_now,
         toast_hit,
         toast_action,

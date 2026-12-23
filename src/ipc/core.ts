@@ -1065,6 +1065,10 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // A timer the Island shows ran out: Kaleo's toast for it, posted once.
+  sessionEnded: ({ kind, key, minutes, endedAt }) => {
+    void commands.sessionEnded(kind, key, minutes, endedAt);
+  },
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
