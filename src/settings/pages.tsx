@@ -137,6 +137,8 @@ const SHORTCUTS: readonly { keys: string; does: string }[] = [
   { keys: "Win+1 to Win+0", does: "Open or switch to that app in the dock." },
   { keys: "Win+T", does: "Go to the apps in the dock." },
   { keys: "Win+B", does: "Go to the tiles beside the clock." },
+  { keys: "Ctrl+Alt+M", does: "Measure with the Ruler widget. Off until you switch it on there." },
+  { keys: "Ctrl+Alt+R", does: "Show or hide the Reference image. Off until you switch it on in its widget." },
 ];
 
 export function KeyboardPage({ core, view }: PageProps) {

@@ -684,6 +684,12 @@ fn publish() {
     crate::local::played::wanted(out(WidgetKind::RecentlyPlayed));
     crate::local::games::wanted(out(WidgetKind::GameLibrary) || out(WidgetKind::SessionTimer));
     crate::local::usage::wanted(out(WidgetKind::ScreenTime) || out(WidgetKind::QuickLauncher));
+    crate::local::claude::wanted(out(WidgetKind::ClaudeCode));
+    crate::local::git::wanted(out(WidgetKind::GitBranch));
+    crate::local::clips::wanted(&app, out(WidgetKind::ClipboardHistory));
+    crate::local::exports::wanted(&app, out(WidgetKind::ExportProgress));
+    crate::local::ruler::wanted(out(WidgetKind::Ruler));
+    crate::local::reference::wanted(&app, out(WidgetKind::ReferenceImage));
     // The dock draws the pinned widgets' tiles.
     if let Err(err) = WidgetsChanged(view.clone()).emit_to(&app, crate::dock::LABEL) {
         warn!(%err, "widgets: the dock was not told");

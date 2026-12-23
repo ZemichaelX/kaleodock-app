@@ -3830,3 +3830,710 @@ button.kl-swatch:focus-visible {
 .kl-times-words > span[style] {
   position: absolute;
 }
+
+/* Letters of one width, for ports and paths. */
+.kl-mono {
+  font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
+  color: var(--kd-ink-primary);
+}
+
+.kl-mono[data-look="s"] {
+  font: var(--kd-type-code-s-weight) var(--kd-type-code-s-size) / var(--kd-type-code-s-line) var(--kd-type-code-s-family);
+}
+
+.kl-mono[data-look="l"] {
+  font: var(--kd-type-code-l-weight) var(--kd-type-code-l-size) / var(--kd-type-code-l-line) var(--kd-type-code-l-family);
+}
+
+.kl-mono[data-look="xl"] {
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) / var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+}
+
+/* Git branch (Figma 268:27005). The figures' box ends at the letters' feet:
+   the padding keeps a "g" whole. */
+.kl-git-name,
+.kl-git-line {
+  max-width: 100%;
+  overflow: hidden;
+  margin-block: -6px -10px;
+  padding-block: 6px 10px;
+  color: var(--kd-ink-primary);
+  text-overflow: ellipsis;
+}
+
+.kl-git-line {
+  flex: none;
+}
+
+/* The name gives way to what is beside it. */
+.kl-head > .kl-plain > .kl-title,
+.kl-git-foot > .kl-plain {
+  max-width: 100%;
+}
+
+.kl-git-foot {
+  display: flex;
+}
+
+.kl-git-foot > .kl-plain > .kl-cut {
+  display: block;
+}
+
+.kl-git-m > .kl-head > .kd-chip {
+  flex: none;
+}
+
+.kl-git-m > .kl-trio {
+  margin-top: auto;
+}
+
+.kl-git-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.kl-git-l > .kl-stack {
+  flex: none;
+}
+
+.kl-git-files {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.kl-git-files > span[role] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* Cut at the start: the end has the file's name. */
+.kl-git-path {
+  flex: 1 1 0;
+  overflow: hidden;
+  min-width: 0;
+  direction: rtl;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kl-git-added {
+  color: var(--kd-state-up);
+}
+
+.kl-git-removed {
+  color: var(--kd-state-down);
+}
+
+.kl-well.kl-git-last {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  height: auto;
+  min-width: 0;
+  padding: 8px 12px;
+}
+
+/* Dev servers (Figma 80:812). */
+.kl-servers {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 8px;
+  min-height: 0;
+}
+
+.kl-servers-l > .kl-servers {
+  flex: 1 1 0;
+  gap: 4px;
+}
+
+.kl-server {
+  display: flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl[data-size="M"] .kl-server {
+  height: 28px;
+}
+
+.kl[data-size="L"] .kl-server {
+  min-height: 36px;
+}
+
+.kl-server[data-off] > .kl-server-dot {
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-server-words {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-server-name,
+.kl-server-one {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.kl-server-one {
+  align-self: stretch;
+  gap: 8px;
+}
+
+.kl-server-more {
+  padding-inline-start: 20px;
+}
+
+/* Port monitor (Figma 268:28375). */
+.kl-ports-few {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+.kl-ports {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-self: stretch;
+  gap: 4px;
+  min-height: 0;
+}
+
+.kl-ports > span {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kl-ports-l > .kl-ports {
+  gap: 8px;
+}
+
+.kl-ports-l > .kl-ports > span {
+  min-height: 36px;
+}
+
+.kl-ports-l > .kl-ports > span > .kl-mono {
+  flex: none;
+  width: 68px;
+}
+
+.kl-ports-l > .kl-ports > span > .kl-stack {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* Claude Code usage (Figma 65:4581), in its own colour. */
+.kl-claude {
+  --kd-accent-mark: var(--kd-brand-claude);
+}
+
+.kl.kl-claude[data-size="S"] {
+  gap: 8px;
+}
+
+.kl-claude-ring {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  align-self: center;
+}
+
+.kl-claude-foot {
+  align-self: center;
+}
+
+.kl.kl-claude-m {
+  flex-direction: row;
+  gap: 24px;
+}
+
+.kl-claude-parts,
+.kl-claude-part {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-claude-parts {
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kl-claude-part {
+  gap: 4px;
+}
+
+.kl-claude-parts > .kl-claude-part {
+  flex: none;
+}
+
+.kl-claude-wells {
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  gap: 8px;
+}
+
+.kl-well.kl-claude-part {
+  align-items: stretch;
+  height: auto;
+  padding: 12px;
+}
+
+.kl-claude-days {
+  display: flex;
+  flex: none;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 8px;
+  height: 80px;
+}
+
+.kl-claude-days > span {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.kl-claude-days > span > span:first-child {
+  align-self: stretch;
+  border-radius: 6px;
+  background: var(--kd-fill-track);
+}
+
+.kl-claude-days > span[data-now] > span:first-child {
+  background: var(--kd-accent-mark);
+}
+
+/* Clipboard history (Figma 66:2329). */
+.kl-clip-controls {
+  display: flex;
+  flex: none;
+  /* The icons end where the rest of the widget does. */
+  margin-inline-end: -4px;
+}
+
+.kl-head > .kl-clip-controls {
+  margin-block: -4px;
+}
+
+.kl-clip-do {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: var(--kd-radius-pill);
+}
+
+.kl-clip-do:hover:not(:disabled) {
+  background: var(--kd-fill-well);
+}
+
+.kl-clip-do:disabled {
+  opacity: 0.4;
+}
+
+.kl-clip-do[data-asks] {
+  padding: 0 8px;
+  background: var(--kd-fill-well);
+}
+
+.kl-clip-do[data-asks] > span {
+  color: var(--kd-ink-primary);
+}
+
+.kl-clip-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.kl-files.kl-clips {
+  gap: 4px;
+}
+
+/* The pin shows on a pinned one, and on the row in hand. */
+.kl-clip > .kl-unpin {
+  color: var(--kd-ink-secondary);
+  opacity: 0;
+}
+
+.kl-clip:hover > .kl-unpin:not(:disabled),
+.kl-clip:focus-within > .kl-unpin:not(:disabled) {
+  opacity: 1;
+}
+
+.kl-clip > .kl-unpin[aria-pressed="true"] {
+  color: var(--kd-accent-mark);
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .kl-clip > .kl-unpin {
+    opacity: 1;
+  }
+}
+
+.kl-clip-top {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-clip-top > .kl-search {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+}
+
+/* Docker containers (Figma 80:2422). */
+.kl-containers {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-containers[data-few] {
+  gap: 16px;
+  justify-content: flex-start;
+}
+
+.kl-containers.kl-scroll {
+  gap: 4px;
+  justify-content: flex-start;
+}
+
+.kl-container {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+}
+
+.kl-container-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--kd-ink-tertiary);
+}
+
+.kl-container-dot[data-on] {
+  background: var(--kd-state-up);
+}
+
+.kl-container-name {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kl-container-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-container-top > .kd-w-title {
+  flex: 0 1 auto;
+}
+
+.kl-container-top > .kd-w-caption {
+  flex: 0 9 auto;
+}
+
+.kl-container-bar {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 56px;
+}
+
+.kl[data-size="M"] .kl-container-bar {
+  width: 44px;
+}
+
+.kl-container-bar > .kl-bar {
+  height: 4px;
+}
+
+.kl-container-cpu {
+  flex: none;
+  width: 34px;
+  text-align: end;
+}
+
+.kl-container-memory {
+  flex: none;
+  width: 56px;
+  text-align: end;
+}
+
+.kl-container-off {
+  flex: none;
+}
+
+.kl-container-heads {
+  display: flex;
+  flex: none;
+  margin-block-end: -8px;
+}
+
+/* Over the bar, and over the end of the last column. */
+.kl-container-heads > :first-child {
+  flex: 1 1 0;
+}
+
+.kl-container-heads > :nth-child(2) {
+  width: 98px;
+}
+
+.kl-container-heads > :last-child {
+  width: 64px;
+  text-align: end;
+}
+
+.kl-container-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.kl-pieces {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.kl-pieces > span {
+  flex: 1 1 0;
+  max-width: 15px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--kd-fill-track);
+}
+
+.kl-pieces > [data-on] {
+  background: var(--kd-state-up);
+}
+
+/* Ruler (Figma 261:27629). */
+.kl-pixels {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+
+/* A line every 8 px, every fifth one taller. */
+.kl-strip {
+  flex: none;
+  height: 16px;
+  background:
+    repeating-linear-gradient(to right, var(--kd-ink-primary) 0 1px, transparent 1px 40px),
+    repeating-linear-gradient(to right, var(--kd-line-divider) 0 1px, transparent 1px 8px) 0 100% / 100% 7px no-repeat;
+}
+
+.kl-measured {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 96px;
+}
+
+.kl-measured > span {
+  box-sizing: border-box;
+  border: 1px dashed var(--kd-accent-mark);
+  border-radius: 2px;
+}
+
+.kl-between > .kl-shortcut {
+  align-self: center;
+}
+
+.kl-shortcut[aria-pressed="false"] {
+  color: var(--kd-ink-secondary);
+}
+
+/* Reference image (Figma 261:26729). */
+.kl-reference {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-reference > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.kl[data-size="L"] > .kl-reference > img {
+  object-fit: contain;
+}
+
+.kl-reference[data-off] > img {
+  opacity: 0.45;
+}
+
+.kl-reference-row {
+  display: flex;
+  flex: 1 1 0;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kl-reference-row > .kl-reference {
+  flex: none;
+  width: 118px;
+}
+
+.kl-reference-side {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.kl-reference-slider {
+  display: flex;
+}
+
+.kl-reference-tools,
+.kl-reference-through {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kl-reference-through {
+  gap: 8px;
+}
+
+.kl-reference-word {
+  flex: none;
+  min-width: 88px;
+}
+
+/* Export progress (Figma 261:26352). */
+.kl-exports,
+.kl-export-folders {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.kl-exports {
+  gap: 8px;
+}
+
+.kl-exports > li {
+  display: flex;
+  flex: none;
+}
+
+.kl-export {
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  height: 69px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kl-export > .kl-stack,
+.kl-export-m > .kl-stack {
+  flex: 1 1 0;
+}
+
+.kl-export .kl-between > .kd-chip {
+  margin-block: -2px;
+}
+
+.kl-export .kd-icon,
+.kl-export-m > .kd-icon {
+  flex: none;
+}
+
+.kl-export-done {
+  flex: none;
+  color: var(--kd-state-up);
+}
+
+.kl-export-m {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+}
+
+.kl-export-s,
+.kl-export-line {
+  align-self: stretch;
+}
+
+.kl-export-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+.kl-export-side > .kd-chip {
+  margin-block: -3px;
+}
+
+.kl-export-folders > .kl-between {
+  min-height: 28px;
+}
+
+.kl-export-folders > li[data-gone] > .kl-cut {
+  opacity: 0.6;
+}

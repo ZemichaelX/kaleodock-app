@@ -29,6 +29,8 @@ license-sandbox = []
 tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
+# Git's objects are packed with zlib (src/local/git).
+flate2 = "1"
 kaleo-core.workspace = true
 taskbar-guard.workspace = true
 serde.workspace = true
@@ -39,26 +41,35 @@ tauri = { version = "2.13.0", features = [] }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
+# Already in the tree through the updater; overwrites copied texts.
+zeroize = "1.9.2"
 arboard = { version = "3.7.0", default-features = false }
 # Already in the tree through Tauri; used for one-shot timers.
-tokio = { version = "1.54.1", default-features = false, features = ["sync", "time"] }
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "sync", "time"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
   "Devices_Power",
   "Foundation",
   "Media_Control",
+  "Wdk_Storage_FileSystem",
+  "Wdk_System_Threading",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Graphics_Imaging",
   "Win32_Media_Audio",
   "Win32_Media_Audio_Endpoints",
+  "Win32_NetworkManagement_IpHelper",
   "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_Com_StructuredStorage",
   "Win32_System_Variant",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_DataExchange",
+  "Win32_System_IO",
   "Win32_System_LibraryLoader",
+  "Win32_System_Memory",
   "Win32_System_Ole",
   "Win32_System_Power",
   "Win32_System_Performance",
@@ -67,6 +78,7 @@ windows = { workspace = true, features = [
   "Win32_System_Shutdown",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",
+  "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Magnification",
   "Win32_UI_Shell",

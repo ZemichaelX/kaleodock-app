@@ -9,7 +9,7 @@ import type {
 } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
-import type { LocalCore, Warm } from "../widgets/local/core";
+import type { ClipsCore, LocalCore, Warm } from "../widgets/local/core";
 
 /** Where a widget goes: the desktop at a size, or the dock. */
 export type Place = "s" | "m" | "l" | "dock";
@@ -32,6 +32,10 @@ export interface LibraryView {
 export interface Doing {
   keepAwake: Pick<KeepAwakeCore, "read" | "listen">;
   readWarm: () => Promise<Warm | null>;
+  readSleep: LocalCore["readSleep"];
+  readQuietUntil: LocalCore["readQuietUntil"];
+  /** Whether what is copied is kept; never what it is. */
+  clips: { paused: () => Promise<boolean>; listen: ClipsCore["listen"] } | undefined;
   /** Stops an alarm that rings, and hears of a stop given elsewhere. */
   alarm: LocalCore["alarm"];
 }

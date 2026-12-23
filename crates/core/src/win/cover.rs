@@ -17,7 +17,9 @@ use tracing::{debug, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+use windows::Win32::UI::Shell::{
+    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
@@ -331,6 +333,23 @@ fn ex_style(hwnd: HWND) -> u32 {
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
     // Extended styles live in the low 32 bits.
     u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0)
+}
+
+/// Whether Windows itself counts a full-screen app (or a game, or a
+/// presentation) in front now. Checked when the shell says a full-screen
+/// app opened: that notice also comes, with no app filling the screen,
+/// when Windows brings its own hidden taskbar forward.
+#[must_use]
+pub fn shell_sees_fullscreen() -> bool {
+    // SAFETY: takes no arguments but its own out-value.
+    unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| {
+        [
+            QUNS_BUSY,
+            QUNS_RUNNING_D3D_FULL_SCREEN,
+            QUNS_PRESENTATION_MODE,
+        ]
+        .contains(&state)
+    })
 }
 
 /// Whether a game draws the whole screen itself. A topmost window over

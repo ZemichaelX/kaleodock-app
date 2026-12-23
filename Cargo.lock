@@ -1876,6 +1876,7 @@ name = "kaleo-dock"
 version = "0.1.0"
 dependencies = [
  "arboard",
+ "flate2",
  "kaleo-core",
  "serde",
  "serde_json",
@@ -1892,6 +1893,7 @@ dependencies = [
  "tracing-subscriber",
  "webview2-com",
  "windows",
+ "zeroize",
 ]
 
 [[package]]

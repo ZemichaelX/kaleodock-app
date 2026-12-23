@@ -1368,10 +1368,27 @@ pub struct MenuView {
     pub look: GlassLook,
 }
 
-/// A widget kind, as the UI sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub enum WidgetKind {
+/// The kinds, named once: the UI's enum and its `From` the core's.
+macro_rules! widget_kinds {
+    ($($kind:ident),* $(,)?) => {
+        /// A widget kind, as the UI sees it.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+        #[serde(rename_all = "camelCase")]
+        pub enum WidgetKind {
+            $($kind,)*
+        }
+
+        impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
+            fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
+                match kind {
+                    $(kaleo_core::widgets::WidgetKind::$kind => Self::$kind,)*
+                }
+            }
+        }
+    };
+}
+
+widget_kinds! {
     Date,
     AnalogClock,
     WeekNumber,
@@ -1470,111 +1487,15 @@ pub enum WidgetKind {
     Search,
     Commands,
     ScreenTime,
-}
-
-impl From<kaleo_core::widgets::WidgetKind> for WidgetKind {
-    fn from(kind: kaleo_core::widgets::WidgetKind) -> Self {
-        match kind {
-            kaleo_core::widgets::WidgetKind::Date => Self::Date,
-            kaleo_core::widgets::WidgetKind::AnalogClock => Self::AnalogClock,
-            kaleo_core::widgets::WidgetKind::WeekNumber => Self::WeekNumber,
-            kaleo_core::widgets::WidgetKind::Memory => Self::Memory,
-            kaleo_core::widgets::WidgetKind::Cpu => Self::Cpu,
-            kaleo_core::widgets::WidgetKind::Battery => Self::Battery,
-            kaleo_core::widgets::WidgetKind::KeepAwake => Self::KeepAwake,
-            kaleo_core::widgets::WidgetKind::RecycleBin => Self::RecycleBin,
-            kaleo_core::widgets::WidgetKind::NowPlaying => Self::NowPlaying,
-            kaleo_core::widgets::WidgetKind::Focus => Self::Focus,
-            kaleo_core::widgets::WidgetKind::Weather => Self::Weather,
-            kaleo_core::widgets::WidgetKind::NextEvent => Self::NextEvent,
-            kaleo_core::widgets::WidgetKind::Timer => Self::Timer,
-            kaleo_core::widgets::WidgetKind::WorldClock => Self::WorldClock,
-            kaleo_core::widgets::WidgetKind::Calculator => Self::Calculator,
-            kaleo_core::widgets::WidgetKind::UnitConverter => Self::UnitConverter,
-            kaleo_core::widgets::WidgetKind::Clock => Self::Clock,
-            kaleo_core::widgets::WidgetKind::Alarm => Self::Alarm,
-            kaleo_core::widgets::WidgetKind::Sun => Self::Sun,
-            kaleo_core::widgets::WidgetKind::TimeUntil => Self::TimeUntil,
-            kaleo_core::widgets::WidgetKind::TimeZones => Self::TimeZones,
-            kaleo_core::widgets::WidgetKind::Trip => Self::Trip,
-            kaleo_core::widgets::WidgetKind::Todos => Self::Todos,
-            kaleo_core::widgets::WidgetKind::QuickNote => Self::QuickNote,
-            kaleo_core::widgets::WidgetKind::StickyNote => Self::StickyNote,
-            kaleo_core::widgets::WidgetKind::Holidays => Self::Holidays,
-            kaleo_core::widgets::WidgetKind::BreakReminder => Self::BreakReminder,
-            kaleo_core::widgets::WidgetKind::Water => Self::Water,
-            kaleo_core::widgets::WidgetKind::StandUp => Self::StandUp,
-            kaleo_core::widgets::WidgetKind::Breathing => Self::Breathing,
-            kaleo_core::widgets::WidgetKind::EyeRest => Self::EyeRest,
-            kaleo_core::widgets::WidgetKind::JsonFormatter => Self::JsonFormatter,
-            kaleo_core::widgets::WidgetKind::Base64 => Self::Base64,
-            kaleo_core::widgets::WidgetKind::Uuid => Self::Uuid,
-            kaleo_core::widgets::WidgetKind::ColourPicker => Self::ColourPicker,
-            kaleo_core::widgets::WidgetKind::ColourCodes => Self::ColourCodes,
-            kaleo_core::widgets::WidgetKind::Palette => Self::Palette,
-            kaleo_core::widgets::WidgetKind::ContrastChecker => Self::ContrastChecker,
-            kaleo_core::widgets::WidgetKind::Brightness => Self::Brightness,
-            kaleo_core::widgets::WidgetKind::WarmScreen => Self::WarmScreen,
-            kaleo_core::widgets::WidgetKind::Uptime => Self::Uptime,
-            kaleo_core::widgets::WidgetKind::NetworkSpeed => Self::NetworkSpeed,
-            kaleo_core::widgets::WidgetKind::Wifi => Self::Wifi,
-            kaleo_core::widgets::WidgetKind::Bluetooth => Self::Bluetooth,
-            kaleo_core::widgets::WidgetKind::HeadphoneBattery => Self::HeadphoneBattery,
-            kaleo_core::widgets::WidgetKind::ControllerBattery => Self::ControllerBattery,
-            kaleo_core::widgets::WidgetKind::Gpu => Self::Gpu,
-            kaleo_core::widgets::WidgetKind::GpuTemperature => Self::GpuTemperature,
-            kaleo_core::widgets::WidgetKind::DiskSpace => Self::DiskSpace,
-            kaleo_core::widgets::WidgetKind::BatteryHealth => Self::BatteryHealth,
-            kaleo_core::widgets::WidgetKind::Month => Self::Month,
-            kaleo_core::widgets::WidgetKind::QuoteOfTheDay => Self::QuoteOfTheDay,
-            kaleo_core::widgets::WidgetKind::WordOfTheDay => Self::WordOfTheDay,
-            kaleo_core::widgets::WidgetKind::MiniPlayer => Self::MiniPlayer,
-            kaleo_core::widgets::WidgetKind::Volume => Self::Volume,
-            kaleo_core::widgets::WidgetKind::AudioOutput => Self::AudioOutput,
-            kaleo_core::widgets::WidgetKind::SleepTimer => Self::SleepTimer,
-            kaleo_core::widgets::WidgetKind::RecentlyPlayed => Self::RecentlyPlayed,
-            kaleo_core::widgets::WidgetKind::Waveform => Self::Waveform,
-            kaleo_core::widgets::WidgetKind::DoNotDisturb => Self::DoNotDisturb,
-            kaleo_core::widgets::WidgetKind::SessionTimer => Self::SessionTimer,
-            kaleo_core::widgets::WidgetKind::GameLibrary => Self::GameLibrary,
-            kaleo_core::widgets::WidgetKind::DownloadQueue => Self::DownloadQueue,
-            kaleo_core::widgets::WidgetKind::Downloads => Self::Downloads,
-            kaleo_core::widgets::WidgetKind::Screenshots => Self::Screenshots,
-            kaleo_core::widgets::WidgetKind::Screenshot => Self::Screenshot,
-            kaleo_core::widgets::WidgetKind::PinnedFiles => Self::PinnedFiles,
-            kaleo_core::widgets::WidgetKind::RecentFiles => Self::RecentFiles,
-            kaleo_core::widgets::WidgetKind::QuickLauncher => Self::QuickLauncher,
-            kaleo_core::widgets::WidgetKind::Search => Self::Search,
-            kaleo_core::widgets::WidgetKind::Commands => Self::Commands,
-            kaleo_core::widgets::WidgetKind::ScreenTime => Self::ScreenTime,
-            kaleo_core::widgets::WidgetKind::Stopwatch => Self::Stopwatch,
-            kaleo_core::widgets::WidgetKind::GithubStreak => Self::GithubStreak,
-            kaleo_core::widgets::WidgetKind::GithubPulls => Self::GithubPulls,
-            kaleo_core::widgets::WidgetKind::GithubChecks => Self::GithubChecks,
-            kaleo_core::widgets::WidgetKind::GithubStars => Self::GithubStars,
-            kaleo_core::widgets::WidgetKind::LiveTimer => Self::LiveTimer,
-            kaleo_core::widgets::WidgetKind::Bitrate => Self::Bitrate,
-            kaleo_core::widgets::WidgetKind::DroppedFrames => Self::DroppedFrames,
-            kaleo_core::widgets::WidgetKind::Recording => Self::Recording,
-            kaleo_core::widgets::WidgetKind::HourlyForecast => Self::HourlyForecast,
-            kaleo_core::widgets::WidgetKind::FiveDayForecast => Self::FiveDayForecast,
-            kaleo_core::widgets::WidgetKind::UvIndex => Self::UvIndex,
-            kaleo_core::widgets::WidgetKind::Wind => Self::Wind,
-            kaleo_core::widgets::WidgetKind::ExchangeRates => Self::ExchangeRates,
-            kaleo_core::widgets::WidgetKind::CurrencyConverter => Self::CurrencyConverter,
-            kaleo_core::widgets::WidgetKind::Headlines => Self::Headlines,
-            kaleo_core::widgets::WidgetKind::RssFeed => Self::RssFeed,
-            kaleo_core::widgets::WidgetKind::ReadLater => Self::ReadLater,
-            kaleo_core::widgets::WidgetKind::CalendarToday => Self::CalendarToday,
-            kaleo_core::widgets::WidgetKind::WeekAgenda => Self::WeekAgenda,
-            kaleo_core::widgets::WidgetKind::JoinMeeting => Self::JoinMeeting,
-            kaleo_core::widgets::WidgetKind::OnThisDay => Self::OnThisDay,
-            kaleo_core::widgets::WidgetKind::Latency => Self::Latency,
-            kaleo_core::widgets::WidgetKind::BuildStatus => Self::BuildStatus,
-            kaleo_core::widgets::WidgetKind::VercelDeploys => Self::VercelDeploys,
-            kaleo_core::widgets::WidgetKind::NetlifyDeploys => Self::NetlifyDeploys,
-        }
-    }
+    GitBranch,
+    DevServers,
+    PortMonitor,
+    ClaudeCode,
+    ClipboardHistory,
+    DockerContainers,
+    Ruler,
+    ReferenceImage,
+    ExportProgress,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -4961,6 +4882,830 @@ async fn set_theme(dark: bool) -> bool {
     }
 }
 
+/// A file that isn't as in the last commit; no lines for a picture.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoChangeView {
+    pub path: String,
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
+/// The commit a repository is at.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoCommitView {
+    pub title: String,
+    pub author: String,
+    /// By the one the repository's settings name.
+    pub mine: bool,
+    /// ms since 1970.
+    pub at: f64,
+}
+
+/// A folder git keeps track of.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RepoView {
+    pub name: String,
+    pub branch: String,
+    /// Not on any branch.
+    pub loose: bool,
+    /// What it is compared with.
+    pub base: Option<String>,
+    pub ahead: Option<u32>,
+    pub behind: Option<u32>,
+    /// None when the folder is too big to look through.
+    pub changed: Option<u32>,
+    pub files: Vec<RepoChangeView>,
+    pub last: Option<RepoCommitView>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PortKind {
+    Web,
+    Database,
+    Other,
+}
+
+/// A program that waits for connections.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PortView {
+    pub port: u16,
+    pub pid: u32,
+    pub program: String,
+    pub runs: Option<String>,
+    pub project: Option<String>,
+    /// When it was started, ms since 1970.
+    pub since: Option<f64>,
+    pub kind: PortKind,
+    pub dev: bool,
+    pub windows: bool,
+}
+
+/// The tokens of a quarter of an hour.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeQuarterView {
+    /// ms since 1970.
+    pub at: f64,
+    pub tokens: f64,
+    pub cached: f64,
+}
+
+/// The five hours going on.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeBlockView {
+    pub from: f64,
+    pub to: f64,
+    pub tokens: f64,
+    pub cached: f64,
+}
+
+/// What Claude Code used on this PC over two weeks.
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaudeView {
+    pub found: bool,
+    pub quarters: Vec<ClaudeQuarterView>,
+    pub block: Option<ClaudeBlockView>,
+}
+
+#[cfg(windows)]
+fn repo_view(repo: crate::local::git::Repo) -> RepoView {
+    let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let last = repo.last.map(|last| RepoCommitView {
+        title: last.title,
+        author: last.author,
+        mine: last.mine,
+        at: (last.at * 1000) as f64,
+    });
+    RepoView {
+        name: repo.name,
+        branch: repo.branch,
+        loose: repo.loose,
+        base: repo.base,
+        ahead: repo.apart.map(|(ahead, _)| count(ahead)),
+        behind: repo.apart.map(|(_, behind)| count(behind)),
+        changed: repo.changed.map(count),
+        files: repo
+            .files
+            .into_iter()
+            .map(|file| RepoChangeView {
+                path: file.path,
+                added: file.lines.map(|(added, _)| count(added)),
+                removed: file.lines.map(|(_, removed)| count(removed)),
+            })
+            .collect(),
+        last,
+    }
+}
+
+#[cfg(windows)]
+fn port_view(port: crate::local::ports::Port) -> PortView {
+    use crate::local::ports::Kind;
+
+    #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
+    let since = port.since.map(|since| since as f64);
+    PortView {
+        port: port.number,
+        pid: port.pid,
+        program: port.program,
+        runs: port.runs,
+        project: port.project,
+        since,
+        kind: match port.kind {
+            Kind::Web => PortKind::Web,
+            Kind::Database => PortKind::Database,
+            Kind::Other => PortKind::Other,
+        },
+        dev: port.dev,
+        windows: port.windows,
+    }
+}
+
+#[cfg(windows)]
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "dates and counts are well below 2^53"
+)]
+fn claude_view(reading: crate::local::claude::Reading) -> ClaudeView {
+    ClaudeView {
+        found: reading.found,
+        quarters: reading
+            .quarters
+            .into_iter()
+            .map(|(at, took)| ClaudeQuarterView {
+                at: at as f64,
+                tokens: took.tokens as f64,
+                cached: took.cached as f64,
+            })
+            .collect(),
+        block: reading.block.map(|block| ClaudeBlockView {
+            from: block.from as f64,
+            to: block.to as f64,
+            tokens: block.took.tokens as f64,
+            cached: block.took.cached as f64,
+        }),
+    }
+}
+
+/// The state of the repositories these folders are in; git isn't run.
+#[tauri::command]
+#[specta::specta]
+async fn read_repos(folders: Vec<String>) -> Vec<Option<RepoView>> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || {
+            let folders: Vec<_> = folders.into_iter().map(Into::into).collect();
+            crate::local::git::read(&folders)
+                .into_iter()
+                .map(|repo| repo.map(repo_view))
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = folders;
+        <Vec<Option<RepoView>>>::default()
+    }
+}
+
+/// Lets the user pick a folder in Windows' own dialog.
+#[tauri::command]
+#[specta::specta]
+async fn pick_repo() -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            crate::local::files::pick_folder("Choose a Git project", "Choose")
+        })
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+        .map(|folder| folder.to_string_lossy().into_owned())
+    }
+    #[cfg(not(windows))]
+    {
+        <Option<String>>::default()
+    }
+}
+
+/// The programs that wait for connections.
+#[tauri::command]
+#[specta::specta]
+async fn read_ports() -> Vec<PortView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::ports::read)
+            .await
+            .map(|ports| ports.into_iter().map(port_view).collect())
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        <Vec<PortView>>::default()
+    }
+}
+
+/// Opens the page of a port on this PC in the browser.
+#[tauri::command]
+#[specta::specta]
+async fn open_port(port: u16) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::ports::open(port)).await;
+    #[cfg(not(windows))]
+    let _ = port;
+}
+
+/// What Claude Code used on this PC, from the logs it keeps itself.
+#[tauri::command]
+#[specta::specta]
+async fn read_claude() -> ClaudeView {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::claude::read)
+            .await
+            .map(claude_view)
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        <ClaudeView>::default()
+    }
+}
+
+/// Something the user copied: the start of its text, to show.
+#[derive(Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipView {
+    pub id: u32,
+    pub text: String,
+    /// There is more than the text here.
+    pub cut: bool,
+    /// ms since 1970.
+    pub at: f64,
+    pub pinned: bool,
+}
+
+/// Clipboard history, the last one first. It is only ever in memory.
+#[derive(Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipsView {
+    pub paused: bool,
+    /// How many there are, found or not.
+    pub kept: u32,
+    /// No more can be pinned.
+    pub full: bool,
+    pub clips: Vec<ClipView>,
+}
+
+/// Something was copied, pinned, paused or cleared: `read_clips` again. It
+/// says nothing of what.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct ClipsChanged;
+
+#[cfg(windows)]
+pub fn clips_changed(app: &AppHandle) {
+    if let Err(err) = ClipsChanged.emit(app) {
+        tracing::warn!(%err, "clipboard history: the pages were not told");
+    }
+}
+
+/// What was copied while a Clipboard history widget is out, with all the
+/// words of `search` in it.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn read_clips(search: String) -> ClipsView {
+    #[cfg(windows)]
+    {
+        let clips = crate::local::clips::read(&search);
+        #[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+        ClipsView {
+            paused: clips.paused,
+            kept: u32::try_from(clips.kept).unwrap_or(u32::MAX),
+            full: clips.full,
+            clips: clips
+                .shown
+                .into_iter()
+                .map(|clip| ClipView {
+                    id: clip.id,
+                    text: clip.text,
+                    cut: clip.cut,
+                    at: clip.at as f64,
+                    pinned: clip.pinned,
+                })
+                .collect(),
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = search;
+        ClipsView::default()
+    }
+}
+
+/// Puts one back on the clipboard, whole. Whether Windows took it.
+#[tauri::command]
+#[specta::specta]
+async fn copy_clip(id: u32) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::clips::copy(id))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        false
+    }
+}
+
+/// A pinned one stays when newer ones push the others out.
+#[tauri::command]
+#[specta::specta]
+async fn pin_clip(app: tauri::AppHandle, id: u32, pinned: bool) {
+    #[cfg(windows)]
+    {
+        let _ = tauri::async_runtime::spawn_blocking(move || crate::local::clips::pin(id, pinned))
+            .await;
+        clips_changed(&app);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, id, pinned);
+}
+
+/// Whether the clipboard history is paused, and nothing of what it holds:
+/// the widget library says what a waiting widget goes on doing.
+#[tauri::command]
+#[specta::specta]
+fn clips_paused() -> bool {
+    #[cfg(windows)]
+    {
+        crate::local::clips::paused()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Keeps nothing that is copied, until it is resumed.
+#[tauri::command]
+#[specta::specta]
+async fn pause_clips(app: tauri::AppHandle, paused: bool) {
+    #[cfg(windows)]
+    {
+        let _ =
+            tauri::async_runtime::spawn_blocking(move || crate::local::clips::pause(paused)).await;
+        clips_changed(&app);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, paused);
+}
+
+/// Forgets all of them, the pinned ones too.
+#[tauri::command]
+#[specta::specta]
+async fn clear_clips(app: tauri::AppHandle) {
+    #[cfg(windows)]
+    {
+        let _ = tauri::async_runtime::spawn_blocking(crate::local::clips::clear).await;
+        clips_changed(&app);
+    }
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// A container of the Docker engine on this PC.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ContainerView {
+    pub id: String,
+    pub name: String,
+    pub image: String,
+    /// Docker Compose's project, and what it calls this one in it.
+    pub project: Option<String>,
+    pub service: Option<String>,
+    pub running: bool,
+    /// The ports of this PC that lead to it.
+    pub ports: Vec<u16>,
+    /// 0 to 100 of all the PC's processors; none until it was read twice.
+    pub cpu: Option<f64>,
+    /// In bytes.
+    pub memory: Option<f64>,
+}
+
+/// The containers on this PC, the running ones first; none if no engine
+/// answers. They are only read.
+#[tauri::command]
+#[specta::specta]
+async fn read_docker() -> Option<Vec<ContainerView>> {
+    #[cfg(windows)]
+    {
+        let all = crate::local::docker::read().await?;
+        #[allow(clippy::cast_precision_loss)] // Bytes of memory.
+        Some(
+            all.into_iter()
+                .map(|one| ContainerView {
+                    id: one.id,
+                    name: one.name,
+                    image: one.image,
+                    project: one.project,
+                    service: one.service,
+                    running: one.running,
+                    ports: one.ports,
+                    cpu: one.cpu,
+                    memory: one.memory.map(|bytes| bytes as f64),
+                })
+                .collect(),
+        )
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// What Ruler measured last, in pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MeasureView {
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The user measured something.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct RulerChanged(pub MeasureView);
+
+#[cfg(windows)]
+impl From<crate::local::ruler::Measure> for MeasureView {
+    fn from(measure: crate::local::ruler::Measure) -> Self {
+        Self {
+            width: measure.width,
+            height: measure.height,
+        }
+    }
+}
+
+#[cfg(windows)]
+pub fn ruler_changed(app: &AppHandle, measure: crate::local::ruler::Measure) {
+    if let Err(err) = RulerChanged(measure.into()).emit(app) {
+        tracing::warn!(%err, "ruler: the pages were not told");
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+fn read_ruler() -> Option<MeasureView> {
+    #[cfg(windows)]
+    {
+        crate::local::ruler::last().map(Into::into)
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Lets the user drag over something on the screen; `RulerChanged` says how
+/// large it is.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn measure(app: AppHandle) {
+    #[cfg(windows)]
+    crate::local::ruler::measure(&app);
+    #[cfg(not(windows))]
+    let _ = app;
+}
+
+/// Reference image, as it is shown now.
+#[derive(Debug, Clone, Default, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceView {
+    /// The file's name without its ending; none until one was picked.
+    pub name: Option<String>,
+    /// Another one for another file, for `read_reference_picture`.
+    pub key: String,
+    /// 15 to 100.
+    pub opacity: u8,
+    /// Clicks go to what is under it.
+    pub through: bool,
+    /// Above every other window.
+    pub top: bool,
+    /// On the screen now.
+    pub shown: bool,
+}
+
+/// The picture or how it is shown changed: `read_reference` again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct ReferenceChanged;
+
+#[cfg(windows)]
+pub fn reference_changed(app: &AppHandle) {
+    if let Err(err) = ReferenceChanged.emit(app) {
+        tracing::warn!(%err, "reference image: the pages were not told");
+    }
+}
+
+#[tauri::command]
+#[specta::specta]
+fn read_reference() -> Option<ReferenceView> {
+    #[cfg(windows)]
+    {
+        crate::local::reference::current().map(|now| ReferenceView {
+            name: now
+                .path
+                .as_deref()
+                .and_then(std::path::Path::file_stem)
+                .map(|name| name.to_string_lossy().into_owned()),
+            key: now
+                .path
+                .as_deref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            opacity: now.opacity,
+            through: now.through,
+            top: now.top,
+            shown: now.shown,
+        })
+    }
+    #[cfg(not(windows))]
+    None
+}
+
+/// Ruler's shortcut on or off. Whether it works now.
+#[tauri::command]
+#[specta::specta]
+async fn arm_ruler(app: AppHandle, on: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::ruler::hold(&app, on))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, on);
+        false
+    }
+}
+
+/// Reference image's shortcut on or off. Whether it works now.
+#[tauri::command]
+#[specta::specta]
+async fn arm_reference(app: AppHandle, on: bool) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::reference::hold(&app, on))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, on);
+        false
+    }
+}
+
+/// A small copy of the picture, its longer side `side`, as a `data:` URL.
+#[tauri::command]
+#[specta::specta]
+async fn read_reference_picture(side: u32) -> Option<String> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::reference::thumb(side))
+            .await
+            .ok()
+            .flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = side;
+        None
+    }
+}
+
+/// Windows' own dialog for one picture. False when it can't be read.
+#[tauri::command]
+#[specta::specta]
+async fn pick_reference(app: AppHandle) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::reference::pick(&app))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// Takes the picture just dropped. False when there was none.
+#[tauri::command]
+#[specta::specta]
+async fn drop_reference(app: AppHandle) -> bool {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || crate::local::reference::drop_here(&app))
+            .await
+            .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        false
+    }
+}
+
+/// How the picture is shown; what is null stays as it is.
+#[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ReferenceChange {
+    pub opacity: Option<u8>,
+    pub through: Option<bool>,
+    pub top: Option<bool>,
+    pub shown: Option<bool>,
+}
+
+/// Changes how the picture is shown.
+#[tauri::command]
+#[specta::specta]
+async fn set_reference(app: AppHandle, to: ReferenceChange) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        crate::local::reference::set(&app, to.opacity, to.through, to.top, to.shown);
+    })
+    .await;
+    #[cfg(not(windows))]
+    let _ = (app, to);
+}
+
+/// How far a file is that an app writes.
+#[derive(Debug, Clone, Copy, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ExportState {
+    Writing,
+    /// Not grown for ten seconds, and still open.
+    Paused,
+    Done,
+}
+
+/// A file that an app writes, or wrote today, in a watched folder.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportView {
+    pub id: u32,
+    pub name: String,
+    pub bytes: f64,
+    /// Bytes a second; none until it can be told.
+    pub speed: Option<f64>,
+    pub state: ExportState,
+    /// Milliseconds since 1970; `ended` is 0 until it is done.
+    pub started: f64,
+    pub ended: f64,
+    /// Done, and the user has seen it.
+    pub dismissed: bool,
+}
+
+/// A folder that Export progress watches.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportFolder {
+    pub id: String,
+    pub name: String,
+    pub gone: bool,
+}
+
+/// A file, or a folder that is watched, changed: `read_exports` again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct ExportsChanged;
+
+#[cfg(windows)]
+pub fn exports_changed(app: &AppHandle) {
+    if let Err(err) = ExportsChanged.emit(app) {
+        tracing::warn!(%err, "export progress: the pages were not told");
+    }
+}
+
+#[cfg(windows)]
+#[allow(clippy::cast_precision_loss)] // Bytes and milliseconds.
+fn export_view(file: &crate::local::exports::Shown) -> ExportView {
+    use crate::local::exports::State;
+    ExportView {
+        id: file.id,
+        name: file
+            .path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        bytes: file.bytes as f64,
+        speed: file.speed.map(|speed| speed as f64),
+        state: match file.state {
+            State::Seen | State::Writing => ExportState::Writing,
+            State::Paused => ExportState::Paused,
+            State::Done => ExportState::Done,
+        },
+        started: file.started as f64,
+        ended: file.ended as f64,
+        dismissed: file.dismissed,
+    }
+}
+
+/// The files being written, the newest first, and then those done today.
+#[tauri::command]
+#[specta::specta]
+async fn read_exports() -> Vec<ExportView> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::exports::read)
+            .await
+            .map(|all| all.iter().map(export_view).collect())
+            .unwrap_or_default()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// The folders Export progress watches.
+#[tauri::command]
+#[specta::specta]
+async fn read_export_folders() -> Vec<ExportFolder> {
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(crate::local::exports::folders)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(|folder| ExportFolder {
+                // A drive has no name but its letter.
+                name: folder.path.file_name().map_or_else(
+                    || folder.path.to_string_lossy().into_owned(),
+                    |name| name.to_string_lossy().into_owned(),
+                ),
+                id: folder.path.to_string_lossy().into_owned(),
+                gone: folder.gone,
+            })
+            .collect()
+    }
+    #[cfg(not(windows))]
+    {
+        Vec::new()
+    }
+}
+
+/// Windows' own dialog for one more folder to watch.
+#[tauri::command]
+#[specta::specta]
+async fn add_export_folder() {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(crate::local::exports::add_folder).await;
+}
+
+/// Watches this folder no longer; nothing in it changes.
+#[tauri::command]
+#[specta::specta]
+async fn remove_export_folder(id: String) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        crate::local::exports::remove_folder(std::path::Path::new(&id));
+    })
+    .await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// Shows the file in its folder; without one, the first folder.
+#[tauri::command]
+#[specta::specta]
+async fn show_export(id: Option<u32>) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::exports::show(id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// The user has seen that this one is done.
+#[tauri::command]
+#[specta::specta]
+async fn dismiss_export(id: u32) {
+    #[cfg(windows)]
+    let _ = tauri::async_runtime::spawn_blocking(move || crate::local::exports::dismiss(id)).await;
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
 /// Connects or disconnects headphones or a speaker.
 #[tauri::command]
 #[specta::specta]
@@ -5729,6 +6474,22 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         read_nearby,
         join_network,
         read_devices,
+        read_docker,
+        read_ruler,
+        measure,
+        arm_ruler,
+        read_reference,
+        read_reference_picture,
+        arm_reference,
+        pick_reference,
+        drop_reference,
+        set_reference,
+        read_exports,
+        read_export_folders,
+        add_export_folder,
+        remove_export_folder,
+        show_export,
+        dismiss_export,
         link_device,
         read_gpu,
         read_disks,
@@ -5772,6 +6533,17 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         mute_mic,
         read_theme,
         set_theme,
+        read_repos,
+        pick_repo,
+        read_ports,
+        open_port,
+        read_claude,
+        read_clips,
+        copy_clip,
+        pin_clip,
+        clips_paused,
+        pause_clips,
+        clear_clips,
         open_dock_widget_menu,
         open_recycle_bin,
         empty_recycle_bin,
@@ -5843,8 +6615,12 @@ fn events() -> tauri_specta::Events {
         WaveChanged,
         GamesChanged,
         FilesDropped,
+        ClipsChanged,
         TrayIconsChanged,
-        WidgetsChanged
+        WidgetsChanged,
+        RulerChanged,
+        ReferenceChanged,
+        ExportsChanged,
     ]
 }
 

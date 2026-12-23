@@ -64,6 +64,15 @@ const KINDS: Record<LocalKind, true> = {
   search: true,
   commands: true,
   screenTime: true,
+  gitBranch: true,
+  devServers: true,
+  portMonitor: true,
+  claudeCode: true,
+  clipboardHistory: true,
+  dockerContainers: true,
+  ruler: true,
+  referenceImage: true,
+  exportProgress: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {

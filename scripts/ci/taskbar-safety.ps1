@@ -771,6 +771,34 @@ function Test-AutoHideKept([string]$How, [scriptblock]$End, [bool]$ExpectPeek = 
     }
 }
 
+# The owner's ruling (23 Dec 2026): a taskbar on auto-hide at first start
+# makes the dock hide itself and keep no room, so desktop icons don't move.
+Record 'First start with auto-hide on: the dock hides itself and keeps no room' {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $kept = if (Test-Path $file) { Get-Content $file -Raw } else { $null }
+    Set-UserAutoHide $true
+    try {
+        Remove-Item $file -Force -ErrorAction SilentlyContinue
+        $since = Get-LogLength
+        $run = Start-Dock $dock
+        Assert-Hidden
+        Assert ((Read-LogSince $since) -match 'settings: the taskbar at first start auto_hides=Some\(true\)') "the dock should read the user's auto-hide at first start"
+        $saved = Get-Content $file -Raw | ConvertFrom-Json
+        Assert ($saved.dock.hide -eq 'always' -and $saved.dock.reserveSpace -eq $false) "first settings should hide the dock and keep no room ($($saved.dock | ConvertTo-Json -Compress))"
+        $wa = Get-WorkArea
+        Assert ($wa.Bottom -eq $wa.ScreenHeight) "no room should be kept (work area bottom $($wa.Bottom) of $($wa.ScreenHeight))"
+        Stop-Dock $dock $run.Process
+        Assert-Restored -ExpectAutoHide $true
+    } finally {
+        Set-UserAutoHide $false
+        if ($null -ne $kept) {
+            Set-Content -Path $file -Value $kept -Encoding utf8NoBOM -NoNewline
+        } else {
+            Remove-Item $file -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 Record 'Auto-hide on is kept: menu Quit, twice' {
     Test-AutoHideKept 'a menu Quit' {
         param($run)
@@ -1301,6 +1329,45 @@ function Test-TestAccount {
     $ok = [KaleoCi.Creds]::CredReadW($script:TestAccount, 1, 0, [ref]$found)
     if ($ok) { [KaleoCi.Creds]::CredFree($found) }
     $ok
+}
+
+# Explorer hung when Quit is pressed: a call into Explorer is stuck on the
+# dock's Explorer thread (a band request), and the quit's restore must not
+# wait behind it. The dock is gone within the 5 s a quit has, and the
+# taskbar is back once Explorer answers again.
+Add-Type -Namespace KaleoCi -Name Suspend -MemberDefinition @'
+[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr process);
+[DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr process);
+'@
+Record 'Explorer hung when Quit is pressed: the dock quits in time, the taskbar comes back' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    $explorers = @()
+    try {
+        Assert-Hidden
+        $null = $run.Process.Handle
+        $explorers = @(Get-Process -Name explorer)
+        foreach ($e in $explorers) { [void][KaleoCi.Suspend]::NtSuspendProcess($e.Handle) }
+        # A band request that Explorer, now hung, never answers.
+        Write-DockSettings 'm' $false
+        Wait-Until -TimeoutMs 5000 -What 'the dock asking Explorer for its band' -Condition {
+            (Read-LogSince $since) -match 'dock settings changed'
+        } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        Start-Process -FilePath $dock -ArgumentList '--quit' -NoNewWindow
+        Wait-Until -TimeoutMs 8000 -What 'the dock quitting with Explorer hung' -Condition { $run.Process.HasExited } | Out-Null
+        $quitMs = $sw.ElapsedMilliseconds
+        Write-Host "Quit with Explorer hung: the dock was gone after $quitMs ms (exit code $($run.Process.ExitCode))"
+        Assert ($quitMs -le 5000) "the dock should quit within 5 s with Explorer hung ($quitMs ms)"
+        Assert ($run.Process.ExitCode -eq 0) ('Quit with Explorer hung ended with 0x{0:x8}, not 0' -f $run.Process.ExitCode)
+        $log = Read-LogSince $since
+        Assert ($log -match 'put the taskbar back') 'the quit should have asked for the taskbar back'
+    } finally {
+        foreach ($e in $explorers) { [void][KaleoCi.Suspend]::NtResumeProcess($e.Handle) }
+        Write-DockSettings 'm' $true
+    }
+    Assert-Restored
 }
 
 Record 'Uninstall while running restores the taskbar and keeps settings' {

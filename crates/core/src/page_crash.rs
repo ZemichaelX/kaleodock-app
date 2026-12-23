@@ -10,9 +10,10 @@
 //! WebView2's report doesn't say which process ended, so the app holds a
 //! handle on every page process and, on each report, looks which of them
 //! exited and with what code ([`whose`]). The recycle ends the page process
-//! on purpose: only the exact processes it ended, with its exit code, are
-//! its own. Any other page process ending is a crash and counts, however
-//! soon after a recycle.
+//! on purpose: the exact processes it ended, with its exit code, are its
+//! own, and so is any page process exiting cleanly while it is under way (a
+//! crash never exits cleanly). Any other page process ending is a crash and
+//! counts, however soon after a recycle.
 //!
 //! A crash is counted once, however many web views are told of it and
 //! however many page processes it ends: Windows can mark a process ended
@@ -31,8 +32,10 @@ pub const ENDED_CODE: u32 = 1;
 /// A page process's clean exit. The recycle sends every page to
 /// `about:blank` before it ends the old process; Chromium can move the blank
 /// pages to a new process and let the old one exit on its own, with this
-/// code. Only for the exact processes the recycle was ending is it the
-/// recycle's: any other process exiting is a crash, whatever its code.
+/// code, and can start and close a page process of its own meanwhile (CI on
+/// 5b3b640 and 503050a: a process the recycle never listed exited cleanly
+/// as it ran). While a recycle is under way any clean exit is the
+/// recycle's; with none under way it is a crash, whatever its code.
 pub const CLEAN_CODE: u32 = 0;
 /// More crashes than [`LOAD_AGAIN_AT_MOST`] within this, and the app quits.
 pub const CRASH_WINDOW: Duration = Duration::from_mins(10);
@@ -43,8 +46,8 @@ pub const LOAD_AGAIN_AT_MOST: usize = 3;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Whose {
     /// Every page process that exited is one the recycle ended, with its
-    /// exit code, or exited cleanly (code 0) once the recycle had sent its
-    /// pages away. The recycle loads the pages again itself; never counted.
+    /// exit code, or exited cleanly (code 0) while the recycle was under
+    /// way. The recycle loads the pages again itself; never counted.
     Recycle,
     /// A page process exited that the recycle didn't end, or with another
     /// exit code: a crash. The pages load again and it counts.
@@ -56,15 +59,18 @@ pub enum Whose {
 
 /// Whose a report is: `exited`, the page processes found exited since the
 /// last report (process id, exit code); `recycle_ended`, the ids of the
-/// processes the recycle ended and hasn't seen exit yet.
+/// processes the recycle ended and hasn't seen exit yet (some: a recycle is
+/// under way).
 #[must_use]
 pub fn whose(exited: &[(u32, u32)], recycle_ended: &[u32]) -> Whose {
+    let under_way = !recycle_ended.is_empty();
+    let recycles = |&(pid, code): &(u32, u32)| {
+        (recycle_ended.contains(&pid) && [ENDED_CODE, CLEAN_CODE].contains(&code))
+            || (under_way && code == CLEAN_CODE)
+    };
     if exited.is_empty() {
         Whose::Repeat
-    } else if exited
-        .iter()
-        .all(|(pid, code)| recycle_ended.contains(pid) && [ENDED_CODE, CLEAN_CODE].contains(code))
-    {
+    } else if exited.iter().all(recycles) {
         Whose::Recycle
     } else {
         Whose::Crash
@@ -350,14 +356,21 @@ mod tests {
     }
 
     /// The CI run on e38f461: the old process left empty by the blanking
-    /// exited cleanly before the recycle ended it. Its own; any other
-    /// process exiting cleanly is still a crash.
+    /// exited cleanly before the recycle ended it. Its own. The runs on
+    /// 5b3b640 and 503050a: a page process the recycle never listed exited
+    /// cleanly as it ran. Its own too; with no recycle under way, or with
+    /// a crash code, it is a crash.
     #[test]
-    fn the_recycle_s_process_exiting_cleanly_is_the_recycle_s() {
+    fn a_clean_exit_while_the_recycle_runs_is_the_recycle_s() {
         assert_eq!(whose(&[(1000, CLEAN_CODE)], &[1000]), Whose::Recycle);
-        assert_eq!(whose(&[(1001, CLEAN_CODE)], &[1000]), Whose::Crash);
+        assert_eq!(whose(&[(1001, CLEAN_CODE)], &[1000]), Whose::Recycle);
         assert_eq!(
-            whose(&[(1000, CLEAN_CODE), (1001, CLEAN_CODE)], &[1000]),
+            whose(&[(1000, ENDED_CODE), (1001, CLEAN_CODE)], &[1000]),
+            Whose::Recycle
+        );
+        assert_eq!(whose(&[(1001, CLEAN_CODE)], &[]), Whose::Crash);
+        assert_eq!(
+            whose(&[(1001, CLEAN_CODE), (1002, 0xC000_0005)], &[1000]),
             Whose::Crash
         );
     }
@@ -612,9 +625,9 @@ mod tests {
     /// A crash told to the dock: process 10 ended, 11 running.
     const FIRST: Report = ("dock", &[(10, CRASH)], &[10, 11], &[]);
 
-    /// Rows 1 to 13 of the rules table in docs/architecture.md ("Crash
-    /// rules"), in order.
-    const ROWS: [Row; 13] = [
+    /// Rows 1 to 13, 16 and 17 of the rules table in docs/architecture.md
+    /// ("Crash rules"), in order.
+    const ROWS: [Row; 15] = [
         // 1: the recycle's process, with its exit code.
         Row {
             n: 1,
@@ -716,6 +729,22 @@ mod tests {
             n: 13,
             before: &[FIRST],
             report: ("dock", &[(11, CRASH)], &[11, 20], &[]),
+            whose: Whose::Crash,
+            counted: true,
+        },
+        // 16: another process exiting cleanly, a recycle under way.
+        Row {
+            n: 16,
+            before: &[],
+            report: ("dock", &[(11, CLEAN_CODE)], &[10, 11], &[10]),
+            whose: Whose::Recycle,
+            counted: false,
+        },
+        // 17: a process exiting cleanly, no recycle.
+        Row {
+            n: 17,
+            before: &[],
+            report: ("dock", &[(11, CLEAN_CODE)], &[11], &[]),
             whose: Whose::Crash,
             counted: true,
         },

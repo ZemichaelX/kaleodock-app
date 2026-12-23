@@ -29,6 +29,11 @@ struct Tracker {
     held: Vec<(u32, isize)>,
     /// The page processes the recycle ended, until they are seen exited.
     recycle_ended: Vec<u32>,
+    /// The last [`GONE_KEPT`] page processes seen exited. WebView2 can list
+    /// one a moment longer; it is not held again, or its ending would be
+    /// judged twice (CI on 503050a: the recycle's ending, seen again by the
+    /// next web view, counted as a crash).
+    gone: Vec<u32>,
     /// Every report so far, judged (`kaleo_core::page_crash::Reports`).
     reports: Reports,
 }
@@ -36,8 +41,12 @@ struct Tracker {
 static TRACKER: Mutex<Tracker> = Mutex::new(Tracker {
     held: Vec::new(),
     recycle_ended: Vec::new(),
+    gone: Vec::new(),
     reports: Reports::new(),
 });
+
+/// How many exited page processes [`Tracker::gone`] remembers.
+const GONE_KEPT: usize = 32;
 
 thread_local! {
     /// The one WebView2 environment every web view shares. UI thread.
@@ -166,8 +175,9 @@ fn hold_current() {
 }
 
 fn hold(tracker: &mut Tracker, pid: u32) {
+    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+        OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, WaitForSingleObject,
     };
 
     if tracker.held.iter().any(|(held, _)| *held == pid) {
@@ -183,6 +193,18 @@ fn hold(tracker: &mut Tracker, pid: u32) {
         )
     };
     match opened {
+        // Seen exited already and still listed: not held again. A new
+        // process given the same id is running, so it is held.
+        Ok(handle)
+            if tracker.gone.contains(&pid) && {
+                // SAFETY: a zero wait on the handle just opened, which is ours.
+                let waited = unsafe { WaitForSingleObject(handle, 0) };
+                waited == WAIT_OBJECT_0
+            } =>
+        {
+            // SAFETY: the handle is ours and closed once, here.
+            let _ = unsafe { CloseHandle(handle) };
+        }
         Ok(handle) => tracker.held.push((pid, handle.0 as isize)),
         Err(err) => debug!(%err, "a page process can't be held"),
     }
@@ -210,6 +232,12 @@ fn exited(tracker: &mut Tracker) -> Vec<(u32, u32)> {
         gone.push((pid, code));
         false
     });
+    for &(pid, _) in &gone {
+        if tracker.gone.len() == GONE_KEPT {
+            tracker.gone.remove(0);
+        }
+        tracker.gone.push(pid);
+    }
     gone
 }
 
@@ -261,6 +289,7 @@ fn failed<R: Runtime>(
 
     if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
         let (mine, answer, gone, counted) = judge(label);
+        crate::recycle::page_told(label);
         // Each process found ended, with its exit code: the recycle's line
         // names the processes it ended, to compare.
         let codes: Vec<String> = gone

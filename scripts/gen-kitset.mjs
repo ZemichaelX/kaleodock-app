@@ -82,7 +82,7 @@ const USED = {
   "external-link": ["line", [16]],
   // Menus and previews (Fluent Document, Desktop, Pin, Pin off, Dismiss,
   // and Checkmark for a setting row that is on).
-  file: ["line", [16]],
+  file: ["line", [16, 20]],
   monitor: ["line", [16, 20]],
   pin: ["line", [16, 20]],
   "pin-off": ["line", [16]],
@@ -92,7 +92,7 @@ const USED = {
   // task that opens a private window; End task is close-circle (below).
   "folder-open": ["line", [16]],
   globe: ["line", [16]],
-  "eye-off": ["line", [16]],
+  "eye-off": ["line", [16, 20]],
   // Widget chips (Figma 59:118, 12 px): the Date widget's week.
   calendar: ["line", [16]],
   // Readings (Kitset round 44): frame rate, and temperature in Celsius.
@@ -123,10 +123,16 @@ const USED = {
   // each deleted item's kind (file is the menus' own, above).
   grid: ["line", [16, 20]],
   bed: ["line", [16, 20]],
+  branch: ["line", [16, 20]],
+  server: ["line", [16, 20]],
+  "plug-connect": ["line", [16, 20]],
+  "clipboard-list": ["line", [16, 20]],
+  "arrow-left-right": ["line", [16, 20]],
+  package: ["line", [16, 20]],
   trash: ["line", [16, 20]],
   folder: ["line", [16, 20]],
-  image: ["line", [16]],
-  video: ["line", [16]],
+  image: ["line", [16, 20]],
+  video: ["line", [16, 20]],
   // Now playing (Figma 62:1548): previous and next are media controls,
   // solid; the music note (solid in the mapping) stands in for a missing
   // cover.
@@ -162,7 +168,7 @@ const USED = {
   key: ["line", [16]],
   "close-circle": ["line", [16]],
   "alert-triangle": ["line", [16]],
-  "check-circle": ["line", [24]],
+  "check-circle": ["line", [20, 24]],
   lock: ["line", [16, 20]],
   link: ["line", [16]],
   // The local widgets (src/widgets/local).
@@ -198,15 +204,14 @@ const USED = {
   download: ["line", [16, 20]],
   gamepad: ["line", [16, 20]],
   keyboard: ["line", [16]],
-  upload: ["line", [16]],
+  upload: ["line", [16, 20]],
   // Lane 2, batch 9
   "hard-drive": ["line", [16, 20]],
   // Lane 2, batch 10
   "book-open": ["line", [16, 20]],
   quote: ["line", [16, 20, 24]],
-  package: ["line", [16]],
   scan: ["line", [16, 20]],
-  table: ["line", [16]],
+  table: ["line", [16, 20]],
 };
 
 // The online widgets' (lane 3), beyond USED. They go into a file of their
@@ -215,25 +220,21 @@ const USED = {
 const ONLINE = {
   "alert-triangle": ["line", [20]],
   bookmark: ["line", [16, 20]],
-  branch: ["line", [16]],
   broadcast: ["line", [16, 20]],
   calendar: ["line", [20]],
   "calendar-today": ["line", [16, 20]],
   chats: ["line", [16]],
-  "check-circle": ["line", [16, 20]],
+  "check-circle": ["line", [16]],
   "close-circle": ["line", [20]],
   "currency-exchange": ["line", [16, 20]],
   globe: ["line", [20]],
   news: ["line", [16, 20]],
-  "plug-connect": ["line", [16]],
   "pull-request": ["line", [16]],
   record: ["line", [16, 20]],
   rocket: ["line", [16]],
   rss: ["line", [16, 20]],
   star: ["line", [16, 20]],
   trophy: ["line", [16]],
-  upload: ["line", [20]],
-  video: ["line", [20]],
   wind: ["line", [16, 20]],
 };
 
