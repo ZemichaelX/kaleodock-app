@@ -43,7 +43,6 @@ specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
 # Already in the tree through the updater; overwrites copied texts.
 zeroize = "1.9.2"
-arboard = { version = "3.7.0", default-features = false }
 # Already in the tree through Tauri; used for one-shot timers.
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "sync", "time"] }
 
