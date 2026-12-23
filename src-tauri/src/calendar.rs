@@ -9,21 +9,20 @@
 //! and times only. Once nothing shows it, nothing is read and the events
 //! are forgotten; the link stays until the user removes it.
 
-use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::Duration;
 
 use kaleo_core::ical;
+use kaleo_core::online::kept_link::{KeptLink, Left};
 use kaleo_core::online::meeting;
 use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 use kaleo_core::win::{http, zones::WindowsZones};
-use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use crate::ipc::{AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView};
+use crate::ipc::{AgendaChanged, AgendaEvent, AgendaGuest, AgendaReply, AgendaView, LinkLeft};
 
 const USER_AGENT: &str = concat!(
     "KaleoDock/",
@@ -62,6 +61,8 @@ pub enum For {
 #[derive(Default)]
 struct State {
     link: Option<String>,
+    /// A removed link that couldn't be deleted.
+    left: Option<Left>,
     loaded: bool,
     /// Who shows it, one bit for each [`For`].
     needs: u8,
@@ -93,13 +94,8 @@ fn now_ms() -> i64 {
         })
 }
 
-#[derive(Serialize, Deserialize)]
-struct Stored {
-    link: String,
-}
-
-fn path() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("calendar.json")
+fn kept() -> KeptLink {
+    KeptLink::at(taskbar_guard::paths::data_dir().join("calendar.json"))
 }
 
 fn load(state: &mut State) {
@@ -107,10 +103,7 @@ fn load(state: &mut State) {
         return;
     }
     state.loaded = true;
-    state.link = std::fs::read(path())
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Stored>(&bytes).ok())
-        .map(|stored| stored.link);
+    (state.link, state.left) = kept().load();
 }
 
 /// The link as Windows can fetch it: `webcal://` is `https://`. Anything
@@ -229,6 +222,7 @@ impl State {
         if turned && self.needs == 0 {
             *self = Self {
                 link: self.link.take(),
+                left: self.left,
                 loaded: self.loaded,
                 ..Self::default()
             };
@@ -309,6 +303,7 @@ fn view(state: &State) -> AgendaView {
     let now = now_ms();
     AgendaView {
         connected: state.link.is_some(),
+        link_left: link_left(state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
         failed: state.failed,
@@ -329,6 +324,13 @@ fn view(state: &State) -> AgendaView {
             })
             .collect(),
     }
+}
+
+fn link_left(state: &State) -> Option<LinkLeft> {
+    state.left.map(|left| match left {
+        Left::Unused => LinkLeft::Unused,
+        Left::Returns => LinkLeft::Returns,
+    })
 }
 
 fn guest(guest: &ical::Guest) -> AgendaGuest {
@@ -360,6 +362,7 @@ pub fn month() -> AgendaView {
     load(&mut state);
     AgendaView {
         connected: state.link.is_some(),
+        link_left: link_left(&state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
         failed: state.failed,
@@ -385,8 +388,7 @@ pub fn month() -> AgendaView {
 pub fn connect(link: &str) -> Option<AgendaView> {
     let link = normalise(link)?;
     let read = fetch(&link)?;
-    let bytes = serde_json::to_vec(&Stored { link: link.clone() }).ok()?;
-    if let Err(err) = taskbar_guard::atomic::write(&path(), &bytes) {
+    if let Err(err) = kept().save(&link) {
         warn!(%err, "calendar: link not saved");
         return None;
     }
@@ -395,6 +397,7 @@ pub fn connect(link: &str) -> Option<AgendaView> {
         let mut state = state();
         state.loaded = true;
         state.link = Some(link);
+        state.left = None;
         keep(&mut state, Some(read), now_ms());
         view(&state)
     };
@@ -405,18 +408,16 @@ pub fn connect(link: &str) -> Option<AgendaView> {
     Some(view)
 }
 
-/// Forgets the link and the events read with it.
+/// Forgets the link and the events read with it. If the link can't be
+/// deleted, the pages hear that ([`AgendaView::link_left`]).
 pub fn remove() {
-    if let Err(err) = std::fs::remove_file(path())
-        && err.kind() != std::io::ErrorKind::NotFound
-    {
-        warn!(%err, "calendar: link file kept");
-    }
-    info!("calendar: removed");
+    let left = kept().remove();
+    info!(?left, "calendar: removed");
     let view = {
         let mut state = state();
         *state = State {
             loaded: true,
+            left,
             needs: state.needs,
             ..State::default()
         };
@@ -432,7 +433,7 @@ pub fn remove() {
 mod tests {
     use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 
-    use super::{EVERY_MS, For, Read, State, keep, normalise, shown_by};
+    use super::{EVERY_MS, For, Left, LinkLeft, Read, State, keep, normalise, shown_by, view};
 
     fn connected() -> State {
         State {
@@ -466,6 +467,20 @@ mod tests {
         // Back again: read at once, not when the old wait ends.
         assert!(state.need(For::Widgets, true));
         assert_eq!(state.due(2_000).map(|(_, wait)| wait), Some(-2_000));
+    }
+
+    #[test]
+    fn a_link_left_is_said_until_a_new_one_is_set() {
+        let mut state = State {
+            left: Some(Left::Unused),
+            loaded: true,
+            ..State::default()
+        };
+        assert!(state.need(For::Widgets, true));
+        assert_eq!(state.due(0), None);
+        assert!(state.need(For::Widgets, false));
+        assert_eq!(state.left, Some(Left::Unused));
+        assert_eq!(view(&state).link_left, Some(LinkLeft::Unused));
     }
 
     #[test]

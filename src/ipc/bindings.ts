@@ -923,6 +923,8 @@ export type AgendaView = AgendaView_Serialize | AgendaView_Deserialize;
  */
 export type AgendaView_Deserialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft?: LinkLeft | null,
 	name?: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -937,6 +939,8 @@ export type AgendaView_Deserialize = {
  */
 export type AgendaView_Serialize = {
 	connected: boolean,
+	/**  A calendar the user removed whose link couldn't be deleted. */
+	linkLeft: LinkLeft | null,
 	name: string | null,
 	/**  When it was last read, ms since 1970; 0 before the first read. */
 	updatedMs: number | null,
@@ -2914,6 +2918,13 @@ export type LicenseView_Serialize = {
 	 */
 	gated: boolean,
 };
+
+/**  A removed calendar link that is still on the PC. */
+export type LinkLeft = 
+/**  It isn't used again; every start tries to delete it. */
+"unused" | 
+/**  The next start would use it again. */
+"returns";
 
 /**  A connection in use (Network speed, Wi-Fi). */
 export type LinkView = LinkView_Serialize | LinkView_Deserialize;

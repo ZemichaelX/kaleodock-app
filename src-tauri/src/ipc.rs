@@ -2250,12 +2250,24 @@ pub enum AgendaReply {
     None,
 }
 
+/// A removed calendar link that is still on the PC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum LinkLeft {
+    /// It isn't used again; every start tries to delete it.
+    Unused,
+    /// The next start would use it again.
+    Returns,
+}
+
 /// The calendar behind Next event: whether a link is set, its name, and
 /// its events from a day back to a week ahead, in order.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct AgendaView {
     pub connected: bool,
+    /// A calendar the user removed whose link couldn't be deleted.
+    pub link_left: Option<LinkLeft>,
     pub name: Option<String>,
     /// When it was last read, ms since 1970; 0 before the first read.
     pub updated_ms: f64,
