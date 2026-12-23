@@ -303,8 +303,10 @@ fn shape() {
         return;
     };
     let scale = monitor::scale_for(hwnd);
-    popup::round(hwnd, width, height, px(RADIUS, scale));
+    // The blur first: Windows' glass shows only inside the shape it is
+    // given once it is there (`backdrop::on`).
     popup::blur_behind(hwnd);
+    popup::round(hwnd, width, height, px(RADIUS, scale));
     shade();
 }
 
