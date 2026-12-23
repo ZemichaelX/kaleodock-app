@@ -124,6 +124,11 @@ export const commands = {
 	 */
 	openStart: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_start", undefined, options),
 	/**
+	 *  The strip at the dock's far end: every window out of the way, and with
+	 *  a second click back, as Win+D does.
+	 */
+	showDesktop: (options?: InvokeOptions) => __TAURI_INVOKE<void>("show_desktop", undefined, options),
+	/**
 	 *  The dock's Search button (or Enter on it): Start search opens above
 	 *  the dock, lined up with the Start button (`start`, its slot in the dock
 	 *  window), and takes the keyboard; or closes if it is open.

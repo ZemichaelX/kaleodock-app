@@ -222,6 +222,7 @@ const COMMANDS: &[&str] = &[
     "open_hidden_icons",
     "open_settings_tile",
     "open_start",
+    "show_desktop",
     "open_search",
     "search_query",
     "search_icons",

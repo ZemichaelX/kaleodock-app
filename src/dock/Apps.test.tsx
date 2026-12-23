@@ -89,6 +89,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
       Promise.resolve(),
     ),
     openStart: vi.fn(() => Promise.resolve()),
+    showDesktop: vi.fn(() => Promise.resolve()),
     openSearch: vi.fn(() => Promise.resolve()),
     showPreview: vi.fn<(key: string, anchor: PxRect) => Promise<void>>(() => Promise.resolve()),
     hidePreview: vi.fn(() => Promise.resolve()),

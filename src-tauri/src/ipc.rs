@@ -5798,6 +5798,15 @@ fn open_start() {
     crate::apps::open_start();
 }
 
+/// The strip at the dock's far end: every window out of the way, and with
+/// a second click back, as Win+D does.
+#[tauri::command]
+#[specta::specta]
+fn show_desktop() {
+    #[cfg(windows)]
+    crate::apps::show_desktop();
+}
+
 /// The dock's Search button (or Enter on it): Start search opens above
 /// the dock, lined up with the Start button (`start`, its slot in the dock
 /// window), and takes the keyboard; or closes if it is open.
@@ -6306,6 +6315,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_dock_menu,
         open_settings_tile,
         open_start,
+        show_desktop,
         open_search,
         search_query,
         search_icons,
