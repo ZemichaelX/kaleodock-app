@@ -2,6 +2,7 @@ import "../design/allIcons";
 import type { ComponentType, PointerEvent as ReactPointerEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
+import { GlassPage } from "../glass/GlassPage";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { WidgetLibrary } from "../library/WidgetLibrary";
 import fan from "../license/fan.svg";
@@ -43,14 +44,15 @@ function Scenes({ core, view }: PageProps) {
 }
 
 /**
- * The sidebar, in Figma's order (653:47347). Glass, Wallpapers, Smart
- * moments and Send feedback join it with the parts of the app they set: a
- * page that changes nothing never shows.
+ * The sidebar, in Figma's order (653:47347). Wallpapers, Smart moments and
+ * Send feedback join it with the parts of the app they set: a page that
+ * changes nothing never shows.
  */
 const PAGES: readonly [Page, ...Page[]] = [
   { id: "general", label: "General", icon: "sliders", Content: GeneralPage },
   { id: "dock", label: "Dock", icon: "monitor", Content: DockPage },
   { id: "scenes", label: "Scenes", icon: "palette", Content: Scenes },
+  { id: "glass", label: "Glass", icon: "drop", Content: GlassPage },
   { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },

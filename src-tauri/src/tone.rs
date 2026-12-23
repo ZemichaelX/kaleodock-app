@@ -1,5 +1,6 @@
-//! The dock's tone (Auto): Light or Dark ink picked from the wallpaper behind
-//! the dock, Windows' app theme where the wallpaper doesn't decide.
+//! The dock's tone: Light or Dark ink picked from the wallpaper behind the
+//! dock, Windows' app theme where the wallpaper doesn't decide (Auto), or the
+//! one the user asked for (`crate::glass`).
 //!
 //! A thread sleeps on a channel and wakes only when asked: when the dock is
 //! placed somewhere new (start, a monitor or display change, a new size) and
@@ -11,7 +12,7 @@
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
 //! before it shows: `look_behind` reads the screen where it will be, cell
-//! by cell, and `kaleo_core::tone::pick_patch` chooses its tone and, on a
+//! by cell, and `kaleo_core::glass::popup_look` chooses its tone and, on a
 //! mixed patch, glass/guard. Its UI sets it on its root (`data-tone`,
 //! `data-guard`), over the default above.
 
@@ -21,7 +22,8 @@ use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use kaleo_core::appbar::{Rect, to_px};
-use kaleo_core::tone::{Tone, pick, pick_patch};
+use kaleo_core::glass::{desk_look, popup_look};
+use kaleo_core::tone::Tone;
 use kaleo_core::win::{screen, theme, wallpaper::Sampler};
 use tauri::{AppHandle, Manager, Theme};
 use tracing::{debug, info, warn};
@@ -108,7 +110,9 @@ fn run(app: &AppHandle, requests: &Receiver<Request>) {
         }
         let behind = sampler.behind(request.monitor, request.area);
         let apps_dark = theme::apps_use_dark();
-        let (tone, reason, contrast) = pick(behind, apps_dark);
+        let look = desk_look(crate::glass::settings(), behind, apps_dark);
+        crate::glass::looked(app, &sampler, request.monitor, look.guard, apps_dark);
+        let (tone, reason, contrast) = (look.tone, look.reason, look.contrast);
         let code = if tone.is_dark() { 2 } else { 1 };
         if CURRENT.swap(code, Ordering::SeqCst) == code {
             debug!(?tone, ?reason, ?contrast, "tone: unchanged");
@@ -151,7 +155,11 @@ pub fn current() -> Tone {
     match CURRENT.load(Ordering::SeqCst) {
         1 => Tone::Light,
         2 => Tone::Dark,
-        _ => Tone::from_dark(theme::apps_use_dark()),
+        _ => {
+            let apps_dark = theme::apps_use_dark();
+            let asked = crate::glass::settings().tone.asked(apps_dark);
+            asked.unwrap_or(Tone::from_dark(apps_dark))
+        }
     }
 }
 
@@ -162,11 +170,11 @@ pub fn window_theme() -> Theme {
 
 /// The look for a popup about to show at `rect` (physical pixels): read
 /// from the screen there, which must not hold the popup itself (it is
-/// hidden or veiled). With transparency effects off the popup is solid and
+/// hidden or veiled). While the surfaces are solid the popup is too, and
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
 /// with guard. `what` names the popup in the log.
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
-    if !theme::transparency_on() {
+    if crate::solid::wanted() {
         return GlassLook {
             dark: current().is_dark(),
             guard: false,
@@ -175,7 +183,7 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     let started = Instant::now();
     let cell = u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1);
     let cells = screen::cells_in(rect, cell);
-    let look = pick_patch(&cells, theme::apps_use_dark());
+    let look = popup_look(crate::glass::settings(), &cells, theme::apps_use_dark());
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,

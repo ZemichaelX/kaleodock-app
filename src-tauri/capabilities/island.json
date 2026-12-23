@@ -11,6 +11,8 @@
     "allow-get-app-icons",
     "allow-get-apps",
     "allow-get-solid",
+    "allow-read-glass",
+    "allow-read-frost",
     "allow-read-scenes",
     "allow-open-scenes",
     "allow-get-tray",

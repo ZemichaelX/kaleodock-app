@@ -14,6 +14,9 @@ const saved: SettingsView = {
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,
+  glass: "clear",
+  tone: "auto",
+  transparency: true,
   version: "0.1.0",
 };
 const trial: LicenseView = {
@@ -204,6 +207,13 @@ describe("Settings window", () => {
     expect(screen.getByRole("heading", { name: "Scenes" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Turn on Focus" }));
     expect(core.scenes.turnOn).toHaveBeenCalledWith("focus");
+  });
+
+  it("has the Glass page after Scenes", async () => {
+    const { core } = await open("Glass");
+    expect(screen.getByRole("heading", { name: "Glass" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Frost" }));
+    expect(core.change).toHaveBeenCalledWith({ glass: "frost" });
   });
 
   it("takes the tone the core picked", async () => {

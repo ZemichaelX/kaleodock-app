@@ -1,7 +1,8 @@
-//! Windows' "Transparency effects" (Settings > Personalization > Colors).
-//! Off: every surface (the dock, its tiles, the popups, a dragged app) is
+//! Whether the surfaces are solid: Windows' "Transparency effects" (Settings >
+//! Personalization > Colors) are off, or the user's glass is Solid.
+//! Solid: every surface (the dock, its tiles, the popups, a dragged app) is
 //! drawn solid in surface/cover, and the popups lose Windows' blur behind
-//! them. On: the Clear glass, with the tone rule and glass/guard as before.
+//! them. Not: the user's glass, with the tone rule and glass/guard as before.
 //!
 //! Read once at start, then again only when Windows broadcasts a settings
 //! change, which is how the switch arrives (`WM_SETTINGCHANGE`, which the
@@ -11,6 +12,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use kaleo_core::glass::GlassStyle;
 use kaleo_core::win::theme;
 use tauri::AppHandle;
 use tracing::info;
@@ -18,22 +20,28 @@ use tracing::info;
 /// What the pages were last told.
 static SOLID: AtomicBool = AtomicBool::new(false);
 
-/// Reads the setting before the first page starts.
+/// What the surfaces should be now, by Windows' setting and the user's.
+pub fn wanted() -> bool {
+    !theme::transparency_on() || crate::glass::settings().style == GlassStyle::Solid
+}
+
+/// Reads the settings before the first page starts.
 pub fn start() {
-    let solid = !theme::transparency_on();
+    let solid = wanted();
     SOLID.store(solid, Ordering::SeqCst);
     info!(solid, "transparency effects: {}", describe(solid));
 }
 
-/// Windows' transparency effects are off: surfaces are solid.
+/// Surfaces are solid, as the pages were last told.
 pub fn is_solid() -> bool {
     SOLID.load(Ordering::SeqCst)
 }
 
-/// Windows changed a setting: if it was transparency effects, every page
-/// and the popups' window follow. Main thread.
+/// Windows changed a setting, or the user picked another glass: if the
+/// surfaces turn solid or back, every page and the popups' window follow.
+/// Main thread.
 pub fn settings_changed(app: &AppHandle) {
-    let solid = !theme::transparency_on();
+    let solid = wanted();
     if SOLID.swap(solid, Ordering::SeqCst) == solid {
         return;
     }
@@ -55,6 +63,7 @@ pub fn settings_changed(app: &AppHandle) {
     }
 }
 
+/// The design checks read these words. The user's own Solid counts as off.
 fn describe(solid: bool) -> &'static str {
     if solid {
         "off, surfaces solid"

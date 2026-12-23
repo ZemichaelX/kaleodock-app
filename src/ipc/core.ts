@@ -5,6 +5,7 @@ import { commands, events } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
+import type { GlassSource } from "../glass/follow";
 import type { ScenesCore, ScenesView } from "../scenes/core";
 import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
@@ -402,6 +403,16 @@ export const tauriSolid: SolidSource = {
     events.solidChanged.listen((event) => {
       listener(event.payload);
     }),
+};
+
+/** The user's glass, for every page. */
+export const tauriGlass: GlassSource = {
+  readGlass: () => commands.readGlass(),
+  onGlass: (listener) =>
+    events.glassChanged.listen((event) => {
+      listener(event.payload);
+    }),
+  readFrost: () => commands.readFrost(),
 };
 
 /** The core leaves nothing out, but the event's type says it may. */

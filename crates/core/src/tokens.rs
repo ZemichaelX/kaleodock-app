@@ -34,6 +34,11 @@ pub const INK_LIGHT: [u8; 4] = [22, 24, 27, 255];
 pub const INK_DARK: [u8; 4] = [244, 241, 234, 255];
 pub const GLASS_CLEAR_LIGHT: [u8; 4] = [251, 250, 247, 26];
 pub const GLASS_CLEAR_DARK: [u8; 4] = [14, 16, 20, 51];
+/// The fills of Prism and Frost, as RGBA.
+pub const GLASS_PRISM_LIGHT: [u8; 4] = [251, 250, 247, 66];
+pub const GLASS_PRISM_DARK: [u8; 4] = [14, 16, 20, 61];
+pub const GLASS_FROST_LIGHT: [u8; 4] = [251, 250, 247, 97];
+pub const GLASS_FROST_DARK: [u8; 4] = [14, 16, 20, 102];
 /// glass/guard: the fill a popup takes over a mixed patch, as RGBA.
 pub const GLASS_GUARD_LIGHT: [u8; 4] = [251, 250, 247, 158];
 pub const GLASS_GUARD_DARK: [u8; 4] = [14, 16, 20, 140];

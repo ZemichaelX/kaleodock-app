@@ -15,6 +15,7 @@ use taskbar_guard::{HideMode, atomic};
 
 use crate::appbar::DockSize;
 use crate::apps::AppsSettings;
+use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
@@ -43,6 +44,8 @@ pub struct Settings {
     /// Which keyboard shortcuts the dock takes beyond the taskbar's.
     pub shortcuts: ShortcutSettings,
     pub updates: UpdateSettings,
+    /// What the glass is made of, and light or dark.
+    pub glass: GlassSettings,
     /// The Scenes: which is on, and what each has. While one is on, `apps`
     /// and `widgets` above are its own.
     pub scenes: ScenesSettings,
@@ -223,6 +226,7 @@ impl Default for Settings {
             keep_awake: KeepAwakeOptions::default(),
             shortcuts: ShortcutSettings::default(),
             updates: UpdateSettings::default(),
+            glass: GlassSettings::default(),
             scenes: ScenesSettings::default(),
         }
     }
@@ -347,8 +351,13 @@ pub fn migrate(mut doc: Value) -> Result<(Settings, u32), SettingsError> {
         obj.entry("updates")
             .or_insert_with(|| serde_json::json!({ "check": true }));
     }
+    if from < 13 {
+        // v13 lets the user pick the glass and the tone: Clear, and Auto.
+        obj.entry("glass")
+            .or_insert_with(|| serde_json::json!({ "style": "clear", "tone": "auto" }));
+    }
     if from < 14 {
-        // v13 is the glass (lane 2). v14 has Scenes: the user's own Desktop, to start.
+        // v14 has Scenes: the user's own Desktop, to start.
         let scenes = serde_json::to_value(ScenesSettings::default())
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("scenes").or_insert(scenes);
@@ -1073,6 +1082,29 @@ mod tests {
     }
 
     #[test]
+    fn version_12_starts_with_clear_glass_and_the_wallpapers_tone() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(
+            store.path(),
+            br#"{"version":12,"taskbar":{"mode":"full"},"dock":{"size":"l","reserveSpace":true,
+                "clockSeconds":false,"trayOrder":["battery","wifi","sound","clock"],
+                "hide":"never"},
+                "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
+                "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
+                "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
+                "updates":{"check":false}}"#,
+        )?;
+        let (settings, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(settings.glass, GlassSettings::default());
+        // The rest is as it was.
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(!settings.updates.check);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        Ok(())
+    }
+
+    #[test]
     fn an_unknown_hide_mode_counts_as_corrupt() -> TestResult {
         let (_dir, store) = store()?;
         std::fs::write(
@@ -1100,7 +1132,8 @@ mod tests {
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
-                "updates":{"check":true},"scenes":{"on":null,"keys":true}}"#,
+                "updates":{"check":true},"glass":{"style":"clear","tone":"auto"},
+                "scenes":{"on":null,"keys":true}}"#,
         )?;
         let (settings, outcome) = store.load();
         assert_eq!(outcome, LoadOutcome::Loaded);
@@ -1176,8 +1209,8 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: 99,
-                // "future", and the seven sections it doesn't have.
-                left_out: 8
+                // "future", and the nine sections it doesn't have.
+                left_out: 10
             }
         );
         assert_eq!(std::fs::read(store.path())?, newer);
@@ -1194,7 +1227,7 @@ mod tests {
         let mut doc: Value = serde_json::from_str(V12)?;
         let (base, _) = migrate(doc.clone())?;
         doc["version"] = Value::from(SETTINGS_VERSION + 3);
-        doc["scenes"] = serde_json::json!({ "focus": { "pins": [] } });
+        doc["moods"] = serde_json::json!({ "focus": { "pins": [] } });
         doc["dock"]["placement"] = Value::from("top");
         doc["dock"]["hide"] = Value::from("whenScenesSayHide");
         doc["apps"]["pinned"][0]["scene"] = Value::from("focus");
@@ -1208,7 +1241,8 @@ mod tests {
             outcome,
             LoadOutcome::NewerVersionKept {
                 version: SETTINGS_VERSION + 3,
-                left_out: 6
+                // The six above, and the two sections v12 doesn't have.
+                left_out: 8
             }
         );
         let mut pinned = base.apps.pinned.clone();
@@ -1260,6 +1294,21 @@ mod tests {
                 assert_eq!(now.get(key), Some(value), "{key} changed on the way up");
             }
         }
+        // And what came with v13 and v14, as a new install has it.
+        assert_eq!(settings.glass, GlassSettings::default());
+        assert_eq!(settings.scenes, ScenesSettings::default());
+        let mut new: Vec<_> = now.as_object().ok_or("not an object")?.keys().collect();
+        new.retain(|key| doc.get(key.as_str()).is_none());
+        new.sort();
+        assert_eq!(new, ["glass", "scenes"]);
+
+        // Through the store: saved once, then it is a v14 file.
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), V12)?;
+        let (loaded, outcome) = store.load();
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 12 });
+        assert_eq!(loaded, settings);
+        assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
         Ok(())
     }
 

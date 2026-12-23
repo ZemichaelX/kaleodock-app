@@ -14,9 +14,8 @@
 //! can't hold its ink at 4.5:1 over every cell (a mixed patch).
 
 use crate::appbar::Rect;
-use crate::tokens::{
-    GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT,
-};
+use crate::glass::Fills;
+use crate::tokens::{INK_DARK, INK_LIGHT};
 
 /// The dock's tone. Its web views see it as `prefers-color-scheme`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,6 +181,21 @@ fn intersect(a: &Part, b: &Part) -> Option<Part> {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Linear(pub [f64; 3]);
 
+impl Linear {
+    #[must_use]
+    pub fn from_rgb(rgb: [u8; 3]) -> Self {
+        Self(rgb.map(to_linear))
+    }
+
+    #[must_use]
+    pub fn to_rgb(&self) -> [u8; 3] {
+        // Rounded within 0..=255, so it fits a u8.
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        self.0
+            .map(|c| (to_srgb(c.clamp(0.0, 1.0)) * 255.0).round() as u8)
+    }
+}
+
 /// The average colour of `part` of a small top-down BGRA picture, in linear
 /// light. None if the part holds no pixel.
 #[must_use]
@@ -240,6 +254,12 @@ const CLEAR_WIN: f64 = 1.25;
 /// there (light tone's, dark tone's) for the log.
 #[must_use]
 pub fn pick(behind: Option<Linear>, apps_dark: bool) -> (Tone, Reason, [f64; 2]) {
+    pick_on(Fills::CLEAR, behind, apps_dark)
+}
+
+/// [`pick`], for a glass with `fills`.
+#[must_use]
+pub fn pick_on(fills: Fills, behind: Option<Linear>, apps_dark: bool) -> (Tone, Reason, [f64; 2]) {
     let Some(behind) = behind else {
         return (
             Tone::from_dark(apps_dark),
@@ -247,8 +267,8 @@ pub fn pick(behind: Option<Linear>, apps_dark: bool) -> (Tone, Reason, [f64; 2])
             [0.0; 2],
         );
     };
-    let light = contrast(INK_LIGHT, &glass_over(GLASS_CLEAR_LIGHT, behind));
-    let dark = contrast(INK_DARK, &glass_over(GLASS_CLEAR_DARK, behind));
+    let light = contrast(INK_LIGHT, &glass_over(fills.light, behind));
+    let dark = contrast(INK_DARK, &glass_over(fills.dark, behind));
     let contrasts = [round2(light), round2(dark)];
     if light >= dark * CLEAR_WIN {
         (Tone::Light, Reason::Wallpaper, contrasts)
@@ -284,23 +304,29 @@ pub struct Look {
 /// look with the most contrast. Nothing read: guarded, Windows' theme.
 #[must_use]
 pub fn pick_patch(cells: &[Linear], apps_dark: bool) -> Look {
+    pick_patch_on(Fills::CLEAR, cells, apps_dark)
+}
+
+/// [`pick_patch`], for a glass with `fills`.
+#[must_use]
+pub fn pick_patch_on(fills: Fills, cells: &[Linear], apps_dark: bool) -> Look {
     if cells.is_empty() {
         let tone = Tone::from_dark(apps_dark);
         return Look {
             tone,
             guard: true,
-            worst: worst(cells, tone, true),
+            worst: worst(Fills::GUARD, cells, tone),
         };
     }
     let count = f64::from(u32::try_from(cells.len()).unwrap_or(u32::MAX));
     let mean = Linear([0, 1, 2].map(|i| cells.iter().map(|c| c.0[i]).sum::<f64>() / count));
-    let (first, _, _) = pick(Some(mean), apps_dark);
+    let (first, _, _) = pick_on(fills, Some(mean), apps_dark);
     let other = Tone::from_dark(!first.is_dark());
     let looks =
         [(first, false), (other, false), (first, true), (other, true)].map(|(tone, guard)| Look {
             tone,
             guard,
-            worst: worst(cells, tone, guard),
+            worst: worst(if guard { Fills::GUARD } else { fills }, cells, tone),
         });
     if let Some(look) = looks.iter().find(|look| look.worst >= TEXT_CONTRAST) {
         return *look;
@@ -312,13 +338,12 @@ pub fn pick_patch(cells: &[Linear], apps_dark: bool) -> Look {
     }
 }
 
-/// The least contrast `tone`'s ink has over its glass on any of `cells`.
-fn worst(cells: &[Linear], tone: Tone, guard: bool) -> f64 {
-    let (ink, fill) = match (tone, guard) {
-        (Tone::Light, false) => (INK_LIGHT, GLASS_CLEAR_LIGHT),
-        (Tone::Light, true) => (INK_LIGHT, GLASS_GUARD_LIGHT),
-        (Tone::Dark, false) => (INK_DARK, GLASS_CLEAR_DARK),
-        (Tone::Dark, true) => (INK_DARK, GLASS_GUARD_DARK),
+/// The least contrast `tone`'s ink has over a glass with `fills` on any of
+/// `cells`.
+pub(crate) fn worst(fills: Fills, cells: &[Linear], tone: Tone) -> f64 {
+    let (ink, fill) = match tone {
+        Tone::Light => (INK_LIGHT, fills.light),
+        Tone::Dark => (INK_DARK, fills.dark),
     };
     let least = cells
         .iter()
@@ -596,7 +621,7 @@ mod tests {
                 // Clear glass whenever it holds; guard only on a mixed patch.
                 let clear_holds = [Tone::Light, Tone::Dark]
                     .into_iter()
-                    .any(|tone| worst(&[grey(a), grey(b)], tone, false) >= TEXT_CONTRAST);
+                    .any(|tone| worst(Fills::CLEAR, &[grey(a), grey(b)], tone) >= TEXT_CONTRAST);
                 assert_eq!(look.guard, !clear_holds, "{a} and {b}: {look:?}");
             }
         }
