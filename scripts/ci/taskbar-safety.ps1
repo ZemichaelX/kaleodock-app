@@ -1181,6 +1181,8 @@ function Test-UninstallWhileRunning([string]$Arguments) {
 # shows. The trial's start is written as if it began days ago.
 function Write-TrialStart([long]$AgoMs) {
     $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - $AgoMs
+    # Run alone (-Only), this can come before anything has made the folder.
+    New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
     Set-Content -Path (Join-Path $script:DataDir 'license.json') -Value "{`"trialStartedMs`": $started}"
 }
 function Get-LicenseWindow { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
