@@ -17,7 +17,7 @@ const DAY: u32 = 24 * 60;
 
 /// When a Scene turns on by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum When {
     /// While this app is open: its key in the dock, and its name to show.
     App { key: String, name: String },
