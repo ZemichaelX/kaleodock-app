@@ -6,12 +6,14 @@
 //! - A full-screen game goes before an app, and an app before a time. Of
 //!   two alike, the one that began last wins.
 //! - When the last reason ends, what was on before the first comes back.
-//! - A switch by hand wins: what holds then doesn't switch again until it
-//!   has ended and begun anew.
+//! - A switch by hand wins until the reason has ended and begun again, also
+//!   after a restart: what it turned down is saved with its reason
+//!   ([`Cause`]) and counts at the start only while that same reason holds.
 
 use serde::{Deserialize, Serialize};
 
 use super::{SceneId, ScenesSettings};
+use crate::hours;
 
 const DAY: u32 = 24 * 60;
 
@@ -39,11 +41,12 @@ impl When {
         }
     }
 
-    fn holds(&self, open: &[String], minute: u32) -> bool {
+    fn holds(&self, open: &[String], now: u32) -> Option<Reason> {
         match self {
-            Self::App { key, .. } => open.contains(key),
-            Self::Time { from, to } if from <= to => (*from..*to).contains(&minute),
-            Self::Time { from, to } => minute >= *from || minute < *to,
+            Self::App { key, .. } => open.contains(key).then(|| Reason::App { key: key.clone() }),
+            Self::Time { from, to } => {
+                hours::began(now, *from, *to).map(|began| Reason::Time { began })
+            }
         }
     }
 }
@@ -64,33 +67,87 @@ pub enum Kind {
     Game,
 }
 
-/// A reason for a Scene to be on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Cause {
-    pub kind: Kind,
-    pub scene: SceneId,
+/// What holds, told apart from the next time something like it does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Reason {
+    /// The hours that began then, in local minutes since 1970
+    /// ([`hours::began`]).
+    Time { began: u32 },
+    /// The open app's key.
+    App { key: String },
+    /// The game's key in the dock; left out while Windows only says that
+    /// some game draws the screen.
+    Game {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        key: Option<String>,
+    },
 }
 
-/// The reasons that hold now: `open` has the keys of the open apps,
-/// `minute` is the time since midnight, `game` a game that filled the
-/// screen and still runs.
+/// A reason for a Scene to be on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Cause {
+    pub scene: SceneId,
+    pub reason: Reason,
+}
+
+impl Cause {
+    #[must_use]
+    pub const fn kind(&self) -> Kind {
+        match self.reason {
+            Reason::Time { .. } => Kind::Time,
+            Reason::App { .. } => Kind::App,
+            Reason::Game { .. } => Kind::Game,
+        }
+    }
+
+    /// Whether `now` is this one, still there: not one like it that began
+    /// after it ended. A game not known by its key may be any.
+    fn goes_on_as(&self, now: &Self) -> bool {
+        self.scene == now.scene
+            && match (&self.reason, &now.reason) {
+                (Reason::Game { key: was }, Reason::Game { key: is }) => {
+                    was.is_none() || is.is_none() || was == is
+                }
+                (was, is) => was == is,
+            }
+    }
+
+    fn is_like(&self, now: &Self) -> bool {
+        self.scene == now.scene && self.kind() == now.kind()
+    }
+}
+
+/// A game that filled the screen and still runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Playing {
+    /// The app it is, known as a game. `None` when Windows only says that a
+    /// game draws the screen: then it is over when the screen is free.
+    pub key: Option<String>,
+}
+
+/// The reasons that hold now: `open` has the keys of the open apps, `now`
+/// is the local time in minutes since 1970.
 #[must_use]
-pub fn causes(scenes: &ScenesSettings, open: &[String], minute: u32, game: bool) -> Vec<Cause> {
+pub fn causes(
+    scenes: &ScenesSettings,
+    open: &[String],
+    now: u32,
+    game: Option<&Playing>,
+) -> Vec<Cause> {
     let mut found: Vec<Cause> = SceneId::ALL
         .into_iter()
         .filter_map(|scene| {
             let when = scenes.scenes.get(&scene)?.when.as_ref()?;
-            let kind = match when {
-                When::App { .. } => Kind::App,
-                When::Time { .. } => Kind::Time,
-            };
-            when.holds(open, minute).then_some(Cause { kind, scene })
+            let reason = when.holds(open, now)?;
+            Some(Cause { scene, reason })
         })
         .collect();
-    if game && scenes.games {
+    if let Some(Playing { key }) = game.filter(|_| scenes.games) {
         found.push(Cause {
-            kind: Kind::Game,
             scene: SceneId::Game,
+            reason: Reason::Game { key: key.clone() },
         });
     }
     found
@@ -112,11 +169,11 @@ pub struct Move {
     pub back: Option<Back>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Held {
     cause: Cause,
     /// The user switched since it began.
-    passed: bool,
+    turned_down: bool,
 }
 
 /// The reasons that hold, in the order they began.
@@ -126,23 +183,55 @@ pub struct Auto {
 }
 
 impl Auto {
+    /// At the start, with what the user had turned down before it
+    /// ([`ScenesSettings::turned_down`]). What no longer holds goes at the
+    /// first look, as any other does.
+    #[must_use]
+    pub fn new(turned_down: &[Cause]) -> Self {
+        let mut auto = Self::default();
+        auto.by_hand(turned_down);
+        auto
+    }
+
+    /// What the user has turned down, to be saved.
+    #[must_use]
+    pub fn turned_down(&self) -> Vec<Cause> {
+        let held = self.held.iter().filter(|one| one.turned_down);
+        held.map(|one| one.cause.clone()).collect()
+    }
+
     /// What holds now.
     pub fn see(&mut self, causes: &[Cause]) {
-        self.take(causes, false);
+        self.take(causes, false, Cause::goes_on_as);
     }
 
     /// What holds now that the user changed when Scenes turn on. What only
     /// holds because of that waits for its next beginning: nothing switches
     /// while times are being typed.
     pub fn edited(&mut self, causes: &[Cause]) {
-        self.take(causes, true);
+        self.take(causes, true, Cause::is_like);
     }
 
-    fn take(&mut self, causes: &[Cause], passed: bool) {
-        self.held.retain(|one| causes.contains(&one.cause));
-        for &cause in causes {
-            if !self.held.iter().any(|one| one.cause == cause) {
-                self.held.push(Held { cause, passed });
+    fn take(&mut self, causes: &[Cause], turned_down: bool, same: fn(&Cause, &Cause) -> bool) {
+        self.held.retain_mut(|one| {
+            let now = causes.iter().find(|now| same(&one.cause, now));
+            if let Some(now) = now
+                && now.reason != (Reason::Game { key: None })
+            {
+                one.cause = now.clone();
+            }
+            now.is_some()
+        });
+        self.add(causes, turned_down);
+    }
+
+    fn add(&mut self, causes: &[Cause], turned_down: bool) {
+        for cause in causes {
+            if !self.held.iter().any(|one| one.cause.goes_on_as(cause)) {
+                self.held.push(Held {
+                    cause: cause.clone(),
+                    turned_down,
+                });
             }
         }
     }
@@ -150,13 +239,16 @@ impl Auto {
     /// Whether something that held no longer does, with `causes` now.
     #[must_use]
     pub fn loses(&self, causes: &[Cause]) -> bool {
-        self.held.iter().any(|one| !causes.contains(&one.cause))
+        let gone = |one: &Held| !causes.iter().any(|now| one.cause.goes_on_as(now));
+        self.held.iter().any(gone)
     }
 
-    /// The user switched.
-    pub fn by_hand(&mut self) {
+    /// The user switched, with `causes` now: also what no look has seen
+    /// yet is turned down.
+    pub fn by_hand(&mut self, causes: &[Cause]) {
+        self.add(causes, true);
         for one in &mut self.held {
-            one.passed = true;
+            one.turned_down = true;
         }
     }
 
@@ -167,8 +259,8 @@ impl Auto {
         let best = self
             .held
             .iter()
-            .filter(|one| !one.passed)
-            .max_by_key(|one| one.cause.kind)
+            .filter(|one| !one.turned_down)
+            .max_by_key(|one| one.cause.kind())
             .map(|one| one.cause.scene);
         match (best, back) {
             // On already: by hand, so it stays when the reason ends.
@@ -187,6 +279,7 @@ impl Auto {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test")]
 mod tests {
     use super::*;
 
@@ -211,10 +304,14 @@ mod tests {
         scenes
     }
 
+    /// Some day; the next one is a `DAY` later.
+    const TODAY: u32 = 20_000 * DAY;
+
     /// The desk as the app keeps it, with the switches made.
     struct Desk {
         rules: ScenesSettings,
         auto: Auto,
+        found: Vec<Cause>,
     }
 
     impl Desk {
@@ -222,21 +319,41 @@ mod tests {
             Self {
                 rules: rules(),
                 auto: Auto::default(),
+                found: Vec::new(),
             }
         }
 
         fn now(&mut self, open: &[&str], minute: u32, game: bool) -> Option<SceneId> {
+            self.at(open, TODAY + minute, game.then_some("game"))
+        }
+
+        fn at(&mut self, open: &[&str], now: u32, game: Option<&str>) -> Option<SceneId> {
             let open: Vec<String> = open.iter().map(|key| (*key).to_owned()).collect();
-            self.auto.see(&causes(&self.rules, &open, minute, game));
+            let game = game.map(|key| Playing {
+                // "?" is one that only Windows knows of.
+                key: (key != "?").then(|| key.to_owned()),
+            });
+            self.found = causes(&self.rules, &open, now, game.as_ref());
+            self.auto.see(&self.found);
             while let Some(to) = self.auto.next(self.rules.on, self.rules.back) {
                 (self.rules.on, self.rules.back) = (to.to, to.back);
             }
+            self.rules.turned_down = self.auto.turned_down();
             self.rules.on
         }
 
         fn hand(&mut self, to: Option<SceneId>) {
-            self.auto.by_hand();
+            self.auto.by_hand(&self.found);
+            self.rules.turned_down = self.auto.turned_down();
             (self.rules.on, self.rules.back) = (to, None);
+        }
+
+        /// Quits and starts again, with only what the file has.
+        fn restart(&mut self) {
+            let file = serde_json::to_string(&self.rules).unwrap();
+            self.rules = serde_json::from_str(&file).unwrap();
+            self.auto = Auto::new(&self.rules.turned_down);
+            self.found = Vec::new();
         }
     }
 
@@ -261,7 +378,7 @@ mod tests {
         assert_eq!(desk.now(&[], 3 * 60, false), Some(SceneId::Night));
         assert_eq!(desk.now(&[], 7 * 60, false), None);
         let never = night(60, 60);
-        assert!((0..DAY).all(|minute| !never.holds(&[], minute)));
+        assert!((0..DAY).all(|minute| never.holds(&[], minute).is_none()));
     }
 
     #[test]
@@ -300,6 +417,126 @@ mod tests {
         assert_eq!(desk.now(&[], NOON, false), Some(SceneId::Chill));
     }
 
+    /// KD-109: with an app, at a time and with a game.
+    #[test]
+    fn a_scene_left_by_hand_stays_left_over_a_restart() {
+        let late = TODAY + 23 * 60;
+        let reasons: [(&[&str], u32, Option<&str>, SceneId); 4] = [
+            (&["code"], TODAY + NOON, None, SceneId::Code),
+            (&[], late, None, SceneId::Night),
+            (&["game"], TODAY + NOON, Some("game"), SceneId::Game),
+            (&[], TODAY + NOON, Some("?"), SceneId::Game),
+        ];
+        for (open, now, game, scene) in reasons {
+            for to in [None, Some(SceneId::Chill)] {
+                let mut desk = Desk::new();
+                assert_eq!(desk.at(open, now, game), Some(scene));
+                desk.hand(to);
+                for _ in 0..3 {
+                    desk.restart();
+                    assert_eq!(desk.at(open, now, game), to, "{scene:?}");
+                }
+                // Ended and begun again, in this run.
+                assert_eq!(desk.at(&[], TODAY + NOON, None), to);
+                assert!(desk.rules.turned_down.is_empty());
+                assert_eq!(desk.at(open, now, game), Some(scene));
+                desk.restart();
+                assert_eq!(desk.at(open, now, game), Some(scene));
+            }
+        }
+    }
+
+    #[test]
+    fn what_ended_while_kaleo_was_closed_begins_again() {
+        let mut desk = Desk::new();
+        desk.at(&["code"], TODAY + NOON, None);
+        desk.hand(None);
+        desk.restart();
+        assert_eq!(desk.at(&[], TODAY + NOON, None), None);
+        assert_eq!(desk.at(&["code"], TODAY + NOON, None), Some(SceneId::Code));
+        // Another night, and another game.
+        let mut desk = Desk::new();
+        desk.at(&[], TODAY + 23 * 60, None);
+        desk.hand(None);
+        desk.restart();
+        assert_eq!(desk.at(&[], TODAY + DAY + 60, None), None, "the same");
+        desk.restart();
+        assert_eq!(
+            desk.at(&[], TODAY + DAY + 23 * 60, None),
+            Some(SceneId::Night)
+        );
+        let mut desk = Desk::new();
+        desk.at(&[], TODAY + NOON, Some("one"));
+        desk.hand(None);
+        desk.restart();
+        assert_eq!(desk.at(&[], TODAY + NOON, Some("two")), Some(SceneId::Game));
+    }
+
+    /// Everything else that was turned down stays so too: Code closes after
+    /// the restart, and Night is still on the clock.
+    #[test]
+    fn a_reason_behind_another_stays_turned_down_as_well() {
+        let late = TODAY + 23 * 60;
+        let mut desk = Desk::new();
+        desk.at(&["code"], late, None);
+        desk.hand(Some(SceneId::Chill));
+        desk.restart();
+        assert_eq!(desk.at(&["code"], late, None), Some(SceneId::Chill));
+        assert_eq!(desk.at(&[], late, None), Some(SceneId::Chill));
+    }
+
+    #[test]
+    fn a_switch_right_after_the_start_counts_before_the_first_look() {
+        let mut desk = Desk::new();
+        desk.at(&["code"], TODAY + NOON, None);
+        let found = desk.found.clone();
+        desk.restart();
+        desk.found = found;
+        desk.hand(None);
+        assert_eq!(desk.at(&["code"], TODAY + NOON, None), None);
+    }
+
+    #[test]
+    fn a_game_that_turns_out_to_be_a_known_one_is_the_same() {
+        let mut desk = Desk::new();
+        desk.at(&[], TODAY + NOON, Some("?"));
+        desk.hand(None);
+        assert_eq!(desk.at(&["game"], TODAY + NOON, Some("game")), None);
+        desk.restart();
+        assert_eq!(desk.at(&["game"], TODAY + NOON, Some("game")), None);
+        assert_eq!(desk.at(&["game"], TODAY + NOON, Some("?")), None);
+        assert_eq!(
+            desk.at(&["two"], TODAY + NOON, Some("two")),
+            Some(SceneId::Game)
+        );
+    }
+
+    /// The PC slept from one night into the next.
+    #[test]
+    fn the_next_night_begins_again_without_a_look_in_between() {
+        let mut desk = Desk::new();
+        desk.at(&[], TODAY + 23 * 60, None);
+        desk.hand(None);
+        assert_eq!(
+            desk.at(&[], TODAY + DAY + 23 * 60, None),
+            Some(SceneId::Night)
+        );
+    }
+
+    #[test]
+    fn new_hours_for_what_was_turned_down_keep_it_so() {
+        let mut desk = Desk::new();
+        let late = TODAY + 23 * 60;
+        desk.at(&[], late, None);
+        desk.hand(None);
+        desk.rules.scene_mut(SceneId::Night).when = Some(night(21 * 60, 6 * 60));
+        desk.auto.edited(&causes(&desk.rules, &[], late, None));
+        desk.rules.turned_down = desk.auto.turned_down();
+        assert_eq!(desk.at(&[], late, None), None);
+        desk.restart();
+        assert_eq!(desk.at(&[], late, None), None);
+    }
+
     #[test]
     fn a_scene_on_by_hand_stays_when_its_app_closes() {
         let mut desk = Desk::new();
@@ -326,7 +563,8 @@ mod tests {
         let mut desk = Desk::new();
         desk.now(&[], NOON, false);
         desk.rules.scene_mut(SceneId::Night).when = Some(night(NOON - 60, NOON + 60));
-        desk.auto.edited(&causes(&desk.rules, &[], NOON, false));
+        desk.auto
+            .edited(&causes(&desk.rules, &[], TODAY + NOON, None));
         assert_eq!(desk.now(&[], NOON, false), None);
         assert_eq!(desk.now(&[], NOON + 60, false), None);
         assert_eq!(desk.now(&[], NOON, false), Some(SceneId::Night));

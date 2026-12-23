@@ -419,6 +419,18 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Switch-Scene 0 $null
     Start-Sleep -Seconds 5
     Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
+    # Also over a restart with the app still open (KD-109), and no longer
+    # than that: closed and opened again, it brings its Scene.
+    $down = @((Read-Settings).scenes.turnedDown)
+    Assert ($down.Count -eq 1 -and $down[0].scene -eq 'code' -and $down[0].reason.key -eq $app.key) 'what was turned down should be saved with its app'
+    Stop-Dock $script:Dock $run.Process
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 6
+    Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win over a restart too'
+    Stop-Process -Id $opened.Id -Force
+    Wait-Until -TimeoutMs 15000 -What 'what was turned down to be over' -Condition { $null -eq (Read-Settings).scenes.turnedDown } | Out-Null
+    $opened = Start-Process $chosen -PassThru
+    Wait-Scene 'code' 15000 'Code with its app opened again after the restart'
     Stop-Process -Id $opened.Id -Force
     Stop-Dock $script:Dock $run.Process
 }

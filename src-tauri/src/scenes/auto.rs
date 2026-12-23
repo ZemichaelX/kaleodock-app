@@ -6,16 +6,17 @@
 //! app comes or goes. Only with a time set does it also look at the clock,
 //! once a minute, so a changed clock and a PC that slept need nothing more.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::scenes::ScenesSettings;
-use kaleo_core::scenes::auto::{Cause, causes, timed};
+use kaleo_core::scenes::auto::{Cause, Playing, causes, timed};
 use kaleo_core::win::clock;
 use tracing::{info, warn};
 
-use super::win::{arrange, with};
+use super::win::{arrange, save_turned_down, with};
 
 /// An app that starts may close its first window before the next opens, and
 /// a game may leave the screen for a moment: only what stays away this long
@@ -24,13 +25,9 @@ const GONE: Duration = Duration::from_secs(2);
 const LOOK: Duration = Duration::from_mins(1);
 
 static THREAD: Mutex<Option<Sender<()>>> = Mutex::new(None);
-
-/// A game that filled the screen.
-struct Playing {
-    /// The app it is, known as a game. `None` when Windows only says that a
-    /// game draws the screen: then it is over when the screen is free.
-    key: Option<String>,
-}
+/// The dock's list of apps has come. Before it, an app that is open looks
+/// closed, and what the user turned down with it would count as ended.
+static LISTED: AtomicBool = AtomicBool::new(false);
 
 struct Open {
     keys: Vec<String>,
@@ -46,16 +43,23 @@ pub fn start() {
         Ok(_) => {
             *THREAD.lock().unwrap_or_else(PoisonError::into_inner) = Some(sender);
             // The list may have come before this thread.
-            if !open_apps().keys.is_empty() {
-                look();
-            }
+            look();
         }
         Err(err) => warn!(%err, "scenes: no thread, so none turns on by itself"),
     }
 }
 
+/// The dock's list of apps changed, or came for the first time.
+pub fn apps_changed() {
+    LISTED.store(true, Ordering::SeqCst);
+    look();
+}
+
 /// Something a Scene may turn on or off with changed.
 pub fn look() {
+    if !LISTED.load(Ordering::SeqCst) {
+        return;
+    }
     if let Some(thread) = &*THREAD.lock().unwrap_or_else(PoisonError::into_inner) {
         let _ = thread.send(());
     }
@@ -63,8 +67,8 @@ pub fn look() {
 
 /// What holds now, as `scenes` are set. The game that runs is the thread's
 /// to know.
-pub fn now(scenes: &ScenesSettings, game: bool) -> Vec<Cause> {
-    causes(scenes, &open_apps().keys, clock::minutes_now(), game)
+pub fn now(scenes: &ScenesSettings, game: Option<&Playing>) -> Vec<Cause> {
+    causes(scenes, &open_apps().keys, clock::local_minutes(), game)
 }
 
 fn open_apps() -> Open {
@@ -114,7 +118,8 @@ fn play(
 }
 
 fn watch(news: &Receiver<()>) {
-    let mut playing = None;
+    // A game the user turned down before the start may still run.
+    let mut playing = with(|now| now.playing.clone());
     let mut no_game = None;
     // Since when something that held has been away.
     let mut away: Option<Instant> = None;
@@ -137,7 +142,7 @@ fn watch(news: &Receiver<()>) {
         } else {
             None
         };
-        let found = now(&scenes, playing.is_some());
+        let found = now(&scenes, playing.as_ref());
         let left = if with(|now| now.auto.loses(&found)) {
             GONE.saturating_sub(away.get_or_insert_with(Instant::now).elapsed())
         } else {
@@ -145,16 +150,26 @@ fn watch(news: &Receiver<()>) {
         };
         if left.is_zero() {
             away = None;
-            if with(|now| {
-                now.playing = playing.is_some();
+            let (due, ended) = with(|now| {
+                now.playing.clone_from(&playing);
                 // Changed since: `found` is of the old times, and the news
                 // of it is on its way here.
                 if now.edits != edits {
-                    return false;
+                    return (false, false);
                 }
                 now.auto.see(&found);
-                now.auto.next(now.scenes.on, now.scenes.back).is_some()
-            }) {
+                let due = now.auto.next(now.scenes.on, now.scenes.back);
+                (
+                    due.is_some(),
+                    now.auto.turned_down() != now.scenes.turned_down,
+                )
+            });
+            if ended {
+                save_turned_down();
+            }
+            if due {
+                // Not which app or game it is.
+                let found: Vec<_> = found.iter().map(|one| (one.scene, one.kind())).collect();
                 info!(?found, "scenes: one turns on or off by itself");
                 arrange();
             }

@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::Source;
-use kaleo_core::scenes::auto::{Auto, Move, When};
+use kaleo_core::scenes::auto::{Auto, Move, Playing, Reason, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
@@ -31,8 +31,7 @@ pub(super) struct Now {
     /// As they are saved.
     pub scenes: ScenesSettings,
     pub auto: Auto,
-    /// A game that filled the screen still runs.
-    pub playing: bool,
+    pub playing: Option<Playing>,
     /// How often the user changed when Scenes turn on.
     pub edits: u64,
     quiet: SceneQuiet,
@@ -58,9 +57,22 @@ pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
     work(now.get_or_insert_with(Now::default))
 }
 
-/// The saved Scenes, read at start.
+/// The saved Scenes, read at start, with what the user had turned down.
 pub fn configure(scenes: &ScenesSettings) {
-    with(|now| now.scenes = scenes.clone());
+    with(|now| {
+        now.auto = Auto::new(&scenes.turned_down);
+        // It runs for as long as it is open, also behind another window.
+        now.playing = scenes
+            .turned_down
+            .iter()
+            .find_map(|cause| match &cause.reason {
+                Reason::Game { key: Some(key) } => Some(Playing {
+                    key: Some(key.clone()),
+                }),
+                _ => None,
+            });
+        now.scenes = scenes.clone();
+    });
 }
 
 /// The Scene that is on; `None` for the Desktop.
@@ -96,7 +108,22 @@ pub fn start(app: &AppHandle) {
 pub fn switch(to: Option<SceneId>, why: &'static str) {
     change(why, Who::User(to), move |settings, area| {
         settings.scenes.back = None;
+        // In the same write: a Scene left by hand is left after a restart.
+        let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
+        auto.by_hand(&super::auto::now(&settings.scenes, playing.as_ref()));
+        settings.scenes.turned_down = auto.turned_down();
         go(settings, to, area)
+    });
+}
+
+/// Something the user turned down has ended: it goes from the file too, or
+/// it would count as turned down when it has begun again by the next start.
+pub(super) fn save_turned_down() {
+    // Here already, so a file that can't be written isn't tried at every
+    // look.
+    with(|now| now.scenes.turned_down = now.auto.turned_down());
+    crate::settings_write::change("scene: turned down", |settings| {
+        settings.scenes.turned_down = with(|now| now.auto.turned_down());
     });
 }
 
@@ -205,7 +232,7 @@ fn change(
             move |saved| match saved {
                 Ok((made, settings)) => {
                     if matches!(who, Who::User(_)) {
-                        with(|now| now.auto.by_hand());
+                        with(|now| now.auto.by_hand(&settings.scenes.turned_down));
                     }
                     if made {
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
@@ -253,9 +280,10 @@ fn edit(what: &'static str, change: impl FnOnce(&mut ScenesSettings) + Send + 's
         what,
         move |settings| {
             change(&mut settings.scenes);
-            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing));
-            let found = super::auto::now(&settings.scenes, playing);
+            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
+            let found = super::auto::now(&settings.scenes, playing.as_ref());
             auto.edited(&found);
+            settings.scenes.turned_down = auto.turned_down();
             let due = auto.next(settings.scenes.on, settings.scenes.back);
             if due.is_some_and(|due| due.back.is_none()) {
                 settings.scenes.back = None;

@@ -15,7 +15,7 @@ mod auto;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use auto::look as apps_changed;
+pub use auto::apps_changed;
 #[cfg(windows)]
 pub use win::{
     away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, set_games, set_keys,

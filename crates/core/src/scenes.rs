@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use crate::apps::PinnedApp;
 use crate::settings::Settings;
 use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout, WidgetSize};
-use auto::{Back, When};
+use auto::{Back, Cause, When};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,6 +166,11 @@ pub struct ScenesSettings {
     /// What is on turned on by itself, and this was on before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// What would turn a Scene on now, had the user not switched since it
+    /// began: also after a restart it waits until it has ended and begun
+    /// again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned_down: Vec<Cause>,
     /// The user's own Desktop, put away while a Scene is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<SceneSet>,
@@ -190,6 +195,7 @@ impl Default for ScenesSettings {
             keys: true,
             games: true,
             back: None,
+            turned_down: Vec::new(),
             desktop: None,
             quiet_off: false,
             scenes: BTreeMap::new(),
