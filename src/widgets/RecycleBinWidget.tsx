@@ -72,7 +72,7 @@ export function itemsText(count: number, locale = "en-GB"): string {
  * A size as Explorer counts it (1 KB is 1024 bytes): one decimal from a
  * gigabyte up, whole numbers below.
  */
-function useSizes(locale: string) {
+export function useSizes(locale: string) {
   return useMemo(() => {
     const one = new Intl.NumberFormat(localesOf(locale), {
       minimumFractionDigits: 1,
@@ -124,6 +124,11 @@ function useDeletedText(locale: string, today: Day) {
       );
     };
   }, [locale, today]);
+}
+
+/** What the bin holds, on every other beat of the shared reading. */
+export function useBin(read: RecycleBinCore["read"], fixed: RecycleBinView | undefined): RecycleBinView | null {
+  return useReading(read, null, same, fixed, BEATS);
 }
 
 function Heading() {
@@ -237,7 +242,7 @@ export function RecycleBinWidget({
   reading: fixed,
   today: fixedToday,
 }: RecycleBinWidgetProps) {
-  const view = useReading(core.read, null, same, fixed, BEATS);
+  const view = useBin(core.read, fixed);
   const sizes = useSizes(locale);
   const today = useToday(fixedToday);
   const deletedText = useDeletedText(locale, today);

@@ -5,18 +5,19 @@ import type {
   ActivateOutcome,
   LicenseDevices,
   LicenseLink,
+  LicenseTrouble,
   LicenseView,
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import fan from "./fan.svg";
 import "./license.css";
 
-/** The launch price, as docs/decisions.md has it. */
-
 export interface LicenseCore {
   read: () => Promise<LicenseView>;
   listen: (next: (view: LicenseView) => void) => Promise<() => void>;
   activate: (key: string) => Promise<ActivateOutcome>;
+  /** Checks the saved key with the site now ("Try again"). */
+  check: () => Promise<unknown>;
   free: () => Promise<boolean>;
   size: (height: number) => void;
   close: () => void;
@@ -27,10 +28,29 @@ export interface LicenseCore {
 type Problem = Exclude<ActivateOutcome, "done">;
 
 /** What the note under the key field says. */
-type Notice = Problem | "misread";
+type Notice = Problem | LicenseTrouble | "misread";
 
 /** Shown as soon as a key has a character no key ever uses. */
 export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
+
+/** The same words as the window's title and text, and as a note. */
+const CLOCK_WRONG = {
+  title: "This PC’s clock is wrong",
+  text: "Set the date and time, then Kaleo Dock starts by itself.",
+};
+const NOT_SAVED = {
+  title: "Kaleo Dock can’t save your license",
+  text: "Check that the disk isn’t full.",
+};
+const TAKEN_OFF = {
+  title: "This PC was taken off your license",
+  text: "Enter your license key to use Kaleo Dock here again.",
+};
+
+const UNREADABLE = {
+  title: "Kaleo Dock can’t read your license on this PC",
+  text: "Enter your license key to save it again.",
+};
 
 const PROBLEMS: Record<
   Notice,
@@ -47,18 +67,37 @@ const PROBLEMS: Record<
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Remove a PC in Kaleo Dock settings on one of them, or contact support.`,
+      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Release a PC in its Kaleo Dock Settings, then try again.`,
   },
   offline: {
     icon: "alert-triangle",
     text: () =>
       "Can’t reach the license server. Check your connection and try again. Your key stays here.",
   },
+  clockWrong: {
+    icon: "alert-triangle",
+    text: () => `${CLOCK_WRONG.title}. ${CLOCK_WRONG.text}`,
+  },
+  notSaved: {
+    icon: "alert-triangle",
+    text: () => `${NOT_SAVED.title}. ${NOT_SAVED.text}`,
+  },
+  takenOff: {
+    icon: "alert-triangle",
+    text: () => `${TAKEN_OFF.title}. ${TAKEN_OFF.text}`,
+  },
+  unreadable: {
+    icon: "alert-triangle",
+    text: () => `${UNREADABLE.title}. ${UNREADABLE.text}`,
+  },
   misread: {
     icon: "close-circle",
     text: () => MISREAD,
   },
 };
+
+/** Notes about the key itself; the others say nothing against it. */
+const KEY_PROBLEMS: readonly Notice[] = ["wrongKey", "deviceLimit", "misread"];
 
 /** "2 of 3 PCs". */
 export function pcs({ used, max }: LicenseDevices): string {
@@ -128,7 +167,7 @@ function Note({
       <Icon
         name={icon}
         size={16}
-        tone={problem === "offline" ? "warn" : "down"}
+        tone={KEY_PROBLEMS.includes(problem) ? "down" : "warn"}
       />
       <span>{text(devices)}</span>
     </p>
@@ -140,6 +179,7 @@ function KeyForm({
   core,
   label,
   problem,
+  trouble = null,
   devices,
   onProblem,
   onDone,
@@ -147,6 +187,8 @@ function KeyForm({
   core: LicenseCore;
   label: ReactNode;
   problem: Problem | null;
+  /** What is in the way of the key already here, until one is typed. */
+  trouble?: LicenseTrouble | null;
   devices: LicenseDevices | null;
   onProblem: (problem: Problem | null) => void;
   onDone: () => void;
@@ -154,8 +196,8 @@ function KeyForm({
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const misread = misreadKey(key);
-  const notice: Notice | null = misread ? "misread" : problem;
-  const invalid = notice !== null && notice !== "offline";
+  const notice: Notice | null = misread ? "misread" : (problem ?? trouble);
+  const invalid = notice !== null && KEY_PROBLEMS.includes(notice);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (busy || misread) return;
@@ -286,7 +328,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
             disabled={busy}
             onClick={free}
           >
-            Free this PC
+            Release this PC
           </button>
         </div>
       </div>
@@ -301,6 +343,48 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
   );
 }
 
+/** A state the user can only wait out or put right outside Kaleo. */
+function Waiting({
+  title,
+  text,
+  keyHint,
+}: {
+  title: string;
+  text: string;
+  keyHint: string | null;
+}) {
+  return (
+    <>
+      <h1 className="kd-lic-title">{title}</h1>
+      <p className="kd-lic-body">{text}</p>
+      {keyHint ? <p className="kd-lic-field-label">Key {keyHint}</p> : null}
+    </>
+  );
+}
+
+/** "Try again": the saved key is checked with the site now. */
+function TryAgain({ core }: { core: LicenseCore }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button
+      type="button"
+      className="kd-lic-secondary kd-lic-tall"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void core
+          .check()
+          .catch(() => undefined)
+          .then(() => {
+            setBusy(false);
+          });
+      }}
+    >
+      {busy ? "Trying" : "Try again"}
+    </button>
+  );
+}
+
 function days(left: number): string {
   if (left === 0) return "Free trial: last day";
   return `Free trial: ${String(left)} ${left === 1 ? "day" : "days"} left`;
@@ -309,8 +393,10 @@ function days(left: number): string {
 /**
  * The license window (Figma 640:46671 and 687:63742): the trial's days and
  * the key field while the trial runs, "Your 7 days are up" once it ended
- * with no key, "You’re all set" after activation, and the key with "Free
- * this PC" once licensed. It tells the window its height so the window
+ * with no key, "You’re all set" after activation, and the key with "Release
+ * this PC" once licensed. What is in the way of a saved key (no
+ * connection, a wrong clock, a full disk, too many PCs, or this PC taken
+ * off it) has its own words, never "the trial is over". It tells the window its height so the window
  * fits the card.
  */
 export function LicenseWindow({
@@ -370,6 +456,12 @@ export function LicenseWindow({
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
+  const supportOnly = (
+    <Foot
+      left={null}
+      right={<LinkButton onClick={support}>Contact support</LinkButton>}
+    />
+  );
   let state: string;
   if (activated) {
     state = "success";
@@ -377,34 +469,93 @@ export function LicenseWindow({
     content = (
       <Success core={core} max={view.max} devices={view.devices ?? null} />
     );
+  } else if (view.trouble === "unreadable") {
+    // Perhaps a paid key, and nobody can tell: no trial days, no "your 7
+    // days are up", with the dock on or off.
+    state = "unreadable";
+    content = (
+      <>
+        <h1 className="kd-lic-title">{UNREADABLE.title}</h1>
+        <p className="kd-lic-body">{UNREADABLE.text}</p>
+        <KeyForm
+          core={core}
+          label="License key"
+          problem={problem}
+          devices={null}
+          onProblem={setProblem}
+          onDone={done}
+        />
+      </>
+    );
+  } else if (view.gated && view.trouble === "notSaved") {
+    // Activated, but a new copy of the app wouldn't find the key yet. It is
+    // saved again by itself, and then the dock starts.
+    state = "waiting";
+    content = <Waiting {...NOT_SAVED} keyHint={view.keyHint ?? null} />;
+    foot = supportOnly;
   } else if (view.standing === "licensed") {
     state = "licensed";
     foot = null;
     content = <Licensed core={core} view={view} />;
-  } else if (view.standing === "check") {
-    // A saved key whose token ran out: never "the trial is over", no Buy,
-    // no retyping. The app checks the key and starts the dock by itself.
-    state = "check";
+  } else if (view.standing === "check" && view.trouble === "deviceLimit") {
+    // Other PCs took every spot: free one there, or type another key.
+    state = "full";
     content = (
       <>
         <h1 className="kd-lic-title">
-          {view.unreached ? "Connect once to check your license" : "Checking your license"}
+          Your key is on {view.devices?.used ?? 3} other PCs
         </h1>
         <p className="kd-lic-body">
-          {view.unreached
-            ? "Kaleo Dock hasn’t been online for a while. Connect this PC to the internet once so it can check your key. The dock starts by itself when it’s done."
-            : "Kaleo Dock is checking your key with the license server. The dock starts by itself when it’s done."}
+          Release a PC in its Kaleo Dock Settings, then try again. Or enter
+          another key.
         </p>
-        {view.keyHint ? (
-          <p className="kd-lic-field-label">Key {view.keyHint}</p>
-        ) : null}
+        <KeyForm
+          core={core}
+          label="License key"
+          problem={problem}
+          devices={null}
+          onProblem={setProblem}
+          onDone={done}
+        />
+        <TryAgain core={core} />
       </>
     );
-    foot = (
-      <Foot
-        left={null}
-        right={<LinkButton onClick={support}>Contact support</LinkButton>}
-      />
+  } else if (view.standing === "check") {
+    // A saved key whose token can't be used: never "the trial is over", no
+    // Buy, no retyping. The app checks the key and starts the dock by itself.
+    state = "check";
+    content =
+      view.trouble === "clockWrong" ? (
+        <Waiting {...CLOCK_WRONG} keyHint={view.keyHint ?? null} />
+      ) : view.trouble === "offline" ? (
+        <Waiting
+          title="Connect once to check your license"
+          text="Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. The dock starts by itself when it’s done."
+          keyHint={view.keyHint ?? null}
+        />
+      ) : (
+        <Waiting
+          title="Checking your license"
+          text="Kaleo Dock is checking your key with the license server. The dock starts by itself when it’s done."
+          keyHint={view.keyHint ?? null}
+        />
+      );
+    foot = supportOnly;
+  } else if (view.standing === "ended" && view.trouble === "takenOff") {
+    state = "key";
+    content = (
+      <>
+        <h1 className="kd-lic-title">{TAKEN_OFF.title}</h1>
+        <p className="kd-lic-body">{TAKEN_OFF.text}</p>
+        <KeyForm
+          core={core}
+          label="License key"
+          problem={problem}
+          devices={view.devices ?? null}
+          onProblem={setProblem}
+          onDone={done}
+        />
+      </>
     );
   } else if (view.standing === "ended" && !entering) {
     state = "ended";
@@ -426,7 +577,7 @@ export function LicenseWindow({
               setEntering(true);
             }}
           >
-            Enter key
+            Enter license key
           </button>
         </div>
       </>
@@ -469,6 +620,7 @@ export function LicenseWindow({
           core={core}
           label="License key"
           problem={problem}
+          trouble={view.trouble === "offline" ? null : (view.trouble ?? null)}
           devices={view.devices ?? null}
           onProblem={setProblem}
           onDone={done}

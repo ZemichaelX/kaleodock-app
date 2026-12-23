@@ -199,6 +199,12 @@ pub fn give_back_keys() {
 /// A taskbar shortcut, on the main thread. A hidden dock comes back for
 /// each, and an open menu or panel closes, as the taskbar's do.
 fn pressed(app: &AppHandle, shortcut: Shortcut) {
+    // Read before anything closes: a menu or panel that closes hands the
+    // keyboard back to the dock that owns it, and Win+T from an open menu
+    // then counted as a second Win+T and moved on from the last app (CI,
+    // win-keys-from-ours: 0 of 20). A menu having the keyboard is not the
+    // dock having it.
+    let dock_had_keys = dock_in_front(app);
     // A shortcut that sends the keyboard to the dock decides where it goes:
     // what it closes must not give the keyboard back as well. Opening an
     // app goes through the apps thread after the give-back, in order.
@@ -232,14 +238,14 @@ fn pressed(app: &AppHandle, shortcut: Shortcut) {
         }
         Shortcut::App { slot, how } => crate::apps::shortcut(slot, how),
         Shortcut::Apps => {
-            info!("shortcuts: Win+T");
+            info!(dock_had_keys, "shortcuts: Win+T");
             // Whether this Win+T follows one with the dock still in front is
             // read here, from Windows, not guessed by the page from its own
             // focus: the dock focusing its web view again on a second Win+T
             // blurs the page for a moment, and the page took that as the
             // dock having been left (CI: the second Win+T went back to the
             // first app in every run).
-            let to = if dock_in_front(app) {
+            let to = if dock_had_keys {
                 KeysTo::NextApp
             } else {
                 KeysTo::FirstApp

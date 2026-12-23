@@ -26,7 +26,7 @@ const trial: LicenseView = {
   keyHint: null,
   max: 0,
   gated: false,
-  unreached: false,
+  trouble: null,
 };
 const licensed: LicenseView = {
   ...trial,
@@ -67,6 +67,8 @@ function fakeCore(
     minimise: vi.fn(),
     close: vi.fn(),
     copyDiagnostics: vi.fn(),
+    quit: vi.fn(),
+    writeFeedback: vi.fn(),
     library: {
       read: vi.fn<SettingsCore["library"]["read"]>(() => Promise.resolve(null)),
       listen: vi.fn(() => Promise.resolve(() => undefined)),
@@ -314,7 +316,7 @@ describe("Settings > License", () => {
     expect(screen.getByText("2 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
-    fireEvent.click(screen.getByRole("button", { name: "Enter key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
     expect(core.license.open).toHaveBeenCalledWith("buy");
     expect(core.license.enterKey).toHaveBeenCalledTimes(1);
   });
@@ -330,7 +332,7 @@ describe("Settings > License", () => {
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, false);
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Free this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(
@@ -339,13 +341,23 @@ describe("Settings > License", () => {
   });
 });
 
+describe("Settings > General", () => {
+  it("quits, and says when the dock is back", async () => {
+    const { core } = await open("General");
+    expect(screen.getByText(/^Windows’ taskbar comes back until/)).toBeTruthy();
+    expect(core.quit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Quit Kaleo Dock" }));
+    expect(core.quit).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("Settings > About", () => {
-  it("has the version, support and diagnostics", async () => {
+  it("has the version, feedback and diagnostics", async () => {
     const { core } = await open("About");
     expect(screen.getByText("Kaleo Dock 0.1.0")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Write to support" }));
+    fireEvent.click(screen.getByRole("button", { name: "Write an email" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy diagnostics" }));
-    expect(core.license.open).toHaveBeenCalledWith("support");
+    expect(core.writeFeedback).toHaveBeenCalledTimes(1);
     expect(core.copyDiagnostics).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
@@ -384,11 +396,11 @@ describe("Settings > About", () => {
     const failed = { version: "0.2.0", installed: true };
     await withUpdate({ phase: "latest", failed });
     expect(
-      screen.getByText(/Version 0.2.0 didn't start, so 0.1.0 is back\./),
+      screen.getByText(/Version 0.2.0 didn’t start, so 0.1.0 is back\./),
     ).toBeTruthy();
     expect(screen.queryByText(/This is the latest version/)).toBeNull();
     cleanup();
     await withUpdate({ phase: "ready", version: "0.2.1", failed });
-    expect(screen.queryByText(/didn't start/)).toBeNull();
+    expect(screen.queryByText(/didn’t start/)).toBeNull();
   });
 });

@@ -33,6 +33,8 @@ use taskbar_guard::{WATCHDOG_EXE, atomic};
 use thiserror::Error;
 use tracing::{error, info, warn};
 
+use crate::online::kept_link;
+
 /// The app looks for a newer version by itself at most this often, however
 /// often it is started (the owner's rule, docs/decisions.md).
 pub const LOOK_EVERY: Duration = Duration::from_hours(24);
@@ -46,7 +48,14 @@ const UNINSTALL_EXE: &str = "uninstall.exe";
 /// What a newer version may rewrite in a form this one can't read, which it
 /// would take for missing: settings, a license, a linked calendar gone. Not
 /// the taskbar's and Do Not Disturb's journals: they say how Windows is now.
-const USER_FILES: [&str; 3] = ["settings.json", "license.json", "calendar.json"];
+/// The mark of a removed calendar goes with its link, and before it: on its
+/// own, the link would be used again.
+const USER_FILES: [&str; 4] = [
+    "settings.json",
+    "license.json",
+    kept_link::MARK,
+    kept_link::FILE,
+];
 
 #[derive(Debug, Error)]
 pub enum UpdateError {
@@ -557,6 +566,9 @@ fn put_back(from: &Path, to: &Path, patience: Patience) {
             Ok(()) => return,
             Err(err) if Instant::now() >= until => {
                 error!(%err, ?to, "update: not put back");
+                // A copy of a license or a calendar's link has no business
+                // staying behind.
+                let _ = fs::remove_file(&aside);
                 return;
             }
             Err(_) => std::thread::sleep(patience.look),
@@ -572,6 +584,24 @@ mod tests {
     const INSTALLER: &[u8] = b"not a real installer\n";
     const PUBLIC_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDIxMjQxRjYxMUY4Q0NBNUIKUldSYnlvd2ZZUjhrSVI5MXUzRWZKbGFNS3g3UHdkdUF3SmdKYUxvb2VybEpJZTBocDl3QlNOSW0K";
     const SIGNATURE: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVSYnlvd2ZZUjhrSVdIb280UGphZlZjZm5XMm1XeFVKWU0xbmJKWU8xNkgzKzg0MmpZc1FqdzY4d1Zka0pJMGZCWWFxQ0VuQzE1eWVaNE9YRWRiRmUxWXk1SlIvYlZ0RndvPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTIwMTU5CWZpbGU6S2FsZW8gRG9ja18wLjIuMF94NjQtc2V0dXAuZXhlClZhbTBUZS9LQzJ2TGtnRk9HYzRPS05nbTl1N0x0ZEtQbmpicHI2TTNvbklDT002UCs4R2pITVFKcTZia3I4Z0tzSWM4YjNCVTV5Z3JMREhuQ0lXRkRnPT0K";
+
+    #[test]
+    fn a_file_that_cannot_be_put_back_leaves_no_copy() -> std::io::Result<()> {
+        let dir = tempfile::tempdir()?;
+        let from = dir.path().join("kept.json");
+        fs::write(&from, "a license")?;
+        // A folder with something in it can't be moved over.
+        let to = dir.path().join("license.json");
+        fs::create_dir_all(to.join("inside"))?;
+        let patience = Patience {
+            files: Duration::ZERO,
+            ..Patience::default()
+        };
+        put_back(&from, &to, patience);
+        assert!(to.join("inside").exists());
+        assert!(!dir.path().join("license.back").exists());
+        Ok(())
+    }
 
     #[test]
     fn versions_are_compared_as_numbers() {
@@ -904,6 +934,25 @@ mod tests {
             assert_eq!(pc.guard(), Outcome::RolledBack);
             pc.assert_old_version_is_back(true)?;
             assert_eq!(pc.updates.ready("0.1.0"), None);
+            Ok(())
+        }
+
+        /// KD-075: the link of a removed calendar that couldn't be deleted
+        /// has a mark beside it. The new version deletes both, then crashes.
+        #[test]
+        fn a_removed_calendar_does_not_come_back_with_the_old_version() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 3", "rm \"${0%/update/*}\"/calendar.*; exit 0")?;
+            let data = &pc.updates.data;
+            fs::write(data.join(kept_link::MARK), "")?;
+            fs::write(
+                data.join(kept_link::FILE),
+                r#"{"link":"https://fieldnote.example/a.ics"}"#,
+            )?;
+            assert_eq!(pc.guard(), Outcome::RolledBack);
+            assert!(data.join(kept_link::MARK).exists());
+            let kept = kept_link::KeptLink::in_dir(data.clone());
+            assert_eq!(kept.load(), (None, None));
+            assert!(!data.join(kept_link::FILE).exists());
             Ok(())
         }
 

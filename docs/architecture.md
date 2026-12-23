@@ -1416,24 +1416,56 @@ taskbar rather than hide it run alongside it.
   hidden while TranslucentTB quits and starts again.
 
 
-## License: a saved key is never "the trial ended" (KD-017)
+## License: a paid key is never lost, and never "the trial ended"
 
-A key's token is good for 30 days offline. Once it runs out, the saved key
-is its own state (`Standing::KeyToCheck`), never the trial's end:
+A key's token is good for 30 days offline. Once it runs out, or is gone
+after an uninstall, the saved key is its own state (`Standing::KeyToCheck`),
+never the trial's end (KD-017, KD-038). At start the dock stays off and the
+license window opens; the site is asked straight away, then every 30 s, and
+when it confirms the key the dock starts by itself. While the dock runs, a
+token that runs out is checked once; if that doesn't help, the dock quits to
+that window, with the taskbar back.
 
-- At start, past the trial, the dock stays off and the license window says
-  Kaleo is checking the key. No Buy, no key box. The app asks the site
-  straight away, then every 30 s while the window is open, so a network
-  that comes back is noticed within half a minute. When the site confirms
-  the key (with a new token, or by activating this PC again if the site
-  no longer has it on the key) the dock starts by itself.
-- Offline, the window says to connect once so Kaleo can check the key.
-- While the dock runs, a token that runs out is checked once straight
-  away; if the site can't be reached, the dock quits to that window, with
-  the taskbar back.
-- Only the site's `revoked` or `invalid_key` makes a saved key go. Every
-  other answer keeps it and asks again.
+**Pauses.** Every answer that leaves no usable token, and no answer at all,
+goes through `stuck()`: it notes when (an `Instant`, so putting the PC's
+clock right doesn't stop the tries) and what is in the way. The next ask is
+30 s later with the dock held back, an hour later while it runs (KD-035,
+KD-042).
 
-CI: the License path job runs the bench build against a stand-in for the
-site (`crates/core/examples/license_server.rs`, a test key) through four
-cases: online, offline then online, re-activation and revoked.
+**What the window says** (`LicenseTrouble`): no connection; the PC's clock is
+wrong (the token is good by the site's `Date`, not by this PC's clock); the
+key is on 3 other PCs, with the key field and Try again (KD-039); the license
+can't be saved; this PC was taken off the key; the license can't be read. No price is shown anywhere in
+the app (KD-044).
+
+**What ends a saved key.** The site's `revoked`, `invalid_key`, or
+`not_activated` on a check: this PC was taken off the key, so the user types
+it again (KD-040). Only the mark our own uninstaller leaves makes the app
+activate again by itself. Every other answer keeps the key. A second Windows
+account on the same PC types the key again.
+
+**The file** (`kaleo_core::license::store`). `license.json` and a second copy,
+`license.copy.json`, both protected for the Windows user:
+
+- A save counts once the file reads back as written; then the copy is
+  written. A save that fails is tried again every 30 s without asking the
+  site, and no new copy of the app starts before the file has the license
+  that copy would read (KD-036).
+- Only "file not found" is a new install. Any other failure is tried again
+  for 3 s, then the copy counts. With neither readable the dock runs on a
+  trial in memory, the files are tried again each minute, and nothing is
+  written over them until a key is typed (KD-037). The license window opens at
+  every such start and asks for the key, because a paid key may be in there (a
+  Windows password reset by an administrator makes both unreadable). A typed
+  key writes both files anew. The trial in memory ends after 7 days like any
+  other: no file can say so, so the new copy of the app is told with
+  `--trial-over`. A start by hand after that begins a new one (KD-060). If the file is missing but the copy
+  holds a key, the key is taken from the copy.
+
+**Clock.** The trial and the token are judged by the latest time this PC has
+seen, so days that passed don't come back. A clock that is held back does
+stretch both; accepted for version 1 (KD-041).
+
+CI: the License path job runs the bench build against a stand-in for the site
+(`crates/core/examples/license_server.rs`, a test key) through fifteen cases;
+`scripts/ci/license-path.ps1` lists them.

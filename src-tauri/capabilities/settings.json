@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "settings",
-  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, and read solid or glass and which Scene is on. Switch Scenes, their keys and whether one turns Do Not Disturb on. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, show whether Keep awake and Warm screen are on, when Sleep timer and Do not disturb end and whether Clipboard history is paused (never what was copied), and stop an alarm that rings. Read, check for and restart to an update. Read and change the Smart moments switches. Nothing else.",
+  "description": "The Settings window: listen to core events, read and change the settings its pages show, move, minimise and close its window, read the license, free this PC, open the license window, the buy page or support's email, copy diagnostics, open an email with the versions in it, quit Kaleo Dock, and read solid or glass and which Scene is on. Switch Scenes, their keys and whether one turns Do Not Disturb on. For the widget library: read the widget registry, add a widget, place or remove one that waits for room, show whether Keep awake and Warm screen are on, when Sleep timer and Do not disturb end and whether Clipboard history is paused (never what was copied), and stop an alarm that rings. Read, check for and restart to an update. Read and change the Smart moments switches. Nothing else.",
   "windows": [
     "settings"
   ],
@@ -11,6 +11,8 @@
     "allow-change-setting",
     "allow-close-settings",
     "allow-copy-diagnostics",
+    "allow-quit-from-settings",
+    "allow-write-feedback",
     "allow-drag-settings",
     "allow-free-license",
     "allow-get-solid",

@@ -29,7 +29,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Source, Store, Toast,
+    Access, Action, Bell, ItemKey, ListView, Listener, Note, Ringing, SNOOZE, Session, Source,
+    Store, Toast,
 };
 use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
@@ -115,7 +116,15 @@ fn told(what: Told) {
 /// Tells the pages what `toast` asks for, and the bell's state after it.
 fn apply(toast: Toast, bell: Bell) {
     match toast {
-        Toast::Show(note) => told(Told::Toast(Some(note))),
+        Toast::Show(note) => {
+            // Its window is made for the first toast, unless an alarm
+            // about to ring had it made ahead. The page asks for the toast
+            // that shows when it loads, so this one is not lost.
+            if let Some(run) = RUN.get() {
+                window::want(&run.app, window::Why::Toast);
+            }
+            told(Told::Toast(Some(note)));
+        }
         Toast::Hide => told(Told::Toast(None)),
         Toast::Keep => {}
     }
@@ -131,6 +140,28 @@ pub fn post(source: Source, title: &str, body: &str, actions: Vec<Action>) {
         (toast, store.bell())
     };
     info!(?source, "notifications: posted one of Kaleo's own");
+    apply(toast, bell);
+}
+
+/// A timer, a Focus round or a break ran out by itself: Kaleo's toast for
+/// it, once for one end however many pages tell it. Through Do Not Disturb
+/// it waits in the list without a toast. The log says what kind and for
+/// how long, nothing a user typed.
+pub fn session_ended(session: &Session) {
+    let outcome = store().session_ended(session, now_ms());
+    let Some(toast) = outcome else {
+        info!(
+            kind = ?session.kind,
+            "notifications: a session's end was told again or too late; nothing posted"
+        );
+        return;
+    };
+    info!(
+        kind = ?session.kind,
+        minutes = session.minutes,
+        "notifications: a session ran out; its toast is posted"
+    );
+    let bell = store().bell();
     apply(toast, bell);
 }
 
@@ -240,6 +271,15 @@ pub fn alarms_missed(alarms: &[Ringing]) {
     apply(toast, bell);
 }
 
+/// An alarm is about to ring, so a toast is wanted at a time already
+/// set: its window is made now, and that toast is never late. Any thread;
+/// cheap to call again.
+pub fn expect() {
+    if let Some(run) = RUN.get() {
+        window::want(&run.app, window::Why::Armed);
+    }
+}
+
 /// The toast that shows now, for its page when it loads.
 pub fn toast() -> Option<Note> {
     store().toast()
@@ -303,7 +343,7 @@ fn open(page: &'static str) {
     reason = "focus and keys: for the dock's shortcut, which the lead's shortcut.rs calls (docs/notifications.md)"
 )]
 pub use window::{
-    LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, pointer_input,
+    LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, look_drawn, pointer_input,
 };
 
 /// The toast's window.
@@ -314,13 +354,16 @@ mod window {
     use kaleo_core::appbar::Rect;
     use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
     use kaleo_core::notifications::ToastKeys;
+    use kaleo_core::win::behind::BehindWatch;
     use kaleo_core::win::popup;
     use tauri::webview::PageLoadEvent;
     use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+    use tauri_specta::Event;
     use tracing::{info, warn};
     use windows::Win32::Foundation::HWND;
 
     use super::{Told, told};
+    use crate::ipc::{GlassLook, ToastLook};
 
     pub const LABEL: &str = "toast";
 
@@ -351,6 +394,105 @@ mod window {
         sensor: Option<Box<dyn Sensor>>,
         /// Whether the user sent the keyboard here and it has not left.
         keys: Keys,
+        /// A toast was asked for and has not shown yet: since when, and
+        /// whether its window had to be made for it.
+        asked: Option<(std::time::Instant, bool)>,
+        /// The look the page was last told: the tone of what is behind
+        /// the toast on screen, and whether that patch needs the guard
+        /// fill. The toast lies over other programs' windows, not over
+        /// the wallpaper, so the dock's tone is not its own.
+        look: LookTold,
+        /// How many looks were told: a wait for an older one is over.
+        told: u32,
+        /// Tells when the window under the toast changes, while it shows.
+        behind: Option<BehindWatch>,
+    }
+
+    /// The look the page was last told, and whether it has drawn it: the
+    /// window shows once it has.
+    #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+    enum LookTold {
+        /// The page knows no look yet.
+        #[default]
+        Nothing,
+        /// Told, not drawn yet.
+        Waiting(GlassLook),
+        Drawn(GlassLook),
+    }
+
+    impl LookTold {
+        fn look(self) -> Option<GlassLook> {
+            match self {
+                Self::Nothing => None,
+                Self::Waiting(look) | Self::Drawn(look) => Some(look),
+            }
+        }
+    }
+
+    /// How long the window waits for the page to draw a new look before
+    /// it shows anyway: a page that is slow must not keep a toast away.
+    const LOOK_WAIT: std::time::Duration = std::time::Duration::from_millis(300);
+    /// While the toast shows, what is behind is read this far from its
+    /// box and this deep (about one cell of Windows' blur), in DIP: the
+    /// nearest place the toast itself does not cover.
+    const BESIDE_GAP: f64 = 6.0;
+    const BESIDE_DEPTH: f64 = 16.0;
+
+    /// Why the window is wanted.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Why {
+        /// A toast is to show now.
+        Toast,
+        /// An alarm is about to ring: a toast will be wanted on time.
+        Armed,
+    }
+
+    /// The window is wanted: by a toast, or ahead of one. Until then it is
+    /// not made: a web view kept hidden since start cost about 7 MB that
+    /// most sessions never use.
+    static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+    /// Makes the window if it is not made yet, and for a toast notes when
+    /// it was asked for. Any thread.
+    pub fn want(app: &AppHandle, why: Why) {
+        let first = !WANTED.swap(true, std::sync::atomic::Ordering::SeqCst);
+        if !first && why == Why::Armed {
+            return;
+        }
+        let asked = std::time::Instant::now();
+        let handle = app.clone();
+        // On the main thread, where the window lives.
+        let _ = app.run_on_main_thread(move || {
+            let Some((made, placed)) = with(|state| {
+                let made = state.hwnd.is_some();
+                if why == Why::Toast && state.asked.is_none() && !state.shown {
+                    state.asked = Some((asked, !made));
+                }
+                (made, state.area.is_some())
+            }) else {
+                return;
+            };
+            if made {
+                return;
+            }
+            info!(?why, "toast: its window is wanted");
+            // Before the dock is placed there is nowhere to put it:
+            // `area_changed` makes it then.
+            if placed {
+                make(&handle);
+            }
+        });
+    }
+
+    /// Makes the window, never inside another web view's making (see the
+    /// Island's).
+    fn make(app: &AppHandle) {
+        let handle = app.clone();
+        crate::surfaces::on_main_when_free(app, move || {
+            if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
+                create(&handle);
+            }
+        });
     }
 
     /// Where the keyboard is, as far as the toast knows.
@@ -383,7 +525,8 @@ mod window {
     }
 
     /// The work area is `area` now, the dock's glass at `glass`: the toast
-    /// goes to the dock's end, and its window is made the first time.
+    /// goes to the dock's end. Its window is made here only if it was
+    /// wanted before there was a place for it.
     pub fn area_changed(area: Rect, glass: Rect, scale: f64) {
         let Some((app, made)) = with(|state| {
             state.area = Some((area, glass, scale));
@@ -394,14 +537,8 @@ mod window {
         };
         if made {
             place(&app);
-        } else {
-            let handle = app.clone();
-            // Never inside another web view's making (see the Island's).
-            crate::surfaces::on_main_when_free(&app, move || {
-                if !with(|state| state.hwnd.is_some()).unwrap_or(true) {
-                    create(&handle);
-                }
-            });
+        } else if WANTED.load(std::sync::atomic::Ordering::SeqCst) {
+            make(&app);
         }
     }
 
@@ -619,6 +756,8 @@ mod window {
         with(|state| {
             state.parts.clear();
             state.fading = false;
+            // And its look is told again: the new page knows none.
+            state.look = LookTold::Nothing;
             state.surface.reset();
             if let Some(sensor) = state.sensor.as_mut() {
                 sensor.cover(&[]);
@@ -653,31 +792,193 @@ mod window {
         }
         with(|state| state.hwnd = Some(hwnd));
         place(app);
-        info!("toast: window made, warm and hidden");
+        info!("toast: window made, hidden until a toast is drawn");
         refresh();
     }
 
-    /// Shows the window while a toast is drawn and no full-screen app is
-    /// in front; hides it otherwise.
-    fn refresh() {
-        let Some(Some((hwnd, show, changed))) = with(|state| {
-            let hwnd = state.hwnd?;
-            let show = (!state.parts.is_empty() || state.fading) && !state.fullscreen;
-            let changed = show != state.shown;
-            state.shown = show;
-            Some((hwnd, show, changed))
+    /// The toast's box on screen (physical pixels), and the scale.
+    fn box_on_screen(state: &State) -> Option<(Rect, f64)> {
+        let (_, _, scale) = state.area?;
+        let (left, top, _, _) = state.frame?;
+        let within = bounds(&state.parts)?;
+        Some((
+            Rect {
+                left: left + within.left,
+                top: top + within.top,
+                right: left + within.right,
+                bottom: top + within.bottom,
+            },
+            scale,
+        ))
+    }
+
+    /// Where what is behind the toast is read, in physical pixels, and
+    /// the scale. Hidden, it is the box's own place: nothing of the toast
+    /// is there. Shown, it is a strip beside the box that the toast does
+    /// not cover: over it, or under it when the dock lies across the top
+    /// and the toast hangs below the dock.
+    fn behind_rect(state: &State, shown: bool) -> Option<(Rect, f64)> {
+        let (on, scale) = box_on_screen(state)?;
+        if !shown {
+            return Some((on, scale));
+        }
+        let (area, glass, _) = state.area?;
+        let gap = px(BESIDE_GAP, scale);
+        let depth = px(BESIDE_DEPTH, scale);
+        let under_a_top_dock =
+            glass.width() > glass.height() && glass.top < area.top + area.height() / 2;
+        let top = if under_a_top_dock {
+            on.bottom + gap
+        } else {
+            on.top - gap - depth
+        };
+        Some((
+            Rect {
+                left: on.left,
+                top,
+                right: on.right,
+                bottom: top + depth,
+            },
+            scale,
+        ))
+    }
+
+    /// Reads what is behind the toast and, if its look changed, tells the
+    /// page. Returns whether it changed. `shown`: the window is on screen.
+    fn look_again(shown: bool) -> bool {
+        let Some(Some((rect, scale))) = with(|state| behind_rect(state, shown)) else {
+            return false;
+        };
+        let look = crate::tone::look_behind(rect, scale, "toast");
+        let Some(Some(app)) = with(|state| {
+            if state.look.look() == Some(look) {
+                return None;
+            }
+            state.look = LookTold::Waiting(look);
+            state.told = state.told.wrapping_add(1);
+            state.app.clone()
+        }) else {
+            return false;
+        };
+        info!(dark = look.dark, guard = look.guard, shown, "toast: look");
+        if let Err(err) = ToastLook(look).emit_to(&app, LABEL) {
+            warn!(%err, "toast: the page was not told its look");
+        }
+        true
+    }
+
+    /// The page has drawn with the look it was last told: a show that
+    /// waited for it goes on.
+    pub fn look_drawn() {
+        with(|state| {
+            if let LookTold::Waiting(look) = state.look {
+                state.look = LookTold::Drawn(look);
+            }
+        });
+        refresh();
+    }
+
+    /// Follows the window under the toast while it shows: when that one
+    /// changes, what is behind is read again.
+    fn watch_behind() {
+        let Some(Some((place, app))) = with(|state| {
+            let (place, _) = behind_rect(state, false)?;
+            if let Some(watch) = state.behind.as_ref() {
+                watch.set_place(place);
+                return None;
+            }
+            Some((place, state.app.clone()?))
         }) else {
             return;
         };
-        if !changed {
+        let watch = BehindWatch::start(
+            place,
+            Box::new(move || {
+                // On the main thread, where the toast's state lives.
+                let _ = app.run_on_main_thread(|| {
+                    if with(|state| state.shown) == Some(true) {
+                        look_again(true);
+                    }
+                });
+            }),
+        );
+        with(|state| state.behind = watch);
+    }
+
+    /// Shows the window while a toast is drawn and no full-screen app is
+    /// in front; hides it otherwise. Before it shows, what is behind is
+    /// read (the window is hidden, so nothing of the toast is in it), and
+    /// if that gives a look the page has not drawn, the page draws it
+    /// first: the toast never shows in one tone and turns to another.
+    fn refresh() {
+        let Some(Some((hwnd, show, shown))) = with(|state| {
+            let hwnd = state.hwnd?;
+            let show = (!state.parts.is_empty() || state.fading) && !state.fullscreen;
+            Some((hwnd, show, state.shown))
+        }) else {
+            return;
+        };
+        if show == shown {
+            // Another toast took the first one's place, of another size:
+            // the watch follows the box.
+            if show {
+                watch_behind();
+            }
             return;
         }
         if show {
+            let new = look_again(false);
+            let drawn = with(|state| matches!(state.look, LookTold::Drawn(_))).unwrap_or(true);
+            if new || !drawn {
+                // Shown anyway after a moment: a slow page must not keep
+                // a toast away.
+                if let Some(Some((app, told))) =
+                    with(|state| Some((state.app.clone()?, state.told)))
+                {
+                    std::thread::spawn(move || {
+                        std::thread::sleep(LOOK_WAIT);
+                        let _ = app.run_on_main_thread(move || {
+                            let waiting = with(|state| {
+                                state.told == told && matches!(state.look, LookTold::Waiting(_))
+                            }) == Some(true);
+                            if waiting {
+                                info!("toast: shown without the page's word on its look");
+                                look_drawn();
+                            }
+                        });
+                    });
+                }
+                return;
+            }
+        }
+        with(|state| state.shown = show);
+        if show {
             popup::show(hwnd);
-            info!("toast: shown");
+            // How long a toast took from being asked for to its window
+            // on screen, and whether the window had to be made for it.
+            if let Some((asked, window_made_for_it)) = with(|state| state.asked.take()).flatten() {
+                let ms = u64::try_from(asked.elapsed().as_millis()).unwrap_or(u64::MAX);
+                info!(ms, window_made_for_it, "toast: shown");
+            } else {
+                info!("toast: shown");
+            }
+            // Where its box is on screen, for whoever measures it (CI's
+            // contrast case): numbers only.
+            if let Some(Some((on, _))) = with(|state| box_on_screen(state)) {
+                info!(
+                    left = on.left,
+                    top = on.top,
+                    right = on.right,
+                    bottom = on.bottom,
+                    "toast: box"
+                );
+            }
+            watch_behind();
         } else {
             popup::hide(hwnd);
             info!("toast: hidden");
+            // Nothing is behind a window that is not there.
+            drop(with(|state| state.behind.take()));
             // A toast that goes while it has the keyboard gives it back.
             leave();
         }

@@ -109,9 +109,9 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
           <span className="kd-w-label">{`${shortDay(locale, next.at)}, ${away}`}</span>
         </span>
         {then ? (
-          <span className="kl-foot kl-pair kd-w-caption">
-            <span className="kl-cut" title={then.name}>{`Then ${then.name}`}</span>
-            <span className="kl-keep">{`, ${dayMonth(locale, then.at)}`}</span>
+          <span className="kl-foot kl-holiday-then kd-w-caption">
+            <span className="kl-cut" title={then.name}>{`Then ${then.name}, `}</span>
+            <span className="kl-keep">{dayMonth(locale, then.at)}</span>
           </span>
         ) : null}
       </div>
