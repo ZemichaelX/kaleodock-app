@@ -227,7 +227,7 @@ try {
     Assert (-not (Test-Shown "$marker paused")) 'what was copied while paused should not be there'
 
     # Pressed in the widget it is on the clipboard again, whole.
-    Invoke-WidgetButton "^Copy $marker one\."
+    Invoke-WidgetButton "^Copy $marker one, "
     Wait-Until -TimeoutMs 5000 -What 'the first text on the clipboard' -Condition { [Windows.Forms.Clipboard]::GetText() -eq "$marker one" } | Out-Null
 
     # Long enough for WebView2 to write its profile.
