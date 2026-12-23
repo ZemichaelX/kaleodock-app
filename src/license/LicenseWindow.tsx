@@ -12,7 +12,6 @@ import fan from "./fan.svg";
 import "./license.css";
 
 /** The launch price, as docs/decisions.md has it. */
-export const PRICE = "$6.99";
 
 export interface LicenseCore {
   read: () => Promise<LicenseView>;
@@ -367,7 +366,7 @@ export function LicenseWindow({
   let content: ReactNode;
   let foot: ReactNode = (
     <Foot
-      left={<LinkButton onClick={buy}>Buy a key</LinkButton>}
+      left={<LinkButton onClick={buy}>Buy a license</LinkButton>}
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
@@ -382,18 +381,43 @@ export function LicenseWindow({
     state = "licensed";
     foot = null;
     content = <Licensed core={core} view={view} />;
+  } else if (view.standing === "check") {
+    // A saved key whose token ran out: never "the trial is over", no Buy,
+    // no retyping. The app checks the key and starts the dock by itself.
+    state = "check";
+    content = (
+      <>
+        <h1 className="kd-lic-title">
+          {view.unreached ? "Connect once to check your license" : "Checking your license"}
+        </h1>
+        <p className="kd-lic-body">
+          {view.unreached
+            ? "Kaleo Dock hasn’t been online for a while. Connect this PC to the internet once so it can check your key. The dock starts by itself when it’s done."
+            : "Kaleo Dock is checking your key with the license server. The dock starts by itself when it’s done."}
+        </p>
+        {view.keyHint ? (
+          <p className="kd-lic-field-label">Key {view.keyHint}</p>
+        ) : null}
+      </>
+    );
+    foot = (
+      <Foot
+        left={null}
+        right={<LinkButton onClick={support}>Contact support</LinkButton>}
+      />
+    );
   } else if (view.standing === "ended" && !entering) {
     state = "ended";
     content = (
       <>
         <h1 className="kd-lic-title">Your 7 days are up</h1>
         <p className="kd-lic-body">
-          Your Windows taskbar is already back. Buy a key, or enter the one you
-          have, and the dock returns just as you left it.
+          Your Windows taskbar is already back. Buy a license, or enter the key
+          you have, and the dock returns just as you left it.
         </p>
         <div className="kd-lic-pair">
           <button type="button" className="kd-lic-mark-button" onClick={buy}>
-            Buy, {PRICE}
+            Buy a license
           </button>
           <button
             type="button"
@@ -453,7 +477,7 @@ export function LicenseWindow({
     );
     foot = (
       <Foot
-        left={<LinkButton onClick={buy}>Buy, {PRICE}</LinkButton>}
+        left={<LinkButton onClick={buy}>Buy a license</LinkButton>}
         right={<LinkButton onClick={support}>Contact support</LinkButton>}
       />
     );
