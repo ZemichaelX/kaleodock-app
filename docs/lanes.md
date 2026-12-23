@@ -100,6 +100,30 @@ Owns:
 
 The installer must still restore the taskbar on uninstall and keep the "Also remove my settings" choice; the full tier checks both.
 
+## v1 features with no owner until 23 Dec
+
+These are in the v1 scope and on the site, and were not built. Assigned on 23 Dec 2026 (orchestrator's proposal, rebalanced by the lead so no lane holds more than one large part). Fixes still come first (rule 7): each lane's open review fixes and its tester bugs below go before these.
+
+| Part | Lane | Size | Blocked by |
+|---|---|---|---|
+| KD-008: cut-off text in Analog clock M, Keep awake L, Now playing M and L | 2 | S | nothing |
+| KD-008: cut-off text in Next event | 3 | S | nothing |
+| KD-005: uninstall frees the PC's license spot when online (best effort, a few seconds at most, never blocks); the trial's day 5 reminder | 5 | M | whether the site API's deactivation is live; the reminder uses lane 4's toast |
+| Bell in the tray and its list; a toast when a Timer or Focus session ends; File shelf's dock tile and flyout | 4 | M each | Focus is lane 2's widget: lane 2 adds the one call that says a session ended |
+| Glass styles Prism, Frost and Solid next to Clear; the light or dark setting (Auto, Light, Dark, Match Windows) | 2 | M | Frost's blur must measure well (and plain blur is black on the CI runner); Auto's "follows the Scene and wallpaper" waits for those two |
+| Wallpapers: the library, the user's own folder, rotation | 3 | L | the owner's ruling on how a wallpaper is applied (below); the wallpaper pack |
+| Scenes: Alt+0 to Alt+7, each Scene's stored set, switching by app or by time, their Settings pages | 5 | XL | nothing to start; each stored part applies once its owner has built it |
+| Dock on the top, left and right edges; "hide when a window is in the way" | lead | L and M | where the Island goes when the dock is on the top edge |
+| KD-007 (pale bar on the dock's top edge) and the design job's text-fit check for KD-008 | lead | S each | nothing |
+
+Rules for these parts:
+- Wallpapers: until the owner gives the pack, use plain test pictures made in the repo (flat colours, gradients). Never put the real wallpapers in this public repo. Downloads come only from the release the owner named, checked against hashes (docs/wallpapers.md).
+- A wallpaper is a Windows setting. Until the owner rules, build the library, folder and rotation behind a setting that applies nothing to Windows, so no lane ships a change Kaleo makes on its own that isn't put back.
+- Settings pages: lane 5 owns the Settings window and its sidebar. Another lane writes its page as a component in its own folder (`src/glass/`, `src/wallpapers/`) and lane 5 mounts it.
+- Each new folder below is the lane's. Anything in a shared file (registry, IPC, tokens, window and taskbar core, settings keys) is a request to the lead, as above.
+
+New folders: lane 2 `src/glass/**`, `src-tauri/src/glass.rs`, `crates/core/src/glass.rs`; lane 3 `src/wallpapers/**`, `src-tauri/src/wallpapers.rs`, `crates/core/src/wallpapers.rs`; lane 5 `src/scenes/**`, `src-tauri/src/scenes.rs`, `crates/core/src/scenes.rs`. Lane 4's folders already cover the bell, toasts and the shelf. `src/styles/glass.css` stays the lead's: lane 2 asks for its changes.
+
 ## Not in a lane yet
 
 The lead keeps these until the owner assigns them: the dock and its apps (`src/dock/**` other than the registry files above, `src/menu`, `src/preview`, Peek), the tray and Control Center (`src/tray`, `src/control`, `src/clock`, `src/flyout`), Do Not Disturb and Warm screen (`src-tauri/src/{quiet,warm,tray,tray_icons,flyout}.rs`), Start search, Alt+Tab, keyboard shortcuts and jump lists.

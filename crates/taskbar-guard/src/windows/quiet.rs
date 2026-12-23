@@ -45,8 +45,16 @@ fn unavailable(err: &windows::core::Error) -> QuietError {
 /// `RPC_S_SERVER_UNAVAILABLE`: the object's server is gone for a moment.
 const SERVER_UNAVAILABLE: HRESULT = WIN32_ERROR(1722).to_hresult();
 
-/// How many times a call asks Windows for the object before it gives up.
+/// How many times a call asks Windows for the object before it gives up
+/// when its server didn't start in Windows' own two minutes.
 const TRIES: u32 = 2;
+
+/// How many times a call asks again while the object's server is gone for
+/// a moment. It restarts after a switch (seen in CI's own client, right
+/// after a helper's switch, and in the design job, whose dock read
+/// Windows' setting a second after the script switched it): four tries a
+/// second apart are what CI's own client needs.
+const TRIES_WHILE_RESTARTING: u32 = 4;
 
 /// How long a call waits before it asks again.
 const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
@@ -56,6 +64,16 @@ const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// minutes (`CO_E_SERVER_EXEC_FAILURE`), or was gone for a moment.
 fn not_reached(err: &windows::core::Error) -> bool {
     err.code() == CO_E_SERVER_EXEC_FAILURE || err.code() == SERVER_UNAVAILABLE
+}
+
+/// How many tries an error allows: a server that is restarting answers in
+/// a second or two, one that didn't start has already cost two minutes.
+fn tries_for(err: &windows::core::Error) -> u32 {
+    if err.code() == SERVER_UNAVAILABLE {
+        TRIES_WHILE_RESTARTING
+    } else {
+        TRIES
+    }
 }
 
 /// The object, asked for again once if Windows didn't hand it over. On the
@@ -69,7 +87,7 @@ fn settings() -> Result<IQuietHoursSettings, QuietError> {
         // interface is gone.
         match unsafe { CoCreateInstance(&CLSID_QUIET_HOURS_SETTINGS, None, CLSCTX_ALL) } {
             Ok(settings) => return Ok(settings),
-            Err(err) if tried < TRIES && not_reached(&err) => {
+            Err(err) if tried < tries_for(&err) && not_reached(&err) => {
                 tried += 1;
                 std::thread::sleep(TRY_AGAIN_AFTER);
             }
@@ -84,13 +102,24 @@ pub struct ShellQuietHours;
 
 impl QuietHours for ShellQuietHours {
     fn profile(&self) -> Result<String, QuietError> {
-        let settings = settings()?;
         let mut name = PWSTR::null();
-        // SAFETY: `name` is a valid out pointer; on success it holds a
-        // string the callee allocated with the COM allocator.
-        unsafe { settings.get_UserSelectedProfile(&raw mut name) }
-            .ok()
-            .map_err(|err| unavailable(&err))?;
+        let mut tried = 1;
+        loop {
+            let settings = settings()?;
+            // SAFETY: `name` is a valid out pointer; on success it holds a
+            // string the callee allocated with the COM allocator.
+            match unsafe { settings.get_UserSelectedProfile(&raw mut name) }.ok() {
+                Ok(()) => break,
+                // The server went away between handing the object over and
+                // the read. A read changes nothing, so asking again is safe;
+                // a switch is never repeated this way.
+                Err(err) if err.code() == SERVER_UNAVAILABLE && tried < TRIES_WHILE_RESTARTING => {
+                    tried += 1;
+                    std::thread::sleep(TRY_AGAIN_AFTER);
+                }
+                Err(err) => return Err(unavailable(&err)),
+            }
+        }
         if name.is_null() {
             return Err(QuietError::Unavailable("no profile".to_owned()));
         }

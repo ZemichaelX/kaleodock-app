@@ -35,6 +35,19 @@ namespace KaleoCi {
                 || bytes.AsSpan().IndexOf(Encoding.Unicode.GetBytes(text)) >= 0;
         }
     }
+    public static class Holder {
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern IntPtr GetOpenClipboardWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [System.Runtime.InteropServices.DllImport("ole32.dll")] public static extern int OleFlushClipboard();
+        // The process whose window has the clipboard open: 0 for none, -1
+        // when it is open with no window.
+        public static long Pid() {
+            var hwnd = GetOpenClipboardWindow();
+            if (hwnd == IntPtr.Zero) return 0;
+            uint pid;
+            return GetWindowThreadProcessId(hwnd, out pid) == 0 ? -1 : pid;
+        }
+    }
 }
 '@
 
@@ -78,8 +91,41 @@ function Copy-Text([string]$Text, [string]$Format = '') {
     $data = New-Object Windows.Forms.DataObject
     $data.SetText($Text, [Windows.Forms.TextDataFormat]::UnicodeText)
     if ($Format) { $data.SetData($Format, $false, [IO.MemoryStream]::new([byte[]](0, 0, 0, 0))) }
-    [Windows.Forms.Clipboard]::SetDataObject($data, $true, 10, 100)
-    Write-Host "  copied$(if ($Format) { " with $Format" })"
+    # Another app may hold the clipboard open for a moment, as any app's copy
+    # can meet. Each failed try names who holds it: Kaleo holding it fails at
+    # once, since then other apps' copies would fail for users too.
+    $tries = 0
+    while ($true) {
+        try { [Windows.Forms.Clipboard]::SetDataObject($data, $true, 1, 0); break }
+        catch {
+            $tries++
+            $holder = Get-ClipboardHolder
+            Write-Host "  copy try $tries did not get the clipboard: $holder"
+            Assert ($holder -notlike 'Kaleo Dock*') "Kaleo Dock holds the clipboard open, so another app's copy failed: $holder"
+            if ($tries -ge 50) { throw "the clipboard stayed open for 5 s: $holder" }
+            Start-Sleep -Milliseconds 100
+        }
+    }
+    Write-Host "  copied$(if ($Format) { " with $Format" })$(if ($tries) { " after $tries tries" })"
+}
+
+# Who has the clipboard open: Kaleo Dock (the dock, its watchdog or one of
+# its web view processes), another process, or nobody by now.
+function Get-ClipboardHolder {
+    $id = [KaleoCi.Holder]::Pid()
+    if ($id -eq 0) { return 'nobody by the time it was asked' }
+    if ($id -lt 0) { return 'a window whose process could not be read' }
+    $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name)
+    $kaleo = @($all | Where-Object { $_.Name -like 'kaleo-*' } | ForEach-Object { $_.ProcessId })
+    $seen = @{}
+    $at = $all | Where-Object { $_.ProcessId -eq $id } | Select-Object -First 1
+    $name = if ($at) { $at.Name } else { 'gone' }
+    while ($at -and -not $seen[$at.ProcessId]) {
+        if ($kaleo -contains $at.ProcessId) { return "Kaleo Dock (process $id, $name)" }
+        $seen[$at.ProcessId] = $true
+        $at = $all | Where-Object { $_.ProcessId -eq $at.ParentProcessId } | Select-Object -First 1
+    }
+    return "another process ($id, $name)"
 }
 
 # Every file under a folder that has the marker. A file that can't be read
@@ -145,8 +191,26 @@ try {
     Wait-Shown "$marker one"
     Assert (-not (Test-Shown "$marker before")) 'what was copied before the dock started should not be there'
 
+    # An app may promise a text and hand it over a moment later, as Office and
+    # .NET do. A dock that asks for it in between has the clipboard open until
+    # the app answers, and the app's copy fails. This thread answers nobody
+    # while it sleeps, as an app doesn't between two tries.
+    $promise = New-Object Windows.Forms.DataObject
+    $promise.SetText("$marker promised", [Windows.Forms.TextDataFormat]::UnicodeText)
+    [Windows.Forms.Clipboard]::SetDataObject($promise, $false, 50, 100)
+    [Threading.Thread]::Sleep(1000)
+    $holder = Get-ClipboardHolder
+    $flushed = [KaleoCi.Holder]::OleFlushClipboard()
+    Assert ($holder -notlike 'Kaleo Dock*') "Kaleo Dock holds the clipboard open while an app still owes its copy: $holder"
+    Assert ($flushed -eq 0) ("a copy handed over a second after it was promised should not fail (0x{0:X8}; the clipboard was held by $holder)" -f $flushed)
+    Wait-Shown "$marker promised"
+    Write-Host '  a copy handed over later works, and is kept'
+
     foreach ($format in 'ExcludeClipboardContentFromMonitorProcessing', 'CanIncludeInClipboardHistory') {
         Copy-Text "$marker secret $format" $format
+        # The dock reads a copy once the clipboard has been still for a moment
+        # (listen.rs: about 2 s at most): it has seen this one before the next.
+        Start-Sleep -Seconds 3
         # A text copied after it shows that Windows' word of it has come.
         Copy-Text "$marker after $format"
         Wait-Shown "$marker after $format"
@@ -156,7 +220,7 @@ try {
     Invoke-WidgetButton '^Pause$'
     Wait-Shown 'Paused'
     Copy-Text "$marker paused"
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 3
     Invoke-WidgetButton '^Resume$'
     Copy-Text "$marker resumed"
     Wait-Shown "$marker resumed"
