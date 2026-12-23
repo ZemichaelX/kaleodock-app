@@ -21,6 +21,23 @@ param(
 . "$PSScriptRoot\alongside.ps1"
 
 $results = [System.Collections.Generic.List[object]]::new()
+# The judge of "the taskbar is back" that doesn't ask Kaleo: a program of
+# its own that asks Windows what is on screen (TaskbarSeen.cs). Every case
+# ends with it, after the cleanup below.
+$script:TaskbarSeenExe = Join-Path $env:RUNNER_TEMP 'taskbar-seen.exe'
+& (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:exe "/out:$script:TaskbarSeenExe" (Join-Path $PSScriptRoot 'TaskbarSeen.cs') | Out-Host
+if (-not (Test-Path $script:TaskbarSeenExe)) { throw 'could not build taskbar-seen.exe' }
+# Waits up to $TimeoutMs for the taskbar to be seen on screen. Returns
+# what taskbar-seen.exe last said, and whether it was seen.
+function Wait-TaskbarSeen([int]$TimeoutMs = 20000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $said = & $script:TaskbarSeenExe
+        if ($LASTEXITCODE -eq 0) { return [pscustomobject]@{ Seen = $true; Said = "$said"; Ms = $clock.ElapsedMilliseconds } }
+        Start-Sleep -Milliseconds 250
+    } while ($clock.ElapsedMilliseconds -lt $TimeoutMs)
+    return [pscustomobject]@{ Seen = $false; Said = "$said"; Ms = $clock.ElapsedMilliseconds }
+}
 $smokeTests = @(
     'Clean quit restores the taskbar and the work area',
     'Killing the app (End task) restores the taskbar via the watchdog',
@@ -53,6 +70,14 @@ function Record-Once([string]$Name, [scriptblock]$Body) {
         Start-Sleep -Milliseconds 500
         if (Test-Path $script:Watchdog) {
             Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow
+        }
+        # Whatever the case asserted, it fails if the taskbar is not on
+        # screen once it has ended, as a program that doesn't ask Kaleo sees it.
+        $look = Wait-TaskbarSeen
+        Write-Host "taskbar-seen after the case: $($look.Said) ($($look.Ms) ms)"
+        if (-not $look.Seen) {
+            $results[$results.Count - 1] = [pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "the taskbar was not on screen after the case: $($look.Said)" }
+            Write-Host "::error::FAIL $Name : the taskbar was not on screen after the case: $($look.Said)"
         }
         $script:TtbStopped = $false
         # The next test runs alongside it again, whatever this one did, with
@@ -96,6 +121,8 @@ function Assert-Restored([bool]$ExpectAutoHide = $false) {
         throw "taskbar should be visible, auto-hide $ExpectAutoHide, journal gone: $(Get-TaskbarStatus $script:Watchdog | ConvertTo-Json -Compress)"
     }
     Assert (-not (Test-RunOnceArmed)) 'sign-in safety net should be removed after a restore'
+    $look = Wait-TaskbarSeen 5000
+    Assert $look.Seen "Kaleo says the taskbar is back, but it is not on screen: $($look.Said)"
 }
 
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
@@ -283,6 +310,51 @@ Record 'The dock shadow never takes a click' {
     Assert-Restored
 }
 
+
+Add-Type -Namespace KaleoCi -Name Freeze -MemberDefinition @'
+[DllImport("kernel32.dll")] public static extern System.IntPtr OpenProcess(uint access, bool inherit, uint pid);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(System.IntPtr handle);
+[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(System.IntPtr process);
+[DllImport("ntdll.dll")] public static extern int NtResumeProcess(System.IntPtr process);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint pid);
+'@
+# Explorer that doesn't act on the show for 10 s (frozen, as when it hangs):
+# the dock is ended with the taskbar hidden, and Explorer only gets the
+# show when it answers again. Until the taskbar is seen on screen nothing
+# may count the restore as done: the journal and the sign-in safety net
+# stay the whole time. Then it must come back and the restore finish.
+Record 'Explorer frozen for 10 s when the dock ends: the journal and safety net stay until the taskbar is seen' {
+    $since = Get-LogLength
+    $run = Start-Dock $dock
+    Assert-Hidden
+    $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+    $explorerPid = 0
+    [void][KaleoCi.Freeze]::GetWindowThreadProcessId($tray, [ref]$explorerPid)
+    $explorer = [KaleoCi.Freeze]::OpenProcess(0x0800, $false, $explorerPid) # PROCESS_SUSPEND_RESUME
+    Assert ($explorer -ne [IntPtr]::Zero) 'could open Explorer to freeze it'
+    $journal = Join-Path $script:DataDir 'taskbar-journal.json'
+    $gone = @()
+    try {
+        [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Stop-Process -Id $run.Process.Id -Force
+        while ($clock.ElapsedMilliseconds -lt 9500) {
+            if (-not (Test-Path $journal)) { $gone += "journal at $($clock.ElapsedMilliseconds) ms" }
+            if (-not (Test-RunOnceArmed)) { $gone += "safety net at $($clock.ElapsedMilliseconds) ms" }
+            if ($gone.Count) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $said = & $script:TaskbarSeenExe
+        Write-Host "while Explorer was frozen: $said"
+    } finally {
+        [void][KaleoCi.Freeze]::NtResumeProcess($explorer)
+        [void][KaleoCi.Freeze]::CloseHandle($explorer)
+    }
+    Assert ($gone.Count -eq 0) "the restore was counted as done while the taskbar was not on screen: $($gone -join ', ') gone"
+    Assert-Restored
+    Write-Host "watchdog: $((Get-ChildItem (Join-Path $script:DataDir 'logs') -Filter 'watchdog*' -ErrorAction SilentlyContinue | Get-Content -Tail 12) -join ' | ')"
+    Assert-KeysGivenBack $since $false
+}
 
 Record 'Killing the app (End task) restores the taskbar via the watchdog' {
     $since = Get-LogLength

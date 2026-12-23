@@ -90,6 +90,10 @@ fn verify_restore() {
                 warn!(want, live, ?saved, "auto-hide did not hold; set it again");
                 false
             }
+            Ok(Verify::NotShown) => {
+                warn!("the taskbar is not on screen; asked again, not verified yet");
+                false
+            }
             // Nothing left to verify.
             Ok(Verify::Clean | Verify::Hidden) => return,
             Err(err) => {

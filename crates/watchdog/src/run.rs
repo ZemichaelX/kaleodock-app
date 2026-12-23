@@ -15,7 +15,7 @@ use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
-    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
+    GuardError, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore, Shown,
     TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
@@ -23,7 +23,7 @@ use windows::Win32::System::Threading::{
     CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
 };
 
-use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS, Settle, SettleStep};
+use crate::{Command, RESTORE_ATTEMPTS, RESTORE_RETRY_DELAY_MS, Settle, SettleStep, ShowRetry};
 
 /// Watchdog log: small, it only records restores.
 const LOG_MAX_BYTES: u64 = 128 * 1024;
@@ -295,6 +295,10 @@ fn restore_unless_running(
         match result {
             Ok(report) => {
                 log(&format!("{reason}; restored ({report:?})"));
+                if !matches!(report.shown, Shown::Visible { .. }) && !wait_until_seen(reason) {
+                    restore_quiet_unless_running(reason, quiet_wait);
+                    return ExitCode::FAILURE;
+                }
                 return match report.autohide_restored_to {
                     None => {
                         restore_quiet_unless_running(reason, quiet_wait);
@@ -322,6 +326,54 @@ fn restore_unless_running(
     }
     restore_quiet_unless_running(reason, quiet_wait);
     ExitCode::FAILURE
+}
+
+/// After a restore that did not see the primary taskbar on screen (Explorer
+/// busy, restarting, or not acting on the show yet): looks again and asks
+/// again, with a growing gap, for at least [`ShowRetry::AT_LEAST`]. The
+/// journal and the sign-in safety net stay until it is seen. False if it
+/// never was. Each look holds the instance lock, so a dock that starts
+/// meanwhile is not undone; once one runs, the taskbar is its to manage.
+fn wait_until_seen(reason: &str) -> bool {
+    log(&format!(
+        "{reason}; the taskbar is not on screen yet; the journal and the sign-in \
+         safety net stay until it is"
+    ));
+    let mut retry = ShowRetry::default();
+    let mut asked = 0u32;
+    while let Some(gap) = retry.next_gap() {
+        std::thread::sleep(gap);
+        let held = match instance::try_claim() {
+            Ok(Some(lock)) => Some(lock),
+            Ok(None) => {
+                log("a copy started before the taskbar was seen; it manages the taskbar now");
+                return true;
+            }
+            Err(_) => None,
+        };
+        let seen = guard().seen_now();
+        drop(held);
+        if seen {
+            log(&format!(
+                "{reason}; the taskbar is on screen after {} ms more (asked again {asked} times)",
+                retry.waited().as_millis()
+            ));
+            return true;
+        }
+        asked += 1;
+        if asked.is_power_of_two() {
+            log(&format!(
+                "{reason}; the taskbar is still not on screen after {} ms more; asked again",
+                retry.waited().as_millis()
+            ));
+        }
+    }
+    log(&format!(
+        "ERROR: {reason}; the taskbar was not seen on screen in {} s; the journal and the \
+         sign-in safety net stay, so the next start or sign-in shows it",
+        retry.waited().as_secs()
+    ));
+    false
 }
 
 /// Applies the exit rule to Do Not Disturb (Kaleo's own automatic change
@@ -422,6 +474,10 @@ fn verify_restore() -> ExitCode {
                     "WARNING: auto-hide did not hold: the user's setting is {want}, \
                      Explorer had {live}, saved {saved:?}; set it again"
                 ));
+                false
+            }
+            Ok(Verify::NotShown) => {
+                log("WARNING: the taskbar is not on screen; asked again, not verified yet");
                 false
             }
             // Already verified, or a dock hid the taskbar again.

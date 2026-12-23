@@ -4,7 +4,7 @@
 //! net through `--restore`.
 
 pub use taskbar_guard::QuietCall;
-pub use taskbar_guard::settle::{Settle, SettleStep};
+pub use taskbar_guard::settle::{Settle, SettleStep, ShowRetry};
 
 /// What the watchdog was asked to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
