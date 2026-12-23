@@ -709,7 +709,7 @@ try {
             try {
                 Write-Host "strip $Label (screen rows from the dock window's top, $($script:frame.Left),$($script:frame.Top)):"
                 for ($y = 0; $y -lt 12; $y++) {
-                    $cols = foreach ($x in @(0, 1, 3, 8, 16, [int]($w / 4), [int]($w / 2), $w - 17, $w - 9, $w - 4, $w - 2, $w - 1)) { "$x`:$(Format-Colour $bitmap.GetPixel($x, $y))" }
+                    $cols = foreach ($x in @(0, 1, 3, 8, 16, [int]($w / 4), [int]($w / 2), ($w - 17), ($w - 9), ($w - 4), ($w - 2), ($w - 1))) { "$x`:$(Format-Colour $bitmap.GetPixel($x, $y))" }
                     Write-Host "  y+$y $($cols -join ' ')"
                 }
                 $script:pngs++
