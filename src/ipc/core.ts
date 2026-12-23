@@ -15,6 +15,8 @@ import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { FocusTimers } from "../island/timer";
+import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note } from "../notifications/types";
 import { physical } from "../island/shape";
@@ -1039,6 +1041,9 @@ export const tauriToastCore: ToastCore = {
   leave: () => commands.toastLeave(),
 };
 
+/** The Focus timers as the Island reads and acts on them: lane 2's own functions. */
+const focusTimers: FocusTimers = { runningEntry, entry, addMinute, toggle };
+
 /** The Island: what plays, and its window shown or hidden. */
 export const tauriIslandCore: IslandCore = {
   agenda: {
@@ -1087,6 +1092,10 @@ export const tauriIslandCore: IslandCore = {
     volume: (percent) => commands.setVolume(percent),
     quietOff: () => commands.setQuiet(false),
     quietOn: () => commands.setQuiet(true),
+    // Lane 2's Focus timers, by their own functions: the Island shows a
+    // paused one, acts on them (+1 min, pause), and names each by its
+    // widget, as the widget itself does when it tells its end.
+    timers: focusTimers,
     panel: (open) => commands.islandPanel(open),
     onPanelClosed: (listener) =>
       events.islandPanelClosed.listen(() => {
