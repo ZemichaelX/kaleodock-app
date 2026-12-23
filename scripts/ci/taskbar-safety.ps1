@@ -1053,6 +1053,30 @@ Record 'Auto-hide on is kept: menu Quit, twice' {
     }
 }
 
+# KD-080: another program (a backup, a scan) holding the journal at the
+# moment of a Quit once made the restore call it damaged and switch the
+# user's auto-hide off for good. Held with no sharing through the Quit and
+# 3 s more: the taskbar must come back, auto-hide must stay on meanwhile,
+# and once it is free the watchdog finishes the restore.
+Record 'Auto-hide on is kept: the journal held at Quit, twice (KD-080)' {
+    Test-AutoHideKept 'a Quit with the journal held' {
+        param($run)
+        $path = Join-Path $script:DataDir 'taskbar-journal.json'
+        $held = [System.IO.File]::Open($path, 'Open', 'Read', 'None')
+        try {
+            $since = Get-LogLength
+            Stop-Dock $dock $run.Process
+            Assert (Wait-Until -TimeoutMs 5000 -What 'the taskbar back' -Condition { Test-TaskbarVisible }) 'the taskbar should come back with its journal held'
+            Start-Sleep -Seconds 3
+            Assert (Get-TaskbarAutoHide) 'auto-hide should stay on while the journal is held'
+            Assert (Test-Path $path) 'the journal should stay while it is held'
+            Assert ((Read-LogSince $since) -match "the restore journal is there but can't be read") 'the dock should say why it left auto-hide alone'
+        } finally {
+            $held.Dispose()
+        }
+    }
+}
+
 Record 'Auto-hide on is kept: the watchdog restores after a crash, twice' {
     Test-AutoHideKept 'a crash' {
         param($run)

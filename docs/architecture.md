@@ -1233,7 +1233,16 @@ The rules in `taskbar-guard`:
    Otherwise the restored taskbar is back but hidden, and the screen's edge
    looks empty. The setting is not touched, and if the pointer is on the
    taskbar when the 3 s end, Explorer hides it as usual.
-6. A corrupt journal restores to a pinned, visible taskbar.
+6. A corrupt journal (read, and not JSON or of an unknown version)
+   restores to a pinned, visible taskbar. A journal that is there but
+   can't be read (another program holding it) is not corrupt (KD-080):
+   every read of it tries again for up to 1 s (`read_patiently`), and if
+   it still can't be read the restore shows the taskbar, leaves auto-hide
+   alone, keeps the journal and the safety net, and fails
+   (`JournalUnreadable`), so the watchdog tries again, for at least a
+   minute, until it can. A hide refuses to start on one, as the live
+   setting may be one an earlier run set. Before, a journal held for a
+   moment at a Quit switched the user's auto-hide off for good.
 7. Restorers skip if a Kaleo Dock instance is running (it owns
    `Local\KaleoDock.Instance`), so a late watchdog can't undo a new instance.
    They hold the lock while they restore, so a new instance can't start

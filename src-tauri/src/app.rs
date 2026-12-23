@@ -105,6 +105,10 @@ fn verify_restore() {
                 warn!("the taskbar is not on screen; asked again, not verified yet");
                 false
             }
+            Ok(Verify::Unreadable) => {
+                warn!("the taskbar journal can't be read just now; auto-hide left as it is");
+                false
+            }
             // Nothing left to verify.
             Ok(Verify::Clean | Verify::Hidden) => return,
             Err(err) => {

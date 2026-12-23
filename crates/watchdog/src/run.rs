@@ -637,6 +637,10 @@ fn verify_restore() -> Outcome {
                 log("WARNING: the taskbar is not on screen; asked again, not verified yet");
                 false
             }
+            Ok(Verify::Unreadable) => {
+                log("WARNING: the taskbar journal can't be read just now; auto-hide left as it is");
+                false
+            }
             // Already verified, or a dock hid the taskbar again.
             Ok(Verify::Clean) => return Outcome::Done,
             // Holding the restores' turn and the instance lock, a hidden
@@ -699,6 +703,7 @@ fn print_status() -> ExitCode {
         JournalRead::Valid(journal) if journal.restored => "restored",
         JournalRead::Valid(_) => "present",
         JournalRead::Corrupt => "corrupt",
+        JournalRead::Unreadable => "unreadable",
     };
     let quiet_journal = match QuietStore::in_dir(&paths::data_dir()).read() {
         QuietRead::Missing => "missing",
