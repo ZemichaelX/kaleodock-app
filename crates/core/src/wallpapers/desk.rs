@@ -87,13 +87,17 @@ impl Desk {
     }
 
     /// The picture that `scene` shows now. A folder that is gone or empty,
-    /// or a file deleted from the PC, gives way to the Scene's own.
+    /// or a file deleted from the PC, gives way to the Scene's own. For the
+    /// desktop there is none then: what is up stays.
     #[must_use]
     pub fn up(&self, scene: Scene) -> Option<PathBuf> {
         let shown = match self.settings().shown(&self.library, scene)? {
             Shown::Library(one) => self.file(one),
             Shown::Folder(_) => self.folder_picture(),
         };
+        if scene == Scene::Desktop {
+            return shown;
+        }
         shown.or_else(|| self.file(self.library.own(scene)?))
     }
 
@@ -314,7 +318,8 @@ mod tests {
     #[test]
     fn every_scene_has_a_picture_from_the_start() {
         let bench = Bench::new();
-        for scene in Scene::ALL {
+        assert_eq!(bench.desk.up(Scene::Desktop), None);
+        for scene in Scene::SCENES {
             let own = bench.desk.library.own(scene).unwrap();
             assert_eq!(bench.up(scene), own.file(Shape::Wide).file);
         }

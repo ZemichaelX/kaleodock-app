@@ -1,7 +1,37 @@
 # Wallpapers: what ships and what downloads
 
-Status: decided by the owner on PR 6. Nothing is built yet; it lands with
-the Scenes step, once the owner attaches the 76-wallpaper pack.
+Status: decided by the owner on PR 6; how one reaches Windows on 23 Dec
+2026. The library, the user's own folder and the page are built, on made-up
+pictures. No Scene changes the wallpaper until the watchdog can put it back.
+
+## What Kaleo changes in Windows, and what goes back
+
+Through Windows' documented `IDesktopWallpaper` only
+(`crates/core/src/wallpapers/back.rs`, tested on every OS;
+`back/windows.rs` makes the calls).
+
+- **Picked for the desktop**, from the library or the user's own folder: the
+  user's change. It stays after quit, and Kaleo never sets one by itself. A
+  library wallpaper is copied to `Pictures\Kaleo Dock` first, so Windows
+  never points at a file the uninstaller deletes; the next pick deletes the
+  copy before it.
+- **Shown by a Scene**: Kaleo's change. Before the first one, a journal
+  (`%LOCALAPPDATA%\KaleoDock\wallpapers\wallpaper-journal.json`) keeps each
+  connected screen's file, the position, the background colour and the
+  slideshow. It goes back at Alt+0, at quit and at the next start; after a
+  crash and at uninstall by the watchdog. Kaleo never changes the
+  background colour, so that is kept but never written back.
+- **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
+  by screen, and is what the next put-back returns to. A folder on the
+  desktop stops turning once another wallpaper is picked in Windows.
+- **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
+  call for (the slideshow has one), and a picture whose file is gone. Kaleo
+  asks before the first Scene; "Keep mine" leaves the wallpaper out of all
+  Scenes. If the user goes on, the last Spotlight picture comes back, or for
+  a file that is gone another screen's picture or the background colour.
+  Windows documents no way to ask whether Spotlight is on, so Kaleo reads
+  the choice Settings keeps (`BackgroundType` 3, in the user's
+  `Explorer\Wallpapers` key) and writes nothing there.
 
 ## What the installer carries
 
@@ -40,7 +70,7 @@ one release of their own, separate from the installer's releases:
   thumbnail strip filling in as they land.
 - A picked wallpaper that is not on disk yet downloads at once, with a
   progress ring on its thumbnail. Until it lands the Scene keeps its 01.
-- Files go to `%LOCALAPPDATA%\Kaleo Dock\wallpapers\<id>.<ext>`.
+- Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<id>.<ext>`.
   Uninstall removes the folder.
 - Nothing downloads in the background, on a metered connection or with
   battery saver on, unless the user picks a wallpaper.

@@ -48,7 +48,7 @@ function withFolder(
     ...sampleWallpapers,
     folder: { ...folder, ...change },
     scenes: sampleWallpapers.scenes.map((one) =>
-      one.scene === "desktop" ? { ...one, id: null } : one,
+      one.scene === "desktop" ? { ...one, folder: true } : one,
     ),
   };
 }
@@ -117,6 +117,33 @@ describe("the Wallpapers page", () => {
     });
   });
 
+  it("says that the desktop has the user's own until one is picked", async () => {
+    await open();
+    expect(screen.getByText("Your desktop has what you chose in Windows.")).toBeTruthy();
+    expect(screen.queryAllByRole("button", { pressed: true })).toEqual([]);
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("keeps the user's wallpaper out of the Scenes", async () => {
+    const { core } = await open();
+    fireEvent.click(screen.getByRole("radio", { name: "Night" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Scenes change the wallpaper" }));
+    expect(core.change).toHaveBeenCalledWith({ inScenes: false });
+  });
+
+  it.each([
+    ["spotlight", /only you can turn it on again/],
+    ["fileGone", /isn’t on this PC any more/],
+  ] as const)("asks before a Scene replaces it: %s", async (asks, why) => {
+    const { core, tell } = await open();
+    expect(screen.queryByText("Let Scenes change your wallpaper?")).toBeNull();
+    tell({ ...sampleWallpapers, asks });
+    expect(screen.getByText(why)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    fireEvent.click(screen.getByRole("button", { name: "Let Scenes change it" }));
+    expect(core.change.mock.calls).toEqual([[{ inScenes: false }], [{ inScenes: true }]]);
+  });
+
   it("sets how the folder turns", async () => {
     const { core } = await open(withFolder());
     expect(screen.getByText("dunes.jpg")).toBeTruthy();
@@ -131,10 +158,10 @@ describe("the Wallpapers page", () => {
 
   it.each([
     ["reading", "Reading the folder."],
-    ["gone", "This folder isn’t there now. Your desktop shows its own wallpaper until it’s back."],
+    ["gone", "This folder isn’t there now. The picture that’s up stays until it’s back."],
     [{ pictures: { count: 1, online: 0 } }, "1 picture."],
     [{ pictures: { count: 24, online: 3 } }, "24 pictures. 3 more are only in the cloud, so left out."],
-    [{ pictures: { count: 0, online: 0 } }, "No JPG, PNG or BMP pictures here. Your desktop shows its own wallpaper."],
+    [{ pictures: { count: 0, online: 0 } }, "No JPG, PNG or BMP pictures here. The picture that’s up stays."],
   ] as const)("says how the folder is doing: %j", async (state, text) => {
     await open(withFolder({ state, picture: null }));
     expect(screen.getByRole("status").textContent).toBe(text);
