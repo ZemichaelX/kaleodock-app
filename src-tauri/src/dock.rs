@@ -1058,7 +1058,7 @@ impl DockController {
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
-        crate::island::area_changed(area, placed.glass, placed.scale);
+        crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
 
