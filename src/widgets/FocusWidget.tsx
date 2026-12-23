@@ -4,11 +4,13 @@ import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import { shortTimeFormatter } from "../tray/clock";
 import { IconButton } from "./IconButton";
+import type { SessionEnded } from "../notifications/types";
 import type { Focus, Phase } from "./focus";
 import {
   keyOf,
   ROUNDS,
   choose,
+  endsOf,
   hoursMinutes,
   left,
   load,
@@ -31,9 +33,10 @@ interface FocusWidgetProps {
   /** For tests and the design shots: a fixed state and time. */
   focus?: Focus;
   now?: number;
+  /** A round or a break ran out by itself: the core posts its toast. */
+  onEnded?: ((session: SessionEnded) => void) | undefined;
 }
 
-/** The widget's timer, saved on every change. */
 /** Widget `id`'s timer, kept in storage and in step with the dock's tile of it. */
 export function useFocus(
   id: number,
@@ -61,6 +64,29 @@ export function useFocus(
     });
   };
   return [fixed ?? focus, change];
+}
+
+/**
+ * Tells each round and break that runs out by itself, as it does: one wait to
+ * its end, none while the timer is paused. What ended before the page was
+ * there is not told. The Island tells the same ends, and the core posts one
+ * toast for both.
+ */
+function useEnded(id: number, focus: Focus, onEnded: ((session: SessionEnded) => void) | undefined) {
+  useEffect(() => {
+    if (!onEnded) return undefined;
+    const now = Date.now();
+    const waits = endsOf(focus)
+      .filter(({ at }) => at > now)
+      .map(({ phase, minutes, at }) =>
+        window.setTimeout(() => {
+          onEnded({ kind: phase, key: `focus:${String(id)}`, minutes, endedAt: at });
+        }, at - now),
+      );
+    return () => {
+      for (const wait of waits) window.clearTimeout(wait);
+    };
+  }, [id, focus, onEnded]);
 }
 
 /** The time now, moving on every second while it runs and can be seen. */
@@ -180,8 +206,10 @@ export function FocusWidget({
   calendar,
   focus: fixed,
   now: fixedNow,
+  onEnded,
 }: FocusWidgetProps) {
   const [stored, change] = useFocus(id, fixed);
+  useEnded(id, stored, fixed ? undefined : onEnded);
   const now = useNow(running(stored), fixedNow);
   const focus = settle(stored, now);
   const time = useMemo(
