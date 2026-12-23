@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
-import type { MediaButton, NowPlayingView } from "../ipc/bindings";
+import { lookAttributes } from "../design/look";
+import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
@@ -192,6 +193,15 @@ export interface IslandCore extends IslandSourcesCore {
   live: (live: boolean) => Promise<void>;
   /** The window was shown or hidden (a full-screen app, or nothing live). */
   onShown: (listener: (shown: boolean) => void) => Promise<() => void>;
+  /**
+   * The Island's own look: the tone of what is behind it on screen, and
+   * whether that patch needs the guard fill. The Island sits over other
+   * programs' windows, so the dock's tone (from the wallpaper) is not its
+   * own. Without it the page keeps the tone the window was given.
+   */
+  onLook?: (listener: (look: GlassLook) => void) => Promise<() => void>;
+  /** The page has drawn with the look it was last told: the window may show. */
+  lookDrawn?: () => Promise<void>;
   /** The hover level's controls. Without them the Island only shows. */
   controls?: IslandControls;
 }
@@ -433,6 +443,43 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  * it again, unchanged, when it has forgotten the surface (the screen's
  * scale changed).
  */
+/**
+ * The look the core picked from what is behind the Island. Each one is
+ * drawn (the attributes are on the root and a frame has passed) before the
+ * core hears of it, because a show waits for that: the Island never shows
+ * in one tone and turns to another.
+ */
+function useLook(core: IslandCore): GlassLook | null {
+  const [look, setLook] = useState<GlassLook | null>(null);
+  const { onLook, lookDrawn } = core;
+  useEffect(() => {
+    if (!onLook) return;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onLook((next) => {
+      if (live) setLook(next);
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onLook]);
+  useEffect(() => {
+    if (!look || !lookDrawn) return;
+    // After the frame that carries it.
+    const frame = requestAnimationFrame(() => {
+      void lookDrawn().catch(() => undefined);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+    };
+  }, [look, lookDrawn]);
+  return look;
+}
+
 function useShown(core: IslandCore) {
   const [state, setState] = useState({ shown: true, told: 0 });
   useEffect(() => {
@@ -702,6 +749,7 @@ export function Island({
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
   const { shown, told } = useShown(core);
+  const look = useLook(core);
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
@@ -1800,6 +1848,7 @@ export function Island({
   return (
     <div
       className="island"
+      {...(look ? lookAttributes(look) : {})}
       role="group"
       aria-label={label}
       data-shown={shown}
