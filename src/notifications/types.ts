@@ -78,3 +78,30 @@ export const SOURCE_NAME: Record<Source, string> = {
   trial: "Kaleo Dock",
   alarm: "Alarm",
 };
+
+/** One line of the Notifications widget (crates/core/src/notifications.rs, WidgetRow). */
+export interface WidgetRow {
+  /** What to send back to clear it. */
+  key: ItemKey;
+  /** The app's name, or a Kaleo source's. */
+  app: string;
+  /** One of Kaleo's sources, or null for a Windows app. */
+  source: Source | null;
+  /** What the app's own icon is read by; empty for Kaleo's own and for an app without an id. */
+  appId: string;
+  title: string;
+  body: string;
+  /** When it was posted, ms since 1970. */
+  atMs: number;
+}
+
+/** The Notifications widget, as its faces draw it. */
+export interface WidgetView {
+  access: "allowed" | "denied";
+  /** Do Not Disturb is on. */
+  quiet: boolean;
+  /** When Do Not Disturb ends by itself, where Kaleo knows; else null. */
+  quietUntilMs: number | null;
+  /** Every notification that waits, newest first. */
+  rows: WidgetRow[];
+}

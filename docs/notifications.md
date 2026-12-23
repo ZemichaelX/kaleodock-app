@@ -113,6 +113,38 @@ On this branch `app.rs` only logs the last two, and nothing calls the first two,
 | `src/main.tsx`, `src/ipc/{core,bindings}.ts` | The `?view=toast` view, loaded only by the toast's window; `tauriToastCore` |
 | `src-tauri/src/shortcut.rs` | Win+Alt+D goes to a toast that shows first, then on to the dock |
 
+## The Notifications widget (Figma 332:37556)
+
+The notifications that wait, on the desktop and in the dock: S is the count and the first three apps, M the latest two and which apps the rest are from, L the latest four with Clear all and a line when Do Not Disturb holds alerts. The dock tile is the bell and the count.
+
+- **It is not a live mirror.** Windows is read when a face comes into sight (Kaleo starts, the widget is added, the desktop is uncovered, the dock tile's flyout opens) and after Clear all. Never on a timer, never as notifications arrive: that is the live mirroring that waits for the signed installer. Between reads the widget shows what the last read found.
+- **Kaleo's own show at once**, since they are ours: a change of them asks for the view again without a new read of Windows.
+- **Only with notification access on.** With it off, every size says "Windows notifications show here once access is on." with a button to Windows' own page. Kaleo never flips the switch. Kaleo's own are not listed then either; the bell's list has them.
+- **"7 new" is every notification that waits**: what Windows held at the last read plus Kaleo's own. It is what the lines and the "more" add up to in the design (four and "3 more", two and "5 more").
+- **Clear all** clears what the widget held when it was pressed, all of it and nothing else: the lines it lists and the ones it only counts, in Windows' Notification Center too (as Windows' own close button does, one by one). A notification that reached Windows after the widget's last read is not cleared unseen. Then Windows is read again.
+- **Times** are written the user's way: the time for one of today's, the day ("11 Dec") for an older one.
+- **Icons.** An app's own icon is read by Windows' id for the app (`aumid:` and its AppUserModelID), through the same reader the Quick launcher uses. An app without an id, or whose icon can't be read, shows the first letter of its name. Kaleo's own show their Kitset icon.
+- **Do Not Disturb** has an end to name ("until 22:00") only where Kaleo knows one. Today nothing gives one (`quiet_until_ms` is `None`), so the line reads "Do Not Disturb holds alerts". Smart moments' quiet hours can fill it once they are in.
+- **Nothing is stored or logged.** What the last read found is held in memory (`HELD` in `src-tauri/src/notifications.rs`) and replaced by the next read. The log has counts only: `notifications: the widget was read access=… read=… count=…`.
+
+Where it is: the view and its rules in `crates/core/src/notifications.rs` (`WidgetView`, `Store::widget`); the read in `src-tauri/src/notifications.rs` (`widget(read)`); the faces in `src/notifications/NotificationsWidget.tsx` (`NotificationsWidget`, `NotificationsDockTile`, `useNotifications`), on the local widgets' sheet and parts.
+
+### What is left, in shared files (lane 2 and the lead)
+
+Nothing shows in the app until these are placed:
+
+| What | Where | Note |
+|---|---|---|
+| The widget's kind, its sizes (S, M, L), that it docks, its place in the library | the widgets' registry | Its name is "Notifications", its icon `bell`. |
+| `notifications_widget(read: bool) -> WidgetView` (async: Windows can take a moment) | IPC | Calls `notifications::widget(read)`. The view mirrors `kaleo_core::notifications::WidgetView` and `WidgetRow`; `src/notifications/types.ts` has them for the page. |
+| Clear all | IPC | The existing `dismiss_notifications(keys)`; the page sends the keys it held. |
+| The access button | IPC | The existing `open_notification_access`. |
+| An event for `Told::Widget` | `app.rs`, IPC | To every page that shows the widget; the page's core calls its `onChanged` listener. Today `app.rs` ignores it. |
+| `apps.icon(id)` | the page's core | The Quick launcher's reader; the rows' `appId` is already in its form. |
+| `pnpm kitset` | after the dock imports `NotificationsDockTile` | The bell is in the later set today; the dock is start-up code. |
+
+The page's core is `NotificationsWidgetCore` in `NotificationsWidget.tsx`: `read(fresh)`, `onChanged`, `clear(keys)`, `openAccess`, `apps`.
+
 ## Decisions
 
 - **Clear all clears Windows' notifications too.** It is what the button says, and what Windows' own does. A group's close does the same for that app.
