@@ -146,9 +146,13 @@ pub fn ending() {
     ENDED.store(true, Ordering::SeqCst);
 }
 
-/// An ended run may have left a Scene's, and no Scene is on.
+/// The app starts with no Scene on: an ended run may have left a Scene's,
+/// or a question that nobody has answered.
 pub fn left_over() {
-    if owes(&journal_dir()) {
+    let unanswered = run()
+        .as_ref()
+        .is_some_and(|run| run.desk.picks.settings.unanswered());
+    if unanswered || owes(&journal_dir()) {
         ask(Do::Scene);
     }
 }
@@ -315,7 +319,7 @@ fn in_scene(keeper: &Walls) {
     }
     let Some(file) = file else {
         back(keeper);
-        with_run(|run| run.asks = None);
+        still_asks(keeper);
         // The desktop's folder may have turned meanwhile.
         turned(keeper);
         return;
@@ -334,15 +338,35 @@ fn in_scene(keeper: &Walls) {
         if let Ok(shown) = shown {
             ask = run.desk.picks.settings.asks_now(shown);
         }
-        run.asks = match shown {
-            Ok(Shown::Asks(trouble)) => Some(trouble),
-            _ => None,
-        };
+        if let Ok(Shown::Asks(trouble)) = shown {
+            run.asks = Some(trouble);
+        } else if !run.desk.picks.settings.unanswered() {
+            run.asks = None;
+        }
         run.refused = shown.is_err();
     });
     if let (true, Ok(Shown::Asks(trouble))) = (ask, shown) {
         ask_user(trouble);
     }
+}
+
+/// No Scene has the wallpaper. A question that nobody has answered stays on
+/// the pages; after a restart Windows says again what it is about.
+fn still_asks(keeper: &Walls) {
+    let (unanswered, known) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        (run.desk.picks.settings.unanswered(), run.asks)
+    };
+    let asks = unanswered
+        .then(|| known.or_else(|| keeper.trouble().ok().flatten()))
+        .flatten();
+    with_run(|run| {
+        // One that was answered meanwhile is over.
+        run.asks = asks.filter(|_| run.desk.picks.settings.unanswered());
+    });
 }
 
 /// Asks the user once. The pages have the question too, in more words, for
