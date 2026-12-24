@@ -6,6 +6,8 @@ import type { SceneName, ScenesCore, ScenesView, SceneWhen } from "./core";
 import { SCENES, sceneTile } from "./core";
 import { followScene } from "./follow";
 import { ScenesPage } from "./ScenesPage";
+import type { WallpapersView } from "../wallpapers/core";
+import { sampleWallpapers } from "../wallpapers/sample";
 import { spoken } from "./WhenRows";
 
 const order: SceneName[] = ["focus", "game", "stream", "chill", "night", "code", "create"];
@@ -42,9 +44,14 @@ function fakeCore(view: ScenesView) {
   return { core, heard };
 }
 
-async function open(view = desktop) {
-  const fake = fakeCore(view);
-  render(<ScenesPage core={fake.core} dark={false} />);
+async function open(view = desktop, asks: WallpapersView["asks"] = null) {
+  const wallpapers = {
+    read: () => Promise.resolve({ ...sampleWallpapers, asks }),
+    listen: () => Promise.resolve(() => undefined),
+    change: vi.fn(),
+  };
+  const fake = { ...fakeCore(view), wallpapers };
+  render(<ScenesPage core={fake.core} wallpapers={wallpapers} dark={false} />);
   await act(async () => {
     await Promise.resolve();
   });
@@ -66,6 +73,18 @@ describe("Settings > Scenes", () => {
       "CodeAlt+6",
       "CreateAlt+7",
     ]);
+  });
+
+  it("asks about a wallpaper that can't come back, where Scenes are turned on", async () => {
+    const { wallpapers } = await open(desktop, "spotlight");
+    expect(screen.getByText("Let Scenes change your wallpaper?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    expect(wallpapers.change).toHaveBeenCalledWith({ inScenes: false });
+  });
+
+  it("asks nothing about the wallpaper otherwise", async () => {
+    await open();
+    expect(screen.queryByText("Let Scenes change your wallpaper?")).toBeNull();
   });
 
   it("turns a Scene on, and shows it on once the core says so", async () => {

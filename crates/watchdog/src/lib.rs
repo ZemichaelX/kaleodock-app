@@ -1,7 +1,8 @@
 //! The watchdog: a tiny separate process whose only job is to bring the
 //! taskbar back when Kaleo Dock ends without doing it itself (crash, kill,
 //! End task, panic). It also serves the uninstaller and the sign-in safety
-//! net through `--restore`.
+//! net through `--restore`. Once the taskbar is back it also puts back what
+//! else Kaleo itself changed: Do Not Disturb and a Scene's wallpaper.
 
 pub use taskbar_guard::QuietCall;
 pub use taskbar_guard::settle::{Settle, SettleStep, ShowRetry};
@@ -26,6 +27,9 @@ pub enum Command {
     /// its answer printed as JSON. The app never makes these calls itself
     /// (see `taskbar_guard::QuietCall`).
     Quiet(QuietCall),
+    /// Internal, run by the watchdog once the taskbar is back: puts back the
+    /// user's own wallpaper after a dock that ended with a Scene's up.
+    Wallpaper,
     /// Internal, run by the app's hang detector: print the call stack of
     /// one of the app's threads (`pid`, `tid`), one frame per line.
     Stack { pid: u32, tid: u32 },
@@ -39,6 +43,9 @@ pub struct UsageError(pub String);
 
 pub const USAGE: &str = "kaleo-watchdog --restore | --status";
 
+/// The command line of [`Command::Wallpaper`].
+pub const WALLPAPER_RESTORE: &str = "--wallpaper-restore-after-end";
+
 /// Parses the command line (without the program name).
 pub fn parse(args: &[String]) -> Result<Command, UsageError> {
     let flag = args.first().map(String::as_str);
@@ -46,6 +53,7 @@ pub fn parse(args: &[String]) -> Result<Command, UsageError> {
         (Some("--restore"), 1) => Ok(Command::Restore),
         (Some("--status"), 1) => Ok(Command::Status),
         (Some("--forget-accounts"), 1) => Ok(Command::ForgetAccounts),
+        (Some(WALLPAPER_RESTORE), 1) => Ok(Command::Wallpaper),
         (Some("--spawn"), 3) => {
             let (pid, created) = parse_target(&args[1], &args[2])?;
             Ok(Command::Spawn { pid, created })
@@ -86,6 +94,8 @@ mod keys;
 pub mod run;
 #[cfg(windows)]
 mod stack;
+#[cfg(windows)]
+mod wallpaper;
 
 #[cfg(test)]
 mod tests {
@@ -132,6 +142,10 @@ mod tests {
             Ok(Command::Quiet(QuietCall::Check))
         );
         assert_eq!(
+            parse(&args(&["--wallpaper-restore-after-end"])),
+            Ok(Command::Wallpaper)
+        );
+        assert_eq!(
             parse(&args(&["--stack", "42", "7"])),
             Ok(Command::Stack { pid: 42, tid: 7 })
         );
@@ -145,6 +159,7 @@ mod tests {
         assert!(parse(&args(&["--watch", "1"])).is_err());
         assert!(parse(&args(&["--nope"])).is_err());
         assert!(parse(&args(&["--quiet-set"])).is_err());
+        assert!(parse(&args(&["--wallpaper-restore-after-end", "now"])).is_err());
         assert!(parse(&args(&["--stack", "42"])).is_err());
         assert!(parse(&args(&["--stack", "42", "4294967296"])).is_err());
     }

@@ -16,7 +16,8 @@ use windows::Win32::UI::Shell::{
     SHCreateShellItemArrayFromShellItem, SHGetIDListFromObject, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
+    SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -82,14 +83,29 @@ impl WindowsWalls {
                 .any(|screen| !same(&screen.file, &every)))
     }
 
-    /// Windows' slideshow, while one is on.
+    /// Windows' slideshow, while one is on. For a moment after one has ended
+    /// Windows still says that it is on, and refuses to say which.
     fn slides(&self) -> io::Result<Option<Slides>> {
+        let start = Instant::now();
+        loop {
+            match self.slides_now() {
+                Err(_) if start.elapsed() < TAKES => std::thread::sleep(LOOK_EVERY),
+                read => return read,
+            }
+        }
+    }
+
+    fn has_slides(&self) -> io::Result<bool> {
         // SAFETY: a plain getter on a live object.
         let state = unsafe { self.0.GetStatus() }?;
-        if state.0 & DSS_SLIDESHOW.0 == 0 {
+        Ok(state.0 & DSS_SLIDESHOW.0 != 0)
+    }
+
+    fn slides_now(&self) -> io::Result<Option<Slides>> {
+        if !self.has_slides()? {
             return Ok(None);
         }
-        // SAFETY: as above.
+        // SAFETY: a plain getter on a live object.
         let list = unsafe { self.0.GetSlideshow() }?;
         // SAFETY: a plain getter on a live list.
         let count = unsafe { list.GetCount() }?;
@@ -120,6 +136,8 @@ impl WindowsWalls {
 
 impl Walls for WindowsWalls {
     fn read(&self) -> io::Result<Background> {
+        // First: one that is ending has no picture for a screen yet.
+        let slides = self.slides()?;
         // Another process may have ended in the middle of a change. One that
         // never comes is as good as none.
         until(|| Ok(!self.changing()?))?;
@@ -128,14 +146,18 @@ impl Walls for WindowsWalls {
         // SAFETY: as above.
         let colour = unsafe { self.0.GetBackgroundColor() }?;
         let (screens, detached) = self.screens()?;
-        Ok(Background {
+        let kind = kind();
+        let mut now = Background {
             screens,
             detached,
             position: position.0,
             colour: colour.0,
-            slides: self.slides()?,
-            spotlight: spotlight(),
-        })
+            slides,
+            spotlight: kind == Some(SPOTLIGHT),
+            plain: kind == Some(PLAIN),
+        };
+        now.name_gone(&last_given().unwrap_or_default());
+        Ok(now)
     }
 
     fn show(&self, screen: Option<&str>, file: &str) -> io::Result<()> {
@@ -145,7 +167,7 @@ impl Walls for WindowsWalls {
             .map_or(PCWSTR::null(), |id| PCWSTR(id.as_ptr()));
         // SAFETY: both strings outlive the call; no id means every screen.
         unsafe { self.0.SetWallpaper(id, &HSTRING::from(file)) }?;
-        came(until(|| Ok(!self.changing()?))?)
+        came(until(|| Ok(!self.has_slides()? && !self.changing()?))?)
     }
 
     fn show_colour(&self) -> io::Result<()> {
@@ -238,11 +260,15 @@ fn listed(items: &[String]) -> io::Result<IShellItemArray> {
     Ok(list?)
 }
 
-/// Whether Windows Spotlight changes the wallpaper. Windows documents no way
-/// to ask, so this reads the choice Settings keeps, and changes nothing. A
-/// Windows that keeps it elsewhere reads as no.
-fn spotlight() -> bool {
-    const SPOTLIGHT: u32 = 3;
+/// A colour alone, as Settings numbers it.
+const PLAIN: u32 = 1;
+/// Windows Spotlight.
+const SPOTLIGHT: u32 = 3;
+
+/// Which kind of background the user chose in Settings. Windows documents no
+/// way to ask, so this reads what Settings keeps, and changes nothing. None
+/// for a Windows that keeps it elsewhere.
+fn kind() -> Option<u32> {
     let mut kind = 0_u32;
     let mut bytes = 4_u32;
     // SAFETY: `kind` and `bytes` are locals that outlive the call, and
@@ -258,7 +284,28 @@ fn spotlight() -> bool {
             Some(&raw mut bytes),
         )
     };
-    read == ERROR_SUCCESS && kind == SPOTLIGHT
+    (read == ERROR_SUCCESS).then_some(kind)
+}
+
+/// The last picture Windows was given for every screen, also once its file
+/// is gone. Empty for a colour alone.
+fn last_given() -> io::Result<String> {
+    const LONGEST: u32 = 1024;
+    let mut path = [0_u16; LONGEST as usize];
+    // SAFETY: `path` is a local with as much room as the call is told, and
+    // Windows ends what it writes there with a NUL.
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETDESKWALLPAPER,
+            LONGEST,
+            Some(path.as_mut_ptr().cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }?;
+    let end = path.iter().position(|one| *one == 0).unwrap_or(0);
+    Ok(String::from_utf16_lossy(
+        path.get(..end).unwrap_or_default(),
+    ))
 }
 
 /// A string the shell gave us, freed.

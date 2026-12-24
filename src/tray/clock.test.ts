@@ -35,6 +35,13 @@ describe("clockFormatter", () => {
     expect([plain.head, plain.seconds, plain.tail]).toEqual(["21:27", "", ""]);
   });
 
+  it("has shorter forms of the date for a side dock, each with the day", () => {
+    const short = (locale: string) => clockFormatter({ locale, hour12: false, seconds: false })(at).short;
+    expect(short("en-GB")).toEqual(["Sat 5", "Sat 5", "S 5", "5"]);
+    expect(short("zh-CN")).toEqual(["周六 5日", "周六 5", "六 5", "5"]);
+    expect(short("ar-SA-u-ca-gregory")[2]).toBe("س ٥");
+  });
+
   it("follows a 12-hour regional format", () => {
     const format = clockFormatter({ locale: "en-US", hour12: true, seconds: false });
     expect(format(at).time).toMatch(/^9:27\sPM$/);

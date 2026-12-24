@@ -37,19 +37,82 @@ pub struct Switches {
     pub quiet_to: u16,
 }
 
+type Fields = serde_json::Map<String, serde_json::Value>;
+
+/// A switch at `key`: its default where the file has none, and where what
+/// it has is not a switch (`whole` is then cleared).
+fn switch_at(fields: &Fields, key: &str, default: bool, whole: &mut bool) -> bool {
+    match fields.get(key) {
+        None => default,
+        Some(serde_json::Value::Bool(on)) => *on,
+        Some(_) => {
+            *whole = false;
+            default
+        }
+    }
+}
+
+/// A time of day at `key`, in minutes after midnight: its default where
+/// the file has none, and where what it has is not a minute of the day.
+fn minute_at(fields: &Fields, key: &str, default: u16, whole: &mut bool) -> u16 {
+    let Some(value) = fields.get(key) else {
+        return default;
+    };
+    match value.as_u64().and_then(|minute| u16::try_from(minute).ok()) {
+        Some(minute) if minute < 1440 => minute,
+        _ => {
+            *whole = false;
+            default
+        }
+    }
+}
+
+/// A moment in ms since 1970 at `key`, or none.
+fn moment_at(fields: &Fields, key: &str, whole: &mut bool) -> Option<u64> {
+    match fields.get(key) {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => value.as_u64().or_else(|| {
+            *whole = false;
+            None
+        }),
+    }
+}
+
 impl Switches {
+    /// The names the switches are kept under.
+    const KEYS: [&'static str; 5] = [
+        "meetingFocus",
+        "pauseOnCall",
+        "quietHours",
+        "quietFrom",
+        "quietTo",
+    ];
+
     /// The switches in `text`, or `None` when it is not switches: the
     /// file is damaged, which is not the same as the user having switched
     /// nothing (`crate::kept`). A switch a file lacks is its default.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
         // An object and nothing else: a list would otherwise read as the
         // defaults, one by one.
-        let value: serde_json::Value = serde_json::from_str(text).ok()?;
-        value
-            .is_object()
-            .then(|| serde_json::from_value(value).ok())
-            .flatten()
+        Some(Self::from_fields(value.as_object()?, &mut true))
+    }
+
+    /// The switches among `fields`, each read by itself: one that is not
+    /// what its place takes (a word where a switch is, a time past the
+    /// day's end) costs only itself. Its default stands, `whole` is
+    /// cleared, and the others are the user's (KD-130: one such value
+    /// used to cost every switch).
+    fn from_fields(fields: &Fields, whole: &mut bool) -> Self {
+        let default = Self::default();
+        Self {
+            meeting_focus: switch_at(fields, "meetingFocus", default.meeting_focus, whole),
+            pause_on_call: switch_at(fields, "pauseOnCall", default.pause_on_call, whole),
+            quiet_hours: switch_at(fields, "quietHours", default.quiet_hours, whole),
+            quiet_from: minute_at(fields, "quietFrom", default.quiet_from, whole),
+            quiet_to: minute_at(fields, "quietTo", default.quiet_to, whole),
+        }
     }
 }
 
@@ -98,11 +161,44 @@ impl Kept {
     /// (`crate::kept`).
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
+        Self::parse_each(text).map(|(kept, _)| kept)
+    }
+
+    /// What `text` keeps, value by value, and whether every value in it
+    /// was understood. One that was not costs only itself: its default
+    /// stands and the rest are the user's (KD-130). A name this build
+    /// does not know (a newer build's) is not understood either, and is
+    /// left out. `None` only when `text` is not this file at all.
+    #[must_use]
+    pub fn parse_each(text: &str) -> Option<(Self, bool)> {
         let value: serde_json::Value = serde_json::from_str(text).ok()?;
-        value
-            .is_object()
-            .then(|| serde_json::from_value(value).ok())
-            .flatten()
+        let fields = value.as_object()?;
+        let mut whole = true;
+        let switches = Switches::from_fields(fields, &mut whole);
+        let turned_down = match fields.get("turnedDown") {
+            None => TurnedDown::default(),
+            Some(serde_json::Value::Object(down)) => {
+                whole &= down.keys().all(|key| key == "meeting" || key == "night");
+                TurnedDown {
+                    meeting: moment_at(down, "meeting", &mut whole),
+                    night: moment_at(down, "night", &mut whole),
+                }
+            }
+            Some(_) => {
+                whole = false;
+                TurnedDown::default()
+            }
+        };
+        whole &= fields
+            .keys()
+            .all(|key| key == "turnedDown" || Switches::KEYS.contains(&key.as_str()));
+        Some((
+            Self {
+                switches,
+                turned_down,
+            },
+            whole,
+        ))
     }
 
     /// As it is kept.
@@ -163,9 +259,15 @@ pub enum Event {
         minute: u16,
         meeting: Option<Meeting>,
     },
-    /// Do Not Disturb as Windows has it now. Sent at start and on every
-    /// change, whoever made it.
+    /// Do Not Disturb as Windows has it now, with every ask of Kaleo's
+    /// answered. Sent at start and on every change, whoever made it.
     Quiet(bool),
+    /// Do Not Disturb as Windows had it while an ask of Kaleo's was still
+    /// on its way there: the answer to an earlier ask, read late. It is
+    /// noted and nothing is read into it, neither that the last ask has
+    /// landed nor that the user switched by hand; [`Event::Quiet`] follows
+    /// once Windows has answered the last ask (KD-106).
+    QuietOnTheWay(bool),
     /// The mic or the camera turned on (`true`) or both are off.
     Call(bool),
     /// Something plays (`true`) or nothing does. Sent on every change.
@@ -201,6 +303,25 @@ pub struct Said {
     pub title: String,
     pub body: String,
     pub buttons: Vec<Button>,
+}
+
+impl Event {
+    /// What a piece of news about Do Not Disturb is: `on` as Windows had
+    /// it when `handed` of Kaleo's own asks had been handed on to it, read
+    /// when `made` asks have been made. With an ask made but not handed on
+    /// it is the answer to an earlier ask read late: what Windows had on
+    /// the way, not where it ends up and not the user's hand. The news
+    /// comes again once the last ask is answered (KD-106: three changes
+    /// before Windows' first answer was read could leave Do Not Disturb
+    /// on).
+    #[must_use]
+    pub fn news(on: bool, handed: u64, made: u64) -> Self {
+        if handed < made {
+            Self::QuietOnTheWay(on)
+        } else {
+            Self::Quiet(on)
+        }
+    }
 }
 
 /// What the caller does.
@@ -240,8 +361,10 @@ pub struct Moments {
     meeting: Option<Meeting>,
     /// Do Not Disturb as Windows last said. `None` until it has.
     quiet: Option<bool>,
-    /// What Kaleo asked for and Windows has not confirmed yet.
-    asked: Option<Asked>,
+    /// What Kaleo last asked for and Windows has not confirmed yet. Only
+    /// the last wish: an ask replaces the one before it, as it does on
+    /// its way to Windows.
+    asked: Option<bool>,
     /// Do Not Disturb is on because Kaleo turned it on, and the user has
     /// not switched it since.
     ours: bool,
@@ -256,16 +379,6 @@ pub struct Moments {
     /// Kaleo's last switch did not land.
     missed: bool,
     player: Player,
-}
-
-/// What Kaleo asked Windows for and has no answer to yet.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Asked {
-    on: bool,
-    /// An earlier ask of Kaleo's for the other value was still unanswered
-    /// when this one was made: Windows may yet say that one landed. That
-    /// is Kaleo's own doing arriving late, not the user's hand (KD-106).
-    earlier: bool,
 }
 
 /// The call and the music, for "Pause music when a call starts".
@@ -331,36 +444,18 @@ impl Moments {
                 self.settle(&mut actions);
             }
             Event::Quiet(on) => {
-                let echo = self.asked.is_some_and(|asked| asked.on == on);
                 let changed = self.quiet.is_some_and(|was| was != on);
                 self.quiet = Some(on);
-                if echo {
-                    self.asked = None;
+                let asked = self.asked.take();
+                if asked == Some(on) {
                     self.missed = false;
-                } else if let Some(Asked {
-                    on: wanted,
-                    earlier: true,
-                }) = self.asked
-                {
-                    // Kaleo's own earlier ask landing late: a moment
-                    // began and ended before Windows answered to its
-                    // beginning. Not the user's hand. What Kaleo wants
-                    // now is asked for once more, in case the first time
-                    // was dropped while Windows was still busy; asked
-                    // twice, it lands once.
-                    self.asked = Some(Asked {
-                        on: wanted,
-                        earlier: false,
-                    });
-                    actions.push(Action::SetQuiet(wanted));
-                    return actions;
                 } else if changed {
-                    // Not what Kaleo asked for: the user switched it by
-                    // hand. It is theirs from here.
-                    self.asked = None;
+                    // Not what Kaleo asked for, and not what Windows had:
+                    // the user switched it by hand. It is theirs from
+                    // here.
                     self.missed = false;
                     self.hand_over();
-                } else if self.asked.take().is_some() {
+                } else if asked.is_some() {
                     // Windows settled on what it had: Kaleo's switch did
                     // not land (Windows was busy with another switch, or
                     // did not answer). It is Kaleo's doing only if it is
@@ -372,6 +467,12 @@ impl Moments {
                     return actions;
                 }
                 self.settle(&mut actions);
+            }
+            Event::QuietOnTheWay(on) => {
+                // What Windows showed on the way to Kaleo's last ask.
+                // Kept, so that the answer to that ask is compared with
+                // what Windows really had before it.
+                self.quiet = Some(on);
             }
             Event::KeptByScene => {
                 self.asked = None;
@@ -456,7 +557,7 @@ impl Moments {
     /// Do Not Disturb is on, or about to be: what Kaleo asked for counts
     /// before Windows has confirmed it.
     fn is_on(&self) -> bool {
-        self.asked.map(|asked| asked.on).or(self.quiet) == Some(true)
+        self.asked.or(self.quiet) == Some(true)
     }
 
     fn holds_meeting(&self) -> bool {
@@ -510,12 +611,7 @@ impl Moments {
 
     fn ask(&mut self, on: bool, actions: &mut Vec<Action>) {
         self.missed = false;
-        // The ask before this one, for the other value, has no answer
-        // yet: its answer may still come, after this ask.
-        let earlier = self
-            .asked
-            .is_some_and(|asked| asked.on != on || asked.earlier);
-        self.asked = Some(Asked { on, earlier });
+        self.asked = Some(on);
         actions.push(Action::SetQuiet(on));
     }
 
@@ -528,7 +624,7 @@ impl Moments {
         let meeting = self.holds_meeting();
         let wanted = meeting || self.holds_hours();
         // What it is, or is about to be.
-        let on = self.asked.map_or(quiet, |asked| asked.on);
+        let on = self.asked.unwrap_or(quiet);
         if wanted && !on {
             self.ours = true;
             self.ask(true, actions);
@@ -699,15 +795,15 @@ mod tests {
             })
         );
         assert_eq!(Switches::parse("{}"), Some(Switches::default()));
-        for damaged in [
-            "",
-            "{\"meetingFocus\": fal",
-            "null",
-            "[]",
-            "{\"quietFrom\":\"late\"}",
-        ] {
+        for damaged in ["", "{\"meetingFocus\": fal", "null", "[]"] {
             assert_eq!(Switches::parse(damaged), None, "{damaged}");
         }
+        // A value that is not understood is not a damaged file: it costs
+        // only itself (KD-130).
+        assert_eq!(
+            Switches::parse("{\"quietFrom\":\"late\"}"),
+            Some(Switches::default())
+        );
     }
 
     const HOUR: u64 = 3_600_000;
@@ -918,57 +1014,97 @@ mod tests {
         // The user sets the hours to end now, before Windows answered.
         assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
         // Windows answers to the beginning: on. That is Kaleo's own ask
-        // landing late, not the user's hand. Off is asked for once more,
-        // in case the first time was dropped while Windows was busy.
-        assert_eq!(quiet(&moments.on(Event::Quiet(true))), [false]);
+        // landing while the off is still on its way: not the user's
+        // hand, and not the end of the matter.
+        assert!(moments.on(Event::QuietOnTheWay(true)).is_empty());
         assert_eq!(moments.until(), None);
-        // It lands; nothing more is asked.
+        // The off lands; nothing more is asked.
         assert!(moments.on(Event::Quiet(false)).is_empty());
         // And the next night is not taken for one the user left.
         assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
     }
 
-    /// Windows' Do Not Disturb as the app reaches it: one call at a time,
-    /// each answered some time later. A switch asked for while one waits
-    /// is kept as the last one wanted and sent after the answer (the
-    /// app's `quiet.rs`), or, as it was before KD-106, dropped.
+    /// Windows' Do Not Disturb as the app reaches it (its `tray.rs` and
+    /// `quiet.rs`). An ask goes into a queue to the tray's thread, which
+    /// hands it on: one call at a time is with Windows, and a switch asked
+    /// for while one waits is kept as the last one wanted and sent after
+    /// the answer. What Windows then has is news for the moments only
+    /// when nothing more is waiting, and that news goes into a queue too.
+    /// Each piece of news says how many asks the tray's thread had handed
+    /// on when it was made.
+    #[derive(Default)]
     struct Windows {
         on: bool,
+        /// Asks made, and those the tray's thread has handed on.
+        made: u64,
+        handed: u64,
+        to_tray: std::collections::VecDeque<bool>,
         waiting: Option<bool>,
         wanted: Option<bool>,
-        keeps_the_last: bool,
+        news: std::collections::VecDeque<(bool, u64)>,
+        /// Windows turns down every switch from here on (it is busy, or
+        /// its service is away).
+        refuses: bool,
     }
 
     impl Windows {
-        fn set(&mut self, on: bool) {
+        fn ask(&mut self, actions: &[Action]) {
+            for on in quiet(actions) {
+                self.made += 1;
+                self.to_tray.push_back(on);
+            }
+        }
+
+        /// The tray's thread takes the next ask.
+        fn hand_on(&mut self) {
+            let Some(on) = self.to_tray.pop_front() else {
+                return;
+            };
+            self.handed += 1;
             if self.waiting.is_none() {
                 self.waiting = Some(on);
-            } else if self.keeps_the_last {
+            } else {
                 self.wanted = Some(on);
             }
         }
 
-        /// The call that waits is answered. What the moments are then
-        /// told: nothing while another switch is sent at once, else the
-        /// state as it is.
-        fn answer(&mut self) -> Option<bool> {
-            self.on = self.waiting.take()?;
+        /// The call that waits is answered. News only when no other
+        /// switch is sent at once.
+        fn answer(&mut self) {
+            let Some(on) = self.waiting.take() else {
+                return;
+            };
+            if !self.refuses {
+                self.on = on;
+            }
             self.waiting = self.wanted.take();
-            self.waiting.is_none().then_some(self.on)
+            if self.waiting.is_none() {
+                self.news.push_back((self.on, self.handed));
+            }
+        }
+
+        /// The moments read the next piece of news, as the app passes it
+        /// on: with an ask of Kaleo's still on its way when it is read, it
+        /// is only what Windows had on the way.
+        fn read(&mut self, moments: &mut Moments) {
+            let Some((on, handed)) = self.news.pop_front() else {
+                return;
+            };
+            let actions = moments.on(Event::news(on, handed, self.made));
+            self.ask(&actions);
+        }
+
+        fn idle(&self) -> bool {
+            self.to_tray.is_empty() && self.waiting.is_none() && self.news.is_empty()
         }
     }
 
-    fn act(windows: &mut Windows, actions: &[Action]) {
-        for on in quiet(actions) {
-            windows.set(on);
-        }
-    }
-
-    /// A run of quiet hours beginning and ending and Windows answering,
-    /// in an order drawn from `seed`. Nobody switches by hand. Returns
-    /// whether Do Not Disturb is off once the hours are over and Windows
-    /// has answered everything.
-    fn ends_off(seed: u64, keeps_the_last: bool) -> bool {
+    /// A run of quiet hours beginning and ending, asks reaching Windows,
+    /// Windows answering and the moments reading its news, in an order
+    /// drawn from `seed`. Nobody switches by hand. Returns whether Do Not
+    /// Disturb is off, and Kaleo knows it, once the hours are over and
+    /// everything has been answered and read.
+    fn ends_off(seed: u64) -> bool {
         let mut state = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
         let mut draw = |upto: u64| {
             state = state
@@ -976,49 +1112,148 @@ mod tests {
                 .wrapping_add(1_442_695_040_888_963_407);
             (state >> 33) % upto
         };
-        let mut windows = Windows {
-            on: false,
-            waiting: None,
-            wanted: None,
-            keeps_the_last,
-        };
+        let mut windows = Windows::default();
         // An afternoon with Do Not Disturb off: nothing is asked yet.
         let mut moments = afternoon();
-        for _ in 0..(4 + draw(8)) {
-            match draw(3) {
-                0 => act(&mut windows, &moments.on(clock(22 * 60, None))),
-                1 => act(&mut windows, &moments.on(clock(7 * 60, None))),
-                _ => {
-                    if let Some(on) = windows.answer() {
-                        act(&mut windows, &moments.on(Event::Quiet(on)));
-                    }
+        for _ in 0..(4 + draw(14)) {
+            match draw(5) {
+                0 => {
+                    let actions = moments.on(clock(22 * 60, None));
+                    windows.ask(&actions);
                 }
+                1 => {
+                    let actions = moments.on(clock(7 * 60, None));
+                    windows.ask(&actions);
+                }
+                2 => windows.hand_on(),
+                3 => windows.answer(),
+                _ => windows.read(&mut moments),
             }
         }
-        // The hours are over, and Windows answers all that is asked.
-        act(&mut windows, &moments.on(clock(7 * 60, None)));
-        for _ in 0..16 {
-            if let Some(on) = windows.answer() {
-                act(&mut windows, &moments.on(Event::Quiet(on)));
-            }
+        // The hours are over; everything is handed on, answered and read.
+        let actions = moments.on(clock(7 * 60, None));
+        windows.ask(&actions);
+        for _ in 0..64 {
+            windows.hand_on();
+            windows.answer();
+            windows.read(&mut moments);
         }
-        !windows.on && windows.waiting.is_none() && moments.until().is_none()
+        !windows.on && windows.idle() && moments.until().is_none() && !moments.missed()
     }
 
     #[test]
-    fn do_not_disturb_never_stays_on_after_a_moment_however_slowly_windows_answers() {
-        // KD-106: the tester's race, 52 runs of 13,038 left it on.
-        for keeps_the_last in [false, true] {
-            let left_on: Vec<u64> = (0..13_038)
-                .filter(|seed| !ends_off(*seed, keeps_the_last))
-                .collect();
-            assert!(
-                left_on.is_empty(),
-                "left on in {} of 13038 runs (keeps the last: {keeps_the_last}), first seeds {:?}",
-                left_on.len(),
-                &left_on[..left_on.len().min(5)]
-            );
-        }
+    fn do_not_disturb_never_stays_on_after_a_moment_however_late_windows_answers_are_read() {
+        // KD-106: the tester's race left it on in 52 of 13,038 runs, and
+        // with three changes before Windows' first answer was read in up
+        // to 40 of 60,000.
+        let left_on: Vec<u64> = (0..60_000).filter(|seed| !ends_off(*seed)).collect();
+        assert!(
+            left_on.is_empty(),
+            "left on in {} of 60000 runs, first seeds {:?}",
+            left_on.len(),
+            &left_on[..left_on.len().min(5)]
+        );
+    }
+
+    #[test]
+    fn an_off_by_hand_right_after_kaleos_on_landed_is_the_users_and_is_not_asked_again() {
+        // Night: Kaleo asks for on. It lands, and the user switches it off
+        // at once. The app says both, in that order.
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        // It is the user's: not put down as a switch that did not land,
+        // not asked again later that night, and kept as turned down.
+        assert!(!moments.missed());
+        assert!(moments.on(clock(23 * 60, None)).is_empty());
+        assert_eq!(moments.until(), None);
+        assert!(moments.turned_down(at(0, 23 * 60), 23 * 60).night.is_some());
+        // The next night Kaleo acts again.
+        assert!(moments.on(clock(7 * 60, None)).is_empty());
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    #[test]
+    fn an_off_with_no_word_of_kaleos_on_having_landed_reads_as_a_switch_that_did_not_land() {
+        // The same, but the app only says the off: by the state alone
+        // that is Windows not having switched. It is tried again, which
+        // is why the app says the on first when it knows it landed.
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        assert!(moments.missed());
+        assert_eq!(quiet(&moments.on(clock(22 * 60 + 1, None))), [true]);
+    }
+
+    #[test]
+    fn news_from_before_kaleos_last_ask_is_on_the_way_and_not_the_answer() {
+        // Two asks made, one handed on when the tray spoke.
+        assert_eq!(Event::news(true, 1, 2), Event::QuietOnTheWay(true));
+        assert_eq!(Event::news(false, 0, 3), Event::QuietOnTheWay(false));
+        // Every ask handed on: the answer. At start nothing was asked.
+        assert_eq!(Event::news(true, 2, 2), Event::Quiet(true));
+        assert_eq!(Event::news(false, 0, 0), Event::Quiet(false));
+    }
+
+    #[test]
+    fn three_changes_before_windows_first_answer_is_read_end_as_kaleo_last_asked() {
+        // The run that was left on. Night: on is asked, handed on and
+        // answered, but the answer waits to be read.
+        let mut windows = Windows::default();
+        let mut moments = afternoon();
+        let night = moments.on(clock(22 * 60, None));
+        windows.ask(&night);
+        windows.hand_on();
+        windows.answer();
+        // Morning, then night again, before that answer is read: off is
+        // asked, lands and is news too; on is asked again.
+        let morning = moments.on(clock(7 * 60, None));
+        windows.ask(&morning);
+        windows.hand_on();
+        windows.answer();
+        let night = moments.on(clock(22 * 60, None));
+        windows.ask(&night);
+        // The two answers are read late: "on", then "off". Neither is the
+        // user's hand, and neither says the last ask has landed.
+        windows.read(&mut moments);
+        windows.read(&mut moments);
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        // The last on lands and is read: Kaleo's own, still.
+        windows.hand_on();
+        windows.answer();
+        windows.read(&mut moments);
+        assert!(windows.on);
+        // So the morning turns it off.
+        let morning = moments.on(clock(7 * 60, None));
+        assert_eq!(quiet(&morning), [false]);
+    }
+
+    #[test]
+    fn a_switch_windows_turned_down_after_others_landed_is_tried_again_not_taken_for_the_users() {
+        // On is asked and lands; its answer is read late, after off was
+        // asked. Windows turns the off down and stays on.
+        let mut windows = Windows::default();
+        let mut moments = afternoon();
+        let night = moments.on(clock(22 * 60, None));
+        windows.ask(&night);
+        windows.hand_on();
+        windows.answer();
+        let morning = moments.on(clock(7 * 60, None));
+        windows.ask(&morning);
+        windows.read(&mut moments);
+        windows.refuses = true;
+        windows.hand_on();
+        windows.answer();
+        windows.read(&mut moments);
+        // Still on, and Kaleo knows its off did not land: it is not put
+        // down as the user's wish, and it is tried again.
+        assert!(windows.on);
+        assert!(moments.missed());
+        windows.refuses = false;
+        // The app looks again a little later, with the clock.
+        let again = moments.on(clock(7 * 60, None));
+        assert_eq!(quiet(&again), [false]);
     }
 
     #[test]
@@ -1171,9 +1406,80 @@ mod tests {
         // The switches are still at the top of the file.
         assert!(text.contains("\"meetingFocus\":true") && text.contains("\"turnedDown\":{"));
         assert_eq!(Kept::parse(&text), Some(kept));
-        for damaged in ["", "[]", "null", "{\"turnedDown\":7}"] {
+        for damaged in ["", "[]", "null", "7", "{\"meetingFocus\": tr"] {
             assert_eq!(Kept::parse(damaged), None, "{damaged}");
+            assert_eq!(Kept::parse_each(damaged), None, "{damaged}");
         }
+    }
+
+    #[test]
+    fn one_value_that_is_not_understood_costs_only_itself() {
+        // KD-130. The user has Focus for meetings off, Pause on a call on
+        // and quiet hours from 23:00; one value in the file is a word.
+        let text = r#"{"meetingFocus":false,"pauseOnCall":true,"quietHours":"maybe","quietFrom":1380,"quietTo":360}"#;
+        let (kept, whole) = Kept::parse_each(text).unwrap_or_default();
+        assert!(!whole);
+        assert_eq!(
+            kept.switches,
+            Switches {
+                meeting_focus: false,
+                pause_on_call: true,
+                // Its default: off.
+                quiet_hours: false,
+                quiet_from: 23 * 60,
+                quiet_to: 6 * 60,
+            }
+        );
+        // A time that is no time of day is its default; the switches stay.
+        let text = r#"{"pauseOnCall":true,"quietHours":true,"quietFrom":5000,"quietTo":"seven"}"#;
+        let (kept, whole) = Kept::parse_each(text).unwrap_or_default();
+        assert!(!whole);
+        assert!(kept.switches.pause_on_call && kept.switches.quiet_hours);
+        assert_eq!(
+            (kept.switches.quiet_from, kept.switches.quiet_to),
+            (22 * 60, 7 * 60)
+        );
+        // What was turned down is read by itself too.
+        let text = r#"{"quietHours":true,"turnedDown":7}"#;
+        let (kept, whole) = Kept::parse_each(text).unwrap_or_default();
+        assert!(!whole && kept.switches.quiet_hours);
+        assert_eq!(kept.turned_down, TurnedDown::default());
+        let text = r#"{"quietHours":true,"turnedDown":{"meeting":"soon","night":1700000000000}}"#;
+        let (kept, whole) = Kept::parse_each(text).unwrap_or_default();
+        assert!(!whole && kept.switches.quiet_hours);
+        assert_eq!(
+            kept.turned_down,
+            TurnedDown {
+                meeting: None,
+                night: Some(1_700_000_000_000),
+            }
+        );
+        // The same through the switches alone.
+        assert_eq!(
+            Switches::parse(r#"{"meetingFocus":1,"pauseOnCall":true}"#),
+            Some(Switches {
+                pause_on_call: true,
+                ..Switches::default()
+            })
+        );
+    }
+
+    #[test]
+    fn a_name_from_a_newer_build_is_not_understood_and_everything_else_is_read() {
+        let text = r#"{"meetingFocus":true,"focusOnLaunch":true,"turnedDown":{"night":null}}"#;
+        let (kept, whole) = Kept::parse_each(text).unwrap_or_default();
+        assert!(!whole);
+        assert!(kept.switches.meeting_focus);
+        // A file this build wrote itself is understood in full.
+        let own = Kept {
+            switches: all_on(),
+            turned_down: TurnedDown {
+                meeting: Some(START),
+                night: None,
+            },
+        };
+        assert_eq!(Kept::parse_each(&own.to_json()), Some((own, true)));
+        assert_eq!(Kept::parse_each("{}"), Some((Kept::default(), true)));
     }
 
     #[test]

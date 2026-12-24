@@ -16,9 +16,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use kaleo_core::shelf::{
-    Carry, Found, Glyph, Loaded, Shelf, ShelfView, carry, loaded, view as shelf_view,
-};
+use kaleo_core::kept::{Found as FileFound, KeptFile, Saved};
+use kaleo_core::shelf::{Carry, Found, Glyph, Shelf, ShelfView, carry, view as shelf_view};
 use kaleo_core::win::shelf::{Dragged, drag_out, picture};
 use tauri::AppHandle;
 use tracing::{info, warn};
@@ -27,29 +26,15 @@ struct Run {
     app: AppHandle,
     /// How the pages hear that the shelf changed.
     tell: fn(&AppHandle),
-    file: PathBuf,
     shelf: Shelf,
-    saving: Saving,
+    /// The shelf's file and what a save may do to it
+    /// (`kaleo_core::shelf::open`). `None` while the file could not be
+    /// read yet and is still being tried: what is parked meanwhile is
+    /// kept in memory and joined to it.
+    kept: Option<KeptFile>,
+    /// The last save did not reach the disk.
+    unsaved: bool,
 }
-
-/// Whether the shelf may be written to its file. The file is never
-/// written over unless it was read, was not there, or has been set aside
-/// under another name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Saving {
-    On,
-    /// The file could not be read yet and is being tried again. What is
-    /// parked meanwhile is kept in memory and joined to it.
-    Waiting,
-    /// The file could be neither read nor set aside. Nothing is written
-    /// while the dock runs, so the file stays as it is.
-    Off,
-}
-
-/// How often the file is tried again when it can't be read, and how long
-/// between tries: three seconds in all.
-const TRIES: u32 = 6;
-const BETWEEN_TRIES: std::time::Duration = std::time::Duration::from_millis(500);
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
 
@@ -68,133 +53,122 @@ fn now_ms() -> u64 {
         })
 }
 
-/// One read of the shelf's file.
-fn read_file(file: &Path) -> Loaded {
-    match std::fs::read_to_string(file) {
-        Ok(text) => loaded(Ok(&text)),
-        Err(err) => loaded(Err(err.kind())),
-    }
-}
-
-/// Moves a file that could not be read out of the way, under a name that
-/// says when, so nothing is written over it. True when it is out of the
-/// way.
-fn set_aside(file: &Path) -> bool {
-    let aside = file.with_extension(format!("set-aside-{}.json", now_ms()));
-    match std::fs::rename(file, &aside) {
-        Ok(()) => {
-            warn!("shelf: its file could not be read and was set aside beside it");
-            true
-        }
-        Err(err) => {
-            warn!(%err, "shelf: its file could not be read or set aside; nothing is saved this run");
-            false
-        }
-    }
-}
-
 /// Loads the shelf from its file. `tell` is how the pages hear of a
 /// change. Called once at start-up.
 ///
 /// Only a file that is not there is an empty shelf. One that is there
-/// and can't be read just now is tried again for a few seconds, off this
-/// thread; one that is not a shelf this build knows, or still can't be
-/// read after that, is set aside under another name. It is never written
-/// over.
+/// and can't be read just now is tried again for three seconds, off this
+/// thread. Still held then, it is left alone for this run: nothing is
+/// written over it and it is not renamed, so the next start reads it
+/// (KD-131). One that is not a shelf this build knows, damaged or from a
+/// newer version, is kept beside itself as a copy before a save writes a
+/// new one.
 pub fn start(app: &AppHandle, tell: fn(&AppHandle)) {
     let file = taskbar_guard::paths::data_dir().join("shelf.json");
-    let (shelf, saving) = match read_file(&file) {
-        Loaded::Shelf(shelf) => (shelf, Saving::On),
-        Loaded::SetAside => (
-            Shelf::default(),
-            if set_aside(&file) {
-                Saving::On
-            } else {
-                Saving::Off
-            },
-        ),
-        Loaded::TryAgain => (Shelf::default(), Saving::Waiting),
+    let first = std::fs::read(&file);
+    let waits = first
+        .as_ref()
+        .is_err_and(|err| err.kind() != std::io::ErrorKind::NotFound);
+    let (kept, shelf) = if waits {
+        (None, Shelf::default())
+    } else {
+        let (kept, shelf) = kaleo_core::shelf::open(file.clone(), first);
+        (Some(kept), shelf)
     };
-    info!(files = shelf.entries().len(), ?saving, "shelf: loaded");
+    info!(
+        files = shelf.entries().len(),
+        found = ?kept.as_ref().map(KeptFile::found),
+        "shelf: loaded"
+    );
+    if kept.as_ref().map(KeptFile::found) == Some(FileFound::Damaged) {
+        warn!(
+            "shelf: its file is not a shelf this build knows; kept aside as a copy when the shelf is next saved"
+        );
+    }
     *run() = Some(Run {
         app: app.clone(),
         tell,
-        file: file.clone(),
         shelf,
-        saving,
+        kept,
+        unsaved: false,
     });
-    if saving == Saving::Waiting {
+    if waits {
+        let again = file.clone();
         let spawned = std::thread::Builder::new()
             .name("shelf-load".into())
-            .spawn(move || try_again(&file));
+            .spawn(move || try_again(again));
         if let Err(err) = spawned {
-            warn!(%err, "shelf: no thread to try its file again; nothing is saved this run");
+            warn!(%err, "shelf: no thread to try its file again; it is left alone for this run");
+            let held = Err(std::io::Error::from(std::io::ErrorKind::WouldBlock));
             if let Some(run) = run().as_mut() {
-                run.saving = Saving::Off;
+                run.kept = Some(kaleo_core::shelf::open(file, held).0);
             }
         }
     }
 }
 
-/// The file could not be read at start-up: tries again for a few seconds.
-/// Read, it is joined with what was parked meanwhile. Still unreadable,
-/// it is set aside.
-fn try_again(file: &Path) {
-    let mut read = Loaded::TryAgain;
-    for _ in 0..TRIES {
-        std::thread::sleep(BETWEEN_TRIES);
-        read = read_file(file);
-        if read != Loaded::TryAgain {
-            break;
-        }
-    }
+/// The file could not be read at start-up: tries again for three seconds.
+/// Read, it is joined with what was parked meanwhile. Still held, it is
+/// left alone for this run.
+fn try_again(file: PathBuf) {
+    let read = kaleo_core::patient::read_at_start(&file);
+    let (kept, saved) = kaleo_core::shelf::open(file, read);
     let told = {
         let mut guard = run();
         let Some(run) = guard.as_mut() else {
             return;
         };
-        match read {
-            Loaded::Shelf(saved) => {
-                let parked = !run.shelf.entries().is_empty();
+        let parked = !run.shelf.entries().is_empty();
+        match kept.found() {
+            FileFound::Held => {
+                warn!(
+                    "shelf: its file is held by another program; left alone for this run, nothing is saved"
+                );
+            }
+            FileFound::Damaged => {
+                warn!(
+                    "shelf: its file is not a shelf this build knows; kept aside as a copy when the shelf is next saved"
+                );
+            }
+            FileFound::Missing | FileFound::Read | FileFound::Partly => {
                 run.shelf = saved.joined(&run.shelf);
-                run.saving = Saving::On;
                 info!(
                     files = run.shelf.entries().len(),
                     "shelf: its file was read on a later try"
                 );
-                if parked {
-                    save(run);
-                }
             }
-            Loaded::TryAgain | Loaded::SetAside => {
-                if set_aside(file) {
-                    run.saving = Saving::On;
-                    if !run.shelf.entries().is_empty() {
-                        save(run);
-                    }
-                } else {
-                    run.saving = Saving::Off;
-                }
-            }
+        }
+        run.kept = Some(kept);
+        if parked {
+            save(run);
         }
         (run.app.clone(), run.tell)
     };
     (told.1)(&told.0);
 }
 
-/// Writes the shelf beside its file and swaps it in, so a crash mid-way
-/// leaves the old file whole. Nothing is written while the file on disk
-/// has not been read or set aside.
-fn save(run: &Run) {
-    if run.saving != Saving::On {
-        tracing::debug!(saving = ?run.saving, "shelf: not saved, its file was not read");
+/// Writes the shelf beside its file, flushes it to the disk and swaps it
+/// in, so a crash or a power cut mid-way leaves the old file whole
+/// (`kaleo_core::kept`, as the settings are written). Nothing is written
+/// while the file is still being tried, or was held at the start.
+fn save(run: &mut Run) {
+    let Some(kept) = run.kept.as_mut() else {
+        tracing::debug!("shelf: not saved, its file is still being read");
         return;
-    }
-    let beside = run.file.with_extension("json.new");
-    let written = std::fs::write(&beside, run.shelf.to_json())
-        .and_then(|()| std::fs::rename(&beside, &run.file));
-    if let Err(err) = written {
-        warn!(%err, "shelf: not saved; it is kept until the dock quits");
+    };
+    match kept.save(&run.shelf.to_json(), now_ms()) {
+        Saved::Written => run.unsaved = false,
+        Saved::WrittenBeside(_) => {
+            warn!("shelf: the file that was not a shelf is kept beside it as a copy");
+            run.unsaved = false;
+        }
+        Saved::LeftAlone => {
+            tracing::debug!("shelf: not saved, its file was held at the start");
+        }
+        Saved::NotWritten(err) => {
+            warn!(%err, "shelf: not saved; it is kept until the dock quits");
+            run.unsaved = true;
+        }
     }
 }
 
@@ -229,15 +203,14 @@ fn find(path: &str) -> Option<Found> {
 /// UI thread: a link to a drive that sleeps or a share that is away can
 /// take a moment to answer.
 pub fn view() -> ShelfView {
-    let (shelf, saving) = run()
-        .as_ref()
-        .map_or((Shelf::default(), Saving::On), |run| {
-            (run.shelf.clone(), run.saving)
-        });
-    ShelfView {
+    let (shelf, not_kept) = run().as_ref().map_or((Shelf::default(), false), |run| {
         // Only once it is certain: while the file is still being tried
         // again, what is parked is joined to it and kept.
-        not_kept: saving == Saving::Off,
+        let held = run.kept.as_ref().map(KeptFile::found) == Some(FileFound::Held);
+        (run.shelf.clone(), held || run.unsaved)
+    });
+    ShelfView {
+        not_kept,
         ..shelf_view(&shelf, find)
     }
 }
