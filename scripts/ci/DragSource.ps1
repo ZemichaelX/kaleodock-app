@@ -16,7 +16,8 @@ function New-Box([string]$Name, [int]$Left, [string]$Colour) {
     $form.Text = $Name
     $form.FormBorderStyle = 'None'
     $form.StartPosition = 'Manual'
-    $form.Location = New-Object Drawing.Point($Left, 40)
+    # Clear of the dock on every edge, also when it has just come out.
+    $form.Location = New-Object Drawing.Point($Left, 200)
     $form.Size = New-Object Drawing.Size(160, 120)
     $form.TopMost = $true
     $form.ShowInTaskbar = $false

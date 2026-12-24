@@ -8,6 +8,9 @@
 # may take the front, and during a drag the last input went to the program
 # that drags.
 #
+# With the dock set to hide, a file held at its edge brings it out and it
+# stays while the file is over it, on all four edges (KD-285).
+#
 # Cases: a quick pass over the icon brings nothing forward; a rest on the
 # icon of an app with one window brings that window forward within 1.5 s,
 # Windows' taskbar stays hidden, and a drop elsewhere still arrives; a rest
@@ -117,8 +120,86 @@ function Start-DragWindows {
     return $process
 }
 # Where DragSource.ps1 puts its two windows.
-$SourceAt = [pscustomobject]@{ X = 120; Y = 100 }
-$TargetAt = [pscustomobject]@{ X = 320; Y = 100 }
+$SourceAt = [pscustomobject]@{ X = 120; Y = 260 }
+$TargetAt = [pscustomobject]@{ X = 320; Y = 260 }
+
+# The dock's own "hide" setting, as Settings writes it. Returns what it
+# was. The dock must not be running.
+function Set-DockHide([string]$Mode) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $was = if ($settings.dock.PSObject.Properties['hide']) { "$($settings.dock.hide)" } else { 'never' }
+    $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Mode -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    return $was
+}
+
+# Whether the dock is in view: hidden, its window is clipped to a strip a
+# few pixels deep at the screen's edge.
+function Test-DockIn {
+    $r = Get-DockWindowRect
+    if ($null -eq $r) { return $false }
+    return [math]::Min($r.Right - $r.Left, $r.Bottom - $r.Top) -gt 10
+}
+
+# The middle of a screen edge, on its outermost pixel.
+function Get-EdgePoint([string]$Edge) {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    switch ($Edge) {
+        'bottom' { [pscustomobject]@{ X = [int]($w / 2); Y = $h - 1 } }
+        'top' { [pscustomobject]@{ X = [int]($w / 2); Y = 0 } }
+        'left' { [pscustomobject]@{ X = 0; Y = [int]($h / 2) } }
+        'right' { [pscustomobject]@{ X = $w - 1; Y = [int]($h / 2) } }
+    }
+}
+
+# KD-285: a file held at the edge of a dock that hides brings it out after
+# a short rest, as the pointer does, and it stays out while the file is
+# over it.
+function Test-HiddenDock([string]$Edge) {
+    $what = "a file at the $Edge edge of a hidden dock"
+    Write-Host "== A file held at the $Edge edge of a dock that hides"
+    try { Set-DockEdge $Edge } catch { Skip-Case $what "the dock did not move to the $Edge edge: $($_.Exception.Message)"; return }
+    Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
+    $script:at = [pscustomobject]@{ X = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2); Y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2) }
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { -not (Test-DockIn) } | Out-Null
+    } catch {
+        Skip-Case $what 'the dock did not hide by itself, so nothing could bring it out'
+        return
+    }
+    $from = Get-LogLength
+    if (-not (Start-Drag)) {
+        Skip-Case $what "the drag did not begin: $((Get-Said) -join ', ')"
+        Send-Button $false
+        return
+    }
+    $edge = Get-EdgePoint $Edge
+    Move-To $edge.X $edge.Y
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $out = -1
+    while ($clock.ElapsedMilliseconds -le 1500) {
+        if (Test-DockIn) { $out = [int]$clock.ElapsedMilliseconds; break }
+        Start-Sleep -Milliseconds 20
+    }
+    Check ($out -ge 0) "the dock comes out within 1.5 s of the file resting at its edge$(if ($out -ge 0) { " (after $out ms)" })"
+    # Longer than the dock waits before it hides again (800 ms), three
+    # times over.
+    $left = 0
+    $clock.Restart()
+    while ($clock.ElapsedMilliseconds -le 2600) {
+        if (-not (Test-DockIn)) { $left++ }
+        Start-Sleep -Milliseconds 50
+    }
+    if ($out -ge 0) { Check ($left -eq 0) "the dock stays out for 2.6 s while the file is held over it$(if ($left) { " (gone in $left of the looks)" })" }
+    Check (-not (Test-TaskbarVisible)) "Windows' taskbar stayed hidden while the file was at the edge"
+    Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
+    $hid = $false
+    try { Wait-Until -TimeoutMs 6000 -What 'the dock hidden again' -Condition { -not (Test-DockIn) } | Out-Null; $hid = $true } catch { }
+    if ($out -ge 0) { Check $hid 'the dock hides again once the file has left it' }
+    Write-HoldLog $from
+    Save-Screen "hidden-$Edge"
+}
 
 # Presses on the drag's source window and waits for the drag to begin.
 function Start-Drag {
@@ -186,6 +267,8 @@ function Write-HoldLog([long]$From) {
 $dock = $null
 $run = $null
 $windows = $null
+$hideWas = $null
+$edgeWas = $null
 try {
     $null = Install-Dock $Installer
     $dock = Find-InstalledDock
@@ -293,6 +376,20 @@ try {
         Write-HoldLog $from
         Save-Screen 'two-windows'
     }
+
+    # KD-285, with "Hide the dock automatically" on: the dock starts again
+    # for it, then goes round the four edges.
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+    $edgeWas = Get-DockEdge
+    Stop-Dock $dock $run.Process
+    $run = $null
+    $hideWas = Set-DockHide 'always'
+    $env:KALEO_LOG = 'debug'
+    $run = Start-Dock $dock
+    Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+    # Past start-up, whose first hide waits.
+    Start-Sleep -Seconds 3
+    foreach ($edge in 'bottom', 'top', 'left', 'right') { Test-HiddenDock $edge }
 } catch {
     Fail $_.Exception.Message
 } finally {
@@ -300,6 +397,9 @@ try {
     if ($windows -and -not $windows.HasExited) { Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue }
     Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
     if ($run) { try { Stop-Dock $dock $run.Process } catch { Fail "quit: $($_.Exception.Message)" } }
+    # The dock's own settings as they were.
+    if ($hideWas) { try { [void](Set-DockHide $hideWas) } catch { Note "the dock's hide setting was not put back: $_" } }
+    if ($edgeWas) { try { Set-DockEdge $edgeWas } catch { Note "the dock's edge was not put back: $_" } }
     Check (Test-TaskbarVisible) 'the taskbar is back after quitting'
 }
 
