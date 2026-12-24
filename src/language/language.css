@@ -58,7 +58,9 @@
   flex: none;
 }
 
-/* Five layouts fit; more scroll, and on a short screen fewer show. */
+/* Room for five layouts; more scroll, with half of the next one showing
+   where the list is cut and the bar of the other lists
+   (notifications/halfRow.css). On a short screen fewer show. */
 .language-rows {
   display: flex;
   flex: 0 1 auto;
@@ -67,7 +69,6 @@
   min-height: 0;
   max-height: 256px;
   overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 /* A layout: 48 tall, 8 px in, 8 px corners; its 32 px badge, 12 px, its

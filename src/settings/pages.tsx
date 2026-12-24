@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { Icon } from "../design/Icon";
-import type { FreeOutcome, LicenseView } from "../ipc/bindings";
+import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
-import { BUSY, OFFLINE, UNREADABLE } from "../license/words";
+import { useRelease } from "../license/useRelease";
+import {
+  BUSY,
+  NOT_RELEASED,
+  OFFLINE,
+  RELEASE,
+  SUPPORT,
+  UNREADABLE,
+} from "../license/words";
 import {
   Button,
   ChoiceRow,
@@ -96,11 +104,16 @@ const SIZES: readonly { value: SizeChoice; label: string }[] = [
   { value: "l", label: "L" },
 ];
 
-const SIZE_TEXT: Record<SizeChoice, string> = {
-  s: "Small: 48 px tall, for a laptop screen.",
-  m: "Medium: 62 px tall.",
-  l: "Large: 76 px tall, for a big or distant screen.",
-};
+/** On the left and right the size is how wide the dock is (KD-134). */
+function sizeText({ size, edge }: SettingsView): string {
+  const across = edge === "left" || edge === "right" ? "wide" : "tall";
+  const text: Record<SizeChoice, string> = {
+    s: `Small: 48 px ${across}, for a laptop screen.`,
+    m: `Medium: 62 px ${across}.`,
+    l: `Large: 76 px ${across}, for a big or distant screen.`,
+  };
+  return text[size];
+}
 
 /** What "Keep windows clear" does now; a dock that hides keeps no space. */
 function reserveText({ hide, reserve }: SettingsView): string {
@@ -130,7 +143,7 @@ export function DockPage({ core, view }: PageProps) {
         />
         <ChoiceRow
           title="Size"
-          text={SIZE_TEXT[view.size]}
+          text={sizeText(view)}
           options={SIZES}
           value={view.size}
           onChange={(size) => {
@@ -268,20 +281,27 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
         </div>
         <p className="kd-set-body">
           Every feature works until the end of day 7. Then the dock stops and
-          your Windows taskbar comes back. Buying or entering a key keeps
+          your Windows taskbar comes back.{" "}
+          {license.paid ? "Entering a key" : "Buying or entering a key"} keeps
           everything as it is.
         </p>
         <div className="kd-set-actions">
+          {!license.paid && (
+            <Button
+              primary
+              icon="cart"
+              onClick={() => {
+                core.license.open("buy");
+              }}
+            >
+              Buy a license
+            </Button>
+          )}
           <Button
-            primary
-            icon="cart"
-            onClick={() => {
-              core.license.open("buy");
-            }}
+            primary={license.paid}
+            icon="key"
+            onClick={core.license.enterKey}
           >
-            Buy a license
-          </Button>
-          <Button icon="key" onClick={core.license.enterKey}>
             Enter license key
           </Button>
         </div>
@@ -312,6 +332,13 @@ function Unreadable({ core }: { core: SettingsCore }) {
   );
 }
 
+/** Why this PC wasn't released. */
+const FAILED = {
+  offline: OFFLINE,
+  busy: BUSY,
+  unconfirmed: NOT_RELEASED,
+} as const;
+
 function Licensed({
   core,
   license,
@@ -319,19 +346,8 @@ function Licensed({
   core: SettingsCore;
   license: LicenseView;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
-  const free = () => {
-    setBusy(true);
-    setFailed(null);
-    void core.license
-      .free()
-      .catch((): FreeOutcome => "offline")
-      .then((outcome) => {
-        setBusy(false);
-        setFailed(outcome === "done" ? null : outcome);
-      });
-  };
+  const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
+    useRelease(core.license.free);
   return (
     <>
       <PageHead
@@ -344,17 +360,46 @@ function Licensed({
           Licensed
         </span>
         <p className="kd-set-row-title">{license.keyHint}</p>
-        <div className="kd-set-actions">
-          <Button disabled={busy} onClick={free}>
-            Release this PC
-          </Button>
-        </div>
+        {asking ? (
+          <div
+            className="kd-set-release"
+            role="group"
+            aria-labelledby="kd-set-release"
+            aria-describedby="kd-set-release-text"
+          >
+            <p className="kd-set-row-title" id="kd-set-release">
+              {RELEASE.title}
+            </p>
+            <p className="kd-set-body" id="kd-set-release-text">
+              {RELEASE.text}
+            </p>
+            <div className="kd-set-actions">
+              <Button disabled={busy} onClick={release}>
+                Release
+              </Button>
+              <Button
+                ref={focusKeep}
+                primary
+                disabled={busy}
+                onClick={keep}
+              >
+                Keep
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="kd-set-actions">
+            <Button ref={focusAsk} onClick={ask}>
+              Release this PC
+            </Button>
+          </div>
+        )}
       </section>
       {failed && (
         <p className="kd-set-problem" role="alert">
           <Icon name="alert-triangle" size={16} tone="warn" />
           <span>
-            {failed === "busy" ? BUSY : OFFLINE} This PC keeps its key.
+            {FAILED[failed]} This PC keeps its key.
           </span>
         </p>
       )}
@@ -449,8 +494,6 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
   );
 }
 
-const SUPPORT = "support@kaleodock.com";
-
 export function AboutPage({ core, view }: PageProps) {
   const [copied, setCopied] = useState(false);
   const [noMail, setNoMail] = useState(false);
@@ -532,8 +575,8 @@ export function AboutPage({ core, view }: PageProps) {
       </Rows>
       <Private>
         {updates
-          ? "No account and no telemetry. Only the license check, the update check and the widgets you turn on go online."
-          : "No account and no telemetry. Only the license check and the widgets you turn on go online."}
+          ? "No account and no telemetry. Only the license check, the update check, the widgets you turn on and wallpapers you pick go online."
+          : "No account and no telemetry. Only the license check, the widgets you turn on and wallpapers you pick go online."}
       </Private>
     </>
   );

@@ -15,6 +15,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD_INDIFFERENT;
 use ed25519_dalek::{Signature, VerifyingKey};
 
+pub mod held;
 pub mod store;
 
 /// Length of the free trial.
@@ -302,13 +303,12 @@ pub enum Refusal {
 
 impl Refusal {
     /// Whether the site's word turns a saved key off here: the key was
-    /// revoked, the site doesn't know it, or this PC was taken off it.
-    /// After any other answer the key stays and is asked for again.
+    /// revoked, or this PC was taken off it. After any other answer the key
+    /// stays and is asked for again. `invalid_key` too: the key worked here,
+    /// so a site that doesn't know it now has lost it (a restored backup, a
+    /// wrong database), and it would say so to every customer at once.
     pub fn ends_license(self) -> bool {
-        matches!(
-            self,
-            Refusal::Revoked | Refusal::InvalidKey | Refusal::NotActivated
-        )
+        matches!(self, Refusal::Revoked | Refusal::NotActivated)
     }
 
     /// Whether something in between answered in the site's place: a Wi-Fi
@@ -385,6 +385,20 @@ pub fn answer(status: u16, body: &str) -> Answer {
         .and_then(|b| b.error)
         .and_then(|e| e.as_str().and_then(Refusal::from_code));
     Answer::Refused(coded.unwrap_or_else(|| Refusal::from_status(status)))
+}
+
+/// Whether the site's answer to a deactivation says that this PC has no
+/// spot on the key: a success with `released`, `true` when it had one until
+/// now and `false` when it had none. A success without it says nothing.
+pub fn released(status: u16, body: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        ok: Option<bool>,
+        released: Option<bool>,
+    }
+    (200..300).contains(&status)
+        && serde_json::from_str::<Body>(body)
+            .is_ok_and(|body| body.ok != Some(false) && body.released.is_some())
 }
 
 /// The JSON body the site takes: `{"key": key, "deviceId": device}`,
@@ -479,17 +493,25 @@ pub fn next_reminder_ms(trial_started_ms: i64, day: u32) -> Option<i64> {
         .map(|on| trial_started_ms.saturating_add(i64::from(on - 1).saturating_mul(DAY_MS)))
 }
 
-/// What the reminder says: its title and its text.
-pub fn reminder_words(days_left: u32) -> (String, &'static str) {
-    const KEEP: &str =
-        "Every feature keeps working until then. Buy a key to keep the dock after day 7.";
+/// What the reminder says: its title and its text. A PC that has held a
+/// key (`paid`) is asked for a key, never told to buy one.
+pub fn reminder_words(days_left: u32, paid: bool) -> (String, &'static str) {
+    let keep = if paid {
+        "Every feature keeps working until then. Enter a key to keep the dock after day 7."
+    } else {
+        "Every feature keeps working until then. Buy a key to keep the dock after day 7."
+    };
     match days_left {
         0 => (
             "Last day of your free trial".to_owned(),
-            "Every feature keeps working until it ends. Buy a key to keep the dock.",
+            if paid {
+                "Every feature keeps working until it ends. Enter a key to keep the dock."
+            } else {
+                "Every feature keeps working until it ends. Buy a key to keep the dock."
+            },
         ),
-        1 => ("1 day left in your free trial".to_owned(), KEEP),
-        more => (format!("{more} days left in your free trial"), KEEP),
+        1 => ("1 day left in your free trial".to_owned(), keep),
+        more => (format!("{more} days left in your free trial"), keep),
     }
 }
 
@@ -1255,21 +1277,24 @@ mod tests {
 
     #[test]
     fn the_reminder_says_the_days_left() {
-        assert_eq!(reminder_words(2).0, "2 days left in your free trial");
-        assert_eq!(reminder_words(1).0, "1 day left in your free trial");
-        assert_eq!(reminder_words(0).0, "Last day of your free trial");
+        assert_eq!(reminder_words(2, false).0, "2 days left in your free trial");
+        assert_eq!(reminder_words(1, false).0, "1 day left in your free trial");
+        assert_eq!(reminder_words(0, false).0, "Last day of your free trial");
         for left in 0..=2 {
-            let (title, text) = reminder_words(left);
-            assert!(!format!("{title}{text}").contains(['!', '\u{2014}']));
+            for paid in [false, true] {
+                let (title, text) = reminder_words(left, paid);
+                assert!(!format!("{title}{text}").contains(['!', '\u{2014}']));
+                assert_eq!(text.contains("Buy"), !paid);
+            }
         }
     }
 
     #[test]
     fn only_the_sites_word_ends_a_license() {
         assert!(Refusal::Revoked.ends_license());
-        assert!(Refusal::InvalidKey.ends_license());
         assert!(Refusal::NotActivated.ends_license());
         for keeps in [
+            Refusal::InvalidKey,
             Refusal::InvalidRequest,
             Refusal::DeviceLimit,
             Refusal::RateLimited,
@@ -1428,6 +1453,28 @@ mod tests {
         let revoked = r#"{"ok":false,"error":"revoked"}"#;
         assert_eq!(answer(403, revoked), Answer::Refused(Refusal::Revoked));
         assert_eq!(devices(revoked), None);
+    }
+
+    /// Only a clear answer frees this PC: `released`, of either kind.
+    #[test]
+    fn a_pc_is_released_only_when_the_site_says_so() {
+        for (body, want) in [
+            (
+                r#"{"ok":true,"released":true,"devices":{"used":1,"max":3}}"#,
+                true,
+            ),
+            // It had no spot any more: the last answer was lost on its way.
+            (r#"{"ok":true,"released":false}"#, true),
+            (r#"{"ok":true}"#, false),
+            (r#"{"ok":false,"released":true}"#, false),
+            (r#"{"released":"yes"}"#, false),
+            ("{}", false),
+            ("", false),
+            ("<html>", false),
+        ] {
+            assert_eq!(released(200, body), want, "{body}");
+            assert!(!released(500, body), "{body}");
+        }
     }
 
     #[test]

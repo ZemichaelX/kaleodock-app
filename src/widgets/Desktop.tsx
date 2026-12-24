@@ -2,7 +2,7 @@ import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { frostAt, guardOf } from "../glass/place";
-import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { AnalogClock } from "./AnalogClock";
@@ -13,6 +13,7 @@ import { KeepAwakeWidget } from "./KeepAwakeWidget";
 import { StopwatchWidget } from "./StopwatchWidget";
 import { WeatherWidget } from "./WeatherWidget";
 import { prune as pruneFocus } from "./focus";
+import { useKeyboardHere, useKeys } from "./keys";
 import { prune } from "./stopwatch";
 import { prune as pruneWeather } from "./weather";
 import { FocusWidget } from "./FocusWidget";
@@ -21,34 +22,11 @@ import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
-import { LOCAL, LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
-import type { LocalKind } from "./local/registry";
-import { ONLINE_NAMES, isOnline } from "./online/kinds";
-import type { OnlineKind } from "./online/kinds";
+import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
+import { nameOf } from "./names";
+import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
 import "./widgets.css";
-
-/** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
-const NAMES: Record<Exclude<WidgetKind, LocalKind | OnlineKind>, string> = {
-  date: "Date",
-  analogClock: "Analog clock",
-  weekNumber: "Week number",
-  memory: "Memory",
-  cpu: "CPU",
-  battery: "Battery",
-  keepAwake: "Keep awake",
-  recycleBin: "Recycle Bin",
-  nowPlaying: "Now playing",
-  focus: "Focus timer",
-  weather: "Weather",
-  stopwatch: "Stopwatch",
-  nextEvent: "Next event",
-};
-
-function nameOf(kind: WidgetKind): string {
-  if (isLocal(kind)) return LOCAL[kind].name;
-  return isOnline(kind) ? ONLINE_NAMES[kind] : NAMES[kind];
-}
 
 /** One widget's face, by its kind. The library's previews draw it too. */
 export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
@@ -112,7 +90,8 @@ function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
 /**
  * The desktop widgets' page (src-tauri/src/widgets.rs): every widget at its
  * place over the work area. A widget is moved by dragging it anywhere on
- * its face and has its menu on a right-click.
+ * its face and has its menu on a right-click. F6 brings the keyboard
+ * (keys.ts).
  */
 export function Desktop({ core }: { core: WidgetsCore }) {
   const view = useCoreValue(core.getWidgets, core.onWidgets);
@@ -122,6 +101,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   // a frame.
   const [dropped, setDropped] = useState<{ id: number; x: number; y: number; on: WidgetsView } | null>(null);
   const told = useRef(false);
+  const desktop = useRef<HTMLDivElement>(null);
+  const keys = useKeys(core);
+  useKeyboardHere(desktop, core, view !== null);
   // The widgets of a Scene that just came on arrive one after the other
   // (widgets.css). Not at the start, and not one the user adds.
   const [seen, setSeen] = useState(view);
@@ -204,7 +186,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   };
 
   return (
-    <div className="kd-desktop">
+    <div className="kd-desktop" ref={desktop}>
       {view.items.map((item) => {
         const place = dropped?.id === item.id && dropped.on === view ? dropped : item;
         const turn = arriving.indexOf(item.id);
@@ -218,7 +200,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             data-guarded={item.look?.guard ? "" : undefined}
             data-dragging={dragging ? "" : undefined}
             data-arriving={turn >= 0 ? "" : undefined}
+            data-widget={item.id}
             role="group"
+            tabIndex={-1}
             aria-label={`${nameOf(item.kind)} widget`}
             style={{
               ...frostAt(place.x + (dragging?.dx ?? 0), place.y + (dragging?.dy ?? 0)),
@@ -240,6 +224,10 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             onContextMenu={(event) => {
               event.preventDefault();
               void core.openMenu(item.id, false);
+            }}
+            onKeyDownCapture={keys.onKeyDownCapture}
+            onKeyDown={(event) => {
+              keys.onKeyDown(item.id, event);
             }}
           >
             <Widget item={item} calendar={view.calendar} core={core} />

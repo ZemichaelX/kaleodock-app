@@ -217,6 +217,19 @@ describe("LanguagePanel", () => {
     expect(rows).toContain("overflow-y: auto");
   });
 
+  it("shows half of the next layout where the list is cut, with the bar of the other lists (KD-115)", async () => {
+    const fake = fakeCore(THREE);
+    const { container } = render(<LanguagePanel core={fake.core} />);
+    await settle();
+    // The shared rule for lists that grow (src/notifications/halfRow.ts), by layout.
+    const rows = container.querySelector(".language-rows");
+    expect(rows?.classList.contains("half-row-list")).toBe(true);
+    expect(rows?.querySelectorAll(".language-row")).toHaveLength(3);
+    // The sheet sets no bar of its own: one set here would switch the shared 3 px bar off.
+    const css = readFileSync("src/language/language.css", "utf8");
+    expect(css).not.toContain("scrollbar-width");
+  });
+
   describe("with more layouts than fit (KD-104)", () => {
     const MANY: Layout[] = ["DEU", "ESP", "ITA", "NLD", "POL", "SVE"].map((short, at) => ({
       id: 100 + at,

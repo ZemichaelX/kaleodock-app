@@ -381,6 +381,8 @@ fn installer_errand() -> Option<ExitCode> {
 /// profile and loads the dock page in a hidden window, then exits. The first
 /// real start then finds a warm profile (creating it took seconds on CI).
 /// Touches nothing else: no instance lock, no watchdog, no taskbar.
+/// An installer run as administrator starts it as the user and waits for
+/// this window by its title (`KALEO_WARM_UP_AS_USER` in nsis/hooks.nsh).
 fn warm_up() -> ExitCode {
     // Never hold up the installer, whatever WebView2 does.
     let _ = std::thread::Builder::new()
@@ -560,7 +562,9 @@ fn start_notifications(app: &tauri::AppHandle) {
                     action,
                     ..
                 } => {
-                    crate::license::answered(app, &action);
+                    if !crate::wallpapers::answered(&action) {
+                        crate::license::answered(app, &action);
+                    }
                     Ok(())
                 }
                 // A button of a moment's toast: "End Focus" or "Keep it on".
@@ -681,7 +685,7 @@ fn start_dock(
     startup::mark("setup_done");
     crate::shortcut::start(app);
     crate::scenes::start(app);
-    crate::wallpapers::start(app);
+    crate::wallpapers::start(app, crate::scenes::on().into());
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);
@@ -753,6 +757,8 @@ fn build_and_run(
                 // start is over as far as the watchdog goes.
                 watchdog::settled();
                 verify_restore_later();
+                // No Scenes either: one an ended run left up goes.
+                crate::wallpapers::left_over();
                 crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);
@@ -853,8 +859,8 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     dock::stop(handle);
     info!("exit: the taskbar");
     restore_at_the_end(&parts.taskbar);
-    // Do Not Disturb's exit rule ran before the exit began (`quit`); any
-    // other ending leaves it to the watchdog.
+    info!("exit: Do not disturb and the wallpaper");
+    put_back_the_rest();
     info!("exit: settings");
     crate::settings_write::finish();
     drop(parts.instance);
@@ -867,6 +873,36 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     crate::bench::release();
     crate::logging::flush(LAST_LINES_WITHIN);
     true
+}
+
+/// How long the end of the app waits for Do not disturb and a Scene's
+/// wallpaper to be put back, both together. Each also stops waiting at 2 s
+/// by itself; what isn't done by then, its helper and the watchdog finish.
+const REST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Puts back what else Kaleo changed on its own, once the taskbar is back:
+/// Do Not Disturb (Kaleo's own change undone, a switch by hand kept) and a
+/// Scene's wallpaper, side by side, so a slow Windows costs 2 s, not 4.
+/// Neither needs this thread: Do not disturb has its helper, the wallpaper
+/// its own thread. Waits at most [`REST_WAIT`].
+fn put_back_the_rest() {
+    let (done, finished) = std::sync::mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new()
+        .name("put-back".into())
+        .spawn(move || {
+            std::thread::scope(|both| {
+                both.spawn(|| crate::quiet::restore("exit"));
+                both.spawn(|| crate::wallpapers::put_back(REST_WAIT));
+            });
+            let _ = done.send(());
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "exit: Do not disturb and the wallpaper are left to the watchdog");
+        return;
+    }
+    if finished.recv_timeout(REST_WAIT).is_err() {
+        warn!("exit: Do not disturb or the wallpaper is slow; the watchdog finishes it");
+    }
 }
 
 /// Listens for `kaleo-dock.exe --quit` (and the uninstaller) and for a

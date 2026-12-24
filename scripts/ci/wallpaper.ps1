@@ -1,0 +1,419 @@
+# A Scene's wallpaper on a real Windows desktop, with the made-up pictures
+# (crates/core/src/wallpapers/test): the real keys switch the Scenes, each
+# shows its own picture, and the user's own is back at Alt+0 and after every
+# way out: quit, End task, a crash, a start that hangs, both processes
+# killed and the next start, and uninstall; also with a slideshow. Windows
+# itself says what is up (IDesktopWallpaper). The taskbar never waits for
+# it. Exits non-zero on any failure.
+#
+# The installer of this public repository has no wallpapers, and first shows
+# that a Scene then changes and says nothing. The rest runs the measurement
+# build in its place, which reads the list beside the pictures.
+param(
+    [Parameter(Mandatory)] [string]$Installer,
+    [Parameter(Mandatory)] [string]$BenchDir,
+    [Parameter(Mandatory)] [string]$OutDir
+)
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+Add-Type -AssemblyName System.Drawing
+Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
+Add-Type -Namespace KaleoCi -Name WallKeys -MemberDefinition @'
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+'@
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+$SettingsFile = Join-Path $script:DataDir 'settings.json'
+$WatchdogLog = Join-Path $script:DataDir 'logs\watchdog.log'
+$Pictures = Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\test' | Resolve-Path
+$Fit = 3
+# Scenes that leave Do Not Disturb alone: its answers can take minutes here.
+$Numbers = @{ chill = 4; code = 6; game = 2 }
+
+# The user's own pictures, away from Kaleo's folders.
+$Mine = Join-Path $env:RUNNER_TEMP 'my-pictures'
+New-Item -ItemType Directory -Force -Path (Join-Path $Mine 'slides') | Out-Null
+$Own = Join-Path $Mine 'own.jpg'
+$Other = Join-Path $Mine 'other.jpg'
+$Gone = Join-Path $Mine 'gone.jpg'
+$Slides = Join-Path $Mine 'slides'
+function New-Picture([string]$Path, [string]$Colour) {
+    $bitmap = [Drawing.Bitmap]::new(640, 360)
+    $drawing = [Drawing.Graphics]::FromImage($bitmap)
+    $drawing.Clear([Drawing.ColorTranslator]::FromHtml($Colour))
+    $drawing.Dispose()
+    $bitmap.Save($Path, [Drawing.Imaging.ImageFormat]::Jpeg)
+    $bitmap.Dispose()
+}
+New-Picture $Own '#3A5A40'
+New-Picture $Other '#5A3A52'
+New-Picture (Join-Path $Slides 'one.jpg') '#274060'
+New-Picture (Join-Path $Slides 'two.jpg') '#604027'
+
+$results = [System.Collections.Generic.List[object]]::new()
+function Record([string]$Name, [scriptblock]$Body) {
+    Write-Host "::group::$Name"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        & $Body
+        $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
+        Write-Host "PASS $Name ($([int]$clock.Elapsed.TotalSeconds) s)"
+    } catch {
+        $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
+        Write-Host "::error::FAIL $Name : $_"
+        foreach ($log in $script:LogFile, $WatchdogLog) {
+            if (Test-Path $log) { Get-Content $log -Tail 25 | ForEach-Object { Write-Host "  $(Split-Path $log -Leaf): $_" } }
+        }
+    } finally {
+        Remove-Item Env:\KALEO_CI_WALLPAPER_STALL -ErrorAction SilentlyContinue
+        Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Sleep -Milliseconds 500
+        if (Test-Path $script:Watchdog) { Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow }
+        Write-Host '::endgroup::'
+    }
+}
+function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
+
+function Read-Settings { try { Get-Content $SettingsFile -Raw | ConvertFrom-Json } catch { $null } }
+function Set-SceneOn($Scene) {
+    $settings = Read-Settings
+    $settings.scenes.on = $Scene
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+}
+
+function Send-SceneKey([int]$Number) {
+    $key = [byte](0x30 + $Number)
+    [KaleoCi.WallKeys]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.WallKeys]::keybd_event($key, 0, 0, [UIntPtr]::Zero)
+    Start-Sleep -Milliseconds 30
+    [KaleoCi.WallKeys]::keybd_event($key, 0, 2, [UIntPtr]::Zero)
+    [KaleoCi.WallKeys]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+}
+
+# What Windows shows, in a word: a Scene's, or its path.
+function Get-Up {
+    $slides = [KaleoCi.Walls]::Slides()
+    if ($slides) { return "slides $slides" }
+    $file = [KaleoCi.Walls]::File()
+    # A colour alone, or a picture whose file is gone.
+    if (-not $file) { return '(no picture)' }
+    if ((Split-Path $file -Leaf) -match '^(\w+)-01-test-1-\d+x\d+\.jpg$') { return $Matches[1] }
+    return $file
+}
+function Wait-Up([string]$Wanted, [int]$TimeoutMs = 15000) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $seen = [System.Collections.Generic.List[string]]::new()
+    while ($clock.ElapsedMilliseconds -lt $TimeoutMs) {
+        $up = Get-Up
+        if (-not $seen.Contains($up)) { $seen.Add($up) }
+        if ($up -eq $Wanted) {
+            Write-Host "  up after $($clock.ElapsedMilliseconds) ms: $Wanted (seen: $($seen -join ', '))"
+            return $seen
+        }
+        Start-Sleep -Milliseconds 20
+    }
+    throw "Windows should show $Wanted within $TimeoutMs ms; seen: $($seen -join ', ')"
+}
+# Whether Windows really runs the slideshow: its next picture comes up when
+# Windows is asked for it.
+function Test-SlidesRun {
+    $first = [KaleoCi.Walls]::File()
+    try { [KaleoCi.Walls]::NextSlide() } catch { Write-Host "  Windows refuses the next picture: $_"; return $false }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 10000) {
+        $file = [KaleoCi.Walls]::File()
+        if ($file -and $file -ne $first -and (Split-Path $file) -eq $Slides) {
+            Write-Host "  the slideshow turned from $first to $file after $($clock.ElapsedMilliseconds) ms"
+            return $true
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    Write-Host "  the slideshow did not turn: $first, then $file"
+    return $false
+}
+# Says what Windows names, and what is on the screen beside the widgets,
+# each time one of them changes.
+function Watch-Named([string]$When, [int]$Ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $last = ''
+    while ($clock.ElapsedMilliseconds -lt $Ms) {
+        $kind = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -ErrorAction SilentlyContinue).BackgroundType
+        $now = "$(Get-Up), last given '$([KaleoCi.Walls]::LastGiven())', $(Format-Colour (Get-ScreenPixel 300 450)) on screen, BackgroundType '$kind'"
+        if ($now -ne $last) { Write-Host "  ${When}, $($clock.ElapsedMilliseconds) ms: $now"; $last = $now }
+        Start-Sleep -Milliseconds 50
+    }
+}
+function Get-Owed { (Get-TaskbarStatus $script:Watchdog).wallpaperOwed }
+function Assert-Mine([string]$Mine = $Own, [int]$TimeoutMs = 20000) {
+    Wait-Up $Mine $TimeoutMs | Out-Null
+    if ($Mine -eq $Own) { Assert ([KaleoCi.Walls]::Position() -eq $Fit) "the position should be the user's own, Fit" }
+    try { Wait-Until -TimeoutMs 10000 -What 'the journal gone' -Condition { -not (Get-Owed) } | Out-Null }
+    catch {
+        # A screen that isn't connected keeps its entry (KD-121): it says which.
+        Get-ChildItem $script:DataDir -Filter 'wallpaper-*.json' -Recurse | ForEach-Object { Write-Host "  $($_.Name): $(Get-Content $_.FullName -Raw)" }
+        throw
+    }
+}
+
+# The dock with its keys held.
+function Start-SceneDock([string]$Bench = '') {
+    $at = Get-LogLength
+    $run = Start-Dock $script:Dock $Bench
+    Wait-Until -TimeoutMs 15000 -What 'the keys' -Condition { (Read-LogSince $at) -match 'scenes: Alt\+1' } | Out-Null
+    return $run
+}
+# The user's own is up, and then a Scene's.
+function Start-InScene([string]$Scene = 'chill', [switch]$Slideshow) {
+    Set-SceneOn $null
+    if ($Slideshow) {
+        [KaleoCi.Walls]::SetSlides($Slides)
+        Wait-Up "slides $Slides" | Out-Null
+        if ($null -eq $script:SlidesRun) { $script:SlidesRun = Test-SlidesRun }
+    }
+    else { [KaleoCi.Walls]::Set($Own, $Fit); Wait-Up $Own | Out-Null }
+    $run = Start-SceneDock
+    Send-SceneKey $Numbers[$Scene]
+    Wait-Up $Scene | Out-Null
+    Assert (Get-Owed) 'the journal should hold what was there'
+    return $run
+}
+function Read-WatchdogSince([long]$At) { if (Test-Path $WatchdogLog) { Read-FileFrom $WatchdogLog $At } else { '' } }
+function Get-WatchdogLength { if (Test-Path $WatchdogLog) { (Get-Item $WatchdogLog).Length } else { 0 } }
+function Get-TaskbarSeen { $s = Get-TaskbarStatus $script:Watchdog; $s.primaryTaskbarVisible -and $s.taskbarOnScreen }
+
+# The first start makes the settings.
+Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$script:Dock = Find-InstalledDock
+$script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
+$first = Start-Dock $script:Dock
+Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
+Stop-Dock $script:Dock $first.Process
+
+Record 'With no wallpapers in the build, a Scene changes nothing and says nothing' {
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Send-SceneKey $Numbers.chill
+    Wait-Until -TimeoutMs 10000 -What 'the Scene on' -Condition { (Read-Settings).scenes.on -eq 'chill' } | Out-Null
+    Start-Sleep -Seconds 2
+    Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
+    Assert (-not (Get-Owed)) 'there should be no journal'
+    $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers:|notifications: posted' }
+    Assert (-not $said) "it should say nothing: $said"
+    Stop-Dock $script:Dock $run.Process
+}
+
+# From here on with the made-up pictures: the measurement build reads their
+# list beside them.
+Copy-Item (Join-Path $BenchDir 'kaleo-dock-bench.exe') $script:Dock -Force
+$library = Join-Path (Split-Path $script:Dock) 'wallpapers'
+New-Item -ItemType Directory -Force -Path $library | Out-Null
+Copy-Item (Join-Path $Pictures '*.jpg'), (Join-Path $Pictures 'library.json') $library -Force
+
+Record 'A Scene shows its own, a Scene to a Scene never the user''s, Alt+0 brings it back' {
+    $run = Start-InScene 'chill'
+    Send-SceneKey $Numbers.code
+    $seen = Wait-Up 'code'
+    Assert (-not $seen.Contains($Own)) "the user's own should not be seen between two Scenes: $($seen -join ', ')"
+    Send-SceneKey 0
+    Assert-Mine
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Switching fast ends on the last Scene, and on the Desktop' {
+    $run = Start-InScene 'chill'
+    foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
+    Wait-Until -TimeoutMs 15000 -What 'the last Scene saved' -Condition { (Read-Settings).scenes.on -eq 'code' } | Out-Null
+    Wait-Up 'code' | Out-Null
+    Start-Sleep -Seconds 3
+    Assert ((Get-Up) -eq 'code') "the last Scene's should stay up, there is $(Get-Up)"
+    foreach ($number in 2, 0, 4, 0, 6, 0) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }
+    Wait-Until -TimeoutMs 15000 -What 'the Desktop saved' -Condition { $null -eq (Read-Settings).scenes.on } | Out-Null
+    Assert-Mine
+    Start-Sleep -Seconds 3
+    Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'One the user picks in Windows during a Scene stays' {
+    $run = Start-InScene 'chill'
+    [KaleoCi.Walls]::Set($Other, $Fit)
+    Wait-Up $Other | Out-Null
+    Stop-Dock $script:Dock $run.Process
+    Start-Sleep -Seconds 2
+    Assert-Mine $Other
+}
+
+# The slideshow is back, and Windows runs it as it did before Kaleo.
+function Assert-Slides {
+    Assert ([KaleoCi.Walls]::SlidesEvery() -eq 1800000) "it should turn every 30 minutes, not every $([KaleoCi.Walls]::SlidesEvery()) ms"
+    if ($script:SlidesRun) { Assert (Test-SlidesRun) 'Windows should turn the slideshow, as it did before Kaleo' }
+    else { Write-Host '  Windows did not turn it before Kaleo either, so only its folder and its time are compared' }
+}
+$script:SlidesRun = $null
+
+foreach ($slideshow in $false, $true) {
+    $what = if ($slideshow) { 'the slideshow' } else { 'the user''s own picture' }
+    $back = if ($slideshow) { "slides $Slides" } else { $Own }
+    Record "Quit: $what is back" {
+        $run = Start-InScene -Slideshow:$slideshow
+        Stop-Dock $script:Dock $run.Process
+        Assert-Mine $back
+        if ($slideshow) { Assert-Slides }
+        Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
+    }
+    Record "End task: $what is back" {
+        $run = Start-InScene -Slideshow:$slideshow
+        Stop-Process -Id $run.Process.Id -Force
+        Assert-Mine $back
+        if ($slideshow) { Assert-Slides }
+        Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
+    }
+}
+
+Record 'End task in the middle of a switch: the user''s own picture is back' {
+    foreach ($after in 0, 40, 120, 250, 400) {
+        $run = Start-InScene 'chill'
+        Send-SceneKey $Numbers.code
+        Start-Sleep -Milliseconds $after
+        Stop-Process -Id $run.Process.Id -Force
+        Wait-Until -TimeoutMs 20000 -What 'the watchdog done' -Condition { @(Get-WatchdogProcesses).Count -eq 0 } | Out-Null
+        Write-Host "  killed $after ms after the key"
+        Assert-Mine
+    }
+}
+
+Record 'A crash: the user''s own picture is back' {
+    $run = Start-InScene
+    Stop-Dock $script:Dock $run.Process
+    Assert-Mine
+    # The Scene that was on is on again, and shows its picture; 3 s after
+    # the start comes the panic.
+    Assert ((Read-Settings).scenes.on -eq 'chill') 'Chill should be on at the next start'
+    $at = Get-LogLength
+    $run = Start-Dock $script:Dock 'panic'
+    Wait-Until -TimeoutMs 20000 -What 'the panic' -Condition { $run.Process.HasExited } | Out-Null
+    Assert ((Read-LogSince $at) -match "wallpapers: a Scene's shown=Yes") "the Scene's should have been up before the panic"
+    Assert-Mine
+    Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
+}
+
+# A dock and its watchdog both killed in a Scene: its picture stays up.
+function Stop-Both($Run) {
+    Get-WatchdogProcesses | Stop-Process -Force
+    Stop-Process -Id $Run.Process.Id -Force
+    Start-Sleep -Seconds 1
+    Assert ((Get-Up) -eq 'chill') "with nothing left running the Scene's should still be up for this case, there is $(Get-Up)"
+}
+
+Record 'A start that hangs: the user''s own picture is back' {
+    $run = Start-InScene
+    Stop-Both $run
+    $env:KALEO_BENCH = 'start-hang'
+    $hung = Start-Process -FilePath $script:Dock -PassThru
+    Remove-Item Env:\KALEO_BENCH
+    Wait-Until -TimeoutMs 40000 -What 'the watchdog ending the start' -Condition { $hung.HasExited } | Out-Null
+    Assert-Mine
+    Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
+    # Its message waits for OK.
+    Get-WatchdogProcesses | Stop-Process -Force
+}
+
+Record 'Both killed: the next start brings the user''s own picture back' {
+    $run = Start-InScene
+    Stop-Both $run
+    Set-SceneOn $null
+    $run = Start-SceneDock
+    Assert-Mine
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Both killed with a Scene on: the next start shows it, and Alt+0 still has the user''s own' {
+    $run = Start-InScene
+    Stop-Both $run
+    $run = Start-SceneDock
+    Wait-Up 'chill' | Out-Null
+    Assert (Get-Owed) "the journal should still hold the user's own"
+    Send-SceneKey 0
+    Assert-Mine
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not wait for it' {
+    $stall = Join-Path $env:RUNNER_TEMP 'wallpaper-stall'
+    Set-Content $stall '0'
+    $env:KALEO_CI_WALLPAPER_STALL = $stall
+    $run = Start-InScene
+    $at = Get-WatchdogLength
+    Set-Content $stall ([DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() + 12000)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    Stop-Process -Id $run.Process.Id -Force
+    Wait-Until -TimeoutMs 5000 -What 'the taskbar' -Condition { Get-TaskbarSeen } | Out-Null
+    Write-Host "  the taskbar was on screen after $($clock.ElapsedMilliseconds) ms"
+    Assert ((Get-Up) -eq 'chill') "the Scene's should still be up while Explorer is slow"
+    Assert-Mine $Own 30000
+    Write-Host "  the user's own was back after $($clock.ElapsedMilliseconds) ms"
+    $said = Read-WatchdogSince $at
+    Assert ($said -match 'wallpaper: still being put back in a helper') 'the watchdog should have left the helper to finish'
+}
+
+# Windows stops naming the picture a moment after its file is gone, which
+# then reads as a colour alone. That is no answer to the question.
+Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
+    Set-SceneOn $null
+    New-Picture $Gone '#405A5A'
+    [KaleoCi.Walls]::Set($Gone, $Fit)
+    Wait-Up $Gone | Out-Null
+    Remove-Item $Gone
+    # By then Windows may name it no more, as on a PC whose file went long ago.
+    Watch-Named 'before Kaleo' 4000
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Send-SceneKey $Numbers.chill
+    Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $at) -match 'wallpapers: asks first' } | Out-Null
+    Watch-Named 'the question is up' 2000
+    $screen = Get-MonitorRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
+    $bitmap = Get-ScreenBitmap $screen.Left $screen.Top ($screen.Right - $screen.Left) ($screen.Bottom - $screen.Top)
+    $bitmap.Save((Join-Path $OutDir 'question.png'), [Drawing.Imaging.ImageFormat]::Png)
+    $bitmap.Dispose()
+    foreach ($scene in 'code', 'game') {
+        Send-SceneKey $Numbers[$scene]
+        Wait-Until -TimeoutMs 10000 -What "$scene on" -Condition { (Read-Settings).scenes.on -eq $scene } | Out-Null
+        Watch-Named "$scene on" 1500
+        $up = Get-Up
+        Assert ($up -in $Gone, '(no picture)') "nothing should change before the answer, there is $up"
+    }
+    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
+    Assert ((Read-LogSince $at) -match 'toast: shown') 'the question should have been on screen'
+    Assert (-not (Get-Owed)) 'there should be no journal'
+    $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
+    Assert ($asked -eq 1) "it should ask once, it asked $asked times"
+    Stop-Dock $script:Dock $run.Process
+}
+
+# Uninstall deletes the logs: they are kept, and looked at, before it.
+Copy-Item (Join-Path $script:DataDir 'logs') (Join-Path $OutDir 'logs') -Recurse -Force
+Record 'No quit had to be ended by the app itself' {
+    $stalled = @(Get-ChildItem (Join-Path $OutDir 'logs') -File | Select-String -Pattern 'exit: stalled')
+    Assert ($stalled.Count -eq 0) "a quit stalled: $($stalled | ForEach-Object { $_.Line.Trim() })"
+}
+
+Record 'Uninstall in a Scene: the user''s own picture is back' {
+    Start-InScene | Out-Null
+    $uninstaller = Join-Path (Split-Path $script:Dock) 'uninstall.exe'
+    Start-Process -FilePath $uninstaller -ArgumentList '/S' -Wait
+    # NSIS runs itself from a copy, so the first process ends at once.
+    Wait-Until -TimeoutMs 60000 -What 'the program gone' -Condition { -not (Test-Path $script:Watchdog) } | Out-Null
+    Wait-Up $Own 2000 | Out-Null
+    Assert ([KaleoCi.Walls]::Position() -eq $Fit) "the position should be the user's own, Fit"
+    Wait-Until -TimeoutMs 10000 -What 'the journal gone' -Condition { -not (Test-Path (Join-Path $script:DataDir 'wallpapers')) } | Out-Null
+}
+
+$results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
+if ($env:GITHUB_STEP_SUMMARY) {
+    "### A Scene's wallpaper`n`n| Case | Result |`n|---|---|`n$(($results | ForEach-Object { "| $($_.Test) | $($_.Result) $($_.Detail) |" }) -join "`n")" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+}
+$failed = @($results | Where-Object Result -ne 'pass')
+if ($failed.Count) { throw "$($failed.Count) of $($results.Count) cases failed: $(($failed | ForEach-Object Test) -join '; ')" }
+Write-Host "All $($results.Count) cases passed"

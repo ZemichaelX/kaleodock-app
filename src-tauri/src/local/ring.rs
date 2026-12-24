@@ -24,23 +24,28 @@
 //! the same alarm rings again. So that this survives a restart, the alarms
 //! coming and the ones missed are kept in `alarms.json`, written only when
 //! they change and gone with the last of them. A start that can't read that
-//! file for three seconds goes without and leaves it alone.
+//! file for three seconds goes without and leaves it alone; from a damaged
+//! one it takes what is whole, and keeps a copy ([`file`]).
 //!
 //! The sounds are Windows' own files, played as they are; nothing is
 //! installed, and Windows is told of nothing that could outlive the dock.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kaleo_core::patient;
 use kaleo_core::widgets::FAR_ABOVE;
-use serde::{Deserialize, Serialize};
+use kaleo_core::{found, patient};
+use serde::Serialize;
 use tauri::AppHandle;
 use tracing::{debug, info, warn};
+
+use file::Read;
+
+mod file;
 
 /// How long an alarm rings if nobody stops it (`RINGS_FOR` in alarms.ts).
 const RINGS_FOR: i64 = 60_000;
@@ -80,7 +85,7 @@ pub struct Ringing {
 }
 
 /// One of a widget's alarms at one time: missed, or still to come.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Due {
     /// When it was set for.
     pub at: i64,
@@ -107,7 +112,7 @@ impl From<&Ringing> for Due {
 }
 
 /// What `alarms.json` holds.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 struct Kept {
     coming: Vec<Due>,
     missed: Vec<Due>,
@@ -428,7 +433,7 @@ pub fn seen() {
 /// Without any kept, nothing starts.
 pub fn start(app: &AppHandle, widgets: Option<Vec<u32>>) {
     let _ = APP.set(app.clone());
-    if !matches!(file().try_exists(), Ok(false)) {
+    if !matches!(path().try_exists(), Ok(false)) {
         ask(Ask::Open(widgets), true);
     }
 }
@@ -506,31 +511,8 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
-fn file() -> PathBuf {
+fn path() -> PathBuf {
     taskbar_guard::paths::data_dir().join("alarms.json")
-}
-
-/// What is kept in the file, nothing without one. An error if it is there
-/// but another program holds it.
-fn read(path: &Path) -> std::io::Result<Kept> {
-    match patient::read_at_start(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(Kept::default()),
-        Err(err) => Err(err),
-    }
-}
-
-/// Whole or not at all: a PC that goes off half-way leaves the old one.
-fn write(path: &Path, kept: &Kept) -> std::io::Result<()> {
-    if kept.coming.is_empty() && kept.missed.is_empty() {
-        return match std::fs::remove_file(path) {
-            Err(err) if err.kind() != std::io::ErrorKind::NotFound => Err(err),
-            _ => Ok(()),
-        };
-    }
-    let new = path.with_extension("json.new");
-    std::fs::write(&new, serde_json::to_vec(kept)?)?;
-    std::fs::rename(new, path)
 }
 
 /// The plan, and the file it is kept in.
@@ -541,6 +523,9 @@ struct Bell {
     /// The file was there at the start but couldn't be read, so it is left
     /// as it is: alarms ring in this run and aren't kept.
     not_read: bool,
+    /// How the file was read, until a copy of one that isn't whole is kept.
+    /// Nothing is written over it before.
+    read: Read,
 }
 
 impl Bell {
@@ -550,6 +535,7 @@ impl Bell {
             kept: Kept::default(),
             file,
             not_read: false,
+            read: Read::Whole,
         }
     }
 
@@ -559,10 +545,11 @@ impl Bell {
         let plan = &mut self.plan;
         let sound = match ask {
             Some(Ask::Open(widgets)) => {
-                match read(&self.file) {
-                    Ok(old) => {
+                match file::read(&self.file) {
+                    Ok((old, read)) => {
                         plan.open(old.clone(), widgets.as_deref());
                         self.kept = old;
+                        self.read = read;
                     }
                     Err(err) => {
                         warn!(%err, "rings: the file can't be read, it is left alone");
@@ -599,21 +586,39 @@ impl Bell {
 
     /// Writes the file if what is in it changed, unless it is `left_alone`
     /// or couldn't be read. One that can't be written now is tried again at
-    /// the next turn.
-    fn keep(&mut self, left_alone: bool) {
+    /// the next turn. One that wasn't whole goes aside first, and what could
+    /// be read is written anew at once, so the next start finds a whole one.
+    /// Returns whether a damaged one went aside: the user is to be told.
+    fn keep(&mut self, left_alone: bool) -> bool {
         let new = self.plan.kept();
-        if left_alone || self.not_read || new == self.kept {
-            return;
+        if left_alone || self.not_read || (new == self.kept && self.read == Read::Whole) {
+            return false;
         }
-        match patient::patiently(|| write(&self.file, &new)) {
-            Ok(()) => self.kept = new,
-            Err(err) => warn!(%err, "rings: not kept for now, a restart forgets them"),
+        let was = self.read;
+        if was != Read::Whole {
+            if let Err(err) = found::set_aside(&self.file) {
+                warn!(%err, "rings: the file isn't whole and can't be put aside, it is left alone for now");
+                return false;
+            }
+            warn!(
+                ?was,
+                "rings: the file wasn't whole; it is put aside for a new one"
+            );
+            self.read = Read::Whole;
+            self.kept = Kept::default();
         }
+        if new != self.kept {
+            match patient::patiently(|| file::write(&self.file, &new)) {
+                Ok(()) => self.kept = new,
+                Err(err) => warn!(%err, "rings: not kept for now, a restart forgets them"),
+            }
+        }
+        was == Read::Damaged
     }
 }
 
 fn run(asked: &Receiver<Ask>) {
-    let mut bell = Bell::new(file(), now());
+    let mut bell = Bell::new(path(), now());
     loop {
         let ask = match bell.plan.wait(now()) {
             None => asked.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -643,7 +648,13 @@ fn run(asked: &Receiver<Ask>) {
         if bell.plan.alarm_within(now(), 2 * LOOK_AGAIN) {
             crate::notifications::expect();
         }
-        bell.keep(LEFT_ALONE.load(Ordering::SeqCst));
+        let damaged = bell.keep(LEFT_ALONE.load(Ordering::SeqCst));
+        #[cfg(windows)]
+        if damaged {
+            crate::not_read::tell(crate::not_read::File::DamagedAlarms);
+        }
+        #[cfg(not(windows))]
+        let _ = damaged;
     }
 }
 
@@ -721,7 +732,20 @@ fn play(_: Sound) {}
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a failed test may panic")]
 mod tests {
+    use super::file::write;
     use super::*;
+    use std::path::Path;
+
+    fn read(path: &Path) -> std::io::Result<Kept> {
+        file::read(path).map(|(kept, _)| kept)
+    }
+
+    /// This file and `ring/file.rs`, without their tests.
+    fn code() -> String {
+        [include_str!("ring.rs"), include_str!("ring/file.rs")]
+            .map(|code| code.split("mod tests").next().unwrap_or_default())
+            .concat()
+    }
 
     const ALARM: bool = true;
     const TIMER: bool = false;
@@ -758,8 +782,7 @@ mod tests {
 
     #[test]
     fn no_quiet_holds_an_alarm_back() {
-        let code = include_str!("ring.rs");
-        let code = code.split("mod tests").next().unwrap_or_default();
+        let code = code();
         for word in ["quiet::", "fullscreen", "full_screen", "in_call", "busy"] {
             assert!(!code.contains(word), "an alarm asks about {word}");
         }
@@ -1061,10 +1084,8 @@ mod tests {
         assert_eq!(read(&path).unwrap(), kept);
         write(&path, &Kept::default()).unwrap();
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
-        // Nothing to take away is no error; what can't be read is nothing.
+        // Nothing to take away is no error.
         write(&path, &Kept::default()).unwrap();
-        std::fs::write(&path, "{").unwrap();
-        assert_eq!(read(&path).unwrap(), Kept::default());
     }
 
     /// Settings with `ours`, the Alarm widget this version can see, and one in
@@ -1155,6 +1176,83 @@ mod tests {
         assert_eq!(read(&next.file).unwrap().coming.len(), 1);
     }
 
+    /// The copies of a damaged file in `dir`.
+    fn copies(dir: &Path) -> Vec<Vec<u8>> {
+        std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap())
+            .filter(|entry| {
+                let name = entry.file_name().into_string().unwrap();
+                name.starts_with("alarms.corrupt-")
+            })
+            .map(|entry| std::fs::read(entry.path()).unwrap())
+            .collect()
+    }
+
+    /// KD-127: the next alarm was written over a damaged file.
+    #[test]
+    fn a_damaged_file_is_kept_as_a_copy_and_what_is_whole_still_rings() {
+        let whole = {
+            let dir = tempfile::tempdir().unwrap();
+            std::fs::read(&with_alarms(dir.path()).file).unwrap()
+        };
+        let second = whole
+            .windows(8)
+            .rposition(|at| at == b"\"widget\"")
+            .unwrap();
+        // Cut short in the second alarm, empty, and only zeros.
+        for (bytes, left) in [
+            (whole[..second].to_vec(), 1),
+            (Vec::new(), 0),
+            (vec![0; whole.len()], 0),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut bell = with_alarms(dir.path());
+            std::fs::write(&bell.file, &bytes).unwrap();
+            bell.hear(Some(Ask::Open(Some(vec![1, 5]))), 10_000);
+            assert!(bell.keep(false), "the user is told");
+            assert_eq!(copies(dir.path()), std::slice::from_ref(&bytes));
+            assert_eq!(read(&bell.file).unwrap().coming.len(), left);
+            // A new alarm goes beside what was left, and once is enough.
+            bell.hear(Some(Ask::Set(5, vec![ring(90_000, ALARM)])), 11_000);
+            assert!(!bell.keep(false));
+            assert_eq!(read(&bell.file).unwrap().coming.len(), left + 1);
+            let mut next = Bell::new(bell.file.clone(), 0);
+            next.hear(Some(Ask::Open(Some(vec![1, 5]))), 20_000);
+            assert!(!next.keep(false), "the next start finds a whole one");
+            assert_eq!(copies(dir.path()), [bytes]);
+            if left == 1 {
+                assert_eq!(next.hear(None, 50_000).0, Some(Sound::Over));
+                assert_eq!(who(&next.plan), [1]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_without_the_users_settings_leaves_a_damaged_file_too() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bell = with_alarms(dir.path());
+        std::fs::write(&bell.file, "{").unwrap();
+        bell.hear(Some(Ask::Open(None)), 10_000);
+        bell.hear(Some(Ask::Set(1, vec![ring(50_000, ALARM)])), 11_000);
+        assert!(!bell.keep(true));
+        assert_eq!(std::fs::read(&bell.file).unwrap(), b"{");
+        assert!(copies(dir.path()).is_empty());
+    }
+
+    #[test]
+    fn a_newer_versions_file_is_copied_without_a_word() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut bell = with_alarms(dir.path());
+        let newer =
+            r#"{"coming":[{"at":50000,"widget":1,"id":1,"name":"","sound":2}],"missed":[]}"#;
+        std::fs::write(&bell.file, newer).unwrap();
+        bell.hear(Some(Ask::Open(None)), 10_000);
+        assert!(!bell.keep(false));
+        assert_eq!(copies(dir.path()), [newer.as_bytes()]);
+        assert_eq!(read(&bell.file).unwrap().coming.len(), 1);
+    }
+
     #[test]
     fn a_write_that_fails_is_tried_again_at_the_next_turn() {
         let dir = tempfile::tempdir().unwrap();
@@ -1213,8 +1311,7 @@ mod tests {
 
     #[test]
     fn the_log_never_says_which_alarm() {
-        let code = include_str!("ring.rs");
-        let code = code.split("mod tests").next().unwrap_or_default();
+        let code = code();
         let said: Vec<&str> = ["info!(", "warn!(", "debug!("]
             .iter()
             .flat_map(|say| code.split(say).skip(1))

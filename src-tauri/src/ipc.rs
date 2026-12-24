@@ -163,6 +163,34 @@ pub enum KeysTo {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct KeysToDock(pub KeysTo);
 
+/// A place on F6's way (`kaleo_core::keys_route`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeysPlace {
+    Dock,
+    Island,
+    /// The desktop widget of this number.
+    Widget(u32),
+}
+
+impl From<KeysPlace> for kaleo_core::keys_route::Place {
+    fn from(place: KeysPlace) -> Self {
+        match place {
+            KeysPlace::Dock => Self::Dock,
+            KeysPlace::Island => Self::Island,
+            KeysPlace::Widget(id) => Self::Widget(id),
+        }
+    }
+}
+
+/// F6 brought the keyboard to the desktop widgets: this one takes it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct KeysToWidget(pub u32);
+
+/// F6 brought the keyboard to the Island.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct KeysToIsland;
+
 /// Asks the UI for a pulse.
 pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
@@ -1032,6 +1060,8 @@ pub struct PanelView {
     /// this screen. A panel with more to show than that scrolls inside.
     /// The core always says it; `None` is for a page drawn without one.
     pub room: Option<u32>,
+    /// The most width it may take, in DIP, as `room` is for its height.
+    pub across: Option<u32>,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it
@@ -1564,6 +1594,18 @@ fn return_keyboard() {
     crate::apps::return_keyboard();
 }
 
+/// F6 where the keyboard is (`from`), or Shift+F6 (`back`): it goes on to
+/// the next of the dock, the Island and the widgets that can be seen.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn keys_on(app: tauri::AppHandle, from: KeysPlace, back: bool) {
+    #[cfg(windows)]
+    crate::shortcut::keys_on(&app, from.into(), back);
+    #[cfg(not(windows))]
+    let _ = (app, from, back);
+}
+
 /// Opens an app's menu beside its slot (`anchor`), from a right-click or
 /// the keyboard. `windowMenu` (Shift held) opens the window menu instead.
 #[tauri::command]
@@ -1601,6 +1643,66 @@ fn report_behind(apps: Vec<String>, icons: Vec<u32>) {
     }
     #[cfg(not(windows))]
     let _ = (apps, icons);
+}
+
+/// A pinned widget the dock has no room for, as its row in the list behind
+/// the "+3" tile.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenWidget {
+    pub id: u32,
+    pub name: String,
+    /// Its tile's icon, by its name in the design.
+    pub icon: String,
+    /// What its tile says; empty when it says nothing.
+    pub value: String,
+}
+
+/// What was chosen in that list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HiddenWidgetChoice {
+    pub id: u32,
+    /// The widget's own menu, not the widget.
+    pub menu: bool,
+}
+
+/// The "+3" tile (or Enter on it): a menu of `widgets`, the pinned ones
+/// without room in the dock, opens beside `anchor`, the tile in the dock
+/// window; or closes if it is open. Answers once it has closed.
+#[tauri::command]
+#[specta::specta]
+async fn open_more_widgets(
+    widgets: Vec<HiddenWidget>,
+    anchor: PxRect,
+    keyboard: bool,
+) -> Option<HiddenWidgetChoice> {
+    #[cfg(windows)]
+    {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        menu::open_more_widgets(widgets, anchor, keyboard, move |choice| {
+            let _ = tell.send(choice);
+        });
+        // Another menu in its place never answers: nothing was chosen.
+        told.await.ok().flatten()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (widgets, anchor, keyboard);
+        None
+    }
+}
+
+/// The widgets without room, or what they say, changed while their list is
+/// open: it follows.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_more_widgets(widgets: Vec<HiddenWidget>) {
+    #[cfg(windows)]
+    menu::refresh_more_widgets(widgets);
+    #[cfg(not(windows))]
+    let _ = widgets;
 }
 
 /// A 16 px icon in a menu row (Kitset, design/kitset). `Check` marks a
@@ -1662,6 +1764,19 @@ pub struct MenuApp {
     pub menu: u32,
 }
 
+/// What a row of the "More widgets" menu shows of its widget, as its tile
+/// would.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct MenuWidget {
+    /// Its row's item.
+    pub id: u32,
+    pub icon: String,
+    pub value: String,
+    /// What a right-click on the row chooses: the widget's own menu.
+    pub menu: u32,
+}
+
 /// The menu on screen. `seq` changes with every menu; the UI answers
 /// `menu_drawn(seq)` once it has painted it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -1671,6 +1786,8 @@ pub struct MenuView {
     pub sections: Vec<MenuSection>,
     /// The apps of "More apps", by row; empty in every other menu.
     pub apps: Vec<MenuApp>,
+    /// The widgets of "More widgets", by row; empty in every other menu.
+    pub widgets: Vec<MenuWidget>,
     /// Opened from the keyboard: focus starts on the first row.
     pub keyboard: bool,
     pub look: GlassLook,
@@ -3315,6 +3432,10 @@ pub struct LicenseView {
     pub gated: bool,
     /// What is in the way of the key, for the window to say.
     pub trouble: Option<LicenseTrouble>,
+    /// This PC holds a paid license or has held one, or its license can't
+    /// be read: nothing offers to sell one, and the trial's end is never the
+    /// reason given.
+    pub paid: bool,
 }
 
 /// What is in the way of a saved key, or why it went.
@@ -3330,8 +3451,15 @@ pub enum LicenseTrouble {
     /// The license isn't in its file (a full disk, a locked file). It is
     /// saved again by itself.
     NotSaved,
+    /// The site doesn't know the key, which worked here: a fault on the
+    /// site's side until it says otherwise. The key stays.
+    Unconfirmed,
     /// The site took this PC off the key, and the key is forgotten here.
     TakenOff,
+    /// The key was refunded or blocked, and is forgotten here.
+    Revoked,
+    /// The user released this PC, and the key is forgotten here.
+    Released,
     /// Neither license file can be read (a Windows password reset by an
     /// administrator does that), so whether there is a key isn't known.
     Unreadable,
@@ -3375,6 +3503,8 @@ pub enum FreeOutcome {
     Done,
     Offline,
     Busy,
+    /// The site answered, but not that this PC is off the key.
+    Unconfirmed,
 }
 
 /// The links at the foot of the license window.
@@ -6905,8 +7035,8 @@ fn open_dock_widget_menu(id: u32, anchor: PxRect, keyboard: bool) {
     let _ = (id, anchor, keyboard);
 }
 
-/// A right-click on a widget (or the menu key on it): its menu, at the
-/// pointer.
+/// A right-click on a widget: its menu, at the pointer. From the menu key,
+/// on the widget.
 #[tauri::command]
 #[specta::specta]
 fn open_widget_menu(id: u32, keyboard: bool) {
@@ -6959,7 +7089,7 @@ fn menu_choose(seq: u32, id: Option<u32>) {
 fn dock_pressed(on_icon: bool, opener: Option<PanelOpener>) {
     #[cfg(windows)]
     {
-        menu::dock_pressed(opener == Some(PanelOpener::MoreApps));
+        menu::dock_pressed(opener);
         crate::panel::dock_pressed(on_icon, opener.and_then(crate::panel::Opener::of));
     }
     #[cfg(not(windows))]
@@ -6986,6 +7116,8 @@ pub enum PanelOpener {
     Language,
     /// The "More apps" button, which opens a menu.
     MoreApps,
+    /// The "+3" tile, which opens a menu of the widgets without room.
+    MoreWidgets,
 }
 
 /// The Start button: opens the Start menu, as the Windows key does, and
@@ -7528,7 +7660,9 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         menu_drawn,
         open_app_menu,
         open_more_apps,
+        open_more_widgets,
         report_behind,
+        report_more_widgets,
         open_clock_menu,
         open_dock_menu,
         open_settings_tile,
@@ -7552,6 +7686,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_language,
         preview_drawn,
         return_keyboard,
+        keys_on,
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
@@ -7865,6 +8000,8 @@ fn events() -> tauri_specta::Events {
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,
+        KeysToWidget,
+        KeysToIsland,
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,

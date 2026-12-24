@@ -86,6 +86,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     }),
     dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
+    keysOn: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>
       Promise.resolve(),
@@ -1019,6 +1020,40 @@ describe("more apps than the dock has room for (KD-072)", () => {
     const widgets = container.querySelector(".dock-widgets");
     expect(widgets && tiles(widgets)).toBe(1);
     expect(slots()).toHaveLength(15);
+  });
+
+  it.each(["bottom", "left"] as const)("shows the +3 tile where the last widget stood, and keeps its room, on the %s edge", async (edge) => {
+    glassOf(800);
+    const onWidgetsBehind = vi.fn();
+    // A tile is 100 px long, and so is the +3 tile.
+    const tiles = (box: Element) => box.querySelectorAll(".dock-w:not([data-dropped], [hidden])");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const long = this.classList.contains("dock-widgets") ? 100 * tiles(this).length : 0;
+      return new DOMRect(0, 0, long, long);
+    });
+    const dock = (apps: number) => (
+      <div>
+        <Apps core={fakeCore(many.slice(0, apps)).core} edge={edge} onWidgetsBehind={onWidgetsBehind} />
+        <div className="dock-widgets">
+          {[7, 8, 9].map((id) => (
+            <div key={id} className="dock-w" data-widget-id={id} />
+          ))}
+          <button type="button" className="dock-w dock-more" hidden />
+        </div>
+      </div>
+    );
+    const { container, unmount } = render(dock(8));
+    await settle();
+    // 10 slots of 44 px leave room for the three.
+    expect(tiles(container)).toHaveLength(3);
+    expect(container.querySelector<HTMLElement>(".dock-more")?.hidden).toBe(true);
+    expect(onWidgetsBehind).not.toHaveBeenCalled();
+    unmount();
+    // 13 leave room for two: one widget, and the tile for the other two.
+    const tight = render(dock(11));
+    await settle();
+    expect([...tiles(tight.container)].map((tile) => (tile as HTMLElement).dataset.widgetId)).toEqual(["7", undefined]);
+    expect(onWidgetsBehind).toHaveBeenLastCalledWith([8, 9]);
   });
 
   it("has no button while all of them fit", async () => {

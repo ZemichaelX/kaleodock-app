@@ -3,16 +3,20 @@
 //! what goes back is `kaleo_core::wallpapers::back`.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
+use kaleo_core::notifications::{Action, Source};
 use kaleo_core::wallpapers::back::windows::WindowsWalls;
-use kaleo_core::wallpapers::back::{Back, Keeper, Shown, journal_dir, owes};
+use kaleo_core::wallpapers::back::{Back, Keeper, Shown, Trouble, journal_dir, owes};
+use kaleo_core::wallpapers::desk::Contents;
 use kaleo_core::wallpapers::{InScenes, Pick, Scene};
+use taskbar_guard::windows::instance::{self, Claim};
 use tracing::{info, warn};
 
-use super::win::{run, tell, with_run};
+use super::win::{look, run, tell, with_run};
 use crate::local::com::Com;
 
 /// What the thread is asked, one after the other.
@@ -38,8 +42,27 @@ pub(super) enum Do {
 const SETTLES: Duration = Duration::from_secs(2);
 
 static ASKED: Mutex<Option<Sender<Do>>> = Mutex::new(None);
+/// A [`Do::Scene`] waits already. It shows whichever Scene is on when its
+/// turn comes, so ten quick switches are one or two changes, and the last
+/// Scene's is the one that stays.
+static SCENE_WAITS: AtomicBool = AtomicBool::new(false);
+/// The Scene that is on shows the folder, which is being read.
+static FOLDER_UNREAD: AtomicBool = AtomicBool::new(false);
+/// The app ends: no Scene's comes up any more.
+static ENDED: AtomicBool = AtomicBool::new(false);
+
+/// How long a change waits for a watchdog's put-back that is under way,
+/// after a dock that has ended. Explorer can keep that one waiting.
+const TURN_WAIT: Duration = Duration::from_mins(2);
+
+/// What the question's two buttons send back.
+const KEEP_MINE: &str = "wallpaper-keep";
+const CHANGE_IT: &str = "wallpaper-change";
 
 pub(super) fn ask(what: Do) {
+    if matches!(what, Do::Scene) && SCENE_WAITS.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
     if asked.is_none() {
         let (to, from) = mpsc::channel();
@@ -51,7 +74,10 @@ pub(super) fn ask(what: Do) {
             });
         match started {
             Ok(_) => *asked = Some(to),
-            Err(err) => warn!(%err, "wallpapers: no thread to show them"),
+            Err(err) => {
+                SCENE_WAITS.store(false, Ordering::SeqCst);
+                warn!(%err, "wallpapers: no thread to show them");
+            }
         }
     }
     if let Some(to) = asked.as_ref() {
@@ -70,7 +96,12 @@ fn serve(from: &Receiver<Do>) {
         };
         match asked {
             Ok(Do::Screens) => screens = Some(Instant::now() + SETTLES),
-            Ok(what) => answer(what),
+            Ok(what) => {
+                if matches!(what, Do::Scene) {
+                    SCENE_WAITS.store(false, Ordering::SeqCst);
+                }
+                answer(what);
+            }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
                 answer(Do::Screens);
@@ -90,10 +121,6 @@ pub fn screens_changed() {
 }
 
 /// `scene` is on now; the desktop when none is (Alt+0). Returns at once.
-///
-/// Before the watchdog puts the wallpaper back, nothing may call this: a
-/// crash would leave the Scene's.
-#[allow(dead_code, reason = "lane 5 calls it from the Scenes")]
 pub fn scene(scene: Scene) {
     with_run(|run| run.on = scene);
     ask(Do::Scene);
@@ -102,6 +129,7 @@ pub fn scene(scene: Scene) {
 /// Puts the user's own back as the app ends, and waits for it at most
 /// `within`. The watchdog looks again after the app.
 pub fn put_back(within: Duration) {
+    ending();
     if !owes(&journal_dir()) {
         return;
     }
@@ -112,8 +140,14 @@ pub fn put_back(within: Duration) {
     }
 }
 
-/// An ended run may have left a Scene's.
-pub(super) fn left_over() {
+/// The app is ending: a Scene that still waits for its turn no longer
+/// comes up. A quit says so at once; the put-back comes after the taskbar.
+pub fn ending() {
+    ENDED.store(true, Ordering::SeqCst);
+}
+
+/// An ended run may have left a Scene's, and no Scene is on.
+pub fn left_over() {
     if owes(&journal_dir()) {
         ask(Do::Scene);
     }
@@ -140,6 +174,12 @@ pub(super) fn picked(scenes: &[Scene]) {
 }
 
 fn answer(what: Do) {
+    // Never in the middle of a watchdog's put-back for the dock before this
+    // one: that would take this one's down, and delete its journal.
+    let Ok(Claim::Owned(_turn)) = instance::claim_wallpaper_turn(TURN_WAIT) else {
+        warn!("wallpapers: another change of it is under way; nothing changed");
+        return;
+    };
     let keeper = match WindowsWalls::new() {
         Ok(walls) => Keeper::new(walls, journal_dir()),
         Err(err) => {
@@ -241,7 +281,7 @@ fn in_scene(keeper: &Walls) {
         return;
     };
     let sound = sound(on);
-    let (file, ask_first) = {
+    let (file, may, asked, unread) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {
             return;
@@ -250,12 +290,26 @@ fn in_scene(keeper: &Walls) {
             // Another came on meanwhile, and has asked for itself.
             return;
         }
-        let may = run.desk.settings().in_scenes;
+        let may = if ENDED.load(Ordering::SeqCst) {
+            InScenes::No
+        } else {
+            run.desk.settings().in_scenes
+        };
+        let folder = on != Scene::Desktop
+            && run.desk.settings().picks.get(&on) == Some(&Pick::Folder)
+            && run.desk.settings().folder.is_some();
+        let unread = folder && may != InScenes::No && *run.desk.contents() == Contents::Unread;
         let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
             .then(|| run.desk.up(run.on))
             .flatten();
-        (file, may == InScenes::Ask)
+        (file, may, run.desk.settings().asked, unread)
     };
+    FOLDER_UNREAD.store(unread, Ordering::SeqCst);
+    if unread {
+        // What is up stays until the folder is read, a moment on most PCs.
+        look();
+        return;
+    }
     let Some(file) = file else {
         back(keeper);
         with_run(|run| run.asks = None);
@@ -263,22 +317,82 @@ fn in_scene(keeper: &Walls) {
         turned(keeper);
         return;
     };
-    let shown = keeper.scene(&file, !ask_first);
+    let shown = if may == InScenes::Ask && asked {
+        keeper.scene_unanswered(&file)
+    } else {
+        keeper.scene(&file, may != InScenes::Ask)
+    };
     match &shown {
         Ok(shown) => info!(?shown, "wallpapers: a Scene's"),
         Err(err) => warn!(%err, "wallpapers: a Scene's is not up"),
     }
+    let mut ask = false;
     with_run(|run| {
+        if let Ok(shown) = shown {
+            ask = run.desk.picks.settings.asks_now(shown);
+        }
         run.asks = match shown {
             Ok(Shown::Asks(trouble)) => Some(trouble),
             _ => None,
         };
         run.refused = shown.is_err();
     });
+    if let (true, Ok(Shown::Asks(trouble))) = (ask, shown) {
+        ask_user(trouble);
+    }
+}
+
+/// Asks the user once. The pages have the question too, in more words, for
+/// as long as it isn't answered (`src/wallpapers/WallpapersPage.tsx`).
+fn ask_user(trouble: Trouble) {
+    info!(?trouble, "wallpapers: asks first");
+    let button = |label: &str, id: &str| Action {
+        label: label.to_owned(),
+        id: id.to_owned(),
+    };
+    crate::notifications::ask(
+        Source::Trial,
+        "Let Scenes change your wallpaper?",
+        match trouble {
+            Trouble::Spotlight => SPOTLIGHT,
+            Trouble::FileGone => FILE_GONE,
+        },
+        vec![
+            button("Keep mine", KEEP_MINE),
+            button("Let Scenes change it", CHANGE_IT),
+        ],
+    );
+}
+
+// A toast has two lines for these.
+const SPOTLIGHT: &str =
+    "Windows Spotlight won\u{2019}t come back after a Scene, only its last picture.";
+const FILE_GONE: &str =
+    "Your wallpaper\u{2019}s file is gone, so it can\u{2019}t come back after a Scene.";
+
+/// A button of one of Kaleo's toasts: whether it was the question's.
+pub fn answered(button: &str) -> bool {
+    let may = match button {
+        KEEP_MINE => InScenes::No,
+        CHANGE_IT => InScenes::Yes,
+        _ => return false,
+    };
+    info!(?may, "wallpapers: the question was answered from the toast");
+    with_run(|run| {
+        run.asks = None;
+        run.desk.picks.settings.in_scenes = may;
+    });
+    ask(Do::Scene);
+    true
 }
 
 /// The folder may have another picture up now.
 fn turned(keeper: &Walls) {
+    // The Scene that is on waited for the folder to be read.
+    if FOLDER_UNREAD.swap(false, Ordering::SeqCst) {
+        in_scene(keeper);
+        return;
+    }
     let (due, desktop_s, scene_s) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {

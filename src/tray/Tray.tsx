@@ -1,4 +1,4 @@
-import { breakable } from "../dock/side";
+import { breakable, useFirstThatFits } from "../dock/side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
@@ -404,6 +404,16 @@ function statusLabel(status: ClockStatus, eventTime: string | null): string {
   }
 }
 
+/** The date on a side dock's clock, as long as its language has room for. */
+function ShortDate({ forms }: { forms: readonly string[] }) {
+  const ref = useFirstThatFits(forms);
+  return (
+    <span className="clock-short" ref={ref}>
+      {forms[0]}
+    </span>
+  );
+}
+
 /**
  * The clock tile (Figma "Dock tile/Clock" A3b, 425:22900): the time in
  * Display/S, a hairline, then the day over the date in Text/Caps. Bare at
@@ -470,7 +480,7 @@ export function ClockTile({
       </time>
       {side ? (
         <span className="clock-side" aria-hidden="true">
-          <span className="clock-short">{text.short}</span>
+          <ShortDate forms={text.short} />
           {status.kind === "quiet" && <Moon />}
           {status.kind === "notifications" && <span className="clock-dot" />}
           {eventTime !== null && (
