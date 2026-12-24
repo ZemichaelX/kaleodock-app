@@ -120,10 +120,12 @@ pub enum Opener {
     Shelf,
 }
 
-impl From<crate::ipc::PanelOpener> for Opener {
-    fn from(opener: crate::ipc::PanelOpener) -> Self {
+impl Opener {
+    /// What the page says was pressed; `None` for "More apps", which opens
+    /// a menu, not a panel.
+    pub fn of(opener: crate::ipc::PanelOpener) -> Option<Self> {
         use crate::ipc::PanelOpener as Pressed;
-        match opener {
+        Some(match opener {
             Pressed::Battery => Self::Tile(TrayTile::Battery),
             Pressed::Wifi => Self::Tile(TrayTile::Wifi),
             Pressed::Sound => Self::Tile(TrayTile::Sound),
@@ -132,7 +134,8 @@ impl From<crate::ipc::PanelOpener> for Opener {
             Pressed::Search => Self::Search,
             Pressed::Bell => Self::Bell,
             Pressed::Shelf => Self::Shelf,
-        }
+            Pressed::MoreApps => return None,
+        })
     }
 }
 

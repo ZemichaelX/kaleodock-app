@@ -131,6 +131,8 @@ function Icon({
  * icons are here; which of them show in the dock and which in Hidden
  * icons is Kaleo's own list. Drag an icon along the dock, onto the
  * chevron or into Hidden icons; Alt+Shift and an arrow moves it one place.
+ * The dock sets `data-dropped` on the ones it has no room for: they are in
+ * Hidden icons until it has.
  */
 export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen: boolean }) {
   const icons = useCoreValue(core.getTrayIcons, core.onTrayIcons);
@@ -150,7 +152,7 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
     if (x >= box.left && x < box.right && y >= box.top && y < box.bottom) return { hidden: true, index: LAST };
     const down = vertical(element);
     if (centres.current?.id !== dragged) {
-      const others = element.querySelectorAll<HTMLElement>("[data-icon-id]");
+      const others = element.querySelectorAll<HTMLElement>("[data-icon-id]:not([data-dropped])");
       centres.current = {
         id: dragged,
         along: Array.from(others)
@@ -200,6 +202,10 @@ export function MirroredIcons({ core, hiddenOpen }: { core: TrayCore; hiddenOpen
     event.stopPropagation();
     const slot = step(icons, icon.id, event.key === ahead);
     if (!slot) return;
+    // No further than the last one there is room for: it would leave the
+    // dock with the keyboard on it.
+    const room = group.current?.querySelectorAll("[data-icon-id]:not([data-dropped])").length ?? 0;
+    if (!slot.hidden && slot.index >= room) return;
     void core.placeTrayIcon(icon.id, slot);
     const count = icons.filter((other) => other.hidden === slot.hidden).length + (slot.hidden ? 1 : 0);
     setAnnouncement(placedLabel(shortName(icon), slot, count));
