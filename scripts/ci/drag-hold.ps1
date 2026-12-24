@@ -29,6 +29,53 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# What Windows itself finds under a dragged file: the window at a point and
+# its parents, and which of them is registered to take a drop. A drag asks
+# the window under the pointer, then each parent, and stops at the first
+# that is registered; a chain with none means nobody is asked at all.
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+    public static class DropProbe {
+        [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
+        [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT point);
+        [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+        [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetPropW(IntPtr hwnd, string name);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowLongW(IntPtr hwnd, int index);
+
+        // One line per window, from the one at the point up to its top
+        // window: class, process, shown, enabled, extended style, and
+        // whether it is registered for drops.
+        public static string[] At(int x, int y) {
+            var lines = new List<string>();
+            var hwnd = WindowFromPoint(new POINT { X = x, Y = y });
+            var desktop = GetDesktopWindow();
+            for (var depth = 0; hwnd != IntPtr.Zero && hwnd != desktop && depth < 12; depth++) {
+                var name = new StringBuilder(128);
+                GetClassNameW(hwnd, name, 128);
+                uint process;
+                GetWindowThreadProcessId(hwnd, out process);
+                var takes = GetPropW(hwnd, "OleDropTargetInterface") != IntPtr.Zero;
+                lines.Add(string.Format(
+                    "{0} class={1} process={2} shown={3} enabled={4} ex=0x{5:x8} takes drops={6}",
+                    depth, name, process, IsWindowVisible(hwnd), IsWindowEnabled(hwnd),
+                    GetWindowLongW(hwnd, -20), takes ? "yes" : "no"));
+                hwnd = GetAncestor(hwnd, 1); // GA_PARENT
+            }
+            return lines.ToArray();
+        }
+    }
+}
+'@
 $script:passed = 0
 $script:failed = 0
 $script:unjudged = @()
@@ -183,6 +230,7 @@ function Test-HiddenDock([string]$Edge) {
         Start-Sleep -Milliseconds 20
     }
     Check ($out -ge 0) "the dock comes out within 1.5 s of the file resting at its edge$(if ($out -ge 0) { " (after $out ms)" })"
+    if ($out -lt 0) { Write-DropChain $edge.X $edge.Y "at the $Edge edge of the hidden dock" }
     # Longer than the dock waits before it hides again (800 ms), three
     # times over.
     $left = 0
@@ -264,6 +312,18 @@ function Write-HoldLog([long]$From) {
     Check (-not ($log -match 'carried\.txt')) "the dock's log does not name the file that was dragged"
 }
 
+# Why the dock did or didn't act, from outside it: what Windows finds
+# under the file where it rests (the chain a drag walks), the processes
+# that are the dock's, and what the drag itself was answered there. Never
+# a verdict, only notes for whoever reads a red case.
+function Write-DropChain([int]$X, [int]$Y, [string]$Where) {
+    $ours = @(Get-Process -Name 'kaleo-dock', 'msedgewebview2' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName)=$($_.Id)" })
+    Note "under the file $Where ($X,$Y), from the window at the point up; processes: $($ours -join ' ')"
+    foreach ($line in [KaleoCi.DropProbe]::At($X, $Y)) { Write-Host "    window | $line" }
+    $answers = @(Get-Said | Where-Object { $_ -match '^answer=' })
+    Note "the drag was answered: $(if ($answers.Count) { ($answers -replace '^answer=', '') -join ', ' } else { 'nothing was said' })"
+}
+
 $dock = $null
 $run = $null
 $windows = $null
@@ -315,6 +375,7 @@ try {
         Check ($took -ge 0) "Notepad's window is in front within 1.5 s of the file resting on its icon$(if ($took -ge 0) { " (after $took ms)" } else { ": in front is '$((Get-Process | Where-Object { $_.MainWindowHandle -eq (Get-Front) } | Select-Object -First 1).ProcessName)'" })"
         Check (-not (Test-TaskbarVisible)) "Windows' taskbar stayed hidden while the file was over the dock"
         Check (-not (Test-PreviewsShown)) 'no previews opened for an app with one window'
+        Write-DropChain $icon.X $icon.Y "on Notepad's icon"
         $alive = @(Get-Said | Where-Object { $_ -match '^ended' }).Count -eq 0
         Check $alive 'the drag did not end when the window came forward'
         Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
@@ -337,6 +398,7 @@ try {
         $opened = $false
         try { Wait-Until -TimeoutMs 1500 -What 'the previews' -Condition { Test-PreviewsShown } | Out-Null; $opened = $true } catch { }
         Check $opened 'the previews open within 1.5 s of the file resting on the icon'
+        if (-not $opened) { Write-DropChain $icon.X $icon.Y "on Notepad's icon" }
         Check (-not (Test-TaskbarVisible)) "Windows' taskbar stayed hidden while the file was over the dock"
         if ($opened) {
             Start-Sleep -Milliseconds 400

@@ -1,8 +1,9 @@
 # Two small windows for drag-hold.ps1, in a process of their own (-Sta): a
 # press on the first starts a real drag of a file (DoDragDrop, as File
 # Explorer does), and the second takes a drop. What happens is written to
-# $Out, one line each: ready, started, entered, dropped, ended. Neither
-# window has a taskbar button, so the dock shows no app for them.
+# $Out, one line each: ready, started, answer (what the window under the
+# file says to it), entered, dropped, ended. Neither window has a taskbar
+# button, so the dock shows no app for them.
 param(
     [Parameter(Mandatory)] [string]$Carried,
     [Parameter(Mandatory)] [string]$Out
@@ -36,10 +37,22 @@ $source.add_MouseDown({
         [void]$files.Add($Carried)
         $data = New-Object Windows.Forms.DataObject
         $data.SetFileDropList($files)
+        $script:answer = $null
         Say 'started'
         # Returns when the button is let go or the drag is cancelled.
         $effect = $source.DoDragDrop($data, [Windows.Forms.DragDropEffects]'Copy, Link')
         Say "ended effect=$effect"
+    })
+# What the window under the file answers, each time the answer changes:
+# None where nothing takes the file, Copy where a window does. So the log
+# tells a dock that was never asked from one that was asked and said no.
+$script:answer = $null
+$source.add_GiveFeedback({
+        param($from, $feedback)
+        if ("$($feedback.Effect)" -ne $script:answer) {
+            $script:answer = "$($feedback.Effect)"
+            Say "answer=$($script:answer)"
+        }
     })
 $target.add_DragEnter({
         param($from, $drag)
