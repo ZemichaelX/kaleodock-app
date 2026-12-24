@@ -8,9 +8,21 @@
 // - Rows are 0, 4 or more px apart, and tabs fill their bar (KD-251, KD-257).
 // - One thing has one sign: a title has the same at S, M and L (KD-278). What
 //   comes after the name's first word is its state, as in wifi-off.
-// - No word of ours alone on a last line (KD-245).
+// - No word of ours alone on a last line (KD-245), none cut, and no line
+//   taller than its box (KD-231, KD-239, KD-244).
+// - A button looks different under the pointer, and again while it is
+//   pressed (KD-230).
 //
 // Run by scripts/readable.mjs, on the same faces.
+
+/** Why a look may stay as it is. */
+const MAY = {
+  "hover: .app": "it grows under the pointer (src/dock/magnify.ts)",
+  "hover: .app.app-more": "as the apps beside it",
+  "hover: .app.app-search": "as the apps beside it",
+  "hover: .app.app-start": "as the apps beside it",
+  "hover: .menu-row": "the pointer takes the keyboard's place there with it (Menu.tsx)",
+};
 
 /** Faces that say what they are without a title, and how. */
 const UNTITLED = {
@@ -35,6 +47,7 @@ export async function crooked(lines, chrome, url) {
   const found = new Set();
   const titles = new Map();
   const signs = new Map();
+  const looks = new Map();
   let next = 0;
   await Promise.all(pages.map(async (page) => {
     while (next < faces.length) {
@@ -60,6 +73,15 @@ export async function crooked(lines, chrome, url) {
         }
         for (const [rule, what] of faults) {
           const name = kind ?? component ?? "a page";
+          // One line for a look, however many buttons have it.
+          const look = /^(?:hover|press)$/.test(rule) ? what.split(" (")[0] : null;
+          if (look !== null) {
+            const at = `${rule}: ${look}`;
+            if (MAY[at]) continue;
+            if (!looks.has(at)) looks.set(at, new Set());
+            looks.get(at).add(`${name} ${place}${what.slice(look.length).replace(/: the same .*$/, "")}`);
+            continue;
+          }
           found.add(`${rule}: ${name} ${place}, ${what}`);
         }
       });
@@ -70,6 +92,12 @@ export async function crooked(lines, chrome, url) {
     for (const [place, has] of at) if (!has && !UNTITLED[`${kind}.${place}`]) found.add(`header: ${kind} ${place} has no title, and its other sizes do`);
   }
   for (const [title, things] of signs) if (things.size > 1) found.add(`sign: ${title} has two, ${[...things.values()].sort().join(" and ")}`);
-  const all = [...found].sort();
+  const all = [
+    ...found,
+    ...[...looks].map(([look, on]) => {
+      const [one, ...more] = [...on].sort();
+      return `${look} looks the same as at rest, as in ${one}${more.length > 0 ? ` and ${String(more.length)} more` : ""}`;
+    }),
+  ].sort();
   return { lines: all, said: `${faces.length} faces, ${all.length} laid out unlike the rest` };
 }

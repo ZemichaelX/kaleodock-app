@@ -1345,14 +1345,14 @@
   padding: 0 12px;
   border: 1px solid transparent;
   border-radius: var(--kd-radius-inner-s);
-  background: none;
+  background-color: transparent;
   white-space: nowrap;
   cursor: default;
 }
 
 .kd-awake-tab[aria-checked="true"] {
   border-color: var(--kd-accent-mark);
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 

@@ -5,9 +5,9 @@
 import { parse } from "./measure";
 
 /** One rule broken: which, and what is there. */
-export type Fault = readonly [rule: "header" | "number" | "chip" | "gap" | "tabs" | "lone", what: string];
+export type Fault = readonly [rule: "header" | "number" | "chip" | "gap" | "tabs" | "lone" | "cut" | "tall" | "hover" | "press", what: string];
 
-/** Words of someone else's: a song, a file, a city. Those break as they break. */
+/** Words of someone else's: a song, a file, a city. Those may be cut, and say the whole in their title. */
 const THEIRS = "[dir='auto'], [title]";
 /** The line of every header, from the widget's corner, and how much a browser may round. */
 const TITLE = 20;
@@ -138,17 +138,34 @@ const LONG = 14;
 
 const holdsWords = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
 
-/** Our own words in any face: none alone on the last line. */
+/** Our own words in any face: none alone on the last line, none cut, and no line taller than its box. */
 export function worded(face: Element): Fault[] {
   const faults: Fault[] = [];
   for (const element of face.querySelectorAll<HTMLElement>("*")) {
     if (element instanceof SVGElement || !shown(element, face)) continue;
     const style = getComputedStyle(element);
+    if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+      const room = element.clientHeight - Number.parseFloat(style.paddingTop) - Number.parseFloat(style.paddingBottom);
+      // A figure's field is as high as its capitals, and lets its line hang over.
+      const least = style.height === "1cap" || element.matches(".kl-amount[class*='kd-w-display']") ? 0 : Number.parseFloat(style.lineHeight) || Number.parseFloat(style.fontSize) * 1.2;
+      if (element.clientHeight > 0 && element.type !== "range" && room < least - 0.5) faults.push(["tall", `"${element.value || element.placeholder}" has ${px(room)} for a line of ${px(least)}`]);
+      continue;
+    }
     if (!holdsWords(element) || style.display === "inline") continue;
     const words = element.textContent.trim().replaceAll(/\s+/g, " ");
     if (!element.closest(THEIRS) && !element.querySelector(THEIRS)) {
+      if (style.overflowX !== "visible" && element.scrollWidth > element.clientWidth + 1 && element.clientWidth > 0) faults.push(["cut", `"${words}" has ${px(element.clientWidth)} of the ${px(element.scrollWidth)} it needs`]);
+      if (style.webkitLineClamp !== "none" && element.scrollHeight > element.clientHeight + 4) faults.push(["cut", `"${words}" needs more lines than it has`]);
       const written = rows(element).filter((words) => words.length > 0);
       if (written.length > 1 && written.flat().length > 2 && written.at(-1)?.length === 1 && (written.at(-1)?.[0]?.length ?? 0) < LONG) faults.push(["lone", `"${written.at(-1)?.[0] ?? ""}" alone on the last line of "${words}"`]);
+    }
+    const button = element.closest("button, [role='button']");
+    if (button) {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const [text, box] = [range.getBoundingClientRect(), button.getBoundingClientRect()];
+      // A line's box may hang over a trimmed one by its tails.
+      if (style.webkitLineClamp === "none" && rows(element).length > 1 && (text.top < box.top - 0.5 || text.bottom > box.bottom + 0.5)) faults.push(["tall", `"${words}" is ${px(text.height)} high in a button of ${px(box.height)}`]);
     }
   }
   return faults;
