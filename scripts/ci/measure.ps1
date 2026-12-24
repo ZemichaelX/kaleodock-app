@@ -113,7 +113,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
 }
 
 $installTimer = [Diagnostics.Stopwatch]::StartNew()
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $installMs = $installTimer.ElapsedMilliseconds
 Write-Host ('KALEO_INSTALL {"SilentInstallMs":' + $installMs + '}')
 $dock = Find-InstalledDock
@@ -523,7 +523,7 @@ if ($BaselineInstaller -and -not $Landing) {
     for ($round = 1; $round -le 3; $round++) {
         foreach ($build in @(@{ Name = $BaselineName; Installer = $BaselineInstaller }, @{ Name = 'this build'; Installer = $Installer })) {
             Remove-Item $settingsFile -ErrorAction SilentlyContinue
-            Start-Process -FilePath $build.Installer -ArgumentList '/S' -Wait
+            $null = Install-Dock $build.Installer
             $row = Measure-Run "$($build.Name), round $round" (Find-InstalledDock)
             $row | Add-Member -NotePropertyName Build -NotePropertyValue $build.Name
             $ab += $row

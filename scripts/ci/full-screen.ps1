@@ -618,7 +618,7 @@ function Test-Shrink([string]$Edge) {
     Start-Sleep -Milliseconds 800
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $scenario = 'renderer-limit,quiet-auto,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
 $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)

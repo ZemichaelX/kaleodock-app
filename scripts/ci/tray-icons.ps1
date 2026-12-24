@@ -254,7 +254,7 @@ function Start-TestApp {
 }
 
 $promoted = @{}
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $logStart = Get-LogLength
 $run = $null

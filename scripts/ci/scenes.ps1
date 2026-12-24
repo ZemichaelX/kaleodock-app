@@ -112,7 +112,7 @@ function Save-Screen([string]$Name) {
     $bitmap.Dispose()
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $userProfile = [KaleoCi.Quiet]::Get()

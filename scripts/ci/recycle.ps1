@@ -271,7 +271,7 @@ if ($Cue -eq 'real-lock' -and -not (Test-CanUnlock)) {
 }
 
 try {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $installed = Find-InstalledDock
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
     Wait-TaskbarUp 'the taskbar before the runs'

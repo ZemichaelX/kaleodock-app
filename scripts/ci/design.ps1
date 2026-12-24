@@ -3698,7 +3698,7 @@ function Test-ToastTextSize {
 
 # --- Shots -----------------------------------------------------------------
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
