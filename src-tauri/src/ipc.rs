@@ -6905,8 +6905,8 @@ fn open_dock_widget_menu(id: u32, anchor: PxRect, keyboard: bool) {
     let _ = (id, anchor, keyboard);
 }
 
-/// A right-click on a widget (or the menu key on it): its menu, at the
-/// pointer.
+/// A right-click on a widget: its menu, at the pointer. From the menu key,
+/// on the widget.
 #[tauri::command]
 #[specta::specta]
 fn open_widget_menu(id: u32, keyboard: bool) {

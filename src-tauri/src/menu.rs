@@ -25,7 +25,8 @@ use std::time::Duration;
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{
-    APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, room_dip,
+    APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk,
+    room_dip,
 };
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -224,6 +225,13 @@ pub enum Anchor {
     Slot(PxRect),
     /// Where the pointer is now (a right-click on the empty glass).
     Pointer,
+    /// A widget on the desktop, in physical pixels: at the pointer, or on
+    /// the widget from the keyboard, within the room for widgets.
+    Desk {
+        widget: Rect,
+        area: Rect,
+        scale: f64,
+    },
 }
 
 /// Opens a menu of `sections` beside the dock and hands the choice to
@@ -268,13 +276,8 @@ pub fn refresh_more_apps(rows: fn() -> (Vec<MenuItem>, Vec<MenuApp>)) {
     on_main(move |menus| menus.refresh_more(rows));
 }
 
-/// Where a menu's card goes, for the dock as it is now.
-fn card(
-    dock: &crate::dock::Geometry,
-    owner: &Owner,
-    sections: &[MenuSection],
-    center: (i32, i32),
-) -> Rect {
+/// How large a menu's card is, in DIP, with `room` DIP of height for it.
+fn size_dip(owner: &Owner, sections: &[MenuSection], room: f64) -> (f64, f64) {
     let parts: Vec<Part> = sections
         .iter()
         .map(|section| Part {
@@ -289,10 +292,20 @@ fn card(
     } else {
         WIDTH_DIP
     };
+    (width, fitted_height_dip(&parts, room))
+}
+
+/// Where a menu's card goes, for the dock as it is now.
+fn card(
+    dock: &crate::dock::Geometry,
+    owner: &Owner,
+    sections: &[MenuSection],
+    center: (i32, i32),
+) -> Rect {
     let work = monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
     let area = area(dock.edge, dock.monitor, work);
     let room = room_dip(dock.edge, dock.glass, area, dock.scale);
-    let size = (width, fitted_height_dip(&parts, room));
+    let size = size_dip(owner, sections, room);
     place(dock.edge, dock.glass, area, center, size, dock.scale)
 }
 
@@ -441,6 +454,46 @@ unsafe extern "system" fn reveal_late(hwnd: HWND, _msg: u32, id: usize, _time: u
     });
 }
 
+/// Where a menu opens: its card, the middle of what it opened from, and the
+/// scale there. `None` without a dock to open it from.
+fn placed(
+    anchor: Anchor,
+    keyboard: bool,
+    owner: &Owner,
+    sections: &[MenuSection],
+) -> Option<(Rect, (i32, i32), f64)> {
+    let (dock, center) = match anchor {
+        Anchor::Slot(slot) => {
+            let dock = crate::dock::geometry()?;
+            let center = (
+                dock.window.left + slot.x + slot.width / 2,
+                dock.window.top + slot.y + slot.height / 2,
+            );
+            (dock, center)
+        }
+        Anchor::Pointer => {
+            let dock = crate::dock::geometry()?;
+            let (x, y) = popup::pointer();
+            let center = (
+                x.clamp(dock.glass.left, dock.glass.right),
+                y.clamp(dock.glass.top, dock.glass.bottom),
+            );
+            (dock, center)
+        }
+        Anchor::Desk {
+            widget,
+            area,
+            scale,
+        } => {
+            let size = size_dip(owner, sections, f64::from(area.height()) / scale);
+            let pointer = (!keyboard).then(popup::pointer);
+            let rect = place_on_desk(widget, pointer, area, size, scale);
+            return Some((rect, (rect.left, rect.top), scale));
+        }
+    };
+    Some((card(&dock, owner, sections, center), center, dock.scale))
+}
+
 impl Menus {
     fn open(
         &mut self,
@@ -467,29 +520,15 @@ impl Menus {
         }
         // The previews or the tooltip in the window go.
         covered |= popups::claim(Role::Menu).unwrap_or(false);
-        let Some(dock) = crate::dock::geometry() else {
+        let Some((rect, center, scale)) = placed(anchor, keyboard, &owner, &sections) else {
             popups::release(Role::Menu);
             return;
         };
-        let center = match anchor {
-            Anchor::Slot(slot) => (
-                dock.window.left + slot.x + slot.width / 2,
-                dock.window.top + slot.y + slot.height / 2,
-            ),
-            Anchor::Pointer => {
-                let (x, y) = popup::pointer();
-                (
-                    x.clamp(dock.glass.left, dock.glass.right),
-                    y.clamp(dock.glass.top, dock.glass.bottom),
-                )
-            }
-        };
-        let rect = card(&dock, &owner, &sections, center);
-        let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
+        let radius = kaleo_core::appbar::to_px(RADIUS_DIP, scale);
         if covered {
             popup::settle();
         }
-        let look = crate::tone::look_behind(rect, dock.scale, "menu");
+        let look = crate::tone::look_behind(rect, scale, "menu");
         self.seq = self.seq.wrapping_add(1);
         let sections: Vec<MenuSection> = sections
             .into_iter()
@@ -509,7 +548,7 @@ impl Menus {
             rect,
             center,
             radius,
-            scale: dock.scale,
+            scale,
             look,
             keyboard,
             chosen: Some(chosen),
@@ -802,9 +841,10 @@ pub enum DockRow {
 }
 
 /// A widget's menu (right-click on it, or the menu key): the two sizes it
-/// isn't, then "Remove widget". At the pointer, over the desktop.
+/// isn't, then "Remove widget". `on`: where it is on the desktop.
 pub fn open_widget_menu(
     id: u32,
+    on: Anchor,
     size: WidgetSize,
     dock: DockRow,
     keyboard: bool,
@@ -853,7 +893,7 @@ pub fn open_widget_menu(
             scrolls: false,
             items,
         }],
-        Anchor::Pointer,
+        on,
         keyboard,
         Box::new(move |choice| {
             let picked = match choice {
