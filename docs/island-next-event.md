@@ -8,6 +8,14 @@ The owner's decision of 23 December: the Island's Next event has a switch, "Next
 - **Off**: the Island shows no event, and no timer waits for one. The calendar is not read on the Island's account. If nothing else shows the calendar (no calendar widget out, "Focus when a meeting starts" off), the link is not downloaded at all.
 - The switch is kept in `%LOCALAPPDATA%\KaleoDock\island.json` (`{"nextEvent":false}`). No file, a damaged one, or one from a build without the choice reads as on. It is Kaleo's own file; nothing in Windows changes.
 
+## When the clock jumps
+
+The Island waits for the moment an event comes within 30 minutes. A timer counts the PC's steady time, not its clock. When Windows puts the clock right, the user sets it, or the PC sleeps through the wait, one long timer would end that much late: the event showed late, up to the calendar's next read 15 minutes on, or not before it had begun.
+
+So the wait is taken in looks of one minute (`LOOK_MS` in `src/island/sources.tsx`). A look reads the clock and works out again what is due. It draws nothing unless an event shows or has just stopped showing, so the Island's page is not drawn again while it waits. After a jump forward or a sleep the event shows within the minute, and after a jump back it goes within the minute.
+
+There is one timer while an event is ahead, and none when no calendar is connected, when no event is ahead, or with the switch off. Windows has no message for the page to wait on here; the core hears a resume from sleep but not a change of the clock, and a minute's look covers both.
+
 ## Who tells the calendar's reader
 
 Lane 3 owns the reader (`src-tauri/src/calendar.rs`) and its call, `calendar::needed(For, on)`. Two of its three users are here:
