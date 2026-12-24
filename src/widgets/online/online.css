@@ -323,7 +323,7 @@
   flex: 1 0 0;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
 }
 
@@ -336,7 +336,7 @@
 /* "1,000 to review" takes two rows at S. */
 .kd-on-review {
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: baseline;
   row-gap: 4px;
 }
 
@@ -361,7 +361,6 @@
   flex-direction: column;
   align-items: flex-start;
   align-self: stretch;
-  justify-content: flex-end;
   gap: 8px;
   min-width: 0;
 }
@@ -690,6 +689,7 @@
 .kd-on-stars-side {
   display: flex;
   flex: 1 0 0;
+  align-self: flex-start;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
@@ -790,7 +790,7 @@
 .kd-on-bitrate-m {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   min-height: 0;
@@ -1040,7 +1040,7 @@
 .kd-on-uv-now {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -1132,7 +1132,6 @@
 
 .kd-on-uv-m > .kd-on-number {
   flex: 1 0 0;
-  justify-content: flex-end;
 }
 
 .kd-on-uv-chart {
@@ -1149,7 +1148,7 @@
 .kd-on-wind-s {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
 }
 
@@ -1632,7 +1631,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   flex: none;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
   gap: 4px;
   width: 64px;
 }
@@ -2061,7 +2059,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-latency-m {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex: 1 0 0;
   gap: 16px;
