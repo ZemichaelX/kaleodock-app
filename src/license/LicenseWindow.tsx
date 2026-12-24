@@ -74,7 +74,17 @@ const UNCONFIRMED = {
   /** With the dock on: the key is checked again once an hour. */
   running: "It’s still saved on this PC, and Kaleo Dock asks again by itself.",
 };
+/**
+ * The site turned the key off. That can be a payment that was disputed too,
+ * so a refund is only named where the site names it.
+ */
 const REVOKED = {
+  title: "This key is no longer active",
+  text: `If you think that is wrong, write to us: ${SUPPORT}`,
+  /** The key stays here and is asked about again. */
+  back: "Once it is active again, Kaleo Dock starts by itself.",
+};
+const REFUNDED = {
   title: "Your license was refunded",
   text: "Its key no longer works. Enter another key to use Kaleo Dock here.",
 };
@@ -83,7 +93,15 @@ const RELEASED = {
   text: "Its spot on your key is free. Enter a license key to use Kaleo Dock here again.",
 };
 /** Why the key that was here is gone, by what the core says. */
-const GONE = { takenOff: TAKEN_OFF, revoked: REVOKED, released: RELEASED };
+const GONE = {
+  takenOff: TAKEN_OFF,
+  revoked: REVOKED,
+  refunded: REFUNDED,
+  released: RELEASED,
+};
+function isGone(what: Notice | null | undefined): what is keyof typeof GONE {
+  return !!what && what in GONE;
+}
 
 const PROBLEMS: Record<
   Notice,
@@ -96,10 +114,6 @@ const PROBLEMS: Record<
     icon: "close-circle",
     text: () =>
       "That key didn’t work. Check it against your email and try again.",
-  },
-  refunded: {
-    icon: "close-circle",
-    text: () => "This key was refunded, so it no longer works.",
   },
   deviceLimit: {
     icon: "close-circle",
@@ -136,8 +150,12 @@ const PROBLEMS: Record<
     text: () => `${TAKEN_OFF.title}. ${TAKEN_OFF.text}`,
   },
   revoked: {
-    icon: "alert-triangle",
+    icon: "close-circle",
     text: () => `${REVOKED.title}. ${REVOKED.text}`,
+  },
+  refunded: {
+    icon: "close-circle",
+    text: () => "This key was refunded, so it no longer works.",
   },
   released: {
     icon: "alert-triangle",
@@ -156,6 +174,7 @@ const PROBLEMS: Record<
 /** Notes about the key itself; the others say nothing against it. */
 const KEY_PROBLEMS: readonly Notice[] = [
   "wrongKey",
+  "revoked",
   "refunded",
   "deviceLimit",
   "misread",
@@ -235,27 +254,27 @@ function inView(note: HTMLElement | null) {
 
 function Note({
   problem,
+  about = "typed",
   devices = null,
   gated = false,
 }: {
   problem: Notice;
+  /** The key that was typed, or the one that is or was here. */
+  about?: "typed" | "saved";
   devices?: LicenseDevices | null;
   gated?: boolean;
 }) {
   const { icon, text } = PROBLEMS[problem];
+  const gone = about === "saved" && isGone(problem) ? GONE[problem] : null;
+  const wrong = !gone && KEY_PROBLEMS.includes(problem);
   return (
-    <p
-      className="kd-lic-note"
-      role="alert"
-      data-problem={problem}
-      ref={inView}
-    >
+    <p className="kd-lic-note" role="alert" data-problem={problem} ref={inView}>
       <Icon
-        name={icon}
+        name={gone ? "alert-triangle" : icon}
         size={16}
-        tone={KEY_PROBLEMS.includes(problem) ? "down" : "warn"}
+        tone={wrong ? "down" : "warn"}
       />
-      <span>{text(devices, gated)}</span>
+      <span>{gone ? `${gone.title}. ${gone.text}` : text(devices, gated)}</span>
     </p>
   );
 }
@@ -286,7 +305,8 @@ function KeyForm({
   const [busy, setBusy] = useState(false);
   const misread = misreadKey(key);
   const notice: Notice | null = misread ? "misread" : (problem ?? trouble);
-  const invalid = notice !== null && KEY_PROBLEMS.includes(notice);
+  const saved = !misread && !problem && isGone(notice);
+  const invalid = !saved && notice !== null && KEY_PROBLEMS.includes(notice);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (busy || misread) return;
@@ -325,7 +345,14 @@ function KeyForm({
           }}
         />
       </div>
-      {notice && <Note problem={notice} devices={devices} gated={gated} />}
+      {notice && (
+        <Note
+          problem={notice}
+          about={saved ? "saved" : "typed"}
+          devices={devices}
+          gated={gated}
+        />
+      )}
       {!notice && devices && (
         <p className="kd-lic-devices">Your key is on {pcs(devices)}.</p>
       )}
@@ -599,10 +626,7 @@ export function LicenseWindow({
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
-  const gone =
-    view.trouble && view.trouble in GONE
-      ? GONE[view.trouble as keyof typeof GONE]
-      : null;
+  const gone = isGone(view.trouble) ? GONE[view.trouble] : null;
   let state: string;
   if (activated) {
     state = "success";
@@ -663,20 +687,27 @@ export function LicenseWindow({
         <TryAgain core={core} />
       </>
     );
-  } else if (view.standing === "check" && view.trouble === "unconfirmed") {
-    // The key worked here and the site doesn't know it now. It is asked for
-    // again by itself; a new key from support can be typed too.
-    state = "unconfirmed";
+  } else if (
+    (view.standing === "check" && view.trouble === "unconfirmed") ||
+    (view.standing === "ended" && view.trouble === "revoked" && view.keyHint)
+  ) {
+    // The key worked here, and now the site doesn't know it or turned it off.
+    // It is asked for again by itself; another key can be typed too.
+    const off = view.trouble === "revoked";
+    state = off ? "off" : "unconfirmed";
     content = (
       <>
         <Waiting
-          title={UNCONFIRMED.title}
-          text={UNCONFIRMED.text}
+          title={off ? REVOKED.title : UNCONFIRMED.title}
+          text={off ? REVOKED.back : UNCONFIRMED.text}
           keyHint={view.keyHint ?? null}
         />
         <p className="kd-lic-body">
-          If this goes on, write to{" "}
-          <span className="kd-lic-address">{SUPPORT}</span>.
+          {off
+            ? "If you think that is wrong, write to us: "
+            : "If this goes on, write to "}
+          <span className="kd-lic-address">{SUPPORT}</span>
+          {off ? null : "."}
         </p>
         {entering && (
           <KeyForm

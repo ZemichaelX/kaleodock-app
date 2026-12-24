@@ -3,13 +3,18 @@
 //! Windows calls, so whole customer lives run in the tests (`lives.rs`).
 //!
 //! One rule above all (KD-137): a paid key goes only on a word that is
-//! about this license. `revoked` ends it at once, and `not_activated` says
-//! that this PC was taken off it. Everything else, `invalid_key` too, is a
+//! about this license. `revoked` turns it off at once, and `not_activated`
+//! says that this PC was taken off it. Everything else, `invalid_key` too, is a
 //! site that didn't confirm the key: a restored backup or a wrong database
 //! says that to every customer at once. The key and the token stay, the
 //! site is asked again, and the token's 30 days run. If they run out, the
 //! dock goes off as on a PC too long offline, and the key is still asked
 //! for by itself.
+//!
+//! A key that was turned off stays here without its token: the dock is off,
+//! and the site is asked about it once a day, after [`LONG_OFF_MS`] once a
+//! week. A bank's dispute that ends well turns the key on again, and then
+//! the dock comes back with nothing to type.
 
 use std::time::Duration;
 
@@ -17,9 +22,10 @@ use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
 use super::{
-    Answer, Claims, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TokenError, answer,
-    device_id, devices, http_date_ms, judge_fresh, judged_now, next_reminder_ms, raise_high_water,
-    released, reminder_due, revalidate_due, standing_with_key, trial_start, verify,
+    Answer, Claims, DAY_MS, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TokenError,
+    answer, device_id, devices, http_date_ms, judge_fresh, judged_now, next_reminder_ms,
+    raise_high_water, refunded, released, reminder_due, revalidate_due, standing_with_key,
+    trial_start, verify,
 };
 
 /// After a daily check that left no usable token, the next try.
@@ -33,6 +39,9 @@ pub const RECHECK: Duration = Duration::from_secs(30);
 /// The longest wait: a PC that slept wakes up this late at most, since a
 /// timer doesn't count the sleep.
 pub const LONGEST_WAIT_MS: i64 = 60 * 60_000;
+/// A key that is off for this long is asked about once a week, no longer
+/// once a day.
+pub const LONG_OFF_MS: i64 = 90 * DAY_MS;
 
 /// A moment, on two clocks.
 #[derive(Debug, Clone, Copy)]
@@ -43,14 +52,15 @@ pub struct Now {
     pub up: Duration,
 }
 
-/// Why a key that was here is gone. Kept until a key is typed: the license
-/// window says it, in place of the trial's words and "Buy a license".
+/// Why a key that was here doesn't count. Kept until a key works: the
+/// license window says it, in place of the trial's words and "Buy a license".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Gone {
     /// The site said that this PC was taken off its key.
     TakenOff,
-    /// The site said that the key was refunded or blocked.
+    /// The site turned the key off: a refund, or a payment that was
+    /// disputed. The key itself stays, to be asked about again.
     Revoked,
     /// The user released this PC.
     Released,
@@ -89,8 +99,12 @@ pub struct Stored {
     /// The app was uninstalled with this key and its spot was, or may have
     /// been, freed: the next start takes the spot back.
     pub uninstalled: bool,
-    /// Why the key that was here is gone, until another is typed.
+    /// Why the key that was here doesn't count, until one does.
     pub gone: Option<Gone>,
+    /// The site said that the key was turned off for a refund.
+    pub refunded: bool,
+    /// When the site first said that the key is off, ms since 1970.
+    pub off_since_ms: Option<i64>,
     /// [`Gone::TakenOff`] as builds before [`Gone`] kept it. Only read.
     #[serde(skip_serializing)]
     pub taken_off: bool,
@@ -104,6 +118,8 @@ pub struct Reply {
     pub answer: Answer,
     /// The site says that this PC has no spot on the key any more.
     pub released: bool,
+    /// The site says that the key is off because it was refunded.
+    pub refunded: bool,
     /// How many PCs the key is on, when the site said.
     pub devices: Option<Devices>,
     /// The site's time, from its `Date` header, ms since 1970.
@@ -116,6 +132,7 @@ impl Reply {
         Self {
             answer: answer(status, body),
             released: released(status, body),
+            refunded: refunded(body),
             devices: devices(body),
             server_ms: date.and_then(http_date_ms),
         }
@@ -132,8 +149,8 @@ pub struct Held {
     /// The dock didn't start: the trial ended with no key, or a saved
     /// key's token ran out and the site hasn't confirmed the key yet.
     pub gated: bool,
-    /// Gated for a saved key to check: the dock starts by itself once the
-    /// site confirms it.
+    /// Gated with a saved key, to check or turned off: the dock starts by
+    /// itself once the site confirms it.
     pub rechecking: bool,
     /// The last answer (or silence) that left no usable token, by
     /// [`Now::up`]: a clock put right must not stop the tries.
@@ -248,7 +265,8 @@ impl Held {
     pub fn gate(&mut self, now_ms: i64) -> Standing {
         let standing = self.standing(now_ms);
         self.gated = matches!(standing, Standing::TrialEnded | Standing::KeyToCheck);
-        self.rechecking = standing == Standing::KeyToCheck;
+        self.rechecking =
+            standing == Standing::KeyToCheck || (self.gated && self.off_key().is_some());
         standing
     }
 
@@ -274,12 +292,28 @@ impl Held {
         verify(token, key, &self.device, self.env, at).ok()
     }
 
+    /// The saved key, when the site turned it off.
+    #[must_use]
+    pub fn off_key(&self) -> Option<&str> {
+        let off = self.stored.gone == Some(Gone::Revoked);
+        self.stored.key.as_deref().filter(|_| off)
+    }
+
+    /// The key our uninstaller marked, when its spot has to be taken back
+    /// before the dock can start.
+    #[must_use]
+    pub fn key_to_take_back(&self, now_ms: i64) -> Option<String> {
+        let waits = self.off_key().is_some() && self.off_left(now_ms) > 0;
+        let key = self.stored.key.clone()?;
+        (self.gated && self.stored.uninstalled && !waits).then_some(key)
+    }
+
     #[must_use]
     pub fn standing(&self, now_ms: i64) -> Standing {
         let at = self.judged(now_ms);
         standing_with_key(
             self.claims(now_ms).is_some(),
-            self.stored.key.is_some(),
+            self.stored.key.is_some() && self.off_key().is_none(),
             trial_start(self.stored.trial_started_ms, at),
             at,
         )
@@ -330,7 +364,25 @@ impl Held {
         Settled::Save
     }
 
+    /// The site turned the key off. It stays without its token, and with
+    /// the mark of a reinstall: on again, that takes its spot back.
+    fn turn_off(&mut self, refunded: bool, now: Now) -> Settled {
+        self.stored.token = None;
+        self.stored.gone = Some(Gone::Revoked);
+        self.stored.refunded = refunded;
+        self.stored.off_since_ms.get_or_insert(now.ms);
+        self.confirmed(now)
+    }
+
+    /// The key counts again.
+    fn turn_on(&mut self) {
+        self.stored.gone = None;
+        self.stored.refunded = false;
+        self.stored.off_since_ms = None;
+    }
+
     fn forget(&mut self, why: Gone) -> Settled {
+        self.turn_on();
         self.stored.key = None;
         self.stored.token = None;
         self.stored.checked_ms = None;
@@ -344,7 +396,7 @@ impl Held {
     /// Takes the site's answer to a check of `key`; `back` when it was an
     /// activation that takes the spot back after a reinstall. Every answer
     /// that leaves no usable token goes through [`Held::stuck`], so the
-    /// next one waits. Only [`Refusal::ends_license`] takes the key.
+    /// next one waits. Only [`Refusal::ends_license`] ends the license.
     pub fn settle(&mut self, key: &str, back: bool, reply: Option<Reply>, now: Now) -> Settled {
         if self.stored.key.as_deref() != Some(key) {
             info!("license: another key was typed meanwhile; this answer doesn't count");
@@ -357,9 +409,12 @@ impl Held {
         self.stored.devices = reply.devices.or(known);
         match reply.answer {
             Answer::Refused(Refusal::Revoked) => {
-                info!("license: the site turned the key off; it was refunded or blocked");
+                info!(
+                    refunded = reply.refunded,
+                    "license: the site turned the key off; it is asked about again later"
+                );
                 self.stored.devices = reply.devices;
-                self.forget(Gone::Revoked)
+                self.turn_off(reply.refunded, now)
             }
             Answer::Refused(Refusal::NotActivated) if !back => {
                 info!("license: this PC was taken off the key; the key is forgotten here");
@@ -376,13 +431,23 @@ impl Held {
                     refusal if refusal.from_elsewhere() => Some(Trouble::Offline),
                     _ => None,
                 };
-                self.stuck(now, trouble)
+                self.stuck(now, trouble);
+                // Asked for its spot back, a key with too many PCs works.
+                if back && refusal == Refusal::DeviceLimit && self.off_key().is_some() {
+                    self.turn_on();
+                    return Settled::Save;
+                }
+                Settled::Waits
             }
             Answer::Token(token) => match self.take_token(&token, reply.server_ms, now.ms) {
                 Fresh::Good(_) => {
                     if back {
                         info!("license: reinstalled; this PC has its spot back");
                     }
+                    if self.off_key().is_some() {
+                        info!("license: the site turned the key on again");
+                    }
+                    self.turn_on();
                     self.stored.token = Some(token);
                     self.stored.uninstalled = false;
                     self.confirmed(now)
@@ -391,7 +456,10 @@ impl Held {
                     warn!(
                         "license: this PC's clock is wrong by the site's time; asking again later"
                     );
-                    self.stuck(now, Some(Trouble::ClockWrong))
+                    let off = self.off_key().is_some();
+                    self.turn_on();
+                    self.stuck(now, Some(Trouble::ClockWrong));
+                    if off { Settled::Save } else { Settled::Waits }
                 }
                 Fresh::Bad(err) => {
                     warn!(%err, "license: the site's new token didn't check out; asking again later");
@@ -428,7 +496,7 @@ impl Held {
         self.stored.token = Some(token);
         self.stored.devices = devices;
         self.stored.uninstalled = false;
-        self.stored.gone = None;
+        self.turn_on();
         if let Fresh::Good(claims) = fresh {
             info!(max = claims.max, "license: activated on this PC");
             self.confirmed(now);
@@ -477,11 +545,57 @@ impl Held {
         }
     }
 
+    /// How long until a key that is off is asked about again, ms.
+    fn off_left(&self, now_ms: i64) -> i64 {
+        let off_for = self.stored.off_since_ms.map_or(0, |since| now_ms - since);
+        let every = if off_for >= LONG_OFF_MS {
+            7 * DAY_MS
+        } else {
+            DAY_MS
+        };
+        match self.stored.checked_ms {
+            // A clock that was set back must not put it off for ever.
+            Some(last) if last <= now_ms => (last + every - now_ms).max(0),
+            _ => 0,
+        }
+    }
+
+    /// The next ask about a key that is off. Without an answer it is tried
+    /// again as any other key is.
+    fn plan_off(&self, key: &str, now: Now) -> Next {
+        let again = if self.gated && self.trouble == Some(Trouble::Offline) {
+            RECHECK
+        } else {
+            RETRY
+        };
+        let retry = self
+            .tried
+            .map_or(0, |tried| ms((tried + again).saturating_sub(now.up)));
+        match self.off_left(now.ms).max(retry) {
+            0 => Next::Check(key.to_owned()),
+            left => Next::Wait(left),
+        }
+    }
+
     /// What to do next. `unread`: neither license file can be read.
     /// `remind_left`: how long the trial's reminder is still put off, ms.
     #[must_use]
     pub fn plan(&self, now: Now, unread: bool, remind_left: i64) -> Next {
-        let key = self.stored.key.clone();
+        let Some(off) = self.off_key() else {
+            return self.plan_on(now, unread, remind_left);
+        };
+        let ask = self.plan_off(off, now);
+        match (self.plan_on(now, unread, remind_left), ask) {
+            (Next::Wait(wait), Next::Wait(ask)) => Next::Wait(wait.min(ask)),
+            // With the dock off, or on in the trial.
+            (Next::Wait(_), ask) => ask,
+            (next, _) => next,
+        }
+    }
+
+    /// The same with a key that is off left out of it.
+    fn plan_on(&self, now: Now, unread: bool, remind_left: i64) -> Next {
+        let key = self.stored.key.clone().filter(|_| self.off_key().is_none());
         let since = self.tried.map(|tried| now.up.saturating_sub(tried));
         let retry = since.map_or(0, |since| ms(RETRY.saturating_sub(since)));
         match self.standing(now.ms) {
@@ -614,6 +728,36 @@ mod tests {
         let text = serde_json::to_string(&stored)?;
         assert_eq!(serde_json::from_str::<Stored>(&text)?, stored);
         Ok(())
+    }
+
+    /// The words for a refund come only with the site's own word for it, and
+    /// follow the last one.
+    #[test]
+    fn a_refund_is_said_only_when_the_site_says_so() {
+        let mut stored = Stored {
+            key: Some("KD-7Q4M-2XRT-9HCP-MW3B".to_owned()),
+            ..Stored::default()
+        };
+        let (device, _) = prepare(&mut stored, DAY_MS, Some("guid"), "made");
+        let mut held = Held::new(stored, device, None, Env::Live);
+        let now = Now {
+            ms: DAY_MS,
+            up: Duration::ZERO,
+        };
+        for (body, refund) in [
+            (r#"{"ok":false,"error":"revoked"}"#, false),
+            (r#"{"ok":false,"error":"revoked","reason":"refund"}"#, true),
+            (
+                r#"{"ok":false,"error":"revoked","reason":"dispute"}"#,
+                false,
+            ),
+        ] {
+            let reply = Reply::read(403, body, None);
+            let settled = held.settle("KD-7Q4M-2XRT-9HCP-MW3B", false, Some(reply), now);
+            assert_eq!(settled, Settled::Save);
+            assert!(held.off_key().is_some());
+            assert_eq!(held.stored.refunded, refund, "{body}");
+        }
     }
 
     #[test]

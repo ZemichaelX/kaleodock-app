@@ -289,7 +289,7 @@ pub enum Refusal {
     InvalidKey,
     /// 404 `not_activated`: this PC is not on the key.
     NotActivated,
-    /// 403 `revoked`: refunded or blocked.
+    /// 403 `revoked`: turned off, by a refund or a disputed payment.
     Revoked,
     /// 409 `device_limit`: the key is on 3 PCs already.
     DeviceLimit,
@@ -302,8 +302,8 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// Whether the site's word turns a saved key off here: the key was
-    /// revoked, or this PC was taken off it. After any other answer the key
+    /// Whether the site's word ends the license here: the key was turned
+    /// off, or this PC was taken off it. After any other answer the key
     /// stays and is asked for again. `invalid_key` too: the key worked here,
     /// so a site that doesn't know it now has lost it (a restored backup, a
     /// wrong database), and it would say so to every customer at once.
@@ -399,6 +399,19 @@ pub fn released(status: u16, body: &str) -> bool {
     (200..300).contains(&status)
         && serde_json::from_str::<Body>(body)
             .is_ok_and(|body| body.ok != Some(false) && body.released.is_some())
+}
+
+/// Whether the site says that the key is off because it was refunded:
+/// `{"error":"revoked","reason":"refund"}`. `revoked` alone can be a disputed
+/// payment too, and nobody is told of a refund they never got.
+pub fn refunded(body: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: String,
+        reason: String,
+    }
+    serde_json::from_str::<Body>(body)
+        .is_ok_and(|body| body.error == "revoked" && body.reason == "refund")
 }
 
 /// The JSON body the site takes: `{"key": key, "deviceId": device}`,
@@ -1453,6 +1466,12 @@ mod tests {
         let revoked = r#"{"ok":false,"error":"revoked"}"#;
         assert_eq!(answer(403, revoked), Answer::Refused(Refusal::Revoked));
         assert_eq!(devices(revoked), None);
+        assert!(!refunded(revoked));
+        let refund = r#"{"ok":false,"error":"revoked","reason":"refund"}"#;
+        assert_eq!(answer(403, refund), Answer::Refused(Refusal::Revoked));
+        assert!(refunded(refund));
+        assert!(!refunded(r#"{"error":"revoked","reason":"dispute"}"#));
+        assert!(!refunded(r#"{"error":"invalid_key","reason":"refund"}"#));
     }
 
     /// Only a clear answer frees this PC: `released`, of either kind.

@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ActivateOutcome, FreeOutcome, LicenseView } from "../ipc/bindings";
-import {
-  LicenseWindow,
-  MISREAD,
-  misreadKey,
-  pcs,
-} from "./LicenseWindow";
+import type {
+  ActivateOutcome,
+  FreeOutcome,
+  LicenseView,
+} from "../ipc/bindings";
+import { LicenseWindow, MISREAD, misreadKey, pcs } from "./LicenseWindow";
 import type { LicenseCore } from "./LicenseWindow";
 
 const trial: LicenseView = {
@@ -80,7 +79,14 @@ describe("LicenseWindow", () => {
     // On a screen too small for the card only its middle scrolls.
     const pressed = () => {
       const scroller = document.querySelector(".kd-lic-scroll");
-      return ["Close", "Activate", "Buy a license", "Contact support", "Try again", "Enter license key"]
+      return [
+        "Close",
+        "Activate",
+        "Buy a license",
+        "Contact support",
+        "Try again",
+        "Enter license key",
+      ]
         .flatMap((name) => screen.queryAllByRole("button", { name }))
         .map((button) => [button.textContent, scroller?.contains(button)]);
     };
@@ -191,6 +197,10 @@ describe("LicenseWindow", () => {
       "Can’t reach the license server. Check your connection and try again. Your key stays here.",
     ],
     ["busy", "The license server is busy. Try again in a minute."],
+    [
+      "revoked",
+      "This key is no longer active. If you think that is wrong, write to us: support@kaleodock.com",
+    ],
     ["refunded", "This key was refunded, so it no longer works."],
     [
       // The trial runs, and so does the dock.
@@ -206,7 +216,9 @@ describe("LicenseWindow", () => {
     render(<LicenseWindow core={core} view={trial} />);
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("alert").textContent).toBe(text);
-    const invalid = ["wrongKey", "refunded", "deviceLimit"].includes(outcome);
+    const invalid = ["wrongKey", "revoked", "refunded", "deviceLimit"].includes(
+      outcome,
+    );
     expect(
       screen.getByLabelText("License key").getAttribute("aria-invalid"),
     ).toBe(String(invalid));
@@ -243,7 +255,10 @@ describe("LicenseWindow", () => {
 
   it("doesn't blame the connection when the server is busy", async () => {
     render(
-      <LicenseWindow core={fakeCore(licensed, "done", "busy")} view={licensed} />,
+      <LicenseWindow
+        core={fakeCore(licensed, "done", "busy")}
+        view={licensed}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     fireEvent.click(screen.getByRole("button", { name: "Release" }));
@@ -489,7 +504,7 @@ describe.each([
     "Enter your license key to use Kaleo Dock here again.",
   ],
   [
-    "revoked",
+    "refunded",
     "Your license was refunded",
     "Its key no longer works. Enter another key to use Kaleo Dock here.",
   ],
@@ -520,6 +535,65 @@ describe.each([
     expect(screen.getByRole("alert").textContent).toMatch(
       /That key didn’t work/,
     );
+  });
+});
+
+describe("a key the site turned off", () => {
+  const off = {
+    ...ended,
+    gated: true,
+    paid: true,
+    trouble: "revoked" as const,
+    keyHint: "KD-7Q4M-••••-••••-MW3B",
+  };
+
+  it("says so and where to write, never of a refund, and sells nothing", async () => {
+    const core = fakeCore(off);
+    render(<LicenseWindow core={core} view={off} />);
+    expect(screen.getByRole("heading").textContent).toBe(
+      "This key is no longer active",
+    );
+    expect(
+      screen.getByText("support@kaleodock.com").closest("p")?.textContent,
+    ).toBe("If you think that is wrong, write to us: support@kaleodock.com");
+    expect(screen.getByText("Key KD-7Q4M-••••-••••-MW3B")).toBeTruthy();
+    expect(screen.queryByText(/refund/i)).toBeNull();
+    neverSells();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(core.check).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes another key", async () => {
+    const core = fakeCore(off);
+    render(<LicenseWindow core={core} view={off} />);
+    fireEvent.click(screen.getByRole("button", { name: "Enter another key" }));
+    await activate("KD-2222-3333-4444-5555");
+    expect(core.activate).toHaveBeenCalledWith("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("heading").textContent).toBe("You’re all set");
+  });
+
+  it("promises nothing for a key an earlier version forgot", () => {
+    const view = { ...off, keyHint: null };
+    render(<LicenseWindow core={fakeCore(view)} view={view} />);
+    expect(screen.getByRole("heading").textContent).toBe(
+      "This key is no longer active",
+    );
+    expect(screen.getByLabelText("License key")).toBeTruthy();
+    expect(screen.queryByText(/starts by itself/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("says so in the trial, with the field ready for another key", () => {
+    const view = { ...trial, paid: true, trouble: "revoked" as const };
+    render(<LicenseWindow core={fakeCore(view)} view={view} />);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "This key is no longer active. If you think that is wrong, write to us: support@kaleodock.com",
+    );
+    expect(
+      screen.getByLabelText("License key").getAttribute("aria-invalid"),
+    ).toBe("false");
+    neverSells();
   });
 });
 

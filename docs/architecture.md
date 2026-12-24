@@ -1554,7 +1554,9 @@ wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
 can't be saved; the site doesn't know a key that worked here ("We couldn't
 confirm your key", with Try again, the support address and a way to type
-another key); this PC was taken off the key; the key was refunded; the user
+another key); this PC was taken off the key; the key is no longer active,
+with the support address; the license was refunded, only where the site says
+`"reason": "refund"` beside `revoked`; the user
 released this PC; the license can't be read. In all of these, and wherever
 `LicenseView.paid` is set, nothing offers to sell a license and nothing says
 that the 7 days are up, the trial's reminder included. No price is shown
@@ -1567,7 +1569,10 @@ says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key** (`kaleo_core::license::held`). Only the site's
 `revoked`, or `not_activated` on a check: this PC was taken off the key, so
-the user types it again (KD-040). Why it went is kept (`Gone`) and said until
+the user types it again (KD-040). `revoked` turns the key off and leaves it
+here without its token, because a payment that was disputed can end well: the
+site is asked once a day, after 90 days once a week, and once it sends a token
+the dock starts by itself. Why it went is kept (`Gone`) and said until
 a key is typed. Every other answer keeps the key and the token, `invalid_key`
 too (KD-137): the key worked here, and a site with a restored backup or a
 wrong database would say that to every customer at once. The site is asked
@@ -1607,5 +1612,5 @@ seen, so days that passed don't come back. A clock that is held back does
 stretch both; accepted for version 1 (KD-041).
 
 CI: the License path job runs the bench build against a stand-in for the site
-(`crates/core/examples/license_server.rs`, a test key) through 17 cases;
+(`crates/core/examples/license_server.rs`, a test key) through 18 cases;
 `scripts/ci/license-path.ps1` lists them.
