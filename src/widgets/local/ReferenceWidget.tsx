@@ -4,15 +4,18 @@ import type { LocalCore, Reference } from "./core";
 import { Glyph } from "./Glyph";
 import { ChipButton, GlyphButton, Head, Slider, TextButton, Toggle } from "./parts";
 import { Shortcut } from "./shortcut";
+import { useUnread } from "./unread";
+import { Unread } from "./UnreadFace";
 import { useDropped } from "./useDropped";
 import { useHeard } from "./useHeard";
 
-type Core = Pick<LocalCore, "reference" | "files">;
+type Core = Pick<LocalCore, "reference" | "files" | "unread">;
 
 interface ReferenceWidgetProps {
   size: WidgetSize;
   core: Core;
   /** For tests and the design shots. */
+  unread?: boolean;
   reference?: Reference;
 }
 
@@ -39,9 +42,10 @@ function useSmall(from: Core["reference"], reference: Reference | null, side: nu
 }
 
 /** Reference image (Figma 261:26729): a picture above the user's work, as clear as they like. */
-export function ReferenceWidget({ size, core, reference: fixed }: ReferenceWidgetProps) {
+export function ReferenceWidget({ size, core, reference: fixed, unread: fixedUnread }: ReferenceWidgetProps) {
   const from = core.reference;
   const reference = useHeard(from, fixed);
+  const unread = useUnread(core, "reference", reference, fixedUnread);
   const small = useSmall(from, reference, SIDE[size]);
   const [refused, setRefused] = useState(0);
   useEffect(() => {
@@ -63,6 +67,7 @@ export function ReferenceWidget({ size, core, reference: fixed }: ReferenceWidge
   const pick = () => {
     void from?.pick().then(answer);
   };
+  if (unread) return <Unread list="reference" size={size} icon="image" title={size === "S" ? "Reference" : "Reference image"} />;
   const cap = <Shortcut kind="reference" arm={from?.arm} />;
 
   if (!reference?.name || small === null) {

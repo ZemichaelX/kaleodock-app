@@ -264,6 +264,56 @@ describe("dock widget tiles", () => {
     ).toBeTruthy();
   });
 
+  it("on a side edge says in its tooltip what the small tile leaves out", async () => {
+    const { core } = fakeCore([1]);
+    const { getByRole, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).title).toBe("CPU 24%");
+    rerender(<DockWidgets core={core} />);
+    expect(getByRole("group", { name: "CPU 24%" }).hasAttribute("title")).toBe(false);
+  });
+
+  it("on a side edge shows only the widgets that fit, and all of them again elsewhere", async () => {
+    // A track's name has no room, nor has a stopwatch past ten hours; the date is the clock tile's.
+    const { core } = fakeCore([4, 5, 6, 3, 1]);
+    const { container, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    const ids = () => [...container.querySelectorAll<HTMLElement>(".dock-w")].map((tile) => tile.dataset.widgetId);
+    expect(ids()).toEqual(["5", "3", "1"]);
+    rerender(<DockWidgets core={core} />);
+    await settled();
+    expect(ids()).toEqual(["4", "5", "6", "3", "1"]);
+  });
+
+  it("on a side edge with none that fit there is no group", async () => {
+    const { core } = fakeCore([4, 6]);
+    const { container } = render(<DockWidgets core={core} side />);
+    await settled();
+    expect(container.querySelector(".dock-widgets")).toBeNull();
+  });
+
+  it("on a side edge gives up a figure that doesn't fit, until one does", async () => {
+    let wide = true;
+    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => (wide ? 61 : 24));
+    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => (wide ? 42 : 24));
+    const { core } = fakeCore([1]);
+    const { getByRole, rerender } = render(<DockWidgets core={core} side />);
+    await settled();
+    const tile = getByRole("group", { name: "CPU 24%" });
+    expect(tile.dataset.tight).toBe("");
+    wide = false;
+    rerender(<DockWidgets core={{ ...core }} side />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).dataset.tight).toBeUndefined();
+    // A top or bottom dock has room for it: nothing is looked at.
+    wide = true;
+    rerender(<DockWidgets core={{ ...core }} />);
+    await settled();
+    expect(getByRole("group", { name: "CPU 24%" }).dataset.tight).toBeUndefined();
+    scroll.mockRestore();
+    client.mockRestore();
+  });
+
   it("draws the first widgets' tiles too, loaded with the first of them", async () => {
     const { core } = fakeCore([7]);
     const { findByRole } = render(<DockWidgets core={core} now={new Date(2026, 11, 5, 21, 27).getTime()} />);

@@ -238,7 +238,7 @@ impl Switcher {
             total: u32::try_from(open.total).unwrap_or(u32::MAX),
             look: crate::ipc::GlassLook {
                 dark: crate::tone::current().is_dark(),
-                guard: false,
+                guard: 0,
             },
         }));
     }

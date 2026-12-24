@@ -1,10 +1,11 @@
 // The glass the user picked, on a page's root: `data-glass` (Prism, Frost or
 // Solid; Clear is none), `data-asked` when they picked the tone too, and on
-// the pages over the wallpaper (the dock; the Island, the widgets and the
-// toast) `data-guard` and Frost's blurred wallpaper as custom properties.
-// The rules that use them are in styles/glass.css. A popup reads what is
-// behind it for itself, so it gets no guard from here, and Windows blurs
-// behind it, so it needs no picture.
+// the pages over the wallpaper (the dock; the widgets; the Island and the
+// toast) Frost's blurred wallpaper as custom properties. The dock also gets
+// how much guard it needs (`data-guarded`, `--kd-guard`), the Island and the
+// toast whether they do (`data-guard`). The rules that use them are in
+// styles/glass.css. Each widget and popup is told its own guard, and Windows
+// blurs behind a popup, so it needs no picture.
 import type { FrostView, GlassView } from "../ipc/bindings";
 
 /** Where the glass comes from: the core, or a fake in tests. */
@@ -44,11 +45,12 @@ function showFrost(root: HTMLElement, frost: FrostView | null) {
 /**
  * Keeps `root` in step with the glass. Listens first and then asks, so a
  * change while the page starts is never missed. `over`: what the page is to
- * the wallpaper: the dock, something anywhere on the desk, or neither.
+ * the wallpaper: the dock, the widgets, something that moves over the desk,
+ * or neither.
  */
 export async function followGlass(
   source: GlassSource,
-  { over }: { over: "dock" | "desk" | null },
+  { over }: { over: "dock" | "widgets" | "desk" | null },
   root: HTMLElement = document.documentElement,
 ): Promise<void> {
   const seen = { event: false };
@@ -65,7 +67,13 @@ export async function followGlass(
     set(root, "data-glass", glass.style === "clear" ? false : glass.style);
     set(root, "data-asked", glass.asked);
     if (!over) return;
-    set(root, "data-guard", over === "dock" ? glass.guardDock : glass.guardDesk);
+    if (over === "desk") set(root, "data-guard", glass.guardDesk);
+    if (over === "dock") {
+      const { guardDock } = glass;
+      set(root, "data-guarded", guardDock > 0);
+      if (guardDock > 0) root.style.setProperty("--kd-guard", `${String(guardDock)}%`);
+      else root.style.removeProperty("--kd-guard");
+    }
     if (glass.frost === shown) return;
     shown = glass.frost;
     void readFrost();

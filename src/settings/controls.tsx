@@ -185,3 +185,46 @@ export function Button({
     </button>
   );
 }
+
+/**
+ * A row that asks for a screen edge (Figma 475:30120): a small screen for
+ * each with the dock drawn on that edge, native radios underneath.
+ */
+export function EdgeRow<T extends string>({
+  title,
+  text,
+  options,
+  value,
+  onChange,
+}: SegmentsProps<T> & { title: string; text: string }) {
+  const name = useId();
+  return (
+    <Row
+      title={title}
+      text={text}
+      control={({ labelledby, describedby }) => (
+        <div
+          className="kd-set-edges"
+          role="radiogroup"
+          aria-labelledby={labelledby}
+          aria-describedby={describedby}
+        >
+          {options.map((option) => (
+            <label key={option.value} className="kd-set-edge" data-edge={option.value}>
+              <input
+                type="radio"
+                name={name}
+                checked={option.value === value}
+                onChange={() => {
+                  onChange(option.value);
+                }}
+              />
+              <span className="kd-set-screen" aria-hidden="true" />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    />
+  );
+}

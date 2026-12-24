@@ -107,6 +107,29 @@ describe("Desktop widgets", () => {
     expect(widget.style.top).toBe("24px");
   });
 
+  it("gives a widget the tone and the guard the core says it needs, and no other", async () => {
+    const [date] = base.items;
+    if (!date) throw new Error("no widget");
+    const fake = await mounted({
+      ...base,
+      items: [date, { ...date, id: 2, x: 0, look: { dark: false, guard: 0 } }, { ...date, id: 3, y: 300, look: { dark: true, guard: 68 } }],
+    });
+    const [plain, light, guarded] = screen.getAllByRole("group", { name: "Date widget" });
+    // As the desk is: nothing of its own.
+    expect(plain?.dataset).not.toHaveProperty("tone");
+    expect(plain?.dataset).not.toHaveProperty("guarded");
+    expect(light?.dataset).toMatchObject({ tone: "light" });
+    expect(light?.dataset).not.toHaveProperty("guarded");
+    expect(guarded?.dataset).toMatchObject({ tone: "dark", guarded: "" });
+    expect(guarded?.style.getPropertyValue("--kd-guard")).toBe("68%");
+    // Dropped where it reads, it is as the desk again.
+    act(() => {
+      fake.publish(base);
+    });
+    const back = screen.getByRole("group", { name: "Date widget" });
+    expect(back.dataset).not.toHaveProperty("tone");
+  });
+
   it("a press that hardly moves is not a drag", async () => {
     const { core } = await mounted();
     const widget = screen.getByRole("group", { name: "Date widget" });

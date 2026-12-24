@@ -7,11 +7,9 @@
 //! deleted. Only an app's name and its minutes are kept, never a window's
 //! title, and neither is ever logged.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
+
+use super::kept::{Content, Kept};
 
 const MINUTE: i64 = 60_000;
 /// The time is kept in quarters of an hour: every time zone's hours and
@@ -130,68 +128,55 @@ impl Log {
         });
         self.on = self.used.trim(now, app).map(|app| (app, now));
     }
+
+    /// Looks, and whether it is time to write the file.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    fn look_and_save(&mut self, front: Option<(&str, &str)>, idle: i64, now: i64) -> bool {
+        self.look(front, idle, now);
+        let due = (now - self.saved).abs() >= SAVE;
+        if due {
+            self.saved = now;
+        }
+        due
+    }
 }
 
-static LOG: Mutex<Option<Log>> = Mutex::new(None);
+impl Content for Log {
+    const FILE: &'static str = "usage.json";
 
-fn log() -> MutexGuard<'static, Option<Log>> {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn file() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("usage.json")
-}
-
-/// Loads the times, or forgets them. Whether they were wanted before.
-fn keep(yes: bool) -> bool {
-    let mut log = log();
-    let before = log.is_some();
-    if yes && !before {
-        let mut used = std::fs::read(file())
-            .ok()
-            .and_then(|text| serde_json::from_slice::<Used>(&text).ok())
-            .unwrap_or_default();
+    fn read(bytes: &[u8]) -> Option<Self> {
+        let mut used: Used = serde_json::from_slice(bytes).ok()?;
         let apps = used.apps.len();
         used.slots.retain(|slot| slot.1 < apps);
-        *log = Some(Log {
+        Some(Self {
             used,
-            ..Log::default()
-        });
+            ..Self::default()
+        })
     }
-    if !yes {
-        *log = None;
-        match std::fs::remove_file(file()) {
-            Ok(()) => info!("usage: the times are forgotten"),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => warn!(%err, "usage: the times stayed"),
-        }
-    }
-    before
-}
 
-fn save(used: &Used) {
-    let saved = serde_json::to_vec(used)
-        .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(file(), text));
-    if let Err(err) = saved {
-        warn!(%err, "usage: the times weren't saved");
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&self.used)
     }
 }
 
-/// The last two weeks; the app in front up to the last note.
+static LOG: Kept<Log> = Kept::new();
+
+/// The last two weeks; the app in front up to the last note. Waits for a
+/// file another program holds: not on the dock's thread.
 pub fn read() -> Used {
-    log()
-        .as_ref()
-        .map(|log| log.used.clone())
-        .unwrap_or_default()
+    LOG.read(|log| log.used.clone()).unwrap_or_default()
+}
+
+/// Whether the widget has to say that the times can't be read.
+pub fn unread() -> bool {
+    LOG.unread()
 }
 
 /// Whether an app with this key was in front.
 #[cfg(windows)]
 pub fn knows(key: &str) -> bool {
-    log()
-        .as_ref()
-        .is_some_and(|log| log.used.apps.iter().any(|app| app.key == key))
+    LOG.with(|log| log.used.apps.iter().any(|app| app.key == key))
+        .unwrap_or(false)
 }
 
 #[cfg(windows)]
@@ -206,14 +191,14 @@ mod watch {
     use tracing::warn;
 
     use super::super::{activity, ring};
-    use super::{AWAY, NOTE, SAVE, keep, log, save};
+    use super::{AWAY, LOG, NOTE};
 
     static THREAD: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
     /// Whether Screen time or Quick launcher is on the desktop. Called for
     /// every change of the widgets.
     pub fn wanted(yes: bool) {
-        let before = keep(yes);
+        let before = LOG.want(yes, || {});
         let mut thread = THREAD.lock().unwrap_or_else(PoisonError::into_inner);
         if !yes {
             // Its thread ends with the sender.
@@ -268,7 +253,7 @@ mod watch {
             if news.is_ok() && front == before {
                 // Not a minute's note: those would never come while titles
                 // change, so the time since the last one decides.
-                let noted = log().as_ref().and_then(|log| log.on);
+                let noted = LOG.with(|log| log.on).flatten();
                 if noted.is_none_or(|(_, at)| ring::now() - at < NOTE) {
                     continue;
                 }
@@ -280,17 +265,10 @@ mod watch {
                 idle
             };
             let now = ring::now();
-            let mut kept = log();
-            let Some(log) = kept.as_mut() else { return };
             let app = front
                 .as_ref()
                 .map(|(key, name)| (key.as_str(), name.as_str()));
-            log.look(app, idle, now);
-            if (now - log.saved).abs() >= SAVE {
-                log.saved = now;
-                save(&log.used);
-            }
-            drop(kept);
+            LOG.note(|log| log.look_and_save(app, idle, now));
             before = front;
         }
     }
@@ -298,6 +276,7 @@ mod watch {
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept::testing;
     use super::*;
 
     const START: i64 = 1_000 * QUARTER;
@@ -361,5 +340,22 @@ mod tests {
         assert_eq!(log.used.apps.len(), 1);
         log.look(CHROME, 0, later + MINUTE);
         assert_eq!(log.used.apps[log.used.slots[0].1].name, "Chrome");
+    }
+
+    #[test]
+    fn held_or_damaged_times_are_never_written_over() {
+        let used = Used {
+            apps: vec![App {
+                key: "path:figma".into(),
+                name: "Figma".into(),
+            }],
+            slots: vec![(1_000, 0, MINUTE)],
+        };
+        let bytes = serde_json::to_vec(&used).unwrap_or_default();
+        testing::held_and_damaged::<Log>(&bytes, |log| {
+            for minute in 0..5 {
+                log.note(|log| log.look_and_save(CHROME, 0, START + minute * MINUTE));
+            }
+        });
     }
 }

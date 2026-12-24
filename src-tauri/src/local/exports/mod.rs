@@ -19,6 +19,8 @@ mod watch;
 
 use std::path::{Path, PathBuf};
 
+use super::kept::{Content, Kept};
+
 #[cfg(windows)]
 pub use tracker::{Shown, State};
 
@@ -31,6 +33,62 @@ pub struct Watched {
     pub path: PathBuf,
     /// It isn't there: moved, deleted, or on a drive that is away.
     pub gone: bool,
+}
+
+/// Those the user picked; Videos and Desktop until they did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(not(windows), derive(Default))]
+struct Folders(Vec<PathBuf>);
+
+#[cfg(windows)]
+impl Default for Folders {
+    fn default() -> Self {
+        Self(
+            [
+                windows::Win32::UI::Shell::FOLDERID_Videos,
+                windows::Win32::UI::Shell::FOLDERID_Desktop,
+            ]
+            .iter()
+            .filter_map(super::files::known)
+            .collect(),
+        )
+    }
+}
+
+impl Content for Folders {
+    const FILE: &'static str = "exports.json";
+
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok().map(Self)
+    }
+
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&self.0)
+    }
+
+    /// None is watched: the user may have picked others than the first two.
+    fn unread() -> Self {
+        Self(Vec::new())
+    }
+}
+
+/// They stay when the last widget goes, as pinned files do.
+static FOLDERS: Kept<Folders> = Kept::new();
+
+/// Whether the widget has to say that its folders can't be read.
+pub fn unread() -> bool {
+    FOLDERS.unread()
+}
+
+fn change(
+    folders: &'static Kept<Folders>,
+    change: impl FnOnce(Vec<PathBuf>) -> Vec<PathBuf>,
+) -> bool {
+    folders.change(|folders| {
+        let before = folders.clone();
+        folders.0 = change(std::mem::take(&mut folders.0));
+        *folders != before
+    })
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -57,11 +115,10 @@ mod run {
     use kaleo_core::win::apps::shell;
     use tauri::AppHandle;
     use tracing::{debug, info, warn};
-    use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Videos};
 
     use super::tracker::{Change, Eyes, Shown, Tracker};
     use super::watch::{Folder, Signal, Woken, wait};
-    use super::{Watched, busy, joined, same};
+    use super::{FOLDERS, Watched, busy, joined, same};
     use crate::local::com::Com;
     use crate::local::{files, ring};
 
@@ -72,7 +129,6 @@ mod run {
     #[derive(Default)]
     struct Board {
         tracker: Tracker,
-        folders: Vec<PathBuf>,
         gone: Vec<PathBuf>,
         /// Ends the thread it belongs to when it isn't its signal any more.
         signal: Option<Arc<Signal>>,
@@ -84,33 +140,10 @@ mod run {
         BOARD.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn file() -> PathBuf {
-        taskbar_guard::paths::data_dir().join("exports.json")
-    }
-
-    /// Those the user picked; Videos and Desktop until they did.
-    fn saved() -> Vec<PathBuf> {
-        std::fs::read(file())
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok())
-            .unwrap_or_else(|| {
-                [FOLDERID_Videos, FOLDERID_Desktop]
-                    .iter()
-                    .filter_map(files::known)
-                    .collect()
-            })
-    }
-
-    fn save(folders: &[PathBuf]) {
-        // Beside the file and then in its place: a crash leaves the old one.
-        let beside = file().with_extension("json.new");
-        let saved = serde_json::to_vec(folders)
-            .map_err(std::io::Error::other)
-            .and_then(|text| std::fs::write(&beside, text))
-            .and_then(|()| std::fs::rename(&beside, file()));
-        if let Err(err) = saved {
-            warn!(%err, "export progress: the folders were not saved");
-        }
+    fn list() -> Vec<PathBuf> {
+        FOLDERS
+            .with(|folders| folders.0.clone())
+            .unwrap_or_default()
     }
 
     /// Whether a widget is out. Without one nothing is watched and nothing
@@ -131,8 +164,8 @@ mod run {
                 return;
             }
         };
+        FOLDERS.want(true, || {});
         *board = Some(Board {
-            folders: saved(),
             signal: Some(Arc::clone(&signal)),
             ..Board::default()
         });
@@ -161,6 +194,8 @@ mod run {
     }
 
     fn run(signal: &Arc<Signal>, tell: impl Fn()) {
+        // A list that is held is there or given up in three seconds.
+        FOLDERS.unread();
         info!("export progress: on");
         let mut open: Vec<Folder> = Vec::new();
         let mut last = None;
@@ -177,17 +212,13 @@ mod run {
                     &busy::Windows,
                     ring::now(),
                 );
-                board.gone = board
-                    .folders
+                let folders = list();
+                board.gone = folders
                     .iter()
                     .filter(|path| !open.iter().any(|folder| same(&folder.path, path)))
                     .cloned()
                     .collect();
-                let seen = Some((
-                    board.tracker.shown(),
-                    board.folders.clone(),
-                    board.gone.clone(),
-                ));
+                let seen = Some((board.tracker.shown(), folders, board.gone.clone()));
                 let news = seen != last;
                 last = seen;
                 (news, board.tracker.next_due())
@@ -211,14 +242,15 @@ mod run {
 
     /// Watches the board's folders, and no others.
     fn follow(board: &mut Board, open: &mut Vec<Folder>) {
+        let folders = list();
         open.retain(|folder| {
-            let stays = board.folders.iter().any(|path| same(path, &folder.path));
+            let stays = folders.iter().any(|path| same(path, &folder.path));
             if !stays {
                 board.tracker.forget_folder(&folder.path);
             }
             stays
         });
-        for path in &board.folders {
+        for path in &folders {
             if open.iter().any(|folder| same(&folder.path, path)) {
                 continue;
             }
@@ -291,16 +323,17 @@ mod run {
     /// Asked when somebody looks at the list: one that was away is looked for
     /// again. The page is told only if that changed something.
     pub fn folders() -> Vec<Watched> {
+        // Not "none" while they are still being read.
+        FOLDERS.unread();
         board().as_ref().map_or_else(Vec::new, |board| {
             if let Some(signal) = board.signal.as_ref().filter(|_| !board.gone.is_empty()) {
                 signal.set();
             }
-            board
-                .folders
-                .iter()
+            list()
+                .into_iter()
                 .map(|path| Watched {
-                    path: path.clone(),
-                    gone: board.gone.contains(path),
+                    gone: board.gone.contains(&path),
+                    path,
                 })
                 .collect()
         })
@@ -308,14 +341,8 @@ mod run {
 
     /// The folders are looked for again: one may be back.
     fn change(change: impl FnOnce(Vec<PathBuf>) -> Vec<PathBuf>) {
-        let mut board = board();
-        let Some(board) = board.as_mut() else { return };
-        let before = board.folders.clone();
-        board.folders = change(std::mem::take(&mut board.folders));
-        if board.folders != before {
-            save(&board.folders);
-        }
-        if let Some(signal) = &board.signal {
+        super::change(&FOLDERS, change);
+        if let Some(signal) = board().as_ref().and_then(|board| board.signal.as_ref()) {
             signal.set();
         }
     }
@@ -342,11 +369,7 @@ mod run {
     pub fn show(id: Option<u32>) {
         let place = board().as_ref().and_then(|board| match id {
             Some(id) => board.tracker.path(id),
-            None => board
-                .folders
-                .iter()
-                .find(|path| !board.gone.contains(path))
-                .cloned(),
+            None => list().into_iter().find(|path| !board.gone.contains(path)),
         });
         let Some(place) = place else { return };
         let _com = Com::enter();
@@ -371,11 +394,22 @@ mod run {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
+    use super::super::kept::testing;
     use super::*;
 
     #[test]
+    fn held_or_damaged_folders_are_never_written_over() {
+        let folder = |name: &str| std::env::temp_dir().join(name);
+        let bytes = serde_json::to_vec(&[folder("exports")]).unwrap_or_default();
+        testing::held_and_damaged::<Folders>(&bytes, |folders| {
+            change(folders, |list| joined(list, folder("renders")));
+        });
+    }
+
+    #[test]
+    #[cfg(windows)]
     fn a_folder_is_watched_once_and_there_is_an_end() {
         let list = joined(vec!["C:\\Videos".into()], "c:\\videos".into());
         assert_eq!(list.len(), 1);
