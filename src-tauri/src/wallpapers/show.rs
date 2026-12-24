@@ -58,8 +58,9 @@ const TURN_WAIT: Duration = Duration::from_mins(2);
 /// What the question's two buttons send back.
 const KEEP_MINE: &str = "wallpaper-keep";
 const CHANGE_IT: &str = "wallpaper-change";
-/// The question came in the toast of the first Scene by key.
-static WITH_HINT: AtomicBool = AtomicBool::new(false);
+/// Another Scene came on since the last look at whether to ask: one that is
+/// on again after a restart, or shows another picture, isn't the next.
+static NEXT_SCENE: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn ask(what: Do) {
     if matches!(what, Do::Scene) && SCENE_WAITS.swap(true, Ordering::SeqCst) {
@@ -125,6 +126,17 @@ pub fn screens_changed() {
 
 /// `scene` is on now; the desktop when none is (Alt+0). Returns at once.
 pub fn scene(scene: Scene) {
+    with_run(|run| {
+        if scene != Scene::Desktop && run.on != scene {
+            NEXT_SCENE.store(true, Ordering::SeqCst);
+        }
+        run.on = scene;
+    });
+    ask(Do::Scene);
+}
+
+/// `scene` was on when the app ended, and is again.
+pub fn still_on(scene: Scene) {
     with_run(|run| run.on = scene);
     ask(Do::Scene);
 }
@@ -353,17 +365,11 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
         Err(err) => warn!(%err, "wallpapers: a Scene's is not up"),
     }
     let mut ask = false;
+    let next = NEXT_SCENE.swap(false, Ordering::SeqCst);
+    let seen = !matches!(shown, Ok(Shown::Asks(_))) || would_be_seen();
     with_run(|run| {
         if let Ok(shown) = shown {
-            ask = run.desk.picks.settings.asks_now(shown);
-            // A game that turned its Scene on hides the toast, whose time
-            // runs out behind it: that is no question asked. The next Scene
-            // asks it, and the pages have it meanwhile.
-            if ask && kaleo_core::win::cover::fullscreen_in_front() {
-                info!("wallpapers: a full-screen app is in front; the question waits");
-                run.desk.picks.settings.ask_again();
-                ask = false;
-            }
+            ask = run.desk.picks.settings.asks_now(shown, next, seen);
         }
         if let Ok(Shown::Asks(trouble)) = shown {
             run.asks = Some(trouble);
@@ -386,22 +392,32 @@ fn still_asks(keeper: &Walls) {
         let Some(run) = guard.as_ref() else {
             return;
         };
-        let settings = &run.desk.picks.settings;
-        // Left for the desktop from its toast, it comes again with the next
-        // Scene: the pages have it meanwhile.
-        let left = settings.in_scenes == InScenes::Ask && run.asks.is_some();
-        (settings.unanswered() || left, run.asks)
+        (run.desk.picks.settings.unanswered(), run.asks)
     };
     let asks = unanswered
         .then(|| known.or_else(|| keeper.trouble().ok().flatten()))
         .flatten();
     with_run(|run| {
         // One that was answered meanwhile is over.
-        run.asks = asks.filter(|_| run.desk.picks.settings.in_scenes == InScenes::Ask);
+        run.asks = asks.filter(|_| run.desk.picks.settings.unanswered());
     });
 }
 
-/// Asks the user once. The pages have the question too, in more words, for
+/// Whether a question would be seen as a new one now. A full-screen app
+/// hides the toast, whose time runs out behind it; and one that is still up
+/// is no question without an answer yet.
+fn would_be_seen() -> bool {
+    if kaleo_core::win::cover::fullscreen_in_front() {
+        info!("wallpapers: a full-screen app is in front; the question waits");
+        return false;
+    }
+    let asks = |actions: &[Action]| actions.iter().any(|button| button.id == KEEP_MINE);
+    !crate::notifications::toast().is_some_and(|note| {
+        asks(&note.actions) || note.more.is_some_and(|part| asks(&part.actions))
+    })
+}
+
+/// Asks the user, twice at most. The pages have the question too, in more words, for
 /// as long as it isn't answered (`src/wallpapers/WallpapersPage.tsx`).
 fn ask_user(trouble: Trouble, hint: bool) {
     info!(?trouble, hint, "wallpapers: asks first");
@@ -418,7 +434,6 @@ fn ask_user(trouble: Trouble, hint: bool) {
         button("Keep mine", KEEP_MINE),
         button("Let Scenes change it", CHANGE_IT),
     ];
-    WITH_HINT.store(hint, Ordering::SeqCst);
     if hint {
         // Both at one moment are one toast: how to go back, and under it
         // the question.
@@ -439,15 +454,6 @@ const SPOTLIGHT: &str =
     "Windows Spotlight won\u{2019}t come back after a Scene, only its last picture.";
 const FILE_GONE: &str =
     "Your wallpaper\u{2019}s file is gone, so it can\u{2019}t come back after a Scene.";
-
-/// A button of the way back's half was pressed, which says nothing about the
-/// question under it: that comes again with the next Scene.
-pub fn went_back() {
-    if WITH_HINT.swap(false, Ordering::SeqCst) {
-        info!("wallpapers: went back without an answer; the next Scene asks again");
-        with_run(|run| run.desk.picks.settings.ask_again());
-    }
-}
 
 /// A button of one of Kaleo's toasts: whether it was the question's.
 pub fn answered(button: &str) -> bool {

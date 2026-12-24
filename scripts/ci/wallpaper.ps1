@@ -451,7 +451,7 @@ function Set-FileGone {
     Set-SceneOn $null
     $now = Read-Settings
     $now.scenes.PSObject.Properties.Remove('keyHint')
-    if ($now.wallpapers) { $now.wallpapers.PSObject.Properties.Remove('asked') }
+    if ($now.wallpapers) { 'asked', 'askedTwice' | ForEach-Object { $now.wallpapers.PSObject.Properties.Remove($_) } }
     Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     New-Picture $Gone '#405A5A'
     [KaleoCi.Walls]::Set($Gone, $Fit)
@@ -469,9 +469,24 @@ function Start-WithQuestion {
     Send-SceneKey $Numbers.chill
     Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $script:QuestionAt) -match 'wallpapers: asks first' } | Out-Null
 }
+# The log has the question a moment before its toast is on screen.
+function Wait-ToastOver {
+    Wait-Until -TimeoutMs 10000 -What 'the toast on screen' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+}
+# The question came its second time and is left alone: once it is
+# gone, $Scene doesn't bring it a third time.
+function Assert-NoThird([long]$At, [string]$Scene) {
+    Wait-ToastOver
+    Send-SceneKey $Numbers[$Scene]
+    Wait-Until -TimeoutMs 10000 -What "$Scene on" -Condition { (Read-Settings).scenes.on -eq $Scene } | Out-Null
+    Watch-Named "$Scene on" 1500
+    Assert ((Get-Questions $At) -eq 2) "it should come twice at most, it came $(Get-Questions $At) times"
+    Assert ((Read-LogSince $At) -notmatch 'shown=Yes') "no Scene's should have come up"
+}
 function Get-Questions([long]$At) { [regex]::Matches((Read-LogSince $At), 'wallpapers: asks first').Count }
 
-Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
+Record 'A picture whose file is gone: one question, once more after its time ran out, and nothing changes until it is answered' {
     Start-WithQuestion
     $run = $script:QuestionRun; $at = $script:QuestionAt
     Watch-Named 'the question is up' 2000
@@ -499,6 +514,10 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     $seconds = Get-ToastSeconds $at
     Write-Host "  the toast with both was up for $seconds s"
     Assert ($seconds -ge 12) "two questions should stay for 12 s at least, they were up for $seconds s"
+    # Its time ran out, which is no answer either.
+    Send-SceneKey $Numbers.chill
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert-NoThird $at 'code'
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -516,11 +535,21 @@ Record 'Go back leaves the question open: the next Scene asks again, once' {
     $script:names = @()
     Wait-Until -TimeoutMs 10000 -What 'its words' -Condition { $script:names = @(Get-ToastNames | ForEach-Object { $_.Current.Name }); $script:names -contains 'Keep mine' } | Out-Null
     Assert ($script:names -notcontains 'Go back') 'the way back should be said once'
-    Send-SceneKey $Numbers.game
-    Wait-Until -TimeoutMs 10000 -What 'game on' -Condition { (Read-Settings).scenes.on -eq 'game' } | Out-Null
-    Watch-Named 'game on' 1500
-    Assert ((Get-Questions $at) -eq 2) "it should ask once more, it asked $(Get-Questions $at) times in all"
-    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
+    Assert-NoThird $at 'game'
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Alt+0 leaves the question open (KD-225): the next Scene asks again, once' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-SceneKey 0
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Alt+0' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    # While the first is still up it isn't a question without an answer.
+    Wait-ToastOver
+    Assert ((Get-Questions $at) -eq 1) 'Alt+0 should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert-NoThird $at 'game'
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -541,7 +570,7 @@ Record 'Turn these keys off leaves the question open too, over a restart' {
     Assert ((Get-Questions $at) -eq 1) 'a start on the Desktop should ask nothing'
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
-    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
+    Assert-NoThird $at 'game'
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -564,6 +593,12 @@ Record 'A Scene that comes under a full-screen app does not use the question up'
     } finally { Stop-FullWindow $full }
     Send-SceneKey $Numbers.code
     Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
+    # That was its second time: it only waits in Settings now.
+    Wait-ToastOver
+    Send-SceneKey $Numbers.game
+    Wait-Until -TimeoutMs 10000 -What 'game on' -Condition { (Read-Settings).scenes.on -eq 'game' } | Out-Null
+    Watch-Named 'game on' 1500
+    Assert ((Get-Questions $at) -eq 1) 'it should not come again after that'
     Stop-Dock $script:Dock $run.Process
     $now = Read-Settings
     $now.scenes.scenes = $scenes
