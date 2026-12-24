@@ -37,6 +37,36 @@ export function clockOf(atMs: number): string {
 /** A "missed" toast lists at most this many alarms, then says how many more. */
 const LISTED = 4;
 
+/** A row of a toast's buttons. Any of them ends the toast. */
+function Buttons({
+  note,
+  buttons,
+  actions,
+}: {
+  note: Note;
+  buttons: Note["actions"];
+  actions: ToastActions;
+}) {
+  if (buttons.length === 0) return null;
+  return (
+    <div className="note-toast-actions">
+      {buttons.map((action) => (
+        <button
+          key={action.id}
+          type="button"
+          className="note-toast-button"
+          onClick={() => {
+            if (action.id === "dismiss") actions.dismiss(note.id);
+            else actions.act(note.id, action.id);
+          }}
+        >
+          {action.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** The lines of a "missed" toast: one alarm in a sentence, several as a list. */
 export function missedLines(rows: Note["rows"]): string[] {
   const [only] = rows;
@@ -134,21 +164,17 @@ export function Toast({
           </button>
         ) : null}
       </div>
-      {note.actions.length > 0 ? (
-        <div className="note-toast-actions">
-          {note.actions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              className="note-toast-button"
-              onClick={() => {
-                if (action.id === "dismiss") actions.dismiss(note.id);
-                else actions.act(note.id, action.id);
-              }}
-            >
-              {action.label}
-            </button>
-          ))}
+      <Buttons note={note} buttons={note.actions} actions={actions} />
+      {note.more ? (
+        // A second question in the same toast: two things to ask at one
+        // moment are one toast, never two. Under a hairline, as wide as
+        // the toast.
+        <div className="note-toast-more">
+          <div className="note-toast-words">
+            <p className="note-title">{note.more.title}</p>
+            {note.more.body ? <p className="note-body">{note.more.body}</p> : null}
+          </div>
+          <Buttons note={note} buttons={note.more.actions} actions={actions} />
         </div>
       ) : null}
       {kept || stays ? null : (
