@@ -406,6 +406,13 @@ impl Plan {
     /// next try if it isn't there yet, else the next watch again.
     fn bind(&mut self, client: &mut TrayIcons, bind: Bind, now: Instant) {
         self.bind = None;
+        // The test build, asked to find no tray: given up at once.
+        #[cfg(feature = "bench")]
+        if crate::bench::no_tray_found() {
+            warn!("tray icons: the test build finds no tray, as asked");
+            tray_found(false);
+            return;
+        }
         let fresh = matches!(bind, Bind::Fresh(_));
         match (client.bind(fresh), bind) {
             (Ok(()), Bind::Fresh(attempt)) => {

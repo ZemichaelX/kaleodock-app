@@ -73,6 +73,28 @@ Record 'The installed dock has the tile only where other apps'' icons cannot sho
     Stop-Dock $dock $run.Process
 }
 
+# The net itself: a dock whose mirror finds no tray shows the tile by
+# itself. The test build gives up at once (no-tray-found) where the
+# installed one tries for half a minute first; the tile then comes the
+# way it does there, by the page asking again when the icons are told.
+Record 'A dock whose mirror finds no tray shows the tile by itself' {
+    $at = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,no-tray-found'
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the taskbar hidden' -Condition { -not (Test-TaskbarUp) } | Out-Null
+        Wait-Until -TimeoutMs 15000 -What 'the mirror giving up' -Condition { (Read-LogSince $at) -match 'the test build finds no tray' } | Out-Null
+        $script:tile = $null
+        $came = $true
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'the tile' -Condition { $script:tile = Find-Tile; $null -ne $script:tile } | Out-Null
+        } catch { $came = $false }
+        Assert $came 'the tile should come once the mirror has given up finding a tray'
+        Assert (-not (Test-TaskbarUp)) 'the taskbar stays hidden while nobody points at the tile'
+    } finally {
+        Stop-Dock $bench $run.Process
+    }
+}
+
 Record 'The pointer on the tile holds the taskbar up, in front of the dock, and lets it go' {
     $at = Get-LogLength
     $run = Start-Dock $bench 'renderer-limit,windows-tray'
