@@ -37,6 +37,7 @@
 //! before launch and never released, takes "sandbox" tokens only.
 
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::Thread;
@@ -77,6 +78,8 @@ const USER_AGENT: &str = concat!(
 /// height comes from the page once it has drawn.
 const WIDTH: f64 = 440.0;
 const RADIUS: f64 = 24.0;
+/// What a card taller than the screen leaves free over and under it.
+const MARGIN: f64 = 12.0;
 /// After a save that failed, the next try. The site isn't asked again.
 const SAVE_AGAIN: Duration = Duration::from_secs(30);
 /// How long a saved state that can't be read gets at the start, before the
@@ -903,10 +906,23 @@ fn px(dip: f64, scale: f64) -> i32 {
     (dip * scale).round() as i32
 }
 
-/// The page drew its card `height` CSS pixels tall: the window takes that
-/// size in the middle of the main screen, its glass rounded to the card,
-/// and shows with the keyboard.
+/// The card's height as the page last gave it, in CSS pixels.
+static CARD: AtomicU32 = AtomicU32::new(0);
+
+/// Windows' text size changed: an open window grows or shrinks with it.
+pub fn text_size_changed() {
+    let height = CARD.load(Ordering::SeqCst);
+    if height > 0 {
+        sized(height);
+    }
+}
+
+/// The page's card is `height` CSS pixels tall: the window takes that size
+/// in the middle of the main screen, or as much of it as the screen has
+/// (the card's middle scrolls then), its glass rounded to the card, and
+/// shows with the keyboard.
 pub fn sized(height: u32) {
+    CARD.store(height, Ordering::SeqCst);
     let Some(app) = APP.get() else {
         return;
     };
@@ -920,8 +936,10 @@ pub fn sized(height: u32) {
         return;
     };
     let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
-    let width = px(WIDTH, scale);
-    let height = px(f64::from(height), scale);
+    let margin = 2 * px(MARGIN, scale);
+    let scale = crate::page_scale::on(LABEL, scale, area);
+    let width = px(WIDTH, scale).min(area.width());
+    let height = px(f64::from(height), scale).min(area.height() - margin);
     let size = PhysicalSize::new(
         u32::try_from(width).unwrap_or(0),
         u32::try_from(height).unwrap_or(0),
@@ -934,6 +952,7 @@ pub fn sized(height: u32) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "license: not placed");
     }
+    crate::page_scale::apply(&window);
     popup::round(hwnd, width, height, px(RADIUS, scale));
     popup::blur_behind(hwnd);
     let first = !window.is_visible().unwrap_or(false);

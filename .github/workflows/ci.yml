@@ -948,7 +948,7 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   design:
-    name: Design shots (100% and 125%, light and dark)
+    name: Design shots (100% and 125%, light and dark; text size 150% and 200%)
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025

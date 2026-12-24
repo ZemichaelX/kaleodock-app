@@ -10,6 +10,7 @@ use std::sync::{Once, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::page_scale;
 use kaleo_core::settings::SettingsStore;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{autostart, monitor, popup, theme, watch};
@@ -218,11 +219,54 @@ fn open_page(app: &AppHandle, page: Option<String>) {
     });
 }
 
+/// The window's size on a screen with the work area `area`, at `scale`.
+fn size(area: Rect, scale: f64) -> (i32, i32) {
+    let margin = 2 * px(MARGIN, scale);
+    (
+        px(WIDTH, scale).min(area.width() - margin),
+        px(HEIGHT, scale).min(area.height() - margin),
+    )
+}
+
+/// Windows' text size changed: an open window grows or shrinks with it,
+/// around its middle and never off its screen.
+pub fn text_size_changed() {
+    let Some((window, hwnd)) = window() else {
+        return;
+    };
+    let (Some(area), Ok(at), Ok(was)) = (
+        monitor::work_area_for(hwnd),
+        window.outer_position(),
+        window.inner_size(),
+    ) else {
+        return;
+    };
+    let was = Rect {
+        left: at.x,
+        top: at.y,
+        right: at.x + i32::try_from(was.width).unwrap_or(0),
+        bottom: at.y + i32::try_from(was.height).unwrap_or(0),
+    };
+    let (width, height) = size(area, crate::page_scale::at(LABEL, hwnd));
+    let rect = page_scale::around(was, width, height, area);
+    if let Err(err) = put(&window, rect) {
+        warn!(%err, "settings window: not sized for the new text size");
+    }
+    shape();
+}
+
+fn put(window: &WebviewWindow, rect: Rect) -> tauri::Result<()> {
+    let size = PhysicalSize::new(
+        u32::try_from(rect.width()).unwrap_or(0),
+        u32::try_from(rect.height()).unwrap_or(0),
+    );
+    window.set_position(PhysicalPosition::new(rect.left, rect.top))?;
+    window.set_size(size)
+}
+
 /// The middle of the main screen's work area, at `scale`.
 fn middle(area: Rect, scale: f64) -> Rect {
-    let margin = 2 * px(MARGIN, scale);
-    let width = px(WIDTH, scale).min(area.width() - margin);
-    let height = px(HEIGHT, scale).min(area.height() - margin);
+    let (width, height) = size(area, scale);
     let left = area.left + (area.width() - width) / 2;
     let top = area.top + (area.height() - height) / 2;
     Rect {
@@ -238,7 +282,9 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
         warn!("settings window: no main screen");
         return;
     };
-    let rect = middle(monitor::work_area(screen).unwrap_or(screen), scale);
+    let area = monitor::work_area(screen).unwrap_or(screen);
+    let scale = crate::page_scale::on(LABEL, scale, area);
+    let rect = middle(area, scale);
     // Read before the window is there, so it isn't what is read.
     let look = crate::tone::look_behind(rect, scale, "settings");
     DARK.store(look.dark, Ordering::SeqCst);
@@ -267,14 +313,7 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
         WindowEvent::Destroyed => OPEN.with_borrow_mut(|open| *open = Open::default()),
         _ => {}
     });
-    let size = PhysicalSize::new(
-        u32::try_from(rect.width()).unwrap_or(0),
-        u32::try_from(rect.height()).unwrap_or(0),
-    );
-    let placed = window
-        .set_position(PhysicalPosition::new(rect.left, rect.top))
-        .and_then(|()| window.set_size(size));
-    if let Err(err) = placed {
+    if let Err(err) = put(&window, rect) {
         warn!(%err, "settings window: not placed");
     }
     if OPEN.with_borrow(|open| open.shown) {
@@ -319,7 +358,7 @@ fn shape() {
     let (Ok(width), Ok(height)) = (i32::try_from(size.width), i32::try_from(size.height)) else {
         return;
     };
-    let scale = monitor::scale_for(hwnd);
+    let scale = crate::page_scale::at(LABEL, hwnd);
     // The blur first: Windows' glass shows only inside the shape it is
     // given once it is there (`backdrop::on`).
     popup::blur_behind(hwnd);
@@ -350,7 +389,7 @@ fn shade() {
     let dark = DARK.load(Ordering::SeqCst);
     OPEN.with_borrow_mut(|open| {
         open.shadow
-            .show(hwnd, rect, RADIUS, monitor::scale_for(hwnd), dark);
+            .show(hwnd, rect, RADIUS, crate::page_scale::at(LABEL, hwnd), dark);
     });
 }
 
@@ -408,7 +447,7 @@ pub fn drag(start: bool) {
     let Some((window, hwnd)) = window() else {
         return;
     };
-    let scale = monitor::scale_for(hwnd);
+    let scale = crate::page_scale::at(LABEL, hwnd);
     let (x, y) = popup::pointer();
     if start {
         let grip = window

@@ -39,8 +39,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{HSTRING, PCWSTR, w};
 
 use super::instance::NamedEvent;
-use super::{cover, frameless, monitor, startup, theme};
+use super::{cover, frameless, monitor, startup, text_size, theme};
 use crate::appbar::{Edge, Rect, to_px};
+use crate::page_scale;
 use crate::shadow::ShadowBitmap;
 use crate::starting::{Card, Due, Look, TEXT_SIZE, lines, paint, words};
 
@@ -295,6 +296,8 @@ impl Window {
         };
         let work = monitor::work_area(screen).unwrap_or(screen);
         let edge = *EDGE.lock().unwrap_or_else(PoisonError::into_inner);
+        text_size::changed();
+        let scale = page_scale::of("starting", scale, text_size::now(), work);
         if let Err(err) = self.put(first, work, edge, scale) {
             warn!(%err, "starting: the card was not drawn");
         }

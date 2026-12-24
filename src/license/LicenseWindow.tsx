@@ -1,5 +1,13 @@
 import type { ReactNode, SyntheticEvent } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../design/Icon";
 import type {
   ActivateOutcome,
@@ -208,6 +216,23 @@ function LinkButton({
   );
 }
 
+/** Where [`Actions`] puts its buttons. */
+const ActionsSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * What a state asks the user to press. It stands under the part of the card
+ * that scrolls on a screen too small for all of it, so it is always in view.
+ */
+function Actions({ children }: { children: ReactNode }) {
+  const slot = use(ActionsSlot);
+  return slot && createPortal(children, slot);
+}
+
+/** A note that comes is seen, also where the middle scrolls. */
+function inView(note: HTMLElement | null) {
+  note?.scrollIntoView({ block: "nearest" });
+}
+
 function Note({
   problem,
   devices = null,
@@ -219,7 +244,7 @@ function Note({
 }) {
   const { icon, text } = PROBLEMS[problem];
   return (
-    <p className="kd-lic-note" role="alert" data-problem={problem}>
+    <p className="kd-lic-note" role="alert" data-problem={problem} ref={inView}>
       <Icon
         name={icon}
         size={16}
@@ -272,7 +297,7 @@ function KeyForm({
       });
   };
   return (
-    <form className="kd-lic-form" onSubmit={submit}>
+    <form className="kd-lic-form" id="kd-lic-form" onSubmit={submit}>
       <label className="kd-lic-field-label" htmlFor="kd-lic-key">
         {label}
       </label>
@@ -299,13 +324,16 @@ function KeyForm({
       {!notice && devices && (
         <p className="kd-lic-devices">Your key is on {pcs(devices)}.</p>
       )}
-      <button
-        type="submit"
-        className="kd-lic-action"
-        disabled={busy || misread || key.trim() === ""}
-      >
-        {busy ? "Activating" : "Activate"}
-      </button>
+      <Actions>
+        <button
+          type="submit"
+          form="kd-lic-form"
+          className="kd-lic-action"
+          disabled={busy || misread || key.trim() === ""}
+        >
+          {busy ? "Activating" : "Activate"}
+        </button>
+      </Actions>
     </form>
   );
 }
@@ -329,24 +357,26 @@ function Success({
         Kaleo Dock is active on this PC. When the dock starts, your taskbar
         tucks away. Close Kaleo Dock and it comes back.
       </p>
-      <button
-        type="button"
-        className="kd-lic-mark-button"
-        onClick={core.startDock}
-      >
-        Start Kaleo Dock
-      </button>
-      {devices ? (
-        <p className="kd-lic-body kd-lic-centre">
-          Your key is on {pcs(devices)}.
-        </p>
-      ) : (
-        max > 0 && (
+      <Actions>
+        <button
+          type="button"
+          className="kd-lic-mark-button"
+          onClick={core.startDock}
+        >
+          Start Kaleo Dock
+        </button>
+        {devices ? (
           <p className="kd-lic-body kd-lic-centre">
-            Your key works on up to {max} PCs.
+            Your key is on {pcs(devices)}.
           </p>
-        )
-      )}
+        ) : (
+          max > 0 && (
+            <p className="kd-lic-body kd-lic-centre">
+              Your key works on up to {max} PCs.
+            </p>
+          )
+        )}
+      </Actions>
     </>
   );
 }
@@ -451,22 +481,24 @@ function Waiting({
 function TryAgain({ core }: { core: LicenseCore }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button
-      type="button"
-      className="kd-lic-secondary kd-lic-tall"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void core
-          .check()
-          .catch(() => undefined)
-          .then(() => {
-            setBusy(false);
-          });
-      }}
-    >
-      {busy ? "Trying" : "Try again"}
-    </button>
+    <Actions>
+      <button
+        type="button"
+        className="kd-lic-secondary kd-lic-tall"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void core
+            .check()
+            .catch(() => undefined)
+            .then(() => {
+              setBusy(false);
+            });
+        }}
+      >
+        {busy ? "Trying" : "Try again"}
+      </button>
+    </Actions>
   );
 }
 
@@ -484,7 +516,9 @@ function days(left: number): string {
  * doesn't know it) and why a key is gone (this PC taken off it or released,
  * or a refund) have their own words, never "the trial is over", and nothing
  * there offers to buy one. It tells the window its height so the window fits
- * the card.
+ * the card. Where the screen has less than that (Windows' text size makes it
+ * up to 2.25 times as large), the middle scrolls: the close button, what
+ * there is to press and the links stay in view.
  */
 export function LicenseWindow({
   core,
@@ -499,17 +533,33 @@ export function LicenseWindow({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [activated, setActivated] = useState(false);
   const card = useRef<HTMLDivElement>(null);
+  const all = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const node = card.current;
-    if (!node || !view) return;
+    const inner = all.current;
+    const scroller = inner?.parentElement;
+    if (!node || !inner || !scroller || !view) return;
+    // The card with all of its middle, however much of it shows now.
     const tell = () => {
-      core.size(Math.ceil(node.getBoundingClientRect().height));
+      const height = (element: Element) =>
+        element.getBoundingClientRect().height;
+      core.size(Math.ceil(height(node) - height(scroller) + height(inner)));
+      // The key field takes the keyboard as it comes: it is seen then, and
+      // so is what is said about the key under it.
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && inner.contains(field)) {
+        field.parentElement?.scrollIntoView({ block: "nearest" });
+        inView(inner.querySelector(".kd-lic-note"));
+      }
     };
     tell();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(tell);
     watch.observe(node);
+    watch.observe(scroller);
+    watch.observe(inner);
     return () => {
       watch.disconnect();
     };
@@ -712,20 +762,22 @@ export function LicenseWindow({
           Your Windows taskbar is already back. Buy a license, or enter the key
           you have, and the dock returns just as you left it.
         </p>
-        <div className="kd-lic-pair">
-          <button type="button" className="kd-lic-mark-button" onClick={buy}>
-            Buy a license
-          </button>
-          <button
-            type="button"
-            className="kd-lic-secondary kd-lic-tall"
-            onClick={() => {
-              setEntering(true);
-            }}
-          >
-            Enter license key
-          </button>
-        </div>
+        <Actions>
+          <div className="kd-lic-pair">
+            <button type="button" className="kd-lic-mark-button" onClick={buy}>
+              Buy a license
+            </button>
+            <button
+              type="button"
+              className="kd-lic-secondary kd-lic-tall"
+              onClick={() => {
+                setEntering(true);
+              }}
+            >
+              Enter license key
+            </button>
+          </div>
+        </Actions>
       </>
     );
     foot = (
@@ -796,10 +848,13 @@ export function LicenseWindow({
 
   return (
     <div className="kd-lic" ref={card} data-state={state}>
-      <div className="kd-lic-main" data-success={state === "success"}>
-        <Head onClose={core.close} />
-        {content}
+      <Head onClose={core.close} />
+      <div className="kd-lic-scroll">
+        <div className="kd-lic-main" ref={all}>
+          <ActionsSlot value={slot}>{content}</ActionsSlot>
+        </div>
       </div>
+      <div className="kd-lic-actions" ref={setSlot} />
       {foot}
     </div>
   );

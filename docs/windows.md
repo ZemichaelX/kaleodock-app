@@ -240,6 +240,16 @@ Fix: every web view window is made with no redirection surface (`no_redirection_
 
 The glitch job fails when any pixel at the glass's two top corners, outside the rounded edge, is brighter than the backdrop by more than 24, judged right after each of six starts with the pointer away. The same check runs on 8fb183a, the last build with a surface, and must see the bar there (`-Expect corners`). It then looks at the 3x3 px at each top corner of a menu's, a toast's and the Island's windows (every surface is rounded by at least 8 px, so those pixels show the backdrop), and again at the dock and a menu after a theme change (apps and Windows dark) and a live scale change to 125%. The toast comes from the measurement build's `toast-cue`, the Island from its Do Not Disturb cue.
 
+## Windows' text size (KD-144)
+
+Settings, Accessibility, Text size (100% to 225%) comes on top of every monitor's scale. WebView2 left to itself multiplies each page by it (`RasterizationScale`), while our windows are sized by the app: at 150% the license window lost its buttons and at 200% every tile of the dock was cut. So the app says how large each page is drawn (`src-tauri/src/page_scale.rs`, the rule itself in `kaleo_core::page_scale`):
+
+- By default a window's page has the monitor's scale. That is the dock, the Island, the desktop widgets, menus, previews and every other popup, and any window added later.
+- `license`, `settings`, `toast` (Kaleo's questions) and the card of a slow start have the monitor's scale times the text size, and their windows are sized with the same number. They stop growing where the page would no longer fit the screen: the license window needs 464 x 344 CSS pixels, Settings 664 x 344.
+- `surfaces::build` sets it before the page loads. It is set again when a window comes to a screen of another scale and when the text size changes (Windows' own event, and with it on `WM_SETTINGCHANGE`; nothing polls). At 100% WebView2 is left alone.
+
+A window that grows sizes itself with `page_scale::on` or `page_scale::at`, never with the monitor's scale. Design shots checks it at 150% and 200%, at a start and changed while the dock, Settings and the license window are open, and at 200% on 1280 x 720.
+
 ## Panels
 
 All panels and popups share one web view (`popups.rs`); the Control

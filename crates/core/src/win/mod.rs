@@ -50,6 +50,7 @@ pub mod shortcut_keys;
 pub mod start;
 pub mod starting;
 pub mod startup;
+pub mod text_size;
 pub mod theme;
 pub mod thumbnail;
 pub mod tray_icons;
