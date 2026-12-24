@@ -75,9 +75,12 @@ function useFigures(locale: string) {
     return {
       /** "3.6 GHz", or nothing when Windows doesn't say. */
       speed: (mhz: number | null) => (mhz ? `${one.format(mhz / 1000)} GHz` : ""),
-      /** "9.8 of 16 GB". */
-      memory: (view: CpuView) =>
-        `${one.format(view.memoryInUseMb / 1024)} of ${whole.format(Math.round(view.memoryInstalledMb / 1024))} GB`,
+      /** "9.8 of 16 GB", "212 of 512 GB"; `short` leaves out a total of four figures, which M has no room for. */
+      memory: (view: CpuView, short: boolean) => {
+        const used = (view.memoryInUseMb >= 100 * 1024 ? whole : one).format(view.memoryInUseMb / 1024);
+        const total = Math.round(view.memoryInstalledMb / 1024);
+        return short && total >= 1000 ? `${used} GB` : `${used} of ${whole.format(total)} GB`;
+      },
     };
   }, [locale]);
 }
@@ -97,6 +100,8 @@ function Heading({ detail }: { detail: string }) {
 /** One bar per core, the busiest one's label in primary ink (Figma 78:3168). */
 function Cores({ view }: { view: CpuView }) {
   const per = Math.max(1, view.coresPerBar);
+  // From 100 cores up two bars are as narrow as one label.
+  const named = view.coreCount >= 100 ? 2 : 1;
   const busiest = view.peak ? Math.floor((view.peak.core - 1) / per) : -1;
   return (
     <div className="kd-cpu-cores" aria-hidden="true">
@@ -105,7 +110,7 @@ function Cores({ view }: { view: CpuView }) {
           <span className="kd-cpu-core-track">
             <span style={{ "--kd-share": load / 100 } as CSSProperties} />
           </span>
-          <span className="kd-w-caption">{String(index * per + 1)}</span>
+          <span className="kd-w-caption">{index % named === 0 ? String(index * per + 1) : "\u00a0"}</span>
         </span>
       ))}
     </div>
@@ -129,9 +134,9 @@ export function CpuWidget({ size, locale, read, reading: fixed }: CpuWidgetProps
   const percent = view ? `${String(view.percent)}%` : "";
   const history = view?.history ?? [];
   const gpu = view?.gpu ?? null;
-  const gpuMeter = <Meter label="GPU" value={gpu === null ? "Not reported" : `${String(gpu)}%`} share={(gpu ?? 0) / 100} />;
+  const gpuMeter = <Meter label="GPU" value={!view ? "" : gpu === null ? "Not reported" : `${String(gpu)}%`} share={(gpu ?? 0) / 100} />;
   const memoryMeter = (
-    <Meter label="Memory" value={view ? memory(view) : ""} share={(view?.memoryPercent ?? 0) / 100} />
+    <Meter label="Memory" value={view ? memory(view, size === "M") : ""} share={(view?.memoryPercent ?? 0) / 100} />
   );
 
   if (size === "S") {

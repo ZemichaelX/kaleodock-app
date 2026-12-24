@@ -33,7 +33,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const [picked, setPicked] = useState<{ minutes: number; to: number } | null>(null);
   const on = quiet?.on ?? false;
   const kaleo = quiet?.windows === false && !quiet.pending;
-  const title = kaleo ? "Kaleo quiet" : "Do not disturb";
+  const title = kaleo ? "Kaleo Dock quiet" : "Do not disturb";
   const toggle = <Toggle on={on && !quiet?.pending} label={title} disabled={quiet === null || quiet.pending} onChange={set} />;
   const left = until ? quietLeft(until, now) : null;
   const ends = event && until?.to === event.end ? `Ends with your event, ${event.title}` : null;
@@ -55,14 +55,14 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     );
   }
 
-  const chip = (words: string, to: () => number, pressed: boolean) => (
+  const chip = (words: string, to: () => number, pressed: boolean, wall?: number) => (
     <ChipButton
       key={words}
       icon="timer"
       pressed={pressed}
       disabled={quiet === null || quiet.pending}
       onClick={() => {
-        setUntil(pressed && until ? until.to : to());
+        setUntil(pressed && until ? until.to : to(), wall);
       }}
     >
       {words}
@@ -83,7 +83,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     <span className="kl-actions">
       {length("30 min", 30)}
       {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length("1 h", 60)}
-      {chip("Until morning", () => dawn, until?.to === dawn)}
+      {chip("Until morning", () => dawn.at, until?.to === dawn.at, dawn.wall)}
     </span>
   );
   const headline = until && !quiet?.pending ? `On until ${timeText(calendar, until.to)}` : quietText(calendar, state);
@@ -110,7 +110,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     </span>
   );
   return (
-    <div className="kl kl-gap-12" data-size="L">
+    <div className="kl kl-quiet-l" data-size="L">
       <Head icon="bell-off" title={title}>
         {toggle}
       </Head>

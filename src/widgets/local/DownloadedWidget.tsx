@@ -77,7 +77,7 @@ export function DownloadedWidget({ size, calendar, core, files: fixed, now: fixe
     return (
       <div className="kl" data-size="M">
         <Head icon="download" title="Downloads">
-          {chip ? <Chip state="ok">{chip}</Chip> : null}
+          {chip ? <Chip plain>{chip}</Chip> : null}
         </Head>
         {top}
         <span className="kl-note kd-w-caption kl-foot">
@@ -92,7 +92,7 @@ export function DownloadedWidget({ size, calendar, core, files: fixed, now: fixe
   return (
     <div className="kl" data-size="L">
       <Head icon="download" title="Downloads">
-        {chip ? <Chip state="ok">{chip}</Chip> : null}
+        {chip ? <Chip plain>{chip}</Chip> : null}
       </Head>
       {top}
       {rows.length > 0 ? (

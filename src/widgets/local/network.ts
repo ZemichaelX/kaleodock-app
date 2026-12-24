@@ -94,6 +94,8 @@ export const percentIcon = (signal: number): IconName => wifiBars(signal >= 75 ?
 
 /** Quieter than this fills only part of the chart: a line that jumps for a kilobit says nothing. */
 const LEAST = 1_000_000;
+/** Readings further apart than this have a gap between them, not a line. */
+const NEAR = 10_000;
 
 /**
  * The last minute as paths in a box 100 wide and `height` tall, now on the
@@ -103,6 +105,16 @@ export function traced(trace: readonly Speed[], height: number, both: boolean): 
   const now = trace.at(-1);
   if (!now) return { down: "", area: "", up: "" };
   const shown = trace.filter(({ at }) => now.at - at <= MINUTE);
+  // The reading just before the minute carries the line to the edge, or it
+  // would begin a little further in with every one.
+  const first = shown[0] ?? now;
+  const before = trace[trace.length - shown.length - 1];
+  if (before && first.at > now.at - MINUTE && first.at - before.at <= NEAR) {
+    const start = now.at - MINUTE;
+    const along = (start - before.at) / (first.at - before.at);
+    const between = (was: number, is: number) => was + (is - was) * along;
+    shown.unshift({ at: start, down: between(before.down, first.down), up: between(before.up, first.up) });
+  }
   const most = Math.max(LEAST, ...shown.map(({ down, up }) => (both ? Math.max(down, up) : down)));
   const x = ({ at }: Speed) => (100 - ((now.at - at) / MINUTE) * 100).toFixed(2);
   // 2 px at the top keep the highest point's line inside the box.

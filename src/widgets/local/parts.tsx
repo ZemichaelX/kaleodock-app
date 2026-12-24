@@ -2,14 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
-// The sheet local.css builds on comes first: they are equal in weight, so
-// the later one wins, whichever window loads them.
-import "../widgets.css";
+// All the widgets' styles, in one order (KD-145).
+import "../styles.css";
 import "./tiles.css";
-import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
-export function Head({ icon, title, big, children }: { icon: GlyphName; title: string; big?: boolean; children?: ReactNode }) {
+export function Head({ icon, title, big, children }: { icon: GlyphName; title: ReactNode; big?: boolean; children?: ReactNode }) {
   return (
     <span className="kl-head">
       <span className="kl-title kd-w-label">
@@ -308,9 +306,9 @@ export function Slider({ value, label, warm, onSet }: { value: number; label: st
 }
 
 /** A 6 px bar, `share` of it in the accent. */
-export function Bar({ share }: { share: number }) {
+export function Bar({ share, state }: { share: number; state?: "ok" | "warn" | "low" }) {
   return (
-    <span className="kl-bar kl-bar-wide" aria-hidden="true">
+    <span className="kl-bar kl-bar-wide" data-state={state} aria-hidden="true">
       <span style={{ width: `${String(Math.min(1, Math.max(0, share)) * 100)}%` }} />
     </span>
   );
@@ -327,7 +325,7 @@ export function Row({ word, value, hint }: { word: string; value: string; hint?:
 }
 
 /** A line over the time up to now, in a box 100 wide and `height` tall; `second` is a quieter one. */
-export function Chart({ line, area, second, height, from }: { line: string; area: string; second?: string; height: number; from: string }) {
+export function Chart({ line, area, second, height, from }: { line: string; area: string; second?: string; height: number; from?: string }) {
   return (
     <span className="kl-stack kl-trace">
       <svg className="kd-spark" viewBox={`0 0 100 ${String(height)}`} preserveAspectRatio="none" height={height} aria-hidden="true">
@@ -335,10 +333,12 @@ export function Chart({ line, area, second, height, from }: { line: string; area
         {second ? <path d={second} className="kl-trace-up" vectorEffect="non-scaling-stroke" /> : null}
         <path d={line} className="kd-spark-line" vectorEffect="non-scaling-stroke" />
       </svg>
-      <span className="kl-between kl-fill kd-w-caption">
-        <span>{from}</span>
-        <span>Now</span>
-      </span>
+      {from === undefined ? null : (
+        <span className="kl-between kl-fill kd-w-caption">
+          <span>{from}</span>
+          <span>Now</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -429,11 +429,11 @@ export function Facts({ facts }: { facts: readonly { word: string; figure: strin
 }
 
 /** A big figure with its words beside it. */
-export function Hero({ figure, words, look = "display-l" }: { figure: string; words: string; look?: "display-l" | "display-xl" }) {
+export function Hero({ figure, words, look = "display-l", tight }: { figure: string; words: string; look?: "display-l" | "display-xl"; tight?: boolean }) {
   return (
     <span className="kl-time">
       <span className={`kd-w-${look} kl-digits`}>{figure}</span>
-      <span className="kd-w-title kl-quiet">{words}</span>
+      <span className={tight ? "kd-w-label" : "kd-w-title kl-quiet"}>{words}</span>
     </span>
   );
 }
@@ -473,6 +473,7 @@ export function Area({
   return (
     <textarea
       className={className}
+      dir="auto"
       aria-label={label}
       placeholder={label}
       maxLength={most}

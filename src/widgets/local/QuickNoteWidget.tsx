@@ -32,6 +32,7 @@ function Item({ item, takeKeyboard, onTick, onWrite }: { item: NoteItem; takeKey
       </button>
       <input
         className="kd-w-body"
+        dir="auto"
         aria-label={`Change ${item.text}`}
         maxLength={120}
         spellCheck={false}
@@ -63,6 +64,7 @@ function NewItem({ takeKeyboard, onAdd }: { takeKeyboard: () => void; onAdd: (te
       <Glyph name="add" size={16} />
       <input
         className="kd-w-body"
+        dir="auto"
         aria-label="Add an item"
         placeholder="Add an item"
         maxLength={120}
@@ -222,7 +224,7 @@ export function QuickNoteWidget({ size, calendar, takeKeyboard, notes: fixed, no
         </span>
         {words}
         <span className="kl-between">
-          <span className="kd-w-body kl-cut">{next?.text}</span>
+          <span className="kd-w-body kl-cut kl-quiet" dir="auto">{next?.text}</span>
           <GlyphButton icon="add" label="New note" onClick={fresh} />
         </span>
       </div>

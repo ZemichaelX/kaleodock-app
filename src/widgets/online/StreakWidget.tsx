@@ -5,6 +5,7 @@ import { Chip, Head, Quiet } from "./parts";
 import { missing, plural, stale } from "./words";
 import { GITHUB, WithGithub } from "./WithGithub";
 import { useMinute } from "../useMinute";
+import { dates } from "../../zone/dates";
 
 /** "2026-12-21" as a day in the calendar, wherever the PC is. */
 const dayOf = (date: string): Date => new Date(`${date}T00:00:00Z`);
@@ -63,7 +64,7 @@ function lastWeeks(days: Streak["days"], weeks: number): Streak["days"] {
 
 /** The months over the grid, each where its first week starts. */
 export function months(days: Streak["days"], locale: string): { column: number; name: string }[] {
-  const name = new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" });
+  const name = dates(locale, { month: "short", timeZone: "UTC" });
   const found: { column: number; name: string }[] = [];
   let last = "";
   for (let at = 0; at < days.length; at += 7) {

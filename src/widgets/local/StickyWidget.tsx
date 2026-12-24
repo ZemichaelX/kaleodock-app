@@ -99,7 +99,7 @@ export function StickyWidget({ id, size, calendar, takeKeyboard, notes: fixed, n
                   setEditing(note.id);
                 }}
               >
-                <span className={size === "S" && note.text.length <= 40 ? "kl-sticky-big" : "kd-w-title"}>{note.text}</span>
+                <span className={size === "S" && note.text.length <= 40 ? "kl-sticky-big" : "kd-w-title"} dir="auto">{note.text}</span>
                 {when === null ? null : <span className="kd-w-caption">{when}</span>}
               </button>
             ) : at === notes.length ? (

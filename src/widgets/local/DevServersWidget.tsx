@@ -1,4 +1,5 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { apart } from "../apart";
 import type { LocalCore, Port } from "./core";
 import { agoText } from "./files";
 import { Chip, GlyphButton, Head } from "./parts";
@@ -26,7 +27,7 @@ function Server({ core, port, words, off }: { core: Pick<LocalCore, "ports">; po
       <span className="kl-server-words">
         <span className="kl-server-name">
           <span className="kl-mono" data-look="l">{`:${String(port.port)}`}</span>
-          <span className="kd-w-label kl-ink kl-cut" title={name}>
+          <span className="kd-w-label kl-cut" title={name}>
             {name}
           </span>
         </span>
@@ -115,7 +116,7 @@ export function DevServersWidget({ size, calendar, core, fixed, now: fixedNow }:
             key={`${String(port.port)} ${String(port.pid)}`}
             core={core}
             port={port}
-            words={[port.project === nameOf(port) ? null : port.project, port.since === null ? null : runningFor(port.since, now)].filter((part) => part !== null).join(", ") || "on this PC"}
+            words={[port.project === null || port.project === nameOf(port) ? null : apart(port.project), port.since === null ? null : runningFor(port.since, now)].filter((part) => part !== null).join(", ") || "on this PC"}
           />
         ))}
         {stopped.map(({ port, at }) => (

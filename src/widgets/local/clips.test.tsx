@@ -73,7 +73,7 @@ describe("what a clip is", () => {
     expect(clipOf("one\r\n\ttwo   three")).toEqual({ icon: "clipboard-list", words: "one two three" });
     // A link within a sentence, a javascript address and an issue number are text.
     for (const text of ["see https://example.com", "javascript:alert(1)", "#1234", "www."]) expect(clipOf(text)).toMatchObject({ icon: "clipboard-list" });
-    expect([countText(1), countText(12)]).toEqual(["1 clip", "12 clips"]);
+    expect([countText(1, "en-GB"), countText(12, "en-GB"), countText(1000, "en-GB")]).toEqual(["1 clip", "12 clips", "1,000 clips"]);
   });
 });
 

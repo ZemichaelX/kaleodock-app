@@ -448,19 +448,3 @@
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
 }
-
-@media (forced-colors: active) {
-  .shelf-button,
-  .shelf-remove {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    color: ButtonText;
-    box-shadow: none;
-  }
-
-  .shelf-thumb,
-  .shelf-card {
-    border-color: CanvasText;
-    background: Canvas;
-  }
-}

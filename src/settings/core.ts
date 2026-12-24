@@ -25,6 +25,9 @@ export interface SettingsView {
   /** "Keep windows clear of the dock". */
   reserve: boolean;
   seconds: boolean;
+  /** Windows' regional format, and whether its clock is a 12 hour one. */
+  locale: string;
+  hour12: boolean;
   altTab: boolean;
   startWithWindows: boolean;
   checkForUpdates: boolean;

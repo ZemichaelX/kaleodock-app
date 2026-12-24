@@ -9,10 +9,10 @@ export type GlyphName = IconName | "claude-code";
 export type GlyphSize = 12 | 16 | 20 | 24;
 
 /** A Kitset icon for a local widget, from the app's own set (design/Icon.tsx). */
-export function Glyph({ name, size = 16 }: { name: GlyphName; size?: GlyphSize }) {
-  if (name !== "claude-code") return <Icon name={name} size={size} />;
+export function Glyph({ name, size = 16, className }: { name: GlyphName; size?: GlyphSize; className?: string }) {
+  if (name !== "claude-code") return <Icon name={name} size={size} {...(className && { className })} />;
   return (
-    <svg className="kd-icon" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+    <svg className={className ? `kd-icon ${className}` : "kd-icon"} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
       <path fill="var(--kd-brand-claude)" fillRule="evenodd" clipRule="evenodd" d={CLAUDE} />
     </svg>
   );

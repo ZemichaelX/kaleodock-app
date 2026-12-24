@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
@@ -491,15 +492,24 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
       setIconsBehind((before) => (before.join() === ids.join() ? before : ids));
     };
     fit();
-    const observer = new ResizeObserver(fit);
+    // An observer is heard between a frame's layout and its paint. React
+    // would draw the apps that now have room a frame after their new size,
+    // and the tray would stand off its place for that one (KD-149).
+    const fitNow = () => {
+      flushSync(fit);
+    };
+    const observer = new ResizeObserver(fitNow);
     observer.observe(glass);
     // The tray arrives once the core has read it, and changes width with
     // the clock's seconds or a network's name; pinned widgets come and go
     // and change width with a track's name.
     let watched: Element[] = [];
+    // A tile that is added while the sizes of a frame are being told (a
+    // widget that has just loaded) is only told of in the next one.
+    const tiles = new MutationObserver(fitNow);
     // One of the tray icons without room can come, go or move, and the tray
     // stays as long as it was.
-    const icons = new MutationObserver(fit);
+    const icons = new MutationObserver(fitNow);
     let mirrors: Element | null = null;
     const watchIcons = () => {
       const now = glass.querySelector(":scope > .tray > .mirrors");
@@ -514,17 +524,24 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
       const now = [...glass.querySelectorAll(":scope > .tray, :scope > .dock-widgets")];
       if (now.length === watched.length && now.every((element, at) => element === watched[at])) return;
       for (const element of watched) observer.unobserve(element);
-      for (const element of now) observer.observe(element);
+      tiles.disconnect();
+      for (const element of now) {
+        observer.observe(element);
+        tiles.observe(element, { childList: true });
+      }
       watched = now;
       fit();
     };
     watchTray();
-    const children = new MutationObserver(watchTray);
+    const children = new MutationObserver(() => {
+      flushSync(watchTray);
+    });
     children.observe(glass, { childList: true });
     return () => {
       observer.disconnect();
       children.disconnect();
       icons.disconnect();
+      tiles.disconnect();
     };
   }, [apps.length, vertical, tellWidgets]);
 

@@ -66,8 +66,11 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
     core.openSettings?.("bluetooth");
   };
 
+  // M has room for three and L for four: with more the header says how many there are.
+  const room = size === "M" ? 3 : 4;
+  const title = size !== "S" && on && devices && devices.length > room ? `Bluetooth, ${String(devices.length)} devices` : "Bluetooth";
   const head = (
-    <Head icon={on ? "bluetooth" : "bluetooth-off"} title="Bluetooth">
+    <Head icon={on ? "bluetooth" : "bluetooth-off"} title={title}>
       {radios?.bluetooth ? (
         <Toggle
           on={on}
@@ -116,7 +119,7 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
         {least ? (
           <span className="kl-foot kl-title kd-w-caption">
             <Glyph name={least.battery >= 60 ? "battery-full" : least.battery > 20 ? "battery-half" : "battery-low"} />
-            {connected.length === 1 ? null : <span>{least.name}</span>}
+            {connected.length === 1 ? null : <span dir="auto">{least.name}</span>}
             <span className="kl-digits kl-whole">{`${String(least.battery)}%`}</span>
           </span>
         ) : null}
@@ -146,7 +149,7 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
           {devices.slice(0, 3).map((device) => (
             <span key={device.id} className="kl-device" data-on={device.connected ? "" : undefined}>
               <Glyph name={deviceIcon(device)} />
-              <span className="kd-w-title kl-cut">{device.name}</span>
+              <span className="kd-w-title kl-cut" dir="auto">{device.name}</span>
               <span className="kd-w-caption">{deviceState(device)}</span>
               <span className="kl-dot" aria-hidden="true" />
             </span>
@@ -156,7 +159,8 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
     );
   }
 
-  const away = devices.find((device) => !device.connected && device.last !== null);
+  // Its line stands under three; a fourth device takes its place.
+  const away = devices.length > 3 ? undefined : devices.find((device) => !device.connected && device.last !== null);
   return (
     <div className="kl" data-size="L">
       {head}
@@ -168,7 +172,7 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
                 <Glyph name={deviceIcon(device)} />
               </span>
               <span className="kl-stack kl-gap-0">
-                <span className="kd-w-title kl-cut">{device.name}</span>
+                <span className="kd-w-title kl-cut" dir="auto">{device.name}</span>
                 <span className="kd-w-caption">{deviceState(device)}</span>
               </span>
               {linkable(device) ? <LinkButton device={device} core={core} /> : null}

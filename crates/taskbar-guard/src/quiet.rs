@@ -25,7 +25,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -37,6 +37,11 @@ pub const UNRESTRICTED: &str = "Microsoft.QuietHoursProfile.Unrestricted";
 /// The profile Windows' own Do Not Disturb button turns on: priority
 /// notifications and alarms only.
 pub const PRIORITY_ONLY: &str = "Microsoft.QuietHoursProfile.PriorityOnly";
+
+/// A switch that Windows took, and that shows as another profile this long
+/// after it, was switched back by hand. Sooner nobody could have: Windows
+/// kept what it had.
+const BY_HAND_AFTER: Duration = Duration::from_secs(1);
 
 /// Every profile name Windows gives starts with this.
 const PROFILE_PREFIX: &str = "Microsoft.QuietHoursProfile.";
@@ -86,6 +91,10 @@ pub enum QuietError {
     /// Windows took the call but reports another profile afterwards.
     #[error("Windows kept the profile {now}, not {wanted}")]
     DidNotHold { wanted: String, now: String },
+    /// The switch landed, and by the time Windows said so somebody had
+    /// switched it again: Windows can take two minutes to say so.
+    #[error("switched by hand to {now} before Windows had confirmed it")]
+    SwitchedBack { now: String },
     /// Windows answered with a name that isn't a profile's.
     #[error("Windows gave a profile name that can't be read ({chars} characters)")]
     Unreadable { chars: usize },
@@ -117,6 +126,48 @@ impl fmt::Display for Origin {
             Self::Manual => "manual",
             Self::Auto => "auto",
         })
+    }
+}
+
+/// Kaleo-only quiet, while Windows' own setting is out of reach: what was
+/// switched meanwhile, and by whom. Windows can take minutes to be there
+/// after a slow sign-in, and a switch made until then is meant for it
+/// (KD-200): read as "off, as Windows has it", the user's own "on" was
+/// silently lost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QuietHere {
+    /// The user's last switch.
+    by_hand: Option<bool>,
+    /// Kaleo's own since, while it still differs from the user's: one it
+    /// has taken back is none.
+    auto: Option<bool>,
+}
+
+impl QuietHere {
+    /// Switches Kaleo-only quiet.
+    pub fn switch(&mut self, on: bool, origin: Origin) {
+        match origin {
+            Origin::Manual => {
+                self.by_hand = Some(on);
+                self.auto = None;
+            }
+            Origin::Auto => {
+                self.auto = (self.by_hand.unwrap_or(false) != on).then_some(on);
+            }
+        }
+    }
+
+    /// The switch to send now that Windows is there and has it `windows_on`.
+    /// `None`: Windows' own state counts. That is so when nothing was
+    /// switched or Kaleo took its own switch back, and when Windows already
+    /// has what Kaleo's own switch asks for: then it is the user's, and
+    /// isn't Kaleo's to take back later.
+    #[must_use]
+    pub fn to_send(self, windows_on: bool) -> Option<(bool, Origin)> {
+        if let Some(on) = self.auto {
+            return (on != windows_on).then_some((on, Origin::Auto));
+        }
+        self.by_hand.map(|on| (on, Origin::Manual))
     }
 }
 
@@ -324,11 +375,17 @@ impl fmt::Display for QuietRestore {
 pub struct QuietGuard<Q> {
     hours: Q,
     journal: QuietStore,
+    /// [`BY_HAND_AFTER`], but for a test.
+    by_hand_after: Duration,
 }
 
 impl<Q: QuietHours> QuietGuard<Q> {
     pub fn new(hours: Q, journal: QuietStore) -> Self {
-        Self { hours, journal }
+        Self {
+            hours,
+            journal,
+            by_hand_after: BY_HAND_AFTER,
+        }
     }
 
     /// Windows' profile now. A name without the shape Windows gives is an
@@ -418,18 +475,26 @@ impl<Q: QuietHours> QuietGuard<Q> {
         .to_owned();
         let next = QuietJournal::after_change(journal.as_ref(), &current, origin, &target);
         self.journal.write(&next).map_err(QuietError::Journal)?;
-        let switched = self.put(&target).and_then(|()| self.profile());
-        let failure = match switched {
-            Ok(now) if now == target => return Ok(()),
-            Ok(now) => QuietError::DidNotHold {
+        let put = self.put(&target);
+        let landed = Instant::now();
+        // What Windows shows decides, not the answer to the switch: its
+        // server restarts after one, and the answer can get lost with it.
+        let shown = self.profile();
+        let kept = shown.as_ref().is_ok_and(|now| *now == current);
+        let failure = match (shown, put) {
+            (Ok(now), _) if now == target => return Ok(()),
+            (Ok(now), Ok(())) if landed.elapsed() >= self.by_hand_after => {
+                QuietError::SwitchedBack { now }
+            }
+            (Ok(now), Ok(())) => QuietError::DidNotHold {
                 wanted: target,
                 now,
             },
-            Err(err) => err,
+            (_, Err(err)) | (Err(err), Ok(())) => err,
         };
         // Windows still shows what it had: nothing changed, so the journal
         // is what it was.
-        if self.profile().is_ok_and(|now| now == current) {
+        if kept || self.profile().is_ok_and(|now| now == current) {
             self.journal
                 .keep(journal.as_ref())
                 .map_err(QuietError::Journal)?;
@@ -554,6 +619,10 @@ pub struct QuietAnswer {
     /// Why a switch failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub set_error: Option<String>,
+    /// The switch landed and was switched back by hand before Windows had
+    /// confirmed it. Not a failure: it is the user's.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub switched_back: bool,
     /// Windows' profile after the call; none when it didn't answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
@@ -608,10 +677,12 @@ impl QuietAnswer {
                 Err(err) => answer.restore_error = Some(err.to_string()),
             }
         }
-        if let QuietCall::Set(on, origin) = call
-            && let Err(err) = guard.set(on, origin)
-        {
-            answer.set_error = Some(err.to_string());
+        if let QuietCall::Set(on, origin) = call {
+            match guard.set(on, origin) {
+                Ok(()) => {}
+                Err(QuietError::SwitchedBack { .. }) => answer.switched_back = true,
+                Err(err) => answer.set_error = Some(err.to_string()),
+            }
         }
         if !call.is_restore() {
             answer.read_into(guard);
@@ -657,6 +728,8 @@ mod tests {
         broken: Cell<bool>,
         /// Windows ignores sets.
         stuck: Cell<bool>,
+        /// Windows does what it is told, but its answer gets lost.
+        lost: Cell<bool>,
     }
 
     impl FakeHours {
@@ -666,6 +739,7 @@ mod tests {
                 sets: Cell::new(0),
                 broken: Cell::new(false),
                 stuck: Cell::new(false),
+                lost: Cell::new(false),
             }
         }
         fn now(&self) -> String {
@@ -691,6 +765,9 @@ mod tests {
             self.sets.set(self.sets.get() + 1);
             if !self.stuck.get() {
                 *self.profile.borrow_mut() = profile.to_owned();
+            }
+            if self.lost.get() {
+                return Err(QuietError::Unavailable("the call failed".to_owned()));
             }
             Ok(())
         }
@@ -743,6 +820,71 @@ mod tests {
         // switch by hand.
         assert_eq!(first.after_report(PRIORITY_ONLY), None);
         assert_eq!(first.after_report(UNRESTRICTED), Some(manual(UNRESTRICTED)));
+    }
+
+    /// KD-200.
+    #[test]
+    fn a_switch_made_out_of_reach_is_sent_with_its_origin() {
+        for on in [true, false] {
+            for windows_on in [true, false] {
+                let mut here = QuietHere::default();
+                here.switch(!on, Origin::Manual);
+                here.switch(on, Origin::Manual);
+                assert_eq!(
+                    here.to_send(windows_on),
+                    Some((on, Origin::Manual)),
+                    "by hand it is always sent, so the journal says whose it is"
+                );
+            }
+        }
+        // A Scene's, or a Smart moment's.
+        let mut here = QuietHere::default();
+        here.switch(true, Origin::Auto);
+        assert_eq!(here.to_send(false), Some((true, Origin::Auto)));
+        assert_eq!(here.to_send(true), None, "on already: the user's");
+        // Off by hand in it: the user's word, whatever Windows has.
+        here.switch(false, Origin::Manual);
+        assert_eq!(here.to_send(false), Some((false, Origin::Manual)));
+        assert_eq!(here.to_send(true), Some((false, Origin::Manual)));
+    }
+
+    #[test]
+    fn with_nothing_switched_windows_own_state_counts() {
+        for windows_on in [true, false] {
+            let mut here = QuietHere::default();
+            assert_eq!(here.to_send(windows_on), None);
+            // A Scene came and went before Windows was there.
+            here.switch(true, Origin::Auto);
+            here.switch(false, Origin::Auto);
+            assert_eq!(here.to_send(windows_on), None);
+        }
+        // The user had switched it on before that Scene.
+        let mut here = QuietHere::default();
+        here.switch(true, Origin::Manual);
+        here.switch(true, Origin::Auto);
+        assert_eq!(here.to_send(false), Some((true, Origin::Manual)));
+    }
+
+    /// Sent, it is journaled as any other switch: the exit leaves the
+    /// user's, and takes back a Scene's.
+    #[test]
+    fn sent_later_it_follows_the_exit_rule() -> TestResult {
+        for (origin, after) in [
+            (Origin::Manual, PRIORITY_ONLY),
+            (Origin::Auto, UNRESTRICTED),
+        ] {
+            let (_dir, journal) = store()?;
+            let windows = FakeHours::new(UNRESTRICTED);
+            let guard = QuietGuard::new(&windows, journal);
+            let mut here = QuietHere::default();
+            here.switch(true, origin);
+            let (on, origin) = here.to_send(guard.is_on()?).ok_or("nothing to send")?;
+            guard.set(on, origin)?;
+            assert!(guard.is_on()?);
+            guard.restore()?;
+            assert_eq!(windows.now(), after);
+        }
+        Ok(())
     }
 
     #[test]
@@ -1299,6 +1441,52 @@ mod tests {
         let answer = QuietAnswer::of(&guard, QuietCall::Set(true, Manual));
         assert_eq!(answer.profile.as_deref(), Some(PRIORITY_ONLY));
         assert_eq!(answer.set_error, None);
+        Ok(())
+    }
+
+    #[test]
+    fn a_switch_whose_answer_got_lost_is_what_windows_shows() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        hours.lost.set(true);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY)),
+            "still owed at the exit"
+        );
+        // One that didn't land is an error, and nothing is owed for it.
+        hours.lost.set(false);
+        guard.restore()?;
+        hours.lost.set(true);
+        hours.stuck.set(true);
+        assert!(guard.set(true, Auto).is_err());
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn switched_back_before_windows_confirmed_is_the_users_and_no_failure() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let mut guard = QuietGuard::new(&hours, journal.clone());
+        // By the time Windows answers it is off again.
+        hours.stuck.set(true);
+        guard.by_hand_after = Duration::ZERO;
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true, Auto));
+        assert!(answer.switched_back);
+        assert_eq!(answer.set_error, None);
+        assert_eq!(answer.profile.as_deref(), Some(UNRESTRICTED));
+        assert_eq!(journal.read(), QuietRead::Missing, "nothing is owed");
+        let sent = serde_json::to_string(&answer)?;
+        assert_eq!(serde_json::from_str::<QuietAnswer>(&sent)?, answer);
+        // At once it was nobody: Windows kept what it had.
+        guard.by_hand_after = BY_HAND_AFTER;
+        let answer = QuietAnswer::of(&guard, QuietCall::Set(true, Auto));
+        assert!(!answer.switched_back);
+        assert!(answer.set_error.is_some());
+        assert!(!serde_json::to_string(&answer)?.contains("switched_back"));
         Ok(())
     }
 

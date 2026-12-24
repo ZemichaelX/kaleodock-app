@@ -132,9 +132,9 @@ describe("Settings > Scenes", () => {
 
   it("sets Do Not Disturb for one Scene in its options", async () => {
     const { core } = await open();
-    expect(screen.queryByRole("switch", { name: "Do Not Disturb" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Do not disturb" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Night options" }));
-    const quiet = screen.getByRole("switch", { name: "Do Not Disturb" });
+    const quiet = screen.getByRole("switch", { name: "Do not disturb" });
     expect(quiet.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(quiet);
     expect(core.setQuiet).toHaveBeenCalledWith("night", false);

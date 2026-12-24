@@ -8,11 +8,13 @@
 //!   it protected. Without more it is a paid key 31 days offline: a trial
 //!   that started 40 days ago, and a token that ran out a day ago.
 //!   `trial=<days ago>`, `token=<seconds it has left>` or `token=none`,
-//!   `checked=<seconds ago>`, `uninstalled=yes` and `key=none` change that.
+//!   `checked=<seconds ago>`, `uninstalled=yes`, `off=yes` (the site turned
+//!   the key off) and `key=none` change that.
 //! - `serve <port> <answer-file>`: answers `POST /activate` and
 //!   `/validate`, with the site's `Date` in every reply. The answer file is
 //!   read on every request. Its first word is the answer: `token` (a fresh
-//!   30-day token), `revoked`, `invalid_key`, `not_activated`,
+//!   30-day token), `revoked`, `refunded` (`revoked` with the refund for its
+//!   reason), `invalid_key`, `not_activated`,
 //!   `device_limit`, `unavailable`, or `reactivate` (`validate` says `not_activated`,
 //!   `activate` gives a token). A number after it is how many seconds the
 //!   site's clock is from this PC's: `token -5184000` is what a PC sees
@@ -88,6 +90,10 @@ fn state(guid: &str, out: &str, options: &[&str]) -> Result<(), String> {
             json["token"] = token(&device, exp - 30 * DAY_S, exp).into();
         }
         json["uninstalled"] = (option(options, "uninstalled") == Some("yes")).into();
+        if option(options, "off") == Some("yes") {
+            json["gone"] = "revoked".into();
+            json["offSinceMs"] = json["checkedMs"].clone();
+        }
     }
     std::fs::write(out, json.to_string()).map_err(|err| err.to_string())
 }
@@ -194,6 +200,10 @@ fn answer(stream: &TcpStream, answers: &str) {
             ),
         ),
         "revoked" => ("403 Forbidden", refusal(word)),
+        "refunded" => (
+            "403 Forbidden",
+            r#"{"ok":false,"error":"revoked","reason":"refund"}"#.to_owned(),
+        ),
         "invalid_key" => ("404 Not Found", refusal(word)),
         "not_activated" => (
             "404 Not Found",

@@ -30,7 +30,7 @@ import { Picked, prune } from "./keep";
 import type { OnlineKind } from "./kinds";
 import "./icons";
 import "./tiles.css";
-import "./online.css";
+import "../styles.css";
 
 export interface FaceProps {
   id: number;

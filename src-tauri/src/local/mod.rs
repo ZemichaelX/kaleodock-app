@@ -40,6 +40,8 @@ pub mod seek;
 pub mod sleep;
 pub mod sound;
 pub mod theme;
+#[cfg(windows)]
+pub mod time_set;
 pub mod uptime;
 pub mod usage;
 pub mod wave;
