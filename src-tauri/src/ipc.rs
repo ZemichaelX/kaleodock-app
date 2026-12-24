@@ -3432,6 +3432,10 @@ pub struct LicenseView {
     pub gated: bool,
     /// What is in the way of the key, for the window to say.
     pub trouble: Option<LicenseTrouble>,
+    /// This PC holds a paid license or has held one, or its license can't
+    /// be read: nothing offers to sell one, and the trial's end is never the
+    /// reason given.
+    pub paid: bool,
 }
 
 /// What is in the way of a saved key, or why it went.
@@ -3447,8 +3451,15 @@ pub enum LicenseTrouble {
     /// The license isn't in its file (a full disk, a locked file). It is
     /// saved again by itself.
     NotSaved,
+    /// The site doesn't know the key, which worked here: a fault on the
+    /// site's side until it says otherwise. The key stays.
+    Unconfirmed,
     /// The site took this PC off the key, and the key is forgotten here.
     TakenOff,
+    /// The key was refunded or blocked, and is forgotten here.
+    Revoked,
+    /// The user released this PC, and the key is forgotten here.
+    Released,
     /// Neither license file can be read (a Windows password reset by an
     /// administrator does that), so whether there is a key isn't known.
     Unreadable,
@@ -3492,6 +3503,8 @@ pub enum FreeOutcome {
     Done,
     Offline,
     Busy,
+    /// The site answered, but not that this PC is off the key.
+    Unconfirmed,
 }
 
 /// The links at the foot of the license window.
