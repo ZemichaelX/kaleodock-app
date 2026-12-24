@@ -560,7 +560,9 @@ fn start_notifications(app: &tauri::AppHandle) {
                     action,
                     ..
                 } => {
-                    crate::license::answered(app, &action);
+                    if !crate::wallpapers::answered(&action) {
+                        crate::license::answered(app, &action);
+                    }
                     Ok(())
                 }
                 // A button of a moment's toast: "End Focus" or "Keep it on".
@@ -681,7 +683,7 @@ fn start_dock(
     startup::mark("setup_done");
     crate::shortcut::start(app);
     crate::scenes::start(app);
-    crate::wallpapers::start(app);
+    crate::wallpapers::start(app, crate::scenes::on().into());
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);
@@ -753,6 +755,8 @@ fn build_and_run(
                 // start is over as far as the watchdog goes.
                 watchdog::settled();
                 verify_restore_later();
+                // No Scenes either: one an ended run left up goes.
+                crate::wallpapers::left_over();
                 crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);

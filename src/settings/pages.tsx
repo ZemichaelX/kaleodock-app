@@ -532,8 +532,8 @@ export function AboutPage({ core, view }: PageProps) {
       </Rows>
       <Private>
         {updates
-          ? "No account and no telemetry. Only the license check, the update check and the widgets you turn on go online."
-          : "No account and no telemetry. Only the license check and the widgets you turn on go online."}
+          ? "No account and no telemetry. Only the license check, the update check, the widgets you turn on and wallpapers you pick go online."
+          : "No account and no telemetry. Only the license check, the widgets you turn on and wallpapers you pick go online."}
       </Private>
     </>
   );

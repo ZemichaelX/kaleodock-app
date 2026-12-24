@@ -3,6 +3,8 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Button, PageHead, Rows, ToggleRow } from "../settings/controls";
 import type { SceneName, ScenesCore, ScenesView } from "./core";
 import { DESKTOP, SCENES, numberOf } from "./core";
+import type { WallpapersCore } from "../wallpapers/core";
+import { WallpaperQuestion } from "../wallpapers/WallpapersPage";
 import { WhenRows, whenText } from "./WhenRows";
 import "./scenes.css";
 
@@ -131,8 +133,17 @@ function SceneRow({
  * Settings > Scenes. Figma has the sidebar's item (653:47347) but no page,
  * so this one is made of the window's own rows and buttons.
  */
-export function ScenesPage({ core, dark }: { core: ScenesCore; dark: boolean }) {
+export function ScenesPage({
+  core,
+  wallpapers,
+  dark,
+}: {
+  core: ScenesCore;
+  wallpapers: Pick<WallpapersCore, "read" | "listen" | "change">;
+  dark: boolean;
+}) {
   const view = useCoreValue(core.read, core.listen);
+  const asks = useCoreValue(wallpapers.read, wallpapers.listen)?.asks ?? null;
   if (!view) return null;
   return (
     <>
@@ -144,6 +155,7 @@ export function ScenesPage({ core, dark }: { core: ScenesCore; dark: boolean }) 
         {view.unsaved &&
           `${view.on === null ? DESKTOP : SCENES[view.on].name} stayed on. ${view.unsaved}`}
       </p>
+      <WallpaperQuestion asks={asks} core={wallpapers} />
       <Rows>
         <SceneRow core={core} view={view} scene={null} dark={dark} />
         {view.scenes.map(({ id }) => (

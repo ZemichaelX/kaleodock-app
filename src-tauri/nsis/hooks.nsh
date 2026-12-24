@@ -17,9 +17,10 @@ Var KaleoTaskbarNotSeen
   ${EndIf}
   ; Make sure it is gone, then restore again (idempotent) and stop the
   ; watchdog so its file can be replaced or removed. The restore returns
-  ; once the user's Do Not Disturb is back, or after 150 s if Windows
-  ; doesn't answer (kaleo-watchdog's QUIET_WAIT_REQUESTED). With nothing to
-  ; put back and no switch still waiting on Windows, it returns at once.
+  ; once the user's Do Not Disturb and wallpaper are back, or after 150 s
+  ; if Windows doesn't answer (kaleo-watchdog's REST_WAIT_REQUESTED). With
+  ; nothing to put back and no switch still waiting on Windows, it returns
+  ; at once.
   nsExec::Exec 'taskkill /F /IM kaleo-dock.exe'
   Pop $0
   DetailPrint "$(kaleoPuttingBack)"
@@ -166,7 +167,13 @@ Var KaleoTaskbarNotSeen
       RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
-      RMDir /r "$LOCALAPPDATA\KaleoDock\wallpapers"
+      ${If} $KaleoTaskbarNotSeen = 1
+        ; The safety net puts the user's own wallpaper back too, by the
+        ; journal in this folder: only the pictures go.
+        Delete "$LOCALAPPDATA\KaleoDock\wallpapers\*.jpg"
+      ${Else}
+        RMDir /r "$LOCALAPPDATA\KaleoDock\wallpapers"
+      ${EndIf}
     ${EndIf}
   ${EndIf}
 !macroend

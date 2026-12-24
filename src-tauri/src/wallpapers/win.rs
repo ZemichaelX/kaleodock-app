@@ -11,7 +11,7 @@ use kaleo_core::online::windows::WindowsNet;
 use kaleo_core::wallpapers::back::{Trouble, journal_dir};
 use kaleo_core::wallpapers::desk::{Contents, Desk, Job};
 use kaleo_core::wallpapers::folder;
-use kaleo_core::wallpapers::library::{File, Library, Shape, Wallpaper};
+use kaleo_core::wallpapers::library::{File, Library, LibraryError, Shape, Wallpaper};
 use kaleo_core::wallpapers::picks::Coming;
 use kaleo_core::wallpapers::{InScenes, Pick, Scene, Shown, WallpaperSettings};
 use tauri::{AppHandle, Manager as _};
@@ -70,19 +70,19 @@ fn now_ms() -> u64 {
 
 /// The wallpapers as they were saved.
 pub fn configure(settings: WallpaperSettings) {
-    let library = match Library::shipped() {
-        Ok(library) => library,
-        Err(err) => {
-            warn!(%err, "wallpapers: no library");
-            return;
-        }
-    };
     let Some(installed) = std::env::current_exe()
         .ok()
         .and_then(|exe| Some(exe.parent()?.join(INSTALLED)))
     else {
         warn!("wallpapers: the app's own folder is not known");
         return;
+    };
+    let library = match library(&installed) {
+        Ok(library) => library,
+        Err(err) => {
+            warn!(%err, "wallpapers: no library");
+            return;
+        }
     };
     let mut desk = Desk::open(library, settings, installed, journal_dir());
     desk.shape = shape();
@@ -96,11 +96,28 @@ pub fn configure(settings: WallpaperSettings) {
     });
 }
 
-/// Starts with the app: what an ended run left of a Scene's goes, and the
-/// folder turns on, if a Scene shows it.
-pub fn start(app: &AppHandle) {
+/// The library this build came with. The measurement build has the list
+/// beside its pictures if there is one: CI's made-up wallpapers
+/// (scripts/ci/wallpaper.ps1).
+fn library(installed: &Path) -> Result<Library, LibraryError> {
+    #[cfg(feature = "bench")]
+    if let Ok(list) = std::fs::read_to_string(installed.join("library.json")) {
+        return Library::parse(&list);
+    }
+    let _ = installed;
+    Library::shipped()
+}
+
+/// Starts with the app, in `scene`: one that was on when the app ended is on
+/// again, and shows its own. With none on, what an ended run left of a
+/// Scene's goes. The folder turns on, if a Scene shows it.
+pub fn start(app: &AppHandle, scene: Scene) {
     let _ = APP.set(app.clone());
-    show::left_over();
+    if scene == Scene::Desktop {
+        show::left_over();
+    } else {
+        show::scene(scene);
+    }
     let turns = run()
         .as_ref()
         .is_some_and(|run| run.desk.left_ms(now_ms()).is_some());
@@ -117,7 +134,7 @@ pub fn woke() {
 }
 
 /// Has the folder read now, and again whenever its next picture is due.
-fn look() {
+pub(super) fn look() {
     let mut look = LOOK.lock().unwrap_or_else(PoisonError::into_inner);
     if look.as_ref().is_some_and(|wake| wake.send(()).is_ok()) {
         return;
@@ -252,6 +269,7 @@ pub fn change(change: WallpaperChange) {
         WallpaperChange::InScenes(yes) => {
             with_run(|run| {
                 let answers = run.asks.take().is_some();
+                run.desk.picks.settings.asked = false;
                 run.desk.picks.settings.in_scenes = match (yes, answers) {
                     (false, _) => InScenes::No,
                     (true, true) => InScenes::Yes,
