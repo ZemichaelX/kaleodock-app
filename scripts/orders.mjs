@@ -10,6 +10,9 @@
 import { mkdtempSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { build, preview } from "vite";
+import { within } from "./faces.mjs";
+
+const START = 60;
 
 /** Before the page's own scripts: a core that answers nothing, and when all the page asked for is here. */
 const FIRST = `
@@ -170,8 +173,11 @@ export async function unalike(lines, chrome, folder) {
       said: `${faces.length} faces, ${library.cards} cards differ between the desktop and the library, ${inDock.cards} between the dock and the library, ${order.cards} by the order of the stylesheets`,
     };
   } finally {
-    await new Promise((done) => server.httpServer.close(done));
-    server.httpServer.closeAllConnections?.();
+    // The browser opens a connection ahead that it may never use. Waiting for
+    // it to end first is waiting for ever.
+    const closed = new Promise((done) => server.httpServer.close(done));
+    server.httpServer.closeAllConnections();
+    await within(START, "the end of the built app's server", closed);
   }
 }
 
