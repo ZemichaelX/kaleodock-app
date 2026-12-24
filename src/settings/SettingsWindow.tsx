@@ -8,6 +8,7 @@ import { WidgetLibrary } from "../library/WidgetLibrary";
 import { SmartMomentsPage } from "../moments/MomentsPage";
 import fan from "../license/fan.svg";
 import { ScenesPage } from "../scenes/ScenesPage";
+import { WallpapersPage } from "../wallpapers/WallpapersPage";
 import type { SettingsCore } from "./core";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
@@ -41,13 +42,18 @@ function WidgetsPage({ core, item }: PageProps & { item: number | null }) {
 }
 
 function Scenes({ core, view }: PageProps) {
-  return <ScenesPage core={core.scenes} dark={view.dark} />;
+  return (
+    <ScenesPage core={core.scenes} wallpapers={core.wallpapers} dark={view.dark} />
+  );
+}
+
+function Wallpapers({ core }: PageProps) {
+  return <WallpapersPage core={core.wallpapers} />;
 }
 
 /**
- * The sidebar, in Figma's order (653:47347). Wallpapers, Smart moments and
- * Send feedback join it with the parts of the app they set: a page that
- * changes nothing never shows.
+ * The sidebar, in Figma's order (653:47347). Send feedback is a row in
+ * About.
  */
 const PAGES: readonly [Page, ...Page[]] = [
   { id: "general", label: "General", icon: "sliders", Content: GeneralPage },
@@ -55,6 +61,7 @@ const PAGES: readonly [Page, ...Page[]] = [
   { id: "scenes", label: "Scenes", icon: "palette", Content: Scenes },
   { id: "glass", label: "Glass", icon: "drop", Content: GlassPage },
   { id: "widgets", label: "Widgets", icon: "widgets", Content: WidgetsPage },
+  { id: "wallpapers", label: "Wallpapers", icon: "images", Content: Wallpapers },
   { id: "moments", label: "Smart moments", icon: "sparkle", Content: SmartMomentsPage },
   { id: "keyboard", label: "Keyboard", icon: "keyboard", Content: KeyboardPage },
   { id: "license", label: "License", icon: "key", Content: LicensePage },

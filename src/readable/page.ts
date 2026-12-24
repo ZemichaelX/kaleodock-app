@@ -5,26 +5,12 @@ import "@fontsource-variable/funnel-sans";
 import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
-import "../tray/Tray.css";
-import "../dock/Dock.css";
-import "../dock/DockWidgets.css";
-import "../widgets/widgets.css";
-import "../widgets/local/local.css";
-import "../widgets/local/tiles.css";
-import "../widgets/online/online.css";
-import "../widgets/online/tiles.css";
-import "../menu/Menu.css";
-import "../control/ControlCenter.css";
-import "../clock/ClockFlyout.css";
-import "../search/Search.css";
-import "../tray/IconDrag.css";
-import "../tray/HiddenIcons.css";
-import "../flyout/Flyout.css";
-import "../preview/Previews.css";
-import "../settings/settings.css";
-import "../library/library.css";
 import { texts } from "./measure";
 import type { Rgba, Text } from "./measure";
+
+// Every other stylesheet of the app, so a new one can't be forgotten. The
+// bench's belong to a page of its own.
+import.meta.glob(["../**/*.css", "!../bench/**"], { eager: true });
 
 interface Face {
   place: "S" | "M" | "L" | "dock" | "popup";

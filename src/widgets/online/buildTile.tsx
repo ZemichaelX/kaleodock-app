@@ -1,5 +1,6 @@
 import { Icon } from "../../design/Icon";
-import { BUILD_WORDS, useBuild } from "./builds";
+import { Small } from "../../dock/Small";
+import { BUILD_WORDS, CHECK_SHORT, useBuild } from "./builds";
 import { labelled, useGithub } from "./tile";
 import type { TileProps } from "./tile";
 import { told } from "./words";
@@ -26,16 +27,20 @@ export function BuildTile({ id, core: { github }, frame, now: fixed }: TileProps
     }),
     children: (
       <>
-        <span className="kd-on-check kd-on-check-ink" data-check={run?.check}>
+        <span className="kd-on-check kd-on-check-ink" data-check={run?.check} data-side="glyph">
           <Icon name={run?.check === "failed" ? "close-circle" : "check-circle"} size={20} />
         </span>
         {run ? (
           <>
             <span className="dock-w-label kd-on-ink">{BUILD_WORDS[run.check]}</span>
             <span className="dock-w-label">{say?.short ?? run.number}</span>
+            <Small forms={[BUILD_WORDS[run.check], CHECK_SHORT[run.check]]} />
           </>
         ) : (
-          <span className="dock-w-label">{say?.short ?? (repo ? "Build" : "Pick a repo")}</span>
+          <>
+            <span className="dock-w-label">{say?.short ?? (repo ? "Build" : "Pick a repo")}</span>
+            <Small forms={[say?.short ?? (repo ? "Build" : "No repo")]} />
+          </>
         )}
       </>
     ),

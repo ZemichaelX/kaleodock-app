@@ -86,6 +86,13 @@ body:has(.kd-lic) {
   text-align: center;
 }
 
+/* To copy: not every PC has a mail app that "Contact support" opens. */
+.kd-lic-address {
+  color: var(--kd-ink-primary);
+  cursor: text;
+  user-select: text;
+}
+
 .kd-lic-form,
 .kd-lic-meter-block {
   display: flex;
@@ -224,6 +231,19 @@ body:has(.kd-lic) {
 .kd-lic-pair {
   display: flex;
   gap: 10px;
+}
+
+/* "Release this PC?", where its button was. */
+.kd-lic-release {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-lic-answers {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
 }
 
 .kd-lic-pair > button {

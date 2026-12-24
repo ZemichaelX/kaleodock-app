@@ -29,6 +29,11 @@
 #       files anew. Fails: day 1 of a trial, and no window
 #   15. the trial in memory ends after 7 days, with the window and not the
 #       dock in the new copy. Fails: it runs on
+# And a site that has lost the key (KD-137). The build before takes the key
+# off the PC at the first such answer and says that the 7 days are up:
+#   16. a paid PC, a token that is still good: the dock stays. Fails
+#   17. the token has run out: the window can't confirm the key, sells
+#       nothing, and the dock starts by itself once the site is right. Fails
 param(
     [Parameter(Mandatory)] [string]$BenchDir,
     [Parameter(Mandatory)] [string]$Server,
@@ -138,6 +143,13 @@ function Assert-WindowSays([string]$Text) {
     } | Out-Null
     Write-Host "the window says: $Text"
 }
+function Assert-WindowSaysNot([string]$Text) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license')
+    if ($hwnd -eq [IntPtr]::Zero) { throw 'no license window' }
+    $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Text)
+    $found = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+    if ($null -ne $found) { throw "the license window says: $Text" }
+}
 $q = [char]0x2019 # the page's apostrophe
 
 # Whether everyone's right to read a file is taken away. It can still be
@@ -218,6 +230,7 @@ Invoke-Case '3. This PC was taken off the key: the key goes, and only typing it 
     if ((Get-SiteLog) -match 'activate ') { throw "the key was activated again by itself: $(Get-SiteLog)" }
     Assert-WindowSays 'This PC was taken off your license'
     Assert-WindowSays 'Enter your license key to use Kaleo Dock here again.'
+    Assert-WindowSaysNot 'Buy a license'
     Assert-TaskbarSeen 'after the key went'
 }
 
@@ -228,6 +241,8 @@ Invoke-Case '4. Revoked: only then is the key gone, and the dock stays off' {
     Wait-Until -TimeoutMs 30000 -What 'the key turned off' -Condition { (Get-Since) -match 'turned the key off' } | Out-Null
     Start-Sleep -Seconds 3
     if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started on a revoked key' }
+    Assert-WindowSays 'Your license was refunded'
+    Assert-WindowSaysNot 'Buy a license'
     Assert-TaskbarSeen 'after the key was revoked'
 }
 
@@ -434,6 +449,38 @@ Invoke-Case '15. The trial in memory ends after 7 days: the taskbar comes back a
         if ($ahead) { Set-Date -Adjust $week.Negate() | Out-Null }
         if ($ran) { Start-Service w32time }
     }
+}
+
+Invoke-Case '16. The site has lost the key, and the token is still good: the dock stays, and so does the key' {
+    Write-State 'token=1728000', 'checked=172800'
+    Start-Site 'invalid_key'
+    Start-Bench
+    Wait-Dock 40 'the dock started, licensed'
+    Wait-Log "didn't confirm the key" 60 'the wrong answer to the daily check'
+    Start-Sleep -Seconds 10
+    if ((Get-Docks).Count -eq 0) { throw 'the dock went off' }
+    if ((Get-Since) -match 'taskbar comes back') { throw 'one wrong answer ended the license' }
+    Stop-All
+    $script:offset = Get-LogLength
+    Start-Bench
+    Wait-Dock 40 'the dock started again'
+    if ((Get-Since) -notmatch 'active on this PC') { throw 'the key is gone' }
+}
+
+Invoke-Case '17. The site has lost the key, and the token ran out: the window says so, sells nothing, and the dock comes back by itself' {
+    Write-State
+    Start-Site 'invalid_key'
+    Start-Bench
+    Wait-Log "didn't confirm the key" 30 'the wrong answer'
+    Assert-Quiet
+    Assert-WindowSays "We couldn${q}t confirm your key"
+    Assert-WindowSays 'Try again'
+    Assert-WindowSaysNot 'Buy a license'
+    Assert-WindowSaysNot 'Your 7 days are up'
+    Assert-NeverEnded
+    Assert-TaskbarSeen 'while the key waits for the site'
+    Start-Site 'token'
+    Wait-Dock 45 'the dock started once the site knew the key again'
 }
 
 Remove-Item Env:\KALEO_BENCH_LICENSE_PUBLIC_KEY, Env:\KALEO_BENCH_LICENSE_API -ErrorAction SilentlyContinue

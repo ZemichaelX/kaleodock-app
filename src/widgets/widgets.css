@@ -67,9 +67,12 @@
   }
 }
 
-.kd-widget:focus-visible {
-  outline: 2px solid var(--kd-focus-ring, var(--kd-accent-mark));
-  outline-offset: 2px;
+/* As on the dock's tiles. [data-keys]: F6 was pressed in another page, so
+   this one has seen no key yet (dock/keysTo.ts). */
+.kd-widget:focus-visible,
+.kd-widget[data-keys]:focus {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 1px;
 }
 
 /* Type styles (tokens.css). */

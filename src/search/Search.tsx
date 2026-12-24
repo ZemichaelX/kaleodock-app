@@ -38,7 +38,14 @@ import "./Search.css";
 /** The card's height in Figma (689:64611), less where the screen has no room. */
 export const SEARCH_HEIGHT = 560;
 /** Pinned apps sit in rows of six (Figma 689:64972): Up and Down move a row. */
-export const PINNED_PER_ROW = 6;
+const PINNED_PER_ROW = 6;
+/** The card's width in Figma, less where the screen is narrower (KD-116). */
+const SEARCH_WIDTH = 680;
+
+/** How many pinned tiles, 106 px and 2 between, a row of a card `wide` px wide has. */
+export function pinnedPerRow(wide: number): number {
+  return Math.min(PINNED_PER_ROW, Math.max(1, Math.floor((wide - 32 + 2) / 108)));
+}
 
 interface SearchProps {
   core: SearchCore;
@@ -161,6 +168,7 @@ interface CardProps {
 }
 
 function SearchCard({ core, panel }: CardProps) {
+  const wide = Math.min(SEARCH_WIDTH, panel.across ?? SEARCH_WIDTH);
   const [query, setQuery] = useState("");
   const [all, setAll] = useState(false);
   const [selected, setSelected] = useState(0);
@@ -221,7 +229,7 @@ function SearchCard({ core, panel }: CardProps) {
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    const row = view?.kind === "pinned" ? PINNED_PER_ROW : 1;
+    const row = view?.kind === "pinned" ? pinnedPerRow(wide) : 1;
     const step =
       event.key === "ArrowDown"
         ? row
@@ -384,7 +392,10 @@ function SearchCard({ core, panel }: CardProps) {
       data-edge={panel.edge}
       data-stage={panel.stage}
       data-keyed={keyed ? "" : undefined}
-      {...lookAttributes(panel.look, { height: `${String(height)}px` })}
+      {...lookAttributes(panel.look, {
+        width: `${String(wide)}px`,
+        height: `${String(height)}px`,
+      })}
     >
       <div className="search-field">
         <Icon name="search" size={16} />

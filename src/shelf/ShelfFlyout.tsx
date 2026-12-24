@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Icon } from "../design/Icon";
 import { useFirstFocus, useFocusAfterRemoval } from "../notifications/focus";
+import { useHalfRow } from "../notifications/halfRow";
 import { dragOut, NotKept, Thumb } from "./FileShelf";
 import { ShelfIcon } from "./ShelfIcon";
 import type { ShelfActions, ShelfView } from "./types";
@@ -26,6 +27,10 @@ export function ShelfFlyout({
 }) {
   const empty = view.items.length === 0;
   const root = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLUListElement>(null);
+  // With more files than fit, half of the next row shows where the list
+  // is cut (docs/lists-in-panels.md).
+  useHalfRow(rows, ".shelf-flyout-row", view.items.length);
   // The flyout is loaded after its panel shows, so it takes the focus
   // itself once it is drawn (src/notifications/focus.ts).
   useFirstFocus(root, takeFocus, true);
@@ -69,7 +74,7 @@ export function ShelfFlyout({
           Drop files on the shelf&apos;s tile in the dock. They wait here until you drag them out.
         </p>
       ) : (
-        <ul className="shelf-rows">
+        <ul ref={rows} className="shelf-rows half-row-list">
           {view.items.map((item) => {
             const carry = dragOut(actions, item);
             return (

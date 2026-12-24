@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon } from "../ipc/core";
 import { fakeIconCore } from "../test/fakeIcons";
+import { forgetLastSizes, keepLastSize, lastSize } from "../notifications/lastSize";
 import { HiddenIcons, hiddenCaption } from "./HiddenIcons";
 
 const steam: MirroredIcon = { id: 3, name: "Steam", picture: "data:image/png;base64,AAAA", hidden: false, behind: false };
@@ -112,5 +113,105 @@ describe("Hidden icons", () => {
     const drag = readFileSync("src/tray/IconDrag.css", "utf8");
     expect(drag).toMatch(/border: 1px dashed var\(--kd-ink-tertiary\);/);
     expect(drag).toMatch(/\.icon-ghost \{[^}]*border-radius: 12px;[^}]*background: var\(--kd-page-raised\);/);
+  });
+});
+
+describe("Hidden icons with more than fits, and before they answer (KD-115)", () => {
+  const many = (count: number): MirroredIcon[] =>
+    Array.from({ length: count }, (_, at) => ({
+      id: at + 10,
+      name: `App ${String(at)}`,
+      picture: null,
+      hidden: true,
+      behind: false,
+    }));
+
+  /** A core whose icons come only when `answer` is called. */
+  function late(icons: MirroredIcon[]) {
+    const fake = fakeIconCore(icons);
+    let answer: (icons: MirroredIcon[]) => void = () => undefined;
+    const core = {
+      ...fake.core,
+      getTrayIcons: () =>
+        new Promise<MirroredIcon[]>((resolve) => {
+          answer = resolve;
+        }),
+    };
+    return {
+      core,
+      answer: async () => {
+        await act(async () => {
+          answer(icons);
+          await Promise.resolve();
+        });
+      },
+    };
+  }
+
+  beforeEach(() => {
+    forgetLastSizes();
+  });
+
+  it("is never taller than the room beside the dock: the icons scroll inside, the title and caption stay", () => {
+    const css = readFileSync("src/tray/HiddenIcons.css", "utf8");
+    expect(css).toMatch(/\.cc\.cc-hidden \{[^}]*max-height: var\(--panel-room, none\);/);
+    expect(css).toMatch(/\.hidden-icons \{[^}]*flex: 0 1 auto;[^}]*min-height: 0;/);
+    expect(css).toMatch(/\.hidden-icons > :not\(\.hidden-rows\) \{\s+flex: none;/);
+    const shared = readFileSync("src/notifications/halfRow.css", "utf8");
+    expect(shared).toMatch(/\.half-row-list \{[^}]*min-height: 0;[^}]*overflow-y: auto;/);
+    expect(shared).toMatch(/\.half-row-list::-webkit-scrollbar \{\s+width: 3px;/);
+  });
+
+  it("draws all 90 icons inside the box that scrolls, as tab stops in their order", async () => {
+    await mounted(many(90));
+    const rows = document.querySelector(".hidden-rows.half-row-list");
+    expect(rows).not.toBeNull();
+    const buttons = [...(rows?.querySelectorAll<HTMLButtonElement>("button.hidden-icon") ?? [])];
+    expect(buttons).toHaveLength(90);
+    expect(buttons.every((button) => button.tabIndex === 0)).toBe(true);
+    // The title and the caption are beside the box, not in it.
+    expect(rows?.querySelector(".hidden-title, .hidden-caption")).toBeNull();
+  });
+
+  it("opens at the last size while the icons are on the way, with no count and no wrong caption", async () => {
+    keepLastSize("hidden-icons", { height: 136, count: 9 });
+    const { core, answer } = late(many(9));
+    render(<HiddenIcons core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const rows = document.querySelector<HTMLElement>(".hidden-rows");
+    expect(rows?.style.height).toBe("136px");
+    expect(rows?.getAttribute("aria-busy")).toBe("true");
+    // Not "0", and not the line for an empty panel.
+    expect(document.querySelector(".hidden-count")).toBeNull();
+    expect(document.querySelector(".hidden-caption")?.textContent).toBe("Drag an icon onto the dock to pin it");
+
+    await answer();
+    expect(rows?.style.height).toBe("");
+    expect(rows?.getAttribute("aria-busy")).toBeNull();
+    expect(document.querySelector(".hidden-count")?.textContent).toBe("9");
+  });
+
+  it("holds no height the first time, or when it was empty the last time", () => {
+    const first = late(many(3));
+    const { unmount } = render(<HiddenIcons core={first.core} />);
+    expect(document.querySelector<HTMLElement>(".hidden-rows")?.style.height).toBe("");
+    expect(document.querySelector(".hidden-count")).toBeNull();
+    unmount();
+
+    keepLastSize("hidden-icons", { height: 1, count: 0 });
+    const second = late([]);
+    render(<HiddenIcons core={second.core} />);
+    expect(document.querySelector<HTMLElement>(".hidden-rows")?.style.height).toBe("");
+    expect(document.querySelector(".hidden-caption")?.textContent).toBe("Drag an icon here to hide it");
+  });
+
+  it("keeps the size and how many there were for the next opening once they have answered", async () => {
+    // jsdom lays nothing out: the box says it is three rows tall.
+    const box = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(136);
+    await mounted(many(7));
+    box.mockRestore();
+    expect(lastSize("hidden-icons")).toEqual({ height: 136, count: 7 });
   });
 });

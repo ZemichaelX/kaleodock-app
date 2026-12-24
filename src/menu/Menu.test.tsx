@@ -10,6 +10,7 @@ const appMenu: MenuView = {
   keyboard: false,
   look: { dark: false, guard: 0 },
   apps: [],
+  widgets: [],
   sections: [
     {
       heading: "Recent",
@@ -334,5 +335,50 @@ describe("More apps", () => {
     expect(document.activeElement).toBe(screen.getByRole("menu"));
     fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
     expect(document.activeElement).toBe(rows()[0]);
+  });
+});
+
+describe("the widgets without room (+3)", () => {
+  const ink = "data:image/svg+xml,%3Csvg stroke%3D%22currentColor%22%2F%3E";
+  const list: MenuView = {
+    ...appMenu,
+    seq: 9,
+    sections: [
+      {
+        heading: null,
+        scrolls: true,
+        items: [
+          { id: 3, label: "Weather", icon: "none", hint: null },
+          { id: 5, label: "Quick launcher", icon: "none", hint: null },
+        ],
+      },
+    ],
+    widgets: [
+      { id: 3, icon: ink, value: "18°", menu: 1003 },
+      { id: 5, icon: "data:image/svg+xml,%3Csvg fill%3D%22%2305BDBA%22%2F%3E", value: "", menu: 1005 },
+    ],
+  };
+
+  it("draws each with its icon, its name and what its tile says", async () => {
+    await mounted(list);
+    const [weather, launcher] = screen.getAllByRole("menuitem");
+    expect(weather?.getAttribute("aria-label")).toBe("Weather, 18°");
+    expect([...(weather?.querySelectorAll(".menu-label") ?? [])].map((one) => one.textContent)).toEqual(["Weather", "18°"]);
+    expect(weather?.querySelector(".menu-mask")).not.toBeNull();
+    // A logo keeps its own colours.
+    expect(launcher?.getAttribute("aria-label")).toBe("Quick launcher");
+    expect(launcher?.querySelector("img")).not.toBeNull();
+  });
+
+  it("chooses the widget with a click and its own menu with a right-click", async () => {
+    const { core } = await mounted(list);
+    const [weather] = screen.getAllByRole("menuitem");
+    if (!weather) throw new Error("no row");
+    fireEvent.click(weather);
+    fireEvent.contextMenu(weather);
+    expect(core.choose.mock.calls).toEqual([
+      [9, 3],
+      [9, 1003],
+    ]);
   });
 });

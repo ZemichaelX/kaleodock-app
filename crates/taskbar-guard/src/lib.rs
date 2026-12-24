@@ -66,6 +66,12 @@ pub const QUIET_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.QuietTurn";
 /// itself, and returns that result.
 pub const RESTORE_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.RestoreTurn";
 
+/// Held for each change of the wallpaper and its journal, by the app and by
+/// the watchdog's put-back, so the two never interleave: a put-back for a
+/// dock that ended can't take down what a new dock has just shown, nor
+/// delete the journal the new one goes by.
+pub const WALLPAPER_TURN_MUTEX_NAME: &str = "Local\\KaleoDock.WallpaperTurn";
+
 /// Name of the event that asks the running app to quit cleanly.
 pub const QUIT_EVENT_NAME: &str = "Local\\KaleoDock.Quit";
 

@@ -7,6 +7,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::scenes::SceneId;
 use serde::{Deserialize, Serialize};
 
 pub mod desk;
@@ -61,6 +62,21 @@ impl Scene {
     ];
 }
 
+impl From<Option<SceneId>> for Scene {
+    fn from(on: Option<SceneId>) -> Self {
+        match on {
+            None => Self::Desktop,
+            Some(SceneId::Focus) => Self::Focus,
+            Some(SceneId::Game) => Self::Game,
+            Some(SceneId::Stream) => Self::Stream,
+            Some(SceneId::Chill) => Self::Chill,
+            Some(SceneId::Night) => Self::Night,
+            Some(SceneId::Code) => Self::Code,
+            Some(SceneId::Create) => Self::Create,
+        }
+    }
+}
+
 /// What the user picked for a Scene.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -108,6 +124,11 @@ pub struct WallpaperSettings {
     pub shuffle: bool,
     #[serde(default, skip_serializing_if = "InScenes::is_default")]
     pub in_scenes: InScenes,
+    /// The user was asked ([`InScenes::Ask`]) and hasn't answered: they
+    /// aren't asked again at every Scene. A Scene's that could be put back
+    /// clears it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
 }
 
 /// What a Scene shows.
@@ -133,6 +154,20 @@ impl WallpaperSettings {
             return picked;
         }
         picked.or_else(|| library.own(scene).map(Shown::Library))
+    }
+
+    /// What came of a Scene's wallpaper: whether the user is to be asked
+    /// now. Once, not at every Scene until they answer; a Scene that could
+    /// show its own starts that over, for a trouble that comes later.
+    pub fn asks_now(&mut self, shown: back::Shown) -> bool {
+        match shown {
+            back::Shown::Asks(_) => !std::mem::replace(&mut self.asked, true),
+            back::Shown::Yes => {
+                self.asked = false;
+                false
+            }
+            back::Shown::Theirs | back::Shown::Left => false,
+        }
     }
 
     /// Picks for `scene`. Its own first wallpaper is kept as no pick, so a
@@ -186,6 +221,23 @@ mod tests {
         settings.pick(&library, Scene::Focus, Pick::Library(own.clone()));
         assert!(settings.picks.is_empty());
         assert_eq!(id(settings.shown(&library, Scene::Focus)), own);
+    }
+
+    #[test]
+    fn the_question_comes_once() {
+        use back::{Shown, Trouble};
+        let asks = Shown::Asks(Trouble::Spotlight);
+        let mut settings = WallpaperSettings::default();
+        assert!(settings.asks_now(asks));
+        assert!(!settings.asks_now(asks));
+        // Nor after a restart, nor once a Scene was left alone.
+        let text = serde_json::to_string(&settings).unwrap();
+        let mut settings: WallpaperSettings = serde_json::from_str(&text).unwrap();
+        assert!(!settings.asks_now(Shown::Left));
+        assert!(!settings.asks_now(asks));
+        // The user had one that could come back since, and now another.
+        assert!(!settings.asks_now(Shown::Yes));
+        assert!(settings.asks_now(asks));
     }
 
     #[test]

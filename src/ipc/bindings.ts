@@ -125,11 +125,22 @@ export const commands = {
 	 */
 	openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_more_apps", { keys, anchor, keyboard }, options),
 	/**
+	 *  The "+3" tile (or Enter on it): a menu of `widgets`, the pinned ones
+	 *  without room in the dock, opens beside `anchor`, the tile in the dock
+	 *  window; or closes if it is open. Answers once it has closed.
+	 */
+	openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<HiddenWidgetChoice | null>("open_more_widgets", { widgets, anchor, keyboard }, options),
+	/**
 	 *  What the dock has no room for, whenever it changes: `apps`, behind "More
 	 *  apps", whose list follows while it is open, and `icons`, other apps'
 	 *  tray icons, behind the arrow that opens Hidden icons.
 	 */
 	reportBehind: (apps: string[], icons: number[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_behind", { apps, icons }, options),
+	/**
+	 *  The widgets without room, or what they say, changed while their list is
+	 *  open: it follows.
+	 */
+	reportMoreWidgets: (widgets: HiddenWidget[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_more_widgets", { widgets }, options),
 	/**
 	 *  A right-click on the clock (or the menu key on it): its menu beside
 	 *  the tile (`anchor`, in the dock window), with "Show seconds".
@@ -222,6 +233,11 @@ export const commands = {
 	 *  before the dock's shortcut.
 	 */
 	returnKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("return_keyboard", undefined, options),
+	/**
+	 *  F6 where the keyboard is (`from`), or Shift+F6 (`back`): it goes on to
+	 *  the next of the dock, the Island and the widgets that can be seen.
+	 */
+	keysOn: (from: KeysPlace, back: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("keys_on", { from, back }, options),
 	/**
 	 *  Scrolls the previews so tile `first` is the first in view (kept in
 	 *  range).
@@ -480,8 +496,8 @@ export const commands = {
 	 */
 	dragWidget: (dragging: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("drag_widget", { dragging }, options),
 	/**
-	 *  A right-click on a widget (or the menu key on it): its menu, at the
-	 *  pointer.
+	 *  A right-click on a widget: its menu, at the pointer. From the menu key,
+	 *  on the widget.
 	 */
 	openWidgetMenu: (id: number, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_widget_menu", { id, keyboard }, options),
 	/**
@@ -1075,6 +1091,8 @@ export const events = {
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
+	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
+	keysToWidget: makeEvent<KeysToWidget, KeysToWidget>("keys-to-widget"),
 	languageChanged: makeEvent<LanguageChanged_Serialize, LanguageChanged_Deserialize>("language-changed"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
@@ -2375,7 +2393,9 @@ export type FoundView_Serialize = {
 };
 
 /**  How "Release this PC" went. After all but `done` the key stays. */
-export type FreeOutcome = "done" | "offline" | "busy";
+export type FreeOutcome = "done" | "offline" | "busy" | 
+/**  The site answered, but not that this PC is off the key. */
+"unconfirmed";
 
 /**  Frost's blurred wallpaper, placed for the page that asked. */
 export type FrostView = {
@@ -2925,6 +2945,26 @@ export type GpuView_Serialize = {
 	apps: GpuApp_Serialize[],
 };
 
+/**
+ *  A pinned widget the dock has no room for, as its row in the list behind
+ *  the "+3" tile.
+ */
+export type HiddenWidget = {
+	id: number,
+	name: string,
+	/**  Its tile's icon, by its name in the design. */
+	icon: string,
+	/**  What its tile says; empty when it says nothing. */
+	value: string,
+};
+
+/**  What was chosen in that list. */
+export type HiddenWidgetChoice = {
+	id: number,
+	/**  The widget's own menu, not the widget. */
+	menu: boolean,
+};
+
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always" | "inTheWay";
 
@@ -3192,6 +3232,11 @@ export type KeyFailure =
 /**  This build has no app ID for the service. */
 "notSetUp";
 
+/**  A place on F6's way (`kaleo_core::keys_route`). */
+export type KeysPlace = "dock" | "island" | 
+/**  The desktop widget of this number. */
+{ widget: number };
+
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
@@ -3214,6 +3259,12 @@ export type KeysTo =
  *  front: the UI puts keyboard focus where it says.
  */
 export type KeysToDock = KeysTo;
+
+/**  F6 brought the keyboard to the Island. */
+export type KeysToIsland = null;
+
+/**  F6 brought the keyboard to the desktop widgets: this one takes it. */
+export type KeysToWidget = number;
 
 /**  The input language or the installed layouts changed. */
 export type LanguageChanged = LanguageChanged_Serialize | LanguageChanged_Deserialize;
@@ -3419,8 +3470,17 @@ export type LicenseTrouble =
  *  saved again by itself.
  */
 "notSaved" | 
+/**
+ *  The site doesn't know the key, which worked here: a fault on the
+ *  site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
 /**  The site took this PC off the key, and the key is forgotten here. */
 "takenOff" | 
+/**  The key was refunded or blocked, and is forgotten here. */
+"revoked" | 
+/**  The user released this PC, and the key is forgotten here. */
+"released" | 
 /**
  *  Neither license file can be read (a Windows password reset by an
  *  administrator does that), so whether there is a key isn't known.
@@ -3454,6 +3514,12 @@ export type LicenseView_Deserialize = {
 	gated: boolean,
 	/**  What is in the way of the key, for the window to say. */
 	trouble?: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -3480,6 +3546,12 @@ export type LicenseView_Serialize = {
 	gated: boolean,
 	/**  What is in the way of the key, for the window to say. */
 	trouble: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
 };
 
 /**  What came of a pasted calendar link. Only `Connected` changes anything. */
@@ -3754,6 +3826,8 @@ export type MenuView_Deserialize = {
 	sections: MenuSection_Deserialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Deserialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
@@ -3768,9 +3842,24 @@ export type MenuView_Serialize = {
 	sections: MenuSection_Serialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Serialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
+};
+
+/**
+ *  What a row of the "More widgets" menu shows of its widget, as its tile
+ *  would.
+ */
+export type MenuWidget = {
+	/**  Its row's item. */
+	id: number,
+	icon: string,
+	value: string,
+	/**  What a right-click on the row chooses: the widget's own menu. */
+	menu: number,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -4418,7 +4507,9 @@ export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" |
 /**  The tray's language tile. */
 "language" | 
 /**  The "More apps" button, which opens a menu. */
-"moreApps";
+"moreApps" | 
+/**  The "+3" tile, which opens a menu of the widgets without room. */
+"moreWidgets";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it
@@ -4460,6 +4551,8 @@ export type PanelView_Deserialize = {
 	 *  The core always says it; `None` is for a page drawn without one.
 	 */
 	room?: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across?: number | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4485,6 +4578,8 @@ export type PanelView_Serialize = {
 	 *  The core always says it; `None` is for a page drawn without one.
 	 */
 	room: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across: number | null,
 };
 
 /**  A moment on a chart. */

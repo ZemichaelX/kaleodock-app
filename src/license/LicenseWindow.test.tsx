@@ -18,6 +18,7 @@ const trial: LicenseView = {
   devices: null,
   gated: false,
   trouble: null,
+  paid: false,
 };
 const ended: LicenseView = {
   ...trial,
@@ -36,6 +37,7 @@ const licensed: LicenseView = {
   devices: { used: 2, max: 3 },
   gated: false,
   trouble: null,
+  paid: true,
 };
 
 function fakeCore(
@@ -175,11 +177,27 @@ describe("LicenseWindow", () => {
     );
   });
 
+  it("keeps the key when the server doesn't confirm the release", async () => {
+    render(
+      <LicenseWindow
+        core={fakeCore(licensed, "done", "unconfirmed")}
+        view={licensed}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The license server didn’t confirm the release. Try again in a minute. Your key stays here.",
+    );
+  });
+
   it("doesn't blame the connection when the server is busy", async () => {
     render(
       <LicenseWindow core={fakeCore(licensed, "done", "busy")} view={licensed} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(screen.getByRole("alert").textContent).toBe(
       "The license server is busy. Try again in a minute.",
@@ -202,6 +220,7 @@ describe("LicenseWindow", () => {
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(core.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toMatch(
@@ -360,25 +379,91 @@ describe("a saved key the site has to check", () => {
   });
 });
 
-describe("a PC taken off its key", () => {
-  const off = "This PC was taken off your license";
+/** Nothing that sells, and nothing that says a trial ended. */
+function neverSells() {
+  expect(document.body.textContent).not.toMatch(
+    /Buy|buy|refund after|7 days are up/,
+  );
+}
 
-  it("asks for the key again, never that the 7 days are up", () => {
-    const view = { ...ended, trouble: "takenOff" as const };
+describe("a key the site doesn't know any more", () => {
+  const lost = {
+    ...licensed,
+    standing: "check" as const,
+    gated: true,
+    trouble: "unconfirmed" as const,
+  };
+
+  it("couldn't be confirmed: the key stays, with Try again and where to write", async () => {
+    const core = fakeCore(lost);
+    render(<LicenseWindow core={core} view={lost} />);
+    expect(screen.getByRole("heading").textContent).toBe(
+      "We couldn’t confirm your key",
+    );
+    expect(screen.getByText("Key KD-7Q4M-••••-••••-MW3B")).toBeTruthy();
+    expect(screen.getByText("support@kaleodock.com")).toBeTruthy();
+    neverSells();
+    fireEvent.click(screen.getByRole("button", { name: "Contact support" }));
+    expect(core.open).toHaveBeenCalledWith("support");
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await settle();
+    expect(core.check).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes another key, from support for one", async () => {
+    const core = fakeCore(lost);
+    render(<LicenseWindow core={core} view={lost} />);
+    expect(screen.queryByLabelText("License key")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Enter another key" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    neverSells();
+    await activate("KD-2222-3333-4444-5555");
+    expect(core.activate).toHaveBeenCalledWith("KD-2222-3333-4444-5555");
+    expect(screen.getByRole("heading").textContent).toBe("You’re all set");
+  });
+
+  it("says so in the trial, and sells nothing", () => {
+    const view = { ...trial, paid: true, trouble: "unconfirmed" as const };
+    render(<LicenseWindow core={fakeCore(view)} view={view} />);
+    expect(screen.getByRole("alert").textContent).toBe(
+      "We couldn’t confirm your key. It’s still saved on this PC, and Kaleo Dock asks again by itself.",
+    );
+    neverSells();
+  });
+});
+
+describe.each([
+  [
+    "takenOff",
+    "This PC was taken off your license",
+    "Enter your license key to use Kaleo Dock here again.",
+  ],
+  [
+    "revoked",
+    "Your license was refunded",
+    "Its key no longer works. Enter another key to use Kaleo Dock here.",
+  ],
+  [
+    "released",
+    "You released this PC",
+    "Its spot on your key is free. Enter a license key to use Kaleo Dock here again.",
+  ],
+] as const)("a key that is gone: %s", (trouble, off, text) => {
+  it("asks for a key, never that the 7 days are up, and sells nothing", () => {
+    const view = { ...ended, paid: true, trouble };
     render(<LicenseWindow core={fakeCore(view)} view={view} />);
     expect(screen.getByRole("heading").textContent).toBe(off);
-    expect(
-      screen.getByText("Enter your license key to use Kaleo Dock here again."),
-    ).toBeTruthy();
+    expect(screen.getByText(text)).toBeTruthy();
     expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+    neverSells();
   });
 
   it("says so in the trial too, until a key is tried", async () => {
-    const view = { ...trial, trouble: "takenOff" as const };
+    const view = { ...trial, paid: true, trouble };
     render(<LicenseWindow core={fakeCore(view, "wrongKey")} view={view} />);
-    expect(screen.getByRole("alert").textContent).toBe(
-      `${off}. Enter your license key to use Kaleo Dock here again.`,
-    );
+    expect(screen.getByRole("alert").textContent).toBe(`${off}. ${text}`);
+    neverSells();
     expect(
       screen.getByLabelText("License key").getAttribute("aria-invalid"),
     ).toBe("false");
@@ -396,7 +481,11 @@ describe("a license that can't be read", () => {
     ["with the dock running", trial],
     ["after the 7 days in memory", ended],
   ])("asks for the key, %s", async (_, base) => {
-    const view = { ...base, trouble: "unreadable" as const };
+    const view = {
+      ...base,
+      paid: true,
+      trouble: "unreadable" as const,
+    };
     const core = fakeCore(view);
     render(<LicenseWindow core={core} view={view} />);
     expect(screen.getByRole("heading").textContent).toBe(title);
@@ -405,8 +494,7 @@ describe("a license that can't be read", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/Day \d of 7|7 days are up/)).toBeNull();
     expect(document.activeElement).toBe(screen.getByLabelText("License key"));
-    fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
-    expect(core.open).toHaveBeenCalledWith("buy");
+    neverSells();
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("heading").textContent).toBe("You’re all set");
   });

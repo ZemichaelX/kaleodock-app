@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -310,6 +310,27 @@ describe("Start search", () => {
     render(<Search core={fake.core} />);
     await settle();
     expect(screen.getByRole("dialog").style.height).toBe("420px");
+  });
+
+  it("is never wider than the screen, with as many pinned apps in a row as fit (KD-116)", async () => {
+    const pinned = Array.from({ length: 9 }, (_, at) => app(`App ${String(at)}`, `dock:${String(at)}`));
+    const chosen = async (across: number | null) => {
+      const fake = fakeCore({ ...panel, across });
+      fake.core.search.mockImplementation((query: string, all: boolean) => Promise.resolve({ ...found(query, all), apps: pinned }));
+      render(<Search core={fake.core} />);
+      await settle();
+      const width = screen.getByRole("dialog").style.width;
+      const field = screen.getByRole("combobox");
+      fireEvent.keyDown(field, { key: "ArrowDown" });
+      const at = screen.getAllByRole("option").findIndex((option) => option.getAttribute("aria-selected") === "true");
+      cleanup();
+      return [width, at];
+    };
+    expect(await chosen(null)).toEqual(["680px", 6]);
+    expect(await chosen(1904)).toEqual(["680px", 6]);
+    // A portrait screen at 175%, and beside a dock on its side.
+    expect(await chosen(601)).toEqual(["601px", 5]);
+    expect(await chosen(505)).toEqual(["505px", 4]);
   });
 });
 
