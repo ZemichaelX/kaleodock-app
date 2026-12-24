@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../design/allIcons";
@@ -142,6 +143,15 @@ describe("the Wallpapers page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
     fireEvent.click(screen.getByRole("button", { name: "Let Scenes change it" }));
     expect(core.change.mock.calls).toEqual([[{ inScenes: false }], [{ inScenes: true }]]);
+  });
+
+  it("asks what the toast asks, with the same buttons", async () => {
+    const rust = readFileSync("src-tauri/src/wallpapers/show.rs", "utf8");
+    await open({ ...sampleWallpapers, asks: "spotlight" });
+    const card = screen.getByRole("region", { name: "Let Scenes change your wallpaper?" });
+    const words = [...card.querySelectorAll("h2, button")].map((one) => one.textContent);
+    expect(words).toHaveLength(3);
+    for (const said of words) expect(rust).toContain(`"${said}"`);
   });
 
   it("lists nothing made up in a build without wallpapers", async () => {

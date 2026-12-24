@@ -1,7 +1,7 @@
 # One whole update on a real Windows desktop, as a user has it: an older
 # build finds this one on its own, downloads it, and "Restart to update" in
-# the dock's menu installs it. Then an update that doesn't start, which has
-# to end with this build back.
+# Settings installs it. Then an update that doesn't start, picked in the
+# dock's menu, which has to end with this build back.
 #
 # Both builds take their updates from https://localhost:8443 and trust a key
 # made for this run (the job in ci.yml); the certificate is this script's
@@ -135,12 +135,21 @@ function Get-SettingsText {
     (Get-InSettings ([Windows.Automation.Condition]::TrueCondition) | ForEach-Object { try { $_.Current.Name } catch { } }) -join "`n"
 }
 
-# Picks "Restart to update to ..." and waits for the guard to be done.
-# Returns the log since, and whether the taskbar was seen before the
-# installer ended.
-function Invoke-Update([string]$To) {
+# Picks "Restart to update to ..." in the dock's menu, or "Restart to
+# update" in Settings, and waits for the guard to be done. Returns the log
+# since, and whether the taskbar was seen before the installer ended.
+# From Settings for the older build: its menu still lists every widget, is
+# taller than the runner's screen and has that entry above its top edge
+# (both put right in #110).
+function Invoke-Update([string]$To, [switch]$FromSettings) {
     $since = Get-LogLength
-    Select-FromDockMenu "Restart to update to $To"
+    if ($FromSettings) {
+        Select-FromDockMenu 'Settings'
+        Invoke-SettingsButton 'About'
+        Invoke-SettingsButton 'Restart to update'
+    } else {
+        Select-FromDockMenu "Restart to update to $To"
+    }
     $script:taskbarSeen = $false
     Wait-Until -TimeoutMs 420000 -What "the guard of the update to $To" -Condition {
         $script:sofar = Read-LogSince $since
@@ -243,7 +252,7 @@ try {
 
     Write-Host '== Restart to update'
     $was = Read-Settings
-    $update = Invoke-Update $newVersion
+    $update = Invoke-Update $newVersion -FromSettings
     Assert ($update.Log -match 'update: the guard is done outcome=Updated') 'the guard saw the new version come up'
     Assert $update.TaskbarSeen 'the Windows taskbar was back before the installer ended'
     Assert ((Get-InstalledVersion) -like "$newVersion*") "installed: $(Get-InstalledVersion)"
@@ -335,7 +344,7 @@ try {
 } catch {
     Assert $false $_.Exception.Message
 } finally {
-    if ($script:failures) { (Read-LogSince $began) -split "`n" | Where-Object { $_ -match 'update:|settings|dock_visible|exit:' } | Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" } }
+    if ($script:failures) { (Read-LogSince $began) -split "`n" | Where-Object { $_ -match 'update:|settings|menus: closed|dock_visible|exit:' } | Select-Object -Last 80 | ForEach-Object { Write-Host "    log | $($_.Trim())" } }
     if (Test-Path $requests) { Copy-Item $requests $OutDir }
     if (Test-Path $settingsFile) { Copy-Item $settingsFile $OutDir }
     Stop-LeftDocks

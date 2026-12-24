@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
 import { useFirstFocus } from "../notifications/focus";
+import { useHalfRow } from "../notifications/halfRow";
 import { layoutLabel, useLanguage } from "./languageCore";
 import type { LanguageListCore } from "./languageCore";
 import "./language.css";
@@ -40,6 +41,12 @@ export default function LanguagePanel({ core, onPicked, takeFocus = false }: Lan
   const view = useLanguage(core);
   const active = view.layouts.find((layout) => layout.id === view.active) ?? view.layouts[0];
   const root = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  // With more layouts than fit, half of the next one shows where the list
+  // is cut (docs/lists-in-panels.md). Measured as the layouts are drawn,
+  // before the look for the active layout below, which then brings it
+  // whole into what is left.
+  useHalfRow(rows, ".language-row", view.layouts.length);
   // The list is loaded and read after its panel shows, so it takes the
   // focus itself once its layouts are drawn (src/notifications/focus.ts):
   // the active layout, the group's one tab stop.
@@ -64,7 +71,7 @@ export default function LanguagePanel({ core, onPicked, takeFocus = false }: Lan
         </span>
         <span className="language-shortcut">{SHORTCUT}</span>
       </div>
-      <div className="language-rows" role="radiogroup" aria-labelledby="language-title" onKeyDown={moveFocus}>
+      <div ref={rows} className="language-rows half-row-list" role="radiogroup" aria-labelledby="language-title" onKeyDown={moveFocus}>
         {view.layouts.map((layout) => {
           const on = layout === active;
           return (

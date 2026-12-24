@@ -60,6 +60,6 @@ export function ShelfDockTile({
     label: shelfLabel(view),
     opener: "shelf",
     ...(actions.open ? { onPress: actions.open } : {}),
-    children: view ? <ShelfTile view={view} /> : null,
+    children: <ShelfTile view={view} />,
   });
 }
