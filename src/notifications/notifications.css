@@ -9,8 +9,19 @@
   flex-direction: column;
   gap: 12px;
   width: 380px;
+  /* In the dock's panel it is never taller than the room beside the dock
+     (`--panel-room`, src/control/ControlCenter.tsx): the groups scroll. */
+  max-height: var(--panel-room, none);
   padding: 16px;
   border-radius: 24px;
+  /* Its own type, so it reads the same wherever it is placed: on a page
+     by itself, or in the tray's panel, whose own text is smaller. */
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-body-family);
+  font-size: var(--kd-type-text-body-size);
+  font-weight: 400;
+  line-height: var(--kd-type-text-body-line);
+  letter-spacing: normal;
 }
 
 .note-list p,
@@ -102,6 +113,55 @@
 }
 
 /* An app's notifications: a well, 16 round. */
+/* Everything but the groups keeps its height when the list is at its
+   limit: the heading and the switch stay at the top, the two actions at
+   the bottom. */
+.note-list > :not(.note-groups) {
+  flex: none;
+}
+
+/* The groups, newest first, 12 px apart as the list's other parts are.
+   When they don't fit they scroll, the first whole at the top, with the
+   bar of the More apps list (src/menu/Menu.css): 3 px, radius 2, the
+   tertiary ink, no track. The bar's 3 px are always kept for it and lie
+   in the card's padding, 5 px from its edge, so the groups are as wide
+   with it as without. */
+.note-groups {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  margin-inline-end: -8px;
+  padding-inline-end: 5px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.note-groups > .note-group {
+  flex: none;
+}
+
+.note-groups::-webkit-scrollbar {
+  width: 3px;
+}
+
+.note-groups::-webkit-scrollbar-track {
+  background: none;
+}
+
+.note-groups::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--kd-ink-tertiary);
+}
+
+/* The card itself is no tab stop; it holds the focus only when a
+   dismissal left no control to take it, and shows no ring for that. */
+.note-list:focus {
+  outline: none;
+}
+
 .note-group,
 .note-banner {
   border-radius: 16px;

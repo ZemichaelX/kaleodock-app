@@ -311,6 +311,13 @@ impl Refusal {
         )
     }
 
+    /// Whether something in between answered in the site's place: a Wi-Fi
+    /// login page, or a network that sends every request elsewhere. Any
+    /// other status is the server's own, busy or broken as it may be.
+    pub fn from_elsewhere(self) -> bool {
+        matches!(self, Refusal::Other(..400 | 511))
+    }
+
     fn from_code(code: &str) -> Option<Self> {
         Some(match code {
             "invalid_request" => Refusal::InvalidRequest,
@@ -734,6 +741,16 @@ mod tests {
             normalise_key("jkmnpqrstvwxyz22"),
             Some("KD-JKMN-PQRS-TVWX-YZ22".to_owned())
         );
+    }
+
+    #[test]
+    fn only_an_answer_from_elsewhere_means_the_site_was_not_reached() {
+        for elsewhere in [0, 200, 302, 511] {
+            assert!(Refusal::from_status(elsewhere).from_elsewhere());
+        }
+        for own in [400, 403, 404, 409, 418, 429, 500, 502, 503, 504] {
+            assert!(!Refusal::from_status(own).from_elsewhere(), "{own}");
+        }
     }
 
     #[test]

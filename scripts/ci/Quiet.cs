@@ -18,15 +18,36 @@ namespace KaleoCi {
         static bool Passing(int hr) {
             return hr == unchecked((int)0x80080005) || hr == unchecked((int)0x800706BA);
         }
+        // The server can also go between making the object and asking it
+        // for the interface: the cast then fails with the same codes,
+        // wrapped as an InvalidCastException (DND run 51451010525,
+        // 0x800706BA, right after a 120 s wait for Windows). So the
+        // interface is asked for here, where its code can be read.
         static IQuietHoursSettings Make() {
             var type = Type.GetTypeFromCLSID(new Guid("f53321fa-34f8-4b7f-b9a3-361877cb94cf"), true);
             for (int attempt = 1; ; attempt++) {
+                int hr;
                 try {
-                    return (IQuietHoursSettings)Activator.CreateInstance(type);
-                } catch (COMException e) when (Passing(e.HResult) && attempt < 4) {
-                    Console.WriteLine("  (Windows' quiet-hours server didn't answer, 0x" + e.HResult.ToString("x8") + ", try " + attempt + ")");
-                    System.Threading.Thread.Sleep(1000);
+                    object made = Activator.CreateInstance(type);
+                    IntPtr unknown = Marshal.GetIUnknownForObject(made);
+                    try {
+                        Guid iid = typeof(IQuietHoursSettings).GUID;
+                        IntPtr asked;
+                        hr = Marshal.QueryInterface(unknown, ref iid, out asked);
+                        if (hr == 0) {
+                            Marshal.Release(asked);
+                            return (IQuietHoursSettings)made;
+                        }
+                    } finally {
+                        Marshal.Release(unknown);
+                    }
+                    Marshal.ReleaseComObject(made);
+                } catch (COMException e) {
+                    hr = e.HResult;
                 }
+                if (!Passing(hr) || attempt >= 4) { Marshal.ThrowExceptionForHR(hr); }
+                Console.WriteLine("  (Windows' quiet-hours server didn't answer, 0x" + hr.ToString("x8") + ", try " + attempt + ")");
+                System.Threading.Thread.Sleep(1000);
             }
         }
         // Each object is let go at once: the checks poll for seconds, and

@@ -1,3 +1,4 @@
+import { breakable } from "../dock/side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
@@ -5,6 +6,8 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
+import { BellIcon, bellLabel } from "../notifications/BellIcon";
+import { useBell, type BellCore } from "../notifications/bellCore";
 import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
@@ -126,6 +129,40 @@ function openPanel(core: TrayCore, tile: TrayTile, event: MouseEvent<HTMLElement
 /** `data-panel="open"` on the tile whose panel is on screen (Figma Panel = Open). */
 function panelState(open: boolean) {
   return open ? "open" : undefined;
+}
+
+/**
+ * The bell (Figma "Tray notifications" 463:27308), after the clock: a
+ * badge with how many Kaleo posted since the list was last open, or the
+ * struck bell while Do Not Disturb is on. A click opens the notifications
+ * list above it; open, a click closes it. It is not one of the four tiles
+ * the user orders: it keeps its place at the tray's end.
+ */
+function BellTile({
+  bell: core,
+  open,
+  onOpen,
+}: {
+  bell: BellCore;
+  open: boolean;
+  onOpen: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+}) {
+  const bell = useBell(core);
+  return (
+    <button
+      type="button"
+      className="tile tile-bell"
+      data-panel={panelState(open)}
+      data-opener="bell"
+      aria-expanded={open}
+      aria-label={bellLabel(bell)}
+      onClick={(event) => {
+        void onOpen(anchorOf(event.currentTarget), event.detail === 0);
+      }}
+    >
+      <BellIcon bell={bell} />
+    </button>
+  );
 }
 
 /**
@@ -369,7 +406,8 @@ function statusLabel(status: ClockStatus, eventTime: string | null): string {
  * The clock tile (Figma "Dock tile/Clock" A3b, 425:22900): the time in
  * Display/S, a hairline, then the day over the date in Text/Caps. Bare at
  * rest, the well on hover, raised with the accent ring while its flyout is
- * open. Its status sits by the date (ClockStatus).
+ * open. Its status sits by the date (ClockStatus). On a side edge (475:28721)
+ * it is a glass tile, 44 by 52: the time over "Sat 5", the status under them.
  */
 export function ClockTile({
   clock,
@@ -377,12 +415,15 @@ export function ClockTile({
   core,
   slot,
   open,
+  side = false,
 }: {
   clock: TrayView["clock"];
   status: ClockStatus;
   core: TrayCore;
   slot: SlotProps;
   open: boolean;
+  /** The dock stands on the left or right edge. */
+  side?: boolean;
 }) {
   const format = useMemo(() => clockFormatter(clock), [clock]);
   const eventFormat = useMemo(() => shortTimeFormatter(clock), [clock]);
@@ -416,39 +457,62 @@ export function ClockTile({
       }}
     >
       <time className="clock-time" dateTime={now.toISOString()}>
-        {text.head}
-        {text.seconds && <span className="clock-seconds">{text.seconds}</span>}
-        {text.tail}
-      </time>
-      <span className="clock-divider" aria-hidden="true" />
-      <span className="clock-date" aria-hidden="true">
-        {eventTime === null ? (
-          <>
-            <span className="clock-day">
-              {text.weekday}
-              {status.kind === "notifications" && <span className="clock-dot" />}
-            </span>
-            <span className="clock-line">
-              {text.date}
-              {status.kind === "quiet" && <Moon />}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="clock-day">{`${text.weekday} ${text.date}`}</span>
-            <span className="clock-line clock-event">
-              <span className="clock-dot" />
-              {eventTime}
-            </span>
-          </>
+        {side ? breakable(text.head) : text.head}
+        {text.seconds && (
+          <span className="clock-seconds">
+            {text.seconds}
+            {side && text.tail}
+          </span>
         )}
-      </span>
+        {!side && text.tail}
+      </time>
+      {side ? (
+        <span className="clock-side" aria-hidden="true">
+          <span className="clock-short">{text.short}</span>
+          {status.kind === "quiet" && <Moon />}
+          {status.kind === "notifications" && <span className="clock-dot" />}
+          {eventTime !== null && (
+            <span className="clock-event">
+              <span className="clock-dot" />
+              {breakable(eventTime)}
+            </span>
+          )}
+        </span>
+      ) : (
+        <>
+          <span className="clock-divider" aria-hidden="true" />
+          <span className="clock-date" aria-hidden="true">
+            {eventTime === null ? (
+              <>
+                <span className="clock-day">
+                  {text.weekday}
+                  {status.kind === "notifications" && <span className="clock-dot" />}
+                </span>
+                <span className="clock-line">
+                  {text.date}
+                  {status.kind === "quiet" && <Moon />}
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="clock-day">{`${text.weekday} ${text.date}`}</span>
+                <span className="clock-line clock-event">
+                  <span className="clock-dot" />
+                  {eventTime}
+                </span>
+              </>
+            )}
+          </span>
+        </>
+      )}
     </button>
   );
 }
 
 interface TrayProps {
   core: TrayCore;
+  /** The dock stands on the left or right edge. */
+  side?: boolean;
 }
 
 const NO_ORDER: readonly TrayTile[] = ["battery", "wifi", "sound", "clock"];
@@ -472,7 +536,7 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * room, the dock sets `data-layout="icon"` on this group and battery,
  * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
-export function Tray({ core }: TrayProps) {
+export function Tray({ core, side = false }: TrayProps) {
   const tray = useTray(core);
   const panel = useCoreValue(core.getPanel, core.onPanel);
   const group = useRef<HTMLDivElement>(null);
@@ -498,7 +562,7 @@ export function Tray({ core }: TrayProps) {
         return tray.sound && <SoundTile key={key} sound={tray.sound} core={core} slot={slot} open={open(key)} />;
       case "clock":
         return (
-          <ClockTile key={key} clock={tray.clock} status={clockStatus(tray)} core={core} slot={slot} open={open(key)} />
+          <ClockTile key={key} clock={tray.clock} status={clockStatus(tray)} core={core} slot={slot} open={open(key)} side={side} />
         );
     }
   };
@@ -513,6 +577,13 @@ export function Tray({ core }: TrayProps) {
     >
       <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
       {order.shown.map(tile)}
+      {core.bell && core.openBell ? (
+        <BellTile
+          bell={core.bell}
+          open={panel?.kind === "notifications" && panel.stage !== "leave"}
+          onOpen={core.openBell}
+        />
+      ) : null}
       <span className="tray-status" role="status" aria-live="polite">
         {order.announcement}
       </span>

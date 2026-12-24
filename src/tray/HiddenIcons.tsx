@@ -16,8 +16,8 @@ export function hiddenCaption(count: number, dragging: { name: string; out: bool
 
 /**
  * Hidden icons (Figma 462:27334), in the tray's panel: other apps' icons
- * the user keeps out of the dock, in rows of three wells, with how many
- * there are. A click or the right button reaches the app as in the dock.
+ * the dock has no room for, then the ones the user keeps out of it, in rows
+ * of three wells, with how many there are. A click or the right button reaches the app as in the dock.
  * Drag an icon onto the dock to put it back, or in here from the dock to
  * hide it; Alt+Shift and an arrow moves it one place, and on from the
  * last place back into the dock.
@@ -27,13 +27,18 @@ export function HiddenIcons({ core }: { core: IconCore }) {
   const grid = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState("");
   const hidden = (icons ?? []).filter((icon) => icon.hidden);
+  /** In the dock's own order, at its end: no room for them there now. */
+  const behind = (icons ?? []).filter((icon) => icon.behind);
+  /** How many of those are drawn before the hidden ones while `dragged` is. */
+  const before = (dragged: number | null) => behind.filter((icon) => icon.id !== dragged).length;
 
   const slotAt = (x: number, y: number, dragged: number): IconSlot | null => {
     const element = grid.current;
     if (!element) return null;
     const box = element.getBoundingClientRect();
-    const count = hidden.filter((icon) => icon.id !== dragged).length;
-    return { hidden: true, index: gridIndex(x - box.left, y - box.top, count) };
+    const first = before(dragged);
+    const count = first + hidden.filter((icon) => icon.id !== dragged).length;
+    return { hidden: true, index: Math.max(0, gridIndex(x - box.left, y - box.top, count) - first) };
   };
 
   const drag = useIconDrag({ window: "hidden", core, icons, slotAt });
@@ -54,18 +59,18 @@ export function HiddenIcons({ core }: { core: IconCore }) {
 
   // A dropped icon where it landed until the core's list comes; a dragged
   // one as a dashed place: where it was while it is over the dock.
-  let list = hidden;
+  let list = [...behind, ...hidden];
   if (drag.landed) {
     const landed = (icons ?? []).find((icon) => icon.id === drag.landed?.id);
     list = list.filter((icon) => icon.id !== drag.landed?.id);
-    if (landed && drag.landed.slot.hidden) list.splice(drag.landed.slot.index, 0, landed);
+    if (landed && drag.landed.slot.hidden) list.splice(before(landed.id) + drag.landed.slot.index, 0, landed);
   }
-  const from = hidden.findIndex((icon) => icon.id === drag.dragged);
-  const at = drag.slot?.hidden ? drag.slot.index : drag.own ? from : null;
+  const from = list.findIndex((icon) => icon.id === drag.dragged);
+  const at = drag.slot?.hidden ? before(drag.dragged) + drag.slot.index : drag.own ? from : null;
   const drawn = cells(list, drag.dragged, at);
   const dragged = (icons ?? []).find((icon) => icon.id === drag.dragged);
   const caption = hiddenCaption(
-    hidden.length,
+    list.length,
     dragged ? { name: shortName(dragged), out: drag.own } : null,
   );
 

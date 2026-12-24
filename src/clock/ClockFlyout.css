@@ -120,7 +120,7 @@
 
 .cf-grid td[aria-current="date"] .cf-day {
   background: var(--kd-accent-mark);
-  color: var(--kd-page-raised);
+  color: var(--kd-accent-on-mark);
 }
 
 @media (forced-colors: active) {
