@@ -5674,7 +5674,7 @@ fn files_view(files: crate::local::files::Files) -> FilesView {
                 folder: file.folder,
                 bytes: bytes(file.bytes),
                 at: date(file.at),
-                place: file.path.parent().map(name),
+                place: file.path.parent().map(kaleo_core::outside::file),
                 app: file.app,
                 items: file.items.map(count),
                 gone: file.gone,

@@ -7,7 +7,7 @@
 //! press.
 
 use std::collections::VecDeque;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use kaleo_core::outside;
 use kaleo_core::search::{Named, best, fold};
