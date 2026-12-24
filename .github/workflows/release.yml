@@ -36,6 +36,8 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
+      - name: The owner's wallpapers (without them there is no release)
+        run: node scripts/release/wallpapers.mjs --must
       - name: Programs (no secrets here, since build scripts run)
         run: pnpm tauri build --no-bundle
         env:
