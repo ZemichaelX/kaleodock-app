@@ -51,6 +51,23 @@ namespace KaleoCi {
         [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetPropW(IntPtr hwnd, string name);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowLongW(IntPtr hwnd, int index);
+        [StructLayout(LayoutKind.Sequential)] struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+        [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr hwnd, out RECT box);
+
+        // Where a window is on the screen and what of it Windows lets
+        // through: its rectangle, and the box of its region in the window's
+        // own pixels (kind 0 none or error, 1 empty, 2 one rectangle, 3
+        // more), with that box on the screen beside it.
+        public static string Place(IntPtr hwnd) {
+            RECT rect, box;
+            if (!GetWindowRect(hwnd, out rect)) return "no window";
+            int kind = GetWindowRgnBox(hwnd, out box);
+            return string.Format(
+                "window {0},{1}-{2},{3}; region kind {4} box {5},{6}-{7},{8}, on the screen {9},{10}-{11},{12}",
+                rect.Left, rect.Top, rect.Right, rect.Bottom, kind, box.Left, box.Top, box.Right, box.Bottom,
+                rect.Left + box.Left, rect.Top + box.Top, rect.Left + box.Right, rect.Top + box.Bottom);
+        }
 
         // One line per window, from the one at the point up to its top
         // window: class, process, shown, enabled, extended style, and
@@ -230,7 +247,11 @@ function Test-HiddenDock([string]$Edge) {
         Start-Sleep -Milliseconds 20
     }
     Check ($out -ge 0) "the dock comes out within 1.5 s of the file resting at its edge$(if ($out -ge 0) { " (after $out ms)" })"
-    if ($out -lt 0) { Write-DropChain $edge.X $edge.Y "at the $Edge edge of the hidden dock" }
+    if ($out -lt 0) {
+        Write-DropChain $edge.X $edge.Y "at the $Edge edge of the hidden dock"
+        # Whether the hidden dock's strip is under that point at all.
+        Note "the hidden dock: $([KaleoCi.DropProbe]::Place((Get-DockHwnd)))"
+    }
     # Longer than the dock waits before it hides again (800 ms), three
     # times over.
     $left = 0
