@@ -80,8 +80,19 @@ const HSHELL_WINDOWCREATED: u32 = 1;
 const HSHELL_WINDOWDESTROYED: u32 = 2;
 const HSHELL_REDRAW: u32 = 6;
 const HSHELL_WINDOWREPLACED: u32 = 13;
-/// The longest a menu waits for the app's jump list to load.
+/// The longest a menu waits for the app's jump list: after that it opens
+/// without it.
 const JUMP_LIST_BUDGET: Duration = Duration::from_millis(250);
+
+/// The jump list of the app with this ID for its menu, or `None` when
+/// Windows hasn't handed it over in 250 ms: the menu then opens without
+/// it. Read on a thread of its own, never on the apps thread or the
+/// caller's (KD-281; see `jumplist::read_within`). Call it off the UI
+/// thread: it waits those 250 ms.
+#[must_use]
+pub fn jump_list(app_id: &str) -> Option<JumpList> {
+    jumplist::read_within(app_id, JUMP_LIST_BUDGET)
+}
 
 /// One window of an app, as the dock shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,7 +129,11 @@ pub struct AppMenu {
     /// Something to pin: a running app with a known way to start it.
     pub to_pin: Option<PinnedApp>,
     pub windows: usize,
-    /// Pinned items, the app's categories and its tasks.
+    /// Its ID for Windows' jump lists, where it has one.
+    pub app_id: Option<String>,
+    /// Pinned items, the app's categories and its tasks. Empty as the apps
+    /// thread hands the menu over: Windows reads the list, as slowly as it
+    /// likes, so whoever opens the menu asks for it with [`jump_list`].
     pub jump: JumpList,
     /// End task is on in Windows' settings and the app is running.
     pub end_task: bool,
@@ -1266,23 +1281,8 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
             .find(&app.identity)
             .map(|entry| entry.app_id.clone())
     });
-    let deadline = Instant::now() + JUMP_LIST_BUDGET;
-    let jump = app_id
-        .as_deref()
-        .map(|app_id| jumplist::read(app_id, deadline))
-        .unwrap_or_default();
     let end_task = !app.windows.is_empty() && end_task::enabled();
-    // Counts only: what the items are is the user's own.
-    debug!(
-        app = %app.name,
-        pinned = jump.pinned.len(),
-        groups = jump.groups.len(),
-        items = jump.groups.iter().map(|group| group.items.len()).sum::<usize>(),
-        tasks = jump.tasks.len(),
-        end_task,
-        late = Instant::now() > deadline,
-        "apps: menu"
-    );
+    debug!(app = %app.name, end_task, "apps: menu");
     Some(AppMenu {
         key: app.key.clone(),
         place: state.pins.place(),
@@ -1290,7 +1290,9 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
         pinned: app.pinned,
         to_pin: to_pin(state, key),
         windows: app.windows.len(),
-        jump,
+        app_id,
+        // Not read here: nothing on this thread waits for Windows' list.
+        jump: JumpList::default(),
         end_task,
     })
 }

@@ -46,8 +46,9 @@ struct More {
     shown: Vec<DockAppInfo>,
 }
 
-/// How long a right-click waits for the app's jump list (the apps thread
-/// stops loading it after 250 ms).
+/// How long a right-click waits for the apps thread to say what the menu
+/// is for. The jump list is not part of that wait: it is read on a thread
+/// of its own, and the menu opens without it after 250 ms (KD-281).
 const MENU_WAIT: Duration = Duration::from_millis(400);
 const LAUNCH: u32 = 1;
 const PIN: u32 = 2;
@@ -321,6 +322,7 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         );
         return;
     }
+    let menu = with_jump_list(menu);
     let sections = app_sections(&menu);
     let AppMenu {
         key,
@@ -458,6 +460,41 @@ fn more_rows() -> (Vec<MenuItem>, Vec<MenuApp>) {
         .unzip();
     more.shown = shown;
     rows
+}
+
+/// The menu with the app's jump list, where Windows hands it over in
+/// time; without it otherwise, so a right-click always opens a menu. A
+/// recent file on a network share that doesn't answer once kept the menu
+/// shut and every other click on the dock waiting (KD-281).
+fn with_jump_list(mut menu: AppMenu) -> AppMenu {
+    let Some(app_id) = menu.app_id.clone() else {
+        return menu;
+    };
+    let begun = std::time::Instant::now();
+    let jump = kaleo_core::win::apps::jump_list(&app_id);
+    let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let Some(jump) = jump else {
+        tracing::info!(
+            ms,
+            "apps: the menu opens without its jump list; Windows is still reading it"
+        );
+        return menu;
+    };
+    // Counts only: what the items are is the user's own.
+    tracing::debug!(
+        pinned = jump.pinned.len(),
+        groups = jump.groups.len(),
+        items = jump
+            .groups
+            .iter()
+            .map(|group| group.items.len())
+            .sum::<usize>(),
+        tasks = jump.tasks.len(),
+        ms,
+        "apps: the menu's jump list"
+    );
+    menu.jump = jump;
+    menu
 }
 
 /// Every item of a jump list in menu order: pinned, each group, tasks.
@@ -646,6 +683,7 @@ mod tests {
             place: None,
             to_pin: None,
             windows: 1,
+            app_id: None,
             jump: JumpList {
                 pinned: vec![jump("a"), jump("b")],
                 groups: vec![
