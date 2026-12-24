@@ -715,6 +715,9 @@ if ($Stall -eq 'away') {
             $at = Get-LogLength
             $run = Start-Dock $script:BenchDock $script:AutoCue
             Wait-Until -TimeoutMs 30000 -What 'the start without Windows' -Condition { (Read-LogSince $at) -match 'quiet: ready windows=false' } | Out-Null
+            # A click on a tile before that does nothing, and the start is over
+            # sooner than the Control Center's window is made.
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
             $since = Get-LogLength
             if ($case.Switch) {
                 & $case.Switch
