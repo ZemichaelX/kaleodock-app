@@ -17,8 +17,12 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateRawSync } from "node:zlib";
 
-const RELEASE =
-  "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1";
+/** The app's own address of them: it stands in one place. */
+const [, RELEASE] =
+  /const RELEASE: &str =\s*"(https:\/\/[^"]+)";/.exec(
+    readFileSync(new URL("../../crates/core/src/wallpapers/library.rs", import.meta.url), "utf8"),
+  ) ?? [];
+if (!RELEASE) throw new Error("library.rs has no address of the wallpapers");
 
 /** The release doesn't have the file. */
 export class NotThere extends Error {}
