@@ -48,7 +48,7 @@ export function networkTile(network: Network, wifi: ControlView["wifi"]): Networ
     case "connecting":
       return { kind: "wifi", on, detail: "Connecting" };
     case "online":
-      return { kind: "wifi", on, detail: network.cellular ? "Using cellular" : "Not in use" };
+      return { kind: "wifi", on, detail: "Not in use" };
     default:
       return { kind: "wifi", on, detail: "Not connected" };
   }
