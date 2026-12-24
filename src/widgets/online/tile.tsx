@@ -1,5 +1,6 @@
 // What every online tile in the dock is given, and draws with.
 import type { ReactNode } from "react";
+import { useFigure } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
@@ -20,9 +21,10 @@ export interface TileProps {
 }
 
 export function Figure({ value, unit }: { value: string; unit?: string }) {
+  const text = useFigure(value);
   return (
     <>
-      <span className="dock-w-figure">{value}</span>
+      <span className="dock-w-figure">{text}</span>
       {unit && <span className="dock-w-label">{unit}</span>}
     </>
   );

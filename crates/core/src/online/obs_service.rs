@@ -75,8 +75,9 @@ pub struct Status {
     pub recording: Option<Recording>,
     pub scene: Option<String>,
     pub setup: Setup,
-    /// The longest stream so far, this one included; 0 before the first.
-    pub longest_ms: i64,
+    /// The longest stream so far, this one included; 0 before the first,
+    /// None when its file can't be read.
+    pub longest_ms: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -761,16 +762,12 @@ mod tests {
         paper: &'static Paper,
     }
 
-    /// The file the longest stream is in.
-    #[derive(Default)]
-    struct Paper(Mutex<Option<String>>);
+    /// The file the longest stream is in, in a folder of its own.
+    struct Paper(tempfile::TempDir);
 
     impl Shelf for Paper {
-        fn read(&self) -> Option<String> {
-            lock(&self.0).clone()
-        }
-        fn write(&self, text: &str) {
-            *lock(&self.0) = Some(text.to_owned());
+        fn file(&self) -> std::path::PathBuf {
+            self.0.path().join("streams.json")
         }
     }
 
@@ -841,7 +838,7 @@ mod tests {
         let clock: &'static Hands = Box::leak(Box::new(Hands(AtomicI64::new(NOW))));
         let dock: &'static Dock = Box::leak(Box::default());
         let safe: &'static Safe = Box::leak(Box::default());
-        let paper: &'static Paper = Box::leak(Box::default());
+        let paper: &'static Paper = Box::leak(Box::new(Paper(tempfile::tempdir()?)));
         let disk_size: DiskSize = |letter| (letter == 'C').then_some(1_000_000);
         let obs = Box::leak(Box::new(Obs::new(safe, clock, dock, disk_size, paper)));
         Ok(Bench {
@@ -1119,7 +1116,7 @@ mod tests {
 
         fn kept(&self, longest_ms: i64) -> bool {
             let text = format!("{{\"longestMs\":{longest_ms}}}");
-            Self::soon(|| lock(&self.paper.0).as_deref() == Some(&text))
+            Self::soon(|| std::fs::read_to_string(self.paper.file()).is_ok_and(|kept| kept == text))
         }
     }
 
@@ -1146,7 +1143,57 @@ mod tests {
         bench.says("STOPPED");
         bench.fake.set("GetStreamStatus", output(true, 120));
         let status = bench.obs.status().value;
-        assert_eq!(status.map(|status| status.longest_ms), Some(84 * 60_000));
+        assert_eq!(
+            status.and_then(|status| status.longest_ms),
+            Some(84 * 60_000)
+        );
+        Ok(())
+    }
+
+    /// Streams `minutes` long, one that starts and ends unseen.
+    fn stream(bench: &Bench, minutes: i64) {
+        bench.says("STARTED");
+        bench.pass(minutes * 60_000);
+        bench.says("STOPPED");
+    }
+
+    /// KD-092: held at the first look, the user's longest stream counted as
+    /// none, and the next stream wrote over it.
+    #[test]
+    fn a_held_file_is_said_to_be_and_never_written_over() -> std::io::Result<()> {
+        let bench = set_up()?;
+        let file = bench.paper.file();
+        let theirs = br#"{"longestMs":60000}"#;
+        // A folder can't be read either, on any system.
+        std::fs::create_dir(&file)?;
+        assert_eq!(bench.obs.longest.ms(), None);
+        std::fs::remove_dir(&file)?;
+        std::fs::write(&file, theirs)?;
+        bench.follow();
+        assert!(bench.followed(1));
+        stream(&bench, 84);
+        assert!(!bench.kept(84 * 60_000));
+        assert_eq!(std::fs::read(&file)?, theirs);
+        let longest = bench.obs.status().value.map(|status| status.longest_ms);
+        assert_eq!(longest, Some(None));
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_as_a_copy_before_a_new_one() -> std::io::Result<()> {
+        let bench = set_up()?;
+        let cut = br#"{"longestMs":60"#;
+        std::fs::write(bench.paper.file(), cut)?;
+        bench.follow();
+        assert!(bench.followed(1));
+        stream(&bench, 84);
+        assert!(bench.kept(84 * 60_000));
+        let copies: Vec<_> = std::fs::read_dir(bench.paper.0.path())?
+            .flatten()
+            .filter(|one| one.file_name().to_string_lossy().contains(".corrupt-"))
+            .collect();
+        assert_eq!(copies.len(), 1);
+        assert_eq!(std::fs::read(copies[0].path())?, cut);
         Ok(())
     }
 

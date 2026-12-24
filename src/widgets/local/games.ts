@@ -174,13 +174,15 @@ export function sinceDay(locale: string, at: number, now: number): string {
 }
 
 /** What stands under a game's name. */
-export function gameWords(locale: string, games: Games, game: Game, now: number, starting: boolean): string {
+export function gameWords(locale: string, games: Games, game: Game, now: number, starting: boolean, unread = false): string {
   if (starting) return "Starting";
   const today = todayOf(games, game.id, now);
   const time = today >= MINUTE ? `${lengthOf(today)} today` : "";
   if (games.playing === game.id) return time === "" ? "Playing now" : `Playing now, ${time}`;
   if (game.installing) return "Installing";
   if (time !== "") return time;
+  // Without the list (unread.ts) nobody knows whether it was.
+  if (game.played === null && unread) return "Can't read its time";
   return game.played === null ? "Not played yet" : sinceDay(locale, game.played, now);
 }
 

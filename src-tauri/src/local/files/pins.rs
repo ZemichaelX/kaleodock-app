@@ -4,34 +4,45 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use tracing::warn;
+use crate::local::kept::{Content, Kept};
 
 /// More would be a folder of its own.
 pub const MOST: usize = 24;
 
 /// How often the list changed since the start.
 static CHANGES: AtomicI64 = AtomicI64::new(0);
-static PINS: Mutex<Option<Vec<PathBuf>>> = Mutex::new(None);
+static PINS: Kept<Pins> = Kept::new();
 
-fn file() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("pins.json")
+#[derive(Debug, Default)]
+struct Pins(Vec<PathBuf>);
+
+impl Content for Pins {
+    const FILE: &'static str = "pins.json";
+
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok().map(Self)
+    }
+
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(&self.0)
+    }
 }
 
-fn pins() -> MutexGuard<'static, Option<Vec<PathBuf>>> {
-    let mut pins = PINS.lock().unwrap_or_else(PoisonError::into_inner);
-    if pins.is_none() {
-        let saved = std::fs::read(file())
-            .ok()
-            .and_then(|text| serde_json::from_slice(&text).ok());
-        *pins = Some(saved.unwrap_or_default());
-    }
-    pins
+/// The list, read the first time somebody asks. Waits for a file another
+/// program holds: not on the dock's thread.
+fn pins() -> &'static Kept<Pins> {
+    PINS.want(true, || {});
+    &PINS
 }
 
 pub fn all() -> Vec<PathBuf> {
-    pins().clone().unwrap_or_default()
+    pins().read(|pins| pins.0.clone()).unwrap_or_default()
+}
+
+/// Whether the widget has to say that its list can't be read.
+pub fn unread() -> bool {
+    pins().unread()
 }
 
 fn same(a: &Path, b: &Path) -> bool {
@@ -48,20 +59,17 @@ fn joined(mut list: Vec<PathBuf>, new: Vec<PathBuf>) -> Vec<PathBuf> {
     list
 }
 
-fn change(change: impl FnOnce(Vec<PathBuf>) -> Vec<PathBuf>) {
-    let mut pins = pins();
-    let list = change(pins.take().unwrap_or_default());
-    // Beside the file and then in its place: a crash leaves the old one.
-    let beside = file().with_extension("json.new");
-    let saved = serde_json::to_vec(&list)
-        .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(&beside, text))
-        .and_then(|()| std::fs::rename(&beside, file()));
-    if let Err(err) = saved {
-        warn!(%err, "pinned files: not saved");
+fn change(pins: &'static Kept<Pins>, change: impl FnOnce(Vec<PathBuf>) -> Vec<PathBuf>) {
+    // Not before the user's list is there.
+    pins.unread();
+    let changed = pins.change(|pins| {
+        let before = pins.0.clone();
+        pins.0 = change(std::mem::take(&mut pins.0));
+        pins.0 != before
+    });
+    if changed {
+        CHANGES.fetch_add(1, Ordering::Release);
     }
-    *pins = Some(list);
-    CHANGES.fetch_add(1, Ordering::Release);
 }
 
 pub fn changes() -> i64 {
@@ -69,11 +77,11 @@ pub fn changes() -> i64 {
 }
 
 pub fn add(new: Vec<PathBuf>) {
-    change(|list| joined(list, new));
+    change(pins(), |list| joined(list, new));
 }
 
 pub fn remove(path: &Path) {
-    change(|mut list| {
+    change(pins(), |mut list| {
         list.retain(|one| !same(one, path));
         list
     });
@@ -82,6 +90,7 @@ pub fn remove(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::local::kept::testing;
 
     #[test]
     fn a_file_is_pinned_once_and_the_list_ends() {
@@ -93,5 +102,15 @@ mod tests {
         assert_eq!(list, [path("a.txt"), path("b.txt")]);
         let many = (0..40).map(|n| path(&n.to_string())).collect();
         assert_eq!(joined(Vec::new(), many).len(), MOST);
+    }
+
+    #[test]
+    fn a_held_or_damaged_list_is_never_written_over() {
+        let old = std::env::temp_dir().join("old.txt");
+        let new = std::env::temp_dir().join("new.txt");
+        let bytes = serde_json::to_vec(&[old]).unwrap_or_default();
+        testing::held_and_damaged::<Pins>(&bytes, |pins| {
+            change(pins, |list| joined(list, vec![new.clone()]));
+        });
     }
 }
