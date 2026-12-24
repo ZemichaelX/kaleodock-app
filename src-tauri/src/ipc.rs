@@ -2320,6 +2320,21 @@ pub struct ToastNote {
     /// The user's regional format, for `Intl`, as the clock tile has it.
     pub locale: String,
     pub hour12: bool,
+    /// A second question in the same toast, under a hairline. Left out of
+    /// every other toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub more: Option<ToastPart>,
+}
+
+/// The second part of a toast that asks two things: its own title, line
+/// and buttons.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ToastPart {
+    pub title: String,
+    pub body: String,
+    pub actions: Vec<ToastAction>,
 }
 
 /// One alarm in a "missed" toast.
@@ -2398,6 +2413,18 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
                     at_ms: row.at_ms as f64,
                 })
                 .collect(),
+            more: note.more.map(|part| ToastPart {
+                title: part.title,
+                body: part.body,
+                actions: part
+                    .actions
+                    .into_iter()
+                    .map(|action| ToastAction {
+                        label: action.label,
+                        id: action.id,
+                    })
+                    .collect(),
+            }),
         }
     }
 }

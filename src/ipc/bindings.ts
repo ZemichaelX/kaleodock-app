@@ -455,7 +455,7 @@ export const commands = {
 	 */
 	sessionEnded: (kind: SessionKind, key: string, minutes: number, endedAt: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("session_ended", { kind, key, minutes, endedAt }, options),
 	/**  The toast that shows now, for its page when it loads. */
-	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote | null>("toast_now", undefined, options),
+	toastNow: (options?: InvokeOptions) => __TAURI_INVOKE<ToastNote_Serialize | null>("toast_now", undefined, options),
 	/**
 	 *  The toast's page says where the toast's box is in its window (none
 	 *  while no toast shows; `resting` with none: nothing is drawn any more).
@@ -4090,10 +4090,10 @@ export type NotificationKey = { from: "kaleo"; id: number } | { from: "windows";
 export type NotificationToast = NotificationToast_Serialize | NotificationToast_Deserialize;
 
 /**  The toast to show in the toast's window, or none. */
-export type NotificationToast_Deserialize = ToastNote | null;
+export type NotificationToast_Deserialize = ToastNote_Deserialize | null;
 
 /**  The toast to show in the toast's window, or none. */
-export type NotificationToast_Serialize = ToastNote | null;
+export type NotificationToast_Serialize = ToastNote_Serialize | null;
 
 /**
  *  What the Notifications widget shows may have changed without a read
@@ -5778,7 +5778,10 @@ export type ToastInput = IslandInput;
 export type ToastLook = GlassLook;
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
-export type ToastNote = {
+export type ToastNote = ToastNote_Serialize | ToastNote_Deserialize;
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote_Deserialize = {
 	id: number,
 	source: ToastSource,
 	title: string,
@@ -5796,6 +5799,47 @@ export type ToastNote = {
 	/**  The user's regional format, for `Intl`, as the clock tile has it. */
 	locale: string,
 	hour12: boolean,
+	/**
+	 *  A second question in the same toast, under a hairline. Left out of
+	 *  every other toast.
+	 */
+	more?: ToastPart | null,
+};
+
+/**  One of Kaleo's own notifications, as its toast shows it. */
+export type ToastNote_Serialize = {
+	id: number,
+	source: ToastSource,
+	title: string,
+	body: string,
+	/**  When it was posted (for an alarm: when it was set for), ms since 1970. */
+	atMs: number | null,
+	actions: ToastAction[],
+	/**
+	 *  Its toast has no time of its own and no close (an alarm that
+	 *  rings, alarms that were missed).
+	 */
+	stays: boolean,
+	/**  Alarms that were missed, for the page to list with their times. */
+	rows: ToastRow[],
+	/**  The user's regional format, for `Intl`, as the clock tile has it. */
+	locale: string,
+	hour12: boolean,
+	/**
+	 *  A second question in the same toast, under a hairline. Left out of
+	 *  every other toast.
+	 */
+	more?: ToastPart,
+};
+
+/**
+ *  The second part of a toast that asks two things: its own title, line
+ *  and buttons.
+ */
+export type ToastPart = {
+	title: string,
+	body: string,
+	actions: ToastAction[],
 };
 
 /**  One alarm in a "missed" toast. */
