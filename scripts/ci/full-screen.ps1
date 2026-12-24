@@ -178,6 +178,7 @@ $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:notes = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
 $script:hideWas = $null
+$script:islandTimer = $false
 $script:caseFrom = 0
 $script:pointPrints = 0
 $script:shots = 0
@@ -521,6 +522,26 @@ function Wait-Switch([long]$From, [bool]$On) {
     }
 }
 
+# A moment of the Island's own that Windows has no part in: the test build
+# starts the Island's timer, which runs for the rest of the check. With
+# it the Island has something to show before, during and after every
+# full-screen window, so "hidden while the window is there" and "back
+# after it" are judged for every kind, also where Windows' Do not disturb
+# answers late (run 51596017160: a read of it took 121 s, and three kinds
+# could not be judged). The Do not disturb moment and its own failures
+# stay as they are.
+function Start-IslandTimer {
+    $script:islandTimer = $false
+    try {
+        Send-Cue 'KaleoBench.IslandTimer'
+        Wait-Until -TimeoutMs 15000 -What 'the Island with its timer' -Condition { Test-Shown 'Kaleo Dock Island' } | Out-Null
+        $script:islandTimer = $true
+        Pass "the Island shows its own timer: a moment is due through every full-screen window"
+    } catch {
+        Fail "the Island's own timer did not show within 15 s of being asked for, so the Island is judged only where Do not disturb switches: $_"
+    }
+}
+
 # One full-screen window from start to end. -With moments also sends a
 # toast and an Island moment while it is there; -With whole clicks at the
 # screen's edge too and has a second full-screen window come and go ten
@@ -585,13 +606,15 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
     } finally {
         $clock = Stop-Full $full $Kill
     }
-    Assert-Back $what $tile $clock ($moments -and $due)
+    # With its own timer running the Island is due back after every window.
+    Assert-Back $what $tile $clock ($script:islandTimer -or ($moments -and $due))
     if ($moments) {
         $cue = Get-LogLength
         Send-Cue 'KaleoBench.QuietAuto.Off'
         # Off before the next case asks for on: switches don't queue up.
         if (-not (Wait-Switch $cue $false)) { Fail "$what`: Do not disturb was not switched off within 60 s of being asked for" }
-        try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" }
+        # With its own timer running the Island stays; there is nothing to wait for.
+        if (-not $script:islandTimer) { try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" } }
     }
     Start-Sleep -Milliseconds 800
 }
@@ -620,7 +643,7 @@ function Test-Shrink([string]$Edge) {
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
-$scenario = 'renderer-limit,quiet-auto,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
+$scenario = 'renderer-limit,quiet-auto,toast-cue,island-timer-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
 $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
 Note "### Full screen ($Expect): the screen is $w x $h, the test build runs with $scenario"
 $run = Start-Dock $bench $scenario
@@ -628,6 +651,7 @@ $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
 $edgeWas = Get-DockEdge
 try {
     Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do not disturb stands' -Condition { (Read-LogSince 0) -match 'quiet: ready' } | Out-Null
+    Start-IslandTimer
     if ($Expect -eq 'caught') {
         # The fault put back: one case is enough to see the check go red.
         Note '- borderless, on the bottom edge, with the dock taking no notice'
