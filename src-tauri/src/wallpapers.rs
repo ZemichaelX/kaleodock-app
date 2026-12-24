@@ -19,8 +19,7 @@ mod show;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-#[allow(unused_imports, reason = "lane 5 calls `scene` from the Scenes")]
-pub use show::{put_back, scene};
+pub use show::{answered, left_over, put_back, scene};
 #[cfg(windows)]
 pub use win::{configure, start, woke};
 
