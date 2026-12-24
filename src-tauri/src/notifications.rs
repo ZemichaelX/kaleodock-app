@@ -36,7 +36,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Ringing,
+    Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Part, Ringing,
     SNOOZE, Session, Source, Store, Toast, WidgetView, WindowsNote,
 };
 use kaleo_core::win::apps::shell;
@@ -193,6 +193,29 @@ pub fn ask(source: Source, title: &str, body: &str, actions: Vec<Action>) {
     };
     info!(?source, "notifications: posted a question of Kaleo's own");
     apply(toast, bell);
+}
+
+/// As [`ask`], with a second question in the same toast (`more`), under a
+/// hairline: two things to ask at one moment are one toast, never two. A
+/// press on one of the second part's buttons is told as that part's
+/// source's, so its own answerer hears it as when it asks alone. Any
+/// button closes the whole toast.
+pub fn ask_both(source: Source, title: &str, body: &str, actions: Vec<Action>, more: Part) {
+    let (toast, bell) = {
+        let mut store = store();
+        let toast = store.ask_both(source, title, body, actions, more, now_ms());
+        (toast, store.bell())
+    };
+    info!(?source, second = ?more_source(&toast), "notifications: posted two questions of Kaleo's own as one");
+    apply(toast, bell);
+}
+
+/// Whose the second part of a toast is, for the log.
+fn more_source(toast: &Toast) -> Option<Source> {
+    match toast {
+        Toast::Show(note) => note.more.as_ref().map(|part| part.source),
+        _ => None,
+    }
 }
 
 /// A timer, a Focus round or a break ran out by itself: Kaleo's toast for
@@ -497,7 +520,8 @@ pub fn act(id: u64, action: &str) {
         });
         return;
     }
-    let source = store().note(id).map(|note| note.source);
+    // A button of a toast's second part is its own asker's.
+    let source = store().asked_by(id, action);
     if let Some(source) = source {
         told(Told::Action {
             source,
