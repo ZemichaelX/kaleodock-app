@@ -1,0 +1,20 @@
+# Scratch branch only, never merged.
+name: Slides probe
+on:
+  push:
+    branches: [lane-3/slides-probe]
+concurrency:
+  group: slides-probe
+  cancel-in-progress: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  control:
+    name: Windows alone, no Kaleo
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: ./scripts/ci/slides-probe.ps1
