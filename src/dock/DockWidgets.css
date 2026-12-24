@@ -19,9 +19,15 @@
   margin-inline-start: 0;
 }
 
-/* Dropped when the dock is tight, from the right (Figma 392:21287). */
-.dock-w[data-dropped] {
+/* Behind the "+3" tile when the dock is tight, from the right (Figma 392:21287). */
+.dock-w:is([data-dropped], [hidden]) {
   display: none;
+}
+
+/* As long as "+3" makes it, before the number is there. */
+.dock-more {
+  justify-content: center;
+  min-width: 73px;
 }
 
 .dock-w {
@@ -173,16 +179,12 @@ button.dock-w:hover {
   background: var(--kd-line-divider);
 }
 
-/* Every one dropped: no line with nothing under it. */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets:not(:has(> .dock-w:not([data-dropped]))) {
-  display: none;
-}
-
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w {
   flex-direction: column;
   gap: 2px;
   justify-content: center;
   width: 44px;
+  min-width: 0;
   height: auto;
   min-height: 48px;
   padding: 2px 0;

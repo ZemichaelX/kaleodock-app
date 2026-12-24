@@ -45,6 +45,7 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   const onRaised = useRaised(core, glass);
   const page = useViewport();
   const [hovering, setHovering] = useState(false);
+  const [widgetsBehind, setWidgetsBehind] = useState<readonly number[]>([]);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelTiming.current?.(), []);
 
@@ -110,8 +111,8 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
       >
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
-        <Apps core={core} edge={placement.edge} onRaised={onRaised} />
-        {widgets && <DockWidgets core={widgets} side={onSide(placement.edge)} />}
+        <Apps core={core} edge={placement.edge} onRaised={onRaised} onWidgetsBehind={setWidgetsBehind} />
+        {widgets && <DockWidgets core={widgets} side={onSide(placement.edge)} behind={widgetsBehind} />}
         {tray && <Tray core={tray} side={onSide(placement.edge)} />}
         <ShowDesktop core={core} />
       </nav>

@@ -6,11 +6,11 @@ import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { Side, breakable, useFirstThatFits } from "./side";
 
-function Stepped({ forms }: { forms: readonly string[] }) {
+function Stepped({ forms, extra = false }: { forms: readonly string[]; extra?: boolean }) {
   const all = forms.map(breakable);
   const ref = useFirstThatFits(all);
   return (
-    <span ref={ref} className="dock-w-figure">
+    <span ref={ref} className="dock-w-figure" data-small={extra || undefined}>
       {all[0]}
     </span>
   );
@@ -46,7 +46,7 @@ export function Small({ icon, forms }: { icon?: IconName; forms?: readonly strin
   return (
     <>
       {icon && <Icon name={icon} size={20} />}
-      {forms && <Stepped forms={forms} />}
+      {forms && <Stepped forms={forms} extra />}
     </>
   );
 }
