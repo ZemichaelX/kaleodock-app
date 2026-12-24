@@ -84,6 +84,8 @@ pub struct SettingsView {
     pub tone: ToneName,
     /// Windows' transparency effects are on. Off, every glass is solid.
     pub transparency: bool,
+    /// Energy saver is on, and every glass is solid until it goes off.
+    pub energy_saver: bool,
     pub version: String,
 }
 

@@ -87,7 +87,7 @@
   height: 50px;
   border: 1px solid var(--kd-line-divider);
   border-radius: 8px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
   color: var(--kd-ink-primary);
   overflow: clip;
 }
@@ -149,7 +149,7 @@
   height: 32px;
   border: 1px solid var(--kd-line-divider);
   border-radius: 8px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
   color: var(--kd-ink-primary);
   overflow: clip;
 }

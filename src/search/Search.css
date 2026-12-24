@@ -58,7 +58,7 @@
   padding: 3px 8px;
   border: 1px solid var(--kd-line-divider);
   border-radius: 6px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
 }
 
 .search-esc,

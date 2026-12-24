@@ -1425,6 +1425,81 @@ function Test-TransparencyOff {
     Restore-Blur
 }
 
+# Energy saver on and off while the dock runs (KD-214): solid with a menu
+# open, then glass as it was. No runner has a battery, so the test build's
+# `saver-cue` says what Windows would; the rest is the shipped path.
+function Test-EnergySaver {
+    if (-not $BenchDir) { Write-Host '== Energy saver: no bench build given, skipped'; return }
+    Set-DisplayScale 100
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
+    $script:prefix = '100-light-energy-saver'
+    Write-Host '== Energy saver on and off again'
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $cue = {
+        param([string]$Name)
+        Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+            try { $script:saverCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+        } | Out-Null
+        try { [void]$script:saverCue.Set() } finally { $script:saverCue.Dispose() }
+    }
+    Set-Tone 'light'
+    Set-Transparency $true
+    $at = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,saver-cue'
+    $app = $null
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+        Assert ((Read-LogSince $at) -match 'transparency effects: on, surfaces glass') "$script:prefix the dock starts as glass with energy saver off"
+        $app = Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
+        $mail = Get-Centre (Wait-Button '^Mail, 1 window')
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $dockTone = Get-DockTone $at
+        Assert ($null -ne $dockTone) "$script:prefix the dock logged its tone"
+        if (-not $dockTone) { $dockTone = 'Light' }
+        $p = Get-FillPoint 'dock'
+        $glass = Get-ScreenColour $p.X $p.Y
+        # Glass and solid must differ, or the rest says nothing.
+        Assert ((Get-ColourDistance $glass $script:cover[$dockTone]) -gt 4) "$script:prefix the dock is glass to start with ($(Format-Colour $glass))"
+
+        [void](Open-ContextMenu $mail.X $mail.Y)
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        & $cue 'KaleoBench.Saver.On'
+        Wait-Until -TimeoutMs 5000 -What 'energy saver heard' -Condition { (Read-LogSince $since) -match 'transparency effects changed: energy saver on, surfaces solid' } | Out-Null
+        Start-Sleep -Milliseconds 400
+        Assert ([KaleoCi.Native]::IsWindowVisible((Get-MenuWindow))) "$script:prefix the menu stays open through the switch"
+        Assert-Solid 'dock' $dockTone 'energy saver on'
+        Assert-Solid 'menu' $dockTone 'energy saver on, with the menu open'
+        Save-Popup (Get-MenuWindow) 'a-menu-energy-saver'
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+        [void](Open-ContextMenu $mail.X $mail.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-Solid 'menu' $dockTone 'opened while energy saver is on'
+        Send-Keys ([byte[]](0x1B))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+
+        $since = Get-LogLength
+        & $cue 'KaleoBench.Saver.Off'
+        Wait-Until -TimeoutMs 5000 -What 'energy saver off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on, surfaces glass' } | Out-Null
+        Start-Sleep -Milliseconds 400
+        $p = Get-FillPoint 'dock'
+        $again = Get-ScreenColour $p.X $p.Y
+        $diff = Get-ColourDistance $again $glass
+        Assert ($diff -le 4) "$script:prefix off again: the dock is glass as before ($(Format-Colour $again), was $(Format-Colour $glass), off by $diff)"
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency|saver|tone:' } | Select-Object -Last 10 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($app) { $app | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Move-Pointer 0 0
+        Stop-Dock $bench $run.Process
+    }
+    Restore-Blur
+}
+
 # --- Tray tiles --------------------------------------------------------------
 
 function New-TraySample([int]$Battery, [bool]$Charging, [bool]$Plugged, [hashtable]$Wifi, [int]$Volume, [bool]$Muted, [bool]$Headphones, [string]$Locale, [bool]$Hour12) {
@@ -3910,6 +3985,8 @@ try {
     Test-ToastTone
     Save-Looks
     Test-TransparencyOff
+    Save-Looks
+    Test-EnergySaver
     Save-Looks
     Test-TrayTiles
     Save-Looks

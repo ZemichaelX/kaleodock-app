@@ -21,6 +21,7 @@ const saved: SettingsView = {
   glass: "clear",
   tone: "auto",
   transparency: true,
+  energySaver: false,
   version: "0.1.0",
 };
 const trial: LicenseView = {

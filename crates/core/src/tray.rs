@@ -8,6 +8,15 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+/// Whether energy saver (battery saver before Windows 11 24H2) is on.
+/// `flag` is `SystemStatusFlag`, which every Windows has. `level` is what
+/// 24H2 and later say: 0 off, 1 standard, 2 high savings. There the flag is
+/// left for old apps, and Windows doesn't promise it for standard.
+#[must_use]
+pub fn saver_on(flag: u8, level: Option<u32>) -> bool {
+    flag == 1 || level.is_some_and(|level| level > 0)
+}
+
 /// Called from whatever thread Windows reports a change on: the tray
 /// service re-reads that part on its own thread.
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -495,5 +504,16 @@ mod tests {
         assert_eq!(format.page_locale(), "en-GB-u-ca-gregory");
         format.locale = "fa-IR".into();
         assert_eq!(format.page_locale(), "fa-IR-u-ca-gregory");
+    }
+
+    #[test]
+    fn energy_saver_is_on_by_either_word_of_windows() {
+        // Before 24H2 there is only the flag.
+        assert!(!saver_on(0, None));
+        assert!(saver_on(1, None));
+        // Standard, then high savings, then off again.
+        assert!(saver_on(0, Some(1)));
+        assert!(saver_on(1, Some(2)));
+        assert!(!saver_on(0, Some(0)));
     }
 }

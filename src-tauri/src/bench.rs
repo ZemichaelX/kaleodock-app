@@ -136,6 +136,9 @@ pub struct Scenario {
     /// so CI can show a toast without setting up a widget (the glitch job
     /// checks the toast's window for Windows' painting, KD-007).
     pub toast_cue: bool,
+    /// `saver-cue`: [`SAVER_ON`] and [`SAVER_OFF`] are Windows saying that
+    /// energy saver went on or off, for machines without a battery (KD-214).
+    pub saver_cue: bool,
     /// `start-hang`: the UI thread stops for good where the dock's web
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
@@ -175,6 +178,9 @@ pub const QUIET_KEEP: &str = "Local\\KaleoBench.QuietKeep";
 /// The named event `toast-cue` waits on: post one of Kaleo's own
 /// notifications.
 pub const TOAST_CUE: &str = "Local\\KaleoBench.Toast";
+/// The named events `saver-cue` waits on: energy saver on, or off.
+pub const SAVER_ON: &str = "Local\\KaleoBench.Saver.On";
+pub const SAVER_OFF: &str = "Local\\KaleoBench.Saver.Off";
 
 /// The named events `recycle-now` waits on (this session's namespace).
 pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
@@ -242,6 +248,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "suspend-cue" => scenario.suspend_cue = true,
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
+            None if part == "saver-cue" => scenario.saver_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
             None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
             None if part == "glass-anyway" => scenario.glass_anyway = true,
@@ -465,6 +472,9 @@ pub fn start(app: &AppHandle) {
     if scenario.toast_cue {
         start_toast_cue();
     }
+    if scenario.saver_cue {
+        start_saver_cues(app);
+    }
     if scenario.recycle_now {
         listen_for_recycle(app);
     }
@@ -547,6 +557,34 @@ fn start_quiet_cues() {
         });
     if let Err(err) = started {
         warn!(%err, "bench: no Do Not Disturb cue thread");
+    }
+}
+
+/// `saver-cue`: each cue is what Windows' callback would bring.
+fn start_saver_cues(app: &AppHandle) {
+    use kaleo_core::win::instance::{NamedEvent, wait_any};
+    let (on, off) = match (NamedEvent::create(SAVER_ON), NamedEvent::create(SAVER_OFF)) {
+        (Ok(on), Ok(off)) => (on, off),
+        (Err(err), _) | (_, Err(err)) => {
+            warn!(%err, "bench: no energy saver cues");
+            return;
+        }
+    };
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name("bench-saver".into())
+        .spawn(move || {
+            info!("bench: waiting for energy saver cues");
+            while let Some(index) = wait_any(&[&on, &off]) {
+                let on = index == 0;
+                info!(on, "bench: Windows says energy saver");
+                // Standard, the level that only 24H2's own word has.
+                kaleo_core::win::power::saver_heard(u32::from(on));
+                crate::solid::saver_changed(&app);
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "bench: no energy saver cue thread");
     }
 }
 
@@ -1217,7 +1255,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1248,6 +1286,7 @@ mod tests {
                 suspend_cue: true,
                 preload_differs: true,
                 toast_cue: true,
+                saver_cue: true,
                 start_hang: true,
                 fullscreen_ignored: true,
                 glass_anyway: true,
