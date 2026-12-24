@@ -66,7 +66,12 @@ for the user's.
 - **What Kaleo can't tell apart.** With Kaleo closed, a picture picked on one
   screen that Windows also gives to a screen coming back looks like one picked
   for both; it stays. A screen that Kaleo knew to be away gets its own then,
-  also if the user did pick the picture for all. Choices made one after the
+  also if the user did pick the picture for all. When a screen came back with
+  Kaleo closed, nobody knows whether a picture picked meanwhile on the other
+  is from before or after that. It then counts for that other one alone, and
+  every missing screen gets its own (KD-180): a picture too many goes with one
+  click, and one that is lost doesn't come back. While Kaleo runs it sees the
+  screen return, so a picture picked before that is for both. Choices made one after the
   other before Kaleo looks again (at the next Scene, Alt+0 or display change)
   are seen as one, so a choice for the whole desktop with a picture on a
   single screen after it may count as pictures on single screens. Where Windows doesn't name the picture of a screen that
