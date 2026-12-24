@@ -183,9 +183,12 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
 
 # Task Manager's Memory while in use (decisions.md, memory budget): the
 # dock started, 45 s on, the Control Center opened from the network tile,
-# read 2 s later with the widgets on the desktop still updating.
-function Measure-InUseMemory([string]$Exe, [string]$Label) {
-    $run = Start-Dock $Exe
+# read 2 s later with the widgets on the desktop still updating. With
+# $PartsAt the bench build then says what our own process's part is made of,
+# that many seconds after the start, the Control Center still open.
+function Measure-InUseMemory([string]$Exe, [string]$Label, [int]$PartsAt = 0) {
+    $offset = Get-LogLength
+    $run = Start-Dock $Exe $(if ($PartsAt) { "renderer-limit,memory-parts=$PartsAt" } else { '' })
     try {
         Start-Sleep -Seconds 45
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -201,6 +204,14 @@ function Measure-InUseMemory([string]$Exe, [string]$Label) {
         Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
         Start-Sleep -Seconds 2
         $sample = Get-MemorySample $Label $run.Process.Id 47
+        if ($PartsAt) {
+            $parts = ''
+            for ($i = 0; -not $parts -and $i -lt 30; $i++) {
+                Start-Sleep -Seconds 1
+                $parts = [regex]::Match((Read-LogSince $offset), 'bench: memory parts.*').Value
+            }
+            Write-Host "KALEO_MEMORY_PARTS ${Label}: $(if ($parts) { $parts } else { 'NOT JUDGED, nothing in the log' })"
+        }
         Send-Click $x $y
         return $sample
     } finally {
@@ -296,7 +307,12 @@ try {
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
-    $inUseMemory = @(Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)')
+    $inUseMemory = @(
+        Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)'
+        # The same again from the bench build, which says what it is made of:
+        # our own process read 36 MB here on 24 Dec 2026, 22 to 26 before.
+        Measure-InUseMemory $bench 'Bench: 21 widgets, in use (Control Center open)' 58
+    )
     # What the 21 cost while in view, split. Not held to the budget: these
     # say where the first row's CPU goes. Each time still widgets of the
     # same sizes stand in, so as much is drawn and as many are out.

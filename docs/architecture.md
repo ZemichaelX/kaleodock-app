@@ -547,7 +547,8 @@ at d67e98a, in MB by process:
 - **What the rest is made of:** the bench part `memory-parts` logs our own
   process's private pages by stacks, modules and other blocks, and each
   heap's size, at 130 s, after the reading. Performance prints it as
-  `KALEO_MEMORY_PARTS`.
+  `KALEO_MEMORY_PARTS`, and once more with 21 widgets and the Control Center
+  open (`memory-parts=58`).
 - **Tried and left out**, in Chrome too: a script per window (1.0 MB, and
   nothing on top of the above), icons built only when drawn, and leaving out
   the design tokens the app doesn't use (no change for either).
