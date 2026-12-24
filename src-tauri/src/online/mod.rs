@@ -3,11 +3,11 @@
 //! seen; with none out, nothing here runs or goes online.
 
 use kaleo_core::online::poll::Health;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 /// How the last try for a reading went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OnlineHealth {
     /// The first is on its way.
@@ -47,6 +47,16 @@ pub(crate) fn ms(value: i64) -> f64 {
     value as f64
 }
 
+/// Whether the PC's clock is wrong, as far as the services have told.
+pub(crate) fn clock_wrong() -> bool {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        });
+    kaleo_core::online::time::wrong(now)
+}
+
 /// The latest reading of one thing, and when to ask for the next: a struct
 /// for each command, for specta's bindings can't name a generic one yet.
 macro_rules! online_reading {
@@ -62,6 +72,8 @@ macro_rules! online_reading {
             pub health: $crate::online::OnlineHealth,
             /// ms since 1970; asking before it gives the same.
             pub next_ms: f64,
+            /// This PC's clock is wrong, by what a service said.
+            pub clock_wrong: bool,
         }
 
         impl $name {
@@ -74,6 +86,7 @@ macro_rules! online_reading {
                     updated_ms: $crate::online::ms(reading.updated_ms),
                     health: reading.health.into(),
                     next_ms: $crate::online::ms(reading.next_ms),
+                    clock_wrong: $crate::online::clock_wrong(),
                 }
             }
 
@@ -84,6 +97,7 @@ macro_rules! online_reading {
                     updated_ms: 0.0,
                     health: $crate::online::OnlineHealth::Offline,
                     next_ms: 0.0,
+                    clock_wrong: false,
                 }
             }
         }
@@ -100,3 +114,4 @@ pub mod obs;
 #[cfg(windows)]
 mod parts;
 pub mod rates;
+pub mod weather;

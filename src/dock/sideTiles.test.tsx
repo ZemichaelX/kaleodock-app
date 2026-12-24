@@ -6,6 +6,7 @@ import { LOCAL } from "../widgets/local/registry";
 import type { LocalKind } from "../widgets/local/registry";
 import { ONLINE_NAMES } from "../widgets/online/kinds";
 import type { OnlineKind } from "../widgets/online/kinds";
+import { Figure } from "../widgets/online/tile";
 import { DockWidgets } from "./DockWidgets";
 import { Fit, Small } from "./Small";
 import { brief } from "./brief";
@@ -53,6 +54,19 @@ describe("a dock on a side edge", () => {
       for (const one of values) if (one.matches(".dock-w-figure")) expect(one.textContent).not.toBe("");
       expect(tile?.title).toBe(tile?.getAttribute("aria-label"));
     });
+  });
+});
+
+describe("what is wrong with a small tile's reading", () => {
+  const say = { short: "Offline", long: "offline, 2 h old" };
+  const drawn = (side: boolean, tile: React.ReactNode) =>
+    [...render(<Side value={side}>{tile}</Side>).container.children].map((one) => `${one.className}: ${one.textContent}`);
+
+  it("is its value before there is one, and never takes the place of one", () => {
+    expect(drawn(true, <Figure say={say} />)).toEqual(["dock-w-figure: Offline"]);
+    expect(drawn(true, <Figure value="23" tail="°" unit="12°" say={say} />)).toEqual(["dock-w-figure: 23°"]);
+    expect(drawn(false, <Figure value="23" tail="°" unit="12°" say={say} />)).toEqual(["dock-w-figure: 23°", "dock-w-label: Offline"]);
+    expect(drawn(true, <Figure say={null} />)).toEqual([]);
   });
 });
 

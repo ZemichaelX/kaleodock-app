@@ -216,6 +216,23 @@ describe("Base64", () => {
   });
 });
 
+describe("tidy JSON at M", () => {
+  it("copies all of it tidy, not only the lines it shows", async () => {
+    const it = core('{"a":1,"b":[2,3],"c":{"d":null}}');
+    render(<JsonWidget size="M" core={it} />);
+    await press("Paste");
+    await press("Copy it tidy");
+    expect(it.copied).toEqual([JSON.stringify({ a: 1, b: [2, 3], c: { d: null } }, null, 2)]);
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("has nothing to copy when it isn't valid", async () => {
+    render(<JsonWidget size="M" core={core("[1,]")} />);
+    await press("Paste");
+    expect(screen.queryByRole("button", { name: "Copy it tidy" })).toBeNull();
+  });
+});
+
 describe("UUID", () => {
   it("makes version 4 ones and keeps today's", () => {
     let uuids = { id: OLD, copied: NOW, earlier: [{ id: ID, at: NOW - DAY }] as { id: string; at: number }[] };
@@ -288,5 +305,11 @@ describe("the dock tiles", () => {
     tile("uuid", it);
     await press(/^UUID/);
     expect(it.copied).toEqual([ID]);
+    // It has no New: the next press copies another one.
+    await press(`UUID ${ID}, copied. Copy a new one`);
+    expect(it.copied).toHaveLength(2);
+    expect(it.copied[1]).not.toBe(ID);
+    const { id, copied, earlier } = load(uuidStore, 1);
+    expect([id, copied === null, earlier.map((one) => one.id)]).toEqual([it.copied[1], false, [ID]]);
   });
 });

@@ -28,7 +28,7 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
         <span className="kd-w-caption" data-today={day.today ? "" : undefined}>
           {whenWord(event, day.at, now, days, time)}
         </span>
-        <span className={`kd-w-label ${lines === 1 ? "kd-on-clip" : "kd-on-lines"}`} data-lines={lines}>
+        <span className={`kd-w-label ${lines === 1 ? "kd-on-clip" : "kd-on-lines"}`} data-lines={lines} dir="auto">
           {event.title}
         </span>
       </span>
@@ -38,13 +38,14 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
     return (
       <div className="kd-on" data-size={size}>
         {head(<span className="kd-w-title kd-on-ink">{count}</span>)}
-        <div className="kd-on-week-s" title={old ?? undefined}>
+        <div className="kd-on-week-s">
           {busy.length === 0 ? (
             <span className="kd-w-label kd-on-wrap">Nothing in the next seven days</span>
           ) : (
-            busy.slice(0, 2).map((day) => next(day, 2))
+            busy.slice(0, old ? 1 : 2).map((day) => next(day, 2))
           )}
         </div>
+        {old && <span className="kd-w-caption">{old}</span>}
       </div>
     );
   }
@@ -62,7 +63,7 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
                 aria-label={`${days.day(day.at)}, ${String(day.events.length)} ${plural(day.events.length, "event")}`}
                 role="img"
               >
-                <span className="kd-w-caption">{days.day(day.at)}</span>
+                <span className="kd-w-caption">{days.cell(day.at)}</span>
                 <span className="kd-on-cell-dots">
                   {day.events.slice(0, 3).map((event) => (
                     <span key={`${event.title}-${String(event.startMs)}`} />
@@ -88,21 +89,23 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
           const [event, ...more] = day.events;
           return (
             <div key={day.at} className="kd-on-week-row" data-today={day.today ? "" : undefined}>
-              <span className="kd-w-label">{days.day(day.at)}</span>
-              {event ? (
-                <span className="kd-on-week-event" title={day.events.map((one) => one.title).join(", ")}>
-                  <span className="kd-on-tick" />
-                  <span className="kd-w-label kd-on-clip kd-on-ink">{event.title}</span>
-                  <span className="kd-w-caption">
-                    {event.allDay || event.startMs < day.at ? "All day" : time(new Date(event.startMs))}
+              <span className="kd-w-label kd-on-clip">{days.day(day.at)}</span>
+              <span className="kd-on-week-day">
+                {event ? (
+                  <span className="kd-on-week-event" title={day.events.map((one) => one.title).join(", ")}>
+                    <span className="kd-on-tick" />
+                    <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{event.title}</span>
+                    <span className="kd-w-caption">
+                      {event.allDay || event.startMs < day.at ? "All day" : time(new Date(event.startMs))}
+                    </span>
                   </span>
-                  {more.length > 0 && <Chip>{`+${String(more.length)}`}</Chip>}
-                </span>
-              ) : (
-                <span className="kd-on-week-event" data-free="">
-                  <span className="kd-w-label">Free</span>
-                </span>
-              )}
+                ) : (
+                  <span className="kd-on-week-event" data-free="">
+                    <span className="kd-w-label">Free</span>
+                  </span>
+                )}
+                {more.length > 0 && <Chip dot>{`+${String(more.length)}`}</Chip>}
+              </span>
             </div>
           );
         })}

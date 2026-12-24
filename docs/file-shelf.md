@@ -30,30 +30,73 @@ Files you park for later. Drag files from anywhere onto the shelf's tile in the 
 
 `pub mod shelf;` in `crates/core/src/lib.rs`, `mod shelf;` in `src-tauri/src/lib.rs`, and `start_shelf` in `src-tauri/src/app.rs` are in the PR as a "For the lead" commit, so the shelf's tests run in CI. Until the three parts below exist, a change to the shelf is only counted in the log and nothing shows in the app.
 
-### 2. The widget's registry entry
+### 2. Done: the commands and the faces on the core
 
-- Kind `FileShelf`, name "File shelf", sizes S, M and L, and it docks.
-- Its face: `<ShelfFace size view actions />`. Its tile's inside: `<ShelfTile view />`, in the dock's own pill.
-- The flyout, opened by the tile's click: `<ShelfFlyout view actions />`, 340 wide, in the popups' window like the other panels.
+In the PR for the tile and the flyout, as a "For the lead" commit (`ipc.rs`, `build.rs`, `app.rs`, bindings, generated permissions, grants for the widgets', the dock's and the popups' windows):
 
-### 3. IPC
-
-Each is one line that calls `crate::shelf`. `ShelfView` and `Item` mirror `kaleo_core::shelf` (camelCase already). `src/shelf/types.ts` has the same shapes, plus `thumb`.
-
-| Command | Arguments | Returns | Calls |
+| Command or event | Arguments | Returns | Calls |
 |---|---|---|---|
-| `read_shelf` (async: a sleeping drive can take a moment) | | `ShelfView` | `shelf::view()` |
-| `remove_from_shelf` | `path: String` | | `shelf::remove(&path)` |
-| `clear_shelf` | | | `shelf::clear()` |
-| `drag_from_shelf` | `path: String` | | starts the drag with `shelf::drag_path(&path)` |
+| `shelf_read` (async: a sleeping drive can take a moment) | | `ShelfContents` | `shelf::view()` |
+| `shelf_add` (async) | `paths: Vec<String>` | how many are new | `shelf::add(&paths)` |
+| `shelf_remove` | `path: String` | | `shelf::remove(&path)` |
+| `shelf_clear` | | | `shelf::clear()` |
+| `shelf_drag` | `path: String` | | `shelf::drag(&path)`; returns at once, the drag runs on its own thread |
+| event `ShelfChanged` | | | `start`'s `tell`, to every page that listens |
 
-Event `ShelfChanged` when `start`'s `tell` is called.
+`ShelfContents` has the shape of `ShelfView` in `src/shelf/types.ts`, each image with its `thumb`.
 
-### 4. Three Windows calls (`crates/core/src/win/`)
+In `src/shelf`, each on a `ShelfCore` (`shelfCore.ts`: `read`, `listen`, `add`, `remove`, `clearAll`, `dragOut`):
 
-- **Dropping files on the dock tile.** The dock's window already accepts files. When a drop lands on the shelf's tile, its paths go to `shelf::add(&paths)`. A drop anywhere else on the dock stays what it is today.
-- **Dragging a file out.** An OLE drag (`DoDragDrop`) that carries the one file as `CF_HDROP`, so any app takes it as it would from Explorer. Only `shelf::drag_path` decides which file: a page can't make the dock hand out a file that was not parked.
-- **Thumbnails.** The shell's picture for a path (`IShellItemImageFactory`, 64 px), as a `data:` URL in `Item.thumb`, for images. Without it every file shows its kind's icon, which is how it looks now.
+- `ShelfWidget({ size, core })`: the desktop widget.
+- `ShelfDockTile({ core, frame, onOpen })`: the dock's tile in the shell's frame, labelled "File shelf, 4 files"; a press calls `onOpen`.
+- `ShelfPanel({ core })`: the tile's flyout, 340 wide.
+
+They read the shelf when they are made and again on `ShelfChanged`. Before the first answer they draw nothing.
+
+### 3. Placed in the app
+
+The tester's comparison gave lane 4 the shelf's registry entry, its window and the drop on its tile. They are in, over the lead's and lane 2's files in commits marked for them.
+
+- **The registry entry**: kind `FileShelf`, "File shelf", S, M and L, and it docks. In the library under Files.
+- **The cores** in `src/ipc/core.ts`: one `tauriShelf` for the desktop widget, the dock's tile and the flyout.
+- **The flyout** is one of the dock's panels (the popups' window): a press on the tile opens it above the tile, a press again, Esc or a click elsewhere closes it. Its code is loaded when the tile first opens it. In the panel it is a group, the panel being the dialog.
+- **A drop of files** on the tile in the dock, or on the widget on the desktop, parks them. The app holds the dropped paths for two seconds and tells the window where the drop was; the shelf under it answers "mine" (`shelf_take_dropped`) and the links are kept. The paths never pass through a page. A drop anywhere else on the dock or the desktop stays what it was.
+- **The dock tile's code** is in files of its own (`ShelfDockTile.tsx`, `ShelfTile.tsx`), so the dock loads no widget with it.
+- A shelf on a page with no core behind it (the library's preview has a sample) shows as empty.
+
+### 4. Written, not yet run on Windows: the two Windows calls (`crates/core/src/win/shelf.rs`)
+
+Both are in the same "For the lead" commit as the commands, type-checked and linted for Windows. Neither has run on a real PC.
+
+- **Dragging a file out**: `drag_out(path)`, an OLE drag (`DoDragDrop`) with the shell's own data object for the file, which carries it as `CF_HDROP`, so any app takes it as it would from Explorer. It is offered as a copy or a link, never a move: the file stays where it is whatever takes it. It runs on a thread of its own (`shelf-drag`), never the UI thread, so the app goes on answering for as long as the file is held; OLE is started on that thread and ended when the drag is over. `shelf_drag` returns at once. One drag at a time: a second one asked for while one runs is dropped.
+  - Two guards against a drop nobody meant. If the button is already up when the drag would start, nothing is begun: a drag started then would drop the file at once on whatever lies under the pointer. And while the drag runs, whether the button is still held is read from the mouse itself (`GetAsyncKeyState`), not from the key state Windows passes to the drop source: that one is the dragging thread's own, and a thread made for the drag has never seen the button go down. Nothing is shared with the UI thread.
+  - The button is the mouse's main one: the right one where the user swapped the buttons in Windows (`GetSystemMetrics(SM_SWAPBUTTON)`), since Windows reports a held button by its physical side.
+  - The disk is asked again when the drag is asked for. A file that is gone is not carried, and the pages are told, so its row reads "Moved or deleted".
+  - The command is `shelf_drag(path)`, and the page's `core.dragOut(path)`. Only `shelf::drag_path` decides which file: the path is checked against the shelf, so a page can't make the dock hand out a file that was not parked.
+  - The log says how a drag ended ("taken", "let go or cancelled", "not begun"), never which file.
+- **Thumbnails**: `picture(path, 64)`, the shell's thumbnail for an image (`IShellItemImageFactory`, thumbnails only), as a PNG. `shelf_read` puts it in each image's `thumb` as a `data:` URL, for the first 12 images on the shelf; every other file, and an image the shell has no thumbnail of, shows its kind's icon. The pictures are read off the UI thread and are not kept or written anywhere.
+
+What to look at on its first run: that a drag from the flyout's panel starts while the web view still has the mouse (the page's `dragstart` is cancelled and the command sent; Windows' drag then takes the mouse over), that the page does not think the button is still down afterwards, and that `ui-stalls.log` stays empty across a long drag.
+
+### 5. A file moved or deleted in Explorer
+
+Nothing tells Kaleo when a parked file is moved or deleted, and it does not watch folders. The core asks the disk on every read of the shelf, and the page reads when a face is made, when the shelf changed, when its page comes back into sight, when the pointer comes onto the widget or the flyout (once per coming on; not again while a read is on its way), when the dock tile is pressed, and when a drag is refused because the file is gone. Never on a timer.
+
+### 6. The shelf's file is never written over unread
+
+`shelf.json` is read once at start-up.
+
+- Not there: an empty shelf.
+- There, and it can't be read just now (in use, no access, a slow drive): it is tried again every half second for three seconds, off the UI thread. What is parked meanwhile is kept in memory and joined to it when it is read. Nothing is written meanwhile.
+- Read, and not a shelf this build knows (damaged, or from another version), or still unreadable after the tries: it is moved to `shelf.set-aside-<time>.json` beside it, and the shelf starts empty.
+- If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is. The shelf then says so in one line, "Files you add now won't be kept after a restart.", on M, L and the flyout; S has room for the count only, so there it is the face's name for a screen reader and its tooltip. On M the line takes the room of the second row of files. The view carries it as `notKept`. During the three seconds of tries nothing is said: what is parked then is joined to the list and kept.
+
+## The flyout in the dock's panel: height and keyboard
+
+The same two rules as the bell's list (docs/notifications.md), since both sit in the dock's panel:
+
+- **Height.** The flyout is never taller than the room beside the dock (`--panel-room`). Six rows show and more scroll, as before; on a short screen fewer rows show and the head, the lines and the foot keep their place.
+- **Keyboard.** Opened from the keyboard, the first row's remove button takes the focus once the flyout is loaded; with nothing parked the flyout itself takes it. After a file is removed with its button the focus goes to the button of the row that takes its place (the next, or the one before if it was the last); with no row left, or after Clear all, to the flyout itself. Never to the page. The helpers are in `src/notifications/focus.ts`.
 
 ## Decisions
 

@@ -94,6 +94,8 @@ struct Shown {
     anchor: Anchor,
     /// Its size in physical pixels, once laid out and revealed.
     size: Option<(i32, i32)>,
+    /// Its corners, in DIP: the window is clipped to them.
+    radius_dip: f64,
 }
 
 struct Flyout {
@@ -199,6 +201,24 @@ pub fn show_note(which: &str, title: String, detail: String, anchor: PxRect) {
             anchor,
             NOTE_ROOM_DIP,
         );
+    });
+}
+
+/// What "In use now" needs at most: 256 wide, its title, three rows and
+/// its last line (Figma 462:27415).
+const IN_USE_ROOM_DIP: (f64, f64) = (256.0, 146.0);
+/// Its corners (Figma 462:27415).
+const IN_USE_RADIUS_DIP: f64 = 16.0;
+
+/// The pointer rested on the tray's "in use" dots: which app uses what,
+/// beside `anchor`, the tile in the dock window. Any thread.
+pub fn show_in_use(rows: Vec<crate::ipc::PrivacyRow>, anchor: PxRect) {
+    if rows.is_empty() {
+        return;
+    }
+    let key = format!("{TILE_PREFIX}in-use");
+    on_main(move |flyout| {
+        flyout.show_label(key, FlyoutContent::InUse { rows }, anchor, IN_USE_ROOM_DIP);
     });
 }
 
@@ -441,6 +461,10 @@ impl Flyout {
         };
         self.look_behind(anchor, room, scale, covered);
         self.seq = self.seq.wrapping_add(1);
+        let radius_dip = match content {
+            FlyoutContent::InUse { .. } => IN_USE_RADIUS_DIP,
+            _ => TOOLTIP_RADIUS_DIP,
+        };
         set_shown(Some(FlyoutView {
             seq: self.seq,
             content,
@@ -451,6 +475,7 @@ impl Flyout {
             key,
             anchor,
             size: None,
+            radius_dip,
         });
         popup::veil(self.hwnd);
         // Blur behind the tooltip; none behind the dragged tile.
@@ -502,11 +527,11 @@ impl Flyout {
     }
 
     fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
-        let Some(anchor) = self
+        let Some((anchor, radius_dip)) = self
             .shown
             .as_ref()
             .filter(|shown| shown.seq == seq && shown.size.is_none())
-            .map(|shown| shown.anchor)
+            .map(|shown| (shown.anchor, shown.radius_dip))
         else {
             return;
         };
@@ -537,19 +562,9 @@ impl Flyout {
         let (width, height) = (rect.width(), rect.height());
         match anchor {
             Anchor::Beside(center) => {
-                popup::round(
-                    self.hwnd,
-                    width,
-                    height,
-                    to_px(TOOLTIP_RADIUS_DIP, dock.scale),
-                );
-                self.shadow.show(
-                    self.hwnd,
-                    rect,
-                    TOOLTIP_RADIUS_DIP,
-                    dock.scale,
-                    self.look.dark,
-                );
+                popup::round(self.hwnd, width, height, to_px(radius_dip, dock.scale));
+                self.shadow
+                    .show(self.hwnd, rect, radius_dip, dock.scale, self.look.dark);
                 debug!(
                     seq,
                     ?rect,

@@ -12,6 +12,14 @@ const LONGEST_WAIT: i64 = 60 * MINUTE;
 /// The longest a service can put a widget off, in case of a wild header.
 const LONGEST_ASKED: i64 = 24 * 60 * MINUTE;
 
+/// Whether it is still before `next_ms`, which was set at `set_ms`. Both are
+/// the PC's clock: one that ran ahead and was put right would otherwise
+/// keep a widget waiting for a time that is hours or years away.
+#[must_use]
+pub fn early(now_ms: i64, set_ms: i64, next_ms: i64) -> bool {
+    now_ms < next_ms && now_ms > set_ms - MINUTE
+}
+
 /// How a reading stands, for the widget to say.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Health {
@@ -32,6 +40,8 @@ pub enum Health {
 pub struct Timetable {
     every_ms: i64,
     next_ms: i64,
+    /// When `next_ms` was set.
+    set_ms: i64,
     misses: u32,
     health: Health,
 }
@@ -43,6 +53,7 @@ impl Timetable {
         Self {
             every_ms: every_ms.max(MINUTE / 2),
             next_ms: 0,
+            set_ms: 0,
             misses: 0,
             health: Health::Waiting,
         }
@@ -51,7 +62,7 @@ impl Timetable {
     /// Whether the widget may ask now.
     #[must_use]
     pub fn due(&self, now_ms: i64) -> bool {
-        self.health != Health::SignedOut && now_ms >= self.next_ms
+        self.health != Health::SignedOut && !early(now_ms, self.set_ms, self.next_ms)
     }
 
     /// When it may ask next, ms since 1970.
@@ -88,6 +99,7 @@ impl Timetable {
             }
         };
         self.health = health;
+        self.set_ms = now_ms;
         self.next_ms = now_ms + wait;
     }
 
@@ -164,6 +176,24 @@ mod tests {
         assert_eq!(table.next_ms(), MINUTE);
         table.note(Outcome::Limited(Some(i64::MAX)), 0);
         assert_eq!(table.next_ms(), LONGEST_ASKED);
+    }
+
+    #[test]
+    fn a_clock_that_is_put_right_holds_nothing_up() {
+        const YEAR: i64 = 365 * 24 * 60 * MINUTE;
+        let mut table = Timetable::new(5 * MINUTE);
+        // Asked while the PC's clock was a year ahead.
+        table.note(Outcome::Fresh, YEAR);
+        assert!(!table.due(YEAR + MINUTE));
+        assert!(table.due(MINUTE), "put back");
+        table.note(Outcome::Fresh, MINUTE);
+        assert!(!table.due(2 * MINUTE), "and at its own pace again");
+        assert!(table.due(YEAR), "put ahead");
+        // Windows sets the clock a second or two now and then.
+        assert!(!table.due(MINUTE - 2000));
+        // Signed out stays so, whatever the clock does.
+        table.note(Outcome::SignedOut, YEAR);
+        assert!(!table.due(0));
     }
 
     #[test]

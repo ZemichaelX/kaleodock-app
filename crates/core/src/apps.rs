@@ -60,6 +60,12 @@ impl Identity {
     }
 }
 
+/// Which of `pins` an app's window belongs to: the first, as in the dock.
+#[must_use]
+pub fn pin_of(window: &Identity, pins: &[PinnedApp]) -> Option<usize> {
+    pins.iter().position(|pin| window.belongs_to(&pin.identity))
+}
+
 /// Whether a window's program is the pinned one: the same file, or the
 /// same file name one folder down from it. Apps that update themselves in
 /// place (Figma, Discord, Slack) pin a launcher at `<app>\Figma.exe` that
@@ -297,16 +303,14 @@ fn group(pins: &[PinnedApp], windows: &[OpenWindow], foreground: Option<u64>) ->
         .collect();
     let pinned = apps.len();
     for window in windows {
-        let index = apps[..pinned]
-            .iter()
-            .position(|app| window.identity.belongs_to(&app.identity))
-            .or_else(|| {
-                let key = window.identity.key();
-                apps[pinned..]
-                    .iter()
-                    .position(|app| app.key == key)
-                    .map(|found| found + pinned)
-            });
+        // The pins came first, one each.
+        let index = pin_of(&window.identity, pins).or_else(|| {
+            let key = window.identity.key();
+            apps[pinned..]
+                .iter()
+                .position(|app| app.key == key)
+                .map(|found| found + pinned)
+        });
         let index = index.unwrap_or_else(|| {
             apps.push(DockApp {
                 key: window.identity.key(),

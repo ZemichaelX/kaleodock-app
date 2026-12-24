@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-privacy-open-settings"
+description = "Enables the privacy_open_settings command without any pre-configured scope."
+commands.allow = ["privacy_open_settings"]
+
+[[permission]]
+identifier = "deny-privacy-open-settings"
+description = "Denies the privacy_open_settings command without any pre-configured scope."
+commands.deny = ["privacy_open_settings"]

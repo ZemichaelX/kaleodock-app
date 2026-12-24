@@ -32,6 +32,7 @@
     "shortDescription": "A dock, an Island and Scenes for Windows.",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
     "externalBin": ["binaries/kaleo-watchdog"],
+    "resources": { "wallpapers/": "wallpapers/" },
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {

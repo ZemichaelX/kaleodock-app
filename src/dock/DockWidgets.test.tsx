@@ -55,7 +55,6 @@ function weatherNow(): WeatherView {
   return {
     fahrenheit: true,
     mph: true,
-    updatedMs: hour,
     hours: [0, 1, 2].map((at) => ({
       timeMs: hour + at * 3_600_000,
       temperature: 17.8,
@@ -125,7 +124,12 @@ function fakeCore(dock: number[]) {
       listen: vi.fn(() => Promise.resolve(() => undefined)),
       press: vi.fn(),
     },
-    weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+    weather: {
+      read: vi.fn(() =>
+        Promise.resolve({ value: weatherNow(), updatedMs: Date.now(), health: "good" as const, nextMs: 0 }),
+      ),
+      backOnline: vi.fn(() => Promise.resolve()),
+    },
     online: quietOnlineCore,
     local: {
       takeKeyboard: vi.fn(),

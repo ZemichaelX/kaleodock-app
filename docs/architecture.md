@@ -1157,10 +1157,10 @@ UI asks.
   to the front. The slot uses the Figma Attention state's soft accent glow
   and tinted well, with a wider dot, never an outline: a crisp accent line
   is the keyboard focus ring.
-- **Keyboard and screen readers**: Win+Alt+D focuses the dock
-  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; where
-  Windows keeps Win+Alt+D for its clock, Ctrl+Win+Alt+D, and the log says
-  which). Focus lands on the app in front, else the first app; Tab and the
+- **Keyboard and screen readers**: Ctrl+Win+Alt+D focuses the dock,
+  and Win+Alt+D where Windows doesn't keep it for its clock
+  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; the log
+  says which it got). Focus lands on the app in front, else the first app; Tab and the
   arrow keys move, Enter opens, the menu key or Shift+F10 opens the menu.
   The dock is a landmark named "Kaleo Dock" holding a list named "Apps";
   each app is a button in a list item, named for its app, window count and
@@ -1259,7 +1259,7 @@ idempotent `restore`:
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
 | The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
-| The start hangs: no dock drawn and no license window 20 s after the app started (WebView2 never answers, and the UI thread waits on it for good, KD-065) | The watchdog. The app makes a named event before it starts the watchdog (`Local\KaleoDock.Settled.<pid>.<created>`) and sets it once the dock has drawn or the license window runs instead; the watchdog waits on it beside the app's process handle, without polling. At 20 s it ends the app (exit code 0x4065), restores, and says the same in a message of its own. The slowest start CI measures is about 9 s (elevated, no warm-up). CI: `taskbar-safety.ps1`, a start that hangs where the dock is built (`start-hang`) and one with WebView2 blocked, each after both were killed with the taskbar hidden; the taskbar must be seen within 30 s |
+| The start hangs: no dock drawn and no license window within the start limit (WebView2 never answers, and the UI thread waits on it for good, KD-065) | The watchdog. The app makes a named event before it starts the watchdog (`Local\KaleoDock.Settled.<pid>.<created>`) and sets it once the dock has drawn or the license window runs instead; the watchdog waits on it beside the app's process handle, without polling. The limit is 60 s, counted from when the watchdog begins to watch: the app starts it once it holds the instance lock, so a previous copy (the restart after a license key) has ended by then, and the taskbar is on screen the whole time (KD-122). It is 20 s when the journal says the taskbar is hidden or can't be read (a dock and its watchdog were both killed), as the user has no taskbar meanwhile. At the limit it ends the app (exit code 0x4065), restores, and says the same in a message of its own. One web view took 9 s on a CI runner; each step of a start logs how long it took (`startup mark ... took_ms`). CI: `taskbar-safety.ps1`, a start that hangs where the dock is built (`start-hang`) and one with WebView2 blocked, each after both were killed with the taskbar hidden; the taskbar must be seen within 30 s |
 
 The rules in `taskbar-guard`:
 
@@ -1421,12 +1421,28 @@ and a toast and the Scenes page say so.
 - **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
   which sleeps until a press. They are given back while a full-screen app
   is in front. One that another app has is shown as such in Settings.
+- **An open menu** closes with a switch. "Pin to dock" and "Unpin from dock"
+  are for the Scene the menu was opened in (`scenes::Pins::change_in`), and a
+  click still on its way when the menu goes counts (`kaleo_core::menu::PutAway`).
 - **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
   Game with a full-screen game, until the game closes. A game goes before an
-  app and an app before a time. What was on before is saved
+  app and an app before a time. Of two alike the one that began last wins;
+  their order is saved (`ScenesSettings::began`), so it also does after a
+  restart (KD-118), and what is new at the start began after those. What was
+  on before is saved
   (`ScenesSettings::back`) and comes back after the last reason ends, also
   after a restart. A switch by hand wins until the reason has ended and
-  begun again. One thread sleeps until the dock's list of apps changes or a
+  begun again, also after a restart (KD-109): what it turned down is saved
+  with its reason (`ScenesSettings::turned_down`: the app, the game, or when
+  that day's hours began, `kaleo_core::hours`), counts at the start only
+  while that same reason still holds, and goes from the file once it has
+  ended. An app is known by its program and its AUMID together, with the pins
+  of every place (`scenes::open`): the dock's own key for it depends on the
+  pins that are shown, so it changes with the Scene (KD-117). And whatever a
+  reason does, a Scene that turned itself off doesn't turn itself on again
+  for the same one within a minute (`auto::REST`). One that is gone within
+  ten seconds twice in a row isn't tried again until its reason has been gone
+  for a minute. One thread sleeps until the dock's list of apps changes or a
   full-screen app comes or goes; it looks at the clock, once a minute, only
   while a Scene has a time. A game is one that a store or Windows' own game
   list on this PC knows, or one that Windows says draws the whole screen.

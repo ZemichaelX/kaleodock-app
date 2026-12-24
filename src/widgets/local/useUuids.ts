@@ -3,9 +3,13 @@ import type { LocalCore } from "./core";
 import { settle, useStore } from "./store";
 import { useCopied } from "./useCopied";
 import type { Uuids } from "./uuids";
-import { uuidStore } from "./uuids";
+import { another, uuidStore } from "./uuids";
 
-/** The widget's UUIDs; `copy` puts the one shown on the clipboard and notes when. */
+/**
+ * The widget's UUIDs; `copy` puts the one shown on the clipboard and notes
+ * when. `copyFresh` never gives the same one twice: the dock tile, which has
+ * no New.
+ */
 export function useUuids(id: number, copyText: LocalCore["copyText"], fixed: Uuids | undefined) {
   useState(() => {
     if (fixed === undefined) settle(uuidStore, id);
@@ -18,5 +22,14 @@ export function useUuids(id: number, copyText: LocalCore["copyText"], fixed: Uui
   const copy = () => {
     copyId(uuids.id);
   };
-  return { uuids, set, copy, copied };
+  const copyFresh = () => {
+    if (uuids.copied === null) {
+      copy();
+      return;
+    }
+    const next = another(uuids, Date.now());
+    set(() => next);
+    copyId(next.id);
+  };
+  return { uuids, set, copy, copyFresh, copied };
 }
