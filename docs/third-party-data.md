@@ -2,6 +2,16 @@
 
 What the app carries or fetches that someone else made, and the terms.
 
+## When a service changes its answer
+
+The app has no telemetry, so nobody tells us. `.github/workflows/services.yml` asks each service that needs no sign-in once a day at 04:43 UTC, or by hand, and reads the answers with the app's own code (`crates/core/examples/services.rs`). It goes red with one line that names the service, what is missing and the widgets that show it.
+
+- Asked, one request each and one after the other: MET Norway for New York, the ECB's file, Wikipedia's list for the day, the page of GitHub where a device code is typed, and Netlify's address for the sites, which has to answer that it wants a sign-in. Nothing is tried again, forks ask nothing, and the User-Agent is the app's.
+- Not asked: what needs a sign-in (GitHub's and Netlify's answers themselves), Vercel (hidden), and the feeds, pages, calendars and servers a user adds.
+- The public holidays need no question: they are a list in the app.
+- The answers are kept with the run for 14 days, to see what changed.
+- GitHub runs a schedule from the default branch only, and stops it after 60 days without a commit in a public repository.
+
 ## MET Norway weather (Weather, Hourly forecast, 5-day forecast, UV index, Wind)
 
 - Locationforecast 2.0, `complete`, from api.met.no. Asked only while one of these widgets is on. Widgets that show the same city share one request.

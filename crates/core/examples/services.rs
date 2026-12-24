@@ -143,14 +143,8 @@ fn met(forecast: Option<&Forecast>, answer: Option<&Answer>, now: i64) -> Vec<Mi
         "a temperature no place on Earth has",
     );
     let day = hours.get(..24).unwrap_or(&hours);
-    need(
-        day.iter().all(|hour| {
-            hour.chance
-                .is_some_and(|share| (0.0..=100.0).contains(&share))
-        }),
-        &[K::Weather, K::HourlyForecast, K::FiveDayForecast],
-        "no chance of rain",
-    );
+    // No chance of rain is no miss: MET gives one for few places, and the
+    // widgets then tell how much falls.
     need(
         day.iter()
             .all(|hour| hour.wind.is_some_and(|wind| (0.0..=75.0).contains(&wind))),
@@ -500,4 +494,223 @@ fn main() -> ExitCode {
         }
     }
     code
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 24 December 2026, 06:20 UTC.
+    const NOW: i64 = 1_798_093_200_000;
+
+    fn answer(status: u16, body: &str) -> Answer {
+        Answer {
+            status,
+            headers: vec![
+                ("Expires".into(), "Thu, 24 Dec 2026 06:52:00 GMT".into()),
+                (
+                    "Last-Modified".into(),
+                    "Thu, 24 Dec 2026 06:19:00 GMT".into(),
+                ),
+            ],
+            body: body.into(),
+        }
+    }
+
+    /// 60 hours from `NOW`'s, and then a block every six hours.
+    fn forecast(hour: &str) -> String {
+        let time = |hours: i64| {
+            let (day, hour) = (24 + (6 + hours) / 24, (6 + hours) % 24);
+            // December has 31 days.
+            let (month, year, day) = if day > 31 {
+                (1, 2027, day - 31)
+            } else {
+                (12, 2026, day)
+            };
+            format!("{year}-{month:02}-{day:02}T{hour:02}:00:00Z")
+        };
+        let hours = (0..60).map(|at| {
+            format!(
+                r#"{{"time":"{}","data":{{"instant":{{"details":{{{hour}}}}},"next_1_hours":{{"summary":{{"symbol_code":"cloudy"}},"details":{{"precipitation_amount":0.0}}}}}}}}"#,
+                time(at)
+            )
+        });
+        let blocks = (10..36).map(|at| {
+            format!(
+                r#"{{"time":"{}","data":{{"instant":{{"details":{{"air_temperature":1.0}}}},"next_6_hours":{{"summary":{{"symbol_code":"rain"}},"details":{{"air_temperature_min":0.5,"air_temperature_max":2.0}}}}}}}}"#,
+                time(at * 6)
+            )
+        });
+        let steps: Vec<String> = hours.chain(blocks).collect();
+        format!(r#"{{"properties":{{"timeseries":[{}]}}}}"#, steps.join(","))
+    }
+
+    const WHOLE: &str = r#""air_temperature":4.2,"wind_speed":3.0,"wind_from_direction":310.0,"ultraviolet_index_clear_sky":0.0"#;
+
+    fn told(service: &str, misses: &[Miss]) -> String {
+        if misses.is_empty() {
+            String::new()
+        } else {
+            line(service, misses)
+        }
+    }
+
+    fn weather(body: &str, now: i64) -> String {
+        let answer = answer(200, body);
+        told(
+            "MET Norway",
+            &met(parse(body).ok().as_ref(), Some(&answer), now),
+        )
+    }
+
+    #[test]
+    fn a_whole_forecast_is_no_news() {
+        assert_eq!(weather(&forecast(WHOLE), NOW), "");
+    }
+
+    #[test]
+    fn a_forecast_without_a_part_names_it_and_who_shows_it() {
+        assert_eq!(
+            weather(&forecast(&WHOLE.replace("wind_speed", "wind_mean")), NOW),
+            "MET Norway: no wind (Weather, Wind)"
+        );
+        assert_eq!(
+            weather(&forecast(&WHOLE.replace("index_clear", "clear")), NOW),
+            "MET Norway: no UV index (UV index)"
+        );
+        // Fahrenheit in the summer, or Kelvin.
+        assert!(
+            weather(&forecast(&WHOLE.replace("4.2", "277.3")), NOW)
+                .contains("a temperature no place on Earth has")
+        );
+        assert!(weather(&forecast(WHOLE), NOW + 3 * DAY).contains("no hour for now"));
+        assert!(
+            weather(r#"{"properties":{"series":[]}}"#, NOW).contains("missing field `timeseries`"),
+        );
+        assert!(weather(r#"{"properties":{"timeseries":[]}}"#, NOW).contains("no hour for now"));
+    }
+
+    #[test]
+    fn no_reading_says_what_came_in_its_place() {
+        let line = |answer: Option<Answer>| told("MET Norway", &met(None, answer.as_ref(), NOW));
+        let all = " (Weather, Hourly forecast, 5-day forecast, UV index, Wind)";
+        for (got, what) in [
+            (None, "no answer"),
+            (Some(answer(503, "")), "answered 503"),
+            (Some(answer(301, "")), "answered 301"),
+            (Some(answer(200, " \n")), "an empty answer"),
+            (
+                Some(answer(200, "\n<!DOCTYPE html><html>")),
+                "a web page in place of data",
+            ),
+        ] {
+            assert_eq!(line(got), format!("MET Norway: {what}{all}"));
+        }
+    }
+
+    #[test]
+    fn rates_that_stand_still_or_lose_a_currency_are_told() {
+        let money = |body: &str, now| {
+            let answer = answer(200, body);
+            told(
+                "The ECB",
+                &ecb(rates::read(body).as_ref(), Some(&answer), now),
+            )
+        };
+        let who = " (Exchange rates, Currency converter)";
+        assert_eq!(money(RECORDED, NOW), "", "the last are of the 18th");
+        assert_eq!(
+            money(RECORDED, NOW + 3 * DAY),
+            format!("The ECB: the last rates are of 2026-12-18{who}")
+        );
+        assert_eq!(
+            money(
+                &RECORDED.replacen("currency='TRY'", "currency='TRX'", 1),
+                NOW
+            ),
+            format!("The ECB: no rate any more for TRY{who}")
+        );
+        assert_eq!(
+            money(&RECORDED.replacen("rate='177.31'", "rate='1.7731'", 1), NOW),
+            format!("The ECB: half as much again from one day to the next for JPY{who}")
+        );
+        assert!(money(&RECORDED.replace("rate='", "value='"), NOW).contains("no day with rates"));
+    }
+
+    #[test]
+    fn events_without_years_or_articles_are_told() {
+        let page = "https://en.wikipedia.org/wiki/December_24";
+        let event = |link: &str| Event {
+            year: 1968,
+            text: "Apollo 8 went round the Moon.".into(),
+            link: link.into(),
+        };
+        let line = |events: &[Event]| told("Wikipedia", &wikipedia(Some(events), None, page));
+        let good = event("https://en.wikipedia.org/wiki/Apollo_8");
+        assert_eq!(line(&vec![good.clone(); 5]), "");
+        assert_eq!(
+            line(&vec![good; 3]),
+            "Wikipedia: 3 events for today (On this day)"
+        );
+        assert!(line(&vec![event(page); 5]).contains("no article to open"));
+    }
+
+    #[test]
+    fn a_sign_in_is_there_when_its_page_or_the_door_is() {
+        let page = "https://github.com/login/device";
+        let to = |status: u16, place: &str| Answer {
+            status,
+            headers: vec![("location".into(), place.into())],
+            body: String::new(),
+        };
+        for there in [
+            to(200, ""),
+            to(302, "https://github.com/login?return_to=device"),
+            to(302, "/login?return_to=device"),
+        ] {
+            assert_eq!(sign_in(Some(&there), page), []);
+        }
+        assert_eq!(
+            line("GitHub", &sign_in(Some(&to(404, "")), page)),
+            "GitHub: the page to type the code on answered 404 (GitHub streak, GitHub PRs, GitHub CI, GitHub stars, Build status)"
+        );
+        assert_eq!(
+            sign_in(Some(&to(302, "https://github.com/features")), page).len(),
+            1
+        );
+        assert_eq!(asks_for_a_sign_in(Some(&answer(401, "{}")), NOW), []);
+        assert_eq!(
+            line(
+                "Netlify",
+                &asks_for_a_sign_in(Some(&answer(404, "{}")), NOW)
+            ),
+            "Netlify: the address of the sites answered 404, not that it wants a sign-in (Netlify deploys)"
+        );
+    }
+
+    #[test]
+    fn reads_the_last_of_curls_headers() {
+        let written = "HTTP/1.1 200 Connection established\r\n\r\nHTTP/2 304\r\ndate: Thu, 24 Dec 2026 06:20:00 GMT\r\nexpires: x: y\r\n\r\n";
+        assert_eq!(
+            head(written),
+            Some((
+                304,
+                vec![
+                    ("date".into(), "Thu, 24 Dec 2026 06:20:00 GMT".into()),
+                    ("expires".into(), "x: y".into()),
+                ]
+            ))
+        );
+        assert_eq!(head(""), None);
+    }
+
+    #[test]
+    fn knows_the_day() {
+        let day = |when: &str| http_or_iso_ms(when).and_then(date);
+        assert_eq!(day("2026-12-24T06:20:00Z"), Some((12, 24)));
+        assert_eq!(day("2027-01-01T00:00:00Z"), Some((1, 1)));
+        assert_eq!(day("2027-03-01T23:59:59Z"), Some((3, 1)));
+        assert_eq!(day("2028-02-29T12:00:00Z"), Some((2, 29)));
+        assert_eq!(day("2028-12-31T12:00:00Z"), Some((12, 31)));
+    }
 }
