@@ -12,10 +12,16 @@
 //! that the clock was set. One that stays behind is given the zone by name,
 //! the way a browser's developer tools do. From then on it goes by that
 //! name, and by the next one it is given here.
+//!
+//! The zone belongs to the page process, which all of Kaleo's pages share
+//! (`--process-per-site`), and the page that gave it first holds it: until
+//! that one is gone no other can set another zone, and with it the zone goes
+//! back to the browser's. So the dock's page, there as long as Kaleo is, is
+//! always the first to be given it, whichever page asked.
 
 use kaleo_core::wall;
 use kaleo_core::win::clock;
-use tauri::WebviewWindow;
+use tauri::{Manager, WebviewWindow};
 use tracing::{info, warn};
 use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use windows::Win32::Foundation::FreeLibrary;
@@ -30,7 +36,7 @@ pub fn look(window: &WebviewWindow, seen: &[(u32, i32)], put_right: bool) -> boo
     let right = wall::agrees(seen, clock::shown);
     if !right && put_right {
         if let Some(zone) = name(seen) {
-            put(window, zone);
+            put(turns(window), zone);
         } else {
             warn!(page = window.label(), "a page is in another zone: no name");
         }
@@ -99,9 +105,27 @@ fn by_windows_name(key: &[u16]) -> Option<String> {
         })
 }
 
-fn put(window: &WebviewWindow, zone: String) {
+/// The pages to give a zone to when `asking` is in another, in order: the
+/// dock's, which holds it for all, then the one that asked, which might be in
+/// a page process of its own. In the dock's it is given what it has by then.
+fn turns(asking: &WebviewWindow) -> Vec<WebviewWindow> {
+    let dock = asking
+        .get_webview_window(crate::DOCK_LABEL)
+        .filter(|dock| dock.label() != asking.label());
+    dock.into_iter().chain([asking.clone()]).collect()
+}
+
+/// Gives `zone` to each of `windows`, one after the other; one that can't be
+/// told, as while its page is made anew, doesn't keep the next from it.
+fn put(mut windows: Vec<WebviewWindow>, zone: String) {
+    if windows.is_empty() {
+        return;
+    }
+    let window = windows.remove(0);
     let page = window.label().to_owned();
+    let (others, theirs) = (windows.clone(), zone.clone());
     let told = window.with_webview(move |webview| {
+        let (after, same) = (windows.clone(), zone.clone());
         let asked = HSTRING::from(serde_json::json!({ "timezoneId": zone }).to_string());
         let label = page.clone();
         let done =
@@ -110,6 +134,7 @@ fn put(window: &WebviewWindow, zone: String) {
                     Ok(()) => info!(page = label, zone, "a page was in another zone: put right"),
                     Err(err) => warn!(%err, page = label, zone, "a page stays in another zone"),
                 }
+                put(windows, zone);
                 Ok(())
             }));
         // SAFETY: a COM call on the live controller, on the UI thread where
@@ -122,9 +147,11 @@ fn put(window: &WebviewWindow, zone: String) {
         });
         if let Err(err) = set {
             warn!(%err, page, "a page in another zone could not be told");
+            put(after, same);
         }
     });
     if let Err(err) = told {
         warn!(%err, "a page in another zone could not be told");
+        put(others, theirs);
     }
 }
