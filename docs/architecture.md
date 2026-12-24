@@ -517,6 +517,41 @@ reading, kept at Normal and used, came out at 67, 71.5 and 73.4 MB over
 three runs (commits 6df75f3 and eee3fdf), so the baseline is the middle one,
 71.5 MB, with 8 MB of room for run to run noise.
 
+**What grew since.** One page process for every window (step 6) took this
+reading to 59 to 64 MB on 21 December 2026, with the baseline left at 71.5,
+so the growth after it stayed out of sight until it passed the limit: 80.3 MB
+at d67e98a, in MB by process:
+
+| | 21 Dec, d7be937 | 23 Dec, d67e98a |
+|---|---|---|
+| Pages (renderer) | 20.6 | 30.2 |
+| WebView2 browser | 24.0 | 27.6 |
+| Kaleo Dock | 6.5 | 11.1 |
+| GPU | 6.2 | 6.6 |
+| Watchdog, storage, crash handler | 4.6 | 4.8 |
+
+- **The start-up script was held at two bytes a character.** The browser
+  keeps a page's script as text while the page is open, at one byte a
+  character if all of it is Latin-1. Twelve curly quotes and dashes doubled
+  it, in every window. The build now writes them as escapes
+  (`scripts/one-byte.ts`; `src/built.test.ts` fails on one that isn't).
+  With the dock, the popups and the Island open in Chrome on Linux, the page
+  process went from 34.4 to 32.4 MB (five starts each).
+- **Our own process built what only the bindings need.** At every start it
+  collected the types of all commands (844 KB), which it now leaves to the
+  bindings test: the app takes its commands and its events alone (295 KB).
+- **Tauri kept every permission's description** (545 KB, for as long as the
+  app runs), through its default feature `dynamic-acl`, which is off now.
+  Both are heap bytes counted on Linux, and both had grown with the commands,
+  77 to 305. What each window may call is checked as before.
+- **What the rest is made of:** the bench part `memory-parts` logs our own
+  process's private pages by stacks, modules and other blocks, and each
+  heap's size, at 130 s, after the reading. Performance prints it as
+  `KALEO_MEMORY_PARTS`.
+- **Tried and left out**, in Chrome too: a script per window (1.0 MB, and
+  nothing on top of the above), icons built only when drawn, and leaving out
+  the design tokens the app doesn't use (no change for either).
+
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
   Normal costs about 50 MB of private working set for nothing while the dock

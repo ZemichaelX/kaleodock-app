@@ -29,6 +29,8 @@ use windows::core::w;
 
 use crate::dock::BrowserExtras;
 
+mod parts;
+
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -87,6 +89,9 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
+    /// Logs once what our own process's memory is made of, after CI has read
+    /// how much there is.
+    pub memory_parts: bool,
     /// Switches Do Not Disturb as a change Kaleo makes on its own each time
     /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
     /// that every exit puts such a change back. Nothing in the shipped app
@@ -205,6 +210,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
+            None if part == "memory-parts" => scenario.memory_parts = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
             None if part == "island-hang" => scenario.island_hang = true,
@@ -402,6 +408,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
+    }
+    if scenario.memory_parts {
+        parts::log_once();
     }
     if scenario.quiet_auto {
         start_quiet_cues();
@@ -1156,7 +1165,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1177,6 +1186,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
+                memory_parts: true,
                 quiet_auto: true,
                 recycle_now: true,
                 island_hang: true,
