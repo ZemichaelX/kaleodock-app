@@ -307,7 +307,6 @@ pub mod process {
     use std::time::Duration;
 
     use windows::Win32::Foundation::{FILETIME, HANDLE, STILL_ACTIVE, WAIT_OBJECT_0, WAIT_TIMEOUT};
-    use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
     use windows::Win32::System::Threading::{
         CreateEventW, GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, INFINITE, OpenEventW,
         OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
@@ -423,16 +422,6 @@ pub mod process {
             let result = unsafe { WaitForSingleObject(self.raw(), ms) };
             result == WAIT_OBJECT_0
         }
-    }
-
-    /// How long ago a process created at `created` (100 ns ticks since
-    /// 1601) started.
-    #[must_use]
-    pub fn age(created: u64) -> Duration {
-        // SAFETY: no arguments; it only reads the clock.
-        let now = unsafe { GetSystemTimeAsFileTime() };
-        let now = (u64::from(now.dwHighDateTime) << 32) | u64::from(now.dwLowDateTime);
-        Duration::from_nanos(now.saturating_sub(created).saturating_mul(100))
     }
 
     /// Ends `pid` with `code` if it is still the process created at

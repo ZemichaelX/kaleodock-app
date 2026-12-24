@@ -99,6 +99,9 @@ enum Request {
 pub struct Quiet {
     /// What the quiet thread last found: Kaleo-only quiet until it answers.
     state: Arc<Mutex<QuietView>>,
+    /// The last switch asked for while Windows had not answered the one
+    /// before: sent once it has (KD-106). The last one wins.
+    wanted: Arc<Mutex<Option<(bool, Origin)>>>,
     requests: Option<Sender<Request>>,
 }
 
@@ -112,17 +115,20 @@ impl Quiet {
             pending: true,
             ..QuietView::default()
         }));
+        let wanted = Arc::new(Mutex::new(None));
         let (sender, requests) = channel();
         let shared = Arc::clone(&state);
+        let later = Arc::clone(&wanted);
         let watcher = sender.clone();
         let spawned = std::thread::Builder::new()
             .name("quiet".into())
-            .spawn(move || work(&shared, &requests, &watcher, &changed));
+            .spawn(move || work(&shared, &later, &requests, &watcher, &changed));
         if let Err(err) = &spawned {
             warn!(%err, "quiet: no thread; Kaleo-only quiet");
         }
         Self {
             state,
+            wanted,
             requests: spawned.ok().map(|_| sender),
         }
     }
@@ -139,12 +145,16 @@ impl Quiet {
 
     /// Switches Windows' Do Not Disturb on the quiet thread, or Kaleo-only
     /// quiet here: by hand (the tile) or, for `Origin::Auto`, Kaleo on its
-    /// own. While Windows hasn't answered the last call, the switch is
-    /// dropped: the tile shows it is waiting.
+    /// own. While Windows hasn't answered the last call, the tile shows
+    /// it is waiting, and the switch is kept as the last one wanted: it is
+    /// sent once Windows has answered. Dropped, a moment that ended
+    /// before Windows answered to its beginning left Do Not Disturb on
+    /// for good (KD-106).
     pub fn set(&self, on: bool, origin: Origin) {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if state.pending {
-            info!(on, %origin, "quiet: still waiting for Windows; the switch is dropped");
+            info!(on, %origin, "quiet: still waiting for Windows; the switch is sent after its answer");
+            *self.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((on, origin));
             return;
         }
         if state.windows {
@@ -167,6 +177,7 @@ impl Quiet {
 /// The quiet thread: every call to Windows' setting, in order.
 fn work(
     state: &Mutex<QuietView>,
+    wanted: &Mutex<Option<(bool, Origin)>>,
     requests: &Receiver<Request>,
     watcher: &Sender<Request>,
     changed: &Wake,
@@ -180,6 +191,8 @@ fn work(
     let mut reached = windows;
     let mut watching = reached && watch(watcher);
     let mut backlog = VecDeque::new();
+    // A switch asked for while the start-up read waited.
+    send_wanted(state, wanted, &mut backlog, crate::exiting());
     let mut later = TRY_AGAIN.iter();
     loop {
         let wait = if reached { None } else { later.next().copied() };
@@ -198,14 +211,25 @@ fn work(
             }
             continue;
         }
+        if let (Request::Set(on, origin), true) = (&request, crate::exiting()) {
+            // Waiting in the backlog as the dock began to exit: the exit's
+            // own put-back is the last word.
+            state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+            info!(on, %origin, "quiet: the dock is exiting; a switch is not sent");
+            continue;
+        }
         let call = match request {
             Request::Read => QuietCall::Read,
             Request::Set(on, origin) => QuietCall::Set(on, origin),
         };
         let answer = ask_windows(call, CALL_WAIT);
         if let Request::Set(..) = request {
-            // Answered or given up on: the tile shows Windows' state again.
+            // Answered or given up on: the tile shows Windows' state
+            // again, unless another switch was asked for meanwhile. That
+            // one goes next, and the tile keeps waiting, so nobody is
+            // told a state that is already on its way out.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+            send_wanted(state, wanted, &mut backlog, crate::exiting());
         }
         match answer {
             Ok(answer) => {
@@ -234,6 +258,35 @@ fn work(
         }
         watching = watching || watch(watcher);
         changed();
+    }
+}
+
+/// The switch asked for while Windows had not answered, if there is one:
+/// it is the next call, ahead of what else waits, and the tile shows it
+/// is waiting. With Windows out of reach it switches Kaleo-only quiet.
+/// Once the dock is exiting, a kept switch is dropped: the exit puts back
+/// what Kaleo changed, and a switch sent after that would undo it.
+fn send_wanted(
+    state: &Mutex<QuietView>,
+    wanted: &Mutex<Option<(bool, Origin)>>,
+    backlog: &mut VecDeque<Request>,
+    exiting: bool,
+) {
+    let Some((on, origin)) = wanted.lock().unwrap_or_else(PoisonError::into_inner).take() else {
+        return;
+    };
+    if exiting {
+        info!(on, %origin, "quiet: the dock is exiting; the switch asked for meanwhile is dropped");
+        return;
+    }
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    if state.windows {
+        state.pending = true;
+        backlog.push_front(Request::Set(on, origin));
+        info!(on, %origin, "quiet: the switch asked for meanwhile is sent");
+    } else {
+        state.on = on;
+        info!(on, %origin, "quiet: Kaleo-only quiet switched");
     }
 }
 
@@ -392,22 +445,99 @@ mod tests {
         let (sender, requests) = channel();
         let quiet = Quiet {
             state: Arc::new(Mutex::new(view)),
+            wanted: Arc::new(Mutex::new(None)),
             requests: Some(sender),
         };
         (quiet, requests)
     }
 
+    fn wanted(quiet: &Quiet) -> Option<(bool, Origin)> {
+        *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     #[test]
-    fn a_click_while_waiting_for_windows_is_dropped() {
+    fn a_switch_while_waiting_for_windows_is_kept_and_the_last_one_wins() {
+        // KD-106: dropped, a moment that ended before Windows answered to
+        // its beginning left Do Not Disturb on for good.
         let waiting = QuietView {
             on: false,
-            windows: false,
+            windows: true,
             pending: true,
         };
         let (quiet, requests) = quiet(waiting);
-        quiet.set(true, Origin::Manual);
+        quiet.set(true, Origin::Auto);
+        quiet.set(false, Origin::Auto);
+        // Nothing is shown that Windows hasn't confirmed, and no second
+        // call starts while the first waits.
         assert_eq!(quiet.view(), waiting);
         assert!(requests.try_recv().is_err());
+        assert_eq!(wanted(&quiet), Some((false, Origin::Auto)));
+    }
+
+    #[test]
+    fn the_switch_kept_goes_next_once_windows_has_answered_and_the_tile_keeps_waiting() {
+        let (quiet, _requests) = quiet(QuietView {
+            on: true,
+            windows: true,
+            pending: false,
+        });
+        *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((false, Origin::Auto));
+        let mut backlog = VecDeque::from([Request::Read]);
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        // Ahead of what else waits.
+        assert!(matches!(
+            backlog.front(),
+            Some(Request::Set(false, Origin::Auto))
+        ));
+        assert_eq!(backlog.len(), 2);
+        assert!(
+            quiet.view().pending,
+            "nobody is told a state on its way out"
+        );
+        assert_eq!(wanted(&quiet), None);
+        // Nothing kept: nothing is sent, and the tile shows Windows' state.
+        let mut backlog = VecDeque::new();
+        quiet
+            .state
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .pending = false;
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        assert!(backlog.is_empty());
+        assert!(!quiet.view().pending);
+    }
+
+    #[test]
+    fn a_switch_kept_while_the_dock_exits_is_dropped() {
+        let (quiet, _requests) = quiet(QuietView {
+            on: false,
+            windows: true,
+            pending: false,
+        });
+        *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Auto));
+        let mut backlog = VecDeque::new();
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, true);
+        assert!(
+            backlog.is_empty(),
+            "nothing is sent after the exit's put-back"
+        );
+        assert!(!quiet.view().pending);
+        assert!(!quiet.view().on);
+        assert_eq!(wanted(&quiet), None);
+    }
+
+    #[test]
+    fn with_windows_out_of_reach_the_switch_kept_switches_kaleo_only_quiet() {
+        let (quiet, _requests) = quiet(QuietView {
+            on: false,
+            windows: false,
+            pending: false,
+        });
+        *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Manual));
+        let mut backlog = VecDeque::new();
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        assert!(backlog.is_empty());
+        assert!(quiet.view().on);
     }
 
     #[test]
@@ -427,6 +557,11 @@ mod tests {
         ));
         quiet.set(false, Origin::Auto);
         assert!(requests.try_recv().is_err(), "one switch at a time");
+        assert_eq!(
+            wanted(&quiet),
+            Some((false, Origin::Auto)),
+            "kept for after the answer"
+        );
     }
 
     #[test]

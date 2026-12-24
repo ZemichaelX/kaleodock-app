@@ -36,6 +36,9 @@ export const agenda: AgendaView = {
   name: "Work",
   updatedMs: AGENDA_NOW - 60_000,
   failed: false,
+  health: "good",
+  nextMs: AGENDA_NOW + 15 * 60_000,
+  clockWrong: false,
   events: [
     ...lines.map(([title, startMs, endMs, link = null, guests = []]) => ({
       title,

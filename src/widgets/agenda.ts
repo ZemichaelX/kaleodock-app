@@ -1,5 +1,6 @@
 import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
+import { apart } from "./apart";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
 export const SOON = 30 * 60_000;
@@ -24,11 +25,20 @@ export interface AgendaEvent {
 }
 
 /** Why a pasted calendar link wasn't kept. */
-export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notSaved">;
+export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "notSaved">;
+
+/** Whether the form stays open to say what went wrong. */
+export const isProblem = (answer: LinkAnswer): answer is LinkProblem =>
+  answer === "notLoaded" || answer === "notReached" || answer === "notSaved";
 
 /** What the form says then. */
 export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  // Without a connection nobody can say whether the link is good.
+  if (answer === "notReached")
+    return size === "S"
+      ? "Not reached. Check your internet connection."
+      : "Calendar not reached. Check your internet connection and this PC’s clock.";
   return size === "S"
     ? "That link did not load. Use the secret address that ends in .ics."
     : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
@@ -75,8 +85,8 @@ function over(event: AgendaEvent): number {
 }
 
 /**
- * The event that is on or comes next. All-day events never count: a
- * birthday would be "now" all day.
+ * The event that is on or comes next. An all-day event only counts when no
+ * timed one is left: a birthday would be "now" all day.
  */
 export function nextEvent(
   events: readonly AgendaEvent[],
@@ -84,8 +94,14 @@ export function nextEvent(
 ): AgendaEvent | null {
   let best: AgendaEvent | null = null;
   for (const event of events) {
-    if (event.allDay || over(event) <= now) continue;
-    if (!best || event.startMs < best.startMs) best = event;
+    if (over(event) <= now) continue;
+    if (
+      !best ||
+      (event.allDay === best.allDay
+        ? event.startMs < best.startMs
+        : best.allDay)
+    )
+      best = event;
   }
   return best;
 }
@@ -126,7 +142,7 @@ export function wordsFor(locale: string, hour12: boolean): Words {
   const weekday = new Intl.DateTimeFormat(localesOf(locale), {
     weekday: "long",
   });
-  return { time, weekday: (date) => weekday.format(date) };
+  return { time, weekday: (date) => apart(weekday.format(date)) };
 }
 
 /** "Today", "Tomorrow" or the weekday. */
@@ -143,6 +159,7 @@ export function untilWord(
   event: AgendaEvent,
   now: number,
 ): string {
+  if (event.allDay) return dayWord(words, Math.max(event.startMs, now), now);
   if (event.startMs <= now) return "Now";
   const minutes = Math.ceil((event.startMs - now) / 60_000);
   if (minutes < 60) return `In ${String(minutes)} min`;
@@ -157,6 +174,7 @@ export function untilWord(
 
 /** "22:15 to 23:00", or the start alone when the event has no length. */
 export function span(words: Words, event: AgendaEvent): string {
+  if (event.allDay) return "all day";
   const start = words.time(new Date(event.startMs));
   return event.endMs > event.startMs
     ? `${start} to ${words.time(new Date(event.endMs))}`
@@ -169,6 +187,7 @@ export function freeAfter(
   events: readonly AgendaEvent[],
   event: AgendaEvent,
 ): string {
+  if (event.allDay) return "Nothing with a time this week";
   const end = Math.max(event.endMs, event.startMs);
   const next = events
     .filter((other) => !other.allDay && other.startMs >= end && other !== event)

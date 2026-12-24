@@ -18,7 +18,7 @@ const TOP = 7;
 /** Calendar - Today (Figma 63:1596): what is on and what comes next today. */
 export function TodayWidget(props: AgendaProps) {
   return (
-    <AgendaFrame {...props} icon="calendar" label={props.size === "M" ? "Today" : "Calendar"} name="Calendar, today">
+    <AgendaFrame {...props} icon="calendar" iconSize={props.size === "M" ? 20 : 16} label={props.size === "M" ? "Today" : "Calendar"} name="Calendar, today">
       {(ready) => <Today {...props} {...ready} />}
     </AgendaFrame>
   );
@@ -28,7 +28,7 @@ function Today({ size, calendar, core, events, now, time, days, old, head, chang
   const words = wordsFor(calendar.locale, calendar.hour12);
   const all = eventsOn(events, now);
   const left = all.filter((event) => !isOver(event, now));
-  const number = String(new Date(now).getDate());
+  const number = days.number(now);
   // S and L have the date for a heading.
   const heading = (className: string, date: string, big: string) => (
     <button
@@ -47,23 +47,30 @@ function Today({ size, calendar, core, events, now, time, days, old, head, chang
       <div className="kd-on" data-size={size} data-gap="8">
         {heading("", number, "kd-w-display-l")}
         {first ? (
-          <div className="kd-on-today-s" title={old ?? undefined}>
+          <div className="kd-on-today-s">
             <span className="kd-on-dot8" />
             <span className="kd-on-row-text">
-              <span className="kd-w-title kd-on-lines" data-lines="2">
+              {/* An old calendar says so on a line of the title's. */}
+              <span className={old ? "kd-w-title kd-on-ink kd-on-clip" : "kd-w-title kd-on-lines"} data-lines="2" dir="auto" title={first.title}>
                 {first.title}
               </span>
               <span className="kd-w-label kd-on-quiet kd-on-clip">{todayLine(first, now, time)}</span>
+              {old && <span className="kd-w-caption kd-on-clip">{old}</span>}
             </span>
           </div>
         ) : (
-          <span className="kd-w-label kd-on-wrap">{all.length > 0 ? "Nothing else today" : "Nothing today"}</span>
+          <>
+            <span className="kd-w-label kd-on-wrap">{all.length > 0 ? "Nothing else today" : "Nothing today"}</span>
+            {old && <span className="kd-w-caption">{old}</span>}
+          </>
         )}
       </div>
     );
   }
   if (size === "M") {
-    const next = nextEvent(left, now);
+    // The day itself says when an all-day event is.
+    const soon = nextEvent(left, now);
+    const next = soon?.allDay ? null : soon;
     return (
       <div className="kd-on" data-size={size} data-gap="12">
         {head(old && <span className="kd-w-label kd-on-end">{old}</span>)}
@@ -77,7 +84,7 @@ function Today({ size, calendar, core, events, now, time, days, old, head, chang
             {left.slice(0, 2).map((event) => (
               <div key={`${event.title}-${String(event.startMs)}`} className="kd-on-bar">
                 <span className="kd-on-row-text">
-                  <span className="kd-w-title kd-on-clip">{event.title}</span>
+                  <span className="kd-w-title kd-on-clip" dir="auto">{event.title}</span>
                   <span className="kd-w-label kd-on-quiet kd-on-clip">
                     {event.allDay ? "All day" : span(words, event)}
                   </span>
@@ -103,7 +110,7 @@ function Today({ size, calendar, core, events, now, time, days, old, head, chang
   const whole = all.filter((event) => event.allDay);
   return (
     <div className="kd-on" data-size={size}>
-      <div className="kd-on-foot" data-top="">
+      <div className="kd-on-foot">
         {heading("kd-on-date-l", days.date(now), "kd-w-display-s")}
         <Chip icon="calendar">
           {old ?? (all.length === 0 ? "Nothing today" : `${String(all.length)} ${plural(all.length, "event")}`)}
@@ -184,7 +191,7 @@ function Timeline({
               >
                 {!on && <span className="kd-on-dot8" />}
                 <span className="kd-on-row-text">
-                  <span className="kd-w-title kd-on-clip">{event.title}</span>
+                  <span className="kd-w-title kd-on-clip" dir="auto">{event.title}</span>
                   {(lanes === 1 || height >= 40) && <span className="kd-w-label kd-on-clip">{label(event)}</span>}
                 </span>
                 {link !== null && (

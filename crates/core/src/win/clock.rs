@@ -65,6 +65,16 @@ pub fn minutes_now() -> u32 {
     u32::from(now.wHour) * 60 + u32::from(now.wMinute)
 }
 
+/// Local time now in minutes since the start of 1970, for
+/// [`crate::hours::began`].
+pub fn local_minutes() -> u32 {
+    // SAFETY: no arguments; returns the time by value.
+    let now = unsafe { GetLocalTime() };
+    let days = crate::ical::days_from_civil(now.wYear.into(), now.wMonth.into(), now.wDay.into());
+    // Only a clock set before 1970 isn't one.
+    u32::try_from(days * 1440).unwrap_or(0) + u32::from(now.wHour) * 60 + u32::from(now.wMinute)
+}
+
 /// The text a Windows call wrote, `written` counting its NUL.
 fn text(buffer: &[u16], written: i32) -> Option<String> {
     let length = usize::try_from(written).ok()?.checked_sub(1)?;

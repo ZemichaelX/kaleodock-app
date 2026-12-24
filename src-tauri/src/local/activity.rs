@@ -38,6 +38,8 @@ pub struct Nudge {
     pub every: i64,
     /// Milliseconds away that start it again.
     pub rest: i64,
+    /// Sounds again after each further `every` without that rest (Stand up).
+    pub again: bool,
     /// How long the pause it asks for is. After that it sounds again and
     /// starts over by itself (Eye rest). 0 waits for the user.
     pub lasts: i64,
@@ -136,11 +138,15 @@ impl Log {
             Some((at, until)) if at >= since => until,
             _ => since + nudge.every,
         };
-        if due <= now {
-            (Some(due), None)
-        } else {
-            (None, Some(due))
+        if due > now {
+            return (None, Some(due));
         }
+        if !nudge.again {
+            return (Some(due), None);
+        }
+        let every = nudge.every.max(MINUTE);
+        let slot = due + (now - due) / every * every;
+        (Some(slot), Some(slot + every))
     }
 
     /// The widgets with a nudge that is due and hasn't sounded. Nobody away
@@ -372,6 +378,7 @@ mod tests {
         Nudge {
             every: every * MINUTE,
             rest: rest * MINUTE,
+            again: false,
             lasts: 0,
             from: 0,
             snoozed: None,
@@ -432,6 +439,55 @@ mod tests {
         // The page tells it again; it stays quiet.
         log.set(7, Some(nudge(50, 5)), 0);
         assert_eq!(log.turn(151 * MINUTE, 0), []);
+    }
+
+    /// Stand up: "every hour", also for who sits on through the first one.
+    #[test]
+    fn one_that_comes_again_does_so_until_a_rest() {
+        let mut log = Log::default();
+        let from = 100 * MINUTE - 1_000;
+        let stand = Nudge {
+            again: true,
+            ..nudge(60, 2)
+        };
+        let slot = |minutes: i64| Some(from + minutes * MINUTE);
+        log.set(4, Some(stand), 0);
+        work(&mut log, 100, 160);
+        assert_eq!(
+            log.sounds(&stand, from + 60 * MINUTE),
+            (slot(60), slot(120))
+        );
+        let due = log.turn(160 * MINUTE, 0);
+        assert_eq!(due.len(), 1);
+        log.sounded.extend(due);
+        work(&mut log, 160, 219);
+        assert_eq!(log.turn(219 * MINUTE, 0), []);
+        work(&mut log, 219, 220);
+        let due = log.turn(220 * MINUTE, 0);
+        assert_eq!(due.len(), 1);
+        log.sounded.extend(due);
+        // A stand: the hour starts over.
+        away(&mut log, 220, 224);
+        work(&mut log, 224, 281);
+        assert_eq!(log.turn(281 * MINUTE, 0), []);
+        work(&mut log, 281, 285);
+        assert_eq!(log.turn(285 * MINUTE, 0).len(), 1);
+    }
+
+    #[test]
+    fn a_snooze_moves_the_ones_after_it_too() {
+        let mut log = Log::default();
+        work(&mut log, 100, 160);
+        let stand = Nudge {
+            again: true,
+            snoozed: Some((160 * MINUTE, 170 * MINUTE)),
+            ..nudge(60, 2)
+        };
+        assert_eq!(log.sounds(&stand, 165 * MINUTE), (None, Some(170 * MINUTE)));
+        assert_eq!(
+            log.sounds(&stand, 171 * MINUTE),
+            (Some(170 * MINUTE), Some(230 * MINUTE))
+        );
     }
 
     #[test]

@@ -17,6 +17,8 @@
 //! - [`rates`]: the European Central Bank's exchange rates.
 //! - [`key`]: an account that is one key, pasted or handed over.
 //! - [`deploys`], [`vercel`] and [`netlify`]: the two deploy widgets.
+//! - [`met`]: the weather, from MET Norway.
+//! - [`time`]: whether the PC's clock is wrong.
 //! - [`history`]: what happened on a day, from Wikipedia.
 //! - [`ping`]: how long a server takes to answer, and `icmp`, which asks.
 //! - [`meeting`]: the call link in a calendar event.
@@ -42,6 +44,7 @@ pub mod key;
 pub mod kinds;
 pub mod link;
 pub mod meeting;
+pub mod met;
 pub mod netlify;
 pub mod obs;
 pub mod obs_follow;
@@ -51,6 +54,7 @@ pub mod page;
 pub mod ping;
 pub mod poll;
 pub mod rates;
+pub mod time;
 pub mod vercel;
 #[cfg(windows)]
 pub mod windows;

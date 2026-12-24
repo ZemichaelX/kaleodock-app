@@ -25,7 +25,7 @@ function Large({ view, now, old, words, head }: Ready) {
   const { line, area } = curvePath(
     shown.map((hour) => hour.temperature ?? 0),
     258,
-    92,
+    96,
     LEAST,
   );
   return (
@@ -34,8 +34,8 @@ function Large({ view, now, old, words, head }: Ready) {
       <svg
         className="kd-on-curve kd-on-curve-mid"
         width={258}
-        height={92}
-        viewBox="0 0 258 92"
+        height={96}
+        viewBox="0 0 258 96"
         role="img"
         aria-label={`Between ${degrees(lowest, fahrenheit)} and ${degrees(highest, fahrenheit)} in the next 10 hours`}
       >

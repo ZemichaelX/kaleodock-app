@@ -54,9 +54,11 @@ function Large({ view, now, hour, old, words, head }: Ready) {
         ))}
       </span>
       <Credit>
-        {old ??
+        <span className="kd-w-label">
+          {old ??
           (coldest &&
             `Coldest ${coldest.start <= now ? "today" : `on ${words.longDay(new Date(coldest.start))}`}, ${degrees(coldest.min, fahrenheit)}`)}
+        </span>
       </Credit>
     </div>
   );

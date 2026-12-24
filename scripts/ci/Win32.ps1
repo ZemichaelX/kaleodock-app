@@ -425,6 +425,12 @@ function Invoke-MenuItem([string]$Name) {
     if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
     $x = [int]($r.X + $r.Width / 2)
     $y = [int]($r.Y + $r.Height / 2)
+    # Off the screen, the pointer would stop at its edge and click another
+    # row there, without a word (the update path's first run did).
+    $left = [KaleoCi.Native]::GetSystemMetrics(76); $top = [KaleoCi.Native]::GetSystemMetrics(77)
+    if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
+        throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+    }
     Move-Pointer $x $y
     Start-Sleep -Milliseconds 150
     Send-Click $x $y

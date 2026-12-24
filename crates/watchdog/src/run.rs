@@ -16,7 +16,7 @@ use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
     COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
-    START_LIMIT, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
+    START_LIMIT, START_LIMIT_TASKBAR_HIDDEN, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
@@ -246,9 +246,9 @@ fn watch(pid: u32, created: u64) -> ExitCode {
         );
     };
     if let Some(settled) = Settled::open(pid, created) {
-        let left = START_LIMIT.saturating_sub(process::age(created));
-        if app.wait_until_settled(&settled, left) == Waited::TimedOut {
-            return end_hung_start(&app, pid, created);
+        let limit = start_limit(JournalStore::in_dir(&paths::data_dir()).read());
+        if app.wait_until_settled(&settled, limit) == Waited::TimedOut {
+            return end_hung_start(&app, pid, created, limit);
         }
     }
     if !app.wait_for_exit() {
@@ -275,15 +275,29 @@ fn watch(pid: u32, created: u64) -> ExitCode {
 /// less): the log and Windows' own records then say who ended it.
 const HUNG_START_CODE: u32 = 0x0000_4065;
 
-/// The app has run for [`START_LIMIT`] with no dock drawn and no license
+/// How long this start may take ([`START_LIMIT`]), counted from now: the
+/// app starts its watchdog once it holds the instance lock, so any earlier
+/// copy has ended. Shorter when a journal says the taskbar is hidden, or
+/// can't say: then the user has no taskbar while this start runs.
+fn start_limit(journal: JournalRead) -> Duration {
+    match journal {
+        JournalRead::Missing => START_LIMIT,
+        JournalRead::Valid(journal) if journal.restored => START_LIMIT,
+        JournalRead::Valid(_) | JournalRead::Corrupt | JournalRead::Unreadable => {
+            START_LIMIT_TASKBAR_HIDDEN
+        }
+    }
+}
+
+/// The app has run for its start limit ([`start_limit`]) with no dock drawn and no license
 /// window (KD-065): WebView2 never answered, and the UI thread waits on it
 /// for good. Ends the app, restores the taskbar a copy before it may have
 /// left hidden, and says so once it is back. The message waits for OK in
 /// this process, never the app's: the app's UI thread is the one stuck.
-fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64) -> ExitCode {
+fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64, limit: Duration) -> ExitCode {
     let reason = format!(
         "the dock hadn't drawn {} s after its start",
-        START_LIMIT.as_secs()
+        limit.as_secs()
     );
     if process::end(pid, created, HUNG_START_CODE) {
         log(&format!("{reason}; ended it"));
@@ -732,5 +746,34 @@ fn print_status() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taskbar_guard::Journal;
+
+    #[test]
+    fn a_start_with_the_taskbar_on_screen_gets_the_long_limit() {
+        assert_eq!(start_limit(JournalRead::Missing), START_LIMIT);
+        assert_eq!(
+            start_limit(JournalRead::Valid(Journal::restored(false))),
+            START_LIMIT
+        );
+        assert_eq!(START_LIMIT.as_secs(), 60);
+    }
+
+    #[test]
+    fn a_start_with_the_taskbar_left_hidden_gets_the_short_limit() {
+        for read in [
+            JournalRead::Valid(Journal::new(false)),
+            JournalRead::Valid(Journal::new(true)),
+            JournalRead::Corrupt,
+            JournalRead::Unreadable,
+        ] {
+            assert_eq!(start_limit(read), START_LIMIT_TASKBAR_HIDDEN, "{read:?}");
+        }
+        assert_eq!(START_LIMIT_TASKBAR_HIDDEN, Duration::from_secs(20));
     }
 }

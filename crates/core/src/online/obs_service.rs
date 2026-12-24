@@ -16,7 +16,7 @@ use super::obs::{
 };
 use super::obs_follow::{Follower, Longest, Shelf};
 use super::obs_track::{Sample, Track, rate};
-use super::poll::Health;
+use super::poll::{Health, early};
 use super::{Host, Vault};
 
 /// The entry in Credential Manager: `KaleoDock/obs/server`.
@@ -332,13 +332,13 @@ impl Obs {
     pub fn status(&'static self) -> Reading<Status> {
         let (reading, ended) = self.with(|state| {
             let now = self.clock.now_ms();
-            state.asked_ms = now;
+            let asked_ms = std::mem::replace(&mut state.asked_ms, now);
             if state.account != Account::In {
                 let mut reading = state.reading.clone();
                 reading.health = Health::SignedOut;
                 return (reading, false);
             }
-            if now < state.reading.next_ms {
+            if early(now, asked_ms, state.reading.next_ms) {
                 return (state.reading.clone(), false);
             }
             let ended = match self.look(state, now) {
@@ -524,7 +524,9 @@ impl Obs {
             loop {
                 self.clock.sleep_ms(CHECK_MS);
                 let gone = self.with(|state| {
-                    let left = self.clock.now_ms() - state.asked_ms >= LEFT_MS;
+                    // Before it, too: the PC's clock was put back.
+                    let since = self.clock.now_ms() - state.asked_ms;
+                    let left = !(0..LEFT_MS).contains(&since);
                     if left && let Some(link) = state.link.take() {
                         link.close();
                     }
@@ -979,6 +981,11 @@ mod tests {
         assert_eq!(bench.fake.times("GetVideoSettings"), 1);
         // The stream key is in this answer, so it is never asked for.
         assert_eq!(bench.fake.times("GetStreamServiceSettings"), 0);
+        // The PC's clock was put back: at once, and then at its pace again.
+        bench.pass(-3 * 3_600_000);
+        bench.obs.status();
+        bench.obs.status();
+        assert_eq!(bench.fake.times("GetStreamStatus"), 3);
         Ok(())
     }
 

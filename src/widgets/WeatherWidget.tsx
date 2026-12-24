@@ -8,7 +8,11 @@ import type {
   WeatherView,
   WidgetSize,
 } from "../ipc/bindings";
-import { localesOf, shortTimeFormatter } from "../tray/clock";
+import { localesOf } from "../tray/clock";
+import { useOnline } from "./online/core";
+import type { Reading } from "./online/core";
+import { missing, stale } from "./online/words";
+import { useMinute } from "./useMinute";
 import type { Place } from "./weather";
 import {
   current,
@@ -20,11 +24,14 @@ import {
   sky,
   today,
   upcoming,
+  hourFormatter,
 } from "./weather";
 
 /** What the Weather widget asks of the core. */
 export interface WeatherCore {
-  read: (latitude: number, longitude: number) => Promise<WeatherView | null>;
+  read: (latitude: number, longitude: number) => Promise<Reading<WeatherView>>;
+  /** Windows is back on the network. */
+  backOnline: () => Promise<unknown>;
   search: (query: string) => Promise<CityView[]>;
   /** The widgets window takes the keyboard, so the search field gets the typing. */
   takeKeyboard: () => void;
@@ -35,64 +42,25 @@ interface WeatherWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
   core: WeatherCore;
-  /** For tests and the design shots: a fixed place, reading and time. */
-  place?: Place;
-  weather?: WeatherView | null;
+  /** For tests and the design shots. */
   now?: number;
 }
 
-/** How often a forecast is asked for while the widget can be seen; the dock asks MET less often. */
-const EVERY = 10 * 60_000;
-/** Again after nothing came back. */
-const RETRY = 30_000;
-
-interface Reading {
-  place: Place;
-  view: WeatherView | null;
-  at: number;
-  tried: boolean;
+/** The forecast for the place, asked for again when MET's answer runs out. */
+export function useWeather(
+  core: Pick<WeatherCore, "read" | "backOnline">,
+  place: Place,
+): Reading<WeatherView> | null {
+  const read = useMemo(() => () => core.read(place.latitude, place.longitude), [core, place]);
+  return useOnline(read, core.backOnline);
 }
 
-/**
- * The forecast for the place: read when the place changes, then every 10
- * minutes while the widgets can be seen, sooner after a miss. No timer
- * while hidden.
- */
-export function useWeather(
-  core: Pick<WeatherCore, "read">,
-  place: Place,
-  fixed: WeatherView | null | undefined,
-): Reading | null {
-  const [reading, setReading] = useState<Reading | null>(null);
-  useEffect(() => {
-    if (fixed !== undefined) return undefined;
-    let live = true;
-    let timer: number | undefined;
-    const go = () => {
-      window.clearTimeout(timer);
-      timer = undefined;
-      if (document.visibilityState !== "visible") return;
-      void core.read(place.latitude, place.longitude).then((view) => {
-        if (!live) return;
-        setReading((was) => ({
-          place,
-          view: view ?? (was?.place === place ? was.view : null),
-          at: Date.now(),
-          tried: true,
-        }));
-        timer = window.setTimeout(go, view ? EVERY : RETRY);
-      });
-    };
-    go();
-    document.addEventListener("visibilitychange", go);
-    return () => {
-      live = false;
-      window.clearTimeout(timer);
-      document.removeEventListener("visibilitychange", go);
-    };
-  }, [core, place, fixed]);
-  if (fixed !== undefined) return { place, view: fixed, at: 0, tried: true };
-  return reading?.place === place ? reading : null;
+/** What stands in for the forecast: it is on its way, or why it isn't. */
+export function noWeather(reading: Reading<WeatherView> | null): string {
+  if (reading?.value && reading.clockWrong) return "This PC's clock is wrong, so there is no hour to show.";
+  return reading === null || reading.health === "waiting" || reading.health === "good"
+    ? "Reading the weather"
+    : missing("MET Norway", reading);
 }
 
 /** The city search (no Figma state): a field and the cities that match, from the list in the app. The forecast widgets use it too. */
@@ -227,24 +195,15 @@ export function WeatherWidget({
   size,
   calendar,
   core,
-  place: fixedPlace,
-  weather,
   now: fixedNow,
 }: WeatherWidgetProps) {
-  const [stored, setStored] = useState<Place>(
-    () => fixedPlace ?? loadPlace(id),
-  );
-  const place = fixedPlace ?? stored;
+  const [place, setPlace] = useState<Place>(() => loadPlace(id));
   const [picking, setPicking] = useState(false);
-  const reading = useWeather(core, place, weather);
-  const now = fixedNow ?? reading?.at ?? 0;
+  const reading = useWeather(core, place);
+  const now = useMinute(fixedNow);
   const time = useMemo(
     () =>
-      shortTimeFormatter({
-        locale: calendar.locale,
-        hour12: calendar.hour12,
-        seconds: false,
-      }),
+      hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
     [calendar.locale, calendar.hour12],
   );
   const weekday = useMemo(
@@ -261,7 +220,7 @@ export function WeatherWidget({
           room={size === "S" ? 2 : size === "M" ? 3 : 6}
           onPick={(next) => {
             savePlace(id, next);
-            setStored(next);
+            setPlace(next);
             setPicking(false);
           }}
           onCancel={() => {
@@ -272,7 +231,7 @@ export function WeatherWidget({
     );
   }
 
-  const view = reading?.view ?? null;
+  const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const fahrenheit = view?.fahrenheit ?? false;
   const city = (glyph: IconName, px: IconSize) => (
@@ -289,20 +248,19 @@ export function WeatherWidget({
     </button>
   );
 
-  if (!view || !hour) {
+  if (!reading || !view || !hour) {
     return (
       <div className="kd-weather" data-size={size} data-quiet="">
         {city("map-pin", 16)}
-        <span className="kd-weather-wait kd-w-label">
-          {reading?.tried
-            ? "Weather not reached. Trying again soon."
-            : "Reading the weather"}
+        <span className="kd-weather-wait kd-w-label" role="status">
+          {noWeather(reading)}
         </span>
       </div>
     );
   }
 
   const { icon, words } = sky(hour.symbol);
+  const old = stale(reading, now);
   const day = today(view, now);
   const highLow = day
     ? `H ${degrees(day.max, fahrenheit)}  L ${degrees(day.min, fahrenheit)}`
@@ -317,7 +275,11 @@ export function WeatherWidget({
             {degrees(hour.temperature ?? 0, fahrenheit)}
           </span>
           <span className="kd-w-label kd-weather-words">{words}</span>
-          <span className="kd-w-label kd-weather-hl">{highLow}</span>
+          {old ? (
+            <span className="kd-w-caption kd-weather-old">{old}</span>
+          ) : (
+            <span className="kd-w-label kd-weather-hl">{highLow}</span>
+          )}
         </span>
       </div>
     );
@@ -326,7 +288,10 @@ export function WeatherWidget({
   if (size === "M") {
     return (
       <div className="kd-weather" data-size="M">
-        {city("map-pin", 16)}
+        <span className="kd-weather-head">
+          {city("map-pin", 16)}
+          {old && <span className="kd-w-caption kd-weather-old">{old}</span>}
+        </span>
         <span className="kd-weather-body">
           <span className="kd-weather-now">
             <span className="kd-w-display-l">
@@ -429,7 +394,8 @@ export function WeatherWidget({
         <span>{rainLine(view, now, time)}</span>
       </span>
       <span className="kd-weather-credit kd-w-caption">
-        Weather: MET Norway
+        <span className="kd-weather-old">{old}</span>
+        <span>Weather: MET Norway</span>
       </span>
     </div>
   );

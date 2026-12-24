@@ -1,5 +1,6 @@
 import type { AgendaView, LinkAnswer, MixView } from "../../ipc/bindings";
 import type { NotificationsCore } from "../../notifications/widgetCore";
+import type { ShelfCore } from "../../shelf/shelfCore";
 import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
@@ -37,6 +38,8 @@ export interface Nudge {
   every: number;
   /** Minutes away that start it again. */
   rest: number;
+  /** Sounds again after each further `every` without that rest. */
+  again: boolean;
   /** Seconds of the pause it asks for, after which it starts over by itself; 0 waits for the user. */
   lasts: number;
   /** The last one the user took by hand, or 0. */
@@ -825,6 +828,8 @@ export interface LocalCore {
   oneShot?: (act: OneShot) => Promise<boolean>;
   emptyBin?: () => void;
   clips?: ClipsCore;
+  /** The File shelf (src/shelf): links to files parked for later. */
+  shelf?: ShelfCore;
   /** Whether the microphone is off for every app; null inside without one. */
   mic?: {
     read: () => Promise<{ muted: boolean | null }>;

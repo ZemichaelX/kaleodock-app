@@ -857,7 +857,11 @@ impl DockController {
                     self.place();
                 }
             }
-            ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::DisplayChanged => {
+                self.place();
+                // A screen that is back gets its own wallpaper.
+                crate::wallpapers::screens_changed();
+            }
             ShellEvent::FullscreenApp(true) if !kaleo_core::win::cover::shell_sees_fullscreen() => {
                 // Owner's PC on 5b3b640: after Windows took a Win+T, a
                 // plain window covered the dock until a display change
@@ -902,6 +906,8 @@ impl DockController {
                 self.place();
                 // A Keep awake whose time ran out while the PC slept ends now.
                 crate::keep_awake::check();
+                // A wallpaper that was due meanwhile comes up now.
+                crate::wallpapers::woke();
                 // And a moment that began or ended meanwhile is seen now.
                 crate::moments::woke();
             }

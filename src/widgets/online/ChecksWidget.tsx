@@ -198,7 +198,7 @@ function Face({ id, size, core, now: fixed, openAccount }: GithubWidgetProps & {
         >
           <span className="kd-w-display-s kd-on-clip">{`Run ${number} on ${repo.branch}`}</span>
           <span className="kd-on-parts kd-w-label">
-            <span className="kd-on-clip">{run.title}</span>
+            <span className="kd-on-clip" dir="auto">{run.title}</span>
             <span>{ran}</span>
           </span>
         </button>
