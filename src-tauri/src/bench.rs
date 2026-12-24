@@ -147,6 +147,10 @@ pub struct Scenario {
     /// full-screen app opened, and stays on top of it, so CI can check that
     /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
     pub fullscreen_ignored: bool,
+    /// `shell=<name>`: Windows' word on what the user is doing, given in
+    /// place of its own (`kaleo_core::cover::ShellState::from_name`), so
+    /// each answer can be tried: the runners always say quiet time.
+    pub shell: Option<kaleo_core::cover::ShellState>,
     /// `glass-anyway`: the surfaces are glass, with Windows' blur behind
     /// the popups, even where only Microsoft's basic graphics adapters are
     /// listed and the app itself goes solid (KD-071). For CI on Windows
@@ -222,6 +226,9 @@ pub fn parse(spec: &str) -> Scenario {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
+            Some(("shell", name)) => {
+                scenario.shell = kaleo_core::cover::ShellState::from_name(name);
+            }
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
@@ -419,6 +426,14 @@ const ISLAND_H: i32 = 80;
 pub fn start(app: &AppHandle) {
     let scenario = scenario();
     info!(?scenario, "bench scenario");
+    #[cfg(windows)]
+    if let Some(state) = scenario.shell {
+        info!(
+            state = state.name(),
+            "bench: Windows' word on full screen is given"
+        );
+        kaleo_core::win::cover::answer_as(Some(state));
+    }
     for index in 0..scenario.extra_webviews {
         let built = crate::surfaces::build(
             crate::surfaces::builder(
@@ -1255,7 +1270,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1289,6 +1304,7 @@ mod tests {
                 saver_cue: true,
                 start_hang: true,
                 fullscreen_ignored: true,
+                shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
                 windows_tray: true,

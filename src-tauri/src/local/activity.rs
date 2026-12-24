@@ -280,24 +280,11 @@ fn busy() -> bool {
     full_screen() || microphone_in_use()
 }
 
-/// A film, a game or a presentation fills the screen.
+/// A film, a game or a presentation fills the screen, by Windows' word
+/// (quiet time, a new account's first hour, says nothing).
 #[cfg(windows)]
 pub(super) fn full_screen() -> bool {
-    use windows::Win32::UI::Shell::{
-        QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN,
-        SHQueryUserNotificationState,
-    };
-
-    // SAFETY: takes no arguments.
-    let state = unsafe { SHQueryUserNotificationState() };
-    state.is_ok_and(|state| {
-        [
-            QUNS_BUSY,
-            QUNS_PRESENTATION_MODE,
-            QUNS_RUNNING_D3D_FULL_SCREEN,
-        ]
-        .contains(&state)
-    })
+    kaleo_core::win::cover::shell_sees_fullscreen()
 }
 
 #[cfg(not(windows))]

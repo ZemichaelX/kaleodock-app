@@ -244,6 +244,136 @@ impl Rest {
     }
 }
 
+/// Windows' own word on what the user is doing
+/// (`SHQueryUserNotificationState`), for the whole PC, not one screen.
+///
+/// The CI runners always say [`QuietTime`](Self::QuietTime) (a new
+/// account's first hour), and Microsoft says a full-screen app still makes
+/// it answer busy then: so on the runners Windows didn't count a borderless
+/// window, a browser video or a topmost one as full screen (KD-211), and
+/// what a normal PC says is not known yet. The dock's own look at the
+/// windows decides; this word only adds to it. Every answer can be given by
+/// a test build (`shell=<name>`, see [`ShellState::from_name`]), so what
+/// each caller does with each answer is tested, not only the runner's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellState {
+    /// The call failed.
+    NoAnswer,
+    /// A screen saver runs, the PC is locked, or users are switching.
+    NotPresent,
+    /// An app has the screen in full screen (not Direct3D).
+    Busy,
+    /// A Direct3D app has the screen in exclusive full screen.
+    Direct3d,
+    /// Presentation settings are on.
+    Presentation,
+    /// Nothing of the above.
+    AcceptsNotifications,
+    /// The first hour after a new account first signed in, with no
+    /// full-screen app.
+    QuietTime,
+    /// A Windows Store app is in front (Windows 8's kind).
+    App,
+    /// A value Windows added after this was written.
+    Unknown,
+}
+
+impl ShellState {
+    /// Every answer, for tests that go through them all.
+    pub const ALL: [Self; 9] = [
+        Self::NoAnswer,
+        Self::NotPresent,
+        Self::Busy,
+        Self::Direct3d,
+        Self::Presentation,
+        Self::AcceptsNotifications,
+        Self::QuietTime,
+        Self::App,
+        Self::Unknown,
+    ];
+
+    /// From the call's value (`QUNS_*`, 1 to 7).
+    #[must_use]
+    pub fn from_value(value: i32) -> Self {
+        match value {
+            1 => Self::NotPresent,
+            2 => Self::Busy,
+            3 => Self::Direct3d,
+            4 => Self::Presentation,
+            5 => Self::AcceptsNotifications,
+            6 => Self::QuietTime,
+            7 => Self::App,
+            _ => Self::Unknown,
+        }
+    }
+
+    /// Whether Windows says an app has the screen: a full-screen app, a
+    /// Direct3D game or a presentation.
+    #[must_use]
+    pub fn fullscreen(self) -> bool {
+        matches!(self, Self::Busy | Self::Direct3d | Self::Presentation)
+    }
+
+    /// Whether a game draws the whole screen itself.
+    #[must_use]
+    pub fn game(self) -> bool {
+        self == Self::Direct3d
+    }
+
+    /// By name, for the log.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::NoAnswer => "no answer",
+            Self::NotPresent => "not present",
+            Self::Busy => "busy (full screen)",
+            Self::Direct3d => "Direct3D full screen",
+            Self::Presentation => "presentation",
+            Self::AcceptsNotifications => "accepts notifications",
+            Self::QuietTime => "quiet time",
+            Self::App => "an app's own",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// The test build's word for an answer: `none`, `not-present`, `busy`,
+    /// `d3d`, `presentation`, `accepts`, `quiet`, `app`, `unknown`.
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|state| state.short() == name)
+    }
+
+    fn short(self) -> &'static str {
+        match self {
+            Self::NoAnswer => "none",
+            Self::NotPresent => "not-present",
+            Self::Busy => "busy",
+            Self::Direct3d => "d3d",
+            Self::Presentation => "presentation",
+            Self::AcceptsNotifications => "accepts",
+            Self::QuietTime => "quiet",
+            Self::App => "app",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    /// A small number for each answer, 1 and up, to keep in an atomic.
+    #[must_use]
+    pub fn code(self) -> u8 {
+        Self::ALL
+            .iter()
+            .position(|state| *state == self)
+            .and_then(|at| u8::try_from(at + 1).ok())
+            .unwrap_or(0)
+    }
+
+    /// The answer [`code`](Self::code) gave; `None` for 0 or a stranger.
+    #[must_use]
+    pub fn from_code(code: u8) -> Option<Self> {
+        Self::ALL.get(usize::from(code).checked_sub(1)?).copied()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -586,5 +716,42 @@ mod tests {
             watch.step(FullscreenHeard::Asked { seen: false }, false),
             (watch, FullscreenStep::Nothing)
         );
+    }
+
+    #[test]
+    fn only_a_full_screen_app_a_game_or_a_presentation_count_as_full_screen() {
+        let counted: Vec<ShellState> = ShellState::ALL
+            .into_iter()
+            .filter(|state| state.fullscreen())
+            .collect();
+        assert_eq!(
+            counted,
+            [
+                ShellState::Busy,
+                ShellState::Direct3d,
+                ShellState::Presentation
+            ]
+        );
+        // The runners' answer: no full-screen app, by Windows' word.
+        assert!(!ShellState::QuietTime.fullscreen());
+        assert!(ShellState::Direct3d.game());
+        assert!(!ShellState::Busy.game());
+    }
+
+    #[test]
+    fn every_answer_comes_back_from_its_value_its_name_and_its_code() {
+        for (value, state) in (1..=7).zip(&ShellState::ALL[1..8]) {
+            assert_eq!(ShellState::from_value(value), *state);
+        }
+        assert_eq!(ShellState::from_value(0), ShellState::Unknown);
+        assert_eq!(ShellState::from_value(8), ShellState::Unknown);
+        for state in ShellState::ALL {
+            assert_eq!(ShellState::from_name(state.short()), Some(state));
+            assert_eq!(ShellState::from_code(state.code()), Some(state));
+            assert_ne!(state.code(), 0);
+        }
+        assert_eq!(ShellState::from_name("Busy"), None);
+        assert_eq!(ShellState::from_code(0), None);
+        assert_eq!(ShellState::from_code(10), None);
     }
 }
