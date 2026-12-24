@@ -136,6 +136,10 @@ function Move-NearDock([IntPtr]$Hwnd, [int]$X) {
 function Reset-Desktop {
     [void][KaleoCi.Native]::SetCursorPos($awayX, $awayY)
     foreach ($hwnd in $one, $two) {
+        # Twice: a minimised window that was maximised comes back maximised
+        # first. Left maximised, a later maximise changes nothing and the
+        # case has no window in the dock's way (runs 2, 4, 6... on 2530f598).
+        [void][KaleoCi.Native]::ShowWindow($hwnd, $SW_RESTORE)
         [void][KaleoCi.Native]::ShowWindow($hwnd, $SW_RESTORE)
     }
     Move-Window $one 140 40

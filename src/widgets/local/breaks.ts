@@ -97,7 +97,7 @@ export function later(due: number, at: number, minutes: number): Snoozed {
 }
 
 export function breakNudge({ every, sound, taken, snoozed }: Breaks): Nudge {
-  return { every, rest: BREAK / MINUTE, lasts: 0, from: taken.at(-1)?.to ?? 0, snoozed: snoozed && [...snoozed], sound };
+  return { every, rest: BREAK / MINUTE, again: false, lasts: 0, from: taken.at(-1)?.to ?? 0, snoozed: snoozed && [...snoozed], sound };
 }
 
 export interface Stands {
@@ -115,6 +115,7 @@ export const standStore: Store<Stands> = {
   },
 };
 
+/** Every hour, also for who sits on through the first one. */
 export function standNudge({ sound, snoozed }: Stands): Nudge {
-  return { every: STAND_EVERY / MINUTE, rest: STAND / MINUTE, lasts: 0, from: 0, snoozed: snoozed && [...snoozed], sound };
+  return { every: STAND_EVERY / MINUTE, rest: STAND / MINUTE, again: true, lasts: 0, from: 0, snoozed: snoozed && [...snoozed], sound };
 }

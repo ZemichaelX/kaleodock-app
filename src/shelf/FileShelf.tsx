@@ -1,5 +1,7 @@
-import type { DragEvent, ReactNode } from "react";
+import type { DragEvent, ReactNode, Ref } from "react";
 import { GLYPH_ICON, ShelfIcon } from "./ShelfIcon";
+import { countParts } from "./ShelfTile";
+import { NOT_KEPT } from "./types";
 import type { ShelfActions, ShelfItem, ShelfView } from "./types";
 import "./shelf.css";
 
@@ -43,6 +45,15 @@ function Head({ children }: { children?: ReactNode }) {
   );
 }
 
+/** While what is parked can't be kept: the one line that says so. */
+export function NotKept() {
+  return (
+    <span className="shelf-label shelf-note" role="status">
+      {NOT_KEPT}
+    </span>
+  );
+}
+
 /** The newest three as a fanned stack, the newest in front (930:41221). */
 function Stack({ items }: { items: readonly ShelfItem[] }) {
   // Drawn back to front: the third newest, the second, the newest.
@@ -60,12 +71,6 @@ function Stack({ items }: { items: readonly ShelfItem[] }) {
       ))}
     </span>
   );
-}
-
-/** "4" and "files": the count as a figure and its word. */
-function countParts(view: ShelfView): { figure: string; word: string } {
-  const count = view.items.length;
-  return { figure: String(count), word: count === 1 ? "file" : "files" };
 }
 
 function Row({ item, detail, actions }: { item: ShelfItem; detail: string; actions: ShelfActions }) {
@@ -95,16 +100,30 @@ export function ShelfFace({
   size,
   view,
   actions,
+  face,
 }: {
   size: "S" | "M" | "L";
   view: ShelfView;
   actions: ShelfActions;
+  /** The face's own element, for whoever needs its place (a drop of files). */
+  face?: Ref<HTMLDivElement>;
 }) {
   const empty = view.items.length === 0;
+  // S has room for the count only: there the line is the face's own name
+  // and its tooltip.
+  const label = `File shelf, ${view.count}${view.notKept && size === "S" ? `. ${NOT_KEPT}` : ""}`;
   if (size === "S") {
     const { figure, word } = countParts(view);
     return (
-      <div className="shelf-face" data-size="S" role="group" aria-label={`File shelf, ${view.count}`}>
+      <div
+        ref={face}
+        className="shelf-face"
+        data-size="S"
+        role="group"
+        aria-label={label}
+        title={view.notKept ? NOT_KEPT : undefined}
+        onPointerEnter={actions.look}
+      >
         <Head />
         <span className="shelf-s">
           <Stack items={view.items} />
@@ -118,13 +137,14 @@ export function ShelfFace({
   }
   if (size === "M") {
     return (
-      <div className="shelf-face" data-size="M" role="group" aria-label={`File shelf, ${view.count}`}>
+      <div ref={face} className="shelf-face" data-size="M" role="group" aria-label={label} onPointerEnter={actions.look}>
         <Head>{empty ? null : <span className="shelf-chip">{view.count}</span>}</Head>
         {empty ? (
           <DropZone more={false} />
         ) : (
           <span className="shelf-grid">
-            {view.items.slice(0, 4).map((item) => (
+            {/* The line takes the room of the grid's second row. */}
+            {view.items.slice(0, view.notKept ? 2 : 4).map((item) => (
               <Row
                 key={item.path}
                 item={item}
@@ -134,11 +154,12 @@ export function ShelfFace({
             ))}
           </span>
         )}
+        {view.notKept ? <NotKept /> : null}
       </div>
     );
   }
   return (
-    <div className="shelf-face" data-size="L" role="group" aria-label={`File shelf, ${view.count}`}>
+    <div ref={face} className="shelf-face" data-size="L" role="group" aria-label={label} onPointerEnter={actions.look}>
       <Head />
       <span className="shelf-list">
         {view.items.slice(0, 4).map((item) => (
@@ -146,6 +167,7 @@ export function ShelfFace({
         ))}
         <DropZone more={!empty} />
       </span>
+      {view.notKept ? <NotKept /> : null}
       <span className="shelf-foot">
         <span className="shelf-label shelf-total">
           {empty ? "Files you park for later" : view.total || view.summary}
@@ -158,25 +180,4 @@ export function ShelfFace({
   );
 }
 
-/**
- * The dock tile's inside (930:41289): three stacked thumbnails, the count
- * and "files". The dock draws the pill, its menu and its press; the words
- * use the dock sheet's own styles.
- */
-export function ShelfTile({ view }: { view: ShelfView }) {
-  const { figure, word } = countParts(view);
-  const shown = [view.items[2] ?? null, view.items[1] ?? null, view.items[0] ?? null];
-  return (
-    <>
-      <span className="shelf-stack-dock" aria-hidden="true">
-        {shown.map((item, at) => (
-          <span key={at} className="shelf-thumb" data-small="true" data-at={at} data-empty={item === null}>
-            {item?.thumb ? <img src={item.thumb} alt="" draggable={false} /> : null}
-          </span>
-        ))}
-      </span>
-      <span className="dock-w-figure">{figure}</span>
-      <span className="dock-w-label">{word}</span>
-    </>
-  );
-}
+export { ShelfTile } from "./ShelfTile";

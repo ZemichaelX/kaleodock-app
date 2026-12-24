@@ -68,6 +68,9 @@ jobs:
       - name: Every PowerShell script parses (a typo fails here, not after the Windows build)
         shell: pwsh
         run: ./scripts/ci/parse.ps1
+      - name: The C# the scripts load compiles (Add-Type takes a warning as an error)
+        shell: pwsh
+        run: ./scripts/ci/compile.ps1
       - name: Linux libraries for compiling the Tauri crate
         run: |
           sudo apt-get update
@@ -107,7 +110,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/release.test.mjs
+        run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
 
   windows:
     if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
@@ -115,6 +118,11 @@ jobs:
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@v4
+      # First, so a script that can't compile fails in a minute, not in the
+      # first second of every job after a 20-minute build.
+      - name: The C# the scripts load compiles, with this runner's PowerShell
+        shell: pwsh
+        run: ./scripts/ci/compile.ps1
       - uses: dtolnay/rust-toolchain@1.97.0
         with:
           components: clippy
@@ -133,6 +141,9 @@ jobs:
           cargo clippy -p kaleo-dock --all-targets --features bench -- -D warnings
       - name: Tests on Windows
         run: cargo test --workspace --features kaleo-dock/bench
+      # After the tests: one of them checks that this repository has none.
+      - name: The owner's wallpapers, once they are uploaded
+        run: node scripts/release/wallpapers.mjs
       - name: Bench build (measurement only, never shipped)
         shell: pwsh
         run: |
@@ -563,7 +574,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stall: [start, quit, uninstall]
+        stall: [start, quit, uninstall, switch]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
