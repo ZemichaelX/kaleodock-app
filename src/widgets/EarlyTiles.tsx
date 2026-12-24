@@ -16,7 +16,7 @@ import { itemsText, useBin, useSizes } from "./RecycleBinWidget";
 import { asDate, weekNumber } from "./calendar";
 import { useTick } from "./local/ticker";
 import type { Frame } from "./local/tiles";
-import { dayMonth, longDay, shortDay, timeParts } from "./local/when";
+import { dayMonth, halfFirst, longDay, shortDay, timeParts, timeWords } from "./local/when";
 import { useToday } from "./useToday";
 import type { Day } from "./calendar";
 import "./EarlyTiles.css";
@@ -94,13 +94,15 @@ function Mark({ angle, from, to, width }: { angle: number; from: number; to: num
 /** Figma 169:252: a small dial with its four main hours, and the time. It moves on once a minute. */
 function AnalogTile({ calendar, frame, now: fixedNow }: TileProps) {
   const now = useTick("minute", fixedNow);
-  const { clock, half } = timeParts(calendar, now);
+  const time = timeParts(calendar, now);
+  // The unit stands after the figure, so a half that doesn't is part of the figure.
+  const whole = time.half === "" || halfFirst(time);
   const { hour, minute } = handAngles(new Date(now));
   const hand = ({ tip, tail }: { tip: number; tail: number }, angle: number, width: number) => (
     <Mark angle={angle} from={-tail} to={tip} width={width} />
   );
   return frame({
-    label: `Analog clock, ${half === "" ? clock : `${clock} ${half}`}`,
+    label: `Analog clock, ${timeWords(time)}`,
     children: (
       <>
         <svg className="dock-w-dial" width={DIAL} height={DIAL} viewBox="-10 -10 20 20" aria-hidden="true">
@@ -112,7 +114,7 @@ function AnalogTile({ calendar, frame, now: fixedNow }: TileProps) {
           {hand(FACE.minuteHand, minute, 1.67)}
           <circle className="dock-w-dial-hub" r={1.67} />
         </svg>
-        <Figure value={clock} unit={half === "" ? undefined : ` ${half}`} />
+        <Figure value={whole ? timeWords(time) : time.clock} unit={whole ? undefined : ` ${time.half}`} />
       </>
     ),
   });
