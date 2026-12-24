@@ -2,6 +2,7 @@
 //! picks, and its latest deploys. Read only.
 
 use super::answer::Outcome;
+use crate::outside;
 
 pub(super) const MINUTE: i64 = 60_000;
 /// How often a site's deploys are asked for: while one is going, and while
@@ -80,7 +81,7 @@ pub(super) fn good_id(id: &str) -> bool {
 #[must_use]
 pub(super) fn first_line(text: &str) -> Option<String> {
     let line = text.trim().lines().next()?.trim();
-    (!line.is_empty()).then(|| line.to_owned())
+    (!line.is_empty()).then(|| outside::words(line.to_owned()))
 }
 
 /// Whole seconds between two times, if that is an answer at all.

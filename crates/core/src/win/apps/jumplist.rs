@@ -40,6 +40,7 @@ use super::windows::property_string;
 use crate::jumplist::{
     Category, ItemKind, Known, app_id_hash, custom_destinations, item_kind, pinned_streams,
 };
+use crate::outside;
 
 /// The most items shown: pinned, in each category, and tasks.
 const MAX_PINNED: usize = 20;
@@ -396,7 +397,7 @@ fn link_item(bytes: &[u8], task: bool) -> Option<JumpItem> {
                 .map(|name| name.to_string_lossy().into_owned())
         })?;
     Some(JumpItem {
-        name,
+        name: outside::words(name),
         kind: item_kind(&file, &arguments, folder, task),
         open: JumpOpen {
             file,

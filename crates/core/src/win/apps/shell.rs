@@ -28,6 +28,7 @@ use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
 use super::windows::property_string;
 use crate::apps::{Identity, Launch, PinnedApp};
+use crate::outside;
 use crate::taskband::{is_packaged_aumid, packaged_aumids, pinned_id_lists};
 
 /// The apps Windows lists in Start (the `shell:AppsFolder` folder): their
@@ -177,7 +178,13 @@ fn parse_item<T: Interface>(name: &str) -> windows::core::Result<T> {
 pub(super) fn display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     // SAFETY: plain COM call on a valid item.
     let text = unsafe { item.GetDisplayName(kind) }.ok()?;
-    take_string(text)
+    let text = take_string(text)?;
+    // The others are paths and ids.
+    Some(if kind == SIGDN_NORMALDISPLAY {
+        outside::words(text)
+    } else {
+        text
+    })
 }
 
 fn item_string(

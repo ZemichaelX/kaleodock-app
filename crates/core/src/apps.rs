@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::outside;
+
 /// What identifies an app. Comparisons ignore case, as Windows does for
 /// both AUMIDs and paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -405,7 +407,7 @@ pub fn first_name<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> 
         .flatten()
         .map(str::trim)
         .find(|name| !name.is_empty())
-        .map(str::to_owned)
+        .map(|name| outside::words(name.to_owned()))
 }
 
 /// Where a program's description may be in its version block, in order:

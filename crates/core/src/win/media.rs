@@ -23,6 +23,7 @@ use windows::Storage::Streams::DataReader;
 use windows::core::Result;
 
 use crate::media::{Controls, Playing, Track, span_ms};
+use crate::outside;
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
@@ -160,14 +161,14 @@ impl Media {
         let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
         let title = properties
             .Title()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         if title.is_empty() {
             return None;
         }
         let artist = properties
             .Artist()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         let source = session
             .SourceAppUserModelId()
