@@ -1944,8 +1944,15 @@ button.kl-sticky:focus-visible {
   user-select: text;
 }
 
+/* Two lines and their gap are 40 of the well's 56 px (KD-239). */
+.kl[data-size="M"] > .kl-code {
+  padding-block: 8px;
+}
+
 .kl[data-size="M"] .kl-code-input {
-  max-height: 16px;
+  flex: none;
+  height: 1lh;
+  max-height: none;
   font: var(--kd-type-code-s-weight) var(--kd-type-code-s-size) / var(--kd-type-code-s-line) var(--kd-type-code-s-family);
 }
 
@@ -3758,10 +3765,16 @@ button.kl-swatch:focus-visible {
   color: var(--kd-ink-secondary);
 }
 
-/* An app's name may be as long as it likes: it keeps its distance. */
-.kl-launch-app > .kl-cut {
+/* An app's name has two lines: "Microsoft Edge" doesn't fit in one (KD-239). */
+.kl-launch-name {
+  display: -webkit-box;
+  overflow: hidden;
   max-width: 100%;
-  margin-inline: 0;
+  color: var(--kd-ink-secondary);
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .kl-launch-tile {
