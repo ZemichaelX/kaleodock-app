@@ -172,6 +172,10 @@ pub enum Reshown {
 pub struct ShowRate {
     window_start: Instant,
     count: u32,
+    /// Until then the dock's own change (edge, size, display scale) is
+    /// settling: Windows shows its taskbar again many times as it lays
+    /// the screen out anew, and that is not a fight.
+    settling_until: Option<Instant>,
 }
 
 impl ShowRate {
@@ -179,16 +183,34 @@ impl ShowRate {
     pub const MAX: u32 = 10;
     pub const WINDOW: Duration = Duration::from_secs(5);
     pub const PAUSE: Duration = Duration::from_secs(30);
+    /// How long after the dock's own change shows are hidden without
+    /// being counted.
+    pub const SETTLE: Duration = Duration::from_secs(5);
 
     pub const fn new(now: Instant) -> Self {
         Self {
             window_start: now,
             count: 0,
+            settling_until: None,
         }
+    }
+
+    /// The dock changed the screen's layout itself at `now`: the shows of
+    /// the next [`Self::SETTLE`] are Windows catching up, and count for
+    /// nothing. The count starts again after it.
+    pub fn settle(&mut self, now: Instant) {
+        *self = Self::new(now);
+        self.settling_until = Some(now + Self::SETTLE);
     }
 
     /// The taskbar was shown at `now`.
     pub fn shown(&mut self, now: Instant) -> Reshown {
+        if let Some(until) = self.settling_until {
+            if now < until {
+                return Reshown::Hide;
+            }
+            *self = Self::new(now);
+        }
         if now.duration_since(self.window_start) > Self::WINDOW {
             *self = Self::new(now);
         }
@@ -374,6 +396,23 @@ mod tests {
         // After the pause the count starts again.
         let later = start + ShowRate::PAUSE;
         assert_eq!(rate.shown(later), Reshown::Hide);
+    }
+
+    #[test]
+    fn shows_while_the_docks_own_change_settles_never_pause() {
+        let start = Instant::now();
+        let mut rate = ShowRate::new(start);
+        rate.settle(start);
+        for i in 0..100u32 {
+            let at = start + Duration::from_millis(u64::from(i) * 40);
+            assert_eq!(rate.shown(at), Reshown::Hide);
+        }
+        // Once it has settled, a fight is a fight again.
+        let after = start + ShowRate::SETTLE;
+        for _ in 0..ShowRate::MAX {
+            assert_eq!(rate.shown(after), Reshown::Hide);
+        }
+        assert_eq!(rate.shown(after), Reshown::Pause);
     }
 
     #[test]

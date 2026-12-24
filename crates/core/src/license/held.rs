@@ -1,0 +1,632 @@
+//! The license this PC holds: what is kept of it, what each answer of the
+//! site does to it, and what comes next. No files, no network and no
+//! Windows calls, so whole customer lives run in the tests (`lives.rs`).
+//!
+//! One rule above all (KD-137): a paid key goes only on a word that is
+//! about this license. `revoked` ends it at once, and `not_activated` says
+//! that this PC was taken off it. Everything else, `invalid_key` too, is a
+//! site that didn't confirm the key: a restored backup or a wrong database
+//! says that to every customer at once. The key and the token stay, the
+//! site is asked again, and the token's 30 days run. If they run out, the
+//! dock goes off as on a PC too long offline, and the key is still asked
+//! for by itself.
+
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tracing::{info, warn};
+
+use super::{
+    Answer, Claims, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TokenError, answer,
+    device_id, devices, http_date_ms, judge_fresh, judged_now, next_reminder_ms, raise_high_water,
+    released, reminder_due, revalidate_due, standing_with_key, trial_start, verify,
+};
+
+/// After a daily check that left no usable token, the next try.
+pub const RETRY: Duration = Duration::from_hours(1);
+/// With the dock held back for a saved key, how often the site is asked
+/// again while the license window is open: a network that comes back, or a
+/// clock put right, is noticed within this. It is also the pause after any
+/// answer that leaves no usable token, so the site is never asked without
+/// one.
+pub const RECHECK: Duration = Duration::from_secs(30);
+/// The longest wait: a PC that slept wakes up this late at most, since a
+/// timer doesn't count the sleep.
+pub const LONGEST_WAIT_MS: i64 = 60 * 60_000;
+
+/// A moment, on two clocks.
+#[derive(Debug, Clone, Copy)]
+pub struct Now {
+    /// This PC's clock, ms since 1970. The user can change it.
+    pub ms: i64,
+    /// Time that passed since the app started. No clock change moves it.
+    pub up: Duration,
+}
+
+/// Why a key that was here is gone. Kept until a key is typed: the license
+/// window says it, in place of the trial's words and "Buy a license".
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Gone {
+    /// The site said that this PC was taken off its key.
+    TakenOff,
+    /// The site said that the key was refunded or blocked.
+    Revoked,
+    /// The user released this PC.
+    Released,
+}
+
+/// What is in the way of a saved key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trouble {
+    /// The site wasn't reached.
+    Offline,
+    /// The site's token is good by its own time, not by this PC's clock.
+    ClockWrong,
+    /// Other PCs have every spot of the key.
+    DeviceLimit,
+    /// The site says that it doesn't know the key, which worked here.
+    Unconfirmed,
+}
+
+/// `license.json` in the app's data folder.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Stored {
+    pub trial_started_ms: Option<i64>,
+    pub key: Option<String>,
+    pub token: Option<String>,
+    /// The site's last answer to a check, ms since 1970.
+    pub checked_ms: Option<i64>,
+    /// Only where Windows' machine GUID can't be read: a device ID made
+    /// once on this PC.
+    pub device: Option<String>,
+    /// The latest time seen, ms since 1970: this PC's clock at its
+    /// latest, or the site's time after a good check.
+    pub high_water_ms: Option<i64>,
+    /// How many PCs the key is on, as the site last said.
+    pub devices: Option<Devices>,
+    /// The app was uninstalled with this key and its spot was, or may have
+    /// been, freed: the next start takes the spot back.
+    pub uninstalled: bool,
+    /// Why the key that was here is gone, until another is typed.
+    pub gone: Option<Gone>,
+    /// [`Gone::TakenOff`] as builds before [`Gone`] kept it. Only read.
+    #[serde(skip_serializing)]
+    pub taken_off: bool,
+    /// The trial day its last reminder showed on.
+    pub reminded_day: Option<u32>,
+}
+
+/// What the site said to one request.
+#[derive(Debug, Clone)]
+pub struct Reply {
+    pub answer: Answer,
+    /// The site says that this PC has no spot on the key any more.
+    pub released: bool,
+    /// How many PCs the key is on, when the site said.
+    pub devices: Option<Devices>,
+    /// The site's time, from its `Date` header, ms since 1970.
+    pub server_ms: Option<i64>,
+}
+
+impl Reply {
+    #[must_use]
+    pub fn read(status: u16, body: &str, date: Option<&str>) -> Self {
+        Self {
+            answer: answer(status, body),
+            released: released(status, body),
+            devices: devices(body),
+            server_ms: date.and_then(http_date_ms),
+        }
+    }
+}
+
+/// The license as it stands while the app runs.
+#[derive(Debug, Clone)]
+pub struct Held {
+    pub stored: Stored,
+    pub device: String,
+    pub public_key: Option<[u8; 32]>,
+    pub env: Env,
+    /// The dock didn't start: the trial ended with no key, or a saved
+    /// key's token ran out and the site hasn't confirmed the key yet.
+    pub gated: bool,
+    /// Gated for a saved key to check: the dock starts by itself once the
+    /// site confirms it.
+    pub rechecking: bool,
+    /// The last answer (or silence) that left no usable token, by
+    /// [`Now::up`]: a clock put right must not stop the tries.
+    pub tried: Option<Duration>,
+    /// What is in the way since then, for the license window.
+    pub trouble: Option<Trouble>,
+}
+
+/// What a check of the saved key did to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// Something to keep: save it.
+    Save,
+    /// Nothing new; the next try waits.
+    Waits,
+}
+
+/// How a typed key's token was taken.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Typed {
+    Done(Claims),
+    /// Kept, but this PC's clock is wrong by the site's time.
+    ClockWrong,
+    Bad(TokenError),
+}
+
+/// How "Release this PC" went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Freed {
+    /// This PC has no spot on the key: the key was forgotten here.
+    Done,
+    Offline,
+    Busy,
+    /// The site answered, but not that this PC is off the key.
+    Unconfirmed,
+}
+
+/// What comes next, and how long to wait first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Next {
+    Check(String),
+    /// The trial's reminder, on its day `day`.
+    Remind {
+        day: u32,
+        days_left: u32,
+    },
+    End,
+    /// The same for a trial that no file knows. Only the app can tell.
+    EndFromMemory,
+    /// A saved key the dock was held back for checked out.
+    StartDock,
+    Wait(i64),
+}
+
+/// Brings a state that was read, or a new one, up to `now_ms`: the latest
+/// time seen, the trial's start and this PC's device ID, from `machine` or,
+/// without one, made once from `made`. Returns the device ID, and whether
+/// the state changed.
+pub fn prepare(
+    stored: &mut Stored,
+    now_ms: i64,
+    machine: Option<&str>,
+    made: &str,
+) -> (String, bool) {
+    let before = stored.clone();
+    if std::mem::take(&mut stored.taken_off) && stored.key.is_none() {
+        stored.gone = stored.gone.or(Some(Gone::TakenOff));
+    }
+    stored.high_water_ms = Some(raise_high_water(stored.high_water_ms, now_ms));
+    let start = trial_start(
+        stored.trial_started_ms,
+        judged_now(now_ms, stored.high_water_ms),
+    );
+    match stored.trial_started_ms {
+        None => info!("license: the free trial starts today"),
+        Some(saved) if saved != start => {
+            warn!("license: the trial's start was in the future; it counts from now");
+        }
+        Some(_) => {}
+    }
+    stored.trial_started_ms = Some(start);
+    let device = if let Some(machine) = machine {
+        device_id(machine)
+    } else if let Some(device) = stored.device.clone() {
+        device
+    } else {
+        let device = device_id(made);
+        stored.device = Some(device.clone());
+        warn!("license: no machine GUID; this PC has a device ID of its own");
+        device
+    };
+    let changed = *stored != before;
+    (device, changed)
+}
+
+impl Held {
+    #[must_use]
+    pub fn new(stored: Stored, device: String, public_key: Option<[u8; 32]>, env: Env) -> Self {
+        Self {
+            stored,
+            device,
+            public_key,
+            env,
+            gated: false,
+            rechecking: false,
+            tried: None,
+            trouble: None,
+        }
+    }
+
+    /// Whether the dock may start, decided as the app starts.
+    pub fn gate(&mut self, now_ms: i64) -> Standing {
+        let standing = self.standing(now_ms);
+        self.gated = matches!(standing, Standing::TrialEnded | Standing::KeyToCheck);
+        self.rechecking = standing == Standing::KeyToCheck;
+        standing
+    }
+
+    /// The time to judge the trial and the token by.
+    fn judged(&self, now_ms: i64) -> i64 {
+        judged_now(now_ms, self.stored.high_water_ms)
+    }
+
+    /// Moves the latest time seen up to `now_ms`. Returns whether it moved.
+    pub fn observe(&mut self, now_ms: i64) -> bool {
+        let high = Some(raise_high_water(self.stored.high_water_ms, now_ms));
+        let moved = self.stored.high_water_ms != high;
+        self.stored.high_water_ms = high;
+        moved
+    }
+
+    /// What the saved token says, if it can be used.
+    #[must_use]
+    pub fn claims(&self, now_ms: i64) -> Option<Claims> {
+        let token = self.stored.token.as_deref()?;
+        let key = self.public_key.as_ref()?;
+        let at = self.judged(now_ms).div_euclid(1000);
+        verify(token, key, &self.device, self.env, at).ok()
+    }
+
+    #[must_use]
+    pub fn standing(&self, now_ms: i64) -> Standing {
+        let at = self.judged(now_ms);
+        standing_with_key(
+            self.claims(now_ms).is_some(),
+            self.stored.key.is_some(),
+            trial_start(self.stored.trial_started_ms, at),
+            at,
+        )
+    }
+
+    /// Whether this PC holds a paid license, or has held one: nothing here
+    /// offers to sell another.
+    #[must_use]
+    pub fn paid(&self) -> bool {
+        self.stored.key.is_some() || self.stored.gone.is_some()
+    }
+
+    /// Judges a token the site just sent. A good token's site time becomes
+    /// the latest time seen, even if it is earlier: a clock that was once
+    /// set far ahead can't lock the PC for good.
+    fn take_token(&mut self, token: &str, server_ms: Option<i64>, now_ms: i64) -> Fresh {
+        let Some(public_key) = self.public_key.as_ref() else {
+            return Fresh::Bad(TokenError::Signature);
+        };
+        let high = self.stored.high_water_ms;
+        let fresh = judge_fresh(
+            token,
+            public_key,
+            &self.device,
+            self.env,
+            now_ms,
+            high,
+            server_ms,
+        );
+        if matches!(fresh, Fresh::Good(_)) && server_ms.is_some() {
+            self.stored.high_water_ms = server_ms;
+        }
+        fresh
+    }
+
+    /// An answer, or none, that left no usable token: the next try waits,
+    /// and the license window says what is in the way.
+    fn stuck(&mut self, now: Now, trouble: Option<Trouble>) -> Settled {
+        self.tried = Some(now.up);
+        self.trouble = trouble;
+        Settled::Waits
+    }
+
+    fn confirmed(&mut self, now: Now) -> Settled {
+        self.stored.checked_ms = Some(now.ms);
+        self.tried = None;
+        self.trouble = None;
+        Settled::Save
+    }
+
+    fn forget(&mut self, why: Gone) -> Settled {
+        self.stored.key = None;
+        self.stored.token = None;
+        self.stored.checked_ms = None;
+        self.stored.uninstalled = false;
+        self.stored.gone = Some(why);
+        self.tried = None;
+        self.trouble = None;
+        Settled::Save
+    }
+
+    /// Takes the site's answer to a check of `key`; `back` when it was an
+    /// activation that takes the spot back after a reinstall. Every answer
+    /// that leaves no usable token goes through [`Held::stuck`], so the
+    /// next one waits. Only [`Refusal::ends_license`] takes the key.
+    pub fn settle(&mut self, key: &str, back: bool, reply: Option<Reply>, now: Now) -> Settled {
+        if self.stored.key.as_deref() != Some(key) {
+            info!("license: another key was typed meanwhile; this answer doesn't count");
+            return Settled::Waits;
+        }
+        let Some(reply) = reply else {
+            return self.stuck(now, Some(Trouble::Offline));
+        };
+        let known = self.stored.devices;
+        self.stored.devices = reply.devices.or(known);
+        match reply.answer {
+            Answer::Refused(Refusal::Revoked) => {
+                info!("license: the site turned the key off; it was refunded or blocked");
+                self.stored.devices = reply.devices;
+                self.forget(Gone::Revoked)
+            }
+            Answer::Refused(Refusal::NotActivated) if !back => {
+                info!("license: this PC was taken off the key; the key is forgotten here");
+                self.forget(Gone::TakenOff)
+            }
+            Answer::Refused(refusal) => {
+                info!(
+                    ?refusal,
+                    "license: the site didn't confirm the key; asking again later"
+                );
+                let trouble = match refusal {
+                    Refusal::DeviceLimit => Some(Trouble::DeviceLimit),
+                    Refusal::InvalidKey | Refusal::NotActivated => Some(Trouble::Unconfirmed),
+                    refusal if refusal.from_elsewhere() => Some(Trouble::Offline),
+                    _ => None,
+                };
+                self.stuck(now, trouble)
+            }
+            Answer::Token(token) => match self.take_token(&token, reply.server_ms, now.ms) {
+                Fresh::Good(_) => {
+                    if back {
+                        info!("license: reinstalled; this PC has its spot back");
+                    }
+                    self.stored.token = Some(token);
+                    self.stored.uninstalled = false;
+                    self.confirmed(now)
+                }
+                Fresh::ClockWrong => {
+                    warn!(
+                        "license: this PC's clock is wrong by the site's time; asking again later"
+                    );
+                    self.stuck(now, Some(Trouble::ClockWrong))
+                }
+                Fresh::Bad(err) => {
+                    warn!(%err, "license: the site's new token didn't check out; asking again later");
+                    self.stuck(now, None)
+                }
+            },
+            // An activation always comes with a token, and a check without
+            // one is worth no more than the token already here.
+            Answer::Done if !back && self.claims(now.ms).is_some() => self.confirmed(now),
+            Answer::Done => {
+                warn!("license: the site sent no token; asking again later");
+                self.stuck(now, None)
+            }
+        }
+    }
+
+    /// Takes the token of a key that was just typed. The key is kept even
+    /// when this PC's clock is wrong: once that is put right, the dock
+    /// starts by itself.
+    pub fn typed(
+        &mut self,
+        key: String,
+        token: String,
+        devices: Option<Devices>,
+        server_ms: Option<i64>,
+        now: Now,
+    ) -> Typed {
+        let fresh = self.take_token(&token, server_ms, now.ms);
+        if let Fresh::Bad(err) = fresh {
+            warn!(%err, "license: the site's token didn't check out");
+            return Typed::Bad(err);
+        }
+        self.stored.key = Some(key);
+        self.stored.token = Some(token);
+        self.stored.devices = devices;
+        self.stored.uninstalled = false;
+        self.stored.gone = None;
+        if let Fresh::Good(claims) = fresh {
+            info!(max = claims.max, "license: activated on this PC");
+            self.confirmed(now);
+            Typed::Done(claims)
+        } else {
+            warn!("license: activated, but this PC's clock is wrong by the site's time");
+            self.stuck(now, Some(Trouble::ClockWrong));
+            Typed::ClockWrong
+        }
+    }
+
+    /// Takes the site's answer to "Release this PC". The key goes only when
+    /// the site clearly says that this PC has no spot on it: `released` in a
+    /// good answer (`false` is a PC that had none), or a refusal that ends
+    /// the license. An empty 200 says nothing.
+    pub fn free(&mut self, key: &str, reply: Option<Reply>) -> Freed {
+        let Some(reply) = reply else {
+            return Freed::Offline;
+        };
+        let off = match reply.answer {
+            Answer::Refused(Refusal::Revoked) => Some(Gone::Revoked),
+            Answer::Refused(Refusal::NotActivated) => Some(Gone::Released),
+            Answer::Refused(_) => None,
+            Answer::Token(_) | Answer::Done => reply.released.then_some(Gone::Released),
+        };
+        if let Some(why) = off {
+            // Another key was typed meanwhile: that one stays.
+            if self.stored.key.as_deref() == Some(key) {
+                // What's left on the key, to show once this PC is off it.
+                self.stored.devices = reply.devices;
+                self.forget(why);
+            }
+            info!("license: this PC was released from the key");
+            return Freed::Done;
+        }
+        info!(
+            answer = said(&reply.answer),
+            "license: the site didn't release this PC"
+        );
+        match reply.answer {
+            Answer::Token(_) | Answer::Done | Answer::Refused(Refusal::InvalidKey) => {
+                Freed::Unconfirmed
+            }
+            Answer::Refused(refusal) if refusal.from_elsewhere() => Freed::Offline,
+            Answer::Refused(_) => Freed::Busy,
+        }
+    }
+
+    /// What to do next. `unread`: neither license file can be read.
+    /// `remind_left`: how long the trial's reminder is still put off, ms.
+    #[must_use]
+    pub fn plan(&self, now: Now, unread: bool, remind_left: i64) -> Next {
+        let key = self.stored.key.clone();
+        let since = self.tried.map(|tried| now.up.saturating_sub(tried));
+        let retry = since.map_or(0, |since| ms(RETRY.saturating_sub(since)));
+        match self.standing(now.ms) {
+            // With the dock off, the window waits for a key.
+            Standing::TrialEnded if self.gated => Next::Wait(LONGEST_WAIT_MS),
+            Standing::TrialEnded => Next::End,
+            Standing::KeyToCheck => key.map_or(Next::Wait(LONGEST_WAIT_MS), |key| {
+                plan_key_check(key, self.gated, since)
+            }),
+            // A trial: the files can be read again, and theirs still runs.
+            Standing::Trial { .. } | Standing::Licensed if self.gated && self.rechecking => {
+                Next::StartDock
+            }
+            Standing::Trial {
+                day,
+                days_left,
+                ends_ms,
+            } => {
+                let at = self.judged(now.ms);
+                let ends = ends_ms - at;
+                // A saved key whose token can't be used is checked during
+                // the trial too, so it never runs into the trial's end.
+                if let Some(key) = key {
+                    return if retry > 0 {
+                        Next::Wait(ends.min(retry))
+                    } else {
+                        Next::Check(key)
+                    };
+                }
+                // With the files unreadable these are no known trial's days:
+                // the key in them may be a paid one.
+                if !unread && reminder_due(day, self.stored.reminded_day) {
+                    return match remind_left {
+                        0 => Next::Remind { day, days_left },
+                        wait => Next::Wait(wait.min(ends)),
+                    };
+                }
+                let start = trial_start(self.stored.trial_started_ms, at);
+                Next::Wait(next_reminder_ms(start, day).map_or(ends, |next| (next - at).min(ends)))
+            }
+            Standing::Licensed => {
+                let Some(key) = key else {
+                    return Next::Wait(LONGEST_WAIT_MS);
+                };
+                let due = self.stored.uninstalled || revalidate_due(self.stored.checked_ms, now.ms);
+                if due && retry == 0 {
+                    return Next::Check(key);
+                }
+                // Never sooner than a retry: a check that can't be made yet
+                // must not spin the watcher.
+                let check = if due {
+                    retry
+                } else {
+                    self.stored.checked_ms.unwrap_or(now.ms) + REVALIDATE_MS - now.ms
+                };
+                let expires = self.claims(now.ms).map_or(i64::MAX, |claims| {
+                    claims
+                        .exp
+                        .saturating_mul(1000)
+                        .saturating_sub(self.judged(now.ms))
+                });
+                Next::Wait(check.min(expires))
+            }
+        }
+    }
+}
+
+/// An answer for the log, without its token.
+fn said(answer: &Answer) -> String {
+    match answer {
+        Answer::Token(_) => "a token".to_owned(),
+        Answer::Done => "nothing about this PC".to_owned(),
+        Answer::Refused(refusal) => format!("{refusal:?}"),
+    }
+}
+
+fn ms(time: Duration) -> i64 {
+    i64::try_from(time.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A saved key whose token can't be used, `since_tried` the last answer
+/// that didn't help. Held back, the dock waits while the site is asked
+/// every [`RECHECK`]. Running, the site is asked once straight away; if
+/// that doesn't help, the app restarts into the license window, which
+/// keeps asking.
+fn plan_key_check(key: String, gated: bool, since_tried: Option<Duration>) -> Next {
+    match since_tried.map(|since| RECHECK.saturating_sub(since)) {
+        Some(left) if !left.is_zero() && gated => Next::Wait(ms(left)),
+        Some(left) if !left.is_zero() => Next::End,
+        _ => Next::Check(key),
+    }
+}
+
+#[cfg(test)]
+mod lives;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::license::DAY_MS;
+
+    #[test]
+    fn a_key_to_check_is_asked_for_straight_away_then_again_while_held_back() {
+        let plan = |gated: bool, since: Option<Duration>| {
+            plan_key_check("KD-AAAA-BBBB-CCCC-DDDD".to_owned(), gated, since)
+        };
+        let ago = |seconds: u64| Some(Duration::from_secs(seconds));
+        assert!(matches!(plan(true, None), Next::Check(_)));
+        assert!(matches!(plan(true, ago(10)), Next::Wait(20_000)));
+        assert!(matches!(plan(true, Some(RECHECK)), Next::Check(_)));
+        // Running: asked once; if that didn't help, into the window.
+        assert!(matches!(plan(false, None), Next::Check(_)));
+        assert!(matches!(plan(false, ago(1)), Next::End));
+        // A failed daily check long ago doesn't skip the first try.
+        assert!(matches!(plan(false, Some(RETRY)), Next::Check(_)));
+    }
+
+    /// A state from before [`Gone`] still reads, its key included.
+    #[test]
+    fn an_older_state_still_reads() -> Result<(), serde_json::Error> {
+        let old = r#"{"trialStartedMs":5,"key":"KD-7Q4M-2XRT-9HCP-MW3B","takenOff":false}"#;
+        let stored: Stored = serde_json::from_str(old)?;
+        assert_eq!(stored.trial_started_ms, Some(5));
+        assert!(stored.key.is_some());
+        assert_eq!(stored.gone, None);
+        // A PC that was taken off its key keeps saying so.
+        let mut stored: Stored = serde_json::from_str(r#"{"takenOff":true}"#)?;
+        prepare(&mut stored, DAY_MS, Some("guid"), "made");
+        assert_eq!(stored.gone, Some(Gone::TakenOff));
+        let text = serde_json::to_string(&stored)?;
+        assert_eq!(serde_json::from_str::<Stored>(&text)?, stored);
+        Ok(())
+    }
+
+    #[test]
+    fn a_trial_of_seven_days_is_what_a_new_pc_gets() {
+        let mut stored = Stored::default();
+        let (device, changed) = prepare(&mut stored, DAY_MS, Some("guid"), "made");
+        assert!(changed);
+        assert_eq!(device, device_id("guid"));
+        assert_eq!(stored.device, None);
+        let mut held = Held::new(stored, device, None, Env::Live);
+        assert!(matches!(held.gate(DAY_MS), Standing::Trial { day: 1, .. }));
+        assert!(!held.gated && !held.paid());
+        assert_eq!(held.gate(8 * DAY_MS), Standing::TrialEnded);
+        assert!(held.gated && !held.rechecking);
+    }
+}

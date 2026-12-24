@@ -2393,7 +2393,9 @@ export type FoundView_Serialize = {
 };
 
 /**  How "Release this PC" went. After all but `done` the key stays. */
-export type FreeOutcome = "done" | "offline" | "busy";
+export type FreeOutcome = "done" | "offline" | "busy" | 
+/**  The site answered, but not that this PC is off the key. */
+"unconfirmed";
 
 /**  Frost's blurred wallpaper, placed for the page that asked. */
 export type FrostView = {
@@ -3468,8 +3470,17 @@ export type LicenseTrouble =
  *  saved again by itself.
  */
 "notSaved" | 
+/**
+ *  The site doesn't know the key, which worked here: a fault on the
+ *  site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
 /**  The site took this PC off the key, and the key is forgotten here. */
 "takenOff" | 
+/**  The key was refunded or blocked, and is forgotten here. */
+"revoked" | 
+/**  The user released this PC, and the key is forgotten here. */
+"released" | 
 /**
  *  Neither license file can be read (a Windows password reset by an
  *  administrator does that), so whether there is a key isn't known.
@@ -3503,6 +3514,12 @@ export type LicenseView_Deserialize = {
 	gated: boolean,
 	/**  What is in the way of the key, for the window to say. */
 	trouble?: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
 };
 
 /**  The license window's and the dock menu's view of the license. */
@@ -3529,6 +3546,12 @@ export type LicenseView_Serialize = {
 	gated: boolean,
 	/**  What is in the way of the key, for the window to say. */
 	trouble: LicenseTrouble | null,
+	/**
+	 *  This PC holds a paid license or has held one, or its license can't
+	 *  be read: nothing offers to sell one, and the trial's end is never the
+	 *  reason given.
+	 */
+	paid: boolean,
 };
 
 /**  What came of a pasted calendar link. Only `Connected` changes anything. */
