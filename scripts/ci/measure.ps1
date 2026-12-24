@@ -142,6 +142,7 @@ $MemoryBudgetMB = 150
 # reading is taken (after start).
 function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
+    $offset = Get-LogLength
     $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
@@ -163,6 +164,16 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
         $after = if ($EndSeconds % 60) { "$EndSeconds s" } else { "$($EndSeconds / 60) minutes" }
         $samples += Get-MemorySample "$($Prefix)$after after start, used then idle" $run.Process.Id $clock.Elapsed.TotalSeconds
+        if ($Bench -match 'memory-parts') {
+            # What our own process's part is made of, read at 130 s, after the
+            # sample above. Reported, not judged.
+            $parts = ''
+            for ($i = 0; -not $parts -and $i -lt 25; $i++) {
+                Start-Sleep -Seconds 1
+                $parts = [regex]::Match((Read-LogSince $offset), 'bench: memory parts.*').Value
+            }
+            Write-Host "KALEO_MEMORY_PARTS $($Prefix)$parts"
+        }
         return $samples
     } finally {
         Stop-Dock $Exe $run.Process
@@ -372,7 +383,7 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the reading is
 # the one that tracks what the popups, pages and renderers cost, so it is
 # the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120)
 $memory += $normal
 $memory += $inUseMemory
 

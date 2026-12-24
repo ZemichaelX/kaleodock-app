@@ -505,7 +505,18 @@ at d67e98a, in MB by process:
   (`scripts/one-byte.ts`; `src/built.test.ts` fails on one that isn't).
   With the dock, the popups and the Island open in Chrome on Linux, the page
   process went from 34.4 to 32.4 MB (five starts each).
-- **Tried and left out**, the same way: a script per window (1.0 MB, and
+- **Our own process built what only the bindings need.** At every start it
+  collected the types of all commands (844 KB), which it now leaves to the
+  bindings test: the app takes its commands and its events alone (295 KB).
+- **Tauri kept every permission's description** (545 KB, for as long as the
+  app runs), through its default feature `dynamic-acl`, which is off now.
+  Both are heap bytes counted on Linux, and both had grown with the commands,
+  77 to 305. What each window may call is checked as before.
+- **What the rest is made of:** the bench part `memory-parts` logs our own
+  process's private pages by stacks, modules and other blocks, and each
+  heap's size, at 130 s, after the reading. Performance prints it as
+  `KALEO_MEMORY_PARTS`.
+- **Tried and left out**, in Chrome too: a script per window (1.0 MB, and
   nothing on top of the above), icons built only when drawn, and leaving out
   the design tokens the app doesn't use (no change for either).
 
