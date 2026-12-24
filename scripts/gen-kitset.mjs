@@ -122,7 +122,7 @@ const USED = {
   pause: ["solid", [16, 20]],
   // The Recycle Bin widget (Figma 211:2412): its heading and Empty bin, and
   // each deleted item's kind (file is the menus' own, above).
-  grid: ["line", [16, 20]],
+  apps: ["line", [16, 20]],
   bed: ["line", [16, 20]],
   branch: ["line", [16, 20]],
   server: ["line", [16, 20]],
