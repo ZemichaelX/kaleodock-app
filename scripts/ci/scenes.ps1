@@ -123,6 +123,85 @@ $settings = Read-Settings
 $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'stickyNote'; size = 'M'; x = 24; y = 24 })
 Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 
+# The dock's own toast: its window while it is up, and the place of one of
+# its buttons, as UI Automation has it.
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+function Get-Toast {
+    $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
+    if ($toast -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($toast)) { $toast } else { [IntPtr]::Zero }
+}
+function Get-ToastNames {
+    $toast = Get-Toast
+    if ($toast -eq [IntPtr]::Zero) { return @() }
+    $all = [Windows.Automation.AutomationElement]::FromHandle($toast).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    return @($all | Where-Object { $_.Current.Name })
+}
+function Send-ToastClick([string]$Name) {
+    $script:button = $null
+    Wait-Until -TimeoutMs 5000 -What "the toast's $Name" -Condition {
+        $script:button = Get-ToastNames | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+        $null -ne $script:button
+    } | Out-Null
+    $r = $script:button.Current.BoundingRectangle
+    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+    Move-Pointer $x $y
+    Start-Sleep -Milliseconds 200
+    Send-Click $x $y
+}
+$WayBack = 'Alt+0 goes back to your desktop.'
+function Get-ToastsSince([long]$At) { [regex]::Matches((Read-LogSince $At), 'toast: shown(?! without)').Count }
+
+# Tester round 1W: someone who hits Alt+1 by accident finds another desktop.
+Record 'The first Scene by its key says how to go back, once' {
+    [KaleoCi.Quiet]::Set($Off)
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Switch-Scene 1 'focus'
+    Wait-Until -TimeoutMs 10000 -What 'the toast' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'its words' -Condition { (Get-ToastNames | ForEach-Object { $_.Current.Name }) -contains $WayBack } | Out-Null
+    Save-Screen 'first-key'
+    Assert ((Read-Settings).scenes.keyHint -eq $true) 'that it was said should be saved'
+    Send-ToastClick 'Go back'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Go back' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+    # The second doesn't, nor the first after a restart.
+    Switch-Scene 4 'chill'
+    Start-Sleep -Seconds 4
+    Switch-Scene 0 $null
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast in all, there were $(Get-ToastsSince $at)"
+    Stop-Dock $script:Dock $run.Process
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Switch-Scene 1 'focus'
+    Start-Sleep -Seconds 4
+    Assert ((Get-ToastsSince $at) -eq 0) 'no toast after a restart'
+    Switch-Scene 0 $null
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'The first Scene''s toast turns the keys off' {
+    $now = Read-Settings
+    $now.scenes.PSObject.Properties.Remove('keyHint')
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    Switch-Scene 1 'focus'
+    Send-ToastClick 'Turn these keys off'
+    Wait-Until -TimeoutMs 10000 -What 'the keys off in the settings' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false } | Out-Null
+    Start-Sleep -Seconds 1
+    Send-SceneKey 4
+    Start-Sleep -Seconds 2
+    Assert ((Read-Settings).scenes.on -eq 'focus') 'Alt+4 should do nothing with the keys off'
+    Stop-Dock $script:Dock $run.Process
+    # The keys and the Desktop back, for the cases after this one.
+    $now = Read-Settings
+    $now.scenes.keys = $true
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    Switch-Scene 0 $null
+    Stop-Dock $script:Dock $run.Process
+}
+
 Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
     [KaleoCi.Quiet]::Set($Off)
     $run = Start-SceneDock
@@ -273,8 +352,6 @@ function Assert-Marks([string]$When) {
 }
 
 # The dock's button of the test's own app, as UI Automation has it.
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
 function Get-CharMapPoint {
     $root = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
     $button = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)

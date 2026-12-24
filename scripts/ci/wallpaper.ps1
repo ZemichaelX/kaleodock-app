@@ -414,8 +414,13 @@ Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not 
 
 # Windows stops naming the picture a moment after its file is gone, which
 # then reads as a colour alone. That is no answer to the question.
+# It is also the first Scene by its key here, whose toast says how to go
+# back: both come in one.
 Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
     Set-SceneOn $null
+    $now = Read-Settings
+    $now.scenes.PSObject.Properties.Remove('keyHint')
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     New-Picture $Gone '#405A5A'
     [KaleoCi.Walls]::Set($Gone, $Fit)
     Wait-Up $Gone | Out-Null
@@ -443,6 +448,9 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     Assert (-not (Get-Owed)) 'there should be no journal'
     $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
+    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=true') 'the way back should be in the same toast'
+    $toasts = ([regex]::Matches((Read-LogSince $at), 'toast: shown(?! without)')).Count
+    Assert ($toasts -eq 1) "one toast for both, there were $toasts"
     Stop-Dock $script:Dock $run.Process
 }
 
