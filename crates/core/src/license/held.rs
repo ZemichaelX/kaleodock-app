@@ -4,7 +4,12 @@
 //!
 //! One rule above all (KD-137): a paid key goes only on a word that is
 //! about this license. `revoked` turns it off at once, and `not_activated`
-//! says that this PC was taken off it. Everything else, `invalid_key` too, is a
+//! with support for its reason says that this PC was taken off it.
+//! `not_activated` alone doesn't (KD-161): two Windows accounts on one PC
+//! share the device ID, so one that uninstalls or releases this PC takes the
+//! spot of the other. The other, which released nothing itself, asks for a
+//! spot again by itself, and the dock goes off only when other PCs have them
+//! all. Everything else, `invalid_key` too, is a
 //! site that didn't confirm the key: a restored backup or a wrong database
 //! says that to every customer at once. The key and the token stay, the
 //! site is asked again, and the token's 30 days run. If they run out, the
@@ -25,7 +30,7 @@ use super::{
     Answer, Claims, DAY_MS, Devices, Env, Fresh, REVALIDATE_MS, Refusal, Standing, TokenError,
     answer, device_id, devices, http_date_ms, judge_fresh, judged_now, next_reminder_ms,
     raise_high_water, refunded, released, reminder_due, revalidate_due, standing_with_key,
-    trial_start, verify,
+    taken_off_by_support, trial_start, verify,
 };
 
 /// After a daily check that left no usable token, the next try.
@@ -57,7 +62,7 @@ pub struct Now {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Gone {
-    /// The site said that this PC was taken off its key.
+    /// Support took this PC off its key, says the site.
     TakenOff,
     /// The site turned the key off: a refund, or a payment that was
     /// disputed. The key itself stays, to be asked about again.
@@ -120,6 +125,8 @@ pub struct Reply {
     pub released: bool,
     /// The site says that the key is off because it was refunded.
     pub refunded: bool,
+    /// The site says that support took this PC off the key.
+    pub by_support: bool,
     /// How many PCs the key is on, when the site said.
     pub devices: Option<Devices>,
     /// The site's time, from its `Date` header, ms since 1970.
@@ -133,9 +140,18 @@ impl Reply {
             answer: answer(status, body),
             released: released(status, body),
             refunded: refunded(body),
+            by_support: taken_off_by_support(body),
             devices: devices(body),
             server_ms: date.and_then(http_date_ms),
         }
+    }
+
+    /// Whether this PC, checked, has no spot on its key and may ask for one
+    /// by itself: an uninstall or another Windows account gave it up. Never
+    /// after support took this PC off.
+    #[must_use]
+    pub fn may_take_back(&self) -> bool {
+        self.answer == Answer::Refused(Refusal::NotActivated) && !self.by_support
     }
 }
 
@@ -394,9 +410,10 @@ impl Held {
     }
 
     /// Takes the site's answer to a check of `key`; `back` when it was an
-    /// activation that takes the spot back after a reinstall. Every answer
-    /// that leaves no usable token goes through [`Held::stuck`], so the
-    /// next one waits. Only [`Refusal::ends_license`] ends the license.
+    /// activation, because the check's own answer was that this PC has no
+    /// spot and may take one ([`Reply::may_take_back`]). Every answer that
+    /// leaves no usable token goes through [`Held::stuck`], so the next one
+    /// waits. Only `revoked` and support's word end the license.
     pub fn settle(&mut self, key: &str, back: bool, reply: Option<Reply>, now: Now) -> Settled {
         if self.stored.key.as_deref() != Some(key) {
             info!("license: another key was typed meanwhile; this answer doesn't count");
@@ -416,8 +433,8 @@ impl Held {
                 self.stored.devices = reply.devices;
                 self.turn_off(reply.refunded, now)
             }
-            Answer::Refused(Refusal::NotActivated) if !back => {
-                info!("license: this PC was taken off the key; the key is forgotten here");
+            Answer::Refused(Refusal::NotActivated) if reply.by_support => {
+                info!("license: support took this PC off the key; the key is forgotten here");
                 self.forget(Gone::TakenOff)
             }
             Answer::Refused(refusal) => {
@@ -432,9 +449,12 @@ impl Held {
                     _ => None,
                 };
                 self.stuck(now, trouble);
-                // Asked for its spot back, a key with too many PCs works.
-                if back && refusal == Refusal::DeviceLimit && self.off_key().is_some() {
+                // This PC has no spot, and there is none left for it. The key
+                // works, and is asked for again until a spot is free.
+                if back && refusal == Refusal::DeviceLimit {
+                    info!("license: other PCs have every spot of the key");
                     self.turn_on();
+                    self.stored.token = None;
                     return Settled::Save;
                 }
                 Settled::Waits
@@ -442,7 +462,7 @@ impl Held {
             Answer::Token(token) => match self.take_token(&token, reply.server_ms, now.ms) {
                 Fresh::Good(_) => {
                     if back {
-                        info!("license: reinstalled; this PC has its spot back");
+                        info!("license: this PC had no spot on the key; it has one again");
                     }
                     if self.off_key().is_some() {
                         info!("license: the site turned the key on again");
@@ -467,8 +487,11 @@ impl Held {
                 }
             },
             // An activation always comes with a token, and a check without
-            // one is worth no more than the token already here.
-            Answer::Done if !back && self.claims(now.ms).is_some() => self.confirmed(now),
+            // one is worth no more than the token already here. After an
+            // uninstall it doesn't say that this PC has its spot.
+            Answer::Done if !back && !self.stored.uninstalled && self.claims(now.ms).is_some() => {
+                self.confirmed(now)
+            }
             Answer::Done => {
                 warn!("license: the site sent no token; asking again later");
                 self.stuck(now, None)

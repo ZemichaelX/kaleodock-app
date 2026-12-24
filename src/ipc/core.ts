@@ -12,8 +12,8 @@ import type { SolidSource } from "../styles/solid";
 import type { ZoneSource } from "../zone/zone";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
-import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
-import type { WeatherCore } from "../widgets/WeatherWidget";
+import type { NowPlayingCore } from "../widgets/nowPlaying";
+import type { WeatherCore } from "../widgets/useWeather";
 import type { LocalCore } from "../widgets/local/core";
 import type { CommandCore } from "../widgets/local/commands";
 import type { SavedCore, Unsaved } from "../widgets/local/saved";
@@ -219,6 +219,17 @@ export interface DockCore extends IconSource {
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+  /**
+   * A file is being dragged over the dock, at this point of the page (CSS
+   * pixels), or has left it or been dropped (`null`). Told only when the
+   * file has moved.
+   */
+  onFileOver?: (listener: (at: { x: number; y: number } | null) => void) => Promise<() => void>;
+  /**
+   * The app whose icon the dragged file is on, with its slot (physical
+   * px), or `null` for none. A rest there brings its window forward.
+   */
+  fileOnIcon?: (key: string | null, anchor: PxRect | null) => Promise<void>;
   /** The app's tooltip beside its slot (physical px); not while a menu or previews show. */
   showTooltip: (key: string, anchor: PxRect) => Promise<void>;
   /** The pointer left or pressed: the tooltip goes. */
@@ -259,6 +270,8 @@ export interface WindowsTrayCore {
   needed: () => Promise<boolean>;
   /** The pointer came onto the tile (`true`) or left it. */
   pointer: (on: boolean) => Promise<void>;
+  /** Enter (`keyboard`) or a tap or click on the tile: the taskbar comes up. */
+  open: (keyboard: boolean) => Promise<void>;
 }
 
 /** What the tray tiles ask of the core. */
@@ -465,6 +478,13 @@ export const tauriCore: DockCore = {
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
+  // The core speaks in the window's physical pixels.
+  onFileOver: (listener) =>
+    events.dockDragOver.listen(({ payload }) => {
+      const ratio = window.devicePixelRatio || 1;
+      listener(payload ? { x: (payload.x ?? 0) / ratio, y: (payload.y ?? 0) / ratio } : null);
+    }),
+  fileOnIcon: (key, anchor) => commands.dockDragIcon(key, anchor),
   showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
   hideTooltip: () => commands.hideTooltip(),
   getDragThreshold: () => commands.getDragThreshold(),
@@ -616,6 +636,7 @@ export const tauriTray: TrayCore = {
   windowsTray: {
     needed: () => commands.windowsTrayNeeded(),
     pointer: (on) => commands.windowsTrayPointer(on),
+    open: (keyboard) => commands.windowsTrayOpen(keyboard),
   },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
@@ -1418,6 +1439,14 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // When Do Not Disturb ends by itself, for the Island's "Until 21:49".
+  quietUntil: {
+    read: () => commands.islandQuietUntil(),
+    listen: (listener) =>
+      events.islandQuietUntil.listen((event) => {
+        listener(event.payload);
+      }),
+  },
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
   // A Scene that starts with a timer came on: the Island's page starts it.

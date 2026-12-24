@@ -202,7 +202,7 @@ function Assert-KeysGivenBack([long]$Since, [bool]$Clean) {
 
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
@@ -1679,9 +1679,19 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
     Assert (Test-TestAccount) 'the test account should be in Credential Manager'
     Test-UninstallWhileRunning '/S'
     Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
-    Wait-Until -What 'WebView2 profile and logs removed' -Condition {
-        -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
-    } | Out-Null
+    # What the widgets hold is kept for a reinstall, and is all that is kept of
+    # the web profile (license-uninstall.ps1 reinstalls and reads it again).
+    $webProfile = Join-Path $script:DataDir 'WebView2'
+    $script:leftOver = @()
+    try {
+        Wait-Until -What 'the logs and the rest of the web profile removed' -Condition {
+            $script:leftOver = @(Get-ChildItem $webProfile, (Join-Path $script:DataDir 'logs') -Recurse -File -Force -ErrorAction SilentlyContinue |
+                    Where-Object { -not $_.FullName.StartsWith((Join-Path $webProfile 'EBWebView\Default\Local Storage\')) })
+            $script:leftOver.Count -eq 0 -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
+        } | Out-Null
+    } catch {
+        throw "$($_.Exception.Message); still there: $(($script:leftOver | Select-Object -First 5 | ForEach-Object FullName) -join ', ')"
+    }
     Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
 }
 
@@ -1703,7 +1713,7 @@ function Get-UninstallerCopies {
 # safety net and the watchdog it runs until it is seen: never take a
 # restore still under way for a running dock.
 Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program stay until the taskbar is seen' {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     $run = Start-Dock $dock
     Assert-Hidden
@@ -1754,11 +1764,11 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
 }
 
 Record 'Uninstall with "Also remove my settings" removes everything' {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     # Installing over an installed copy is an update: accounts are kept.
     Set-TestAccount
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert (Test-TestAccount) 'installing over the top should keep KaleoDock/ entries in Credential Manager'
     Test-UninstallWhileRunning '/S /DELETEAPPDATA'
     Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'

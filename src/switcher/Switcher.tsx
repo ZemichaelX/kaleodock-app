@@ -92,7 +92,7 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
         <p className="switcher-caption switcher-hint">
           {filter
             ? `${String(windows.length)} of ${String(total)} windows. Backspace clears the filter.`
-            : "Hold Alt and press Tab to move, Shift + Tab to go back. Type to filter. Let go of Alt to switch."}
+            : "Hold Alt and press Tab to move, Shift+Tab to go back. Type to filter. Let go of Alt to switch."}
         </p>
       ) : null}
     </section>

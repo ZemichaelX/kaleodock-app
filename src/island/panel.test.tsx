@@ -248,12 +248,16 @@ describe("Island panel", () => {
   it("the Do Not Disturb tile turns it on and off, and waits for Windows", async () => {
     const off = core();
     await opened(off.island);
-    fireEvent.click(panel().getByRole("button", { name: "Do not disturb, Off" }));
+    // Round 2C: the bell is crossed out only while it is on.
+    const offTile = panel().getByRole("button", { name: "Do not disturb, Off" });
+    expect(offTile.querySelector("svg")?.getAttribute("data-icon")).toBe("bell");
+    fireEvent.click(offTile);
     expect(off.controls.quietOn).toHaveBeenCalledTimes(1);
     document.body.innerHTML = "";
     const on = core(tray(true));
     await opened(on.island);
     const tile = panel().getByRole("button", { name: "Do not disturb, On" });
+    expect(tile.querySelector("svg")?.getAttribute("data-icon")).toBe("bell-off");
     expect(tile.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tile);
     expect(on.controls.quietOff).toHaveBeenCalledTimes(1);

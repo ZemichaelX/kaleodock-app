@@ -17,6 +17,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -342,6 +343,7 @@ fn shown(candidate: &Candidate) -> SearchApp {
         windows: candidate.windows.clone(),
         packaged: candidate.packaged,
         located: !candidate.packaged && candidate.exe.is_some(),
+        pinned: candidate.pinned,
     }
 }
 
@@ -549,6 +551,50 @@ pub fn choose(choice: SearchChoice) {
             }
             crate::panel::close_search(false);
         }
+        SearchChoice::Pin { id } => pin(&id, true),
+        SearchChoice::Unpin { id } => pin(&id, false),
+    }
+}
+
+/// The results are asked for again once the dock's apps have changed: a
+/// pin or an unpin shows in them (the menu's words, the pinned apps).
+static ASK_AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// "Pin to dock" (`on`) or "Unpin from dock" for a result, in the Scene
+/// that is on, as the app's menu in the dock does it. Search stays open:
+/// the user may pin another.
+fn pin(id: &str, on: bool) {
+    let dock = id.starts_with(DOCK_ID);
+    info!(on, dock, "search: pin chosen");
+    if let Some(key) = id.strip_prefix(DOCK_ID) {
+        ASK_AGAIN.store(true, Ordering::SeqCst);
+        crate::apps::pin_shown(key.to_owned(), on);
+    } else if let Some(app_id) = id.strip_prefix(START_ID).filter(|_| on) {
+        let index = INDEX.lock().ok().and_then(|index| index.clone());
+        let entry = index.as_deref().and_then(|index| {
+            let found = index.apps.iter().find(|entry| entry.app_id == app_id)?;
+            Some((found.name.clone(), found.exe.clone()))
+        });
+        let Some((name, exe)) = entry else {
+            debug!("search: that app is no longer in the Start menu's list");
+            return;
+        };
+        ASK_AGAIN.store(true, Ordering::SeqCst);
+        crate::apps::pin_listed(kaleo_core::apps::PinnedApp::listed(
+            name,
+            app_id.to_owned(),
+            exe,
+        ));
+    }
+}
+
+/// The dock's apps changed. After a pin or an unpin from search, the page
+/// asks for its results again; at any other time nothing happens here.
+pub fn apps_changed(app: &AppHandle) {
+    if ASK_AGAIN.swap(false, Ordering::SeqCst)
+        && let Err(err) = SearchIndexChanged.emit(app)
+    {
+        warn!(%err, "search: the page was not told to ask again after a pin");
     }
 }
 

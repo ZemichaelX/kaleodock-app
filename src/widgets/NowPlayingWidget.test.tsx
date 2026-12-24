@@ -1,14 +1,9 @@
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, SoundView } from "../ipc/bindings";
-import {
-  NowPlayingWidget,
-  clock,
-  positionAt,
-  speaker,
-  useListened,
-} from "./NowPlayingWidget";
-import type { NowPlayingCore } from "./NowPlayingWidget";
+import { NowPlayingWidget } from "./NowPlayingWidget";
+import { clock, positionAt, speaker, useListened } from "./nowPlaying";
+import type { NowPlayingCore } from "./nowPlaying";
 
 // Figma 62:1001: Low Tide Study by Mara Ilse, 1:11 of 3:34.
 const now = 1_766_000_000_000;

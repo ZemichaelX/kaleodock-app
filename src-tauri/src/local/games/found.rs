@@ -205,7 +205,7 @@ pub fn read(app: AppHandle) -> View {
         .read(|log| (log.last.clone(), log.sessions.clone(), log.on.clone()))
         .unwrap_or_default();
     View {
-        games: sorted(games, &last),
+        games: sorted(games, &last, ring::now()),
         sessions,
         on,
     }
@@ -386,13 +386,14 @@ fn watch(asked: &Receiver<()>) {
         LOG.note(|log| {
             let on = running(&games, &open, log.on.as_deref());
             let was = log.on.clone();
+            let settled = log.settle(&games, ring::now());
             let changed = log.look(
                 on.map(|game| (game.id.as_str(), game.name.as_str())),
                 ring::now(),
             );
             other = was != log.on;
             noted = log.on.is_some().then(Instant::now);
-            changed
+            settled || changed
         });
         if other {
             debug!(playing = noted.is_some(), "games: another state");

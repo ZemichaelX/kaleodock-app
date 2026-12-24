@@ -17,6 +17,8 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
+. "$PSScriptRoot\Toast.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name WallKeys -MemberDefinition @'
@@ -183,14 +185,14 @@ function Get-WatchdogLength { if (Test-Path $WatchdogLog) { (Get-Item $WatchdogL
 function Get-TaskbarSeen { $s = Get-TaskbarStatus $script:Watchdog; $s.primaryTaskbarVisible -and $s.taskbarOnScreen }
 
 # The first start makes the settings.
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
 
-Record 'With no wallpapers in the build, a Scene changes nothing and says nothing' {
+Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
@@ -200,8 +202,13 @@ Record 'With no wallpapers in the build, a Scene changes nothing and says nothin
     Start-Sleep -Seconds 2
     Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
     Assert (-not (Get-Owed)) 'there should be no journal'
-    $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers:|notifications: posted' }
-    Assert (-not $said) "it should say nothing: $said"
+    # The first Scene by its key has one toast on purpose, how to go back. It
+    # is told apart by the line before it; a question would be a second one.
+    $lines = @((Read-LogSince $at) -split "`n")
+    $hints = @($lines -match 'scenes: the first by its key; says how to go back').Count
+    $posted = @($lines -match 'notifications: posted')
+    Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
+    Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -443,18 +450,50 @@ Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not 
 
 # Windows stops naming the picture a moment after its file is gone, which
 # then reads as a colour alone. That is no answer to the question.
-Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
+# It is also the first Scene by its key here, whose toast says how to go
+# back: both come in one.
+function Set-FileGone {
     Set-SceneOn $null
+    $now = Read-Settings
+    $now.scenes.PSObject.Properties.Remove('keyHint')
+    if ($now.wallpapers) { 'asked', 'askedTwice' | ForEach-Object { $now.wallpapers.PSObject.Properties.Remove($_) } }
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     New-Picture $Gone '#405A5A'
     [KaleoCi.Walls]::Set($Gone, $Fit)
     Wait-Up $Gone | Out-Null
     Remove-Item $Gone
     # By then Windows may name it no more, as on a PC whose file went long ago.
     Watch-Named 'before Kaleo' 4000
-    $run = Start-SceneDock
-    $at = Get-LogLength
+    # Away from where the toast comes: the pointer on it keeps it open.
+    Move-Pointer 5 5
+}
+function Start-WithQuestion {
+    Set-FileGone
+    $script:QuestionRun = Start-SceneDock
+    $script:QuestionAt = Get-LogLength
     Send-SceneKey $Numbers.chill
-    Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $at) -match 'wallpapers: asks first' } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $script:QuestionAt) -match 'wallpapers: asks first' } | Out-Null
+}
+# The log has the question a moment before its toast is on screen.
+function Wait-ToastOver {
+    Wait-Until -TimeoutMs 10000 -What 'the toast on screen' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    Wait-Until -TimeoutMs 30000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+}
+# The question came its second time and is left alone: once it is
+# gone, $Scene doesn't bring it a third time.
+function Assert-NoThird([long]$At, [string]$Scene) {
+    Wait-ToastOver
+    Send-SceneKey $Numbers[$Scene]
+    Wait-Until -TimeoutMs 10000 -What "$Scene on" -Condition { (Read-Settings).scenes.on -eq $Scene } | Out-Null
+    Watch-Named "$Scene on" 1500
+    Assert ((Get-Questions $At) -eq 2) "it should come twice at most, it came $(Get-Questions $At) times"
+    Assert ((Read-LogSince $At) -notmatch 'shown=Yes') "no Scene's should have come up"
+}
+function Get-Questions([long]$At) { [regex]::Matches((Read-LogSince $At), 'wallpapers: asks first').Count }
+
+Record 'A picture whose file is gone: one question, once more after its time ran out, and nothing changes until it is answered' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
     Watch-Named 'the question is up' 2000
     $screen = Get-MonitorRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
     $bitmap = Get-ScreenBitmap $screen.Left $screen.Top ($screen.Right - $screen.Left) ($screen.Bottom - $screen.Top)
@@ -470,9 +509,105 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
     Assert ((Read-LogSince $at) -match 'toast: shown') 'the question should have been on screen'
     Assert (-not (Get-Owed)) 'there should be no journal'
-    $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
+    $asked = Get-Questions $at
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
+    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=true') 'the way back should be in the same toast'
+    Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast for both, there were $(Get-ToastsSince $at)"
+    # Two things to read take their time: 12 seconds at least.
+    Wait-Until -TimeoutMs 30000 -What 'the toast gone by itself' -Condition { $null -ne (Get-ToastSeconds $at) } | Out-Null
+    $seconds = Get-ToastSeconds $at
+    Write-Host "  the toast with both was up for $seconds s"
+    Assert ($seconds -ge 12) "two questions should stay for 12 s at least, they were up for $seconds s"
+    # Its time ran out, which is no answer either.
+    Send-SceneKey $Numbers.chill
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert-NoThird $at 'code'
     Stop-Dock $script:Dock $run.Process
+}
+
+# Go back says nothing about the wallpaper: the question isn't lost with it.
+Record 'Go back leaves the question open: the next Scene asks again, once' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-ToastClick 'Go back'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Go back' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+    Move-Pointer 5 5
+    Assert ((Get-Questions $at) -eq 1) 'going back should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    $script:names = @()
+    Wait-Until -TimeoutMs 10000 -What 'its words' -Condition { $script:names = @(Get-ToastNames | ForEach-Object { $_.Current.Name }); $script:names -contains 'Keep mine' } | Out-Null
+    Assert ($script:names -notcontains 'Go back') 'the way back should be said once'
+    Assert-NoThird $at 'game'
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Alt+0 leaves the question open (KD-225): the next Scene asks again, once' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-SceneKey 0
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Alt+0' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    # While the first is still up it isn't a question without an answer.
+    Wait-ToastOver
+    Assert ((Get-Questions $at) -eq 1) 'Alt+0 should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert-NoThird $at 'game'
+    Stop-Dock $script:Dock $run.Process
+}
+
+# Nor does turning the keys off. With them off a Scene starts another way;
+# here the keys go back on over a restart, so that is covered as well.
+Record 'Turn these keys off leaves the question open too, over a restart' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-ToastClick 'Turn these keys off'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, the keys off' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false -and $null -eq $now.scenes.on } | Out-Null
+    Stop-Dock $script:Dock $run.Process
+    Assert ((Get-Questions $at) -eq 1) 'turning the keys off should ask nothing'
+    $now = Read-Settings
+    $now.scenes.keys = $true
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    Move-Pointer 5 5
+    $run = Start-SceneDock
+    Assert ((Get-Questions $at) -eq 1) 'a start on the Desktop should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert-NoThird $at 'game'
+    Stop-Dock $script:Dock $run.Process
+}
+
+# A Scene that comes by itself while a game has the screen (KD-211): its
+# toast would run out behind the game, so the question waits for the next.
+Record 'A Scene that comes under a full-screen app does not use the question up' {
+    Set-FileGone
+    $minute = [int][math]::Floor([datetime]::Now.TimeOfDay.TotalMinutes)
+    $now = Read-Settings
+    $scenes = $now.scenes.scenes
+    $now.scenes.scenes = [pscustomobject]@{ chill = @{ quiet = $false; when = @{ kind = 'time'; from = ($minute + 1439) % 1440; to = ($minute + 60) % 1440 } } }
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $full = Start-FullWindow
+    try {
+        $at = Get-LogLength
+        $run = Start-SceneDock
+        Wait-Until -TimeoutMs 30000 -What 'the question to wait' -Condition { (Read-LogSince $at) -match 'wallpapers: a full-screen app is in front; the question waits' } | Out-Null
+        Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the screen'
+        Assert ((Get-Questions $at) -eq 0) 'nothing should be asked behind it'
+    } finally { Stop-FullWindow $full }
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
+    # That was its second time: it only waits in Settings now.
+    Wait-ToastOver
+    Send-SceneKey $Numbers.game
+    Wait-Until -TimeoutMs 10000 -What 'game on' -Condition { (Read-Settings).scenes.on -eq 'game' } | Out-Null
+    Watch-Named 'game on' 1500
+    Assert ((Get-Questions $at) -eq 1) 'it should not come again after that'
+    Stop-Dock $script:Dock $run.Process
+    $now = Read-Settings
+    $now.scenes.scenes = $scenes
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 }
 
 # Uninstall deletes the logs: they are kept, and looked at, before it.

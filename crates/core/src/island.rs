@@ -373,6 +373,106 @@ impl Choices {
     }
 }
 
+/// What the Island or a toast that is due does about a full-screen app
+/// (KD-211). Nothing of Kaleo's comes over a game, a film or a slide show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Due {
+    /// The screen is free: it shows.
+    Show,
+    /// The dock said a full-screen app is in front. It stays away, and the
+    /// dock says when the app has gone.
+    Wait,
+    /// The dock heard of none, yet an app fills this screen (a notice
+    /// that came late, or not at all). It stays away, and since nobody
+    /// will say when the app has gone, it looks again in a moment.
+    LookAgain,
+}
+
+/// The rule. `filled` is the look at the screen itself; it is only taken
+/// when the dock knows of nothing, so the usual case asks Windows nothing.
+pub fn due(dock_said_fullscreen: bool, filled: impl FnOnce() -> bool) -> Due {
+    if dock_said_fullscreen {
+        Due::Wait
+    } else if filled() {
+        Due::LookAgain
+    } else {
+        Due::Show
+    }
+}
+
+/// Whether an app has the screen the Island or a toast is on, for their
+/// own look (KD-211, round 2B). `window_fills` is the look at the windows
+/// of that screen. `windows_word` is Windows' own answer, which is for
+/// the whole PC: with several screens a full-screen film on another one
+/// would keep them away from this one, so it only counts with one screen.
+#[must_use]
+pub const fn screen_taken(screens: u32, windows_word: bool, window_fills: bool) -> bool {
+    window_fills || (screens <= 1 && windows_word)
+}
+
+/// How long after look number `looks` (from 0) the next one comes. The
+/// first comes soon: Windows' own word can lag a moment behind an app
+/// that has just gone, and the Island is to be back within a second.
+/// Then once a second, and every five seconds once half a minute has gone
+/// by, so a long film costs next to nothing.
+#[must_use]
+pub const fn look_again_after_ms(looks: u32) -> u64 {
+    match looks {
+        0 => 250,
+        1..=30 => 1_000,
+        _ => 5_000,
+    }
+}
+
+/// Whether the Island or a toast is held back by its own look, and
+/// whether a look is on its way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HeldBack {
+    /// Not held back.
+    #[default]
+    No,
+    /// Held back, after this many looks, with none on its way.
+    Held(u32),
+    /// Held back, with the look after this many on its way.
+    Looking(u32),
+}
+
+impl HeldBack {
+    /// The screen is filled: the looks so far if a new look should be
+    /// sent for, or `None` while one is on its way already.
+    pub fn filled(&mut self) -> Option<u32> {
+        let looks = match *self {
+            Self::No => 0,
+            Self::Held(looks) => looks,
+            Self::Looking(_) => return None,
+        };
+        *self = Self::Looking(looks);
+        Some(looks)
+    }
+
+    /// The look that was on its way has come.
+    pub fn looked(&mut self) {
+        if let Self::Looking(looks) = *self {
+            *self = Self::Held(looks.saturating_add(1));
+        }
+    }
+
+    /// The screen is free, or nothing is due. A look on its way still
+    /// comes, and finds that.
+    pub fn free(&mut self) {
+        if matches!(*self, Self::Held(_)) {
+            *self = Self::No;
+        }
+    }
+
+    /// Whether this is the first time the screen was found filled: said
+    /// once in the log.
+    #[must_use]
+    pub const fn first(looks: u32) -> bool {
+        looks == 0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -801,5 +901,80 @@ mod tests {
             height: i32::MAX,
         }];
         assert!(on_screen(&wild, 720, 16, 480, 160).is_empty());
+    }
+
+    #[test]
+    fn windows_own_word_counts_with_one_screen_only() {
+        // One screen: the window's look, or Windows' word.
+        assert!(screen_taken(1, false, true));
+        assert!(screen_taken(1, true, false));
+        assert!(!screen_taken(1, false, false));
+        // Several: a film on another screen is Windows' word for the
+        // whole PC, and doesn't keep the Island from this one.
+        assert!(!screen_taken(2, true, false));
+        assert!(screen_taken(2, true, true));
+        assert!(screen_taken(3, false, true));
+        // No screen counted (the call failed): as one.
+        assert!(screen_taken(0, true, false));
+    }
+
+    #[test]
+    fn what_is_due_shows_on_a_free_screen() {
+        assert_eq!(due(false, || false), Due::Show);
+    }
+
+    #[test]
+    fn what_is_due_waits_for_the_dock_without_a_look_of_its_own() {
+        let mut looked = false;
+        let what = due(true, || {
+            looked = true;
+            true
+        });
+        assert_eq!(what, Due::Wait);
+        assert!(!looked, "the dock knows: Windows is asked nothing");
+    }
+
+    #[test]
+    fn what_is_due_stays_away_from_a_game_the_dock_heard_nothing_of() {
+        // KD-211, CI job 159357311540: the dock dropped Windows' notice,
+        // and a toast came over the game after 479 ms.
+        assert_eq!(due(false, || true), Due::LookAgain);
+    }
+
+    #[test]
+    fn a_filled_screen_is_looked_at_again_one_look_at_a_time() {
+        let mut held = HeldBack::default();
+        assert_eq!(held.filled(), Some(0), "the first find sends for a look");
+        assert_eq!(held.filled(), None, "and no second one beside it");
+        held.looked();
+        assert_eq!(held, HeldBack::Held(1));
+        assert_eq!(held.filled(), Some(1));
+        held.looked();
+        assert_eq!(held.filled(), Some(2));
+    }
+
+    #[test]
+    fn a_free_screen_ends_the_looks() {
+        let mut held = HeldBack::default();
+        assert_eq!(held.filled(), Some(0));
+        // Free while a look is on its way: that look still comes.
+        held.free();
+        assert_eq!(held, HeldBack::Looking(0));
+        held.looked();
+        held.free();
+        assert_eq!(held, HeldBack::No);
+        // The next game starts from the first look, and is logged again.
+        assert_eq!(held.filled(), Some(0));
+        assert!(HeldBack::first(0));
+        assert!(!HeldBack::first(1));
+    }
+
+    #[test]
+    fn the_first_look_comes_soon_then_one_a_second_and_rare_later() {
+        assert_eq!(look_again_after_ms(0), 250);
+        assert_eq!(look_again_after_ms(1), 1_000);
+        assert_eq!(look_again_after_ms(30), 1_000);
+        assert_eq!(look_again_after_ms(31), 5_000);
+        assert_eq!(look_again_after_ms(u32::MAX), 5_000);
     }
 }

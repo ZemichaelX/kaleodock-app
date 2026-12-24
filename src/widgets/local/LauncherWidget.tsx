@@ -81,7 +81,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
       <span className="kl-launch-tile">
         <AppIcon core={core} app={app} px={size === "S" ? 26 : size === "M" ? 24 : 30} />
       </span>
-      {size === "L" ? <span className="kd-w-caption kl-cut">{opening === app.id ? "Opening" : app.name}</span> : null}
+      {size === "L" ? <span className="kd-w-caption kl-launch-name">{opening === app.id ? "Opening" : app.name}</span> : null}
     </button>
   );
   const none = shown.length === 0 && list !== null;

@@ -53,8 +53,10 @@
   white-space: nowrap;
 }
 
+/* On the pictures' left edge (KD-259): a card's rim and its padding
+   are 8px, and the line stood at 4. */
 .switcher-hint {
-  padding: 0 4px;
+  padding: 0 8px;
 }
 
 .switcher-cards {
@@ -116,7 +118,7 @@
   width: 200px;
   height: 124px;
   border-radius: 4px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
 }
 
 .switcher-none {

@@ -818,6 +818,22 @@ pub fn records() -> Vec<(Record, Option<Vec<u8>>)> {
     records
 }
 
+/// The one flat ink of an icon's picture (a PNG, as every picture here
+/// is), if it is a glyph ([`crate::tray_pictures::flat_ink`]). None for a
+/// picture in several colours, or one that can't be read.
+#[must_use]
+pub fn glyph_ink(png: &[u8]) -> Option<[u8; 3]> {
+    let mut reader = png::Decoder::new(std::io::Cursor::new(png))
+        .read_info()
+        .ok()?;
+    let mut pixels = vec![0; reader.output_buffer_size()?];
+    let frame = reader.next_frame(&mut pixels).ok()?;
+    if frame.color_type != png::ColorType::Rgba || frame.bit_depth != png::BitDepth::Eight {
+        return None;
+    }
+    crate::tray_pictures::flat_ink(pixels.get(..frame.buffer_size())?)
+}
+
 /// The program's own icon, `px` square, when Windows kept no picture.
 pub fn program_icon(executable: &str, px: u32) -> Option<Vec<u8>> {
     let path = match known_folder(executable) {

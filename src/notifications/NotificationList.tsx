@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { Icon } from "../design/Icon";
+import { Switch } from "../design/Switch";
 import { useFirstFocus, useFocusAfterRemoval } from "./focus";
 import { useHalfRow } from "./halfRow";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
@@ -123,23 +124,14 @@ export function NotificationList({
         <span className="note-quiet-label" id="note-quiet">
           Do not disturb
         </span>
-        <button
-          type="button"
-          className="note-switch"
-          role="switch"
-          aria-checked={view.quiet}
-          aria-labelledby="note-quiet"
+        <Switch
+          on={view.quiet}
+          labelledby="note-quiet"
           disabled={!setQuiet}
-          onClick={
-            setQuiet
-              ? () => {
-                  setQuiet(!view.quiet);
-                }
-              : undefined
-          }
-        >
-          <span className="note-switch-knob" />
-        </button>
+          onChange={(quiet) => {
+            setQuiet?.(quiet);
+          }}
+        />
       </div>
       {view.quiet ? (
         <p className="note-banner">

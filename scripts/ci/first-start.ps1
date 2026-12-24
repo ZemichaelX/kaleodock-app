@@ -120,7 +120,7 @@ function Format-Timeline($Result, [double]$Launch) {
 $runs = [Collections.Generic.List[object]]::new()
 try {
     Note "## $Name"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     Note "After each install the WebView2 profile is warmed by $(Invoke-WarmUpIfSkipped $dock)."
     Wait-TaskbarUp 'the taskbar before the runs'
@@ -136,7 +136,7 @@ try {
         $n++
         if ($kind -eq 'fresh') {
             Get-ChildItem $script:DataDir -ErrorAction SilentlyContinue | Where-Object Name -ne 'logs' | Remove-Item -Recurse -Force
-            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $null = Install-Dock $Installer
             [void](Invoke-WarmUpIfSkipped $dock)
         }
         if ($kind -eq 'cold') { Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue }

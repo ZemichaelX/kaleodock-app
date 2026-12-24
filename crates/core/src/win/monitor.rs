@@ -1,11 +1,12 @@
 //! Monitor geometry and DPI.
 
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY, MONITORINFO,
-    MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST,
+    MONITOR_DEFAULTTOPRIMARY, MONITORINFO, MonitorFromPoint, MonitorFromRect, MonitorFromWindow,
 };
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+use windows::core::BOOL;
 
 use crate::appbar::Rect;
 
@@ -94,6 +95,40 @@ pub fn work_area_for(hwnd: HWND) -> Option<Rect> {
     // always returned.
     let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
     bounds_of(monitor).map(|(_, work)| work)
+}
+
+/// The bounds of the monitor a window is on, in physical pixels.
+#[must_use]
+pub fn bounds_for(hwnd: HWND) -> Option<Rect> {
+    // SAFETY: any handle is accepted; with DEFAULTTONEAREST a monitor is
+    // always returned.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    bounds_of(monitor).map(|(bounds, _)| bounds)
+}
+
+/// The bounds of every screen the desktop is on, in physical pixels.
+#[must_use]
+pub fn all() -> Vec<Rect> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, to: LPARAM) -> BOOL {
+        // SAFETY: `to` is the list `all` passes below, alive for the whole
+        // enumeration, and only this callback touches it meanwhile.
+        let found = unsafe { &mut *(to.0 as *mut Vec<Rect>) };
+        if let Some((bounds, _)) = bounds_of(monitor) {
+            found.push(bounds);
+        }
+        BOOL::from(true)
+    }
+    let mut found: Vec<Rect> = Vec::new();
+    // SAFETY: the callback only adds to `found`, which outlives the call.
+    let _ = unsafe {
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(add),
+            LPARAM(std::ptr::from_mut(&mut found) as isize),
+        )
+    };
+    found
 }
 
 fn bounds_of(monitor: HMONITOR) -> Option<(Rect, Rect)> {

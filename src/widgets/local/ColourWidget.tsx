@@ -127,7 +127,7 @@ export function ColourWidget({ size, core, picks: fixed }: ColourWidgetProps) {
   const ratio = contrast(hex, all.page);
   return (
     <div className="kl kl-colour-l" data-size="L">
-      <span className="kl-between">
+      <span className="kl-between kl-head">
         {title}
         {pickButton}
       </span>

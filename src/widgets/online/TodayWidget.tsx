@@ -18,7 +18,7 @@ const TOP = 7;
 /** Calendar - Today (Figma 63:1596): what is on and what comes next today. */
 export function TodayWidget(props: AgendaProps) {
   return (
-    <AgendaFrame {...props} icon="calendar" iconSize={props.size === "M" ? 20 : 16} label={props.size === "M" ? "Today" : "Calendar"} name="Calendar, today">
+    <AgendaFrame {...props} icon="calendar" label={props.size === "M" ? "Today" : "Calendar"} name="Calendar, today">
       {(ready) => <Today {...props} {...ready} />}
     </AgendaFrame>
   );

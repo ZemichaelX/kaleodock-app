@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
+import { off } from "../../focus";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { unmarked } from "../apart";
@@ -10,11 +11,11 @@ import "../styles.css";
 import "./tiles.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
-export function Head({ icon, title, big, children }: { icon: GlyphName; title: ReactNode; big?: boolean; children?: ReactNode }) {
+export function Head({ icon, title, children }: { icon: GlyphName; title: ReactNode; children?: ReactNode }) {
   return (
     <span className="kl-head">
       <span className="kl-title kd-w-label">
-        <Glyph name={icon} size={big ? 20 : 16} />
+        <Glyph name={icon} size={16} />
         <span>{title}</span>
       </span>
       {children}
@@ -52,6 +53,7 @@ export function ChipButton({
   pressed,
   accent,
   disabled,
+  off: still = false,
   children,
   onClick,
 }: {
@@ -62,6 +64,8 @@ export function ChipButton({
   /** Stands out as a pressed one does. */
   accent?: boolean;
   disabled?: boolean;
+  /** At work: it takes no press, and keeps the focus. */
+  off?: boolean;
   children?: ReactNode;
   onClick: () => void;
 }) {
@@ -74,7 +78,7 @@ export function ChipButton({
       aria-label={label}
       aria-pressed={pressed}
       disabled={disabled}
-      onClick={onClick}
+      {...off(still, onClick)}
     >
       <Glyph name={icon} size={12} />
       {children}
@@ -89,6 +93,7 @@ export function TextButton({
   primary,
   wide,
   disabled,
+  off: still = false,
   children,
   onClick,
 }: {
@@ -98,6 +103,8 @@ export function TextButton({
   primary?: boolean;
   wide?: boolean;
   disabled?: boolean;
+  /** At work: it takes no press, and keeps the focus. */
+  off?: boolean;
   children: ReactNode;
   onClick: () => void;
 }) {
@@ -110,7 +117,7 @@ export function TextButton({
       disabled={disabled}
       aria-label={label}
       title={label}
-      onClick={onClick}
+      {...off(still, onClick)}
     >
       {icon ? <Glyph name={icon} size={16} /> : null}
       {children}
@@ -188,6 +195,7 @@ export function GlyphButton({
   big,
   accent,
   disabled,
+  off: still = false,
   onClick,
 }: {
   icon: GlyphName;
@@ -195,6 +203,8 @@ export function GlyphButton({
   big?: boolean;
   accent?: boolean;
   disabled?: boolean;
+  /** At work: it takes no press, and keeps the focus. */
+  off?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -205,28 +215,9 @@ export function GlyphButton({
       data-accent={accent ? "" : undefined}
       aria-label={label}
       disabled={disabled}
-      onClick={onClick}
+      {...off(still, onClick)}
     >
       <Glyph name={icon} size={big ? 20 : 16} />
-    </button>
-  );
-}
-
-/** The on and off switch (Figma "Toggle", 36x22). */
-export function Toggle({ on, label, disabled, onChange }: { on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="kd-toggle"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      onClick={() => {
-        onChange(!on);
-      }}
-    >
-      <span className="kd-toggle-knob" />
     </button>
   );
 }

@@ -247,6 +247,53 @@ pub fn known_folder(executable: &str) -> Option<(&str, &str)> {
     (id.len() == 36).then_some((id, rest))
 }
 
+/// The one colour a tray icon is drawn in, if it is a glyph: a flat shape
+/// in one ink, as Windows' own icons and many apps' are (white for a dark
+/// taskbar, black for a light one). `rgba` is the picture's pixels, four
+/// bytes each, not premultiplied. A picture in several colours carries
+/// its own contrast and has none.
+///
+/// Nine tenths of what can be seen (by alpha) must be within a few steps
+/// of the mean colour: an edge's soft pixels keep the ink's colour and
+/// only lose alpha, so they count as the ink.
+#[must_use]
+pub fn flat_ink(rgba: &[u8]) -> Option<[u8; 3]> {
+    /// Below this alpha a pixel is not seen.
+    const SEEN: u8 = 16;
+    /// How far a channel may be from the mean and still be the same ink.
+    const NEAR: f64 = 40.0;
+    /// The share of the picture that must be that ink.
+    const FLAT: f64 = 0.9;
+    let seen = || {
+        rgba.chunks_exact(4)
+            .filter(|pixel| pixel[3] >= SEEN)
+            .map(|pixel| {
+                (
+                    f64::from(pixel[3]),
+                    [pixel[0], pixel[1], pixel[2]].map(f64::from),
+                )
+            })
+    };
+    let total: f64 = seen().map(|(alpha, _)| alpha).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let mut mean = [0.0; 3];
+    for (alpha, colour) in seen() {
+        for at in 0..3 {
+            mean[at] += colour[at] * alpha / total;
+        }
+    }
+    let near: f64 = seen()
+        .filter(|(_, colour)| (0..3).all(|at| (colour[at] - mean[at]).abs() <= NEAR))
+        .map(|(alpha, _)| alpha)
+        .sum();
+    // Within 8 bits: a mean of bytes.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let ink = mean.map(|channel| channel.round().clamp(0.0, 255.0) as u8);
+    (near / total >= FLAT).then_some(ink)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -472,6 +519,53 @@ mod tests {
         );
         assert_eq!(plain("Steam\nOnline"), "Steam\nOnline");
         assert_eq!(plain("Café 50%"), "Café 50%");
+    }
+
+    /// A 4 x 4 picture: `ink` where `shape` says, clear elsewhere.
+    fn picture(pixels: [[u8; 4]; 16]) -> Vec<u8> {
+        pixels.concat()
+    }
+
+    #[test]
+    fn a_glyph_has_one_flat_ink() {
+        const CLEAR: [u8; 4] = [0, 0, 0, 0];
+        const WHITE: [u8; 4] = [255, 255, 255, 255];
+        // A white shape with a soft edge, on nothing.
+        let mut glyph = [CLEAR; 16];
+        for at in [5, 6, 9, 10] {
+            glyph[at] = WHITE;
+        }
+        glyph[1] = [255, 255, 255, 90];
+        assert_eq!(flat_ink(&picture(glyph)), Some([255, 255, 255]));
+        // A flat colour is an ink too: its luminance decides later.
+        assert_eq!(
+            flat_ink(&picture([[232, 89, 12, 255]; 16])),
+            Some([232, 89, 12])
+        );
+        // A mid grey one.
+        assert_eq!(
+            flat_ink(&picture([[128, 128, 128, 200]; 16])),
+            Some([128, 128, 128])
+        );
+    }
+
+    #[test]
+    fn a_picture_in_several_colours_has_none() {
+        // A blue disc with a white letter: a fifth of it is the letter.
+        let mut two = [[40, 90, 200, 255]; 16];
+        for at in [5, 6, 9] {
+            two[at] = [255, 255, 255, 255];
+        }
+        assert_eq!(flat_ink(&picture(two)), None);
+        // A dark outline around a light fill.
+        let mut outlined = [[20, 20, 20, 255]; 16];
+        for at in [5, 6, 9, 10] {
+            outlined[at] = [240, 240, 240, 255];
+        }
+        assert_eq!(flat_ink(&picture(outlined)), None);
+        // Nothing to see, or not a picture.
+        assert_eq!(flat_ink(&picture([[255, 255, 255, 4]; 16])), None);
+        assert_eq!(flat_ink(&[]), None);
     }
 
     #[test]

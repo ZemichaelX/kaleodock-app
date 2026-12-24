@@ -12,6 +12,7 @@ import { after, before, test } from "node:test";
 const here = import.meta.dirname;
 const version = "0.2.0";
 const name = `Kaleo Dock_${version}_x64-setup.exe`;
+const updateName = `KaleoDock_${version}_x64-setup.exe`;
 const secrets = {
   ES_USERNAME: "user-SECRET",
   ES_PASSWORD: "pass SECRET&%",
@@ -127,10 +128,12 @@ test("the update key signs the finished installer and never reaches the bundler"
   assert.equal(manifest.version, version);
   assert.equal(
     manifest.platforms["windows-x86_64"].url,
-    "https://example.com/updates/Kaleo%20Dock_0.2.0_x64-setup.exe",
+    "https://example.com/updates/KaleoDock_0.2.0_x64-setup.exe",
   );
+  // GitHub gives an uploaded file another name if it has anything else in it.
+  for (const file of readdirSync(join(root, "release"))) assert.match(file, /^[\w.-]+$/);
   // The download and the update are one file under two names.
-  const [download, update] = ["KaleoDock-Setup.exe", name].map((file) => readFileSync(join(root, "release", file), "utf8"));
+  const [download, update] = ["KaleoDock-Setup.exe", updateName].map((file) => readFileSync(join(root, "release", file), "utf8"));
   assert.equal(download, update);
   assert.equal(readFileSync(join(root, "release/SHA256SUMS.txt"), "utf8").trim().split("\n").length, 2);
 });

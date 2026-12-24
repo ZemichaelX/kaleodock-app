@@ -10,7 +10,7 @@ const shortcutStore: Store<boolean> = {
   read: (value) => (typeof value === "boolean" ? value : null),
 };
 
-const KINDS = { ruler: { id: 1, keys: "Ctrl + Alt + M" }, reference: { id: 2, keys: "Ctrl + Alt + R" } };
+const KINDS = { ruler: { id: 1, keys: "Ctrl+Alt+M" }, reference: { id: 2, keys: "Ctrl+Alt+R" } };
 
 type Arm = (on: boolean) => Promise<boolean>;
 

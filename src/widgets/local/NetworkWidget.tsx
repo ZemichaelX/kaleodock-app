@@ -98,7 +98,7 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
               <span className="kd-w-label">{slow.unit}</span>
             </span>
           </span>
-          <Trace trace={link.trace} height={84} />
+          <Trace trace={link.trace} height={81} />
         </span>
       </div>
     );
