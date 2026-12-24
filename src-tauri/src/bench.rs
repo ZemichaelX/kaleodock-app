@@ -140,6 +140,10 @@ pub struct Scenario {
     /// a PC where Windows' own web view starts for the first time. The UI
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
+    /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
+    /// it can't show other apps' tray icons (Windows 10), so CI can try it
+    /// on Windows 11 too (scripts/ci/windows-tray.ps1).
+    pub windows_tray: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -219,6 +223,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
+            None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -282,6 +287,12 @@ pub fn shared_renderer() -> &'static [&'static str] {
 
 pub fn preload_differs() -> bool {
     scenario().preload_differs
+}
+
+/// With `windows-tray`: the tile that holds the Windows taskbar up shows
+/// on any Windows.
+pub fn windows_tray() -> bool {
+    scenario().windows_tray
 }
 
 /// With `start-slow`: how much later the dock's web view is built.
@@ -1165,7 +1176,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1197,6 +1208,7 @@ mod tests {
                 toast_cue: true,
                 start_hang: true,
                 start_slow: std::time::Duration::from_secs(4),
+                windows_tray: true,
             }
         );
         assert_eq!(

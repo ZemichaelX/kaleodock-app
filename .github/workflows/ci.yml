@@ -804,6 +804,50 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  windows-tray:
+    # Where the dock can't show other apps' tray icons (Windows 10), its
+    # tile holds the Windows taskbar up while the pointer is on it or on the
+    # taskbar. The bench build shows the tile here too.
+    name: The Windows taskbar tile (where other apps' icons can't show)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: The tile holds the taskbar up and lets it go
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows-tray.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   drag-soak:
     # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
     # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs

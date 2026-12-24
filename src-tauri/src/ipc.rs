@@ -1355,6 +1355,29 @@ fn show_privacy_flyout(anchor: PxRect) {
     let _ = anchor;
 }
 
+/// Whether the tray has the "Windows taskbar" tile: where the dock can't
+/// show other apps' tray icons (Windows 10), the pointer on it holds the
+/// Windows taskbar up (`crate::windows_tray`).
+#[tauri::command]
+#[specta::specta]
+fn windows_tray_needed() -> bool {
+    #[cfg(windows)]
+    return crate::windows_tray::needed();
+    #[cfg(not(windows))]
+    false
+}
+
+/// The pointer came onto the "Windows taskbar" tile (`on`) or left it.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn windows_tray_pointer(app: AppHandle, on: bool) {
+    #[cfg(windows)]
+    crate::windows_tray::pointer(&app, on);
+    #[cfg(not(windows))]
+    let _ = (app, on);
+}
+
 /// A click on the dots: Windows' own privacy settings.
 #[tauri::command]
 #[specta::specta]
@@ -7726,6 +7749,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
+        windows_tray_needed,
+        windows_tray_pointer,
         language_view,
         language_switch,
         language_open_settings,

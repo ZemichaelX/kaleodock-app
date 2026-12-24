@@ -98,6 +98,8 @@ mod warm;
 mod widget_data;
 #[cfg(windows)]
 mod widgets;
+#[cfg(windows)]
+mod windows_tray;
 
 use std::process::ExitCode;
 

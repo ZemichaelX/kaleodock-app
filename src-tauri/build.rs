@@ -268,6 +268,8 @@ const COMMANDS: &[&str] = &[
     "privacy_view",
     "show_privacy_flyout",
     "privacy_open_settings",
+    "windows_tray_needed",
+    "windows_tray_pointer",
     "language_view",
     "language_switch",
     "language_open_settings",

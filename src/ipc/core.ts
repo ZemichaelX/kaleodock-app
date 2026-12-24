@@ -248,6 +248,17 @@ export interface IconCore extends IconDragCore {
   placeTrayIcon: (id: number, slot: IconSlot) => Promise<void>;
 }
 
+/**
+ * The "Windows taskbar" tile, where the dock can't show other apps' tray
+ * icons (Windows 10): the pointer on it holds the Windows taskbar up.
+ */
+export interface WindowsTrayCore {
+  /** Whether this Windows needs the tile in place of other apps' icons. */
+  needed: () => Promise<boolean>;
+  /** The pointer came onto the tile (`true`) or left it. */
+  pointer: (on: boolean) => Promise<void>;
+}
+
 /** What the tray tiles ask of the core. */
 export interface TrayCore extends IconCore {
   getTray: () => Promise<TrayView | null>;
@@ -282,6 +293,11 @@ export interface TrayCore extends IconCore {
    */
   language?: LanguageCore;
   openLanguage?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The "Windows taskbar" tile in place of other apps' icons, where this
+   * Windows needs it. Missing: the tray never has it.
+   */
+  windowsTray?: WindowsTrayCore;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -594,6 +610,10 @@ export const tauriTray: TrayCore = {
       }),
   },
   openLanguage: (anchor, keyboard) => commands.openLanguage(anchor, keyboard),
+  windowsTray: {
+    needed: () => commands.windowsTrayNeeded(),
+    pointer: (on) => commands.windowsTrayPointer(on),
+  },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
