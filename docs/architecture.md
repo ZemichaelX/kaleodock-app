@@ -1488,10 +1488,26 @@ and a toast and the Scenes page say so.
 
 ## Files on disk
 
-Everything lives in `%LOCALAPPDATA%\KaleoDock`. Uninstalling removes the
-WebView2 profile and the logs and keeps the rest, so a reinstall remembers the
-settings; the uninstaller's "Also remove my settings" checkbox (or
-`/DELETEAPPDATA`) removes the whole folder. An update keeps everything.
+Everything lives in `%LOCALAPPDATA%\KaleoDock`. An update keeps everything.
+An uninstall keeps what the user made and removes what comes back by itself;
+its first page says so. The "Also remove my settings" checkbox there (or
+`/DELETEAPPDATA`) removes the whole folder.
+
+| | Uninstalled and installed again |
+|---|---|
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
+| The license key | Kept, and the start after a reinstall takes the PC's spot back |
+| Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
+| Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
+| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+
+What widgets hold has to be read by every later version. One entry of each
+kind, as written in December 2026, is in
+`src/widgets/fixtures/kept-2026-12.json` and never changes
+(`src/widgets/kept.test.ts`), as the files of old settings versions are in
+`crates/core/src/settings/`. The storage belongs to the pages' address: a
+change of it (`useHttpsScheme`) would empty every widget.
 
 | File | Written how |
 |---|---|
@@ -1499,7 +1515,7 @@ settings; the uninstaller's "Also remove my settings" checkbox (or
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `alarms.json` | The alarms to come and the ones missed. The same atomic write as the settings, flushed to the disk; no file when there are none. A damaged file (cut short, empty, zeros, a value this build doesn't know) keeps every alarm that can be read, is copied to `alarms.corrupt-<ms>.json` before anything is written over it, and says so in one toast; a file with more in it from a newer version is copied without one (KD-127, `src-tauri/src/local/ring/file.rs`) |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
-| `WebView2\` | The shared WebView2 profile |
+| `WebView2\` | The shared WebView2 profile, with what the user put into widgets in its web storage |
 
 ## Quality gates (CI)
 
