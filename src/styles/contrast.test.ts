@@ -127,6 +127,24 @@ function painted(body: string, property: string): string {
 const TONES: Tone[] = ["light", "dark"];
 
 describe("states stay easy to see", () => {
+  it("working hours stand out from the others in Time zones (KD-248)", () => {
+    const seen = (state: string, tone: Tone, ground: Rgba) => {
+      const body = rule("src/widgets/local/local.css", `.kl-hours > span${state}`);
+      const [r, g, b, a] = resolve(tokens(tone), painted(body, "background"));
+      const share = Number(/ (\d+)%, transparent/.exec(body)?.[1] ?? 100) / 100;
+      return over([r, g, b, a * share], ground);
+    };
+    for (const tone of TONES) {
+      for (const ground of SURFACES[tone]) {
+        const work = seen('[data-state="work"]', tone, ground);
+        const rest = seen("", tone, ground);
+        // More than the rest does, and apart from the hour it is now.
+        expect(ratio(work, ground), `${tone}, on the card`).toBeGreaterThan(ratio(rest, ground) * 1.25);
+        expect(ratio(work, seen('[data-state="now"]', tone, ground)), `${tone}, beside now`).toBeGreaterThan(1.5);
+      }
+    }
+  });
+
   // The ring, and what it is drawn over: the glass, or the row's own
   // highlight where the ring sits inside it (menu rows, offset -2 px).
   const rings: [string, string, string | null][] = [
