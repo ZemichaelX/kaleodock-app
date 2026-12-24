@@ -2297,6 +2297,8 @@ function Test-Widgets {
                             $consentWas = (Get-ItemProperty $consent -ErrorAction SilentlyContinue).Value
                             $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
                             $times = { param([string]$Text) @((& $texts) | Where-Object { $_ -ceq $Text }).Count }
+                            # A row's name: the app, the title, the time and the text.
+                            $rows = { param([string]$Part) @((& $texts) | Where-Object { $_ -cmatch ", $([regex]::Escape($Part))(, |$)" }).Count }
                             $tile = { param([string]$Name) $Uia::FromHandle((Get-DockHwnd)).FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) }
                             $shoot = {
                                 param([string]$After)
@@ -2368,7 +2370,7 @@ $Do
                                     Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
                                     & $coverUp
                                     # Whatever else Windows held is counted too.
-                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $times 'Daniel Okoye') -eq 2 -and (& $times 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
+                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $rows 'Daniel Okoye') -eq 2 -and (& $rows 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
                                     $chip = (& $texts) | Where-Object { $_ -match '^(\d+) new$' } | Select-Object -First 1
                                     Assert ($null -ne $chip) "$script:prefix M and L say how many are new"
                                     $count = [int]($chip -replace '\D')
@@ -2378,10 +2380,10 @@ $Do
                                     # It is no live mirror: a new one waits.
                                     [void](& $windows "Post 'Parcel desk' 'Your parcel is out for delivery'")
                                     Start-Sleep -Seconds 3
-                                    Assert ((& $times 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
+                                    Assert ((& $rows 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
                                     $press = (& $tile "Notifications, $count new. Look again").Current.BoundingRectangle
                                     Send-Click ([int]($press.X + $press.Width / 2)) ([int]($press.Y + $press.Height / 2))
-                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $times 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
+                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $rows 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
                                     $button = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Clear all notifications, in Windows too')))
                                     Assert ($null -ne $button) "$script:prefix L has Clear all"
                                     $box = $button.Current.BoundingRectangle

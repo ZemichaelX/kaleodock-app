@@ -6327,6 +6327,39 @@ async fn set_reference(app: AppHandle, to: ReferenceChange) {
     let _ = (app, to);
 }
 
+/// A list of the user's that a local widget keeps in a file on this PC.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptList {
+    Pins,
+    Usage,
+    Games,
+    Played,
+    Exports,
+    Reference,
+}
+
+/// Whether another program held the list's file for so long that this run
+/// goes without it, and the widget has to say so. Answers once that is
+/// known, after three seconds at most.
+#[tauri::command]
+#[specta::specta]
+async fn list_unread(list: KeptList) -> bool {
+    use crate::local::List;
+
+    let list = match list {
+        KeptList::Pins => List::Pins,
+        KeptList::Usage => List::Usage,
+        KeptList::Games => List::Games,
+        KeptList::Played => List::Played,
+        KeptList::Exports => List::Exports,
+        KeptList::Reference => List::Reference,
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::local::unread(list))
+        .await
+        .unwrap_or_default()
+}
+
 /// How far a file is that an app writes.
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -7309,6 +7342,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         pick_reference,
         drop_reference,
         set_reference,
+        list_unread,
         read_exports,
         read_export_folders,
         add_export_folder,
