@@ -124,50 +124,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* The switch (36 x 20, the knob 16). Off, the track alone is too faint:
-   a 1 px ring in ink/tertiary. */
-.moment-switch {
-  flex: none;
-  position: relative;
-  box-sizing: border-box;
-  width: 36px;
-  height: 20px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 10px;
-  background: var(--kd-fill-track);
-  box-shadow: inset 0 0 0 1px var(--kd-ink-tertiary);
-  cursor: default;
-}
-
-.moment-switch[aria-checked="true"] {
-  background: var(--kd-accent-mark);
-  box-shadow: none;
-}
-
-.moment-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--kd-control-knob);
-  box-shadow:
-    0 1px 2px #16181b1f,
-    0 1px 3px #16181b38;
-  transition: transform 150ms var(--kd-ease-standard);
-}
-
-.moment-switch[aria-checked="true"] .moment-switch-knob {
-  transform: translateX(16px);
-}
-
-.moment-switch:disabled {
-  opacity: 0.5;
-}
-
 /* "Coming soon": a chip, in place of a switch. */
 .moment-soon {
   flex: none;
@@ -191,13 +147,7 @@
   padding: 0 1px;
 }
 
-:is(.moment-switch, .moment-tag-button, .moment-time):focus-visible {
+:is(.moment-tag-button, .moment-time):focus-visible {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .moment-switch-knob {
-    transition: none;
-  }
 }

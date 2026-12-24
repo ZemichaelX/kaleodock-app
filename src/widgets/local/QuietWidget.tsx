@@ -1,9 +1,10 @@
 import { useState } from "react";
 import type { AgendaView, CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
-import { ChipButton, Head, TextButton, Toggle, Well } from "./parts";
+import { ChipButton, Head, TextButton, Well } from "./parts";
 import { eventNow, morning, quietLeft, quietText, useQuiet } from "./quiet";
 import type { FixedQuiet } from "./quiet";
 import { useHeard } from "./useHeard";
@@ -34,7 +35,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const on = quiet?.on ?? false;
   const kaleo = quiet?.windows === false && !quiet.pending;
   const title = kaleo ? "Kaleo Dock quiet" : "Do not disturb";
-  const toggle = <Toggle on={on && !quiet?.pending} label={title} disabled={quiet === null} off={quiet?.pending ?? false} onChange={set} />;
+  const toggle = <Switch on={on && !quiet?.pending} label={title} disabled={quiet === null} off={quiet?.pending ?? false} onChange={set} />;
   const left = until ? quietLeft(until, now) : null;
   const ends = event && until?.to === event.end ? `Ends with your event, ${event.title}` : null;
   const about = quiet?.pending ? "Windows hasn’t answered yet" : on ? (ends ?? left ?? "Until you turn it off") : kaleo ? "Only Kaleo Dock would be quiet" : "Notifications show as usual";

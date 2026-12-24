@@ -1,5 +1,6 @@
 import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../design/Icon";
+import { Switch } from "../design/Switch";
 import type { IconMark, IconName } from "../design/icons";
 import { MOMENT_ICONS, type MomentIconName } from "./icons";
 import "./moments.css";
@@ -112,37 +113,6 @@ function Row({
       </span>
       {end(note === undefined ? `${id}-words` : `${id}-words ${id}-note`)}
     </li>
-  );
-}
-
-function Switch({
-  label,
-  describedby,
-  on,
-  disabled = false,
-  onChange,
-}: {
-  label: string;
-  describedby: string;
-  on: boolean;
-  disabled?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      className="moment-switch"
-      role="switch"
-      aria-checked={on}
-      aria-label={label}
-      aria-describedby={describedby}
-      disabled={disabled}
-      onClick={() => {
-        onChange(!on);
-      }}
-    >
-      <span className="moment-switch-knob" />
-    </button>
   );
 }
 

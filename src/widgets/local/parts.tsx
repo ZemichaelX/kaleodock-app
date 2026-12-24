@@ -221,38 +221,6 @@ export function GlyphButton({
   );
 }
 
-/** The on and off switch (Figma "Toggle", 36x22). */
-export function Toggle({
-  on,
-  label,
-  disabled,
-  off: still = false,
-  onChange,
-}: {
-  on: boolean;
-  label: string;
-  disabled?: boolean;
-  /** At work: it takes no press, and keeps the focus. */
-  off?: boolean;
-  onChange: (on: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="kd-toggle"
-      aria-checked={on}
-      aria-label={label}
-      disabled={disabled}
-      {...off(still, () => {
-        onChange(!on);
-      })}
-    >
-      <span className="kd-toggle-knob" />
-    </button>
-  );
-}
-
 /** Slider steps for the arrow keys, and for Page Up and Down, as the Control Center's. */
 const STEP = 2;
 const PAGE = 10;

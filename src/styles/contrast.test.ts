@@ -183,7 +183,7 @@ describe("states stay easy to see", () => {
 
   it("an off toggle's track has a 3:1 ring on the widget", () => {
     const token = painted(
-      rule("src/widgets/widgets.css", '.kd-toggle[aria-checked="false"]'),
+      rule("src/design/switch.css", '.kd-toggle[aria-checked="false"]'),
       "box-shadow",
     );
     for (const tone of TONES) {

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { Device, Devices, LocalCore, Radios } from "./core";
 import { connectedWords, deviceIcon, deviceState, lastWords, linkable, lowest, useDevices } from "./devices";
 import { Glyph } from "./Glyph";
 import { useRadios } from "./network";
-import { Head, TextButton, Toggle, Well } from "./parts";
+import { Head, TextButton, Well } from "./parts";
 import { useTick } from "./ticker";
 
 interface BluetoothWidgetProps {
@@ -72,7 +73,7 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
   const head = (
     <Head icon={on ? "bluetooth" : "bluetooth-off"} title={title}>
       {radios?.bluetooth ? (
-        <Toggle
+        <Switch
           on={on}
           label="Bluetooth"
           onChange={(wanted) => {

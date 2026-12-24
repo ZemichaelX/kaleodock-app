@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { LocalCore, Warm } from "./core";
 import type { Evening, EveningMode } from "./evening";
 import { clockAt, eveningStore, nightNow, nightsOf, useEveningKept } from "./evening";
 import { Glyph } from "./Glyph";
 import type { Home } from "./home";
 import { homeChoices, useHome } from "./home";
-import { Head, Slider, Tabs, TextButton, Toggle, Well } from "./parts";
+import { Head, Slider, Tabs, TextButton, Well } from "./parts";
 import { Picker } from "./Picker";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -102,7 +103,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
   // With no end to its hours: near the poles, or before its city is known.
   const why = evening.mode !== "sun" ? "By hand" : home.spot ? "No sunset soon" : "No city set yet";
   const state = on ? "On" : "Off";
-  const toggle = <Toggle on={on} label="Warm screen" onChange={turn} />;
+  const toggle = <Switch on={on} label="Warm screen" onChange={turn} />;
   const strength = `${String(evening.strength)}%`;
   const slider = (
     <Slider

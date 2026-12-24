@@ -1,6 +1,7 @@
 import type { CalendarView, NowPlayingView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { LocalCore, Sleep } from "./core";
-import { Chip, ChipButton, Head, Ring, TextButton, Toggle, Well } from "./parts";
+import { Chip, ChipButton, Head, Ring, TextButton, Well } from "./parts";
 import { leftOf, lengthText, trackEnd, useSleep } from "./sleep";
 import { usePlaying } from "./track";
 import { timeText } from "./when";
@@ -132,7 +133,7 @@ export function SleepWidget({ size, calendar, core, sleep: fixed, playing: fixed
         </span>
         <Well className="kl-between kl-fade">
           <span className="kd-w-title">Fade out at the end</span>
-          <Toggle on={fade} label="Fade out at the end" onChange={setFade} />
+          <Switch on={fade} label="Fade out at the end" onChange={setFade} />
         </Well>
       </span>
       <span className="kl-foot">

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { MixSourceView, MixView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { ServiceLook } from "../online/Connect";
 import { Figure } from "../online/obs";
 import { Chip, Head, Quiet } from "../online/parts";
@@ -8,7 +9,6 @@ import type { LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import { levelText, useMix } from "./mix";
 import type { Mix, MixPart } from "./mix";
-import { Toggle } from "./parts";
 
 const LOOK: ServiceLook = { name: "OBS", logo: (size) => <Glyph name="microphone" size={size} /> };
 
@@ -101,7 +101,7 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
     };
     return (
       <div className="kd-on kl-mic" data-size="M">
-        {heading(mic.name, <Toggle on={!mic.muted} label={`${mic.name} in OBS`} off={busy} onChange={set} />)}
+        {heading(mic.name, <Switch on={!mic.muted} label={`${mic.name} in OBS`} off={busy} onChange={set} />)}
         <div className="kd-on-meter">
           <span className="kd-w-label kl-quiet" role="status">
             {failed ? "OBS did not change it." : mic.muted ? "Mic, muted" : "Mic"}

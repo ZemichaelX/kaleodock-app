@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { off } from "../../focus";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { Link, LocalCore, Nearby, NearbyNetworks, Radios } from "./core";
 import { Glyph } from "./Glyph";
 import { percentIcon, signalIcon, signalWord, speedNow, speedText, useLinks, useRadios, useRouter, wifiWords } from "./network";
-import { Chip, GlyphButton, Head, TextButton, Toggle, Trio, Well } from "./parts";
+import { Chip, GlyphButton, Head, TextButton, Trio, Well } from "./parts";
 import { MINUTE } from "./when";
 
 interface WifiWidgetProps {
@@ -124,7 +125,7 @@ export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRo
   const head = (
     <Head icon={on ? "wifi" : "wifi-off"} title="Wi-Fi" big>
       {radios?.wifi ? (
-        <Toggle
+        <Switch
           on={on}
           label="Wi-Fi"
           onChange={(wanted) => {

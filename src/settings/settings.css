@@ -231,50 +231,6 @@ body:has(.kd-set) {
   min-width: 0;
 }
 
-/* Toggle: 36 by 22, its hit area 44 by 32 */
-
-.kd-set-toggle {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 32px;
-  margin: 0 -4px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-}
-
-.kd-set-track {
-  display: block;
-  box-sizing: border-box;
-  width: 36px;
-  height: 22px;
-  padding: 2px;
-  border-radius: 999px;
-  background: var(--kd-fill-track);
-  transition: background-color 160ms;
-}
-
-.kd-set-knob {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--kd-paper-50);
-  box-shadow: 0 1px 3px #00000038;
-  transition: transform 160ms;
-}
-
-.kd-set-toggle[aria-checked="true"] .kd-set-track {
-  background: var(--kd-accent-mark);
-}
-
-.kd-set-toggle[aria-checked="true"] .kd-set-knob {
-  transform: translateX(14px);
-}
-
 /* Segments */
 
 .kd-set-segments {
@@ -399,11 +355,13 @@ body:has(.kd-set) {
   display: inline-flex;
   flex: none;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   height: 32px;
   padding: 0 12px;
   border: 0;
   border-radius: 10px;
+  white-space: nowrap;
   background: var(--kd-fill-well-strong);
   box-shadow:
     inset 0 -1px 0 #0000001a,
@@ -596,12 +554,5 @@ body:has(.kd-set) {
   .kd-set-segments {
     flex: 0 1 auto;
     flex-wrap: wrap;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .kd-set-track,
-  .kd-set-knob {
-    transition: none;
   }
 }
