@@ -473,8 +473,12 @@ mod win {
             let (Some((desk, _)), Some(look)) = (&state.desk, state.dock_look) else {
                 return None;
             };
+            // The tray's end only, where the icons stand. With a widget
+            // pinned the dock's own lines span all of it, and over a
+            // mixed wallpaper an icon would get a well for a spot it
+            // doesn't stand on (lane 2's reading of this).
             let dock = Surface {
-                shows: Shows::Dock(state.docked.clone(), state.tray),
+                shows: Shows::Dock(Vec::new(), state.tray),
                 area: state.dock_area,
             };
             desk.well_for(&dock, look, ink)
