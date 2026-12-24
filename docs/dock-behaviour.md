@@ -29,6 +29,10 @@ desktop.
   destroy, cloak, uncloak, title change and flash. It reads only the window
   an event names; the full window list is read once at start and again
   after Explorer restarts or the PC wakes.
+- A window without a title is shown as the taskbar shows it, under its
+  app's name: minimised, it couldn't be reached any other way (KD-171).
+  Left out are Windows' own panes and the empty frame of a Store app that
+  is still starting (`apps::shows_untitled`).
 - The dock's look is drawn from the tracker. Changes reach the dock in one
   message per burst of events, never more than one frame apart.
 - **Every click decides from Windows as it is at that moment**: the
@@ -395,7 +399,12 @@ Notes, row by row:
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one
   chosen. Tab moves on, Shift+Tab and the arrows move back and forth,
-  letters and digits filter ("No windows match" when nothing does),
+  typing filters ("No windows match" when nothing does), with what the
+  keys type on the keyboard that is on, so ü, ж and Space too, and with
+  the English letters on them as well (a Russian keyboard finds
+  "Chrome"; `search::fold` compares, as in Start search). A Chinese or
+  Japanese keyboard puts words together in a window of its own, which the
+  switcher can't have: there it filters by the Latin letters.
   Backspace widens the filter, Esc closes it with nothing changed, and
   letting go of Alt brings the chosen window forward. Alt+Tab let go
   within 150 ms shows nothing and switches straight to the previous

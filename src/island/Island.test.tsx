@@ -88,6 +88,17 @@ afterEach(() => {
 });
 
 describe("Island", () => {
+  it("what can't be drawn says so, and the Island stays", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    // Not a text: React refuses to draw it.
+    const odd = { ...TRACK, title: { not: "a text" } as unknown as string };
+    render(<Island core={core()} fixedNow={NOW} fixedMusic={odd} />);
+    const content = document.querySelector('.island-content[data-level="compact"][data-kind="music"]');
+    expect(content?.textContent).toBe("Couldn’t be shown");
+    expect(document.querySelector('.island-content[data-level="compact"][data-kind="quiet"]')?.textContent).toMatch(/^Do not disturb/);
+    error.mockRestore();
+  });
+
   it("stays closed with nothing live, and never asks to show", () => {
     const island = core();
     render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
@@ -219,6 +230,7 @@ function tray(plugged: boolean, quiet = false): TrayView {
     wifi: null,
     sound: null,
     clock: { locale: "en-GB", hour12: false, seconds: false },
+    week: { firstDay: 0, firstWeek: 2 },
     quiet: { on: quiet, windows: true, pending: false },
     order: [],
   };

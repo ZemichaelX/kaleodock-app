@@ -466,16 +466,31 @@ FunctionEnd
 ; Show run app after installation.
 !define MUI_FINISHPAGE_RUN
 !define MUI_FINISHPAGE_RUN_FUNCTION RunMainBinary
-; Kaleo Dock: our finish text
+; Kaleo Dock: our finish text. Someone new also reads when the free days
+; start and the Scenes' keys; the text's box is the large one for it.
+Var KaleoFinishText
 !define MUI_FINISHPAGE_RUN_TEXT "$(kaleoRun)"
 !define MUI_FINISHPAGE_TITLE "$(kaleoFinishTitle)"
-!define MUI_FINISHPAGE_TEXT "$(kaleoFinishText)"
-!define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
+!define MUI_FINISHPAGE_TEXT "$KaleoFinishText"
+!define MUI_FINISHPAGE_TEXT_LARGE
+!define MUI_PAGE_CUSTOMFUNCTION_PRE KaleoFinishPre
 ; Allow hooks to `!undef` or redefine the finish page defines above
 !ifmacrodef NSIS_HOOK_PREFINISHPAGE
   !insertmacro NSIS_HOOK_PREFINISHPAGE
 !endif
 !insertmacro MUI_PAGE_FINISH
+
+; Kaleo Dock: the free days started with the first start on this account,
+; which leaves license.json. Over that, or with a key, they don't start
+; again, so the page doesn't say it.
+Function KaleoFinishPre
+  StrCpy $KaleoFinishText "$(kaleoFinishTextNew)"
+  ${If} ${FileExists} "$LOCALAPPDATA\KaleoDock\license.json"
+  ${OrIf} ${FileExists} "$LOCALAPPDATA\KaleoDock\license.copy.json"
+    StrCpy $KaleoFinishText "$(kaleoFinishText)"
+  ${EndIf}
+  Call SkipIfPassive
+FunctionEnd
 
 Function RunMainBinary
   nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
@@ -484,6 +499,8 @@ FunctionEnd
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
 !include "pages\uninstall-confirm.nsh"
+; Kaleo Dock: what stays and what goes, before the click that does it
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(kaleoUninstallText)"
 ; Kaleo Dock: our page colour once the page has added its checkbox
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave

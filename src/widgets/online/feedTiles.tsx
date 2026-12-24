@@ -9,8 +9,9 @@ import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
 
 export function RssTile({ id, core, frame, now: fixed }: TileProps) {
-  const { reading, fresh } = useFeeds(id, core.feeds, null);
-  const say = told(reading, useMinute(fixed));
+  const { reading, fresh, count: following } = useFeeds(id, core.feeds, null);
+  const now = useMinute(fixed);
+  const say = following === 0 ? { short: "No feed yet", long: "no feed yet", small: "None" } : told(reading, now);
   const count = reading?.value ? String(fresh.length) : null;
   return frame({
     label: labelled(count ? `RSS feed, ${count} new` : "RSS feed", say),
@@ -28,11 +29,11 @@ export function RssTile({ id, core, frame, now: fixed }: TileProps) {
 
 /** The latest story; a press opens it. */
 export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TileProps) {
-  const { stories, reading } = useFeeds(id, core.feeds, "top");
+  const { stories, reading, count: following } = useFeeds(id, core.feeds, "top");
   const now = useMinute(fixed);
   const locales = useMemo(() => localesOf(calendar.locale), [calendar.locale]);
   const [first] = stories;
-  const say = told(reading, now);
+  const say = following === 0 ? { short: "No source yet", long: "no source yet", small: "None" } : told(reading, now);
   if (!first) {
     return frame({
       label: labelled("Headlines", say),

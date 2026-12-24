@@ -35,10 +35,7 @@ fn change(
     store: &SettingsStore,
     change: impl FnOnce(&mut Settings) + Send + 'static,
 ) -> TestResult {
-    let writer = SettingsWriter::new(SettingsStore {
-        path: store.path.clone(),
-        shut: false,
-    })?;
+    let writer = SettingsWriter::new(store.clone(), || {})?;
     writer.change("test", change);
     writer.finish();
     Ok(())

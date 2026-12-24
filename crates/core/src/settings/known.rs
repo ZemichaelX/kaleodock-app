@@ -22,7 +22,7 @@ use crate::scenes::SceneId;
 const MOST_LEFT_OUT: usize = 4096;
 
 /// What [`read`] made of a document.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Known<T> {
     pub value: T,
     /// What the document has besides, for the next save.
@@ -43,10 +43,10 @@ pub struct Known<T> {
 }
 
 /// What a file has that this version doesn't use, and where it goes.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Rest(Vec<Piece>);
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Piece {
     path: Vec<Step>,
     what: What,
@@ -63,7 +63,7 @@ enum Step {
     Same(Value),
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum What {
     /// An unknown field.
     Field(String, Value),

@@ -1,5 +1,6 @@
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
+import { apart } from "./apart";
 import { asDate, dayOfYear, weekday, daysInYear, monthGrid, sameDay, weekNumber, weekOf } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
 import { useToday } from "./useToday";
@@ -45,7 +46,7 @@ export function DateWidget({ size, calendar, day: fixed }: DateWidgetProps) {
           <span className="kd-w-hero">{day.date}</span>
         </div>
         <span className="kd-w-label">
-          {monthName}, week {week}
+          {apart(monthName)}, week {week}
         </span>
       </>
     );

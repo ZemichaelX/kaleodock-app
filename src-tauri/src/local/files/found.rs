@@ -4,12 +4,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
-    FOLDERID_AppCaptures, FOLDERID_Downloads, FOLDERID_Screenshots, KF_FLAG_DEFAULT,
+    FOLDERID_AppCaptures, FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music,
+    FOLDERID_Pictures, FOLDERID_Screenshots, FOLDERID_Videos, KF_FLAG_DEFAULT,
     SHGetKnownFolderPath,
 };
-use windows::core::GUID;
+use windows::core::{GUID, HSTRING};
 
 use super::{Coming, File, Files, Growth, MINUTE, Which, is_part, listed, ms, part_name, whole};
 use super::{pins, recent};
@@ -57,6 +59,35 @@ pub fn known(id: &GUID) -> Option<PathBuf> {
     // SAFETY: made by COM for us, freed once.
     unsafe { CoTaskMemFree(Some(raw.0.cast_const().cast())) };
     path.map(PathBuf::from)
+}
+
+/// The folders Windows keeps the user's own files in, wherever they or
+/// `OneDrive` moved them to.
+pub fn own_folders() -> Vec<PathBuf> {
+    [
+        &FOLDERID_Desktop,
+        &FOLDERID_Documents,
+        &FOLDERID_Downloads,
+        &FOLDERID_Pictures,
+        &FOLDERID_Music,
+        &FOLDERID_Videos,
+    ]
+    .into_iter()
+    .filter_map(known)
+    .collect()
+}
+
+/// Whether `folder` is on another PC: asking for a file there can wait for
+/// the network.
+pub fn is_away(folder: &Path) -> bool {
+    /// `GetDriveTypeW`: a drive letter for a folder on the network.
+    const REMOTE: u32 = 4;
+    let Some(drive) = folder.ancestors().last() else {
+        return true;
+    };
+    let drive = HSTRING::from(drive.as_os_str());
+    // SAFETY: a string that outlives the call.
+    drive.to_string_lossy().starts_with(r"\\") || unsafe { GetDriveTypeW(&drive) } == REMOTE
 }
 
 /// The folders a list is made of. Game Bar keeps its screenshots with its
