@@ -1,8 +1,10 @@
 import { useMemo } from "react";
+import { Small } from "../../dock/Small";
+import { brief } from "../../dock/brief";
 import { localesOf } from "../../tray/clock";
 import { useOnline } from "./core";
 import { amountText, briefRate, codesOf, nameOf, pairOf, percent, settle } from "./money";
-import { Figure, TileIcon, labelled } from "./tile";
+import { Beside, Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
 import { typedAmount, useMoney } from "./useMoney";
@@ -37,9 +39,11 @@ export function ExchangeRatesTile(props: TileProps) {
                 {change.words}
               </span>
             )}
+            <Small forms={[rate, ...brief(pair.rate, locales)].map((one) => `${to} ${one}`)} />
+            <Beside say={say} />
           </>
         )}
-        <Figure say={say} />
+        {!change && <Figure say={say} />}
       </>
     ),
   });
@@ -53,7 +57,7 @@ export function CurrencyConverterTile(props: TileProps) {
     children: (
       <>
         <TileIcon name="currency-exchange" />
-        <Figure value={worth} unit={to} say={say} />
+        <Figure value={worth} short={pair ? brief(typedAmount(money.text, locales) * pair.rate, locales) : []} unit={to} say={say} />
       </>
     ),
   });

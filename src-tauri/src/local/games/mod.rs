@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::kept::{Content, Kept};
+use super::kept::{self, Content, Kept};
 
 #[cfg(windows)]
 pub use found::{apps_changed, art, installs, is_game, open_store, read, start, wanted};
@@ -105,8 +105,10 @@ pub struct Session {
 #[serde(default)]
 struct Log {
     /// The oldest first.
+    #[serde(deserialize_with = "kept::each")]
     sessions: Vec<Session>,
     /// When each game was last played here.
+    #[serde(deserialize_with = "kept::each_named")]
     last: HashMap<String, i64>,
     /// The game that runs; its session is the last one.
     #[serde(skip)]
@@ -300,6 +302,17 @@ mod tests {
             .iter()
             .map(|one| (one.id.as_str(), one.from / MINUTE, one.to / MINUTE))
             .collect()
+    }
+
+    #[test]
+    fn an_unknown_value_costs_only_itself() {
+        let text = br#"{"sessions": [
+            {"id": "a", "name": "A", "from": 1, "to": 2},
+            {"id": "b"}
+        ], "last": {"a": 2, "b": "yesterday"}}"#;
+        let log: Log = Content::read(text).unwrap_or_default();
+        assert_eq!(log.sessions.len(), 1);
+        assert_eq!(log.last, HashMap::from([("a".to_owned(), 2)]));
     }
 
     #[test]

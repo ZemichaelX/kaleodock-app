@@ -3,6 +3,7 @@
 // (src/ipc/core.ts fills this in).
 import type { LibraryCore } from "../library/core";
 import type { ScenesCore } from "../scenes/core";
+import type { WallpapersCore } from "../wallpapers/core";
 import type { FreeOutcome, LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always" | "inTheWay";
@@ -85,6 +86,7 @@ export interface SettingsCore {
   copyAddress: () => void;
   library: LibraryCore;
   scenes: ScenesCore;
+  wallpapers: WallpapersCore;
   update: {
     read: () => Promise<UpdateView>;
     listen: (next: (view: UpdateView) => void) => Promise<() => void>;

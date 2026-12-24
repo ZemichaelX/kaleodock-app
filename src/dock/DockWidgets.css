@@ -19,9 +19,15 @@
   margin-inline-start: 0;
 }
 
-/* Dropped when the dock is tight, from the right (Figma 392:21287). */
-.dock-w[data-dropped] {
+/* Behind the "+3" tile when the dock is tight, from the right (Figma 392:21287). */
+.dock-w:is([data-dropped], [hidden]) {
   display: none;
+}
+
+/* As long as "+3" makes it, before the number is there. */
+.dock-more {
+  justify-content: center;
+  min-width: 73px;
 }
 
 .dock-w {
@@ -159,8 +165,10 @@ button.dock-w:hover {
    apps after a 28 by 1 px line, folded to small tiles 44 px wide, 6 px
    apart: the glyph at 20 over the figure in Text/Label, 48 px tall with
    14 px corners, taller for a figure on two lines ("9:41 PM"). Words and
-   sparklines are left out, and widgets that don't fold to this aren't
-   shown (SIDE_KINDS). */
+   sparklines are left out; a tile that is words on a wide dock has a short
+   value of its own here (Small.tsx). What else a tile keeps says so with
+   data-side: "glyph" for a mark that isn't an svg or an img, "body" for
+   what stands in the figure's place. A tile's buttons stand in a column. */
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets {
   flex-direction: column;
   gap: 6px;
@@ -177,16 +185,12 @@ button.dock-w:hover {
   background: var(--kd-line-divider);
 }
 
-/* Every one dropped: no line with nothing under it. */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-widgets:not(:has(> .dock-w:not([data-dropped]))) {
-  display: none;
-}
-
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w {
   flex-direction: column;
   gap: 2px;
   justify-content: center;
   width: 44px;
+  min-width: 0;
   height: auto;
   min-height: 48px;
   padding: 2px 0;
@@ -195,7 +199,7 @@ button.dock-w:hover {
 
 .dock-band:is([data-edge="left"], [data-edge="right"])
   .dock-w
-  > :not(svg, .dock-w-figure),
+  > :not(svg, img, button, .dock-w-figure, [data-side]),
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w > .dock-w-spark {
   display: none;
 }
@@ -220,9 +224,13 @@ button.dock-w:hover {
 /* A figure that doesn't fit, in one word or two short lines, leaves the
    glyph alone; it keeps its size, unseen, so the tile sees when it fits
    again (useTight). */
-.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w[data-tight]:has(> svg) > .dock-w-figure {
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w[data-tight]:has(> :is(svg, img, [data-side="glyph"])) > .dock-w-figure {
   position: absolute;
   visibility: hidden;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .dock-w-play {
+  margin-inline-end: 0;
 }
 
 /* The Focus timer is its ring alone in a round tile, and so is a tile that
@@ -232,7 +240,11 @@ button.dock-w:hover {
 }
 
 .dock-band:is([data-edge="left"], [data-edge="right"])
-  .dock-w:is(:has(> .dock-w-ring), [data-tight]:has(> svg), :not(:has(> .dock-w-figure))) {
+  .dock-w:is(
+    :has(> .dock-w-ring),
+    [data-tight]:has(> :is(svg, img, [data-side="glyph"])),
+    :not(:has(> :is(.dock-w-figure, button, [data-side="body"])))
+  ) {
   min-height: 44px;
   border-radius: 22px;
 }

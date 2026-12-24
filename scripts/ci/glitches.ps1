@@ -372,6 +372,82 @@ function Wait-Shown([string]$Title, [int]$TimeoutMs = 10000) {
     return $script:shownHwnd
 }
 
+Add-Type -Namespace KaleoCi -Name Under -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
+[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowTextW(System.IntPtr hwnd, System.Text.StringBuilder text, int max);
+[DllImport("user32.dll")] public static extern System.IntPtr GetWindow(System.IntPtr hwnd, uint cmd);
+[DllImport("user32.dll")] public static extern System.IntPtr GetTopWindow(System.IntPtr parent);
+[DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT point);
+[DllImport("user32.dll")] public static extern bool GetPhysicalCursorPos(out POINT point);
+[DllImport("user32.dll")] public static extern System.IntPtr GetThreadDpiAwarenessContext();
+[DllImport("user32.dll")] public static extern int GetAwarenessFromDpiAwarenessContext(System.IntPtr context);
+[DllImport("user32.dll")] public static extern uint GetDpiForSystem();
+'@
+
+# A window in words, for a red's log: its class and title, where it is,
+# whether it shows, the styles that decide whether it takes a click, and
+# the box of its clip (in its own pixels), if it has one.
+function Get-WindowWords([IntPtr]$Hwnd) {
+    if ($Hwnd -eq [IntPtr]::Zero) { return 'no window' }
+    $class = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Under]::GetClassNameW($Hwnd, $class, 128)
+    $title = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Under]::GetWindowTextW($Hwnd, $title, 128)
+    $r = Get-WindowRect $Hwnd
+    $ex = [KaleoCi.Native]::GetWindowLongW($Hwnd, -20) # GWL_EXSTYLE
+    $styles = @()
+    if ($ex -band 0x8) { $styles += 'topmost' }
+    if ($ex -band 0x20) { $styles += 'click-through' }
+    if ($ex -band 0x80000) { $styles += 'layered' }
+    if ($ex -band 0x8000000) { $styles += 'no-activate' }
+    $box = New-Object KaleoCi.Native+RECT
+    $kind = [KaleoCi.Native]::GetWindowRgnBox($Hwnd, [ref]$box)
+    $clip = switch ($kind) {
+        0 { 'no clip' }
+        1 { 'clipped to nothing' }
+        default { "clip box $($box.Left),$($box.Top)-$($box.Right),$($box.Bottom)$(if ($kind -eq 3) { ' (several parts)' })" }
+    }
+    return "'$class' '$title' at $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom), $(if ([KaleoCi.Native]::IsWindowVisible($Hwnd)) { 'shown' } else { 'hidden' }), $(if ($styles) { $styles -join ' ' } else { 'no such styles' }), $clip"
+}
+
+# Why a click at a point of the dock did not reach it: what this script's
+# own coordinates are worth (a process that is not per-monitor aware gets
+# scaled ones after a live scale change), the dock's window and clip, the
+# window Windows finds at the point, and what lies over the point from
+# the top down.
+function Write-ClickDiagnosis([int]$X, [int]$Y) {
+    try {
+        $awareness = [KaleoCi.Under]::GetAwarenessFromDpiAwarenessContext([KaleoCi.Under]::GetThreadDpiAwarenessContext())
+        $logical = New-Object KaleoCi.Under+POINT
+        $physical = New-Object KaleoCi.Under+POINT
+        [void][KaleoCi.Under]::GetCursorPos([ref]$logical)
+        [void][KaleoCi.Under]::GetPhysicalCursorPos([ref]$physical)
+        Note "    this script: DPI awareness $awareness (0 none, 1 system, 2 per monitor), system DPI $([KaleoCi.Under]::GetDpiForSystem()); the pointer is at $($logical.X),$($logical.Y), in real pixels $($physical.X),$($physical.Y)"
+        $dock = Get-DockHwnd
+        $dockRect = Get-WindowRect $dock
+        Note "    the dock: $(Get-WindowWords $dock); DPI $([KaleoCi.Native]::GetDpiForWindow($dock)); the point in its own pixels is $($X - $dockRect.Left),$($Y - $dockRect.Top)"
+        $point = New-Object KaleoCi.Native+POINT
+        $point.X = $X; $point.Y = $Y
+        $raw = [KaleoCi.Native]::WindowFromPoint($point)
+        $root = [KaleoCi.Native]::GetAncestor($raw, 2) # GA_ROOT
+        Note "    at the point: $(Get-WindowWords $root)$(if ($raw -ne $root) { "; inside it $(Get-WindowWords $raw)" })"
+        $owner = [KaleoCi.Under]::GetWindow($root, 4) # GW_OWNER
+        if ($owner -ne [IntPtr]::Zero) { Note "    its owner: $(Get-WindowWords $owner)" }
+        Note '    over the point, from the top:'
+        $listed = 0
+        $hwnd = [KaleoCi.Under]::GetTopWindow([IntPtr]::Zero)
+        for ($i = 0; $i -lt 600 -and $hwnd -ne [IntPtr]::Zero -and $listed -lt 8; $i++) {
+            $r = Get-WindowRect $hwnd
+            if ([KaleoCi.Native]::IsWindowVisible($hwnd) -and $X -ge $r.Left -and $X -lt $r.Right -and $Y -ge $r.Top -and $Y -lt $r.Bottom) {
+                $listed++
+                Note "      $listed. $(Get-WindowWords $hwnd)$(if ($hwnd -eq $dock) { '  <- the dock' })"
+            }
+            $hwnd = [KaleoCi.Under]::GetWindow($hwnd, 2) # GW_HWNDNEXT
+        }
+    } catch { Note "    (no diagnosis: $_)" }
+}
+
 # A menu opened on File Explorer's icon, checked, and closed.
 function Test-MenuCorners([string]$Scenario) {
     $icon = Get-DockButton '^File Explorer'
@@ -385,6 +461,7 @@ function Test-MenuCorners([string]$Scenario) {
         $under = Get-WindowAtPoint $icon.X $icon.Y
         Note "  no menu in ${Scenario}: right-click at $($icon.X),$($icon.Y) on $($icon.Name) ($($icon.Left),$($icon.Top) $($icon.Width)x$($icon.Height)); dock window $($dock.Left),$($dock.Top)-$($dock.Right),$($dock.Bottom); the window there is the dock: $($under -eq (Get-DockHwnd))"
         foreach ($line in ((Read-LogSince $clickedAt) -split "`n" | Where-Object { $_ -match 'menu|click|pointer|scale|dpi' } | Select-Object -First 20)) { Note "    $line" }
+        Write-ClickDiagnosis $icon.X $icon.Y
         throw
     }
     # Its open animation is opacity and scale: the window's corners are

@@ -1212,10 +1212,9 @@ try {
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
     $installed = Find-InstalledDock
     if (-not $Lowered) {
-        # An installer that runs elevated (every one on this runner) skips
-        # its warm-up, and a first start on a cold profile stalls for about
-        # a second while WebView2 loads. This job is not about first
-        # starts: the profile is warmed as an ordinary install warms it.
+        # A first start on a cold profile stalls for about a second while
+        # WebView2 loads, and this job is not about first starts: should
+        # the installer not have warmed the profile, it is done by hand.
         Note "The WebView2 profile is warmed by $(Invoke-WarmUpIfSkipped $installed)."
     }
     Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | ForEach-Object { Start-Process -FilePath $installed -ArgumentList '--quit' -Wait }
@@ -1230,16 +1229,13 @@ try {
         # the dock it starts is looked at: its token must have no more
         # rights than the shell's (Explorer's).
         #
-        # And the installer's warm-up. An installer that runs elevated
-        # must not warm the web view profile (nothing of Kaleo's runs
-        # elevated, and the profile is never made by an elevated program):
-        # it leaves one line in install.log beside the program, and the
-        # WebView2 folder is first made by the dock. An installer that is
-        # not elevated warms it as before and leaves no line.
-        $elevatedJob = (Get-Level $PID).Token -eq 'an elevated token'
+        # And the installer's warm-up. The web view profile is made
+        # before the first start by an installer that runs elevated too,
+        # but as the user: the program that makes it has no more rights
+        # than the shell, so than the dock will have. It leaves no line in
+        # install.log then.
         $webViewDir = Join-Path $script:DataDir 'WebView2'
         $installLog = Join-Path (Split-Path $installed) 'install.log'
-        $skipLine = 'warm-up skipped: the installer is elevated; the first start warms up instead'
         $clock = [Diagnostics.Stopwatch]::StartNew()
         while ($clock.ElapsedMilliseconds -lt 20000 -and (Get-Process msedgewebview2 -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 500 }
         Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -1248,16 +1244,34 @@ try {
         if (Test-Path $webViewDir) {
             $failures.Add('the WebView2 folder could not be removed before the install, so who makes it first was not judged')
         } else {
-            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $setup = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
+            $warmer = $null
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            while (-not $setup.HasExited -and $clock.Elapsed.TotalMinutes -lt 3) {
+                # The dock's program also answers --quit during an install.
+                if ($null -eq $warmer) {
+                    $running = Get-CimInstance Win32_Process -Filter "Name = 'kaleo-dock.exe'" | Where-Object CommandLine -match '--warm-up' | Select-Object -First 1
+                    if ($running) { $warmer = Get-Level $running.ProcessId }
+                }
+                Start-Sleep -Milliseconds 50
+            }
+            if (-not $setup.HasExited) { $failures.Add('the installer (/S) had not ended after 3 minutes') }
             $line = if (Test-Path $installLog) { "$(Get-Content $installLog -Raw)".Trim() } else { '' }
             $made = Test-Path $webViewDir
             Note "The installer, run by this job with $((Get-Level $PID).Token): install.log says '$line'; the WebView2 folder is $(if ($made) { 'there' } else { 'not there' }) after it."
-            if ($elevatedJob) {
-                if ($line -ne $skipLine) { $failures.Add("an elevated installer did not say it skipped the warm-up (install.log: '$line')") }
-                if ($made) { $failures.Add('an elevated installer made the WebView2 folder') }
+            if ($line) { $failures.Add("the installer left a line in install.log: '$line'") }
+            if (-not $made) { $failures.Add('the installer did not warm the web view profile') }
+            $shell = Get-Process explorer -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($null -eq $warmer) {
+                $failures.Add('the warm-up was not seen while the installer ran, so its rights were not judged')
+            } elseif ($null -eq $shell) {
+                Note "The warm-up ran at $($warmer.Name) integrity with $($warmer.Token). Explorer was not found to judge it by."
             } else {
-                if ($line) { $failures.Add("an installer that is not elevated left a line in install.log: '$line'") }
-                if (-not $made) { $failures.Add('an installer that is not elevated did not warm the web view profile') }
+                $shells = Get-Level $shell.Id
+                Note "The warm-up ran at $($warmer.Name) integrity with $($warmer.Token), Explorer at $($shells.Name) with $($shells.Token)."
+                if ($warmer.Level -gt $shells.Level -or ($warmer.Token -eq 'an elevated token' -and $shells.Token -ne 'an elevated token')) {
+                    $failures.Add("the installer's warm-up had more rights than the shell ($($warmer.Name) integrity with $($warmer.Token))")
+                }
             }
         }
         $offset = Get-LogLength
@@ -1290,21 +1304,7 @@ try {
                 Note "The installer's launch started the dock without elevation."
             }
             if (Test-Path $webViewDir) {
-                Note 'The WebView2 folder is there once the dock the installer launched is up: the dock made it.'
-                # That start was cold on purpose: this step took the WebView2
-                # folder away to see who makes it first, and an elevated
-                # installer does not warm it. A stall of that one process
-                # while it started is listed as asked for, not judged: from
-                # the moment the process began to the end of its start-up
-                # (the taskbar hidden, or 20 s at most). Every other start
-                # in this job is judged.
-                try {
-                    $began = [DateTimeOffset]::new($launched.StartTime.ToUniversalTime()).ToUnixTimeSeconds()
-                    [void](Wait-Log $offset 'taskbar_hidden|the dock is on screen and drawn' 15000)
-                    $ended = [math]::Min([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1, $began + 20)
-                    "$began $ended the cold first start of the dock the installer launched (process $($launched.Id)), in the lowered step: an elevated installer skips the warm-up, and this step removed the WebView2 folder to see who makes it first" | Add-Content $AskedStalls
-                    Note "A stall of that start (process $($launched.Id), cold on purpose) would be listed by the UI stalls step as asked for, not judged."
-                } catch { Write-Host "the cold start's window was not written down: $($_.Exception.Message)" }
+                Note 'The WebView2 folder is there once the dock the installer launched is up.'
             } else {
                 $failures.Add('the dock the installer launched is up, but there is no WebView2 folder')
             }

@@ -396,6 +396,8 @@ pub struct Store {
     showing: Option<u64>,
     waiting: VecDeque<u64>,
     quiet: bool,
+    /// The question whose toast shows through quiet ([`Store::ask`]).
+    question: Option<u64>,
     /// The alarm whose toast shows: its widget, when it was set for, and
     /// its toast. It shows over any other, and through quiet.
     alarm: Option<(u32, u64, Note)>,
@@ -425,6 +427,7 @@ impl Store {
             showing: None,
             waiting: VecDeque::new(),
             quiet: false,
+            question: None,
             alarm: None,
             missed: None,
             ended: VecDeque::new(),
@@ -456,6 +459,29 @@ impl Store {
         Some(self.post(source, &title, &body, Vec::new(), now_ms))
     }
 
+    /// Posts a question about what the user did this moment. As
+    /// [`Store::post`], but its toast shows though it is quiet: what they
+    /// did may be what turned Do Not Disturb on, and nothing happens until
+    /// they answer.
+    pub fn ask(
+        &mut self,
+        source: Source,
+        title: &str,
+        body: &str,
+        actions: Vec<Action>,
+        now_ms: u64,
+    ) -> Toast {
+        self.question = Some(self.next + 1);
+        self.post(source, title, body, actions, now_ms)
+    }
+
+    /// Whether the toast of note `id` shows through quiet: a question's,
+    /// and a moment's, which says that Kaleo turned Do Not Disturb on, and
+    /// why.
+    fn through_quiet(&self, id: u64, source: Source) -> bool {
+        source == Source::Moment || self.question == Some(id)
+    }
+
     /// Posts one of Kaleo's own. It is listed at once. Its toast shows
     /// now, or after the one showing, or not at all while it is quiet.
     pub fn post(
@@ -483,9 +509,7 @@ impl Store {
                 self.waiting.retain(|id| *id != gone.id);
             }
         }
-        // A moment's toast says that Kaleo turned Do Not Disturb on, and
-        // why: it shows though it is on.
-        if self.quiet && source != Source::Moment {
+        if self.quiet && !self.through_quiet(note.id, source) {
             return Toast::Keep;
         }
         if self.showing.is_some() || self.held() {
@@ -517,14 +541,14 @@ impl Store {
     /// Do Not Disturb went on or off. On, the toast showing goes and
     /// those waiting stay in the list only. Off, nothing comes back as a
     /// toast: what was missed is in the list. A moment's toast stays: it
-    /// is the one that says Do Not Disturb went on.
+    /// is the one that says Do Not Disturb went on. So does a question's.
     pub fn set_quiet(&mut self, quiet: bool) -> Toast {
         self.quiet = quiet;
-        let moment = self
+        let stays = self
             .showing
             .and_then(|id| self.note(id))
-            .is_some_and(|note| note.source == Source::Moment);
-        if quiet && moment {
+            .is_some_and(|note| self.through_quiet(note.id, note.source));
+        if quiet && stays {
             self.waiting.clear();
             return Toast::Keep;
         }
@@ -1207,6 +1231,23 @@ mod tests {
             shown(&post(&mut store, "Bread is ready", NOW)),
             Some("Bread is ready")
         );
+    }
+
+    #[test]
+    fn a_question_shows_though_do_not_disturb_is_on() {
+        let ask = |store: &mut Store| store.ask(Source::Trial, "Change it?", "", Vec::new(), NOW);
+        // A Scene turned Do Not Disturb on as it asked: whichever comes
+        // first, the question is seen.
+        let mut store = Store::default();
+        assert_eq!(shown(&ask(&mut store)), Some("Change it?"));
+        assert_eq!(store.set_quiet(true), Toast::Keep);
+        let mut store = Store::default();
+        store.set_quiet(true);
+        assert_eq!(shown(&ask(&mut store)), Some("Change it?"));
+        // Only the question: the next from the same source waits.
+        assert_eq!(store.toast_done(), Toast::Hide);
+        let next = store.post(Source::Trial, "Your trial", "", Vec::new(), NOW);
+        assert_eq!(next, Toast::Keep);
     }
 
     #[test]

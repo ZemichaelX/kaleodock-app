@@ -9,15 +9,21 @@
 //!   this run writes nothing over the file, not even once it is free: what
 //!   the run knows isn't what the user has.
 //! - A damaged one is kept as a copy beside it before a new one is written.
+//! - One value this version doesn't know, a newer version's or a slip of the
+//!   hand, costs only itself ([`list`], [`each`]).
 //!
 //! The three seconds are never spent on the dock's own thread.
 
+use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use kaleo_core::found::{self, Found};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
+use serde_json::Value;
 use tracing::{info, warn};
 
 /// How long after a write that failed it is tried again, and how often.
@@ -38,6 +44,44 @@ pub trait Content: Default + Send + 'static {
     fn unread() -> Self {
         Self::default()
     }
+}
+
+/// A file that is one list, without the values this version doesn't know. A
+/// list with none that it knows is damaged: a copy of it is kept.
+pub fn list<T: DeserializeOwned>(bytes: &[u8]) -> Option<Vec<T>> {
+    let values: Vec<Value> = serde_json::from_slice(bytes).ok()?;
+    let had = values.len();
+    let known = known(values);
+    (had == 0 || !known.is_empty()).then_some(known)
+}
+
+/// A list in a file, without the values this version doesn't know.
+pub fn each<'de, D: Deserializer<'de>, T: DeserializeOwned>(from: D) -> Result<Vec<T>, D::Error> {
+    Vec::deserialize(from).map(known)
+}
+
+/// As [`each`], for values with names.
+pub fn each_named<'de, D: Deserializer<'de>, T: DeserializeOwned>(
+    from: D,
+) -> Result<HashMap<String, T>, D::Error> {
+    let values: HashMap<String, Value> = HashMap::deserialize(from)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, serde_json::from_value(value).ok()?)))
+        .collect())
+}
+
+fn known<T: DeserializeOwned>(values: Vec<Value>) -> Vec<T> {
+    let had = values.len();
+    let known: Vec<T> = values
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect();
+    if known.len() < had {
+        // Never the value itself: it is the user's.
+        info!(left_out = had - known.len(), "kept: values it doesn't know");
+    }
+    known
 }
 
 #[derive(Debug, Default)]
@@ -512,6 +556,20 @@ mod tests {
         fn write(&self) -> serde_json::Result<Vec<u8>> {
             serde_json::to_vec(self)
         }
+    }
+
+    #[test]
+    fn a_value_it_does_not_know_costs_only_itself() {
+        let read = |text: &str| list::<String>(text.as_bytes());
+        assert_eq!(
+            read(r#"["a", 7, {"path": "b"}, null, "c"]"#),
+            Some(vec!["a".to_owned(), "c".to_owned()])
+        );
+        assert_eq!(read("[]"), Some(Vec::new()));
+        // Not one it knows, or no list at all: a copy is kept of it.
+        assert_eq!(read(r#"[{"path": "b"}]"#), None);
+        assert_eq!(read(r#"{"a": 1}"#), None);
+        assert_eq!(read(r#"["a", "#), None);
     }
 
     fn add(kept: &'static Kept<Words>, word: &str) -> bool {

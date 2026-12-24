@@ -18,8 +18,11 @@ export interface ClockText {
   weekday: string;
   /** The date line on its own: "5 Dec" ("Dec 5" in en-US). */
   date: string;
-  /** The weekday and the day of the month, for a dock on a side: "Sat 5". */
-  short: string;
+  /** The weekday and the day of the month, for a dock on a side: "Sat 5",
+   * then ever shorter ones for a language it is too wide in: without what
+   * stands with the number ("周四 24"), the weekday in a letter or two
+   * ("پ ۲۴"), the number alone. */
+  short: readonly string[];
 }
 
 /** The locale as Intl takes it, or none when Windows gave a name it can't parse. */
@@ -48,6 +51,7 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
   const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
   const weekday = new Intl.DateTimeFormat(locales, { weekday: "short" });
   const dayMonth = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
+  const narrow = new Intl.DateTimeFormat(locales, { weekday: "narrow" });
   const dayNumber = new Intl.DateTimeFormat(locales, { day: "numeric" });
   return (date) => {
     const parts = time.formatToParts(date);
@@ -59,6 +63,13 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
         .join("");
     const cut = at > 0 ? at - 1 : parts.length;
     const end = at > 0 ? at + 1 : parts.length;
+    const bare = dayNumber.formatToParts(date).find((part) => part.type === "day")?.value ?? "";
+    const short = [
+      `${weekday.format(date)} ${dayNumber.format(date)}`,
+      `${weekday.format(date)} ${bare}`,
+      `${narrow.format(date)} ${bare}`,
+      bare,
+    ];
     return {
       time: join(0),
       head: join(0, cut),
@@ -67,7 +78,7 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
       day: day.format(date),
       weekday: weekday.format(date),
       date: dayMonth.format(date),
-      short: `${weekday.format(date)} ${dayNumber.format(date)}`,
+      short,
     };
   };
 }

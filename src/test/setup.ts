@@ -19,3 +19,6 @@ Element.prototype.animate = vi.fn(() => ({ onfinish: null, cancel: vi.fn() }) as
 afterEach(() => {
   cleanup();
 });
+
+// Nor does it lay text out: every run of text is as wide as its box, 0.
+Range.prototype.getBoundingClientRect = () => new DOMRect();

@@ -172,6 +172,24 @@
   font-weight: 500;
 }
 
+/* A widget behind the dock's "+3" tile: its name, and what its tile says. */
+.menu-mask {
+  background: currentcolor;
+  mask-position: center;
+  mask-repeat: no-repeat;
+  mask-size: 16px;
+}
+
+.menu-name {
+  flex: none;
+}
+
+.menu-value {
+  flex: 1;
+  color: var(--kd-ink-secondary);
+  text-align: end;
+}
+
 .menu-dot {
   flex: none;
   width: 4px;
