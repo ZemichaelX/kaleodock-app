@@ -1,4 +1,4 @@
-//! Which apps are open, however the dock names them (KD-113).
+//! Which apps are open, however the dock names them (KD-117).
 //!
 //! The dock's key for an app is that of its pin: its AUMID, if the pin has
 //! one. Many programs don't show theirs on their windows, so where the app

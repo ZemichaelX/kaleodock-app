@@ -3,12 +3,15 @@ import type { LocalCore, Played, PlayedTrack } from "./core";
 import { Glyph } from "./Glyph";
 import { Chip, Head } from "./parts";
 import { agoText, playedToday, usePlayed } from "./played";
+import { useUnread } from "./unread";
+import { Unread } from "./UnreadFace";
 import { daysBetween, spanText } from "./when";
 
 interface PlayedWidgetProps {
   size: WidgetSize;
-  core: Pick<LocalCore, "readPlayed" | "playing">;
+  core: Pick<LocalCore, "readPlayed" | "playing" | "unread">;
   /** For tests and the design shots. */
+  unread?: boolean;
   played?: Played;
   now?: number;
 }
@@ -27,8 +30,11 @@ function Art({ track, wide, high }: { track: PlayedTrack; wide: number; high: nu
  * in any app that tells Windows, for half a minute at least. The one that
  * plays now isn't in the list.
  */
-export function PlayedWidget({ size, core, played: fixed, now: fixedNow }: PlayedWidgetProps) {
+export function PlayedWidget({ size, core, played: fixed, unread: fixedUnread, now: fixedNow }: PlayedWidgetProps) {
   const { played, now } = usePlayed(core, fixed, fixedNow);
+  const unread = useUnread(core, "played", played, fixedUnread);
+  if (unread) return <Unread list="played" size={size} icon="rotate-left" title="Recently played" />;
+
   const tracks = played?.tracks ?? [];
   const [last] = tracks;
   const by = (track: PlayedTrack) => track.artist || track.app;

@@ -172,6 +172,9 @@ export function WithObs({
   const closeCard = useCallback(() => {
     setCard(false);
   }, []);
+  // Set up, the form is done: left open, it would come back and take the
+  // keyboard when another widget forgets OBS.
+  if (form && account?.state === "in") setForm(false);
   // Until the core has said where it stands: a frame or two.
   if (!account) return null;
   if (account.state === "in") {
@@ -181,10 +184,7 @@ export function WithObs({
           core={core}
           look={{ name: "OBS", logo }}
           size={size}
-          onDone={() => {
-            closeCard();
-            setForm(false);
-          }}
+          onDone={closeCard}
         >
           <span className="kd-w-body kd-on-quiet">
             {size === "S"
@@ -196,7 +196,6 @@ export function WithObs({
     }
     return children(() => {
       setCard(true);
-      setForm(false);
     });
   }
 

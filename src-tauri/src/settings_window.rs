@@ -13,7 +13,7 @@ use specta::Type;
 use tauri_specta::Event;
 
 use crate::glass::{GlassName, ToneName};
-use crate::ipc::DockSizeName;
+use crate::ipc::{DockEdge, DockSizeName};
 
 #[cfg(windows)]
 mod win;
@@ -26,6 +26,7 @@ pub use win::{LABEL, open, open_library, open_scenes, windows_changed};
 pub enum HideChoice {
     Never,
     Always,
+    InTheWay,
 }
 
 impl From<DockHide> for HideChoice {
@@ -33,6 +34,7 @@ impl From<DockHide> for HideChoice {
         match hide {
             DockHide::Never => Self::Never,
             DockHide::Always => Self::Always,
+            DockHide::InTheWay => Self::InTheWay,
         }
     }
 }
@@ -42,6 +44,7 @@ impl From<HideChoice> for DockHide {
         match hide {
             HideChoice::Never => Self::Never,
             HideChoice::Always => Self::Always,
+            HideChoice::InTheWay => Self::InTheWay,
         }
     }
 }
@@ -63,6 +66,8 @@ pub struct SettingsView {
     /// the window as it opened.
     pub dark: bool,
     pub hide: HideChoice,
+    /// "Position": the screen edge the dock is on.
+    pub edge: DockEdge,
     pub size: DockSizeName,
     /// "Keep windows clear of the dock".
     pub reserve: bool,
@@ -87,6 +92,7 @@ pub struct SettingsChanged(pub SettingsView);
 #[serde(rename_all = "camelCase")]
 pub enum SettingChange {
     Hide(HideChoice),
+    Edge(DockEdge),
     Size(DockSizeName),
     Reserve(bool),
     Seconds(bool),
@@ -186,21 +192,52 @@ pub fn quit_from_settings(app: tauri::AppHandle) {
 }
 
 /// "Send feedback": an email to support in the user's own mail app, with
-/// this version and Windows' filled in. Nothing is sent from here.
+/// this version and Windows' filled in. Nothing is sent from here. Returns
+/// whether a mail app answered; if none did, Settings shows the address.
 #[tauri::command]
 #[specta::specta]
-pub fn write_feedback() {
+pub async fn write_feedback() -> bool {
     // Off the calling thread: the shell can take a moment.
     #[cfg(windows)]
-    std::thread::spawn(|| {
-        let email = kaleo_core::feedback::email(
-            env!("CARGO_PKG_VERSION"),
-            &kaleo_core::win::version::name(),
-        );
-        if let Err(err) = kaleo_core::win::apps::shell::open(&email, None, false) {
-            tracing::warn!(%err, "feedback: no email opened");
-        }
-    });
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            use kaleo_core::win::apps::shell;
+            let email = kaleo_core::feedback::email(
+                env!("CARGO_PKG_VERSION"),
+                &kaleo_core::win::version::name(),
+            );
+            if let Err(err) = shell::open(&email, None, false) {
+                tracing::warn!(%err, "feedback: no email opened");
+                return false;
+            }
+            // Windows' own "pick an app" counts as opened, too.
+            let answered = shell::has_app_for("mailto");
+            if !answered {
+                tracing::info!("feedback: no mail app on this PC");
+            }
+            answered
+        })
+        .await
+        .unwrap_or(false)
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Copy, under "Write an email" when no mail app answered: puts support's
+/// address on the clipboard. The page can't choose the text.
+#[tauri::command]
+#[specta::specta]
+pub fn copy_support_address() {
+    #[cfg(windows)]
+    copy_address_with(crate::search::copy);
+}
+
+#[cfg(any(windows, test))]
+fn copy_address_with(copy: impl FnOnce(String)) {
+    copy(kaleo_core::feedback::ADDRESS.to_owned());
 }
 
 /// "Enter key": the license window, where a key is typed.
@@ -217,6 +254,13 @@ pub fn open_license(app: tauri::AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_support_address_is_copied() {
+        let mut copied = Vec::new();
+        copy_address_with(|text| copied.push(text));
+        assert_eq!(copied, ["support@kaleodock.com"]);
+    }
 
     #[test]
     fn a_change_reads_as_the_page_sends_it() -> serde_json::Result<()> {
@@ -247,7 +291,7 @@ mod tests {
 
     #[test]
     fn choices_go_both_ways() {
-        for hide in [DockHide::Never, DockHide::Always] {
+        for hide in [DockHide::Never, DockHide::Always, DockHide::InTheWay] {
             assert_eq!(DockHide::from(HideChoice::from(hide)), hide);
         }
         for size in [DockSize::S, DockSize::M, DockSize::L] {

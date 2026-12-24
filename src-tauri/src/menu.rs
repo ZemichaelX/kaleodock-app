@@ -25,7 +25,7 @@ use std::time::Duration;
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{
-    APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, room_dip,
+    APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, room_dip,
 };
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -35,7 +35,9 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect};
+use crate::ipc::{
+    GlassLook, MenuApp, MenuChanged, MenuIcon, MenuItem, MenuSection, MenuView, PxRect,
+};
 use crate::popups::{self, Role};
 use kaleo_core::widgets::WidgetSize;
 
@@ -77,6 +79,8 @@ pub type Chosen = Box<dyn FnOnce(Option<u32>) + Send>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Owner {
     App(String),
+    /// The apps without room in the dock.
+    MoreApps,
     Dock,
     Clock,
     Widget(u32),
@@ -86,6 +90,8 @@ struct Open {
     seq: u32,
     owner: Owner,
     rect: Rect,
+    /// Where it opens from, in physical pixels on the screen.
+    center: (i32, i32),
     radius: i32,
     scale: f64,
     look: GlassLook,
@@ -98,6 +104,7 @@ struct Menus {
     hwnd: HWND,
     seq: u32,
     open: Option<Open>,
+    away: PutAway<Chosen>,
     /// The UI has painted a menu: its page is loaded.
     painted: bool,
     shadow: SurfaceShadow,
@@ -133,6 +140,7 @@ pub fn attach(app: &AppHandle) {
 struct Asked {
     owner: Owner,
     sections: Vec<MenuSection>,
+    apps: Vec<MenuApp>,
     anchor: Anchor,
     keyboard: bool,
     chosen: Chosen,
@@ -147,6 +155,7 @@ pub fn init(hwnd: HWND) {
                 hwnd,
                 seq: 0,
                 open: None,
+                away: PutAway::new(),
                 painted: false,
                 shadow: SurfaceShadow::default(),
             });
@@ -159,6 +168,7 @@ pub fn init(hwnd: HWND) {
             menus.open(
                 asked.owner,
                 asked.sections,
+                asked.apps,
                 asked.anchor,
                 asked.keyboard,
                 asked.chosen,
@@ -225,13 +235,82 @@ pub fn open(
     keyboard: bool,
     chosen: Chosen,
 ) {
+    open_with(owner, sections, Vec::new(), anchor, keyboard, chosen);
+}
+
+/// The "More apps" menu: a row each for `apps`, scrolling when they are
+/// more than the room beside the dock. A second click on its button closes
+/// it.
+pub fn open_more_apps(
+    items: Vec<MenuItem>,
+    apps: Vec<MenuApp>,
+    anchor: PxRect,
+    keyboard: bool,
+    chosen: Chosen,
+) {
+    let sections = more_sections(items);
+    let anchor = Anchor::Slot(anchor);
+    open_with(Owner::MoreApps, sections, apps, anchor, keyboard, chosen);
+}
+
+fn more_sections(items: Vec<MenuItem>) -> Vec<MenuSection> {
+    vec![MenuSection {
+        heading: None,
+        scrolls: true,
+        items,
+    }]
+}
+
+/// The apps, or which of them the dock has no room for, changed: "More
+/// apps", if it is open, shows `rows` as they are now, and closes once
+/// there are none.
+pub fn refresh_more_apps(rows: fn() -> (Vec<MenuItem>, Vec<MenuApp>)) {
+    on_main(move |menus| menus.refresh_more(rows));
+}
+
+/// Where a menu's card goes, for the dock as it is now.
+fn card(
+    dock: &crate::dock::Geometry,
+    owner: &Owner,
+    sections: &[MenuSection],
+    center: (i32, i32),
+) -> Rect {
+    let parts: Vec<Part> = sections
+        .iter()
+        .map(|section| Part {
+            heading: section.heading.is_some(),
+            rows: section.items.len(),
+            scrolls: section.scrolls,
+        })
+        .collect();
+    // An app's menu is wider, for its jump list (Figma 826:35045).
+    let width = if matches!(owner, Owner::App(_)) {
+        APP_WIDTH_DIP
+    } else {
+        WIDTH_DIP
+    };
+    let work = monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
+    let area = area(dock.edge, dock.monitor, work);
+    let room = room_dip(dock.edge, dock.glass, area, dock.scale);
+    let size = (width, fitted_height_dip(&parts, room));
+    place(dock.edge, dock.glass, area, center, size, dock.scale)
+}
+
+fn open_with(
+    owner: Owner,
+    sections: Vec<MenuSection>,
+    apps: Vec<MenuApp>,
+    anchor: Anchor,
+    keyboard: bool,
+    chosen: Chosen,
+) {
     let Some(app) = APP.get() else {
         return;
     };
     let _ = app.run_on_main_thread(move || {
         let made = MENUS.with(|cell| cell.try_borrow().is_ok_and(|menus| menus.is_some()));
         if made {
-            with_menus(|menus| menus.open(owner, sections, anchor, keyboard, chosen));
+            with_menus(|menus| menus.open(owner, sections, apps, anchor, keyboard, chosen));
         } else {
             // In the first second: shown once the window is made. Never
             // made here, inside another task (see `create`).
@@ -239,6 +318,7 @@ pub fn open(
             let asked = Asked {
                 owner,
                 sections,
+                apps,
                 anchor,
                 keyboard,
                 chosen,
@@ -261,15 +341,23 @@ pub fn choose(seq: u32, id: Option<u32>) {
     on_main(move |menus| {
         if menus.open.as_ref().is_some_and(|open| open.seq == seq) {
             menus.close(id);
+        } else if let Some(chosen) = menus.away.answer(seq) {
+            info!(choice = id, "menus: chosen just before it was put away");
+            chosen(id);
         }
     });
 }
 
 /// A press on the dock (not a right-click): an open menu closes, as the
-/// taskbar's does. Main thread (an IPC command).
-pub fn dock_pressed() {
+/// taskbar's does. Not "More apps" for a press on its button (`on_more`):
+/// the click that follows closes it. Main thread (an IPC command).
+pub fn dock_pressed(on_more: bool) {
     with_menus(|menus| {
-        if menus.open.is_some() {
+        if menus
+            .open
+            .as_ref()
+            .is_some_and(|open| !(on_more && open.owner == Owner::MoreApps))
+        {
             debug!("menus: closed by a press on the dock");
             menus.close(None);
         }
@@ -301,6 +389,12 @@ pub fn close_for_keys() {
     });
 }
 
+/// Another Scene is on: a menu open now is for an app or a widget that may
+/// be gone. A click in it that is still on its way counts. Main thread.
+pub fn put_away() {
+    with_menus(Menus::put_away);
+}
+
 /// The apps changed: an app's menu closes once the app is gone.
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |menus| {
@@ -310,7 +404,7 @@ pub fn apps_changed(keys: Vec<String>) {
             .is_some_and(|open| matches!(&open.owner, Owner::App(key) if !keys.contains(key)));
         if gone {
             debug!("menus: its app is gone");
-            menus.close(None);
+            menus.put_away();
         }
     });
 }
@@ -352,16 +446,18 @@ impl Menus {
         &mut self,
         owner: Owner,
         sections: Vec<MenuSection>,
+        apps: Vec<MenuApp>,
         anchor: Anchor,
         keyboard: bool,
         chosen: Chosen,
     ) {
+        self.away.forget();
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.
         let mut covered = self.open.is_some();
         if let Some(open) = &self.open {
             if open.owner == owner && !keyboard {
-                debug!("menus: closed by a second right-click");
+                debug!("menus: closed by a second click on what opened it");
                 self.close(None);
                 return;
             }
@@ -388,25 +484,7 @@ impl Menus {
                 )
             }
         };
-        let parts: Vec<Part> = sections
-            .iter()
-            .map(|section| Part {
-                heading: section.heading.is_some(),
-                rows: section.items.len(),
-                scrolls: section.scrolls,
-            })
-            .collect();
-        // An app's menu is wider, for its jump list (Figma 826:35045).
-        let width = if matches!(owner, Owner::App(_)) {
-            APP_WIDTH_DIP
-        } else {
-            WIDTH_DIP
-        };
-        let work = monitor::work_area(dock.monitor).unwrap_or(dock.monitor);
-        let area = area(dock.edge, dock.monitor, work);
-        let room = room_dip(dock.edge, dock.glass, area, dock.scale);
-        let size = (width, fitted_height_dip(&parts, room));
-        let rect = place(dock.edge, dock.glass, area, center, size, dock.scale);
+        let rect = card(&dock, &owner, &sections, center);
         let radius = kaleo_core::appbar::to_px(RADIUS_DIP, dock.scale);
         if covered {
             popup::settle();
@@ -420,6 +498,7 @@ impl Menus {
         let view = MenuView {
             seq: self.seq,
             sections,
+            apps,
             keyboard,
             look,
         };
@@ -428,6 +507,7 @@ impl Menus {
             seq: self.seq,
             owner,
             rect,
+            center,
             radius,
             scale: dock.scale,
             look,
@@ -457,6 +537,48 @@ impl Menus {
             )
         };
         debug!(seq = self.seq, ?rect, keyboard, "menus: opened");
+    }
+
+    fn refresh_more(&mut self, rows: fn() -> (Vec<MenuItem>, Vec<MenuApp>)) {
+        let Some(open) = self
+            .open
+            .as_mut()
+            .filter(|open| open.owner == Owner::MoreApps)
+        else {
+            return;
+        };
+        let (items, apps) = rows();
+        if items.is_empty() {
+            debug!("menus: every app has room again");
+            self.put_away();
+            return;
+        }
+        let sections = more_sections(items);
+        let Some(mut view) =
+            current().filter(|view| view.sections != sections || view.apps != apps)
+        else {
+            return;
+        };
+        if let Some(dock) = crate::dock::geometry() {
+            let rect = card(&dock, &open.owner, &sections, open.center);
+            if rect != open.rect {
+                open.rect = rect;
+                if let Err(err) = popup::place(self.hwnd, rect) {
+                    warn!(%err, "menus: could not resize the menu");
+                }
+                if open.revealed {
+                    let (width, height) = (rect.width(), rect.height());
+                    popup::round(self.hwnd, width, height, open.radius);
+                    let dark = open.look.dark;
+                    self.shadow
+                        .show(self.hwnd, rect, RADIUS_DIP, open.scale, dark);
+                }
+            }
+        }
+        debug!(rows = apps.len(), "menus: More apps changed");
+        view.sections = sections;
+        view.apps = apps;
+        set_shown(Some(view));
     }
 
     fn reveal(&mut self, seq: u32) {
@@ -504,18 +626,29 @@ impl Menus {
     }
 
     fn close(&mut self, choice: Option<u32>) {
-        let Some(mut open) = self.hide() else {
-            return;
-        };
+        if let Some((_, chosen)) = self.leave(choice) {
+            chosen(choice);
+        }
+    }
+
+    /// Closes the menu, but a choice already made in it still counts.
+    fn put_away(&mut self) {
+        if let Some((seq, chosen)) = self.leave(None) {
+            self.away.keep(seq, chosen);
+        }
+    }
+
+    /// Takes the menu off the screen and gives the keyboard back. Returns
+    /// its number and what its choice does.
+    fn leave(&mut self, choice: Option<u32>) -> Option<(u32, Chosen)> {
+        let open = self.hide()?;
         info!(choice, keyboard = open.keyboard, "menus: closed");
         if open.keyboard {
             crate::shortcut::refocus_dock();
         } else {
             crate::apps::return_keyboard();
         }
-        if let Some(chosen) = open.chosen.take() {
-            chosen(choice);
-        }
+        Some((open.seq, open.chosen?))
     }
 }
 
@@ -523,7 +656,10 @@ impl Menus {
 /// "Hide the dock automatically" and "Use Kaleo's Alt+Tab", each ticked
 /// while it is on. "Widgets" opens the library, where every widget is added.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
-    let hides = crate::dock::hide_mode() == DockHide::Always;
+    // Ticked for either hiding choice; a click turns hiding off, or back
+    // on to the user's last choice (KD-068).
+    let hides = crate::dock::hide_mode() != DockHide::Never;
+    let toggled = crate::dock::toggled_hide();
     let alt_tab = crate::shortcut::alt_tab_on();
     let sections = vec![MenuSection {
         heading: None,
@@ -579,14 +715,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
             Some(UPDATE) => crate::update::restart(),
             Some(LIBRARY) => crate::settings_window::open_library(&handle),
             Some(SETTINGS) => crate::settings_window::open(&handle),
-            Some(HIDE_DOCK) => crate::dock::save_hide(
-                &handle,
-                if hides {
-                    DockHide::Never
-                } else {
-                    DockHide::Always
-                },
-            ),
+            Some(HIDE_DOCK) => crate::dock::save_hide(&handle, toggled),
             Some(ALT_TAB) => crate::shortcut::save_alt_tab(!alt_tab),
             Some(QUIT) => {
                 info!("quit from the menu");

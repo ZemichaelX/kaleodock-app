@@ -19,6 +19,8 @@ import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
+import type { NotificationsListCore } from "../notifications/BellPanel";
+import type { BellCore } from "../notifications/bellCore";
 import type { FocusTimers } from "../island/timer";
 import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
@@ -58,6 +60,7 @@ import type {
   IconSlot,
   IconWindow,
   KeysTo,
+  MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -122,6 +125,7 @@ export type {
   IconWindow,
   KeysTo,
   MirroredIcon,
+  MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -169,6 +173,8 @@ export interface DockCore extends IconSource {
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
+  /** How far from the dock's end the tray begins, in physical px. */
+  reportTray: (px: number) => Promise<void>;
   /** The dock was launched again while running. */
   onPulse: (listener: () => void) => Promise<() => void>;
   /** The dock shortcut was pressed: focus goes to the apps. */
@@ -181,6 +187,10 @@ export interface DockCore extends IconSource {
   clickApp: (key: string, click: AppClick) => Promise<void>;
   /** The app menu beside its slot; `windowMenu` with Shift held. */
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
+  /** A menu of the apps without room in the dock, beside `anchor`; or closes it. */
+  openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** What the dock has no room for: the apps behind "More apps", and the tray icons behind the Hidden icons arrow. */
+  reportBehind: (apps: string[], icons: number[]) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
   /** Show desktop: every window out of the way, or back. */
@@ -238,6 +248,13 @@ export interface TrayCore extends IconCore {
    * open from that tile.
    */
   openTile: (tile: TrayTile, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The bell (Figma 463:27308): its state, and a click on it, which opens
+   * the notifications list above it or closes it. Missing where there is
+   * no bell: the tray then has no bell tile.
+   */
+  bell?: BellCore;
+  openBell?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -285,6 +302,8 @@ export interface ControlCore extends IconCore {
   setOutput: (id: string) => Promise<void>;
   /** A tile Windows lets no app switch: its page in Windows Settings. */
   openSettings: (tile: SettingsTile) => Promise<void>;
+  /** The bell's list, for the notifications panel. Missing where there is none. */
+  notifications?: NotificationsListCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -364,6 +383,7 @@ export const tauriCore: DockCore = {
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
+  reportTray: (px) => commands.reportTray(px),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
       listener();
@@ -388,6 +408,8 @@ export const tauriCore: DockCore = {
     }),
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
+  openMoreApps: (keys, anchor, keyboard) => commands.openMoreApps(keys, anchor, keyboard),
+  reportBehind: (apps, icons) => commands.reportBehind(apps, icons),
   openStart: () => commands.openStart(),
   showDesktop: () => commands.showDesktop(),
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
@@ -510,6 +532,14 @@ export const tauriTray: TrayCore = {
   setVolume: (percent) => commands.setVolume(percent),
   setMuted: (muted) => commands.setMuted(muted),
   openTile: (tile, anchor, keyboard) => commands.openTrayTile(tile, anchor, keyboard),
+  bell: {
+    read: () => commands.notificationsBell(),
+    listen: (hear) =>
+      events.notificationBell.listen((event) => {
+        hear(event.payload);
+      }),
+  },
+  openBell: (anchor, keyboard) => commands.openBell(anchor, keyboard),
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -537,7 +567,33 @@ export const tauriTray: TrayCore = {
   openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
 };
 
+/** The bell's list, in the notifications panel (src/notifications/BellPanel.tsx). */
+const tauriNotificationsList: NotificationsListCore = {
+  read: (fresh) => commands.notificationsList(fresh),
+  // The bell changes when one of Kaleo's own comes or goes and when Do
+  // Not Disturb switches: the list asks again, without reading Windows.
+  listen: (hear) =>
+    events.notificationBell.listen(() => {
+      hear();
+    }),
+  dismiss: (keys) => commands.notificationsClear(keys),
+  clearAll: () => commands.notificationsClearAll(),
+  closed: () => {
+    void commands.notificationsListClosed();
+  },
+  setQuiet: (on) => {
+    void commands.setQuiet(on);
+  },
+  openSettings: () => {
+    void commands.notificationsOpenSettings();
+  },
+  openAccess: () => {
+    void commands.notificationsOpenAccess();
+  },
+};
+
 export const tauriControlCore: ControlCore = {
+  notifications: tauriNotificationsList,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,
@@ -924,6 +980,7 @@ export const tauriWidgetsCore: WidgetsCore = {
       const { apps, slots } = await commands.readUsage();
       return { apps, slots: slots.map((slot) => ({ ...slot, at: slot.at ?? 0 })) };
     },
+    unread: (list) => commands.listUnread(list),
     find: {
       quick: (query) => commands.findQuick(query),
       files: (query) => commands.findFiles(query),
@@ -1313,8 +1370,9 @@ export const tauriSettingsCore: SettingsCore = {
   quit: () => {
     send(commands.quitFromSettings());
   },
-  writeFeedback: () => {
-    send(commands.writeFeedback());
+  writeFeedback: () => commands.writeFeedback(),
+  copyAddress: () => {
+    send(commands.copySupportAddress());
   },
   library: {
     read: () => commands.readLibrary(),

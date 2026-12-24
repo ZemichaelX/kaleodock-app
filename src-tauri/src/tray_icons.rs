@@ -101,6 +101,7 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
         shown: Vec::new(),
         hidden: Vec::new(),
     },
+    behind: Vec::new(),
 });
 static APP: OnceLock<AppHandle> = OnceLock::new();
 
@@ -109,6 +110,8 @@ struct Live {
     icons: Vec<MirroredIcon>,
     keys: Vec<String>,
     places: TrayPlaces,
+    /// The ones the dock has no room for now, by id: Hidden icons has them.
+    behind: Vec<u32>,
 }
 
 impl Live {
@@ -120,6 +123,7 @@ impl Live {
         let take = |at: &usize, hidden: bool| {
             self.icons.get(*at).map(|icon| MirroredIcon {
                 hidden,
+                behind: !hidden && self.behind.contains(&icon.id),
                 ..icon.clone()
             })
         };
@@ -200,6 +204,20 @@ pub fn set_places(places: TrayPlaces) {
         return;
     }
     live.places = places;
+    let view = live.view();
+    drop(live);
+    tell(&view);
+}
+
+/// The icons the dock has no room for now: Hidden icons shows them.
+pub fn set_behind(ids: Vec<u32>) {
+    let Ok(mut live) = LIVE.lock() else {
+        return;
+    };
+    if live.behind == ids {
+        return;
+    }
+    live.behind = ids;
     let view = live.view();
     drop(live);
     tell(&view);
@@ -572,6 +590,7 @@ impl Pictures {
                 name: tooltip(&icon.name, first(icon)).to_owned(),
                 picture: self.by_icon.get(&icon.id).cloned(),
                 hidden: false,
+                behind: false,
             })
             .collect();
         (view, keys)

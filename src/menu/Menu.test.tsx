@@ -8,7 +8,8 @@ import { readFileSync } from "node:fs";
 const appMenu: MenuView = {
   seq: 7,
   keyboard: false,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
+  apps: [],
   sections: [
     {
       heading: "Recent",
@@ -218,12 +219,12 @@ describe("Menu", () => {
     const { emit } = await mounted();
     const card = screen.getByRole("menu");
     expect(card.dataset.tone).toBe("light");
-    expect(card.dataset.guard).toBeUndefined();
+    expect(card.dataset.guarded).toBeUndefined();
     act(() => {
-      emit({ ...appMenu, seq: 8, look: { dark: true, guard: true } });
+      emit({ ...appMenu, seq: 8, look: { dark: true, guard: 68 } });
     });
     expect(screen.getByRole("menu").dataset.tone).toBe("dark");
-    expect(screen.getByRole("menu").dataset.guard).toBe("true");
+    expect(screen.getByRole("menu").style.getPropertyValue("--kd-guard")).toBe("68%");
   });
 
   it("closes when the core says so", async () => {
@@ -240,7 +241,12 @@ describe("Menu", () => {
     const rust = readFileSync("crates/core/src/menu.rs", "utf8");
     const dip = (name: string) => Number(new RegExp(`${name}: f64 = ([0-9.]+);`).exec(rust)?.[1]);
     const rule = (selector: string) => new RegExp(`\\n${selector} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+    // The card's border is inside the size the core gives it: the
+    // list takes it back, or every menu would scroll (KD-088).
+    const border = Number(/border: (\d+)px solid transparent/.exec(readFileSync("src/styles/glass.css", "utf8"))?.[1]);
+    expect(border).toBe(1);
     expect(rule("\\.menu")).toMatch(new RegExp(`padding: ${String(dip("PADDING_DIP"))}px;`));
+    expect(rule("\\.menu-list")).toMatch(new RegExp(`margin: -${String(border)}px 0;`));
     expect(rule("\\.menu")).toMatch(new RegExp(`border-radius: ${String(dip("RADIUS_DIP"))}px;`));
     expect(rule("\\.menu-row")).toMatch(new RegExp(`height: ${String(dip("ROW_DIP"))}px;`));
     // Heading: 8 above, a 14 px line, 4 below.
@@ -250,5 +256,83 @@ describe("Menu", () => {
     expect(rule("\\.menu-divider")).toMatch(/height: 1px;\s+margin: 4px 0;/);
     expect(1 + 4 + 4).toBe(dip("DIVIDER_DIP"));
     expect(dip("WIDTH_DIP")).toBe(256);
+  });
+});
+
+describe("More apps", () => {
+  const more: MenuView = {
+    ...appMenu,
+    seq: 9,
+    sections: [
+      {
+        heading: null,
+        scrolls: true,
+        items: [
+          { id: 0, label: "Figma", icon: "none", hint: null },
+          { id: 1, label: "Telegram", icon: "none", hint: null },
+          { id: 2, label: "Slack", icon: "none", hint: null },
+        ],
+      },
+    ],
+    apps: [
+      { id: 0, icon: "data:image/png;base64,AA==", running: true, active: true, attention: false, menu: 1000 },
+      { id: 1, icon: null, running: true, active: false, attention: true, menu: 1001 },
+      { id: 2, icon: null, running: false, active: false, attention: false, menu: 1002 },
+    ],
+  };
+
+  it("lists each app as the dock would show it", async () => {
+    await mounted(more);
+    expect(screen.getAllByRole("menuitem").map((row) => row.getAttribute("aria-label"))).toEqual([
+      "Figma, running, in front",
+      "Telegram, running, wants attention",
+      "Slack",
+    ]);
+    const [figma, telegram, slack] = screen.getAllByRole("menuitem");
+    expect(figma?.querySelector("img")?.getAttribute("src")).toContain("data:image/png");
+    expect(telegram?.querySelector(".menu-app-blank")?.textContent).toBe("T");
+    expect(slack?.querySelector(".menu-dot")).toBeNull();
+  });
+
+  it("clicks an app, or opens its own menu with a right-click", async () => {
+    const { core } = await mounted(more);
+    fireEvent.click(screen.getByRole("menuitem", { name: /^Telegram/ }));
+    expect(core.choose).toHaveBeenLastCalledWith(9, 1);
+    fireEvent.contextMenu(screen.getByRole("menuitem", { name: "Slack" }));
+    expect(core.choose).toHaveBeenLastCalledWith(9, 1002);
+  });
+
+  /** The list with app 1 closed and gone, and app 2 started. */
+  const later: MenuView = {
+    ...more,
+    sections: more.sections.map((section) => ({ ...section, items: section.items.filter((item) => item.id !== 1) })),
+    apps: more.apps.filter((app) => app.id !== 1).map((app) => (app.id === 2 ? { ...app, running: true } : app)),
+  };
+
+  it("follows the dock while it is open, with the keyboard on the same row (KD-085)", async () => {
+    const { emit, core } = await mounted({ ...more, keyboard: true });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "End" });
+    const slack = screen.getByRole("menuitem", { name: "Slack" });
+    expect(document.activeElement).toBe(slack);
+    act(() => {
+      emit(later);
+    });
+    expect(rows().map((row) => row.getAttribute("aria-label"))).toEqual(["Figma, running, in front", "Slack, running"]);
+    expect(slack.querySelector(".menu-dot")).not.toBeNull();
+    expect(document.activeElement).toBe(slack);
+    fireEvent.click(slack);
+    expect(core.choose).toHaveBeenLastCalledWith(9, 2);
+  });
+
+  it("keeps the keyboard in the list when the row it was on goes", async () => {
+    const { emit } = await mounted({ ...more, keyboard: true });
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: /^Telegram/ }));
+    act(() => {
+      emit(later);
+    });
+    expect(document.activeElement).toBe(screen.getByRole("menu"));
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "ArrowDown" });
+    expect(document.activeElement).toBe(rows()[0]);
   });
 });
