@@ -82,6 +82,24 @@ describe("Settings > Scenes", () => {
     expect(core.turnOn).toHaveBeenLastCalledWith(null);
   });
 
+  it("keeps the focus in the row when its button and its chip take each other's place", async () => {
+    const { heard } = await open();
+    const tell = (on: SceneName | null) => {
+      act(() => {
+        heard.tell?.({ ...desktop, on });
+      });
+    };
+    screen.getByRole("button", { name: "Turn on Code" }).focus();
+    tell("code");
+    expect(document.activeElement).toBe(within(row("Code")).getByText("On"));
+    // Off again, by its key: back to the button.
+    tell(null);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Turn on Code" }));
+    // One that turns on elsewhere takes no focus.
+    tell("night");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Turn on Code" }));
+  });
+
   it("says why a switch that couldn't be saved wasn't made", async () => {
     const { heard } = await open({ ...desktop, on: "focus" });
     const why = "Kaleo Dock can’t save your settings. Check that the disk isn’t full.";

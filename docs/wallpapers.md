@@ -1,27 +1,100 @@
 # Wallpapers: what ships and what downloads
 
-Status: decided by the owner on PR 6. Nothing is built yet; it lands with
-the Scenes step, once the owner attaches the 76-wallpaper pack.
+Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
+wallpaper downloads, where a build gets them and how one reaches Windows.
+The library, the user's own folder and the page are built; the pack is not
+in the release yet. Until it is, a build has no library: the page says so and
+offers the user's own folder. No Scene changes the wallpaper until the
+watchdog can put it back.
+
+## What Kaleo changes in Windows, and what goes back
+
+Through Windows' documented `IDesktopWallpaper` only
+(`crates/taskbar-guard/src/wallpaper.rs`, tested on every OS;
+`wallpaper/windows.rs` makes the calls).
+
+Windows takes a picture over about 300 ms after it accepted it, and until
+then names the old one for each screen. Kaleo waits for that, up to two
+seconds, before it reads or goes on, so a Scene's picture is never mistaken
+for the user's.
+
+- **Picked for the desktop**, from the library or the user's own folder: the
+  user's change. It stays after quit, and Kaleo never sets one by itself. A
+  library wallpaper is copied to `Pictures\Kaleo Dock` first, so Windows
+  never points at a file the uninstaller deletes; the next pick deletes the
+  copy before it.
+- **Shown by a Scene**: Kaleo's change. Before the first one, a journal
+  (`%LOCALAPPDATA%\KaleoDock\wallpapers\wallpaper-journal.json`) keeps each
+  connected screen's file, the position, the background colour and the
+  slideshow. It goes back at Alt+0, at quit and at the next start; after a
+  crash and at uninstall by the watchdog. Kaleo never changes the
+  background colour, so that is kept but never written back.
+- **A screen that isn't connected** when the others get theirs back holds up
+  nothing: its own entry stays in the journal, and only that. When it is
+  back (two seconds after Windows' last display change, or at the next
+  start) and shows a Scene's picture, or another screen's that Windows gave
+  it, it gets its own. Another picture on it is the user's and stays. A new
+  Scene shows its wallpaper on it as on the others, and the first own
+  picture stays the one remembered. Windows still names the picture of a
+  screen that was connected once, so one that was away when the Scene came
+  is remembered too. A wallpaper picked for the desktop in Kaleo is for
+  every screen, also for one that is away. A screen that never comes back
+  leaves a few lines in the journal; every put-back, the uninstaller's too,
+  does what it can and ends. One case can't be told apart: with Kaleo closed,
+  a picture picked on one screen that Windows also gives to a screen coming
+  back looks like one picked for both. It stays.
+- **When the journal can't be read**: a second file beside it,
+  `wallpaper-before.json`, says the same and is written before it. A journal
+  that another program holds is tried for a second. After that, and with one
+  that is damaged or from a newer Kaleo, a Scene changes everything but the
+  wallpaper; what goes back comes from the second file. A damaged or newer
+  journal is kept as `wallpaper-journal.aside.json`. Both files are deleted
+  only after Windows was seen to show the user's own again on every screen.
+  If neither can be read, what is up stays. An unreadable journal never
+  counts as "nothing was changed".
+- **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
+  by screen, and is what the next put-back returns to. A folder on the
+  desktop stops turning once another wallpaper is picked in Windows.
+- **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
+  call for (the slideshow has one), and a picture whose file is gone. Kaleo
+  asks before the first Scene; "Keep mine" leaves the wallpaper out of all
+  Scenes. If the user goes on, the last Spotlight picture comes back, or for
+  a file that is gone another screen's picture or the background colour.
+  Windows documents no way to ask whether Spotlight is on, so Kaleo reads
+  the choice Settings keeps (`BackgroundType` 3, in the user's
+  `Explorer\Wallpapers` key) and writes nothing there.
 
 ## What the installer carries
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- The pack's `manifest.json`, trimmed to what the app needs: each
-  wallpaper's id, Scene, tone, file name, size in bytes and SHA-256. It is
-  part of the build, so a downloaded file is checked against a hash the
-  installer brought, never one the server sends.
+- A small picture of all 76 for the list in Settings, 0.9 MB together.
+- The pack's `manifest.json`: each wallpaper's id, Scene, tone, file names,
+  sizes in bytes and SHA-256. It is part of the build, so a downloaded file
+  is checked against a hash the installer brought, never one the server
+  sends.
 
-The added installer size goes in the Scenes PR once the pack is here.
+The eight are the 16:9 JPEGs, 10.7 MB.
+
+## Where a build gets them
+
+This repository is public, so it has none: its list is empty, and its tests
+have made-up pictures of their own (`scripts/gen-test-wallpapers.py`).
+`scripts/release/wallpapers.mjs` fills the build, and the app's list, from
+the release below: the eight and `wallpapers-small.zip`. Each is kept only if
+its size and SHA-256 fit the owner's lists in `scripts/release/wallpapers/`.
+Until the owner has uploaded them, a CI build has no library, and a release
+build fails.
 
 ## Where the rest come from
 
 GitHub Releases on the public repo **ZemichaelX/kaleodock-releases**, in
 one release of their own, separate from the installer's releases:
 
-- Tag `wallpapers-v1`. Its assets are the pack's files, named
-  `<id>.<ext>`, so a URL is
-  `https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1/<id>.<ext>`.
+- Tag `wallpapers-v1`. Its assets are the pack's files under the names in
+  the list (`desktop-01-four-petals-5120x2880.jpg`; an id has a slash in
+  it), so a URL is
+  `https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1/<file>`.
 - Assets in a release are never replaced. A changed wallpaper gets a new
   id; a new pack is a new release (`wallpapers-v2`) and an app update
   that brings its hashes.
@@ -35,16 +108,16 @@ one release of their own, separate from the installer's releases:
 
 ## What downloads, and when
 
-- The rest of a Scene's wallpapers download the first time the user opens
-  that Scene's wallpaper picker, one at a time, smallest first, with the
-  thumbnail strip filling in as they land.
-- A picked wallpaper that is not on disk yet downloads at once, with a
-  progress ring on its thumbnail. Until it lands the Scene keeps its 01.
-- Files go to `%LOCALAPPDATA%\Kaleo Dock\wallpapers\<id>.<ext>`.
-  Uninstall removes the folder.
-- Nothing downloads in the background, on a metered connection or with
-  battery saver on, unless the user picks a wallpaper.
-- A file whose size or SHA-256 doesn't match is deleted and not shown.
+- A wallpaper downloads when the user picks it, and only that one. Opening
+  the page or a set downloads nothing: the small pictures are on the PC.
+- It shows a progress ring meanwhile, and the Scene keeps what it had until
+  it lands.
+- Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
+  removes the folder.
+- A file whose size or SHA-256 doesn't match is deleted and not shown: it
+  is checked as it lands, and again each time before it is set. The page
+  then has it as not downloaded, and a click downloads it again. Kaleo
+  checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 
@@ -53,9 +126,8 @@ key and no query string. GitHub learns an IP address and which file was
 fetched, as with any web request. The owner adds the line to the site's
 privacy page.
 
-## Still open
+## The file format
 
-The file format, once the pack is here: Windows draws the desktop
-wallpaper itself, and it reads JPEG on every Windows 10 and 11 PC but
-AVIF only with the AV1 extension. The Scenes PR will propose JPEG or AVIF
-for the installer's eight and for the downloads, with the measured sizes.
+JPEG, for the installer's eight and the downloads: Windows draws the
+wallpaper itself, and it reads JPEG on every Windows 10 and 11 PC but AVIF
+only with the AV1 extension.

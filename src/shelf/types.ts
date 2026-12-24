@@ -29,7 +29,15 @@ export interface ShelfView {
   total: string;
   /** "3 files here, 1 missing", or empty with none. */
   summary: string;
+  /**
+   * The shelf's own file could be neither read nor set aside: what is
+   * parked now is not kept after a restart, and the shelf says so.
+   */
+  notKept?: boolean;
 }
+
+/** The one line the shelf shows while what is parked can't be kept. */
+export const NOT_KEPT = "Files you add now won’t be kept after a restart.";
 
 /** What the shelf's controls ask of the core. */
 export interface ShelfActions {
@@ -43,4 +51,6 @@ export interface ShelfActions {
   dragOut?: ((path: string) => void) | undefined;
   /** The dock tile was pressed: the flyout opens. */
   open?: (() => void) | undefined;
+  /** The pointer came onto the shelf: it looks at its files again. */
+  look?: (() => void) | undefined;
 }

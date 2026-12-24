@@ -80,6 +80,7 @@ import {
   type FocusTimers,
   type IslandTimer,
 } from "./timer";
+import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
 
@@ -211,6 +212,18 @@ export interface IslandCore extends IslandSourcesCore {
    * toast for it (once for one end, whoever else tells it).
    */
   sessionEnded?: (session: SessionEnded) => void;
+  /**
+   * A Scene that starts with a timer came on (Focus and Create): hears
+   * that an ask waits. The Island's page starts it, as the page that is
+   * always there (src/island/startTimer.ts).
+   */
+  onStartTimer?: (listener: () => void) => Promise<() => void>;
+  /**
+   * Takes the ask that waits, if one does: once. The page asks when it
+   * is told and when it loads, since a Scene can come on before the page
+   * is there; whichever comes first starts the timer.
+   */
+  takeStartTimer?: () => Promise<StartTimer | null>;
 }
 
 type Kind = "music" | "timer" | "done" | "charging" | "launched" | "event" | "quiet";
@@ -507,6 +520,35 @@ function useLook(core: IslandCore): GlassLook | null {
   return look;
 }
 
+/** Starts the timer a Scene asks for when it comes on. */
+function useSceneTimer(core: IslandCore, timers: FocusTimers | undefined) {
+  const { onStartTimer, takeStartTimer } = core;
+  useEffect(() => {
+    if (!onStartTimer || !takeStartTimer) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    const take = () => {
+      void takeStartTimer()
+        .then((ask) => {
+          if (live && ask) startSceneTimer(ask, timers, Date.now());
+        })
+        .catch(() => undefined);
+    };
+    void onStartTimer(take).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+      // An ask made before this page was there: a Scene can come on as
+      // the app starts. Asked once the page listens, so none falls
+      // between the two.
+      if (live) take();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onStartTimer, takeStartTimer, timers]);
+}
+
 function useShown(core: IslandCore) {
   const [state, setState] = useState({ shown: true, told: 0 });
   useEffect(() => {
@@ -791,6 +833,7 @@ export function Island({
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
   const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow, core.sessionEnded);
+  useSceneTimer(core, controls?.timers);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
   const kind = chooseKind({

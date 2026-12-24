@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-take-timer"
+description = "Enables the island_take_timer command without any pre-configured scope."
+commands.allow = ["island_take_timer"]
+
+[[permission]]
+identifier = "deny-island-take-timer"
+description = "Denies the island_take_timer command without any pre-configured scope."
+commands.deny = ["island_take_timer"]
