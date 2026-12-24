@@ -875,7 +875,9 @@ jobs:
     # check is seen to go red.
     name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    # Not in a build_only or Windows 10 run: those build, or test the old
+    # shell, and nothing else (run 51607390706 ran it beside a build alone).
+    if: ${{ !inputs.build_only && !inputs.windows10 && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
     timeout-minutes: 45
     steps:
@@ -981,7 +983,7 @@ jobs:
     name: Memory (${{ matrix.mode }}, ${{ matrix.minutes }} min${{ matrix.bench && format(', bench {0}', matrix.bench) || '' }}${{ matrix.long && ', long run' || '' }})
     needs: windows
     # Only by hand: a landing's run on `next` doesn't wait for them.
-    if: ${{ github.event_name == 'workflow_dispatch' && (inputs.memory || inputs.long_memory) }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && (inputs.memory || inputs.long_memory) }}
     runs-on: windows-2025
     timeout-minutes: ${{ matrix.timeout || 90 }}
     strategy:
@@ -1344,7 +1346,7 @@ jobs:
     # By hand only, with `update`: it builds the app twice, about 90 minutes.
     name: Update (an older build to this one with its settings, and back from one that doesn't start)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
+    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.update }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
