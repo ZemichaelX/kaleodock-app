@@ -58,7 +58,7 @@ function useApps(core: ScenesCore, view: ScenesView, scene: SceneInfo, wanted: b
 }
 
 /** When a Scene turns on by itself, in its options. */
-export function WhenRows({ core, view, scene }: { core: ScenesCore; view: ScenesView; scene: SceneInfo }) {
+export function WhenRows({ core, view, scene, region }: { core: ScenesCore; view: ScenesView; scene: SceneInfo; region: Region }) {
   const { id } = scene;
   const { name } = SCENES[id];
   // What was asked for holds until the core answers, saved or not: "to",
@@ -141,6 +141,7 @@ export function WhenRows({ core, view, scene }: { core: ScenesCore; view: Scenes
           labels={["From", "To"]}
           from={when.from}
           to={when.to}
+          clock={{ words: (minutes) => spoken(minutes, region), hour12: region.hour12 }}
           onChange={(from, to) => {
             setWhen({ ...when, from, to });
           }}

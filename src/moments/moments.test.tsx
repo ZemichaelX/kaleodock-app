@@ -1,10 +1,8 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { minutesOf } from "../settings/TimeRow";
+import { clockWords } from "../settings/time";
 import { MomentsPage } from "./MomentsPage";
 import {
-  clockOf,
-  clockWords,
   DEFAULT_SWITCHES,
   SmartMoments,
 } from "./SmartMoments";
@@ -151,9 +149,8 @@ describe("the Smart moments rows", () => {
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
     );
     const start = screen.getByLabelText("Quiet hours start");
-    // The field's value as the keys come: 1, then 11, then PM.
-    fireEvent.change(start, { target: { value: "13:00" } });
-    fireEvent.change(start, { target: { value: "23:00" } });
+    // As the keys come: 1, then 11, then PM.
+    for (const value of ["1", "11", "11 p", "11 pm"]) fireEvent.change(start, { target: { value } });
     expect(onChange).not.toHaveBeenCalled();
     // Enter keeps what is typed, once.
     fireEvent.keyDown(start, { key: "Enter" });
@@ -203,12 +200,8 @@ describe("quiet hours' times", () => {
     expect(clockWords(0, true)).toBe("12:00 AM");
     expect(clockWords(12 * 60 + 5, true)).toBe("12:05 PM");
     expect(clockWords(1320, false)).toBe("22:00");
-    expect(clockOf(1320)).toBe("22:00");
-    expect(clockOf(420)).toBe("07:00");
-    expect(clockOf(0)).toBe("00:00");
-    expect(clockOf(1440)).toBe("00:00");
-    expect(minutesOf("22:00")).toBe(1320);
-    expect(minutesOf("noon")).toBeNull();
+    expect(clockWords(420, false)).toBe("07:00");
+    expect(clockWords(1440, false)).toBe("00:00");
   });
 });
 

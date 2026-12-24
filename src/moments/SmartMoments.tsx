@@ -1,5 +1,6 @@
 import { Private, Row, Rows, ToggleRow } from "../settings/controls";
 import { TimeRow } from "../settings/TimeRow";
+import { clockWords } from "../settings/time";
 import type { IconMark } from "../design/icons";
 import { MOMENT_ICONS } from "./icons";
 
@@ -31,23 +32,6 @@ export const DEFAULT_SWITCHES: MomentSwitches = {
 
 const HOURGLASS: readonly IconMark[] = MOMENT_ICONS.hourglass[16];
 
-/** "22:00" for 1320. */
-export function clockOf(minutes: number): string {
-  const whole = ((Math.round(minutes) % 1440) + 1440) % 1440;
-  return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-/**
- * A time as the PC's own clock says it: "22:00" on a 24 hour clock,
- * "10:00 PM" on a 12 hour one, as the fields under it show it (KD-111).
- */
-export function clockWords(minutes: number, hour12: boolean): string {
-  if (!hour12) return clockOf(minutes);
-  const whole = ((Math.round(minutes) % 1440) + 1440) % 1440;
-  const hours = Math.floor(whole / 60);
-  return `${String(((hours + 11) % 12) + 1)}:${String(whole % 60).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
-}
-
 /** "Coming soon", with its small hourglass (Figma 1069:54744: 12 px, 5 from the words). */
 const Soon = () => (
   <span className="kd-set-chip">
@@ -78,6 +62,7 @@ export function SmartMoments({
   onChange: (next: MomentSwitches) => void;
 }) {
   const { quietFrom, quietTo } = value;
+  const say = (minutes: number) => clockWords(minutes, hour12);
   return (
     <>
       <Rows>
@@ -111,7 +96,7 @@ export function SmartMoments({
         />
         <ToggleRow
           title="Quiet hours"
-          text={`No notifications from ${clockWords(quietFrom, hour12)} to ${clockWords(quietTo, hour12)}. Everything waits in the list.`}
+          text={`No notifications from ${say(quietFrom)} to ${say(quietTo)}. Everything waits in the list.`}
           on={value.quietHours}
           onChange={(quietHours) => {
             onChange({ ...value, quietHours });
@@ -122,6 +107,7 @@ export function SmartMoments({
           labels={["Quiet hours start", "Quiet hours end"]}
           from={quietFrom}
           to={quietTo}
+          clock={{ words: say, hour12 }}
           onChange={(from, to) => {
             onChange({ ...value, quietFrom: from, quietTo: to });
           }}

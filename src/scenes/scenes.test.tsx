@@ -213,8 +213,8 @@ describe("Settings > Scenes", () => {
     expect(core.setWhen).toHaveBeenLastCalledWith("night", null);
   });
 
-  // What Windows' field reports, key by key, for 11 30 PM over 10:00 PM.
-  const keys = ["13:00", "23:00", "23:03", "23:30"];
+  // Key by key: "2" is a whole time on its way to 23:30.
+  const keys = ["2", "23", "23:", "23:3", "23:30"];
 
   it("saves a time once it is typed, not at every key", async () => {
     const when: SceneWhen = { kind: "time", from: 1320, to: 420 };

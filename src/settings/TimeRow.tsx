@@ -1,40 +1,53 @@
 import { useState } from "react";
 import { Row } from "./controls";
+import { readTime } from "./time";
 
-const clock = (minutes: number) =>
-  [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, "0")).join(":");
-
-/** Null for a time that isn't whole. */
-export function minutesOf(text: string): number | null {
-  const parts = /^(\d{2}):(\d{2})/.exec(text);
-  return parts ? Number(parts[1]) * 60 + Number(parts[2]) : null;
+/** The PC's clock: how it writes a time of day, and whether it has 12 hours. */
+export interface DayClock {
+  words: (minutes: number) => string;
+  hour12: boolean;
 }
 
+/** How far an arrow key moves a time. */
+const STEP = 15;
+
 /**
- * What is typed stays in the field and is saved on Enter or when it is left:
- * each key makes another whole time ("11" is 1 AM on its way), and one saved
- * and shown again takes the place of what is being typed.
+ * A time, written as the PC's clock writes it. Windows' own field follows
+ * the language of the page instead, and said "10:00 PM" beside "22:00".
+ * What is typed stays in the field and is saved on Enter or when it is left;
+ * what isn't a time goes back to the one that is saved.
  */
-function TimeField({ label, value, onSave }: { label: string; value: number; onSave: (value: number) => void }) {
-  const [typed, setTyped] = useState<string | null>(null);
+function TimeField({ label, value, clock, onSave }: { label: string; value: number; clock: DayClock; onSave: (value: number) => void }) {
+  // What stands in the field, and the time in it, while it isn't saved.
+  const [typed, setTyped] = useState<{ text: string; time: number | null } | null>(null);
   const save = () => {
-    const next = typed === null ? null : minutesOf(typed);
-    // A time that isn't whole goes back to the one that is saved.
+    const next = typed?.time ?? null;
     setTyped(null);
     if (next !== null && next !== value) onSave(next);
   };
   return (
     <input
-      type="time"
-      className="kd-set-field"
+      type="text"
+      className="kd-set-field kd-set-time"
       aria-label={label}
-      value={typed ?? clock(value)}
+      autoComplete="off"
+      spellCheck={false}
+      maxLength={12}
+      value={typed?.text ?? clock.words(value)}
+      onFocus={(event) => {
+        event.currentTarget.select();
+      }}
       onChange={(event) => {
-        setTyped(event.currentTarget.value);
+        const text = event.currentTarget.value;
+        setTyped({ text, time: readTime(text, value, clock.hour12) });
       }}
       onBlur={save}
       onKeyDown={(event) => {
         if (event.key === "Enter") save();
+        if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+        event.preventDefault();
+        const time = ((typed?.time ?? value) + (event.key === "ArrowUp" ? STEP : -STEP) + 1440) % 1440;
+        setTyped({ text: clock.words(time), time });
       }}
     />
   );
@@ -46,6 +59,7 @@ export function TimeRow({
   labels,
   from,
   to,
+  clock,
   onChange,
 }: {
   /** What the times do; `nextDay` is ", the next day" where they pass midnight. */
@@ -54,6 +68,7 @@ export function TimeRow({
   /** Minutes after midnight. */
   from: number;
   to: number;
+  clock: DayClock;
   onChange: (from: number, to: number) => void;
 }) {
   return (
@@ -65,6 +80,7 @@ export function TimeRow({
           <TimeField
             label={labels[0]}
             value={from}
+            clock={clock}
             onSave={(next) => {
               onChange(next, to);
             }}
@@ -73,6 +89,7 @@ export function TimeRow({
           <TimeField
             label={labels[1]}
             value={to}
+            clock={clock}
             onSave={(next) => {
               onChange(from, next);
             }}
