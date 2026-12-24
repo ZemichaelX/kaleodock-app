@@ -31,7 +31,7 @@ use std::sync::{Mutex, PoisonError};
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
     Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, due,
-    look_again_after_ms, meeting_link, on_screen, spans,
+    look_again_after_ms, meeting_link, on_screen, screen_taken, spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -845,15 +845,21 @@ fn watch_behind() {
     with(|state| state.behind = watch);
 }
 
-/// Whether an app's window fills the whole screen `hwnd` is on: the look
-/// at the windows themselves, which is what the dock comes back by.
-/// Windows' own word is left to the dock, which hears its notices: it can
-/// stay on "full screen" after the app has gone (and says so for
-/// presentation settings with nothing on the screen), and the Island
-/// would then stay away while the dock is back.
-fn app_fills_screen_of(hwnd: HWND) -> bool {
-    kaleo_core::win::monitor::bounds_for(hwnd)
-        .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).window)
+/// Whether an app has the screen `hwnd` is on, for the Island's and a
+/// toast's own look: an app's window fills that screen, or, with one
+/// screen only, Windows says full screen ([`screen_taken`]). Windows'
+/// word is for the whole PC, so with several screens a film on another
+/// one would keep them away from this one (round 2B).
+pub(crate) fn app_fills_screen_of(hwnd: HWND) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CMONITORS};
+
+    let Some(screen) = kaleo_core::win::monitor::bounds_for(hwnd) else {
+        return false;
+    };
+    let seen = kaleo_core::win::cover::fullscreen_on(screen);
+    // SAFETY: a plain read of how many screens there are.
+    let screens = u32::try_from(unsafe { GetSystemMetrics(SM_CMONITORS) }).unwrap_or(0);
+    screen_taken(screens, seen.shell, seen.window)
 }
 
 /// An app fills the screen and the dock said nothing of it, so nobody
