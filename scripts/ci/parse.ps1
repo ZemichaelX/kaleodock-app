@@ -18,7 +18,7 @@ foreach ($script in $scripts) {
         Write-Host "::error file=$($script.FullName.Substring($root.Length + 1)),line=$($where.LineNumber),col=$($where.ColumnNumber)::$($err.Message)"
     }
     foreach ($call in $tree.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Start-Process' }, $true)) {
-        if ("$call" -notmatch '\$\S*(Installer|Older|Newer|setup)\b' -or "$call" -notmatch "'/S\b") { continue }
+        if ("$call" -notmatch '\$(\S+\.)?(Installer|Older|Newer|setup)\b' -or "$call" -notmatch "'/S\b") { continue }
         $function = $call
         while ($function -and $function -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $function = $function.Parent }
         if ($function -and $function.Name -eq 'Install-Dock') { continue }
