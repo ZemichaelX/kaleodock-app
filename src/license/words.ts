@@ -18,3 +18,8 @@ export const RELEASE = {
   title: "Release this PC?",
   text: "It forgets the key, and the spot is free for another PC.",
 };
+
+/** The trial's days left, as the core counts them: rounded up. */
+export function daysLeft(left: number): string {
+  return `${String(left)} ${left === 1 ? "day" : "days"} left`;
+}

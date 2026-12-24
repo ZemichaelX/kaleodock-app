@@ -45,12 +45,13 @@ use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use kaleo_core::license::held::{
-    Freed, Gone, Held, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed, prepare,
+    Freed, Gone, Held, Hold, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed,
+    prepare,
 };
 use kaleo_core::license::store::{Found, Store};
 use kaleo_core::license::{self, Answer, Devices, Env, Refusal, Standing};
 use kaleo_core::notifications::{Action, Source};
-use kaleo_core::win::{apps::shell, cover, dpapi, http, machine, monitor, popup};
+use kaleo_core::win::{apps::shell, clock, cover, dpapi, http, machine, monitor, popup};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -99,6 +100,9 @@ const TAKE_BACK_WITHIN: Duration = Duration::from_secs(5);
 /// for a full-screen app or Do Not Disturb to end.
 const REMIND_AFTER_START: Duration = Duration::from_mins(1);
 const REMIND_AGAIN: Duration = Duration::from_mins(10);
+/// With the window up because the trial is over, how often this PC's clock
+/// is looked at again: one that was wrong as Windows started is soon right.
+const CLOCK_AGAIN_MS: i64 = 60_000;
 /// What the reminder's two buttons send back.
 const REMIND_BUY: &str = "buy";
 const REMIND_KEY: &str = "key";
@@ -114,6 +118,10 @@ struct State {
     unread: Option<Instant>,
     /// When the trial's reminder was last put off, and for how long.
     remind: (Instant, Duration),
+    /// The dock's end, held back while an app has the whole screen.
+    hold: Hold,
+    /// The latest time seen, as the last save for its sake has it.
+    seen_ms: i64,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -238,12 +246,24 @@ fn api() -> String {
     API.to_owned()
 }
 
-/// Moves the latest time seen up to `now`; saves when it moved. A save
-/// that already waits for its next try takes it along.
+/// Moves the latest time seen up to `now`, and saves it about once an hour,
+/// however often the watcher looks. A save that already waits for its next
+/// try takes it along.
 fn observe(state: &mut State, now: i64) {
-    if state.held.observe(now) && state.unsaved.is_none() {
+    let moved = state.held.observe(now);
+    if moved && state.unsaved.is_none() && now - state.seen_ms >= LONGEST_WAIT_MS {
+        state.seen_ms = now;
         save(state);
     }
+}
+
+/// When a trial that ends at `ends_ms` does so, by this PC's clock.
+fn ends(ends_ms: i64, now: i64) -> license::Ends {
+    license::ends(
+        clock::shown(now),
+        clock::shown(ends_ms),
+        clock::format().hour12,
+    )
 }
 
 /// [`prepare`], with this PC's machine GUID.
@@ -288,6 +308,8 @@ pub fn load() -> bool {
         unsaved: None,
         unread,
         remind: (Instant::now(), REMIND_AFTER_START),
+        hold: Hold::default(),
+        seen_ms: now,
     };
     if rewrite || changed {
         save(&mut state);
@@ -405,12 +427,22 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
         Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
+    let ends = match state.held.standing(now) {
+        Standing::Trial {
+            days_left: 1,
+            ends_ms,
+            ..
+        } => ends(ends_ms, now).soon,
+        _ => None,
+    };
     let shown_key =
         claims.is_some() || standing == LicenseStanding::Check || state.held.off_key().is_some();
     LicenseView {
         standing,
         day,
         days_left,
+        ends,
+        clock_jumped: state.held.ended_by_a_jump(now),
         key_hint: state
             .held
             .stored
@@ -707,11 +739,16 @@ fn next(now: Now) -> Next {
         return Next::Wait(LONGEST_WAIT_MS);
     };
     let state = &mut *state;
-    let next = match state.held.plan(
+    let plan = state.held.plan(
         now,
         state.unread.is_some(),
         left(Some(state.remind.0), state.remind.1),
-    ) {
+    );
+    if matches!(plan, Next::Wait(_) | Next::Remind { .. }) {
+        // A key was activated meanwhile: no end is due any more.
+        state.hold = Hold::default();
+    }
+    let next = match plan {
         restart @ (Next::End | Next::StartDock) => {
             if in_file(state) || (state.unsaved.is_none() && save(state)) {
                 return restart;
@@ -734,18 +771,37 @@ fn next(now: Now) -> Next {
     if state.unread.is_some() {
         wait = wait.min(left(state.unread, READ_AGAIN));
     }
+    match state.held.standing(now.ms) {
+        // The last day's "tomorrow" is "today" from midnight on.
+        Standing::Trial { days_left: 1, .. } => {
+            wait = wait.min(license::DAY_MS - clock::shown(now.ms).rem_euclid(license::DAY_MS));
+        }
+        Standing::TrialEnded if state.held.gated => wait = wait.min(CLOCK_AGAIN_MS),
+        _ => {}
+    }
     Next::Wait(wait)
 }
 
+/// The dock's end is due: how long it still waits, because an app has the
+/// whole screen (KD-282).
+fn held_back() -> Option<Duration> {
+    let fullscreen = cover::fullscreen_in_front();
+    let mut state = state()?;
+    let before = state.hold.on();
+    let wait = state.hold.wait(now().up, fullscreen);
+    if wait.is_some() && !before {
+        info!("license: the end waits for the full-screen app");
+    }
+    wait
+}
+
 /// Before each step: the latest time seen, a save that waits for its next
-/// try, and files that couldn't be read. Returns whether what the license
-/// window shows changed.
-fn upkeep(now: i64) -> bool {
+/// try, and files that couldn't be read.
+fn upkeep(now: i64) {
     let Some(mut state) = state() else {
-        return false;
+        return;
     };
     let state = &mut *state;
-    let before = view_of(state, now);
     if state.unread.is_some() && left(state.unread, READ_AGAIN) == 0 {
         match read(Duration::ZERO) {
             Found::Unreadable => state.unread = Some(Instant::now()),
@@ -767,13 +823,12 @@ fn upkeep(now: i64) -> bool {
     if state.unsaved.is_some() && left(state.unsaved, SAVE_AGAIN) == 0 {
         save(state);
     }
-    view_of(state, now) != before
 }
 
 /// Shows the trial's reminder as Kaleo's own toast (Figma "Trial toast"
 /// 687:63708), once for its day. Not over a full-screen app or while Do
 /// Not Disturb is on: a toast nobody sees doesn't count, so it tries again.
-fn remind(day: u32, days_left: u32) {
+fn remind(day: u32, days_left: u32, ends_ms: i64) {
     let quiet = crate::tray::current().is_some_and(|tray| tray.quiet.on);
     if quiet || cover::fullscreen_in_front() {
         if let Some(mut state) = state() {
@@ -784,7 +839,7 @@ fn remind(day: u32, days_left: u32) {
     }
     // A key was here once: the reminder asks for it, and sells nothing.
     let paid = state().is_some_and(|state| state.held.paid());
-    let (title, text) = license::reminder_words(days_left, paid);
+    let (title, text) = license::reminder_words(days_left, &ends(ends_ms, now_ms()), paid);
     let button = |label: &str, id: &str| Action {
         label: label.to_owned(),
         id: id.to_owned(),
@@ -792,7 +847,7 @@ fn remind(day: u32, days_left: u32) {
     crate::notifications::post(
         Source::Trial,
         &title,
-        text,
+        &text,
         if paid {
             vec![button("Enter license key", REMIND_KEY)]
         } else {
@@ -821,11 +876,17 @@ pub fn answered(app: &AppHandle, action: &str) {
     }
 }
 
-/// Ends the trial on time, reminds of its end, checks a held key daily, and checks a saved key
-/// whose token can't be used until the site answers.
+/// Ends the trial on time, or once no app has the whole screen, reminds of
+/// its end, checks a held key daily, and checks a saved key whose token can't
+/// be used until the site answers.
 fn watcher() {
+    let mut shown = view();
     loop {
-        if upkeep(now_ms()) {
+        upkeep(now_ms());
+        // A new day, an hour that is now today's, a clock that was set right.
+        let view = view();
+        if view != shown {
+            shown = view;
             tell();
         }
         match next(now()) {
@@ -835,8 +896,16 @@ fn watcher() {
                 restart(false);
                 return;
             }
-            Next::Remind { day, days_left } => remind(day, days_left),
+            Next::Remind {
+                day,
+                days_left,
+                ends_ms,
+            } => remind(day, days_left, ends_ms),
             end @ (Next::End | Next::EndFromMemory) => {
+                if let Some(wait) = held_back() {
+                    std::thread::park_timeout(wait);
+                    continue;
+                }
                 info!(
                     "license: no usable license (the trial is over, or the key couldn't be checked); the taskbar comes back"
                 );

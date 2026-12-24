@@ -1680,9 +1680,21 @@ answers, each once, for a day and for 40 days.
   `--trial-over`. A start by hand after that begins a new one (KD-060). If the file is missing but the copy
   holds a key, the key is taken from the copy.
 
+**The end waits for a full-screen app** (`license::held::Hold`, KD-282). When
+the trial is over, or the 30-day check failed, the dock goes and the license
+window comes up, but not over a game, a film or a slide show:
+`cover::fullscreen_in_front` is asked every minute, for 4 hours at most.
+Nothing else delays the end, Do not disturb neither.
+
+**The days left are the hours left, rounded up** (KD-288): 7 at the start. In
+the last 24 hours the time stands in their place, "Ends today at 18:40". The
+reminder comes with 48 hours left and once more with 24.
+
 **Clock.** The trial and the token are judged by the latest time this PC has
 seen, so days that passed don't come back. A clock that is held back does
-stretch both; accepted for version 1 (KD-041).
+stretch both; accepted for version 1 (KD-041). A clock that was ahead for a
+moment can end the trial too early: once it is right again, "Your 7 days are
+up" says to write to us (`Held::ended_by_a_jump`).
 
 CI: the License path job runs the bench build against a stand-in for the site
 (`crates/core/examples/license_server.rs`, a test key) through 18 cases;
