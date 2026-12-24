@@ -20,6 +20,7 @@
 
 pub mod auto;
 pub mod begin;
+pub mod open;
 
 use std::collections::BTreeMap;
 
@@ -28,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::apps::PinnedApp;
 use crate::settings::Settings;
 use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout, WidgetSize};
-use auto::{Back, When};
+use auto::{Back, Cause, When};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -120,6 +121,16 @@ impl SceneId {
         }
     }
 
+    /// The timer it starts as it comes on, in minutes: Focus and Create run
+    /// one, as the site says.
+    #[must_use]
+    pub const fn starts_timer(self) -> Option<u32> {
+        match self {
+            Self::Focus | Self::Create => Some(25),
+            Self::Game | Self::Stream | Self::Chill | Self::Night | Self::Code => None,
+        }
+    }
+
     /// Whether it starts with Do Not Disturb on: Stream and Night hold the
     /// user's alerts, as the site says.
     #[must_use]
@@ -184,6 +195,16 @@ pub struct ScenesSettings {
     /// What is on turned on by itself, and this was on before it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub back: Option<Back>,
+    /// What would turn a Scene on now, had the user not switched since it
+    /// began: also after a restart it waits until it has ended and begun
+    /// again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub turned_down: Vec<Cause>,
+    /// Every reason for a Scene to be on that holds, in the order they
+    /// began: of two alike the last wins, also after a restart, when both
+    /// are there already.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub began: Vec<Cause>,
     /// The user's own Desktop, put away while a Scene is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<SceneSet>,
@@ -208,6 +229,8 @@ impl Default for ScenesSettings {
             keys: true,
             games: true,
             back: None,
+            turned_down: Vec::new(),
+            began: Vec::new(),
             desktop: None,
             quiet_off: false,
             scenes: BTreeMap::new(),
@@ -226,6 +249,14 @@ impl ScenesSettings {
 
     pub fn scene_mut(&mut self, id: SceneId) -> &mut Scene {
         self.scenes.entry(id).or_insert_with(|| Scene::new(id))
+    }
+
+    /// The pins of every place: `on_screen` of the one that is on, and those
+    /// put away.
+    #[must_use]
+    pub fn places<'a>(&'a self, on_screen: &'a [PinnedApp]) -> Vec<&'a [PinnedApp]> {
+        let away = self.sets().map(|(_, set)| set.pinned.as_slice());
+        [on_screen].into_iter().chain(away).collect()
     }
 
     /// Whether what is on wants Do Not Disturb.
@@ -345,13 +376,34 @@ impl Settings {
         true
     }
 
+    /// The timer of the Scene that is on: its minutes, and the number of
+    /// its Focus widget, if the user kept one.
+    #[must_use]
+    pub fn scene_timer(&self) -> Option<(u32, Option<u32>)> {
+        let minutes = self.scenes.on?.starts_timer()?;
+        let mut widgets = self.widgets.items.iter();
+        let focus = widgets.find(|widget| widget.kind == WidgetKind::Focus);
+        Some((minutes, focus.map(|widget| widget.id)))
+    }
+
     /// Saves the pinned apps of `place`, which may have been put away since
     /// they changed.
     pub fn save_pins(&mut self, place: Option<SceneId>, pins: Vec<PinnedApp>) {
-        if place == self.scenes.on {
-            self.apps.pinned = pins;
+        let before = if place == self.scenes.on {
+            std::mem::replace(&mut self.apps.pinned, pins)
         } else if let Some(set) = self.scenes.set_mut(place) {
-            set.pinned = pins;
+            std::mem::replace(&mut set.pinned, pins)
+        } else {
+            return;
+        };
+        // The last pin of an app may go: a Scene that turns on with it keeps
+        // what the pin knew.
+        for when in self.scenes.scenes.values_mut().map(|scene| &mut scene.when) {
+            if let Some(When::App { key, pin, .. }) = when
+                && let Some(known) = before.iter().find(|one| one.identity.key() == *key)
+            {
+                *pin = Some(known.identity.clone());
+            }
         }
     }
 
@@ -423,6 +475,9 @@ pub struct Pins {
     pub list: Vec<PinnedApp>,
     place: Option<SceneId>,
     changes: Changes<Vec<PinnedApp>>,
+    /// What the places put away had. A menu closes as the Scene it was
+    /// opened in goes, and its choice can come a moment later.
+    away: BTreeMap<Option<SceneId>, Vec<PinnedApp>>,
 }
 
 /// Pinned apps to save.
@@ -451,7 +506,33 @@ impl Pins {
             list,
             place,
             changes: Changes::default(),
+            away: BTreeMap::new(),
         }
+    }
+
+    /// The place `list` is of.
+    #[must_use]
+    pub fn place(&self) -> Option<SceneId> {
+        self.place
+    }
+
+    /// Changes the pins of `place`, also when another one is shown by now.
+    /// `change` says whether it did anything. Returns what to save.
+    pub fn change_in(
+        &mut self,
+        place: Option<SceneId>,
+        change: impl FnOnce(&mut Vec<PinnedApp>) -> bool,
+    ) -> Option<SavePins> {
+        let list = if place == self.place {
+            &mut self.list
+        } else {
+            self.away.get_mut(&place)?
+        };
+        change(list).then(|| SavePins {
+            place,
+            number: self.changes.made(place, list),
+            pins: list.clone(),
+        })
     }
 
     /// `list` was changed: what to save.
@@ -466,9 +547,11 @@ impl Pins {
     /// Another Scene is on. Returns whether its list is another one.
     pub fn show(&mut self, ShowPins { place, pins, saved }: ShowPins) -> bool {
         let pins = self.changes.newest(place, saved, pins);
-        self.place = place;
         let other = pins != self.list;
-        self.list = pins;
+        let before = std::mem::replace(&mut self.list, pins);
+        self.away.insert(self.place, before);
+        self.away.remove(&place);
+        self.place = place;
         other
     }
 }
@@ -643,6 +726,40 @@ mod tests {
     const AREA: (i32, i32) = (1920, 1040);
     const NIGHT: Option<SceneId> = Some(SceneId::Night);
 
+    fn add(name: &str) -> impl FnOnce(&mut Vec<PinnedApp>) -> bool {
+        let app = pin(name);
+        move |pins| {
+            pins.push(app);
+            true
+        }
+    }
+
+    #[test]
+    fn a_pin_chosen_as_the_scene_changes_is_of_the_scene_its_menu_was_in() {
+        let mut pins = Pins::new(None, vec![pin("mine")]);
+        let show = |place, names: &[&str], saved| ShowPins {
+            place,
+            pins: names.iter().map(|name| pin(name)).collect(),
+            saved,
+        };
+        pins.show(show(NIGHT, &["dark"], 0));
+        // Chosen in the Desktop's menu; it comes when Night is on.
+        let save = pins.change_in(None, add("late")).unwrap();
+        assert_eq!((save.place, save.number), (None, 1));
+        assert_eq!(save.pins, [pin("mine"), pin("late")]);
+        assert_eq!(pins.list, [pin("dark")], "Night keeps its own");
+        // Back before that is saved: the file is behind.
+        assert!(pins.show(show(None, &["mine"], 0)));
+        assert_eq!(pins.list, [pin("mine"), pin("late")]);
+        // And taken off again in the Scene that is on.
+        let off = pins.change_in(None, |list| list.pop().is_some()).unwrap();
+        assert_eq!((off.place, off.pins), (None, vec![pin("mine")]));
+        assert_eq!(pins.list, [pin("mine")]);
+        // Nothing changed, nothing to save; nor for one never shown.
+        assert_eq!(pins.change_in(NIGHT, |_| false), None);
+        assert_eq!(pins.change_in(Some(SceneId::Game), add("x")), None);
+    }
+
     /// Do Not Disturb as Windows says it is.
     const fn windows(on: bool) -> QuietNews {
         QuietNews {
@@ -692,6 +809,32 @@ mod tests {
             .add(WidgetKind::QuickNote, WidgetSize::L, AREA);
         settings.widgets.add(WidgetKind::Alarm, WidgetSize::S, AREA);
         settings
+    }
+
+    #[test]
+    fn focus_and_create_start_the_timer_of_their_own_widget() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.scene_timer(), None, "the Desktop");
+        for scene in SceneId::ALL {
+            settings.switch_scene(Some(scene), AREA, 0);
+            let runs = matches!(scene, SceneId::Focus | SceneId::Create);
+            assert_eq!(settings.scene_timer().is_some(), runs, "{scene:?}");
+            if let Some((minutes, focus)) = settings.scene_timer() {
+                assert_eq!(minutes, 25);
+                let widget = settings
+                    .widgets
+                    .items
+                    .iter()
+                    .find(|widget| Some(widget.id) == focus);
+                assert_eq!(widget.map(|widget| widget.kind), Some(WidgetKind::Focus));
+            }
+        }
+        // Taken off by the user: the Island's own timer.
+        settings
+            .widgets
+            .items
+            .retain(|widget| widget.kind != WidgetKind::Focus);
+        assert_eq!(settings.scene_timer(), Some((25, None)));
     }
 
     #[test]

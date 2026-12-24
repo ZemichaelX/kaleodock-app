@@ -41,11 +41,21 @@ const birthday = event("Ada's birthday", at(22, 0), at(23, 0), true);
 const events = [birthday, notes, brunch, plan];
 
 describe("the next event", () => {
-  it("skips all-day events and ones that ended", () => {
+  it("skips ones that ended, and all-day ones while a timed one is left", () => {
     expect(nextEvent(events, at(22, 21, 27))).toBe(notes);
     expect(nextEvent(events, at(22, 22, 30))).toBe(notes);
     expect(nextEvent(events, at(22, 23, 1))).toBe(brunch);
-    expect(nextEvent([birthday], at(22, 12))).toBeNull();
+  });
+
+  it("falls back to an all-day event, with its day and no time", () => {
+    const trip = { ...birthday, title: "Trip", startMs: at(23, 0), endMs: at(26, 0) };
+    expect(nextEvent([trip, birthday], at(22, 12))).toBe(birthday);
+    expect(nextEvent([trip, birthday], at(23, 12))).toBe(trip);
+    expect(nextEvent([trip], at(26, 1))).toBeNull();
+    expect(untilWord(words, trip, at(22, 12))).toBe("Tomorrow");
+    expect(untilWord(words, trip, at(24, 12))).toBe("Today");
+    expect(span(words, trip)).toBe("all day");
+    expect(freeAfter(words, [trip], trip)).toBe("Nothing with a time this week");
   });
 
   it("keeps an event with no end for 5 minutes", () => {

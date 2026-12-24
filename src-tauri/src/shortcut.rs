@@ -1,5 +1,5 @@
-//! The keyboard shortcut that takes focus to the dock (Win+Alt+D, or
-//! Ctrl+Win+Alt+D where Windows keeps Win+Alt+D for its clock). While a
+//! The keyboard shortcut that takes focus to the dock (Ctrl+Win+Alt+D, and
+//! Win+Alt+D where Windows doesn't keep it for its clock). While a
 //! toast shows, the first press takes focus to the toast instead and the
 //! next goes on to the dock. Otherwise the dock
 //! comes to the front and focus lands on the app in front, else the first
@@ -79,7 +79,7 @@ pub fn save_alt_tab(on: bool) {
     });
 }
 
-/// Registers the shortcut. Done once, after the dock window exists.
+/// Registers the shortcuts. Done once, after the dock window exists.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
     let Some(Ok(window)) = app
@@ -108,10 +108,13 @@ pub fn start(app: &AppHandle) {
             focus_dock(&app);
         });
     });
-    if let Some(shortcut) = got {
-        info!(shortcut = shortcut.label, "shortcut: focuses the dock");
-    } else {
+    if got.is_empty() {
         warn!("shortcut: Windows refused every dock shortcut; click the dock, then Tab");
+    } else {
+        // One line for all of them: CI reads the first and presses the keys
+        // with Ctrl when it names them.
+        let labels: Vec<_> = got.iter().map(|shortcut| shortcut.label).collect();
+        info!(shortcut = labels.join(", "), "shortcut: focuses the dock");
     }
 }
 

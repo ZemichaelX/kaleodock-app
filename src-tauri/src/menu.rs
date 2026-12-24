@@ -25,7 +25,8 @@ use std::time::Duration;
 use kaleo_core::appbar::Rect;
 use kaleo_core::flyout::place;
 use kaleo_core::menu::{
-    APP_WIDTH_DIP, Part, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk, room_dip,
+    APP_WIDTH_DIP, Part, PutAway, RADIUS_DIP, WIDTH_DIP, area, fitted_height_dip, place_on_desk,
+    room_dip,
 };
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -106,6 +107,7 @@ struct Menus {
     hwnd: HWND,
     seq: u32,
     open: Option<Open>,
+    away: PutAway<Chosen>,
     /// The UI has painted a menu: its page is loaded.
     painted: bool,
     shadow: SurfaceShadow,
@@ -156,6 +158,7 @@ pub fn init(hwnd: HWND) {
                 hwnd,
                 seq: 0,
                 open: None,
+                away: PutAway::new(),
                 painted: false,
                 shadow: SurfaceShadow::default(),
             });
@@ -353,6 +356,9 @@ pub fn choose(seq: u32, id: Option<u32>) {
     on_main(move |menus| {
         if menus.open.as_ref().is_some_and(|open| open.seq == seq) {
             menus.close(id);
+        } else if let Some(chosen) = menus.away.answer(seq) {
+            info!(choice = id, "menus: chosen just before it was put away");
+            chosen(id);
         }
     });
 }
@@ -398,6 +404,12 @@ pub fn close_for_keys() {
     });
 }
 
+/// Another Scene is on: a menu open now is for an app or a widget that may
+/// be gone. A click in it that is still on its way counts. Main thread.
+pub fn put_away() {
+    with_menus(Menus::put_away);
+}
+
 /// The apps changed: an app's menu closes once the app is gone.
 pub fn apps_changed(keys: Vec<String>) {
     on_main(move |menus| {
@@ -407,7 +419,7 @@ pub fn apps_changed(keys: Vec<String>) {
             .is_some_and(|open| matches!(&open.owner, Owner::App(key) if !keys.contains(key)));
         if gone {
             debug!("menus: its app is gone");
-            menus.close(None);
+            menus.put_away();
         }
     });
 }
@@ -494,6 +506,7 @@ impl Menus {
         keyboard: bool,
         chosen: Chosen,
     ) {
+        self.away.forget();
         // Something of ours on screen goes first; what is behind the menu
         // is read once the desktop is drawn without it.
         let mut covered = self.open.is_some();
@@ -580,7 +593,7 @@ impl Menus {
         let (items, apps) = rows();
         if items.is_empty() {
             debug!("menus: every app has room again");
-            self.close(None);
+            self.put_away();
             return;
         }
         let sections = more_sections(items);
@@ -656,9 +669,22 @@ impl Menus {
     }
 
     fn close(&mut self, choice: Option<u32>) {
-        let Some(mut open) = self.hide() else {
-            return;
-        };
+        if let Some((_, chosen)) = self.leave(choice) {
+            chosen(choice);
+        }
+    }
+
+    /// Closes the menu, but a choice already made in it still counts.
+    fn put_away(&mut self) {
+        if let Some((seq, chosen)) = self.leave(None) {
+            self.away.keep(seq, chosen);
+        }
+    }
+
+    /// Takes the menu off the screen and gives the keyboard back. Returns
+    /// its number and what its choice does.
+    fn leave(&mut self, choice: Option<u32>) -> Option<(u32, Chosen)> {
+        let open = self.hide()?;
         info!(choice, keyboard = open.keyboard, "menus: closed");
         if open.keyboard {
             match open.owner {
@@ -668,9 +694,7 @@ impl Menus {
         } else {
             crate::apps::return_keyboard();
         }
-        if let Some(chosen) = open.chosen.take() {
-            chosen(choice);
-        }
+        Some((open.seq, open.chosen?))
     }
 }
 

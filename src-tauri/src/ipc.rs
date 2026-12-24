@@ -1032,6 +1032,11 @@ pub enum PanelKind {
     Search,
     /// The notifications list (Figma 463:27308), from the tray's bell.
     Notifications,
+    /// The File shelf's flyout (Figma 932:41930), from its tile in the dock.
+    Shelf,
+    /// The keyboard layouts (Figma "Language flyout" 462:27482), from the
+    /// tray's language tile.
+    Language,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1098,6 +1103,41 @@ fn open_bell(anchor: PxRect, keyboard: bool) {
     crate::panel::toggle(crate::panel::Opener::Bell, anchor, keyboard, true);
     #[cfg(not(windows))]
     let _ = (anchor, keyboard);
+}
+
+/// A press on the File shelf's tile in the dock (or Enter on it): its
+/// flyout opens above it (`anchor`, in the dock window), or closes if it
+/// is open.
+#[tauri::command]
+#[specta::specta]
+fn open_shelf(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Shelf, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
+}
+
+/// Files were dropped on this window, at this place on its page in
+/// physical pixels. A File shelf there (its tile in the dock, or its
+/// widget) takes them with `shelf_take_dropped`. Only that window is told.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct ShelfDropped {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// The File shelf under a drop takes what was dropped: its links are
+/// kept. Nothing passes through the page: the core holds the paths for a
+/// moment and the page only says "mine". Gives how many are new.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_take_dropped() -> u32 {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(crate::shelf::take_dropped)
+        .await
+        .map_or(0, |new| u32::try_from(new).unwrap_or(u32::MAX));
+    #[cfg(not(windows))]
+    0
 }
 
 /// The panel open now, for a page that (re)loads.
@@ -1225,6 +1265,179 @@ pub enum FlyoutContent {
     /// An app dragged off the dock: its icon (a data URL, when Windows gave
     /// one) in a faded tile, with "Let go to cancel" under it.
     Ghost { name: String, icon: Option<String> },
+    /// "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+    /// camera, the microphone or location, over the tray's dots.
+    InUse { rows: Vec<PrivacyRow> },
+}
+
+/// What an app can be using: the tray shows a dot for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PrivacySensor {
+    Camera,
+    Microphone,
+    Location,
+}
+
+/// One sensor in use and the apps that use it ("Google Meet, Zoom").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyRow {
+    pub sensor: PrivacySensor,
+    pub apps: String,
+}
+
+/// The tray's "in use" dots (`kaleo_core::privacy::View`): one per row.
+/// No rows: the tile is not there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyView {
+    pub rows: Vec<PrivacyRow>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::privacy::View> for PrivacyView {
+    fn from(view: kaleo_core::privacy::View) -> Self {
+        use kaleo_core::privacy::Sensor;
+        Self {
+            rows: view
+                .rows
+                .into_iter()
+                .map(|row| PrivacyRow {
+                    sensor: match row.sensor {
+                        Sensor::Camera => PrivacySensor::Camera,
+                        Sensor::Microphone => PrivacySensor::Microphone,
+                        Sensor::Location => PrivacySensor::Location,
+                    },
+                    apps: row.apps,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A sensor came into use, or the last app let go of one 3 s ago.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PrivacyChanged(pub PrivacyView);
+
+/// The dots now, for the dock's page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn privacy_view() -> PrivacyView {
+    #[cfg(windows)]
+    return crate::privacy::view().into();
+    #[cfg(not(windows))]
+    PrivacyView::default()
+}
+
+/// The pointer rested on the dots: "In use now" beside `anchor`, the tile
+/// in the dock window. `hide_tooltip` takes it away.
+#[tauri::command]
+#[specta::specta]
+fn show_privacy_flyout(anchor: PxRect) {
+    #[cfg(windows)]
+    crate::flyout::show_in_use(PrivacyView::from(crate::privacy::view()).rows, anchor);
+    #[cfg(not(windows))]
+    let _ = anchor;
+}
+
+/// A click on the dots: Windows' own privacy settings.
+#[tauri::command]
+#[specta::specta]
+fn privacy_open_settings() {
+    #[cfg(windows)]
+    crate::privacy::open_settings();
+}
+
+/// One installed keyboard layout (`kaleo_core::language::Layout`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageLayout {
+    pub id: u32,
+    /// "ENG".
+    pub short: String,
+    /// "US", or empty.
+    pub region: String,
+    /// "EN".
+    pub badge: String,
+    /// "English (United States)".
+    pub name: String,
+    /// "US keyboard".
+    pub keyboard: String,
+}
+
+/// The installed layouts, in Windows' order, and the one the app in front
+/// types in. With one layout the tray has no language tile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageView {
+    pub layouts: Vec<LanguageLayout>,
+    pub active: Option<u32>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::language::View> for LanguageView {
+    fn from(view: kaleo_core::language::View) -> Self {
+        Self {
+            layouts: view
+                .layouts
+                .into_iter()
+                .map(|layout| LanguageLayout {
+                    id: layout.id,
+                    short: layout.short,
+                    region: layout.region,
+                    badge: layout.badge,
+                    name: layout.name,
+                    keyboard: layout.keyboard,
+                })
+                .collect(),
+            active: view.active,
+        }
+    }
+}
+
+/// The input language or the installed layouts changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct LanguageChanged(pub LanguageView);
+
+/// The layouts now, for a page that loads.
+#[tauri::command]
+#[specta::specta]
+fn language_view() -> LanguageView {
+    #[cfg(windows)]
+    return crate::language::view().into();
+    #[cfg(not(windows))]
+    LanguageView::default()
+}
+
+/// A layout was picked in the list: the app in front is asked to type in
+/// it, as Win + Space does. Only a layout Windows lists is asked for.
+#[tauri::command]
+#[specta::specta]
+fn language_switch(id: u32) {
+    #[cfg(windows)]
+    crate::language::switch(id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// "Language settings" in the list: Windows' own page.
+#[tauri::command]
+#[specta::specta]
+fn language_open_settings() {
+    #[cfg(windows)]
+    crate::language::open_settings();
+}
+
+/// A click on the language tile (or Enter on it): the list of layouts
+/// opens above it (`anchor`, in the dock window), or closes if it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_language(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Language, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
 }
 
 /// How a popup draws its glass: the tone picked from what is behind it, and
@@ -1633,6 +1846,7 @@ widget_kinds! {
     ExportProgress,
     MicLevel,
     Notifications,
+    FileShelf,
 }
 
 /// A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP).
@@ -2671,6 +2885,9 @@ impl From<MomentSwitches> for kaleo_core::moments::Switches {
 pub struct MomentsView {
     pub switches: MomentSwitches,
     pub calendar: bool,
+    /// The PC's clock is a 12 hour one: the page says quiet hours' times
+    /// the way the PC does (KD-111).
+    pub hour12: bool,
 }
 
 /// Smart moments as they are set, for the Settings page when it loads.
@@ -2682,6 +2899,7 @@ fn moments_switches() -> MomentsView {
         MomentsView {
             switches: crate::moments::switches().into(),
             calendar: crate::calendar::read().connected,
+            hour12: kaleo_core::win::clock::format().hour12,
         }
     }
     #[cfg(not(windows))]
@@ -2689,6 +2907,7 @@ fn moments_switches() -> MomentsView {
         MomentsView {
             switches: kaleo_core::moments::Switches::default().into(),
             calendar: false,
+            hour12: false,
         }
     }
 }
@@ -2855,54 +3074,6 @@ async fn read_memory(apps: u32) -> Option<MemoryView> {
     }
 }
 
-/// One hour of MET Norway's forecast. Temperatures in °C.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherHour {
-    /// Start of the hour, ms since 1970.
-    pub time_ms: f64,
-    pub temperature: f64,
-    pub feels: f64,
-    /// MET's symbol code, like `partlycloudy_night`.
-    pub symbol: String,
-    pub rain_mm: f64,
-    /// Chance of rain, 0 to 100, when MET gives one.
-    pub chance: Option<f64>,
-    /// m/s, the hour's mean.
-    pub wind: Option<f64>,
-    /// m/s. MET seldom gives gusts outside the Nordic countries.
-    pub gust: Option<f64>,
-    /// Where the wind comes from: degrees clockwise from north.
-    pub wind_from: Option<f64>,
-    /// The UV index under a clear sky.
-    pub uv: Option<f64>,
-}
-
-/// Six hours of the forecast, further out.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherBlock {
-    pub time_ms: f64,
-    pub min: f64,
-    pub max: f64,
-    pub symbol: String,
-    pub chance: Option<f64>,
-}
-
-/// A place's forecast, and how to show it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherView {
-    /// The user's region measures in US units.
-    pub fahrenheit: bool,
-    /// When MET last answered, ms since 1970.
-    pub updated_ms: f64,
-    pub hours: Vec<WeatherHour>,
-    pub blocks: Vec<WeatherBlock>,
-    /// Wind in miles an hour (the US and the UK), or else in km/h.
-    pub mph: bool,
-}
-
 /// One event from the user's calendar, as it happens on this PC.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -2944,8 +3115,10 @@ pub enum AgendaReply {
 #[serde(rename_all = "camelCase")]
 pub enum LinkAnswer {
     Connected,
-    /// Not a link, not reached, or no calendar there.
+    /// Not a link, or no calendar there.
     NotLoaded,
+    /// Its server wasn't reached, so nobody can say whether the link is good.
+    NotReached,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one
@@ -2980,12 +3153,50 @@ pub struct AgendaView {
     pub updated_ms: f64,
     /// The last read failed; the events are the ones read before.
     pub failed: bool,
+    /// How that read went.
+    pub health: Option<crate::online::OnlineHealth>,
+    /// When it is read next, ms since 1970.
+    pub next_ms: Option<f64>,
+    /// This PC's clock is wrong, by what a service said.
+    pub clock_wrong: Option<bool>,
     pub events: Vec<AgendaEvent>,
 }
 
 /// The calendar was read again, set or removed.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct AgendaChanged(pub AgendaView);
+
+/// A Scene that starts with a timer came on (Focus and Create). The
+/// Island's page hears it and starts the timer (src/island/startTimer.ts):
+/// that Scene's Focus widget's when `focus_widget` names one, so the
+/// widget on the desk and the Island count the same timer, else the
+/// Island's own, `minutes` long. A timer that already runs is left alone.
+/// Sent by `island::start_timer`, which is what a Scene calls: the event
+/// only says that an ask waits, and the page takes it with
+/// `island_take_timer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct IslandStartTimer {
+    pub minutes: u32,
+    /// The id of the Scene's Focus widget; `None` when the user took it off.
+    pub focus_widget: Option<u32>,
+}
+
+/// The Island's page takes the timer a Scene asked for, if one waits:
+/// once. It asks when it is told ([`IslandStartTimer`]) and when it
+/// loads, so an ask made before the page was there is not lost, and none
+/// starts a timer twice.
+#[tauri::command]
+#[specta::specta]
+fn island_take_timer() -> Option<IslandStartTimer> {
+    #[cfg(windows)]
+    return crate::island::take_timer().map(|ask| IslandStartTimer {
+        minutes: ask.minutes,
+        focus_widget: ask.focus_widget,
+    });
+    #[cfg(not(windows))]
+    None
+}
 
 /// "Next event on the Island" was switched in Settings: on or off.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
@@ -3027,25 +3238,6 @@ pub struct CityView {
     pub country: String,
     pub latitude: f64,
     pub longitude: f64,
-}
-
-/// The forecast for a place, from MET Norway. Goes online only for a
-/// Weather widget, and no more often than MET's answers allow.
-#[tauri::command]
-#[specta::specta]
-async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
-    #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(move || crate::weather::read(latitude, longitude))
-            .await
-            .ok()
-            .flatten()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (latitude, longitude);
-        None
-    }
 }
 
 /// The calendar as it stands; then it follows `AgendaChanged`.
@@ -3763,6 +3955,8 @@ pub struct NudgeView {
     pub every: u32,
     /// Minutes away that start it again.
     pub rest: u32,
+    /// Sounds again after each further `every` without that rest (Stand up).
+    pub again: bool,
     /// Seconds of the pause it asks for, after which it starts over by
     /// itself; 0 waits for the user.
     pub lasts: u32,
@@ -3792,6 +3986,7 @@ fn set_nudge(widget: u32, nudge: Option<NudgeView>) {
     let nudge = nudge.map(|one| crate::local::activity::Nudge {
         every: i64::from(one.every) * 60_000,
         rest: i64::from(one.rest) * 60_000,
+        again: one.again,
         lasts: i64::from(one.lasts) * 1_000,
         from: date(one.from),
         snoozed: one.snoozed.map(|(at, until)| (date(at), date(until))),
@@ -4861,6 +5056,165 @@ fn read_quiet_until() -> Option<TimesView> {
 fn set_quiet_until(to: f64) {
     #[allow(clippy::cast_possible_truncation, reason = "a date")]
     crate::local::quiet_until::start(to as i64);
+}
+
+/// Which picture stands for a file on the File shelf where it has no
+/// thumbnail (`kaleo_core::shelf::Glyph`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ShelfGlyph {
+    File,
+    Text,
+    Zip,
+    Image,
+    Folder,
+    Missing,
+}
+
+/// One file as the File shelf draws it (`kaleo_core::shelf::Item`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfItem {
+    /// The link: sent back to remove it.
+    pub path: String,
+    pub name: String,
+    /// "4.8 MB", or empty for a folder or a missing file.
+    pub size: String,
+    /// "PDF, 4.8 MB, Downloads", or "Moved or deleted".
+    pub detail: String,
+    pub glyph: ShelfGlyph,
+    pub missing: bool,
+    /// The shell's small picture of an image, a `data:image/png` URL;
+    /// none for other files and where the shell has no thumbnail.
+    pub thumb: Option<String>,
+}
+
+/// The File shelf as its widget, its dock tile and its flyout draw it
+/// (`kaleo_core::shelf::ShelfView`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfContents {
+    /// Newest first.
+    pub items: Vec<ShelfItem>,
+    /// "4 files", "1 file", "No files".
+    pub count: String,
+    /// "24.9 MB in 4 files", or empty with none there.
+    pub total: String,
+    /// "3 files here, 1 missing", or empty with none.
+    pub summary: String,
+    /// The shelf's file could be neither read nor set aside: what is
+    /// parked now is not kept after a restart, and the shelf says so.
+    pub not_kept: bool,
+}
+
+#[cfg(windows)]
+impl ShelfContents {
+    /// The view with each image's picture (`shelf::pictures`, in the
+    /// items' order).
+    fn with_pictures(view: kaleo_core::shelf::ShelfView, pictures: Vec<Option<String>>) -> Self {
+        use kaleo_core::shelf::Glyph;
+        let mut pictures = pictures.into_iter();
+        Self {
+            items: view
+                .items
+                .into_iter()
+                .map(|item| ShelfItem {
+                    thumb: pictures.next().flatten(),
+                    path: item.path,
+                    name: item.name,
+                    size: item.size,
+                    detail: item.detail,
+                    glyph: match item.glyph {
+                        Glyph::File => ShelfGlyph::File,
+                        Glyph::Text => ShelfGlyph::Text,
+                        Glyph::Zip => ShelfGlyph::Zip,
+                        Glyph::Image => ShelfGlyph::Image,
+                        Glyph::Folder => ShelfGlyph::Folder,
+                        Glyph::Missing => ShelfGlyph::Missing,
+                    },
+                    missing: item.missing,
+                })
+                .collect(),
+            count: view.count,
+            total: view.total,
+            summary: view.summary,
+            not_kept: view.not_kept,
+        }
+    }
+}
+
+/// The File shelf changed: a file was parked or taken off, or it was
+/// cleared. A page that shows it reads it again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct ShelfChanged;
+
+/// The File shelf, with what the disk says now. Off the UI thread: a link
+/// to a drive that sleeps or a share that is away can take a moment.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_read() -> Option<ShelfContents> {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(|| {
+        let view = crate::shelf::view();
+        let pictures = crate::shelf::pictures(&view);
+        ShelfContents::with_pictures(view, pictures)
+    })
+    .await
+    .ok();
+    #[cfg(not(windows))]
+    None
+}
+
+/// Files were dropped on the shelf's tile or its widget: their full paths
+/// are parked. Only links are kept; the files are not copied or moved.
+/// Returns how many are new. Off the UI thread, as the read is.
+#[tauri::command]
+#[specta::specta]
+async fn shelf_add(paths: Vec<String>) -> u32 {
+    #[cfg(windows)]
+    return tauri::async_runtime::spawn_blocking(move || crate::shelf::add(&paths))
+        .await
+        .map_or(0, |new| u32::try_from(new).unwrap_or(u32::MAX));
+    #[cfg(not(windows))]
+    {
+        let _ = paths;
+        0
+    }
+}
+
+/// Takes one link off the File shelf. The file itself is never touched.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn shelf_remove(path: String) {
+    #[cfg(windows)]
+    crate::shelf::remove(&path);
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
+/// A row of the File shelf was dragged: the file is carried to whatever
+/// it is dropped on, as a copy or a link, never a move. Only a file that
+/// is on the shelf is carried: the path is checked against the shelf, so
+/// a page can't make the dock hand out any other file. It returns at
+/// once: the drag runs on a thread of its own until the button is let
+/// go, so the UI thread goes on answering. One drag at a time.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn shelf_drag(path: String) {
+    #[cfg(windows)]
+    crate::shelf::drag(&path);
+    #[cfg(not(windows))]
+    let _ = path;
+}
+
+/// Clear all on the File shelf: every link goes, no file is touched.
+#[tauri::command]
+#[specta::specta]
+fn shelf_clear() {
+    #[cfg(windows)]
+    crate::shelf::clear();
 }
 
 /// Where a game comes from.
@@ -6666,6 +7020,10 @@ pub enum PanelOpener {
     Search,
     /// The tray's bell.
     Bell,
+    /// The File shelf's tile in the dock.
+    Shelf,
+    /// The tray's language tile.
+    Language,
     /// The "More apps" button, which opens a menu.
     MoreApps,
 }
@@ -7223,6 +7581,15 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         switcher_drawn,
         open_tray_tile,
         open_bell,
+        open_shelf,
+        shelf_take_dropped,
+        privacy_view,
+        show_privacy_flyout,
+        privacy_open_settings,
+        language_view,
+        language_switch,
+        language_open_settings,
+        open_language,
         preview_drawn,
         return_keyboard,
         keys_on,
@@ -7253,6 +7620,11 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         place_tray_icon,
         drag_tray_icon,
         get_widgets,
+        shelf_read,
+        shelf_add,
+        shelf_remove,
+        shelf_clear,
+        shelf_drag,
         widgets_drawn,
         island_live,
         island_look_drawn,
@@ -7287,7 +7659,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         read_recycle_bin,
         read_now_playing,
         press_media_button,
-        read_weather,
+        crate::online::weather::read_weather,
+        crate::online::weather::weather_back_online,
         read_agenda,
         read_month,
         connect_calendar,
@@ -7453,6 +7826,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         moments_switches,
         set_moments_switches,
         island_next_event,
+        island_take_timer,
         set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
         end_tray_icon_drag,
@@ -7483,6 +7857,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         update::read_update,
         update::check_update,
         update::restart_to_update,
+        crate::wallpapers::read_wallpapers,
+        crate::wallpapers::change_wallpapers,
+        crate::wallpapers::choose_wallpaper_folder,
+        crate::wallpapers::wallpaper_picture,
     ]
 }
 
@@ -7491,6 +7869,7 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         IslandNextEventChanged,
+        IslandStartTimer,
         AlarmAnswered,
         AlarmsRinging,
         AlarmsMissed,
@@ -7501,6 +7880,7 @@ fn events() -> tauri_specta::Events {
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,
+        crate::wallpapers::WallpapersChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,
@@ -7521,6 +7901,10 @@ fn events() -> tauri_specta::Events {
         NotificationBell,
         ToastInput,
         KeepAwakeChanged,
+        ShelfChanged,
+        ShelfDropped,
+        PrivacyChanged,
+        LanguageChanged,
         KeysToDock,
         KeysToWidget,
         KeysToIsland,

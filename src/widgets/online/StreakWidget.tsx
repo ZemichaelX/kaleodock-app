@@ -157,6 +157,8 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
     );
   }
 
+  /** Without the word "days" where the number leaves no room for it. */
+  const count = (value: number) => `${number.format(value)}${value < 1000 ? ` ${plural(value, "day")}` : ""}`;
   if (size === "M") {
     return (
       <div className="kd-on" data-size="M">
@@ -167,7 +169,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
               <span className="kd-w-display-l">{number.format(streak.current)}</span>
               <span className="kd-w-label">{old ?? days}</span>
             </span>
-            <Chip icon="trophy">{`Best ${number.format(streak.best)} ${plural(streak.best, "day")}`}</Chip>
+            <Chip icon="trophy">{`Best ${count(streak.best)}`}</Chip>
           </div>
           <Grid
             days={lastWeeks(streak.days, 16)}
@@ -183,7 +185,6 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
   }
 
   // Four figures leave no room for the word.
-  const count = (value: number) => `${number.format(value)}${value < 1000 ? ` ${plural(value, "day")}` : ""}`;
   return (
     <div className="kd-on" data-size="L">
       <div className="kd-on-head">

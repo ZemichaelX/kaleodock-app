@@ -99,6 +99,8 @@ pub enum WidgetKind {
     ExportProgress,
     MicLevel,
     Notifications,
+    /// Files parked for later (lane 4, `shelf`; Figma 930:41220).
+    FileShelf,
     // Online widgets (lane 3, `online::kinds`).
     GithubStreak,
     GithubPulls,
@@ -221,6 +223,7 @@ impl WidgetKind {
             Self::ExportProgress => "Export progress",
             Self::MicLevel => "Mic level",
             Self::Notifications => "Notifications",
+            Self::FileShelf => "File shelf",
             _ => crate::online::kinds::name(self),
         }
     }
@@ -335,6 +338,7 @@ impl WidgetKind {
                     | Self::ExportProgress
                     | Self::MicLevel
                     | Self::Notifications
+                    | Self::FileShelf
             )
     }
 
@@ -357,7 +361,7 @@ impl WidgetKind {
     }
 
     /// Every kind, in the order menus list them.
-    pub const ALL: [Self; 109] = [
+    pub const ALL: [Self; 110] = [
         Self::Date,
         Self::AnalogClock,
         Self::WeekNumber,
@@ -467,6 +471,7 @@ impl WidgetKind {
         Self::ExportProgress,
         Self::MicLevel,
         Self::Notifications,
+        Self::FileShelf,
     ];
 }
 

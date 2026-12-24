@@ -29,13 +29,30 @@ export function took(seconds: number): string {
   return `${String(Math.floor(seconds / 3600))}h ${two(Math.floor(seconds / 60) % 60)}m`;
 }
 
+/** Past its time by this much, a reading that was fine is an old one: the PC slept, or the service is slow. */
+const LATE = 5 * MINUTE;
+/** `now` moves on once a minute, so a reading may be this much ahead of it. */
+const AHEAD = 2 * MINUTE;
+
+/** "2 h old"; a reading from the future was made before the clock was put back. */
+function oldness(reading: Reading<unknown>, now: number): string {
+  const since = now - (reading.updatedMs ?? 0);
+  return since < -AHEAD ? "old reading" : `${age(since)} old`;
+}
+
 /**
  * What a widget says beside an old reading, or null while it is fresh:
  * "Offline, 2 h old". Short enough for S.
  */
 export function stale(reading: Reading<unknown>, now: number): string | null {
-  const old = `${age(now - (reading.updatedMs ?? 0))} old`;
+  // Every age is counted by the PC's clock.
+  if (reading.clockWrong) return "PC clock is wrong";
+  const old = oldness(reading, now);
   switch (reading.health) {
+    case "good": {
+      const next = reading.nextMs ?? 0;
+      return next > 0 && now > next + LATE ? `${old.charAt(0).toUpperCase()}${old.slice(1)}` : null;
+    }
     case "offline":
       return `Offline, ${old}`;
     case "limited":
@@ -51,6 +68,8 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
 
 /** What a widget says instead of a reading it has never had. */
 export function missing(name: string, reading: Reading<unknown> | null): string {
+  // A clock that is far off makes every secure connection fail.
+  if (reading?.clockWrong && reading.health === "offline") return `Set this PC's clock right to reach ${name}.`;
   switch (reading?.health) {
     case "offline":
       return `${name} not reached. Trying again soon.`;
@@ -63,4 +82,33 @@ export function missing(name: string, reading: Reading<unknown> | null): string 
     default:
       return `Reading ${name}`;
   }
+}
+
+/** What a dock tile says of a reading: a word or two on the tile, and all of it for Narrator. */
+export interface Told {
+  short: string;
+  long: string;
+}
+
+const SHORT: Partial<Record<Reading<unknown>["health"], string>> = {
+  offline: "Offline",
+  limited: "On hold",
+  refused: "No answer",
+  missing: "No access",
+};
+
+/**
+ * What is wrong with a tile's reading, or null while nothing is. With an
+ * old figure on the tile that is its age, "2 h old", from 5 minutes on: a
+ * short miss changes nothing to look at.
+ */
+export function told(reading: Reading<unknown> | null, now: number): Told | null {
+  if (!reading) return null;
+  const why = SHORT[reading.health];
+  if (reading.clockWrong) return { short: "Check clock", long: "this PC's clock is wrong" };
+  if (reading.value === null || reading.health === "missing")
+    return why === undefined ? null : { short: why, long: why.toLowerCase() };
+  const long = stale(reading, now);
+  if (long === null || Math.abs(now - (reading.updatedMs ?? 0)) < LATE) return null;
+  return { short: oldness(reading, now), long: long.toLowerCase() };
 }

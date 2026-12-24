@@ -2087,7 +2087,8 @@
   align-items: center;
   align-self: flex-start;
   gap: 4px;
-  max-width: 100%;
+  /* Its margins take 8 px of its width. */
+  max-width: calc(100% + 8px);
   margin: -2px -4px;
   padding: 2px 4px;
   border: none;
@@ -2095,6 +2096,11 @@
   background: none;
   color: var(--kd-ink-secondary);
   cursor: default;
+}
+
+/* Header to body, over the 4 between the figure and its words. */
+.kd-weather[data-size="L"] .kd-weather-place {
+  margin-bottom: 10px;
 }
 
 .kd-weather-place > span {
@@ -2116,6 +2122,7 @@
 .kd-weather-wait {
   white-space: normal;
   color: var(--kd-ink-secondary);
+  white-space: normal;
 }
 
 .kd-weather-now {
@@ -2123,6 +2130,7 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
+  min-width: 0;
   white-space: nowrap;
 }
 
@@ -2185,12 +2193,14 @@
 
 .kd-weather-top {
   display: flex;
+  gap: 12px;
   align-items: center;
   justify-content: space-between;
 }
 
 .kd-weather-facts {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 4px;
   padding-bottom: 2px;
@@ -2261,8 +2271,36 @@
 }
 
 .kd-weather-credit {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
   color: var(--kd-ink-secondary);
-  text-align: right;
+  white-space: nowrap;
+}
+
+.kd-weather-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.kd-weather-words,
+.kd-weather-facts,
+.kd-weather-day-high {
+  color: var(--kd-ink-primary);
+}
+
+.kd-weather-facts > span > svg {
+  color: var(--kd-ink-secondary);
+}
+
+/* How old the forecast is, once it is. */
+.kd-weather-old {
+  flex: none;
+  color: var(--kd-ink-secondary);
+  white-space: nowrap;
 }
 
 /* The city search. */
@@ -2380,6 +2418,7 @@
   color: var(--kd-ink-secondary);
 }
 
+
 .kd-agenda-head > .kd-w-label:not(.kd-chip) {
   flex: 1 0 0;
   min-width: 0;
@@ -2404,6 +2443,16 @@
   background: none;
   font: inherit;
   cursor: default;
+}
+
+/* Header to body is 12 at M, though the rest stands 8 apart
+   (docs/widget-layout-rules.md). */
+.kd-agenda[data-size="M"] > .kd-agenda-head {
+  margin-bottom: 4px;
+}
+
+.kd-agenda[data-size="M"] > .kd-agenda-change {
+  margin-bottom: 2px;
 }
 
 .kd-agenda-change:hover {
@@ -2446,6 +2495,33 @@
 .kd-agenda-title {
   margin-block: -5px -4px;
   padding-block: 5px 4px;
+}
+
+/* Whole lines, or the third one's tops show under the second: the margins
+   take what the trim took, so the title stands at the same place. */
+.kd-agenda-title[data-lines="2"] {
+  margin-block: -5px;
+  padding-block: 0;
+  text-box: normal;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.kd-agenda-title.kd-w-display-m {
+  margin-block: -6.5px -6px;
+}
+
+/* A title in Arabic or Hebrew runs, and is cut, its own way, but stays at
+   its dot; one of more lines keeps to its own side, or its last line loses
+   its "...". */
+.kd-agenda [dir="auto"] {
+  text-align: left;
+}
+
+.kd-agenda .kd-agenda-title {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: start;
 }
 
 /* Where the line at the bottom takes two rows, a third line of the title has
@@ -2570,6 +2646,7 @@
   height: 40px;
   border-radius: var(--kd-radius-inner);
   background: var(--kd-fill-well);
+  color: var(--kd-ink-secondary);
 }
 
 .kd-agenda-paste {

@@ -213,13 +213,13 @@ impl Github {
         desk: &Desk<K, V>,
         key: &K,
         every_ms: i64,
-        ask: impl FnOnce(&Session) -> Made<V>,
+        ask: impl Fn(&Session) -> Made<V>,
     ) -> Reading<V> {
         desk.read(
             key,
             every_ms,
             &|| self.parts.clock.now_ms(),
-            |_| match self.session(ask) {
+            |_| match self.session(&ask) {
                 Ok((value, every_ms)) => Got {
                     outcome: Outcome::Fresh,
                     value: Some(value),
@@ -230,8 +230,37 @@ impl Github {
         )
     }
 
-    fn session<V>(&self, ask: impl FnOnce(&Session) -> Made<V>) -> Made<V> {
+    fn session<V>(&self, ask: &impl Fn(&Session) -> Made<V>) -> Made<V> {
         let account = self.account.as_ref().ok_or(Outcome::SignedOut)?;
+        let (token, made) = self.once(account, ask)?;
+        if !matches!(made, Err(Outcome::SignedOut)) {
+            return made;
+        }
+        // It may have ended by GitHub's clock and not by the PC's: once
+        // more with a new one, and only then the sign-in is over.
+        if account.doubt(&token) {
+            let (token, made) = self.once(account, ask)?;
+            if matches!(made, Err(Outcome::SignedOut)) {
+                self.end(account, &token);
+            }
+            return made;
+        }
+        self.end(account, &token);
+        made
+    }
+
+    fn end(&self, account: &Account, token: &str) {
+        if account.refused(token) {
+            self.parts.host.account_changed();
+        }
+    }
+
+    /// What it was asked with, and what came of it.
+    fn once<V>(
+        &self,
+        account: &Account,
+        ask: &impl Fn(&Session) -> Made<V>,
+    ) -> Result<(String, Made<V>), Outcome> {
         let token = account.token().map_err(|why| match why {
             NoToken::SignIn => {
                 // It ended just now, while its renewal was asked for.
@@ -247,10 +276,7 @@ impl Github {
             token,
         };
         let made = ask(&session);
-        if matches!(made, Err(Outcome::SignedOut)) && account.refused(&session.token) {
-            self.parts.host.account_changed();
-        }
-        made
+        Ok((session.token, made))
     }
 }
 
@@ -278,6 +304,8 @@ mod tests {
     struct Recorded {
         status: AtomicU32,
         away: AtomicBool,
+        /// The token isn't good any more, until it is renewed.
+        ended: AtomicBool,
         sent: Mutex<Vec<String>>,
     }
 
@@ -306,6 +334,7 @@ mod tests {
             let body = if asks("login/device/code") {
                 CODE
             } else if asks("login/oauth/access_token") {
+                self.ended.store(false, Ordering::SeqCst);
                 TOKENS
             } else if self.status.load(Ordering::SeqCst) != 0 {
                 ""
@@ -325,6 +354,7 @@ mod tests {
                 return None;
             };
             let status = match self.status.load(Ordering::SeqCst) {
+                0 if self.ended.load(Ordering::SeqCst) => 401,
                 0 => 200,
                 other if request.url.contains("api.github.com") => {
                     u16::try_from(other).unwrap_or(500)
@@ -529,6 +559,18 @@ mod tests {
         bench.github.checks(REPO, "main");
         // Once for the end; at most one more for each kind that finds out.
         assert!(bench.host.changes.load(Ordering::SeqCst) <= changes + 3);
+    }
+
+    #[test]
+    fn a_token_that_ended_unseen_is_renewed_and_nobody_signs_in_again() {
+        let bench = signed_in();
+        // By the PC's clock it is good for hours yet; GitHub says 401 once.
+        bench.net.ended.store(true, Ordering::SeqCst);
+        let streak = bench.github.streak();
+        assert_eq!(streak.health, Health::Good);
+        assert!(streak.value.is_some());
+        assert_eq!(bench.github.account(), Standing::Is(View::In));
+        assert!(!bench.vault.kept().is_empty());
     }
 
     #[test]

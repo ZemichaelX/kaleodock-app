@@ -95,6 +95,8 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
 
   if (size === "M") {
     // Beside the chart there is room for five figures: "128K" after that.
+    // "1,284 this week" is wider than its column: the chart gives way.
+    const width = first.week >= 1000 ? 168 : 191;
     const short = new Intl.NumberFormat(calendar.locale, { notation: first.count < 100_000 ? "standard" : "compact" });
     return (
       <div className="kd-on" data-size="M">
@@ -105,8 +107,8 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
             {rise(first.week, "this week")}
           </div>
           {stars.month && (
-            <div className="kd-on-stars-chart">
-              <Chart curve={stars.month} width={191} height={84} words={`${first.name}, ${number.format(stars.month.new)} new stars`} />
+            <div className="kd-on-stars-chart" style={{ width }}>
+              <Chart curve={stars.month} width={width} height={84} words={`${first.name}, ${number.format(stars.month.new)} new stars`} />
               <div className="kd-on-foot">
                 <span className="kd-w-caption">{since(stars.month)}</span>
                 <span className="kd-w-caption">{old ?? "Today"}</span>

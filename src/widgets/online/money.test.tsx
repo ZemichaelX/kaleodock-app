@@ -8,6 +8,7 @@ import {
   amountText,
   asOf,
   briefRate,
+  quoteText,
   codesOf,
   firstMoney,
   isMoney,
@@ -217,6 +218,8 @@ describe("the sums", () => {
   it("writes rates and amounts as long as they need to be", () => {
     expect([0.864, 153.2, 16712, 0.0000517].map((rate) => rateText(rate, EN))).toEqual(["0.8640", "153.20", "16,712", "0.0000517"]);
     expect([0.864, 153.2, 16712].map((rate) => briefRate(rate, EN))).toEqual(["0.864", "153.2", "16,712"]);
+    expect(quoteText(0.864, "USD", "EUR", EN)).toBe("1 USD = 0.864 EUR");
+    expect(quoteText(0.0000517, "IDR", "EUR", EN)).toBe("1 EUR = 19,342 IDR");
     expect(amountText(0, "USD", EN)).toBe("0.00");
     expect(amountText(1532.4, "JPY", EN)).toBe("1,532");
     expect(amountText(1532.4, "USD", EN)).toBe("1,532.40");

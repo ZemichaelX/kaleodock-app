@@ -1,0 +1,31 @@
+/* The tray's language tile (Figma "Tray language" 462:27428): 48 by 40,
+   "ENG" in Text/Label 12/16 over "US" in Text/Caption 11/14 and the
+   secondary ink, together in the tile's middle. `.tile` (src/tray/
+   Tray.css) gives the glass, the 20 px corners, the hover and the open
+   ring. In a file of its own: the dock draws the tile at start-up and
+   must not load the list's styles with it. */
+.tile.tile-language {
+  flex-direction: column;
+  justify-content: center;
+  gap: 0;
+  width: 48px;
+  padding: 0;
+}
+
+.language-short {
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+}
+
+.language-region {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}

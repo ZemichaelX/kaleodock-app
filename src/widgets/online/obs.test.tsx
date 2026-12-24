@@ -183,7 +183,7 @@ describe("the widgets", () => {
     expect(figures).toEqual([
       ["FPS", "60"],
       ["Bitrate", "5.8 Mbps"],
-      ["Dropped frames", "0.01%"],
+      ["Dropped", "0.01%"],
     ]);
     expect(container.innerHTML).not.toMatch(/twitch/i);
   });

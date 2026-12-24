@@ -98,7 +98,8 @@ export function LatencyWidget({
   const trend = reading?.value;
   const line = lineOf(trend?.samples ?? []);
   const { word, tone, bars } = quality(line);
-  const old = reading ? stale(reading, now) : null;
+  // An answer's time is the same whatever the clock says.
+  const old = reading ? stale({ ...reading, clockWrong: false }, now) : null;
   const head = (
     <Head
       mark={<Icon name="globe" size={16} />}
@@ -110,7 +111,7 @@ export function LatencyWidget({
       {size !== "S" &&
         trend &&
         (old ? (
-          <Chip>Offline</Chip>
+          <Chip>{reading.health === "refused" ? "Not found" : reading.health === "offline" ? "Offline" : "Waiting"}</Chip>
         ) : (
           <Chip dot tone={tone}>
             {word}
@@ -132,7 +133,7 @@ export function LatencyWidget({
   const ping = <Figure value={figure(line.now)} {...(line.now !== null && { unit: "ms" })} big={size === "L"} />;
   if (size === "S") {
     return (
-      <div className="kd-on" data-size={size}>
+      <div className="kd-on" data-live="" data-size={size}>
         {head}
         {ping}
         <div className="kd-on-head kd-on-last" title={host}>
@@ -163,7 +164,7 @@ export function LatencyWidget({
   const loss = `${String(line.loss)}%`;
   if (size === "M") {
     return (
-      <div className="kd-on" data-size={size}>
+      <div className="kd-on" data-live="" data-size={size}>
         {head}
         <div className="kd-on-latency-m">
           {ping}
@@ -177,7 +178,7 @@ export function LatencyWidget({
     );
   }
   return (
-    <div className="kd-on" data-size={size}>
+    <div className="kd-on" data-live="" data-size={size}>
       {head}
       <div className="kd-on-stack">
         {ping}
