@@ -107,6 +107,32 @@ pub fn known_aumid(exe: &Path, windows_dir: &Path) -> Option<&'static str> {
     (exe == explorer).then_some(EXPLORER_AUMID)
 }
 
+/// Whether the dock shows a window that has no title, as the taskbar does:
+/// minimised, it couldn't be reached any other way. Not Windows' own: its
+/// panes over the desktop have none, and a folder always has one. Nor the
+/// empty frame of a Store app that is still starting (`has_app` says
+/// whether an app is in it), which has its title once the app is there.
+#[must_use]
+pub fn shows_untitled(class: &str, exe: Option<&Path>, has_app: bool) -> bool {
+    let program = exe
+        .map(|exe| exe.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let program = program.rsplit(['\\', '/']).next().unwrap_or_default();
+    has_app
+        && !matches!(
+            program,
+            "explorer.exe"
+                | "shellexperiencehost.exe"
+                | "shellhost.exe"
+                | "startmenuexperiencehost.exe"
+                | "searchhost.exe"
+                | "searchapp.exe"
+                | "textinputhost.exe"
+                | "lockapp.exe"
+        )
+        && class != "XamlExplorerHostIslandWindow"
+}
+
 /// How to start an app.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
@@ -446,6 +472,26 @@ mod tests {
             aumid: Some(id.into()),
             exe: Some(PathBuf::from(path)),
         }
+    }
+
+    /// KD-171: minimised, such a window couldn't be reached.
+    #[test]
+    fn a_window_without_a_title_is_shown_unless_windows_own() {
+        let shows = |class: &str, exe: &str| shows_untitled(class, Some(Path::new(exe)), true);
+        assert!(shows("SDL_app", r"C:\Games\Tiny\tiny.exe"));
+        assert!(shows("Notepad", r"C:\Tools\my explorer.exe"));
+        // A program whose path Windows won't say.
+        assert!(shows_untitled("Main", None, true));
+        assert!(!shows("CabinetWClass", r"C:\Windows\explorer.exe"));
+        assert!(!shows(
+            "Xaml",
+            r"C:\Windows\SystemApps\x\ShellExperienceHost.exe"
+        ));
+        assert!(!shows_untitled(
+            "ApplicationFrameWindow",
+            Some(Path::new(r"C:\Windows\System32\ApplicationFrameHost.exe")),
+            false
+        ));
     }
 
     #[test]

@@ -26,6 +26,8 @@ pub mod mixer;
 pub mod nearby;
 pub mod network;
 pub mod oneshot;
+#[cfg(windows)]
+pub mod page_zone;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod pages;
 pub mod played;
@@ -35,6 +37,7 @@ pub mod reference;
 pub mod registry;
 pub mod ring;
 pub mod ruler;
+pub mod saved;
 pub mod screens;
 pub mod seek;
 pub mod sleep;

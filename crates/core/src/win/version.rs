@@ -19,16 +19,6 @@ pub fn name() -> String {
     )
 }
 
-/// Whether this Windows has the tray the dock mirrors other apps' icons
-/// from: Windows 11's (build 22000 on). Windows 10 keeps them in a tray
-/// the dock can't read yet. An unknown build counts as Windows 11.
-#[must_use]
-pub fn has_mirrored_tray() -> bool {
-    text(w!("CurrentBuildNumber"))
-        .and_then(|build| build.parse::<u32>().ok())
-        .is_none_or(crate::feedback::is_windows_11)
-}
-
 fn text(value: PCWSTR) -> Option<String> {
     let mut buffer = [0u16; 64];
     read(value, RRF_RT_REG_SZ, &mut buffer)?;

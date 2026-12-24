@@ -4,6 +4,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react"
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
+import { Guard, Later } from "../fault/Guard";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { BellIcon, bellLabel } from "../notifications/BellIcon";
@@ -549,16 +550,27 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * room, the dock sets `data-layout="icon"` on this group and battery,
  * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
-/** Whether this Windows needs the "Windows taskbar" tile (Windows 10). */
+/**
+ * Whether the "Windows taskbar" tile stands in for other apps' icons: the
+ * core found no tray it can mirror on this Windows. It gives up only
+ * after half a minute of tries, and finds one again when Explorer
+ * restarts, so the question is asked again whenever the icons are told.
+ */
 function useWindowsTray(core: TrayCore): boolean {
   const [needed, setNeeded] = useState(false);
   useEffect(() => {
     let live = true;
-    void core.windowsTray?.needed().then((answer) => {
-      if (live) setNeeded(answer);
-    });
+    const ask = () =>
+      void core.windowsTray?.needed().then((answer) => {
+        if (live) setNeeded(answer);
+      });
+    ask();
+    const heard = core.windowsTray ? core.onTrayIcons(ask) : null;
     return () => {
       live = false;
+      void heard?.then((stop) => {
+        stop();
+      });
     };
   }, [core]);
   return needed;
@@ -620,7 +632,11 @@ export function Tray({ core, side = false }: TrayProps) {
           onOpen={core.openLanguage}
         />
       ) : null}
-      {order.shown.map(tile)}
+      {order.shown.map((key) => (
+        <Guard key={key} what={`tray ${key}`} again={tray} instead={(retry, times) => <Later retry={retry} times={times} />}>
+          {tile(key)}
+        </Guard>
+      ))}
       {core.bell && core.openBell ? (
         <BellTile
           bell={core.bell}

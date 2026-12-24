@@ -56,7 +56,7 @@ export function Figure({
 }) {
   const small = use(Side);
   const beside = say?.short ?? (value ? unit : undefined);
-  if (small) return value ? <Fit figure={`${value}${tail}`} short={short} /> : say && <Small forms={[say.short]} />;
+  if (small) return value ? <Fit figure={`${value}${tail}`} short={short} /> : say && <Small forms={say.small === undefined ? [say.short] : [say.short, say.small]} />;
   return (
     <>
       {value && (

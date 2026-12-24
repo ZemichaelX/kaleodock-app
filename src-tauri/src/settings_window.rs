@@ -18,7 +18,7 @@ use crate::ipc::{DockEdge, DockSizeName};
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use win::{LABEL, open, open_library, open_scenes, text_size_changed, windows_changed};
+pub use win::{LABEL, open, open_library, open_scenes, tell, text_size_changed, windows_changed};
 
 /// When the dock hides itself, as the page names it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
