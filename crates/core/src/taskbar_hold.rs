@@ -2,15 +2,23 @@
 //! mirror on this Windows), its tile
 //! holds the Windows taskbar up: from the moment the pointer is on the
 //! tile, for as long as it is on the tile or on the taskbar or a menu is
-//! open there (a tray icon's), and a moment after, so a pointer that
-//! crosses the gap between them keeps it. This decides when it goes; the
-//! dock shows and hides it ([`crate::win::rehide::hold`]).
+//! open there (a tray icon's), and a moment after. Enter or a tap on the
+//! tile brings it up as well (KD-177). Until the pointer has reached the
+//! taskbar it waits three seconds for it: the taskbar can be on another
+//! edge than the dock, a longer way than the moment after. This decides
+//! when it goes; the dock shows and hides it
+//! ([`crate::win::rehide::hold`]).
 
 use std::time::{Duration, Instant};
 
-/// How long the taskbar stays once the pointer is on neither the tile nor
-/// the taskbar and no menu is open.
+/// How long the taskbar stays once the pointer has been on it and is now
+/// on neither the tile nor the taskbar, with no menu open.
 pub const GRACE: Duration = Duration::from_millis(700);
+
+/// How long the taskbar waits for the pointer to reach it, after the
+/// pointer left the tile or after Enter or a tap on it. The taskbar can
+/// be on another edge of the screen than the dock (KD-177).
+pub const REACH: Duration = Duration::from_secs(3);
 
 /// How often the dock looks while the pointer is away from the tile. Only
 /// while the taskbar is held up: nothing runs otherwise.
@@ -33,6 +41,10 @@ pub struct Hold {
     up: bool,
     unkept_since: Option<Instant>,
     on_tile: bool,
+    /// Something has kept it since it came up or the pointer left the
+    /// tile (the pointer on the taskbar, a menu, the keyboard there):
+    /// from then on it goes after [`GRACE`], before that after [`REACH`].
+    reached: bool,
 }
 
 impl Hold {
@@ -43,7 +55,21 @@ impl Hold {
         self.up = true;
         self.on_tile = true;
         self.unkept_since = None;
+        self.reached = false;
         show
+    }
+
+    /// Enter or a tap on the tile. Whether the taskbar must be shown now
+    /// (it wasn't up), and whether to start looking (the pointer is not on
+    /// the tile, so nothing else would let it go again).
+    pub fn opened(&mut self, now: Instant) -> (bool, bool) {
+        let show = !self.up;
+        self.up = true;
+        self.reached = false;
+        if !self.on_tile {
+            self.unkept_since = Some(now);
+        }
+        (show, !self.on_tile)
     }
 
     /// The pointer left the tile. Whether to start looking.
@@ -53,20 +79,24 @@ impl Hold {
         }
         self.on_tile = false;
         self.unkept_since = Some(now);
+        self.reached = false;
         true
     }
 
-    /// A look: `kept` when the pointer is on the taskbar or a menu is open.
+    /// A look: `kept` when the pointer is on the taskbar, a menu is open
+    /// there or the taskbar has the keyboard.
     pub fn look(&mut self, now: Instant, kept: bool) -> Look {
         if !self.up {
             return Look::Release;
         }
         if self.on_tile || kept {
             self.unkept_since = None;
+            self.reached |= kept;
             return Look::Keep;
         }
         let since = *self.unkept_since.get_or_insert(now);
-        if now.duration_since(since) >= GRACE {
+        let wait = if self.reached { GRACE } else { REACH };
+        if now.duration_since(since) >= wait {
             self.up = false;
             self.unkept_since = None;
             Look::Release
@@ -151,6 +181,80 @@ mod tests {
         hold.left(at);
         assert!(!hold.entered());
         assert_eq!(hold.look(at + 10 * GRACE, false), Look::Keep);
+    }
+
+    #[test]
+    fn the_way_to_a_taskbar_on_another_edge_has_three_seconds() {
+        let at = Instant::now();
+        let mut hold = Hold::default();
+        hold.entered();
+        hold.left(at);
+        // Well past the grace, still on the way: it waits.
+        assert_eq!(hold.look(at + 2 * GRACE, false), Look::Keep);
+        assert_eq!(
+            hold.look(at + REACH.saturating_sub(100 * MS), false),
+            Look::Keep
+        );
+        // There: from now on the grace counts, as before.
+        assert_eq!(
+            hold.look(at + REACH.saturating_sub(50 * MS), true),
+            Look::Keep
+        );
+        let off = at + REACH + 1000 * MS;
+        assert_eq!(hold.look(off, false), Look::Keep);
+        assert_eq!(hold.look(off + GRACE, false), Look::Release);
+    }
+
+    #[test]
+    fn never_reached_it_goes_after_three_seconds() {
+        let at = Instant::now();
+        let mut hold = Hold::default();
+        hold.entered();
+        hold.left(at);
+        assert_eq!(hold.look(at + REACH.saturating_sub(MS), false), Look::Keep);
+        assert_eq!(hold.look(at + REACH, false), Look::Release);
+        assert!(!hold.is_up());
+    }
+
+    #[test]
+    fn enter_or_a_tap_shows_it_with_the_pointer_anywhere() {
+        let at = Instant::now();
+        let mut hold = Hold::default();
+        // Shown, and looked after: no pointer on the tile will let it go.
+        assert_eq!(hold.opened(at), (true, true));
+        assert!(hold.is_up());
+        assert_eq!(hold.look(at + 2000 * MS, false), Look::Keep);
+        // The keyboard is in the taskbar (or the pointer on it): it stays.
+        assert_eq!(hold.look(at + 2500 * MS, true), Look::Keep);
+        assert_eq!(hold.look(at + 60_000 * MS, true), Look::Keep);
+        // Left: the grace.
+        let off = at + 60_200 * MS;
+        assert_eq!(hold.look(off, false), Look::Keep);
+        assert_eq!(hold.look(off + GRACE, false), Look::Release);
+    }
+
+    #[test]
+    fn enter_with_nothing_after_it_lets_go_in_three_seconds() {
+        let at = Instant::now();
+        let mut hold = Hold::default();
+        hold.opened(at);
+        assert_eq!(hold.look(at + REACH.saturating_sub(MS), false), Look::Keep);
+        assert_eq!(hold.look(at + REACH, false), Look::Release);
+    }
+
+    #[test]
+    fn a_click_with_the_pointer_on_the_tile_changes_nothing() {
+        let at = Instant::now();
+        let mut hold = Hold::default();
+        hold.entered();
+        // Already up, and the pointer on the tile keeps it: no look needed.
+        assert_eq!(hold.opened(at), (false, false));
+        assert_eq!(hold.look(at + 10 * REACH, false), Look::Keep);
+        // A second Enter while it is up gives the three seconds again.
+        hold.left(at);
+        assert_eq!(hold.look(at + REACH.saturating_sub(MS), false), Look::Keep);
+        assert_eq!(hold.opened(at + REACH.saturating_sub(MS)), (false, true));
+        assert_eq!(hold.look(at + REACH + 1000 * MS, false), Look::Keep);
     }
 
     #[test]

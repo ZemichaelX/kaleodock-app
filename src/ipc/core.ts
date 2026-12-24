@@ -258,6 +258,8 @@ export interface WindowsTrayCore {
   needed: () => Promise<boolean>;
   /** The pointer came onto the tile (`true`) or left it. */
   pointer: (on: boolean) => Promise<void>;
+  /** Enter (`keyboard`) or a tap or click on the tile: the taskbar comes up. */
+  open: (keyboard: boolean) => Promise<void>;
 }
 
 /** What the tray tiles ask of the core. */
@@ -614,6 +616,7 @@ export const tauriTray: TrayCore = {
   windowsTray: {
     needed: () => commands.windowsTrayNeeded(),
     pointer: (on) => commands.windowsTrayPointer(on),
+    open: (keyboard) => commands.windowsTrayOpen(keyboard),
   },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>

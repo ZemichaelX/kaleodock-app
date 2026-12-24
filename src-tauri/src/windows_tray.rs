@@ -6,6 +6,8 @@
 //! lives only in the tray could not be reached at all: the pointer on the
 //! tile holds the Windows taskbar up, for as long as it is on the tile or
 //! the taskbar or a menu is open there ([`kaleo_core::taskbar_hold`]).
+//! Enter or a tap on the tile brings it up too, for three seconds or
+//! until the pointer or the keyboard is there (KD-177).
 //! Looks run only while the taskbar is held up; nothing runs otherwise.
 
 use std::cell::Cell;
@@ -18,7 +20,8 @@ use tracing::{info, warn};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO,
-    GetCursorPos, GetGUIThreadInfo, GetWindowRect, IsWindowVisible, KillTimer, SetTimer,
+    GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, IsWindowVisible, KillTimer,
+    SetTimer,
 };
 use windows::core::w;
 
@@ -66,17 +69,58 @@ fn left() {
     let mut hold = HOLD.get();
     let look = hold.left(Instant::now());
     HOLD.set(hold);
-    if look && TIMER.get() == 0 {
-        let ms = u32::try_from(LOOK_EVERY.as_millis()).unwrap_or(200);
-        // SAFETY: a thread timer (no window) on this UI thread; `look`
-        // matches TIMERPROC and lives for the program.
-        let timer = unsafe { SetTimer(None, 0, ms, Some(look_now)) };
-        if timer == 0 {
-            // No timer, no way to let go later: let go now.
-            release();
-        }
-        TIMER.set(timer);
+    if look {
+        start_looking();
     }
+}
+
+/// Enter (`keyboard`) or a tap or click on the tile.
+pub fn open<R: Runtime>(app: &AppHandle<R>, keyboard: bool) {
+    let done = app.run_on_main_thread(move || opened(keyboard));
+    if let Err(err) = done {
+        warn!(%err, "windows taskbar tile: the dock's thread didn't take it");
+    }
+}
+
+fn opened(keyboard: bool) {
+    let mut hold = HOLD.get();
+    let (show, look) = hold.opened(Instant::now());
+    if show && !rehide::hold(true) {
+        // The taskbar isn't kept hidden now (it shows anyway): no hold.
+        hold.drop_now();
+        HOLD.set(hold);
+        return;
+    }
+    if show {
+        info!(keyboard, "windows taskbar tile: the taskbar is held up");
+    }
+    HOLD.set(hold);
+    if look {
+        start_looking();
+    }
+    // Whoever pressed Enter has no pointer to go there with: the taskbar
+    // gets the keyboard, and keeps itself up while it has it (`kept`).
+    if keyboard
+        && let Some(taskbar) = rehide::taskbar()
+        && !kaleo_core::win::popup::take_foreground(taskbar)
+    {
+        warn!("windows taskbar tile: Windows kept the keyboard off the taskbar");
+    }
+}
+
+fn start_looking() {
+    if TIMER.get() != 0 {
+        return;
+    }
+    let ms = u32::try_from(LOOK_EVERY.as_millis()).unwrap_or(200);
+    // SAFETY: a thread timer (no window) on this UI thread; `look_now`
+    // matches TIMERPROC and lives for the program.
+    let timer = unsafe { SetTimer(None, 0, ms, Some(look_now)) };
+    if timer == 0 {
+        // No timer, no way to let go later: let go now.
+        release();
+    }
+    TIMER.set(timer);
 }
 
 fn stop_looking() {
@@ -105,15 +149,19 @@ unsafe extern "system" fn look_now(_hwnd: HWND, _msg: u32, _timer: usize, _time:
     }
 }
 
-/// The pointer is on the taskbar or on its hidden icons, or a menu is open
-/// (a tray icon's).
+/// The pointer is on the taskbar or on its hidden icons, or one of them
+/// has the keyboard, or a menu is open (a tray icon's).
 fn kept() -> bool {
     let mut at = POINT::default();
     // SAFETY: `at` is a valid out-pointer for the call.
     let pointer = unsafe { GetCursorPos(&raw mut at) }.is_ok();
     // SAFETY: a plain lookup by class.
     let overflow = unsafe { FindWindowW(w!("NotifyIconOverflowWindow"), None) }.ok();
-    pointer && (on(rehide::taskbar(), at) || on(overflow, at)) || menu_open()
+    let taskbar = rehide::taskbar();
+    // SAFETY: no arguments; it only reads which window is in front.
+    let front = unsafe { GetForegroundWindow() };
+    let keyboard = !front.is_invalid() && (taskbar == Some(front) || overflow == Some(front));
+    pointer && (on(taskbar, at) || on(overflow, at)) || keyboard || menu_open()
 }
 
 fn on(window: Option<HWND>, at: POINT) -> bool {
