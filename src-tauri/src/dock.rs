@@ -857,7 +857,11 @@ impl DockController {
                     self.place();
                 }
             }
-            ShellEvent::DisplayChanged => self.place(),
+            ShellEvent::DisplayChanged => {
+                self.place();
+                // A screen that is back gets its own wallpaper.
+                crate::wallpapers::screens_changed();
+            }
             ShellEvent::FullscreenApp(true) if !kaleo_core::win::cover::shell_sees_fullscreen() => {
                 // Owner's PC on 5b3b640: after Windows took a Win+T, a
                 // plain window covered the dock until a display change
