@@ -252,6 +252,20 @@ describe("Bluetooth", () => {
     expect(text()).toContain("Bluetooth, 4 devices");
   });
 
+  it("says how many there are when L shows four of them", () => {
+    show("L", of(BUDS, KEYS, SPEAKER));
+    expect(text()).not.toContain("devices");
+    expect(text()).toContain("last connected on");
+    cleanup();
+    // The fourth stands where that line was.
+    show("L", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse")));
+    expect(text()).not.toContain("devices");
+    expect(text()).not.toContain("last connected on");
+    cleanup();
+    show("L", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse"), device(5, "Pad", "controller")));
+    expect(text()).toContain("Bluetooth, 5 devices");
+  });
+
   it("shows the lowest battery of what is connected", () => {
     const flat = device(4, "Old buds", "headphones", { connected: false, battery: 3 });
     expect(lowest([KEYS, flat, BUDS])?.name).toBe("Aura Buds Pro");

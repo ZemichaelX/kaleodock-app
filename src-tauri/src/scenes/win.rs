@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::Source;
-use kaleo_core::scenes::auto::{Auto, Move, When};
+use kaleo_core::scenes::auto::{Auto, Move, Playing, Reason, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
@@ -30,9 +30,10 @@ use crate::ipc::QuietView;
 pub(super) struct Now {
     /// As they are saved.
     pub scenes: ScenesSettings,
+    /// The pins of the place that is on, as they are saved.
+    pub pins: Vec<PinnedApp>,
     pub auto: Auto,
-    /// A game that filled the screen still runs.
-    pub playing: bool,
+    pub playing: Option<Playing>,
     /// How often the user changed when Scenes turn on.
     pub edits: u64,
     quiet: SceneQuiet,
@@ -58,9 +59,21 @@ pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
     work(now.get_or_insert_with(Now::default))
 }
 
-/// The saved Scenes, read at start.
-pub fn configure(scenes: &ScenesSettings) {
-    with(|now| now.scenes = scenes.clone());
+/// The saved Scenes, read at start, with what held then.
+pub fn configure(settings: &Settings) {
+    let scenes = &settings.scenes;
+    with(|now| {
+        now.auto = Auto::new(scenes);
+        // It runs for as long as it is open, also behind another window.
+        now.playing = scenes.began.iter().find_map(|cause| match &cause.reason {
+            Reason::Game { key: Some(key) } => Some(Playing {
+                key: Some(key.clone()),
+            }),
+            _ => None,
+        });
+        now.scenes = scenes.clone();
+        now.pins.clone_from(&settings.apps.pinned);
+    });
     crate::glass::scene_on(scenes.on);
 }
 
@@ -97,14 +110,33 @@ pub fn start(app: &AppHandle) {
 pub fn switch(to: Option<SceneId>, why: &'static str) {
     change(why, Who::User(to), move |settings, area| {
         settings.scenes.back = None;
+        // In the same write: a Scene left by hand is left after a restart.
+        let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
+        auto.by_hand(&super::auto::now(settings, playing.as_ref()));
+        auto.note(&mut settings.scenes);
         go(settings, to, area)
+    });
+}
+
+/// A reason for a Scene began or ended: the file has them in their order.
+/// One that ended goes from it, or it would count as still there, and as
+/// turned down if it was, when it has begun again by the next start.
+pub(super) fn save_held() {
+    // Here already, so a file that can't be written isn't tried at every
+    // look.
+    with(|now| now.auto.note(&mut now.scenes));
+    crate::settings_write::change("scene: what may turn one on", |settings| {
+        with(|now| now.auto.note(&mut settings.scenes));
     });
 }
 
 /// Makes the switch that is due by itself, if one still is.
 pub(super) fn arrange() {
     change("by itself", Who::Kaleo, |settings, area| {
-        let due = with(|now| now.auto.next(settings.scenes.on, settings.scenes.back));
+        let due = with(|now| {
+            now.auto
+                .next(settings.scenes.on, settings.scenes.back, Instant::now())
+        });
         due.is_some_and(|Move { to, back }| {
             settings.scenes.back = back;
             go(settings, to, area)
@@ -206,11 +238,12 @@ fn change(
             move |saved| match saved {
                 Ok((made, settings)) => {
                     if matches!(who, Who::User(_)) {
-                        with(|now| now.auto.by_hand());
+                        with(|now| now.auto.by_hand(&settings.scenes.turned_down));
                     }
                     if made {
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
                         show(settings);
+                        start_timer(settings);
                     } else {
                         took(settings);
                     }
@@ -238,7 +271,20 @@ pub fn set_quiet(scene: SceneId, on: bool) {
 /// When `scene` turns on by itself; `None` for never.
 pub fn set_when(scene: SceneId, when: Option<When>) {
     edit("scene: turns on by itself", move |scenes| {
-        scenes.scene_mut(scene).when = when.map(When::checked);
+        let before = scenes.scene_mut(scene).when.take();
+        let mut when = when.map(When::checked);
+        // The same app again: what its last pin knew stays known.
+        if let (
+            Some(When::App { key, pin, .. }),
+            Some(When::App {
+                key: old, pin: was, ..
+            }),
+        ) = (&mut when, before)
+            && *key == old
+        {
+            *pin = was;
+        }
+        scenes.scene_mut(scene).when = when;
     });
 }
 
@@ -254,10 +300,11 @@ fn edit(what: &'static str, change: impl FnOnce(&mut ScenesSettings) + Send + 's
         what,
         move |settings| {
             change(&mut settings.scenes);
-            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing));
-            let found = super::auto::now(&settings.scenes, playing);
+            let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
+            let found = super::auto::now(settings, playing.as_ref());
             auto.edited(&found);
-            let due = auto.next(settings.scenes.on, settings.scenes.back);
+            auto.note(&mut settings.scenes);
+            let due = auto.next(settings.scenes.on, settings.scenes.back, Instant::now());
             if due.is_some_and(|due| due.back.is_none()) {
                 settings.scenes.back = None;
             }
@@ -309,7 +356,9 @@ fn save(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static)
 /// minute, and only told once.
 fn stay(who: Who, err: &WriteError) {
     let (due, told) = with(|now| {
-        let due = now.auto.next(now.scenes.on, now.scenes.back);
+        let due = now
+            .auto
+            .next(now.scenes.on, now.scenes.back, Instant::now());
         (due.map(|due| due.to), now.unsaved.is_some())
     });
     let (to, told) = match (who, due) {
@@ -350,8 +399,7 @@ fn show(settings: &Settings) {
     let scene = settings.scenes.on;
     if let Some(app) = APP.get() {
         let shown = app.run_on_main_thread(move || {
-            // One open now is for an app or a widget that may be gone.
-            crate::menu::close_now();
+            crate::menu::put_away();
             // First: the dock and the widgets look at it as they come.
             crate::glass::scene_on(scene);
             crate::widgets::show_scene(widgets);
@@ -365,6 +413,20 @@ fn show(settings: &Settings) {
     list_apps_if_waited_for(settings);
 }
 
+/// Focus and Create run a focus timer: the Island's page starts it
+/// (`docs/island-scene-timer.md`). Only as the Scene comes on: one that was
+/// on when Kaleo quit starts nothing at the next start, and leaving it stops
+/// nothing.
+fn start_timer(settings: &Settings) {
+    let Some((minutes, focus_widget)) = settings.scene_timer() else {
+        return;
+    };
+    if let Some(app) = APP.get() {
+        info!(minutes, ?focus_widget, "scenes: asks for its timer");
+        crate::island::start_timer(app, minutes, focus_widget);
+    }
+}
+
 /// settings.json changed, maybe by hand: the dock shows the pins it has for
 /// the Scene that is on. Read on the writer's thread, so never as they were
 /// before a switch. Which Scene is on is only read at start.
@@ -372,14 +434,46 @@ pub fn pins_changed() {
     crate::settings_write::look("pinned apps", |settings| {
         if settings.scenes.on == on() {
             crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
+            with(|now| now.pins.clone_from(&settings.apps.pinned));
+            super::auto::look();
         }
     });
+}
+
+/// Pins were changed in the dock and are saved: an app may go by another
+/// key now.
+pub fn pins_saved(settings: &Settings) {
+    took(settings);
+    super::auto::look();
+}
+
+/// Apps to choose from, each by the key a Scene that turns on with it has.
+pub fn known_by_rules(apps: &mut Vec<super::SceneApp>) {
+    let (scenes, pins) = with(|now| (now.scenes.clone(), now.pins.clone()));
+    let open = super::auto::open(&scenes, &pins);
+    for app in apps.iter_mut() {
+        let mut rules = scenes
+            .scenes
+            .values()
+            .filter_map(|scene| scene.when.as_ref());
+        let same = rules.find_map(|when| match when {
+            When::App { key, name, .. } if open.same_app(&app.key, key) => Some((key, name)),
+            _ => None,
+        });
+        if let Some((key, name)) = same {
+            app.key.clone_from(key);
+            app.name.clone_from(name);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    apps.retain(|app| seen.insert(app.key.clone()));
 }
 
 /// Keeps what is saved now, and tells the pages.
 fn took(settings: &Settings) {
     with(|now| {
         now.scenes = settings.scenes.clone();
+        now.pins.clone_from(&settings.apps.pinned);
         now.unsaved = None;
     });
     tell();

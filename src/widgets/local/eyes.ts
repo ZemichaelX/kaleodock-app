@@ -101,5 +101,5 @@ export function skipRest(was: Eyes, day: EyeDay, at: number): Eyes {
 }
 
 export function eyeNudge({ sound, marks }: Eyes): Nudge {
-  return { every: EVERY / MINUTE, rest: AWAY / MINUTE, lasts: REST / 1000, from: marks.at(-1)?.at ?? 0, snoozed: null, sound };
+  return { every: EVERY / MINUTE, rest: AWAY / MINUTE, again: false, lasts: REST / 1000, from: marks.at(-1)?.at ?? 0, snoozed: null, sound };
 }

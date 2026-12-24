@@ -1,0 +1,3851 @@
+{
+ "version": 1,
+ "revision": 2,
+ "count": 76,
+ "defaults": {
+  "desktop": {
+   "light": "desktop/four-petals",
+   "dark": "desktop/four-petals-night"
+  },
+  "focus": "focus/sage-stones",
+  "game": "game/red-blades",
+  "stream": "stream/lime-discs",
+  "chill": "chill/apricot-glass",
+  "night": "night/amber-crescent",
+  "code": "code/glass-cubes",
+  "create": "create/blush-loop"
+ },
+ "sets": [
+  {
+   "id": "desktop",
+   "name": "Desktop",
+   "scene": "desktop",
+   "ids": [
+    "desktop/four-petals",
+    "desktop/four-petals-night",
+    "desktop/glass-sunrise",
+    "desktop/mountains"
+   ]
+  },
+  {
+   "id": "abstract",
+   "name": "Abstract",
+   "scene": null,
+   "ids": [
+    "abstract/01",
+    "abstract/02",
+    "abstract/03",
+    "abstract/04",
+    "abstract/05",
+    "abstract/06"
+   ]
+  },
+  {
+   "id": "glass",
+   "name": "Studio glass",
+   "scene": null,
+   "ids": [
+    "focus/sage-stones",
+    "game/red-blades",
+    "stream/lime-discs",
+    "chill/apricot-glass",
+    "night/amber-crescent",
+    "code/glass-cubes",
+    "create/blush-loop",
+    "glass/01",
+    "glass/02",
+    "glass/03",
+    "glass/04",
+    "glass/05",
+    "glass/06"
+   ]
+  },
+  {
+   "id": "nature",
+   "name": "Nature",
+   "scene": null,
+   "ids": [
+    "nature/01",
+    "nature/02",
+    "nature/03",
+    "nature/04",
+    "nature/05",
+    "nature/06"
+   ]
+  },
+  {
+   "id": "cities",
+   "name": "Cities",
+   "scene": null,
+   "ids": [
+    "cities/01",
+    "cities/03",
+    "cities/04",
+    "cities/05"
+   ]
+  },
+  {
+   "id": "space",
+   "name": "Space",
+   "scene": null,
+   "ids": [
+    "space/01",
+    "space/02",
+    "space/03",
+    "space/04",
+    "space/05",
+    "space/06"
+   ]
+  },
+  {
+   "id": "minimal",
+   "name": "Minimal",
+   "scene": null,
+   "ids": [
+    "minimal/01",
+    "minimal/02",
+    "minimal/03",
+    "minimal/04",
+    "minimal/05",
+    "minimal/06"
+   ]
+  },
+  {
+   "id": "classics",
+   "name": "Windows classics",
+   "scene": null,
+   "ids": [
+    "classics/01",
+    "classics/02",
+    "classics/03"
+   ]
+  },
+  {
+   "id": "focus",
+   "name": "Focus",
+   "scene": "focus",
+   "ids": [
+    "focus/sage-stones",
+    "focus/misty-hills",
+    "focus/morning-wall",
+    "focus/cotton-paper",
+    "focus/waves"
+   ]
+  },
+  {
+   "id": "game",
+   "name": "Game",
+   "scene": "game",
+   "ids": [
+    "game/red-blades",
+    "game/neon-rain",
+    "game/red-strokes",
+    "game/red-horizon",
+    "game/waves"
+   ]
+  },
+  {
+   "id": "stream",
+   "name": "Stream",
+   "scene": "stream",
+   "ids": [
+    "stream/lime-discs",
+    "stream/lime-silk",
+    "stream/studio-lights",
+    "stream/blue-hour",
+    "stream/waves"
+   ]
+  },
+  {
+   "id": "chill",
+   "name": "Chill",
+   "scene": "chill",
+   "ids": [
+    "chill/apricot-glass",
+    "chill/golden-grass",
+    "chill/apricot-curtain",
+    "chill/sea-balcony",
+    "chill/waves"
+   ]
+  },
+  {
+   "id": "night",
+   "name": "Night",
+   "scene": "night",
+   "ids": [
+    "night/amber-crescent",
+    "night/milky-way",
+    "night/sleeping-town",
+    "night/moonlit-sea",
+    "night/waves"
+   ]
+  },
+  {
+   "id": "code",
+   "name": "Code",
+   "scene": "code",
+   "ids": [
+    "code/glass-cubes",
+    "code/violet-grid",
+    "code/circuit-city",
+    "code/violet-nebula",
+    "code/waves"
+   ]
+  },
+  {
+   "id": "create",
+   "name": "Create",
+   "scene": "create",
+   "ids": [
+    "create/blush-loop",
+    "create/sunny-studio",
+    "create/paint-bloom",
+    "create/paper-hills",
+    "create/waves"
+   ]
+  }
+ ],
+ "wallpapers": [
+  {
+   "id": "desktop/four-petals",
+   "name": "Four petals",
+   "set": "desktop",
+   "setName": "Desktop",
+   "number": "01",
+   "scene": "desktop",
+   "tone": "light",
+   "pair": "desktop/four-petals-night",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.63,
+      0.76
+     ],
+     "avif": {
+      "file": "desktop-01-four-petals-5120x2880.avif",
+      "bytes": 152955,
+      "sha256": "c9d6f650fe4f5897958f60abc40b22bb576cfbf210e601733377f02bee9a07c9"
+     },
+     "jpg": {
+      "file": "desktop-01-four-petals-5120x2880.jpg",
+      "bytes": 1271789,
+      "sha256": "9358bc8f251c36c06ee828e141cfb57a8fdeb2d3104fc1d76899e98c758aed7e"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.61,
+      0.75
+     ],
+     "avif": {
+      "file": "desktop-01-four-petals-5120x2194.avif",
+      "bytes": 106655,
+      "sha256": "26c6b0afb6a819a52730a53126d24b1dda77f50e8a84c7594d7aadeed6599411"
+     },
+     "jpg": {
+      "file": "desktop-01-four-petals-5120x2194.jpg",
+      "bytes": 940802,
+      "sha256": "f8d3391568e232d22674f3bc6b52de127ef3b6ba837e97b2f1933db071bf6877"
+     }
+    }
+   }
+  },
+  {
+   "id": "desktop/four-petals-night",
+   "name": "Four petals at night",
+   "set": "desktop",
+   "setName": "Desktop",
+   "number": "02",
+   "scene": "desktop",
+   "tone": "dark",
+   "pair": "desktop/four-petals",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.63,
+      0.79
+     ],
+     "avif": {
+      "file": "desktop-02-four-petals-at-night-5120x2880.avif",
+      "bytes": 113654,
+      "sha256": "f39521aa3bb54869e4b0b5c5761a4fb032717553f37bea0088942f66bf768a9f"
+     },
+     "jpg": {
+      "file": "desktop-02-four-petals-at-night-5120x2880.jpg",
+      "bytes": 1244288,
+      "sha256": "ec5ac58a78205cc70bf93a9422b472390a5f694e09283764246cd885742802af"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.61,
+      0.78
+     ],
+     "avif": {
+      "file": "desktop-02-four-petals-at-night-5120x2194.avif",
+      "bytes": 81005,
+      "sha256": "bd640f2a6a73173d2893dc9612da46115f52e6cd3d0b469ca5d97f8a245a9634"
+     },
+     "jpg": {
+      "file": "desktop-02-four-petals-at-night-5120x2194.jpg",
+      "bytes": 913905,
+      "sha256": "fc9a6c0ae76dfdc80c0ed0e1ca4ba1dc1f0dffad7edfb02fd54c6cab332b619a"
+     }
+    }
+   }
+  },
+  {
+   "id": "desktop/glass-sunrise",
+   "name": "Glass sunrise",
+   "set": "desktop",
+   "setName": "Desktop",
+   "number": "03",
+   "scene": "desktop",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.51,
+      0.8
+     ],
+     "avif": {
+      "file": "desktop-03-glass-sunrise-5120x2880.avif",
+      "bytes": 90427,
+      "sha256": "4373ed5cec2fad32fa3b5e8b2c4597ad3f65d9c96acdc194f60d5d0fcc0537f1"
+     },
+     "jpg": {
+      "file": "desktop-03-glass-sunrise-5120x2880.jpg",
+      "bytes": 1358496,
+      "sha256": "c00967f38d0a810a6800696c92eee978ac4d258c52807f600ddd1531981cc0b9"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.8
+     ],
+     "avif": {
+      "file": "desktop-03-glass-sunrise-5120x2194.avif",
+      "bytes": 79944,
+      "sha256": "96e194ff9c8194fd1fcd7a6ad78067598120b0020012f094d925d6720e15aed2"
+     },
+     "jpg": {
+      "file": "desktop-03-glass-sunrise-5120x2194.jpg",
+      "bytes": 1088478,
+      "sha256": "8c2ddb6cb88f60a5f154297eafdf28377af7e2949c9efc7502fe6111df86adc7"
+     }
+    }
+   }
+  },
+  {
+   "id": "desktop/mountains",
+   "name": "Mountains",
+   "set": "desktop",
+   "setName": "Desktop",
+   "number": "04",
+   "scene": "desktop",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.69
+     ],
+     "avif": {
+      "file": "desktop-04-mountains-5120x2880.avif",
+      "bytes": 32468,
+      "sha256": "b6c0a9d748c19cd47c2edfa7b9c8f2c35805ed9c8e444168419ab957d97ceb45"
+     },
+     "jpg": {
+      "file": "desktop-04-mountains-5120x2880.jpg",
+      "bytes": 1034733,
+      "sha256": "e167b411a91fbea58d0224c7da9f6e39062c2fb982f9c81468f5ba9c5cc92c0a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.55,
+      0.42
+     ],
+     "avif": {
+      "file": "desktop-04-mountains-5120x2194.avif",
+      "bytes": 25045,
+      "sha256": "f64c28f4b093e96ba2df3df55f87ee633aeb23d4dd674414635f19b094c1ac34"
+     },
+     "jpg": {
+      "file": "desktop-04-mountains-5120x2194.jpg",
+      "bytes": 802379,
+      "sha256": "722d9607775364e9da3311aa15db7e4aea6e7915f6c1c371d562e2e4899ef2d9"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/01",
+   "name": "Silk",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "01",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.52,
+      0.45
+     ],
+     "avif": {
+      "file": "abstract-01-silk-5120x2880.avif",
+      "bytes": 547755,
+      "sha256": "1acdfe9f19eaf8ff203249b2c1876c9513a8bc6d94fa45c64259f46455583557"
+     },
+     "jpg": {
+      "file": "abstract-01-silk-5120x2880.jpg",
+      "bytes": 2583063,
+      "sha256": "79fbdfb271db2543989e7cbcfeee0a5f6e8cff10ea3f6f0a7853eec8907ae473"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.54
+     ],
+     "avif": {
+      "file": "abstract-01-silk-5120x2194.avif",
+      "bytes": 421200,
+      "sha256": "2d918fa765919e443742c308f245d61b36fb8bd4375d78e8bb83193b3d607261"
+     },
+     "jpg": {
+      "file": "abstract-01-silk-5120x2194.jpg",
+      "bytes": 1984386,
+      "sha256": "2ce9b2ca17ea8bbd27a8b478ae5a51ce2ee702d2deeb1b462b39bd68db9f9156"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/02",
+   "name": "Terracotta flow",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "02",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.52,
+      0.46
+     ],
+     "avif": {
+      "file": "abstract-02-terracotta-flow-5120x2880.avif",
+      "bytes": 502647,
+      "sha256": "6ccbc6aaa2d1775a214d76d2414bd98897f3a91195a998b550831e1b94217768"
+     },
+     "jpg": {
+      "file": "abstract-02-terracotta-flow-5120x2880.jpg",
+      "bytes": 2473463,
+      "sha256": "4c40be45078a1617a17c62b2a0c026a0d844a012f8df863da86f3026acee03cb"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.6,
+      0.43
+     ],
+     "avif": {
+      "file": "abstract-02-terracotta-flow-5120x2194.avif",
+      "bytes": 390416,
+      "sha256": "03a19a7f7f4f6c0ee701a1c0658a49258138106da658e4e175f7ef87ae982481"
+     },
+     "jpg": {
+      "file": "abstract-02-terracotta-flow-5120x2194.jpg",
+      "bytes": 1876401,
+      "sha256": "1e367e2534f63726a638036d816bd642a8d93abafe8129fdbd340f52f3a673a2"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/03",
+   "name": "Paper suns",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "03",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.8
+     ],
+     "avif": {
+      "file": "abstract-03-paper-suns-5120x2880.avif",
+      "bytes": 459488,
+      "sha256": "5d9b897c8f168487fd997bcd11f6c35d8ab1561e09ffd44d9bdae901c09b16e7"
+     },
+     "jpg": {
+      "file": "abstract-03-paper-suns-5120x2880.jpg",
+      "bytes": 2324464,
+      "sha256": "2099bc65a3f57debaa4bf03c47ba30318822ae4c584c91f9128cee33f931bca7"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.79
+     ],
+     "avif": {
+      "file": "abstract-03-paper-suns-5120x2194.avif",
+      "bytes": 365748,
+      "sha256": "6b058d42e701b058a03244fcd40b2815019a3df24e9d41ef7302f65a7bd0c3bb"
+     },
+     "jpg": {
+      "file": "abstract-03-paper-suns-5120x2194.jpg",
+      "bytes": 1799106,
+      "sha256": "58053ca639157b017fcacbcbec7a38a9748aa35e90b4721e8e05f28d67a87cd5"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/04",
+   "name": "Copper flow",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "04",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.49,
+      0.4
+     ],
+     "avif": {
+      "file": "abstract-04-copper-flow-5120x2880.avif",
+      "bytes": 514180,
+      "sha256": "919db655798620cc0ddacc6246cc334e60ed9f9dbbf3c6fcf076674b93fedab1"
+     },
+     "jpg": {
+      "file": "abstract-04-copper-flow-5120x2880.jpg",
+      "bytes": 2613093,
+      "sha256": "6dfe31cc7e0db340b4029699560a70c0388f77a9119a53f7871b92daec469954"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.47,
+      0.45
+     ],
+     "avif": {
+      "file": "abstract-04-copper-flow-5120x2194.avif",
+      "bytes": 415561,
+      "sha256": "4975788d0cdff175ab1f1d90d2a7fe83621d7697e545d4fb4094224329d566e5"
+     },
+     "jpg": {
+      "file": "abstract-04-copper-flow-5120x2194.jpg",
+      "bytes": 2027379,
+      "sha256": "4f6e4f3a5bd00c8a21fdc2fcf171696cfc85651d8ca3bc87273d59d459cc3fe0"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/05",
+   "name": "Ember",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "05",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.47,
+      0.8
+     ],
+     "avif": {
+      "file": "abstract-05-ember-5120x2880.avif",
+      "bytes": 501269,
+      "sha256": "311313c59c504c9c447a8cb204ba3966419c8dca31b646d05883628e6da76abe"
+     },
+     "jpg": {
+      "file": "abstract-05-ember-5120x2880.jpg",
+      "bytes": 2401998,
+      "sha256": "2cfd0d38a985d484e04d1bc9451c1f2746d8805d0d902d9de2e8de710cc802ad"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.52
+     ],
+     "avif": {
+      "file": "abstract-05-ember-5120x2194.avif",
+      "bytes": 388317,
+      "sha256": "f8bf0e7cad016e7e8100f1854a24c231f89875d9f433814996ec33dad989d748"
+     },
+     "jpg": {
+      "file": "abstract-05-ember-5120x2194.jpg",
+      "bytes": 1835155,
+      "sha256": "fcc3e176a89a7258d95075dbe0a4607039bab0f973758a7b17514abeba7fac09"
+     }
+    }
+   }
+  },
+  {
+   "id": "abstract/06",
+   "name": "Contours",
+   "set": "abstract",
+   "setName": "Abstract",
+   "number": "06",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.46,
+      0.57
+     ],
+     "avif": {
+      "file": "abstract-06-contours-5120x2880.avif",
+      "bytes": 645990,
+      "sha256": "c8061359ffc7a1f3a51b6506a31a4f3aa327709deecb14490e408d1fb17e84f4"
+     },
+     "jpg": {
+      "file": "abstract-06-contours-5120x2880.jpg",
+      "bytes": 2991413,
+      "sha256": "901da594ca897f35e8fbf8df9efc6412fd2539c825f318276103510faf42073e"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.48,
+      0.5
+     ],
+     "avif": {
+      "file": "abstract-06-contours-5120x2194.avif",
+      "bytes": 508915,
+      "sha256": "baf866c8b86bc6828df5851ebfd0b74829c0967972fb358d87bb0ec59e8e27bc"
+     },
+     "jpg": {
+      "file": "abstract-06-contours-5120x2194.jpg",
+      "bytes": 2322452,
+      "sha256": "a31bd29224b6cf32f5e712256f3c38a69446ab75e4c45159967cc1ae5d60522b"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/01",
+   "name": "Pebble",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "01",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.44,
+      0.32
+     ],
+     "avif": {
+      "file": "glass-01-pebble-5120x2880.avif",
+      "bytes": 475331,
+      "sha256": "3c9d2c8a785146c3f67546e77e77e8464c5b2c6eadff625ca717d541966d2420"
+     },
+     "jpg": {
+      "file": "glass-01-pebble-5120x2880.jpg",
+      "bytes": 2360191,
+      "sha256": "d2bc4ed6250b43aa0a020f4413c25d330310132bbc51caf63060b411e66962c1"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.45,
+      0.42
+     ],
+     "avif": {
+      "file": "glass-01-pebble-5120x2194.avif",
+      "bytes": 367987,
+      "sha256": "6ec775d07694ad1a809fec177b9038fe9afbc1a6302268d9151734172bee6759"
+     },
+     "jpg": {
+      "file": "glass-01-pebble-5120x2194.jpg",
+      "bytes": 1809048,
+      "sha256": "d59a8efa958d6d79b51fd51be7862ed48d9690e5c1cc34d9e6b722f99f15d22c"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/02",
+   "name": "Drops",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "02",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.2,
+      0.5
+     ],
+     "avif": {
+      "file": "glass-02-drops-5120x2880.avif",
+      "bytes": 523949,
+      "sha256": "5ce51127c000ccd7dfa49c39927aabeefa22d785d3cdfb9b8ef1492cea3a3748"
+     },
+     "jpg": {
+      "file": "glass-02-drops-5120x2880.jpg",
+      "bytes": 2464456,
+      "sha256": "678c7036d9509ec2a77a6a1f6ca4611ff89175db54c0bb478d24a2d59afaeac6"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.22,
+      0.44
+     ],
+     "avif": {
+      "file": "glass-02-drops-5120x2194.avif",
+      "bytes": 407817,
+      "sha256": "fdfb4b947d69ce33623cbc2938f74992d04b158161e337bc56fd07d5bf7d0234"
+     },
+     "jpg": {
+      "file": "glass-02-drops-5120x2194.jpg",
+      "bytes": 1886827,
+      "sha256": "c075ecedd5ffdfc509dcf4b7b8712617d7800ee359d08afb08cdf3a101a0011b"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/03",
+   "name": "Lens",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "03",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.58,
+      0.51
+     ],
+     "avif": {
+      "file": "glass-03-lens-5120x2880.avif",
+      "bytes": 494133,
+      "sha256": "f5eb4e19b563918859167b67f2fca353ed421375fd6599263a06e6366ef3e8f0"
+     },
+     "jpg": {
+      "file": "glass-03-lens-5120x2880.jpg",
+      "bytes": 2459039,
+      "sha256": "b7b44b0d4c62c6b3f68dc632242b08c1f9c1f85fffe6776542cd2cc710548c0e"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.59,
+      0.49
+     ],
+     "avif": {
+      "file": "glass-03-lens-5120x2194.avif",
+      "bytes": 391954,
+      "sha256": "01d590ede4d264088b1111be37c5ef006549ddc32560d2bbee1f69004476a443"
+     },
+     "jpg": {
+      "file": "glass-03-lens-5120x2194.jpg",
+      "bytes": 1897179,
+      "sha256": "2065547477af3121678f50ee87137cb4f2e913387e4e0206f162d250797e2ed3"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/04",
+   "name": "Ring",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "04",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.66,
+      0.54
+     ],
+     "avif": {
+      "file": "glass-04-ring-5120x2880.avif",
+      "bytes": 486611,
+      "sha256": "72e739db7d5dabb9d01c8d755bad2e3753016df63a9ee89713232480e6bf5627"
+     },
+     "jpg": {
+      "file": "glass-04-ring-5120x2880.jpg",
+      "bytes": 2394229,
+      "sha256": "6808ebba3df2d8beb5c757e1a864038868c1510f334d9db3475d0d6ae3a8af23"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.7,
+      0.57
+     ],
+     "avif": {
+      "file": "glass-04-ring-5120x2194.avif",
+      "bytes": 379148,
+      "sha256": "92e0050612b41fb41e34f18222774808055f291b21f77f184a82471e293de44b"
+     },
+     "jpg": {
+      "file": "glass-04-ring-5120x2194.jpg",
+      "bytes": 1840896,
+      "sha256": "4260f20e56fcd019080635956a1b44351fcef8e9112fe5c75bcb5d6579f7327a"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/05",
+   "name": "Fluted",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "05",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.6,
+      0.45
+     ],
+     "avif": {
+      "file": "glass-05-fluted-5120x2880.avif",
+      "bytes": 572957,
+      "sha256": "8c45c353d0bcccb7d3d32bb1b2896b9cf426130687feebe18326b23189c272fd"
+     },
+     "jpg": {
+      "file": "glass-05-fluted-5120x2880.jpg",
+      "bytes": 2683845,
+      "sha256": "8a7bce67696285362d4d5a5620c5752fab260a6c2a660b80058ac011eec20f3b"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.75,
+      0.38
+     ],
+     "avif": {
+      "file": "glass-05-fluted-5120x2194.avif",
+      "bytes": 447571,
+      "sha256": "22a55e99a86b4ebf63694b2786f23ea30314b2e193ae99de4be78ab4718c6a5b"
+     },
+     "jpg": {
+      "file": "glass-05-fluted-5120x2194.jpg",
+      "bytes": 2037976,
+      "sha256": "6d698e14c8bd2f56d31744657dd66299762784de7acd807c121c7feda8b6c4bc"
+     }
+    }
+   }
+  },
+  {
+   "id": "glass/06",
+   "name": "Window light",
+   "set": "glass",
+   "setName": "Studio glass",
+   "number": "06",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.33,
+      0.42
+     ],
+     "avif": {
+      "file": "glass-06-window-light-5120x2880.avif",
+      "bytes": 494775,
+      "sha256": "0c95a4c630ce0d00c780ed503888d3abe59c3c5274b9d78ea5a57930e8d6b60f"
+     },
+     "jpg": {
+      "file": "glass-06-window-light-5120x2880.jpg",
+      "bytes": 2409225,
+      "sha256": "1a204839d0b150b93902dac799ffc1e76aa292d421131ab8cfd0f0292abe1867"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.31,
+      0.51
+     ],
+     "avif": {
+      "file": "glass-06-window-light-5120x2194.avif",
+      "bytes": 371020,
+      "sha256": "77f56ac5a88f622d47f1d0d2fa1e5eb584d414d39c0730fe2b6d3b2bbe9a3f51"
+     },
+     "jpg": {
+      "file": "glass-06-window-light-5120x2194.jpg",
+      "bytes": 1825066,
+      "sha256": "e6c17f662341eadb910d16ba8d9fb2852ea4ab1384a0e874290b5b515f8c2322"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/01",
+   "name": "Alpine dawn",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "01",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.51,
+      0.8
+     ],
+     "avif": {
+      "file": "nature-01-alpine-dawn-5120x2880.avif",
+      "bytes": 520909,
+      "sha256": "48a9742077a6cf649b25bc3eedad77dfbb1a8869f421e18f2e718659be3402e8"
+     },
+     "jpg": {
+      "file": "nature-01-alpine-dawn-5120x2880.jpg",
+      "bytes": 2457583,
+      "sha256": "d4c8ea141a2b98505daf68a5ea40803303a596bc3350fd1bf7ef5f406c4a57f2"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.58,
+      0.49
+     ],
+     "avif": {
+      "file": "nature-01-alpine-dawn-5120x2194.avif",
+      "bytes": 415548,
+      "sha256": "bee3c0c4235a7be760fd3ae3f8b4bd16860061f07c567c4433a0a7d55b11d825"
+     },
+     "jpg": {
+      "file": "nature-01-alpine-dawn-5120x2194.jpg",
+      "bytes": 1910719,
+      "sha256": "bfffc08777359f5144c380471a269594610f5cf475297c797a5526264a201231"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/02",
+   "name": "Dunes",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "02",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.31,
+      0.42
+     ],
+     "avif": {
+      "file": "nature-02-dunes-5120x2880.avif",
+      "bytes": 487855,
+      "sha256": "0adeba02d58c8a8146c907306e2171db6a7d1657386ac12c363b5788e5a6b65f"
+     },
+     "jpg": {
+      "file": "nature-02-dunes-5120x2880.jpg",
+      "bytes": 2370468,
+      "sha256": "5323c108d0b767d97c60eb2ca6a5a7056acbf65011b614f9ef68ab9546c82b98"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.29,
+      0.2
+     ],
+     "avif": {
+      "file": "nature-02-dunes-5120x2194.avif",
+      "bytes": 387363,
+      "sha256": "5a0fb335bb2848f186b25b865a58bf7ff31bdccecc555d4a4f7a385d82cb5532"
+     },
+     "jpg": {
+      "file": "nature-02-dunes-5120x2194.jpg",
+      "bytes": 1836185,
+      "sha256": "e60b2cbfcdaa8d6125fb3d770894ad1df66a5d18e3db5ce21e2b2cc96e4345dd"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/03",
+   "name": "Pine mist",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "03",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.75
+     ],
+     "avif": {
+      "file": "nature-03-pine-mist-5120x2880.avif",
+      "bytes": 639736,
+      "sha256": "a78a97cb4a876a1ce282c691dace15600eaddc0d99a15c0df6553d98ae228aac"
+     },
+     "jpg": {
+      "file": "nature-03-pine-mist-5120x2880.jpg",
+      "bytes": 2688171,
+      "sha256": "880b6f37c0e74101a2a4d1e67ab51803f1905e81f8a8e0c43192c05eebd52ba0"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.6
+     ],
+     "avif": {
+      "file": "nature-03-pine-mist-5120x2194.avif",
+      "bytes": 541256,
+      "sha256": "75b5f2c0b62cc725252d9d27beb99da7a0f8f8b10082b447c9a0a644378cdbf0"
+     },
+     "jpg": {
+      "file": "nature-03-pine-mist-5120x2194.jpg",
+      "bytes": 2144519,
+      "sha256": "ee54a349fae92e6d6e8e7411a24d3008cf7950f5cc25cbb0947327a3820d06f3"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/04",
+   "name": "Still lake",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "04",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.45,
+      0.53
+     ],
+     "avif": {
+      "file": "nature-04-still-lake-5120x2880.avif",
+      "bytes": 543583,
+      "sha256": "fc6f6d139c49e5e3467ea7b99050047e1f16f464a2d777e6fe32283666584167"
+     },
+     "jpg": {
+      "file": "nature-04-still-lake-5120x2880.jpg",
+      "bytes": 2519855,
+      "sha256": "444e9e7b7102a94e3ef07453580b419eea7fc41297524265932811be57bd3316"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.46,
+      0.47
+     ],
+     "avif": {
+      "file": "nature-04-still-lake-5120x2194.avif",
+      "bytes": 427019,
+      "sha256": "fc276fb4e11074d6c79a814dacf7e0551264edd604c6e02ecf0fac0e0cd77d67"
+     },
+     "jpg": {
+      "file": "nature-04-still-lake-5120x2194.jpg",
+      "bytes": 1926355,
+      "sha256": "62d76f2459dfc27a5a991fa989448aba6b48a4c1d52032a8f87a9f7574773392"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/05",
+   "name": "Open sea",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "05",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.48,
+      0.8
+     ],
+     "avif": {
+      "file": "nature-05-open-sea-5120x2880.avif",
+      "bytes": 554771,
+      "sha256": "4b26d0d59bcf02ce9dd1c92c7a47a49bd571ea219ccfa4628fbbbb9096bb2892"
+     },
+     "jpg": {
+      "file": "nature-05-open-sea-5120x2880.jpg",
+      "bytes": 2646834,
+      "sha256": "bf1d473f875a19f8ed20ce0524cace44b719bb7e61743a52aa9d9bc237d4a24d"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.57,
+      0.25
+     ],
+     "avif": {
+      "file": "nature-05-open-sea-5120x2194.avif",
+      "bytes": 444960,
+      "sha256": "3581d5a00d3ee230d37611b48276370fa15df1d8b3e4297837764039cbfd6aed"
+     },
+     "jpg": {
+      "file": "nature-05-open-sea-5120x2194.jpg",
+      "bytes": 2096090,
+      "sha256": "bf404dc4f375b36e9a9960dc881367510f5c1fc790c11f02fa8072d00b86f028"
+     }
+    }
+   }
+  },
+  {
+   "id": "nature/06",
+   "name": "Aurora",
+   "set": "nature",
+   "setName": "Nature",
+   "number": "06",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.55,
+      0.38
+     ],
+     "avif": {
+      "file": "nature-06-aurora-5120x2880.avif",
+      "bytes": 508048,
+      "sha256": "5cc74328af1f64850435b868554eef857c0637d84ab68ce1b8d30ae2f460cfdc"
+     },
+     "jpg": {
+      "file": "nature-06-aurora-5120x2880.jpg",
+      "bytes": 2503611,
+      "sha256": "250ccc3380f046d766d027b65bcf349338ab287b0e29dc8879b6bf1d47e43886"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.56,
+      0.51
+     ],
+     "avif": {
+      "file": "nature-06-aurora-5120x2194.avif",
+      "bytes": 401285,
+      "sha256": "cb15fe6a1843a8394ab55df04ff46ef90274cbba358d08ccaef82bb2e98c7b13"
+     },
+     "jpg": {
+      "file": "nature-06-aurora-5120x2194.jpg",
+      "bytes": 1945184,
+      "sha256": "3dfe74590cb9ad35fe3b7d450e80d23f06338a808cef4b0724b9e6f2ed231615"
+     }
+    }
+   }
+  },
+  {
+   "id": "cities/01",
+   "name": "Dusk skyline",
+   "set": "cities",
+   "setName": "Cities",
+   "number": "01",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.62,
+      0.51
+     ],
+     "avif": {
+      "file": "cities-01-dusk-skyline-5120x2880.avif",
+      "bytes": 726658,
+      "sha256": "b7c510492e5db82b8c4c0df28339048816b2aba2e6bb6bfe9d0078c031f1e9a2"
+     },
+     "jpg": {
+      "file": "cities-01-dusk-skyline-5120x2880.jpg",
+      "bytes": 2933248,
+      "sha256": "6b11e2350f41748b286af18cbf8bc5624d9a3c2f4ac460736a64fbc233820c52"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.61,
+      0.47
+     ],
+     "avif": {
+      "file": "cities-01-dusk-skyline-5120x2194.avif",
+      "bytes": 569541,
+      "sha256": "42fbafa929927aea0814f6346c1055c2afdecc67aaf5b4bb8edb2f6ccd7213e1"
+     },
+     "jpg": {
+      "file": "cities-01-dusk-skyline-5120x2194.jpg",
+      "bytes": 2297253,
+      "sha256": "032d3659cdb584d1fe7a0c627d2f559fdd82388ce3e30a42fe3d766ec20117c8"
+     }
+    }
+   }
+  },
+  {
+   "id": "cities/03",
+   "name": "Fog towers",
+   "set": "cities",
+   "setName": "Cities",
+   "number": "03",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.53,
+      0.4
+     ],
+     "avif": {
+      "file": "cities-03-fog-towers-5120x2880.avif",
+      "bytes": 524702,
+      "sha256": "1c517d7d8bcc95bb47b5134d3377143edc9bbf8fada1a82c5b0b8a610cda53d3"
+     },
+     "jpg": {
+      "file": "cities-03-fog-towers-5120x2880.jpg",
+      "bytes": 2489930,
+      "sha256": "d30ec90b9109155a3d8b65e551b5bf3100be79ed094875c59b54fc22966f9328"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.54,
+      0.51
+     ],
+     "avif": {
+      "file": "cities-03-fog-towers-5120x2194.avif",
+      "bytes": 416739,
+      "sha256": "86df8e2bcd4da734e085415aba6e4b10e86deed23216c6582aa721123b148654"
+     },
+     "jpg": {
+      "file": "cities-03-fog-towers-5120x2194.jpg",
+      "bytes": 1935511,
+      "sha256": "a901291e3f0253e9a0a3ebfc1fba54775b9539eac33cb6bf1e7d18695a050c56"
+     }
+    }
+   }
+  },
+  {
+   "id": "cities/04",
+   "name": "Sunrise",
+   "set": "cities",
+   "setName": "Cities",
+   "number": "04",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.45,
+      0.71
+     ],
+     "avif": {
+      "file": "cities-04-sunrise-5120x2880.avif",
+      "bytes": 544708,
+      "sha256": "86b2052cafa38d02bb9a4fa568313d2a600717754a3f49db35c607892d630d1e"
+     },
+     "jpg": {
+      "file": "cities-04-sunrise-5120x2880.jpg",
+      "bytes": 2557477,
+      "sha256": "de59bedaf97c11660af43129aa17b6691eeea2dc7f79dd35d5fa0a9fb9b4a974"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.43,
+      0.55
+     ],
+     "avif": {
+      "file": "cities-04-sunrise-5120x2194.avif",
+      "bytes": 429767,
+      "sha256": "1c77f5574fa24d39181f81e63a948bcaf4fea36f905973e2e747577bc8ea65c0"
+     },
+     "jpg": {
+      "file": "cities-04-sunrise-5120x2194.jpg",
+      "bytes": 1986522,
+      "sha256": "cc8d6884cb991cd2b545437a0f5fa8c71a9a0df8dc4ccdfa1c70e8c3cb563213"
+     }
+    }
+   }
+  },
+  {
+   "id": "cities/05",
+   "name": "Bridge at dusk",
+   "set": "cities",
+   "setName": "Cities",
+   "number": "05",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.33,
+      0.6
+     ],
+     "avif": {
+      "file": "cities-05-bridge-at-dusk-5120x2880.avif",
+      "bytes": 628861,
+      "sha256": "b4eafed6568ae7ecea6cc8aef5ae6aa7a32c7e2692f22e202a117474cb4f4e19"
+     },
+     "jpg": {
+      "file": "cities-05-bridge-at-dusk-5120x2880.jpg",
+      "bytes": 2819473,
+      "sha256": "22d9eec302fbe3540bde7051088bb09f8442298f2dfbb2d2ea0f51fe37ad3a08"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.34,
+      0.49
+     ],
+     "avif": {
+      "file": "cities-05-bridge-at-dusk-5120x2194.avif",
+      "bytes": 510649,
+      "sha256": "7e791eea6addc337d154ccd2767ad6ae816f3320caaeb0c47f4d8def76f84e30"
+     },
+     "jpg": {
+      "file": "cities-05-bridge-at-dusk-5120x2194.jpg",
+      "bytes": 2236043,
+      "sha256": "deb2f15048fa0464f17169194ace82839c8127c4f3a1cf3ba6ae35244bb142fd"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/01",
+   "name": "Nebula",
+   "set": "space",
+   "setName": "Space",
+   "number": "01",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.32,
+      0.32
+     ],
+     "avif": {
+      "file": "space-01-nebula-5120x2880.avif",
+      "bytes": 479242,
+      "sha256": "1838cc80932c7cb231ef1103f742b6c33d1bceb2d77323a6c8e0f27a017070d5"
+     },
+     "jpg": {
+      "file": "space-01-nebula-5120x2880.jpg",
+      "bytes": 2400549,
+      "sha256": "36bd0b4d3a4d92645e7151de738df7b91dd4a40fc99084b4e5916c4c0d742f75"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.21,
+      0.3
+     ],
+     "avif": {
+      "file": "space-01-nebula-5120x2194.avif",
+      "bytes": 383178,
+      "sha256": "02b82ae263879fd1d355286c693965a415943d9583f6da1ae3cf28be9a1411d2"
+     },
+     "jpg": {
+      "file": "space-01-nebula-5120x2194.jpg",
+      "bytes": 1862203,
+      "sha256": "1b2c1440558cad7c415a24f044d8bb2efca76a90eab685173a710d0c080b5c17"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/02",
+   "name": "Planet rise",
+   "set": "space",
+   "setName": "Space",
+   "number": "02",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.77
+     ],
+     "avif": {
+      "file": "space-02-planet-rise-5120x2880.avif",
+      "bytes": 407744,
+      "sha256": "044259ff154731e4ef2218a16836187e26de64ea35636ab4d17f0b135244c2d4"
+     },
+     "jpg": {
+      "file": "space-02-planet-rise-5120x2880.jpg",
+      "bytes": 2245068,
+      "sha256": "7c5fc074280b457d062943a2b7bfd640e3a667e825f59310877ae4afe4df69f5"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.49,
+      0.69
+     ],
+     "avif": {
+      "file": "space-02-planet-rise-5120x2194.avif",
+      "bytes": 339604,
+      "sha256": "cb4dac972a7556511edbd96f0054e9e0d4cafe8657de457a2ad8c40b11e3e1ea"
+     },
+     "jpg": {
+      "file": "space-02-planet-rise-5120x2194.jpg",
+      "bytes": 1774498,
+      "sha256": "bb3d75fc6c3ecb372c061968c93828dbf080fc48d51e0d96a513ee8877504e0d"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/03",
+   "name": "Milky Way",
+   "set": "space",
+   "setName": "Space",
+   "number": "03",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.37,
+      0.46
+     ],
+     "avif": {
+      "file": "space-03-milky-way-5120x2880.avif",
+      "bytes": 483275,
+      "sha256": "cb82112f4e0b388d5fa106b59b51ec5755d3ceb9bed40c35ec6629ebb045cc62"
+     },
+     "jpg": {
+      "file": "space-03-milky-way-5120x2880.jpg",
+      "bytes": 2334488,
+      "sha256": "391eb0c007b40de671a475f2caf616013fad818d479cc000635250817baba7dc"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.3,
+      0.42
+     ],
+     "avif": {
+      "file": "space-03-milky-way-5120x2194.avif",
+      "bytes": 380153,
+      "sha256": "c5af6cb7782bffe68f8dee06c43e85840e07405c1b466523aa645faac962f539"
+     },
+     "jpg": {
+      "file": "space-03-milky-way-5120x2194.jpg",
+      "bytes": 1794596,
+      "sha256": "b6f051b256134ac7da469c0e28e9b460daeb468bd35662fdc752a1051c04c604"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/04",
+   "name": "Eclipse",
+   "set": "space",
+   "setName": "Space",
+   "number": "04",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.5
+     ],
+     "avif": {
+      "file": "space-04-eclipse-5120x2880.avif",
+      "bytes": 411785,
+      "sha256": "d43ae5783492a2f33bd37ed09d36a81bea5f707f51963dfc4bc951449a4ccdae"
+     },
+     "jpg": {
+      "file": "space-04-eclipse-5120x2880.jpg",
+      "bytes": 2212782,
+      "sha256": "679241800e9808db7462b2059b0e97f98fca5502c302f8cb2cda7e90f2ec0345"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.5
+     ],
+     "avif": {
+      "file": "space-04-eclipse-5120x2194.avif",
+      "bytes": 321400,
+      "sha256": "f7cb490a1cfc43a68576e720c1a25158a419da496ad91ae21ba5387022c36c05"
+     },
+     "jpg": {
+      "file": "space-04-eclipse-5120x2194.jpg",
+      "bytes": 1693393,
+      "sha256": "2f3c35e67cf63d37e4e33de088f2dcd5cc5f52f164069a1153340d18a78a4e18"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/05",
+   "name": "Ringed planet",
+   "set": "space",
+   "setName": "Space",
+   "number": "05",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.51,
+      0.5
+     ],
+     "avif": {
+      "file": "space-05-ringed-planet-5120x2880.avif",
+      "bytes": 353746,
+      "sha256": "ad2de3417733e67e361972c1411db35129c1dbe47556ec494b4244560d9ba66b"
+     },
+     "jpg": {
+      "file": "space-05-ringed-planet-5120x2880.jpg",
+      "bytes": 2134529,
+      "sha256": "390c2ba1f2cb0469ac05c6dcffb108c7fc645cd1be0a3246381bd79aa2aa9787"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.51,
+      0.46
+     ],
+     "avif": {
+      "file": "space-05-ringed-planet-5120x2194.avif",
+      "bytes": 281485,
+      "sha256": "dbc31c3a2468ff4cf87bc4f50dff57b9fbbad3f1a8f471511b4b21b4136b6144"
+     },
+     "jpg": {
+      "file": "space-05-ringed-planet-5120x2194.jpg",
+      "bytes": 1654349,
+      "sha256": "f614e402fb3c27349fd5c1374568f6e706d50f61ff4772f6f3877b66e117b773"
+     }
+    }
+   }
+  },
+  {
+   "id": "space/06",
+   "name": "Deep field",
+   "set": "space",
+   "setName": "Space",
+   "number": "06",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.48,
+      0.4
+     ],
+     "avif": {
+      "file": "space-06-deep-field-5120x2880.avif",
+      "bytes": 393230,
+      "sha256": "48e0d74a8059151ad97b44413f824b7d278964a48098cdc5f307408ab8e95a0e"
+     },
+     "jpg": {
+      "file": "space-06-deep-field-5120x2880.jpg",
+      "bytes": 2195825,
+      "sha256": "4c703541f2eff4aa9607553d0d5557387bfc6af24753d21dd617667e197777cf"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.48,
+      0.48
+     ],
+     "avif": {
+      "file": "space-06-deep-field-5120x2194.avif",
+      "bytes": 306786,
+      "sha256": "f38855dfde7e8c946725de13c1a578683d74bef26c6de699f3cd484bb749b593"
+     },
+     "jpg": {
+      "file": "space-06-deep-field-5120x2194.jpg",
+      "bytes": 1692941,
+      "sha256": "caa0ff61476fdb35a664b43e165f7bdd29305eabc927935cdc593a5b35b101ef"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/01",
+   "name": "Horizon",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "01",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.8
+     ],
+     "avif": {
+      "file": "minimal-01-horizon-5120x2880.avif",
+      "bytes": 422930,
+      "sha256": "17e578ff666a1cd43328d6f4660049712e07381e64f96abe6e78dff34d48d1c5"
+     },
+     "jpg": {
+      "file": "minimal-01-horizon-5120x2880.jpg",
+      "bytes": 2223768,
+      "sha256": "41b14ae9d1aa35504d1e1f5d694104db2ef2f8ca5445ca78808ffcaf81e16f2f"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.5
+     ],
+     "avif": {
+      "file": "minimal-01-horizon-5120x2194.avif",
+      "bytes": 329259,
+      "sha256": "87e648c88fe4146d81e38ef1ad62b9d28107d6b5ee1425a03c7ebe30088fde88"
+     },
+     "jpg": {
+      "file": "minimal-01-horizon-5120x2194.jpg",
+      "bytes": 1700849,
+      "sha256": "231ba152fe38b54f3e917f17b17f6511cbf1244adbe945e2bdd0e402e7ca5a1a"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/02",
+   "name": "Setting sun",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "02",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.8
+     ],
+     "avif": {
+      "file": "minimal-02-setting-sun-5120x2880.avif",
+      "bytes": 430047,
+      "sha256": "a625e9fc058657d3b2fb846c7f5f728419955e63756fa23d2b74b1d45091476a"
+     },
+     "jpg": {
+      "file": "minimal-02-setting-sun-5120x2880.jpg",
+      "bytes": 2278035,
+      "sha256": "d4fd3bcd1b84980087072c8aad5ca0a12bdf7bf671094714def8b3e7577b1044"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.33
+     ],
+     "avif": {
+      "file": "minimal-02-setting-sun-5120x2194.avif",
+      "bytes": 341901,
+      "sha256": "cb63dff56edc439f61ff4844fd6e00a1ed7bb2dde0c5e2bbebff6eba6c8d1a37"
+     },
+     "jpg": {
+      "file": "minimal-02-setting-sun-5120x2194.jpg",
+      "bytes": 1766597,
+      "sha256": "08bc2989c27c0d6428c862561099d14ca54fbe3a69338fb5dd93f478f4788c09"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/03",
+   "name": "Morning fog",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "03",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.76,
+      0.71
+     ],
+     "avif": {
+      "file": "minimal-03-morning-fog-5120x2880.avif",
+      "bytes": 422842,
+      "sha256": "3bd4c76b652bdd5df4955c72ddbb5c370353560e0544402ea3e67a1e757f90dd"
+     },
+     "jpg": {
+      "file": "minimal-03-morning-fog-5120x2880.jpg",
+      "bytes": 2232109,
+      "sha256": "86529969b9fc04129a3ee28659f46854b620a9b1bc77ee3132d45f01021588eb"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.72,
+      0.63
+     ],
+     "avif": {
+      "file": "minimal-03-morning-fog-5120x2194.avif",
+      "bytes": 326403,
+      "sha256": "935509b943bf1c2dad96350085a53f48695b7bfc849ed63cc8cf4eeed11ba676"
+     },
+     "jpg": {
+      "file": "minimal-03-morning-fog-5120x2194.jpg",
+      "bytes": 1702474,
+      "sha256": "e079236cf9e980cdb273a1ec20b944a62b545bb37d31968547de1789ecf319b6"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/04",
+   "name": "Graphite",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "04",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.2,
+      0.22
+     ],
+     "avif": {
+      "file": "minimal-04-graphite-5120x2880.avif",
+      "bytes": 396407,
+      "sha256": "6736f9ab6dd3a75c162d6dd965b886601b82ef82816c84fe18706d78ea0b8af5"
+     },
+     "jpg": {
+      "file": "minimal-04-graphite-5120x2880.jpg",
+      "bytes": 2172203,
+      "sha256": "3ae22d5a6f2cfcc8264d1601ae6dbac1598edb6d398c60c7beec5fc9a38ecccb"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.2,
+      0.25
+     ],
+     "avif": {
+      "file": "minimal-04-graphite-5120x2194.avif",
+      "bytes": 312220,
+      "sha256": "146eee5edb1270f7ee52629e99d1018301620a85baacda8a57d509a22ff47cf9"
+     },
+     "jpg": {
+      "file": "minimal-04-graphite-5120x2194.jpg",
+      "bytes": 1678222,
+      "sha256": "5fa65a63fd7317a4c5524ff1a81aede45308b19b02055a99ed671c7435c22630"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/05",
+   "name": "Arcs",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "05",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.69
+     ],
+     "avif": {
+      "file": "minimal-05-arcs-5120x2880.avif",
+      "bytes": 490947,
+      "sha256": "98d050fd89cc5fa0e9a1fb71bdf675f3bff3fbb732ce874dbc2756d57d7edf03"
+     },
+     "jpg": {
+      "file": "minimal-05-arcs-5120x2880.jpg",
+      "bytes": 2468766,
+      "sha256": "4c86c631638339a0690809b56baa2048eb3d448a70e25a6cdf3f6403dea81844"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.6
+     ],
+     "avif": {
+      "file": "minimal-05-arcs-5120x2194.avif",
+      "bytes": 408306,
+      "sha256": "f5fdbdc9dcfcdd681c302dce12a3bf49f9a59805cdcfa762657cd3781920150e"
+     },
+     "jpg": {
+      "file": "minimal-05-arcs-5120x2194.jpg",
+      "bytes": 1972950,
+      "sha256": "094d4bbf059c43044d280aefca9bcadc20c1024121c9b62cb9b6008e186961d1"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/06",
+   "name": "Sage wave",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "06",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.8
+     ],
+     "avif": {
+      "file": "minimal-06-sage-wave-5120x2880.avif",
+      "bytes": 483749,
+      "sha256": "7b097d002b31518b82163f427684ec4f9a4b5669b564cf4ea895b937200342fd"
+     },
+     "jpg": {
+      "file": "minimal-06-sage-wave-5120x2880.jpg",
+      "bytes": 2367653,
+      "sha256": "920ff6af29a58db1b4fca48abba8fd1228aee93a4b52b786a7187d5f6c90ba7f"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.5,
+      0.23
+     ],
+     "avif": {
+      "file": "minimal-06-sage-wave-5120x2194.avif",
+      "bytes": 381420,
+      "sha256": "f6bdc28c733b7369de978df5dc97ca6496f6ddbe77092c4715e0cf2f45d19dc2"
+     },
+     "jpg": {
+      "file": "minimal-06-sage-wave-5120x2194.jpg",
+      "bytes": 1819839,
+      "sha256": "400edc8ae4c7601b6873e39933ffb140cb191a3357a6a999c2bae2a7e50c056a"
+     }
+    }
+   }
+  },
+  {
+   "id": "classics/01",
+   "name": "Glass petals",
+   "set": "classics",
+   "setName": "Windows classics",
+   "number": "01",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.42,
+      0.55
+     ],
+     "avif": {
+      "file": "classics-01-glass-petals-5120x2880.avif",
+      "bytes": 315325,
+      "sha256": "692c9bf60b81bd2319c5f51f901e2ce0247acc3cac641bcad338de3dcf447cbf"
+     },
+     "jpg": {
+      "file": "classics-01-glass-petals-5120x2880.jpg",
+      "bytes": 2037260,
+      "sha256": "829a6c1913b4f70a97541cd3bc3432fef9eb1b3d1a8ced0cd67a50ef93950fea"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.4,
+      0.48
+     ],
+     "avif": {
+      "file": "classics-01-glass-petals-5120x2194.avif",
+      "bytes": 275549,
+      "sha256": "428b5baf991637098a7647aac9e97cdef832d4e197fec3a00462d1d786b54122"
+     },
+     "jpg": {
+      "file": "classics-01-glass-petals-5120x2194.jpg",
+      "bytes": 1636110,
+      "sha256": "3a747ceda9e01de892a041afe48de9af500d1822346e9039ba51ca7adae645b8"
+     }
+    }
+   }
+  },
+  {
+   "id": "classics/02",
+   "name": "Glass petals light",
+   "set": "classics",
+   "setName": "Windows classics",
+   "number": "02",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.4,
+      0.79
+     ],
+     "avif": {
+      "file": "classics-02-glass-petals-light-5120x2880.avif",
+      "bytes": 119008,
+      "sha256": "1004e381a61bc33e582818b92f31c2ce273cc5ac21bc814fe431db1609ed1e6b"
+     },
+     "jpg": {
+      "file": "classics-02-glass-petals-light-5120x2880.jpg",
+      "bytes": 1612595,
+      "sha256": "edc220f701e9c86e6100a99c2b89ba3b0e606dc10348ac13a0ad5b4d444dcbee"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.38,
+      0.74
+     ],
+     "avif": {
+      "file": "classics-02-glass-petals-light-5120x2194.avif",
+      "bytes": 109154,
+      "sha256": "7cd2887c9ab8cf93ca1a9a1d5513d7a3765a0d0061d0985f2340e8503f6cf157"
+     },
+     "jpg": {
+      "file": "classics-02-glass-petals-light-5120x2194.jpg",
+      "bytes": 1280864,
+      "sha256": "18b61607e743723e6a3ae54607b0ee4ba04f2dc6534fbd69c3424e6a07ac00dd"
+     }
+    }
+   }
+  },
+  {
+   "id": "classics/03",
+   "name": "Blue window",
+   "set": "classics",
+   "setName": "Windows classics",
+   "number": "03",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.21,
+      0.36
+     ],
+     "avif": {
+      "file": "classics-03-blue-window-5120x2880.avif",
+      "bytes": 192460,
+      "sha256": "f4ccca90dfeab364f116079d83ecfb9a32ceaa6ce473e602c330c4052fce4767"
+     },
+     "jpg": {
+      "file": "classics-03-blue-window-5120x2880.jpg",
+      "bytes": 1741054,
+      "sha256": "a71610f8cec0083c88e8bd70d898d2457c5ad5bc3b6b1d38d6b64ca6472514b3"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.2,
+      0.41
+     ],
+     "avif": {
+      "file": "classics-03-blue-window-5120x2194.avif",
+      "bytes": 140502,
+      "sha256": "2d2338f658ba6f6ec2812da4d9f9c689dc49a992c298033b8bbcb45211010fac"
+     },
+     "jpg": {
+      "file": "classics-03-blue-window-5120x2194.jpg",
+      "bytes": 1321294,
+      "sha256": "b813e1190b7cfa58c9ffe7af18bd60127f50fcf26145697a8a34d43656e6915f"
+     }
+    }
+   }
+  },
+  {
+   "id": "focus/sage-stones",
+   "name": "Sage stones",
+   "set": "focus",
+   "setName": "Focus",
+   "number": "01",
+   "scene": "focus",
+   "tone": "light",
+   "alt": "Two stacked sage-green glass stones on a pale surface.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.76,
+      0.47
+     ],
+     "avif": {
+      "file": "focus-01-sage-stones-5120x2880.avif",
+      "bytes": 43313,
+      "sha256": "752c5ab75ed54271895ebf7a7c0591047d6f70c1fad891504b44a0d2d4ac216c"
+     },
+     "jpg": {
+      "file": "focus-01-sage-stones-5120x2880.jpg",
+      "bytes": 1038124,
+      "sha256": "40ad70611c18e00e7f726c7173e39d7cc4146e523fcedee50e1b8290a417fb87"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.75,
+      0.45
+     ],
+     "avif": {
+      "file": "focus-01-sage-stones-5120x2194.avif",
+      "bytes": 40874,
+      "sha256": "a6304e1dd4397e38db357f625afad12273cc8270fb310b526d6b8362ddaf23d7"
+     },
+     "jpg": {
+      "file": "focus-01-sage-stones-5120x2194.jpg",
+      "bytes": 823718,
+      "sha256": "37aade5903a811c0ce50ddf962245ac770f9e98f1bb9a505e474200abb598ea8"
+     }
+    }
+   }
+  },
+  {
+   "id": "focus/misty-hills",
+   "name": "Misty hills",
+   "set": "focus",
+   "setName": "Focus",
+   "number": "02",
+   "scene": "focus",
+   "tone": "light",
+   "alt": "Sage-green hills fading into morning fog.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.55,
+      0.8
+     ],
+     "avif": {
+      "file": "focus-02-misty-hills-5120x2880.avif",
+      "bytes": 38619,
+      "sha256": "125dc4eb015f44152534389352bb273d2eb4c02e3bad92b0035b431175c6866c"
+     },
+     "jpg": {
+      "file": "focus-02-misty-hills-5120x2880.jpg",
+      "bytes": 1152424,
+      "sha256": "3966ded5619b47f3f94b9c0c41b457ec26767de5ac147ed3b9c127b4248d7c94"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.56,
+      0.8
+     ],
+     "avif": {
+      "file": "focus-02-misty-hills-5120x2194.avif",
+      "bytes": 36006,
+      "sha256": "19fe4541e08df255c4042e212517d028cda4ca29656103ff71a4a7dee82e61fc"
+     },
+     "jpg": {
+      "file": "focus-02-misty-hills-5120x2194.jpg",
+      "bytes": 901813,
+      "sha256": "f1c6ac8f8d0b9b5cca954468a55626f8f51541f0c42a6e63ab7f51e3502ebf4c"
+     }
+    }
+   }
+  },
+  {
+   "id": "focus/morning-wall",
+   "name": "Morning wall",
+   "set": "focus",
+   "setName": "Focus",
+   "number": "03",
+   "scene": "focus",
+   "tone": "light",
+   "alt": "Soft window light falling across a sage limewash wall.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.71
+     ],
+     "avif": {
+      "file": "focus-03-morning-wall-5120x2880.avif",
+      "bytes": 109264,
+      "sha256": "b43c73e797cd6fd924364d759d16ab87aa0ebeaf9b4f2afee1c8b273944f9fba"
+     },
+     "jpg": {
+      "file": "focus-03-morning-wall-5120x2880.jpg",
+      "bytes": 1432952,
+      "sha256": "fe3cdde4f6917b8a99f4d4f72e3fc71c273b16497e9de64161d91b31e80c71f2"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.6
+     ],
+     "avif": {
+      "file": "focus-03-morning-wall-5120x2194.avif",
+      "bytes": 87849,
+      "sha256": "b0851fef0895ce64fc700f349fa11aa84fda0df20933ded75afac1f3db6d5c6a"
+     },
+     "jpg": {
+      "file": "focus-03-morning-wall-5120x2194.jpg",
+      "bytes": 1096977,
+      "sha256": "f3f44935f760441c8b647f32cfdb4a864cee9fd1d299a42bc00cb87d89c96e43"
+     }
+    }
+   }
+  },
+  {
+   "id": "focus/cotton-paper",
+   "name": "Cotton paper",
+   "set": "focus",
+   "setName": "Focus",
+   "number": "04",
+   "scene": "focus",
+   "tone": "light",
+   "alt": "Two sheets of handmade cotton paper with a torn edge.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.69,
+      0.61
+     ],
+     "avif": {
+      "file": "focus-04-cotton-paper-5120x2880.avif",
+      "bytes": 268033,
+      "sha256": "3046f4149b162824a9cacbc33b3c83f85621349852d109a15458179afd87d0bb"
+     },
+     "jpg": {
+      "file": "focus-04-cotton-paper-5120x2880.jpg",
+      "bytes": 1955848,
+      "sha256": "cc7a7dfc5bf17f83340f9c5260c86541f011c02e4101c3bb3138f603d5d9b5b1"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.69,
+      0.52
+     ],
+     "avif": {
+      "file": "focus-04-cotton-paper-5120x2194.avif",
+      "bytes": 256540,
+      "sha256": "53913cad8bd0c42861f9866a50677bb4834dae0563989ff3187332a58936da10"
+     },
+     "jpg": {
+      "file": "focus-04-cotton-paper-5120x2194.jpg",
+      "bytes": 1641365,
+      "sha256": "08bd91ee9bb004239d768a8a8d2b3060c0c753b706348403873cb0527f3e1ce8"
+     }
+    }
+   }
+  },
+  {
+   "id": "focus/waves",
+   "name": "Focus waves",
+   "set": "focus",
+   "setName": "Focus",
+   "number": "05",
+   "scene": "focus",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.65,
+      0.65
+     ],
+     "avif": {
+      "file": "focus-05-focus-waves-5120x2880.avif",
+      "bytes": 452735,
+      "sha256": "ed856e42265391539039d0862737022c5c3de6680edf94cddfb7e6451c5fb7fc"
+     },
+     "jpg": {
+      "file": "focus-05-focus-waves-5120x2880.jpg",
+      "bytes": 2306055,
+      "sha256": "8a237c7a2743aa5616a85a59f72e1738682653b571370dfd5f31402879a53112"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.63,
+      0.46
+     ],
+     "avif": {
+      "file": "focus-05-focus-waves-5120x2194.avif",
+      "bytes": 372054,
+      "sha256": "4ed580aef68a0fb875bf2a080281fb939aabd6d027309ab90167364e257cb188"
+     },
+     "jpg": {
+      "file": "focus-05-focus-waves-5120x2194.jpg",
+      "bytes": 1810753,
+      "sha256": "5c49208f560f718f66b083ca6f5973884194afca41152dd8fcc987119d8a9c65"
+     }
+    }
+   }
+  },
+  {
+   "id": "game/red-blades",
+   "name": "Red blades",
+   "set": "game",
+   "setName": "Game",
+   "number": "01",
+   "scene": "game",
+   "tone": "dark",
+   "alt": "Glowing red glass blades rising from a dark red floor.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.78,
+      0.46
+     ],
+     "avif": {
+      "file": "game-01-red-blades-5120x2880.avif",
+      "bytes": 115744,
+      "sha256": "f4db44e9f8adcd5d6ed8250d8b5d92875a0b736a10323626ba67d614ecf941d1"
+     },
+     "jpg": {
+      "file": "game-01-red-blades-5120x2880.jpg",
+      "bytes": 1493610,
+      "sha256": "94325da21ff359cc389bb000cd9e7cc5253538e924c26118145f61408d1da6f9"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.78,
+      0.47
+     ],
+     "avif": {
+      "file": "game-01-red-blades-5120x2194.avif",
+      "bytes": 103727,
+      "sha256": "c078ac6530a71b3c61930dc13d6bbffe00727b51fae508b9c6484c5393acf250"
+     },
+     "jpg": {
+      "file": "game-01-red-blades-5120x2194.jpg",
+      "bytes": 1215342,
+      "sha256": "028888452aba78744bf3d176a878dd7a82ea3b42d4d807868209048d76431c28"
+     }
+    }
+   }
+  },
+  {
+   "id": "game/neon-rain",
+   "name": "Neon rain",
+   "set": "game",
+   "setName": "Game",
+   "number": "02",
+   "scene": "game",
+   "tone": "dark",
+   "alt": "A rain-soaked street at night with red and magenta reflections.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.74,
+      0.48
+     ],
+     "avif": {
+      "file": "game-02-neon-rain-5120x2880.avif",
+      "bytes": 222397,
+      "sha256": "d7e4da6bc818a983d7ca919e406e56dccb76d9d3ad939d0e4cf51ca45b533786"
+     },
+     "jpg": {
+      "file": "game-02-neon-rain-5120x2880.jpg",
+      "bytes": 1806122,
+      "sha256": "79403e6731ed27f27a497b34148ff403269d58f985ba90bcf445758904a77778"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.73,
+      0.46
+     ],
+     "avif": {
+      "file": "game-02-neon-rain-5120x2194.avif",
+      "bytes": 192211,
+      "sha256": "cae846e87a30bcc6f45249612e82e69f36bd0fcb1e2157116865e551017b3bc0"
+     },
+     "jpg": {
+      "file": "game-02-neon-rain-5120x2194.jpg",
+      "bytes": 1464114,
+      "sha256": "c213dc147da6cea37cf41722ee6931a614ab74261c3989ab69be886e02fe3d25"
+     }
+    }
+   }
+  },
+  {
+   "id": "game/red-strokes",
+   "name": "Red strokes",
+   "set": "game",
+   "setName": "Game",
+   "number": "03",
+   "scene": "game",
+   "tone": "dark",
+   "alt": "Three thick brushstrokes of red, coral and orange on black.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.67,
+      0.7
+     ],
+     "avif": {
+      "file": "game-03-red-strokes-5120x2880.avif",
+      "bytes": 711611,
+      "sha256": "00b3c30aa94fa52f530af8677d4e20457316e0a94057febe1064abf1c1660faf"
+     },
+     "jpg": {
+      "file": "game-03-red-strokes-5120x2880.jpg",
+      "bytes": 3115578,
+      "sha256": "56a729f6dcab4596078438a2b0e6adadfc1da38fc5bbb60b92a44f494998f496"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.66,
+      0.61
+     ],
+     "avif": {
+      "file": "game-03-red-strokes-5120x2194.avif",
+      "bytes": 588563,
+      "sha256": "70494a837657fae1c14ccdc19a976074f398551f4aad5dec3546de6ff66b875c"
+     },
+     "jpg": {
+      "file": "game-03-red-strokes-5120x2194.jpg",
+      "bytes": 2524997,
+      "sha256": "2e0bdde55a63d696490750c00848495f38c67910b57437386ae893166e535f01"
+     }
+    }
+   }
+  },
+  {
+   "id": "game/red-horizon",
+   "name": "Red horizon",
+   "set": "game",
+   "setName": "Game",
+   "number": "04",
+   "scene": "game",
+   "tone": "dark",
+   "alt": "Dark rock spires against a glowing red horizon.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.71,
+      0.6
+     ],
+     "avif": {
+      "file": "game-04-red-horizon-5120x2880.avif",
+      "bytes": 125421,
+      "sha256": "cce9cd183983dc97d26d2a0f0f0edaf2d89118b21bfaa79685bd187cc0c6c6c3"
+     },
+     "jpg": {
+      "file": "game-04-red-horizon-5120x2880.jpg",
+      "bytes": 1557023,
+      "sha256": "8e7f811f6717b6a28a0f1c551fdca47414d063214988b4557255c4e304af7411"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.72,
+      0.52
+     ],
+     "avif": {
+      "file": "game-04-red-horizon-5120x2194.avif",
+      "bytes": 117310,
+      "sha256": "2bf595c580449df384b3842a51ee9104ec841964c5c46cd7197dd0facfcb3c8a"
+     },
+     "jpg": {
+      "file": "game-04-red-horizon-5120x2194.jpg",
+      "bytes": 1277271,
+      "sha256": "6d8a379ab6f3edf96af271425aa66edc99030400eefcb5896a39121ba5942768"
+     }
+    }
+   }
+  },
+  {
+   "id": "game/waves",
+   "name": "Game waves",
+   "set": "game",
+   "setName": "Game",
+   "number": "05",
+   "scene": "game",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.49,
+      0.71
+     ],
+     "avif": {
+      "file": "game-05-game-waves-5120x2880.avif",
+      "bytes": 469252,
+      "sha256": "4431e3638232ef763557148d22d435e9d8c04d05320acacc790c9082fa7a9a6d"
+     },
+     "jpg": {
+      "file": "game-05-game-waves-5120x2880.jpg",
+      "bytes": 2353212,
+      "sha256": "59cbac6d06fc96337ca8f7afb1163048d6fbd365b3f21ad6d2b15cdf3b80ac90"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.27,
+      0.29
+     ],
+     "avif": {
+      "file": "game-05-game-waves-5120x2194.avif",
+      "bytes": 382907,
+      "sha256": "620d8fec3c04c5fd41adb9f9667c1345d05137e927f109bcfc703209d2b7b65f"
+     },
+     "jpg": {
+      "file": "game-05-game-waves-5120x2194.jpg",
+      "bytes": 1846678,
+      "sha256": "e77d50716e7a8cdd1b24f5fce633407a24382c5460ee3f7325ea6402efd5ef96"
+     }
+    }
+   }
+  },
+  {
+   "id": "stream/lime-discs",
+   "name": "Lime discs",
+   "set": "stream",
+   "setName": "Stream",
+   "number": "01",
+   "scene": "stream",
+   "tone": "dark",
+   "alt": "A row of lime and teal glass discs receding into green light.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.41,
+      0.46
+     ],
+     "avif": {
+      "file": "stream-01-lime-discs-5120x2880.avif",
+      "bytes": 151234,
+      "sha256": "aa7c90f3e9cc1b219036ce924bbc8abdecb9742511b1f6ad2c02d0694f2ab2b8"
+     },
+     "jpg": {
+      "file": "stream-01-lime-discs-5120x2880.jpg",
+      "bytes": 1558653,
+      "sha256": "9702fb00ca7d3aebda0bc61a0f677f20ae76a39f4d464ef9b03206749679ba86"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.42,
+      0.53
+     ],
+     "avif": {
+      "file": "stream-01-lime-discs-5120x2194.avif",
+      "bytes": 144073,
+      "sha256": "bf8b3bed7f06c054e62ca5e19a39ee74b3edd9b3012acd7e991c23a442f36793"
+     },
+     "jpg": {
+      "file": "stream-01-lime-discs-5120x2194.jpg",
+      "bytes": 1299300,
+      "sha256": "38d60baa21c66ca86dbaa3fe25900bcc8821c92c0a8a8a25a82664bcafbc4a40"
+     }
+    }
+   }
+  },
+  {
+   "id": "stream/lime-silk",
+   "name": "Lime silk",
+   "set": "stream",
+   "setName": "Stream",
+   "number": "02",
+   "scene": "stream",
+   "tone": "dark",
+   "alt": "Lime and teal light washing over dark folded fabric.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.63
+     ],
+     "avif": {
+      "file": "stream-02-lime-silk-5120x2880.avif",
+      "bytes": 153865,
+      "sha256": "3a13477d10de5e1a08285a6a9521e2a39bddb4793025ef105166a383625ef8d9"
+     },
+     "jpg": {
+      "file": "stream-02-lime-silk-5120x2880.jpg",
+      "bytes": 1461883,
+      "sha256": "20304c48b46c58ff2d751b8f17cb8f084116af60b2e0d546591bd952e4653fff"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.54
+     ],
+     "avif": {
+      "file": "stream-02-lime-silk-5120x2194.avif",
+      "bytes": 150214,
+      "sha256": "7850019c4943e9e12e3d49e145fea3357d318fb4e0f7ab6c6bf7c25c5e8d406d"
+     },
+     "jpg": {
+      "file": "stream-02-lime-silk-5120x2194.jpg",
+      "bytes": 1209657,
+      "sha256": "96d4908d3cfe7096c4790df036bbd60d8f4da17d0fd702cddffc8e9f932ff7c4"
+     }
+    }
+   }
+  },
+  {
+   "id": "stream/studio-lights",
+   "name": "Studio lights",
+   "set": "stream",
+   "setName": "Stream",
+   "number": "03",
+   "scene": "stream",
+   "tone": "dark",
+   "alt": "An empty studio set lit by lime and teal light tubes.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.79,
+      0.47
+     ],
+     "avif": {
+      "file": "stream-03-studio-lights-5120x2880.avif",
+      "bytes": 63113,
+      "sha256": "60a0b6f758358502e61155bc935909edabb47a207a86a204c33935707bfa4385"
+     },
+     "jpg": {
+      "file": "stream-03-studio-lights-5120x2880.jpg",
+      "bytes": 1284880,
+      "sha256": "e43eaf048c4ce056495da1e1159f3f499727e2c4327d8ef433eed3e102af41cc"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.78,
+      0.35
+     ],
+     "avif": {
+      "file": "stream-03-studio-lights-5120x2194.avif",
+      "bytes": 33533,
+      "sha256": "60e28efffae6886d04582d2fad025e9e61248ddfab8f881ff90f8fc1ee29a769"
+     },
+     "jpg": {
+      "file": "stream-03-studio-lights-5120x2194.jpg",
+      "bytes": 939927,
+      "sha256": "ab161764e45bbebd4cc98e2780bdd4c1d477789ca946f873d1b220f97a39fc17"
+     }
+    }
+   }
+  },
+  {
+   "id": "stream/blue-hour",
+   "name": "Blue hour",
+   "set": "stream",
+   "setName": "Stream",
+   "number": "04",
+   "scene": "stream",
+   "tone": "dark",
+   "alt": "A city skyline at blue hour with lime-lit windows.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.5,
+      0.8
+     ],
+     "avif": {
+      "file": "stream-04-blue-hour-5120x2880.avif",
+      "bytes": 205689,
+      "sha256": "83b0e8002b2ec8cb6f0bd8ac9f62b280840158ffa4fb9e048912f5a829669fcb"
+     },
+     "jpg": {
+      "file": "stream-04-blue-hour-5120x2880.jpg",
+      "bytes": 1588955,
+      "sha256": "4dfd91fe980a101af11978ebe8036be77f7a4cd4142b8ca1119056659ac9cd8a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.52,
+      0.8
+     ],
+     "avif": {
+      "file": "stream-04-blue-hour-5120x2194.avif",
+      "bytes": 204229,
+      "sha256": "7680b940bb82ba6683708f7264002c44835f83ef25d16a6b6419875cf2e79ea5"
+     },
+     "jpg": {
+      "file": "stream-04-blue-hour-5120x2194.jpg",
+      "bytes": 1364095,
+      "sha256": "d9e4efe982e6e673f8d599e356c0c8a7e6173dd05fb467f657483fb89bc0a651"
+     }
+    }
+   }
+  },
+  {
+   "id": "stream/waves",
+   "name": "Stream waves",
+   "set": "stream",
+   "setName": "Stream",
+   "number": "05",
+   "scene": "stream",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.53,
+      0.8
+     ],
+     "avif": {
+      "file": "stream-05-stream-waves-5120x2880.avif",
+      "bytes": 489524,
+      "sha256": "94aa0d50ead262468caed4c64951bfdde3d599ef6cb7a9d9fea79aac8a171374"
+     },
+     "jpg": {
+      "file": "stream-05-stream-waves-5120x2880.jpg",
+      "bytes": 2390681,
+      "sha256": "de9bc90c4b80af0c2bcf23aaa822758846142366157e8418d29631e997fa0381"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.46,
+      0.58
+     ],
+     "avif": {
+      "file": "stream-05-stream-waves-5120x2194.avif",
+      "bytes": 399623,
+      "sha256": "9051026cd01223a0d49d4905d901f340084240300934f8ff191b8666c1f1e7db"
+     },
+     "jpg": {
+      "file": "stream-05-stream-waves-5120x2194.jpg",
+      "bytes": 1880694,
+      "sha256": "0e0ca4d001f8a399297ea6de49e65704a7191a67486a7dfc70b332989424a926"
+     }
+    }
+   }
+  },
+  {
+   "id": "chill/apricot-glass",
+   "name": "Apricot glass",
+   "set": "chill",
+   "setName": "Chill",
+   "number": "01",
+   "scene": "chill",
+   "tone": "light",
+   "alt": "Two soft apricot glass drops in warm window light.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.39
+     ],
+     "avif": {
+      "file": "chill-01-apricot-glass-5120x2880.avif",
+      "bytes": 75458,
+      "sha256": "27cbfcd05472e1b68df36916d256c96d54684694167911840fd680466694483f"
+     },
+     "jpg": {
+      "file": "chill-01-apricot-glass-5120x2880.jpg",
+      "bytes": 1201535,
+      "sha256": "e466fb4eee149db81fc276083deb8067531c491ace59f7afc8711900d2e5c2c9"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.76,
+      0.42
+     ],
+     "avif": {
+      "file": "chill-01-apricot-glass-5120x2194.avif",
+      "bytes": 71210,
+      "sha256": "6aaf74f52eab8cfd8dbaf056e5600f4218ed16bce013193a03f1c7fcc060a39d"
+     },
+     "jpg": {
+      "file": "chill-01-apricot-glass-5120x2194.jpg",
+      "bytes": 971020,
+      "sha256": "8e2a5011a0eedb9e362881cae48414413e33380f9d3990924eea4fd9c260631e"
+     }
+    }
+   }
+  },
+  {
+   "id": "chill/golden-grass",
+   "name": "Golden grass",
+   "set": "chill",
+   "setName": "Chill",
+   "number": "02",
+   "scene": "chill",
+   "tone": "light",
+   "alt": "Tall grass backlit by low golden sun.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.33,
+      0.72
+     ],
+     "avif": {
+      "file": "chill-02-golden-grass-5120x2880.avif",
+      "bytes": 91569,
+      "sha256": "d8ab762e70a1c3d4ebde735f0501c5c9090442204fbfad15165e2132631c6d05"
+     },
+     "jpg": {
+      "file": "chill-02-golden-grass-5120x2880.jpg",
+      "bytes": 1421870,
+      "sha256": "127752c4d9bf911804c4a3dc697053d5b4f9030c6e8d238617d2791f12449dac"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.47,
+      0.41
+     ],
+     "avif": {
+      "file": "chill-02-golden-grass-5120x2194.avif",
+      "bytes": 89240,
+      "sha256": "cc50a9d0a87d79c3779a5c6e84ade7120271d52e6791adbca7b8997f9f803a87"
+     },
+     "jpg": {
+      "file": "chill-02-golden-grass-5120x2194.jpg",
+      "bytes": 1168933,
+      "sha256": "893ad05a74a552168be2d8aa7a05cb991dc38d45c51bf0e78368ebb589a70ca9"
+     }
+    }
+   }
+  },
+  {
+   "id": "chill/apricot-curtain",
+   "name": "Apricot curtain",
+   "set": "chill",
+   "setName": "Chill",
+   "number": "03",
+   "scene": "chill",
+   "tone": "light",
+   "alt": "Late sun shining through a sheer apricot curtain.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.75,
+      0.49
+     ],
+     "avif": {
+      "file": "chill-03-apricot-curtain-5120x2880.avif",
+      "bytes": 82981,
+      "sha256": "78596b7fd13a66c30c633515f3335e9adb1eb41d8c47ce7d840cf76263cf3fae"
+     },
+     "jpg": {
+      "file": "chill-03-apricot-curtain-5120x2880.jpg",
+      "bytes": 1417831,
+      "sha256": "47bb92f5762a1e743884f3f4f573de76be25828932342d68f74fadc70dbff93a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.75,
+      0.5
+     ],
+     "avif": {
+      "file": "chill-03-apricot-curtain-5120x2194.avif",
+      "bytes": 66259,
+      "sha256": "e2f2b377f12fdeb063e69282ea1745cce0065eb89a95086b7bc045ff0002d925"
+     },
+     "jpg": {
+      "file": "chill-03-apricot-curtain-5120x2194.jpg",
+      "bytes": 1085424,
+      "sha256": "8f5c7d2471175d946ad8fdbd0a9422aebd3dc341954d177253fcce9e4bb1d330"
+     }
+    }
+   }
+  },
+  {
+   "id": "chill/sea-balcony",
+   "name": "Sea balcony",
+   "set": "chill",
+   "setName": "Chill",
+   "number": "04",
+   "scene": "chill",
+   "tone": "light",
+   "alt": "A painted balcony with potted plants above a warm evening sea.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.76
+     ],
+     "avif": {
+      "file": "chill-04-sea-balcony-5120x2880.avif",
+      "bytes": 388635,
+      "sha256": "ef355a2b290678b0dba3468a75a4916ae4d370c25bd6697ef77cfce945fc8662"
+     },
+     "jpg": {
+      "file": "chill-04-sea-balcony-5120x2880.jpg",
+      "bytes": 2328345,
+      "sha256": "eee40c2b8b5d76a2d2aabdddc48b26c5212be25d4f32bf8a8005f6db084df0c9"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.69
+     ],
+     "avif": {
+      "file": "chill-04-sea-balcony-5120x2194.avif",
+      "bytes": 327188,
+      "sha256": "4b10cb86015dbb702ba74199ce2e843c4f0179914e93e20af048395496711750"
+     },
+     "jpg": {
+      "file": "chill-04-sea-balcony-5120x2194.jpg",
+      "bytes": 1864874,
+      "sha256": "1b108ceb941ad78bf357a44d5d4c8c6d4b039a338a3d93567f029fbd61c92f23"
+     }
+    }
+   }
+  },
+  {
+   "id": "chill/waves",
+   "name": "Chill waves",
+   "set": "chill",
+   "setName": "Chill",
+   "number": "05",
+   "scene": "chill",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.52,
+      0.57
+     ],
+     "avif": {
+      "file": "chill-05-chill-waves-5120x2880.avif",
+      "bytes": 491619,
+      "sha256": "3923a935d257ac0dd88939e5f8de1e3176194dc1dcc400fa6c876ef522981f00"
+     },
+     "jpg": {
+      "file": "chill-05-chill-waves-5120x2880.jpg",
+      "bytes": 2390118,
+      "sha256": "f4e144b6b445c69f60c2857ac83b716844ed297e312a1cc92d13245c302b11cb"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.53,
+      0.49
+     ],
+     "avif": {
+      "file": "chill-05-chill-waves-5120x2194.avif",
+      "bytes": 390344,
+      "sha256": "c43c451aa95915c38dbecfdb7437acc3272a406b93f708aa19b91ba6fd9d69c6"
+     },
+     "jpg": {
+      "file": "chill-05-chill-waves-5120x2194.jpg",
+      "bytes": 1830886,
+      "sha256": "83648cfb4e1c215d0746cf039291a783810d2e9c3a5fb588682cf4e8749560e4"
+     }
+    }
+   }
+  },
+  {
+   "id": "night/amber-crescent",
+   "name": "Amber crescent",
+   "set": "night",
+   "setName": "Night",
+   "number": "01",
+   "scene": "night",
+   "tone": "dark",
+   "alt": "An amber glass crescent standing on dark water.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.27,
+      0.63
+     ],
+     "avif": {
+      "file": "night-01-amber-crescent-5120x2880.avif",
+      "bytes": 99676,
+      "sha256": "d3dbed8dbd1aa1b6674b6d533bbb229a1acd02fb1efd07e0a12d9c961d312763"
+     },
+     "jpg": {
+      "file": "night-01-amber-crescent-5120x2880.jpg",
+      "bytes": 1314709,
+      "sha256": "c30d19be1aee8a341b32ab4868f4056feb80a8d3bbf640a8c105fe493c006ff1"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.27,
+      0.56
+     ],
+     "avif": {
+      "file": "night-01-amber-crescent-5120x2194.avif",
+      "bytes": 80161,
+      "sha256": "2befa7e6aad297510fdd45db761795222a9e263f3c70f6a4c119a65037792d07"
+     },
+     "jpg": {
+      "file": "night-01-amber-crescent-5120x2194.jpg",
+      "bytes": 1039917,
+      "sha256": "30ad609fdc8bdd4a3e5feeeb96408f46addaf0e8de67224d049021135782bbb6"
+     }
+    }
+   }
+  },
+  {
+   "id": "night/milky-way",
+   "name": "Milky Way",
+   "set": "night",
+   "setName": "Night",
+   "number": "02",
+   "scene": "night",
+   "tone": "dark",
+   "alt": "The Milky Way over a still lake at night.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.38,
+      0.52
+     ],
+     "avif": {
+      "file": "night-02-milky-way-5120x2880.avif",
+      "bytes": 313673,
+      "sha256": "7b95f4d8ee5ca496ba9e610196fd29974f58d5a374d9a3c318884afda03d2f48"
+     },
+     "jpg": {
+      "file": "night-02-milky-way-5120x2880.jpg",
+      "bytes": 1948609,
+      "sha256": "1429e3e45a8c32c11494e559b9cb71bb78112f7d2e16ac88c008b6cdc79b6e5a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.36,
+      0.51
+     ],
+     "avif": {
+      "file": "night-02-milky-way-5120x2194.avif",
+      "bytes": 234653,
+      "sha256": "6fc71b3e70bc36f318e56f78ff423428a134409c6b2897d68b70008670d4bc23"
+     },
+     "jpg": {
+      "file": "night-02-milky-way-5120x2194.jpg",
+      "bytes": 1461043,
+      "sha256": "9b01ae73c3a0c957b86d13759e88dbfbc53fef421f66d0b0b91d26887fbe2472"
+     }
+    }
+   }
+  },
+  {
+   "id": "night/sleeping-town",
+   "name": "Sleeping town",
+   "set": "night",
+   "setName": "Night",
+   "number": "03",
+   "scene": "night",
+   "tone": "dark",
+   "alt": "Rooftops and fog over a sleeping town in the small hours.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.58,
+      0.78
+     ],
+     "avif": {
+      "file": "night-03-sleeping-town-5120x2880.avif",
+      "bytes": 107830,
+      "sha256": "bc6d77d3f5cbad6ba7056b06e80d23f69d8ca01f46df62d5967f491a2c001ed4"
+     },
+     "jpg": {
+      "file": "night-03-sleeping-town-5120x2880.jpg",
+      "bytes": 1415116,
+      "sha256": "17ba2daac532ed8e5862e809f80b0efa69233d41f6e6aaeb8eae7816587002f7"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.59,
+      0.73
+     ],
+     "avif": {
+      "file": "night-03-sleeping-town-5120x2194.avif",
+      "bytes": 106510,
+      "sha256": "c1a07b89a03003a89c702d5dbaf26d463b3d2fbffce1b7653820cf14339157cd"
+     },
+     "jpg": {
+      "file": "night-03-sleeping-town-5120x2194.jpg",
+      "bytes": 1163270,
+      "sha256": "b6d19872441b861dd8cf0a1d9d573509b250a1c2850996e320eedebd6a92a707"
+     }
+    }
+   }
+  },
+  {
+   "id": "night/moonlit-sea",
+   "name": "Moonlit sea",
+   "set": "night",
+   "setName": "Night",
+   "number": "04",
+   "scene": "night",
+   "tone": "dark",
+   "alt": "A low moon and its light path on calm water.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.69
+     ],
+     "avif": {
+      "file": "night-04-moonlit-sea-5120x2880.avif",
+      "bytes": 88111,
+      "sha256": "bbd88230ce8db3d96ebb3157c8e77a735c436e1d60f972f40ba3e1f690aac26a"
+     },
+     "jpg": {
+      "file": "night-04-moonlit-sea-5120x2880.jpg",
+      "bytes": 1374626,
+      "sha256": "2820624b5dd129b10faf29d7cb376dec53c723082ae18e26cf57d8f424b18f7f"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.61
+     ],
+     "avif": {
+      "file": "night-04-moonlit-sea-5120x2194.avif",
+      "bytes": 86155,
+      "sha256": "5dd556275b9efdcee9ad96393ae3d9c4887227f73ed26f719671f3d0686a19a8"
+     },
+     "jpg": {
+      "file": "night-04-moonlit-sea-5120x2194.jpg",
+      "bytes": 1124337,
+      "sha256": "e8ecc4c40a8071edee9ec68447318ddd28b244b12b17c826cf1422b210d02da2"
+     }
+    }
+   }
+  },
+  {
+   "id": "night/waves",
+   "name": "Night waves",
+   "set": "night",
+   "setName": "Night",
+   "number": "05",
+   "scene": "night",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.45,
+      0.75
+     ],
+     "avif": {
+      "file": "night-05-night-waves-5120x2880.avif",
+      "bytes": 469336,
+      "sha256": "0cd7586fadbc5065841a812af6f892062a50ee1c1388de1a9c3cf05d52a557cf"
+     },
+     "jpg": {
+      "file": "night-05-night-waves-5120x2880.jpg",
+      "bytes": 2351712,
+      "sha256": "1da29b8c9e0e0795b03a5185e18678c76f0c8e599784c1e5b644af5537e0c489"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.49,
+      0.66
+     ],
+     "avif": {
+      "file": "night-05-night-waves-5120x2194.avif",
+      "bytes": 381037,
+      "sha256": "0272bc3c94046480c82d56f2f974e0eb6ac04144c88f6d967711a3c2b3c379a8"
+     },
+     "jpg": {
+      "file": "night-05-night-waves-5120x2194.jpg",
+      "bytes": 1839320,
+      "sha256": "8c21e6bcd20938ab10b2af490e2bf93e2b31908c020057fe7f99caf06fb677ac"
+     }
+    }
+   }
+  },
+  {
+   "id": "code/glass-cubes",
+   "name": "Glass cubes",
+   "set": "code",
+   "setName": "Code",
+   "number": "01",
+   "scene": "code",
+   "tone": "dark",
+   "alt": "A stack of clear and violet glass cubes on a blue floor.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.74,
+      0.54
+     ],
+     "avif": {
+      "file": "code-01-glass-cubes-5120x2880.avif",
+      "bytes": 155622,
+      "sha256": "09669ee73b4be8f2e09d6e1629700ab4403c7b81f317e23f61690c8366c495b3"
+     },
+     "jpg": {
+      "file": "code-01-glass-cubes-5120x2880.jpg",
+      "bytes": 1458993,
+      "sha256": "911db59a31d7ea720bcbd98fd48bca99a0300bf7f611e8fd650ad4920a689bf9"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.73,
+      0.53
+     ],
+     "avif": {
+      "file": "code-01-glass-cubes-5120x2194.avif",
+      "bytes": 151820,
+      "sha256": "cc74fe6e5d7635e2565b7a6d058939fa2cace73be35b920cb6d185ae0a02c6c3"
+     },
+     "jpg": {
+      "file": "code-01-glass-cubes-5120x2194.jpg",
+      "bytes": 1222758,
+      "sha256": "289e7849487d1197fffe8f6f5de23636d09723025853d6fd0f5bf63102112e31"
+     }
+    }
+   }
+  },
+  {
+   "id": "code/violet-grid",
+   "name": "Violet grid",
+   "set": "code",
+   "setName": "Code",
+   "number": "02",
+   "scene": "code",
+   "tone": "dark",
+   "alt": "A coffered ceiling grid lit in violet.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.24,
+      0.56
+     ],
+     "avif": {
+      "file": "code-02-violet-grid-5120x2880.avif",
+      "bytes": 243139,
+      "sha256": "68c4ac041bc3e4a0b7d4c22a3e7a30a73a1ffeb9484ad134568d8918e4ff2190"
+     },
+     "jpg": {
+      "file": "code-02-violet-grid-5120x2880.jpg",
+      "bytes": 1864107,
+      "sha256": "2da8e04efa4b175be3a97f8fd21c8e7c4b19881a59da906ff4ad7992d65da95a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.24,
+      0.56
+     ],
+     "avif": {
+      "file": "code-02-violet-grid-5120x2194.avif",
+      "bytes": 209083,
+      "sha256": "81ade55628daeb6292cb43c7a93fdf0aa446c955461c0dc341cef5ad5e7b6b81"
+     },
+     "jpg": {
+      "file": "code-02-violet-grid-5120x2194.jpg",
+      "bytes": 1494226,
+      "sha256": "2abe40d5b8bef065621db642dc9addf27240ce7ba861d4cde81f73b62213026f"
+     }
+    }
+   }
+  },
+  {
+   "id": "code/circuit-city",
+   "name": "Circuit city",
+   "set": "code",
+   "setName": "Code",
+   "number": "03",
+   "scene": "code",
+   "tone": "dark",
+   "alt": "A night city from above, its streets glowing like circuit traces.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.71,
+      0.62
+     ],
+     "avif": {
+      "file": "code-03-circuit-city-5120x2880.avif",
+      "bytes": 1238928,
+      "sha256": "4f57cebd827030f5288797dc9f6ed30b0808f42e4d51ba2c1c3012c505682e1e"
+     },
+     "jpg": {
+      "file": "code-03-circuit-city-5120x2880.jpg",
+      "bytes": 3774263,
+      "sha256": "ceee3f7b1c2e1b33f91b7df96af9126accc9611ca60410b094af66518e366ba7"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.71,
+      0.56
+     ],
+     "avif": {
+      "file": "code-03-circuit-city-5120x2194.avif",
+      "bytes": 1056457,
+      "sha256": "7229252a38b358b053ce8405fb689a4456a3793526af2dacd6d83612654e04ea"
+     },
+     "jpg": {
+      "file": "code-03-circuit-city-5120x2194.jpg",
+      "bytes": 3131248,
+      "sha256": "b1a48ad23bc2f061ff6430fe14c59ad803b70493966c75d1344ff4889d6a27b7"
+     }
+    }
+   }
+  },
+  {
+   "id": "code/violet-nebula",
+   "name": "Violet nebula",
+   "set": "code",
+   "setName": "Code",
+   "number": "04",
+   "scene": "code",
+   "tone": "dark",
+   "alt": "A faint violet nebula in a field of stars.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.53
+     ],
+     "avif": {
+      "file": "code-04-violet-nebula-5120x2880.avif",
+      "bytes": 342075,
+      "sha256": "35d8681b49105d5e1d919f8bec683d0f53137f771e76427a20859a83e9144a76"
+     },
+     "jpg": {
+      "file": "code-04-violet-nebula-5120x2880.jpg",
+      "bytes": 2004491,
+      "sha256": "6c6042d3708a48f8285dd30ce043d96e16811e2a7ef8424ed807776d9cd9836d"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.52
+     ],
+     "avif": {
+      "file": "code-04-violet-nebula-5120x2194.avif",
+      "bytes": 267745,
+      "sha256": "e7bef87f76b7df6a84e5e12a2c76c6e3a5f35a5f5963d155b774ecd196ad48ce"
+     },
+     "jpg": {
+      "file": "code-04-violet-nebula-5120x2194.jpg",
+      "bytes": 1548267,
+      "sha256": "c54e7b2c93c70a3842adddd77c99d313788489dbd04d6b47f2b7a314680854c6"
+     }
+    }
+   }
+  },
+  {
+   "id": "code/waves",
+   "name": "Code waves",
+   "set": "code",
+   "setName": "Code",
+   "number": "05",
+   "scene": "code",
+   "tone": "dark",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.49,
+      0.8
+     ],
+     "avif": {
+      "file": "code-05-code-waves-5120x2880.avif",
+      "bytes": 446777,
+      "sha256": "96552cfa21c5e599adacd7d6bfcf0448ce3566da78f3373361a542cc5f7e14bc"
+     },
+     "jpg": {
+      "file": "code-05-code-waves-5120x2880.jpg",
+      "bytes": 2286472,
+      "sha256": "5d29be7b396e3c84bdee875fbf2f66f641d2113d94b4774a09df9b8ec5ecc693"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.46,
+      0.72
+     ],
+     "avif": {
+      "file": "code-05-code-waves-5120x2194.avif",
+      "bytes": 358790,
+      "sha256": "452f2516ee2eca7a3be5ed3ba0430bf2136cbe150449ca2d53005dca1ed56ef8"
+     },
+     "jpg": {
+      "file": "code-05-code-waves-5120x2194.jpg",
+      "bytes": 1781109,
+      "sha256": "cf8e5327922aa2f197ec3917a48778da9521b0ab1b205978b0859e54143552c8"
+     }
+    }
+   }
+  },
+  {
+   "id": "create/blush-loop",
+   "name": "Blush loop",
+   "set": "create",
+   "setName": "Create",
+   "number": "01",
+   "scene": "create",
+   "tone": "light",
+   "alt": "A clear iridescent glass loop on a blush pink surface.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.25,
+      0.56
+     ],
+     "avif": {
+      "file": "create-01-blush-loop-5120x2880.avif",
+      "bytes": 134393,
+      "sha256": "e85ccde9b2e8751c567f7dbe69bfe84932f386b3bc4ed388ab7cab3dbb98ff47"
+     },
+     "jpg": {
+      "file": "create-01-blush-loop-5120x2880.jpg",
+      "bytes": 1351053,
+      "sha256": "2617134fa821189ef3ab3c5ad2a84da06314e83f51fb174758c30079437b5f7a"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.25,
+      0.47
+     ],
+     "avif": {
+      "file": "create-01-blush-loop-5120x2194.avif",
+      "bytes": 126369,
+      "sha256": "a32f0ad01025b6a4c37cf2fb267aa6347c4333be3edb0a4fb2ae74a2e81d4834"
+     },
+     "jpg": {
+      "file": "create-01-blush-loop-5120x2194.jpg",
+      "bytes": 1131777,
+      "sha256": "bceb4f3c2ebde0fe56926405f1824c46a58ed440cc6d424743054aa6eea6e20d"
+     }
+    }
+   }
+  },
+  {
+   "id": "create/sunny-studio",
+   "name": "Sunny studio",
+   "set": "create",
+   "setName": "Create",
+   "number": "02",
+   "scene": "create",
+   "tone": "light",
+   "alt": "An illustrated art studio with an easel and plants in blush light.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.79,
+      0.51
+     ],
+     "avif": {
+      "file": "create-02-sunny-studio-5120x2880.avif",
+      "bytes": 154937,
+      "sha256": "39ec97ecbe43faccae0b433f4fc864513ae185c94ed0c8e7930a61c0e39d170c"
+     },
+     "jpg": {
+      "file": "create-02-sunny-studio-5120x2880.jpg",
+      "bytes": 1679437,
+      "sha256": "b22a47000348f931a60673f3fa01a369e379d1490e1e91ce6d620f6f952d4cdf"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.47
+     ],
+     "avif": {
+      "file": "create-02-sunny-studio-5120x2194.avif",
+      "bytes": 118079,
+      "sha256": "78b7e38b1d38a3c9438f6528e43f4a8b27ba37c64b50ed37e657bc7478b28b31"
+     },
+     "jpg": {
+      "file": "create-02-sunny-studio-5120x2194.jpg",
+      "bytes": 1279679,
+      "sha256": "4594957720c8e0387fb47841cf46fb576eae66cc8b584efa71566a775ac9095b"
+     }
+    }
+   }
+  },
+  {
+   "id": "create/paint-bloom",
+   "name": "Paint bloom",
+   "set": "create",
+   "setName": "Create",
+   "number": "03",
+   "scene": "create",
+   "tone": "light",
+   "alt": "Soft gouache blots of pink, yellow and lilac gathering in a corner.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.8,
+      0.66
+     ],
+     "avif": {
+      "file": "create-03-paint-bloom-5120x2880.avif",
+      "bytes": 320473,
+      "sha256": "1e3107ecc3097ab9333c585d91c191e2e73575d8541955d3243481202b84c0a5"
+     },
+     "jpg": {
+      "file": "create-03-paint-bloom-5120x2880.jpg",
+      "bytes": 2145185,
+      "sha256": "8c1d4631ba90625d7c278ed2795e78b93a622214a16656858346b5730dd95041"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.8,
+      0.6
+     ],
+     "avif": {
+      "file": "create-03-paint-bloom-5120x2194.avif",
+      "bytes": 261762,
+      "sha256": "9a343c3d64bf07d0a12258d4050f6ee67db912cb9e117e0134896e7c651979f3"
+     },
+     "jpg": {
+      "file": "create-03-paint-bloom-5120x2194.jpg",
+      "bytes": 1687195,
+      "sha256": "df20bf9fbfa2d773d501f07e6ebfa67a828ffad1ce5dc95c4c6ce7eb60d28f40"
+     }
+    }
+   }
+  },
+  {
+   "id": "create/paper-hills",
+   "name": "Paper hills",
+   "set": "create",
+   "setName": "Create",
+   "number": "04",
+   "scene": "create",
+   "tone": "light",
+   "alt": "Layered paper cut-out hills under a paper sun.",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.76,
+      0.77
+     ],
+     "avif": {
+      "file": "create-04-paper-hills-5120x2880.avif",
+      "bytes": 406943,
+      "sha256": "acb2392195294c03917921c5106bfad047f78fc82ba997762f41de52d8759c02"
+     },
+     "jpg": {
+      "file": "create-04-paper-hills-5120x2880.jpg",
+      "bytes": 2324992,
+      "sha256": "a8f57dffc6cb39f3cbd889e1c2570be7a95a5a88bb98c2fe54f0314c0893bbee"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.73,
+      0.68
+     ],
+     "avif": {
+      "file": "create-04-paper-hills-5120x2194.avif",
+      "bytes": 374800,
+      "sha256": "e93fde1b1ea16a4a80f4653cef551453b6802097151c91c4b9d0f5edf34e90d8"
+     },
+     "jpg": {
+      "file": "create-04-paper-hills-5120x2194.jpg",
+      "bytes": 1951182,
+      "sha256": "3543736db155c8873a97c3ec4b14eefa958e364e8c71ebfe11c8231b6c59dcf8"
+     }
+    }
+   }
+  },
+  {
+   "id": "create/waves",
+   "name": "Create waves",
+   "set": "create",
+   "setName": "Create",
+   "number": "05",
+   "scene": "create",
+   "tone": "light",
+   "upscaled": true,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.52,
+      0.8
+     ],
+     "avif": {
+      "file": "create-05-create-waves-5120x2880.avif",
+      "bytes": 442198,
+      "sha256": "809a56b020eab13b228cf1a5a98f2c4e725889fd9ed02e49f1b9a6e05507a849"
+     },
+     "jpg": {
+      "file": "create-05-create-waves-5120x2880.jpg",
+      "bytes": 2295617,
+      "sha256": "1b9d6a0bd95385f59bb5bc85b9b01e4b624858097ed4ef9efd7d7019291c0c24"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.56,
+      0.43
+     ],
+     "avif": {
+      "file": "create-05-create-waves-5120x2194.avif",
+      "bytes": 371890,
+      "sha256": "de987af16cb03eb8c58f24a57d1384676ce422207dc86755f858f475f6d0ff97"
+     },
+     "jpg": {
+      "file": "create-05-create-waves-5120x2194.jpg",
+      "bytes": 1817374,
+      "sha256": "46f82d58e3a75f68af030277646a97416bd95014bce12982d0a44df9dc5cf58d"
+     }
+    }
+   }
+  }
+ ]
+}

@@ -20,6 +20,7 @@ export function MomentsPage({
 }) {
   const [switches, setSwitches] = useState<MomentSwitches>(DEFAULT_SWITCHES);
   const [calendar, setCalendar] = useState(false);
+  const [hour12, setHour12] = useState(false);
   const [read, setRead] = useState(false);
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export function MomentsPage({
         if (!here) return;
         setSwitches(view.switches);
         setCalendar(view.calendar);
+        setHour12(view.hour12 ?? false);
         setRead(true);
       })
       .catch(() => undefined);
@@ -45,6 +47,7 @@ export function MomentsPage({
       <SmartMoments
         value={switches}
         calendar={calendar}
+        hour12={hour12}
         onChange={(next) => {
           if (!read) return;
           setSwitches(next);

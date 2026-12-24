@@ -66,8 +66,9 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
     core.openSettings?.("bluetooth");
   };
 
-  // M has room for three: with more the header says how many there are.
-  const title = size === "M" && on && devices && devices.length > 3 ? `Bluetooth, ${String(devices.length)} devices` : "Bluetooth";
+  // M has room for three and L for four: with more the header says how many there are.
+  const room = size === "M" ? 3 : 4;
+  const title = size !== "S" && on && devices && devices.length > room ? `Bluetooth, ${String(devices.length)} devices` : "Bluetooth";
   const head = (
     <Head icon={on ? "bluetooth" : "bluetooth-off"} title={title}>
       {radios?.bluetooth ? (
@@ -158,7 +159,8 @@ export function BluetoothWidget({ size, calendar, core, devices: fixed, radios: 
     );
   }
 
-  const away = devices.find((device) => !device.connected && device.last !== null);
+  // Its line stands under three; a fourth device takes its place.
+  const away = devices.length > 3 ? undefined : devices.find((device) => !device.connected && device.last !== null);
   return (
     <div className="kl" data-size="L">
       {head}

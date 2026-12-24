@@ -70,6 +70,8 @@ const USED = {
   "bell-off": ["line", [16, 20]],
   microphone: ["line", [16, 20]],
   "microphone-off": ["line", [16, 20]],
+  // The tray's "in use" dots (Figma 462:27378), beside the microphone and the map pin.
+  camera: ["line", [20]],
   sunset: ["line", [16, 20]],
   lightning: ["line", [16]],
   "chevron-up": ["line", [16, 20]],
@@ -102,7 +104,7 @@ const USED = {
   "temperature-celsius": ["line", [16, 20]],
   temperature: ["line", [16, 20]],
   // Analog clock M (Figma 169:111): the place beside the time.
-  "map-pin": ["line", [16]],
+  "map-pin": ["line", [16, 20]],
   // Week number (Figma 171:1259): the widget's heading.
   "calendar-week": ["line", [20]],
   // The Memory widget's heading (Figma 1041:3572).

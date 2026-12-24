@@ -26,6 +26,7 @@ use windows::core::{AgileReference, HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::answer::{Answer, Body, Request, text};
 use super::{Net, Vault, time};
+use crate::wallpapers::fetch;
 
 /// The longest a service may take, to the end of its answer.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -245,33 +246,106 @@ fn read(
             body,
         }))
     };
+    let mut body = Vec::new();
+    let mut long = false;
+    let whole = pieces(&content, || until, &mut |piece| {
+        long = body.len() + piece.len() > longest;
+        if !long {
+            body.extend_from_slice(piece);
+        }
+        !long
+    })?;
+    if !whole {
+        return Ok(None);
+    }
+    if long {
+        warn!("online: an answer too long to read");
+        return answer(String::new());
+    }
+    // Bytes, not a string from Windows: that one fails on a character set
+    // it doesn't know.
+    answer(text(body))
+}
+
+/// Hands a body to `take` as it comes, until its end or until `take` says
+/// no. False when a piece didn't come by `until`.
+fn pieces(
+    content: &IHttpContent,
+    until: impl Fn() -> Instant,
+    take: &mut dyn FnMut(&[u8]) -> bool,
+) -> windows::core::Result<bool> {
     // Handed over as Windows asks: a stream may belong to its thread.
     let asked = content.ReadAsInputStreamAsync()?;
-    let found = finish!(asked, until, |stream| AgileReference::new(&stream));
+    let found = finish!(asked, until(), |stream| AgileReference::new(&stream));
     let Some(stream) = found else {
-        return Ok(None);
+        return Ok(false);
     };
     let stream = stream?.resolve()?;
     let piece = Buffer::Create(PIECE)?;
-    let mut body = Vec::new();
     loop {
         // Whatever has come so far, instead of waiting for a whole piece.
         let asked = stream.ReadAsync(&piece, PIECE, InputStreamOptions::Partial)?;
-        let Some(got) = finish!(asked, until, |piece| bytes(&piece)) else {
-            return Ok(None);
+        let Some(got) = finish!(asked, until(), |piece| bytes(&piece)) else {
+            return Ok(false);
         };
         let got = got?;
-        if got.is_empty() {
-            // Bytes, not a string from Windows: that one fails on a
-            // character set it doesn't know.
-            return answer(text(body));
+        if got.is_empty() || !take(&got) {
+            return Ok(true);
         }
-        if body.len() + got.len() > longest {
-            warn!("online: an answer too long to read");
-            return answer(String::new());
-        }
-        body.extend(got);
     }
+}
+
+/// Files, for the wallpapers: with the same client, so no cookie, no
+/// redirect followed by itself and nothing kept.
+impl fetch::Web for WindowsNet {
+    fn get(
+        &mut self,
+        url: &str,
+        take: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<fetch::Answer, fetch::Unreached> {
+        match file(url, take) {
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => Err(fetch::Unreached),
+            Err(err) => {
+                debug!(host = host(url), %err, "file: not reached");
+                Err(fetch::Unreached)
+            }
+        }
+    }
+}
+
+/// The answer, or `None` when nothing came for as long as `PATIENCE`. A
+/// large file may take longer than that in all.
+fn file(
+    url: &str,
+    take: &mut dyn FnMut(&[u8]) -> bool,
+) -> windows::core::Result<Option<fetch::Answer>> {
+    let soon = || Instant::now() + PATIENCE;
+    let message =
+        HttpRequestMessage::Create(&HttpMethod::Get()?, &Uri::CreateUri(&HSTRING::from(url))?)?;
+    let client = client()?;
+    let asked =
+        client.SendRequestWithOptionAsync(&message, HttpCompletionOption::ResponseHeadersRead)?;
+    let answer = match finish!(asked, soon(), Ok) {
+        Some(response) => response.and_then(|response| {
+            let status = u16::try_from(response.StatusCode()?.0).unwrap_or(0);
+            if status == 200 && !pieces(&response.Content()?, soon, take)? {
+                return Ok(None);
+            }
+            let name = HSTRING::from("Location");
+            let headers = response.Headers()?;
+            let location = headers
+                .HasKey(&name)?
+                .then(|| headers.Lookup(&name))
+                .transpose()?
+                .map(|location| location.to_string());
+            Ok(Some(fetch::Answer { status, location }))
+        }),
+        None => Ok(None),
+    };
+    // Ends a body that wasn't read to its end, too.
+    client.Close()?;
+    answer
 }
 
 fn bytes(buffer: &IBuffer) -> windows::core::Result<Vec<u8>> {
@@ -389,11 +463,8 @@ mod tests {
 
     use super::*;
 
-    /// Asks a server on this PC that answers with `serve`.
-    fn asked(
-        patience: Duration,
-        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
-    ) -> Option<Answer> {
+    /// The address of a server on this PC that answers once, with `serve`.
+    fn server(serve: impl FnOnce(&mut TcpStream) + Send + 'static) -> Option<String> {
         let server = TcpListener::bind("127.0.0.1:0").ok()?;
         let port = server.local_addr().ok()?.port();
         std::thread::spawn(move || {
@@ -402,8 +473,15 @@ mod tests {
                 serve(&mut page);
             }
         });
+        Some(format!("http://127.0.0.1:{port}/"))
+    }
+
+    fn asked(
+        patience: Duration,
+        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> Option<Answer> {
         let request = Request {
-            url: format!("http://127.0.0.1:{port}/"),
+            url: server(serve)?,
             headers: Vec::new(),
             body: Body::None,
         };
@@ -467,6 +545,84 @@ mod tests {
         });
         assert_eq!(answer.map(|answer| answer.body), Some(String::new()));
         assert!(sent.load(Ordering::SeqCst) < 10 * LONGEST);
+    }
+
+    /// A year of a shared calendar is longer than other answers may be.
+    #[test]
+    fn a_calendar_may_be_longer_than_other_answers() {
+        let length = LONGEST + 1_000_000;
+        let calendar = |limits| {
+            let url = server(move |page| {
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+                let _ = page.write_all(head.as_bytes());
+                let _ = page.write_all(&vec![b'a'; length]);
+            })?;
+            let request = Request {
+                url,
+                headers: Vec::new(),
+                body: Body::None,
+            };
+            let answer = ask(&request, limits).ok().flatten()?;
+            Some((answer.status, answer.body.len()))
+        };
+        assert_eq!(calendar(CALENDAR), Some((200, length)));
+        let other = Limits {
+            longest: LONGEST,
+            ..CALENDAR
+        };
+        assert_eq!(calendar(other), Some((200, 0)));
+    }
+
+    /// The answer to `file`, and the bytes it handed over.
+    fn got(
+        most: usize,
+        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> (Option<fetch::Answer>, Vec<u8>) {
+        let mut bytes = Vec::new();
+        let url = server(serve).unwrap_or_default();
+        let answer = file(&url, &mut |piece| {
+            bytes.extend_from_slice(piece);
+            bytes.len() < most
+        });
+        (answer.ok().flatten(), bytes)
+    }
+
+    #[test]
+    fn a_file_comes_as_its_bytes() {
+        let picture: Vec<u8> = (0..=u8::MAX).cycle().take(300_000).collect();
+        let sent = picture.clone();
+        let (answer, bytes) = got(usize::MAX, move |page| {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sent.len());
+            let _ = page.write_all(head.as_bytes());
+            let _ = page.write_all(&sent);
+        });
+        assert_eq!(answer.map(|answer| answer.status), Some(200));
+        assert!(bytes == picture, "{} bytes", bytes.len());
+    }
+
+    #[test]
+    fn a_file_s_redirect_is_told_and_not_followed() {
+        let (answer, bytes) = got(usize::MAX, |page| {
+            let _ = page.write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: https://example.com/a?b=c\r\nContent-Length: 4\r\n\r\nmove",
+            );
+        });
+        let expected = fetch::Answer {
+            status: 302,
+            location: Some("https://example.com/a?b=c".into()),
+        };
+        assert_eq!(answer, Some(expected));
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn a_file_is_let_go_of_when_it_is_too_long() {
+        let (answer, bytes) = got(100_000, |page| {
+            let _ = page.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            while page.write_all(&[b'a'; 4096]).is_ok() {}
+        });
+        assert_eq!(answer.map(|answer| answer.status), Some(200));
+        assert!(bytes.len() < 100_000 + PIECE as usize);
     }
 
     #[test]

@@ -21,6 +21,7 @@
     "allow-island-live",
     "allow-island-look-drawn",
     "allow-island-next-event",
+    "allow-island-take-timer",
     "allow-island-open-link",
     "allow-island-panel",
     "allow-press-media-button",

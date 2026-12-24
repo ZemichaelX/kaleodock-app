@@ -172,14 +172,16 @@ export function MemoryWidget({ size, locale, read, reading: fixed }: MemoryWidge
       <div className="kd-mem-body">
         {figure}
         {split}
-        <div className="kd-mem-apps">
-          <span className="kd-w-label">Using the most</span>
-          <div role="list" aria-label="Apps using the most memory">
-            {(view?.apps ?? []).map((app) => (
-              <AppRow key={app.name} app={app} inUse={view?.inUseMb ?? 0} amount={amount} />
-            ))}
+        {view && view.apps.length > 0 ? (
+          <div className="kd-mem-apps">
+            <span className="kd-w-label">Using the most</span>
+            <div role="list" aria-label="Apps using the most memory">
+              {view.apps.map((app) => (
+                <AppRow key={app.name} app={app} inUse={view.inUseMb} amount={amount} />
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
     </div>
   );

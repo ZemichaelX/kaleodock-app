@@ -155,6 +155,34 @@ describe("Volume", () => {
     expect(text()).toContain("Muted");
   });
 
+  it("turns with the wheel over its figure and over its dock tile", async () => {
+    const volume = { ...teller<Level>(level(99)), set: vi.fn(), mute: vi.fn() };
+    const { unmount } = render(<VolumeWidget size="S" core={{ volume, readSounds: () => Promise.resolve(sounds) }} />);
+    await settle();
+    fireEvent.wheel(screen.getByRole("button", { name: /Mute the PC/ }), { deltaY: -100 });
+    expect(volume.set).toHaveBeenLastCalledWith(100);
+    fireEvent.wheel(screen.getByRole("button", { name: /Mute the PC/ }), { deltaY: 100 });
+    expect(volume.set).toHaveBeenLastCalledWith(98);
+    unmount();
+    render(
+      <LocalTile
+        kind="volume"
+        id={1}
+        calendar={calendar}
+        core={{ volume } as unknown as LocalCore}
+        frame={({ label, onPress, onTurn, children }) => (
+          <button aria-label={label} onClick={onPress} onWheel={({ deltaY }) => onTurn?.(deltaY < 0)}>
+            {children}
+          </button>
+        )}
+      />,
+    );
+    volume.tell(level(40, true));
+    fireEvent.wheel(screen.getByRole("button"), { deltaY: -100 });
+    // Turning it up also unmutes, from nothing: never a burst of sound.
+    expect(volume.set).toHaveBeenLastCalledWith(2);
+  });
+
   it("asks for the mixer only at L, and sets one app", async () => {
     const readSounds = vi.fn(() => Promise.resolve(sounds));
     const setAppVolume = vi.fn();

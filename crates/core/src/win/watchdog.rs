@@ -79,14 +79,15 @@ pub struct Starting {
 static SETTLED: OnceLock<Option<Settled>> = OnceLock::new();
 
 /// This start is over: the dock has drawn, or the app runs without one.
-/// Until then the watchdog gives the start 20 s (KD-065): a start that
+/// Until then the watchdog gives the start 60 s, 20 s if the taskbar was
+/// left hidden (KD-065, KD-122): a start that
 /// hangs, WebView2 never answering, must not leave the taskbar hidden
 /// behind nothing. Calling it again does nothing more.
 pub fn settled() {
     if let Some(Some(settled)) = SETTLED.get()
         && !settled.set()
     {
-        warn!("watchdog: couldn't say the start is over; it may end this copy at 20 s");
+        warn!("watchdog: couldn't say the start is over; it may end this copy at its start limit");
     }
 }
 

@@ -98,6 +98,7 @@ const widgets = [
   widget("exportProgress", "Export progress", true),
   widget("micLevel", "Mic level", true),
   widget("notifications", "Notifications", true),
+  widget("fileShelf", "File shelf", true),
   widget("githubStreak", "GitHub streak", true),
   widget("githubPulls", "GitHub PRs", true),
   widget("githubChecks", "GitHub CI", true),
