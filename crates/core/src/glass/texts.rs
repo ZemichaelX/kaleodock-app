@@ -347,7 +347,7 @@ static OF: &[(WidgetKind, [&[usize]; 4])] = &[
     (WidgetKind::Month, [&[11, 22], &[11, 20, 22], &[7, 8, 14, 22, 24], &[18, 25]]),
     (WidgetKind::NetlifyDeploys, [&[11, 22], &[8, 10, 11, 22], &[11, 16, 22, 24], &[18, 25]]),
     (WidgetKind::NetworkSpeed, [&[14, 22], &[11, 22], &[4, 11, 16, 22, 24], &[18]]),
-    (WidgetKind::NextEvent, [&[14, 22, 24], &[7, 8, 14, 22, 24], &[8, 14, 22, 24], ALL]),
+    (WidgetKind::NextEvent, [&[14, 22, 24], &[7, 8, 14, 22, 24], &[8, 14, 22, 24], &[18, 25]]),
     (WidgetKind::Notifications, [&[14, 22], &[14, 22], &[14, 22], &[18, 25]]),
     (WidgetKind::NowPlaying, [&[11, 22], &[11, 22], &[11, 22], &[18, 25]]),
     (WidgetKind::OnThisDay, [&[11, 22], &[11, 20, 22], &[11, 20, 22], &[18, 25]]),
