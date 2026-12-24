@@ -817,8 +817,10 @@ function Get-Tiles {
 
 function Send-Keys([byte[]]$Down) {
     foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
-    [array]::Reverse($Down)
-    foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Down.Clone()
+    [array]::Reverse($up)
+    foreach ($k in $up) { [KaleoCi.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
 }
 
 $paperWas = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper

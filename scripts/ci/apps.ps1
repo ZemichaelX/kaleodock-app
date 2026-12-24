@@ -155,8 +155,10 @@ function Send-Keys([byte[]]$Keys) {
     # KEYEVENTF_KEYUP is 2.
     $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Apps]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Apps]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
 }
 
 # The UI Automation path from an element up to its window: what a screen
