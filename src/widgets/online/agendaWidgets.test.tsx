@@ -199,7 +199,7 @@ describe("the widgets", () => {
 
   it("says when the calendar was never read", async () => {
     await show(<TodayWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: 0, failed: true, health: "offline", events: [] })} now={NOW} />);
-    expect(screen.getByText("Calendar not reached. Trying again soon.")).toBeTruthy();
+    expect(screen.getByText("Can’t reach your calendar. Trying again soon.")).toBeTruthy();
   });
 
   it("lets a title in Arabic run its own way, and says all of a long one", async () => {

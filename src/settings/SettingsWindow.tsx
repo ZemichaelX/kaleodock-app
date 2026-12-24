@@ -43,7 +43,7 @@ function WidgetsPage({ core, item }: PageProps & { item: number | null }) {
 
 function Scenes({ core, view }: PageProps) {
   return (
-    <ScenesPage core={core.scenes} wallpapers={core.wallpapers} dark={view.dark} />
+    <ScenesPage core={core.scenes} wallpapers={core.wallpapers} dark={view.dark} region={view} />
   );
 }
 

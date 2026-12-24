@@ -3,9 +3,10 @@
 ; and the uninstaller's checkbox says what it does. Holds every string our
 ; template (installer.nsi) and the files it includes use, and only those.
 LangString kaleoWelcomeTitle ${LANG_ENGLISH} "Welcome to ${PRODUCTNAME}"
-LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
+LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Quit it any time and your taskbar is back."
 LangString kaleoFinishTitle ${LANG_ENGLISH} "${PRODUCTNAME} is installed"
 LangString kaleoFinishText ${LANG_ENGLISH} "Right-click the dock to add widgets, open Settings or quit."
+LangString kaleoFinishTextNew ${LANG_ENGLISH} "Every feature is free for 7 days from the first start.$\r$\n$\r$\nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.$\r$\n$\r$\nRight-click the dock to add widgets, open Settings or quit."
 LangString kaleoRun ${LANG_ENGLISH} "Run ${PRODUCTNAME}"
 LangString kaleoGettingReady ${LANG_ENGLISH} "Getting ${PRODUCTNAME} ready"
 LangString kaleoWarmUpSkipped ${LANG_ENGLISH} "Not ready yet: the first start takes a few seconds longer"
@@ -23,4 +24,5 @@ LangString kaleoWebView2Slow ${LANG_ENGLISH} "WebView2 from Microsoft is still o
 LangString kaleoWebView2Failed ${LANG_ENGLISH} "WebView2 didn't install (code $KaleoWebView2Code)."
 LangString kaleoWebView2Retry ${LANG_ENGLISH} "${PRODUCTNAME} needs WebView2 from Microsoft. This PC doesn't have it, and it couldn't be downloaded (code $KaleoWebView2Code).$\n$\nCheck that you're online, then choose Retry. Your taskbar stays as it is."
 LangString kaleoWebView2Missing ${LANG_ENGLISH} "${PRODUCTNAME} isn't installed. Go online, then run this installer again."
+LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install. Tick the box below to remove them too. Accounts you connected in widgets are disconnected."
 LangString deleteAppData ${LANG_ENGLISH} "Also remove my settings"

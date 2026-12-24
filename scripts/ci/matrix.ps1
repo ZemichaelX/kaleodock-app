@@ -466,8 +466,10 @@ function Set-Front([IntPtr]$Hwnd) {
 function Send-Keys([byte[]]$Keys) {
     $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
 }
 
 function Get-DockButtons {

@@ -31,6 +31,8 @@ describe("Analog clock", () => {
 
   it("names the place from the time zone", () => {
     expect(zoneCity("Africa/Nairobi")).toBe("Nairobi");
+    // A time and no place.
+    expect(zoneCity("Etc/UTC")).toBeNull();
     expect(zoneCity("America/New_York")).toBe("New York");
     expect(zoneCity("America/Argentina/Buenos_Aires")).toBe("Buenos Aires");
     expect(zoneCity("UTC")).toBeNull();

@@ -92,12 +92,12 @@ describe("Docker containers", () => {
 
   it("says when Docker isn't running or has none, and nothing before it knows", async () => {
     const { rerender } = render(<DockerWidget size="L" calendar={calendar} core={{}} docker={{ containers: null }} />);
-    expect(screen.getByText(/Docker isn't running/)).toBeTruthy();
+    expect(screen.getByText(/Docker isn’t running/)).toBeTruthy();
     rerender(<DockerWidget size="L" calendar={calendar} core={{}} docker={{ containers: [] }} />);
     expect(screen.getByText("No containers yet.")).toBeTruthy();
     rerender(<DockerWidget size="L" calendar={calendar} core={{}} />);
     await settle();
-    expect(screen.queryByText(/isn't running|No containers/)).toBeNull();
+    expect(screen.queryByText(/isn’t running|No containers/)).toBeNull();
   });
 
   it("has a tile with the count", async () => {
@@ -223,7 +223,7 @@ describe("Ruler", () => {
     tile("ruler", { ruler: core });
     await settle();
     const button = screen.getByLabelText("Ruler, 344 x 164 pixels. Measure again");
-    expect(button.textContent).toBe("344px");
+    expect(button.querySelector(".dock-w-figure")?.textContent).toBe("344 px");
     fireEvent.click(button);
     expect(core.measure).toHaveBeenCalledOnce();
   });

@@ -184,6 +184,6 @@ describe("its tile", () => {
   });
 
   it("says so when there is nothing", async () => {
-    expect((await tile([])).button.textContent).toBe("No exports");
+    expect((await tile([])).button.textContent).toBe("No exports yet");
   });
 });

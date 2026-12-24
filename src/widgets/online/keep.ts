@@ -5,7 +5,7 @@ import { createContext, useCallback, useContext, useEffect, useState } from "rea
 
 const KEY = "kaleo.online.";
 /** The library's previews all have this id (src/library/sample.ts): nothing of theirs is kept. */
-const PREVIEW = 0;
+export const PREVIEW = 0;
 
 export function load<T>(id: number, valid: (value: unknown) => value is T): T | null {
   try {

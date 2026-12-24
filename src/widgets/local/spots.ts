@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CityView } from "../../ipc/bindings";
+import { fold } from "../../language/fold";
 
 /** Where a city is, for its sunrise and sunset. */
 export interface Spot {
@@ -16,7 +17,7 @@ export async function spotOf(name: string, search: CitySearch): Promise<Spot | n
   const had = found.get(name);
   if (had !== undefined) return had;
   const cities = await search(name);
-  const city = cities.find((one) => one.name.toLowerCase() === name.toLowerCase()) ?? cities[0];
+  const city = cities.find((one) => fold(one.name) === fold(name)) ?? cities[0];
   const spot =
     city?.latitude != null && city.longitude != null ? { latitude: city.latitude, longitude: city.longitude } : null;
   found.set(name, spot);
@@ -26,6 +27,23 @@ export async function spotOf(name: string, search: CitySearch): Promise<Spot | n
 /** Forgets what was looked up (tests). */
 export function forgetSpots(): void {
   found.clear();
+}
+
+/** Where one city is: null for none, undefined while it is looked up. */
+export function useSpot(name: string | null, search: CitySearch): Spot | null | undefined {
+  const [read, setRead] = useState<{ name: string; spot: Spot | null } | null>(null);
+  useEffect(() => {
+    if (name === null) return undefined;
+    let live = true;
+    void spotOf(name, search).then((spot) => {
+      if (live) setRead({ name, spot });
+    });
+    return () => {
+      live = false;
+    };
+  }, [name, search]);
+  if (name === null) return null;
+  return read?.name === name ? read.spot : undefined;
 }
 
 /** Where each of `names` is, as far as it is known yet. `search` keeps its identity between renders. */

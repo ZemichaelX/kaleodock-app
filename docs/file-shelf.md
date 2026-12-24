@@ -6,7 +6,7 @@ Lane 4. Design: Figma "File shelf" 930:41220 (S, M, L and the dock tile, on the 
 
 Files you park for later. Drag files from anywhere onto the shelf's tile in the dock, they wait there, and you drag them out into any app.
 
-- It keeps **links**, never copies. A file that was moved or deleted shows as "Moved or deleted", with Remove.
+- It keeps **links**, never copies. A file that was moved or deleted shows as "Moved or deleted", with Remove. One whose drive isn't there now (a network drive while the network is away, a stick that was pulled out) shows as "Drive not connected" and is back with the drive.
 - The links are kept on this PC (`%LOCALAPPDATA%\KaleoDock\shelf.json`) across restarts until cleared. Nothing is sent anywhere and no path is written to the log.
 - A file is never opened or read: only its size and whether it is still there.
 - **S**: the count and a stack of the newest three. **M**: the first four with their size. **L**: the list with kind, size and the folder each came from, where more can be dropped, the total and Clear all.
@@ -109,5 +109,5 @@ The same two rules as the bell's list (docs/notifications.md), since both sit in
 - The shelf holds 100 links.
 - A folder can be parked. It says "Folder" and where it is.
 - M shows the size under each name; a missing file says "Moved or deleted" there.
-- Empty, S shows "0 files" with three outlines, M and L show "Drop files here", and the flyout says how files get here.
+- Empty, every size says "Drop files here" (S beside its three outlines), the dock tile says "Drop files", and the flyout says how files get here. None says "0 files": a count nobody can act on. "Clear all" comes with the first file; an empty L and an empty flyout have no button, and the empty flyout has no foot.
 - Removing a link never touches the file.

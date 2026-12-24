@@ -187,7 +187,7 @@ struct Ended {
 fn fifty(store: &SettingsStore, pause: Duration, adding: bool) -> Ended {
     let start = store.read().unwrap();
     let writer = Arc::new(
-        SettingsWriter::new(SettingsStore::in_dir(store.path().parent().unwrap())).unwrap(),
+        SettingsWriter::new(SettingsStore::in_dir(store.path().parent().unwrap()), || {}).unwrap(),
     );
     let (dock, dock_heard) = channel();
     let (desk, desk_heard) = channel();

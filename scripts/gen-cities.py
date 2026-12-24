@@ -19,9 +19,17 @@ DATA = Path(sys.argv[1]) / "geonamescache" / "data"
 OUT = Path(__file__).resolve().parent.parent / "crates" / "core" / "data"
 
 
+# As the core folds what is typed (search::fold), for the letters that city
+# names have. A test there checks every row.
+PLAIN = str.maketrans(
+    {"đ": "d", "ð": "d", "ħ": "h", "ı": "i", "ł": "l", "ø": "o", "ŧ": "t"}
+    | {"ß": "ss", "æ": "ae", "œ": "oe", "þ": "th", "·": None}
+)
+
+
 def fold(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text)
-    return "".join(ch for ch in text if not unicodedata.combining(ch)).lower()
+    text = unicodedata.normalize("NFKD", text).lower()
+    return "".join(ch for ch in text if not unicodedata.combining(ch)).translate(PLAIN)
 
 
 cities = json.loads((DATA / "cities15000.json").read_text(encoding="utf-8"))

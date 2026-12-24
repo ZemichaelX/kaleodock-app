@@ -38,7 +38,7 @@ export function BatteryHealthWidget({ id, size, calendar, core, capacity: fixed,
     return (
       <div className="kl" data-size={size}>
         <Head icon="battery-full" title={title} />
-        {read ? <span className="kd-w-label kl-say">Windows finds no battery in this PC.</span> : null}
+        {read ? <span className="kd-w-label kl-say">This PC has no battery.</span> : null}
       </div>
     );
   }

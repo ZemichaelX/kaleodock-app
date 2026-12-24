@@ -176,6 +176,13 @@ impl WallpaperSettings {
         }
     }
 
+    /// Whether the question still waits for the user's answer. It stays on
+    /// the pages until then, with a Scene on or not.
+    #[must_use]
+    pub fn unanswered(&self) -> bool {
+        self.asked && self.in_scenes == InScenes::Ask
+    }
+
     /// Picks for `scene`. Its own first wallpaper is kept as no pick, so a
     /// Scene that shows its own follows an update that changes it.
     pub fn pick(&mut self, library: &Library, scene: Scene, pick: Pick) {
@@ -236,14 +243,22 @@ mod tests {
         let mut settings = WallpaperSettings::default();
         assert!(settings.asks_now(asks));
         assert!(!settings.asks_now(asks));
+        assert!(settings.unanswered());
         // Nor after a restart, nor once a Scene was left alone.
         let text = serde_json::to_string(&settings).unwrap();
         let mut settings: WallpaperSettings = serde_json::from_str(&text).unwrap();
         assert!(!settings.asks_now(Shown::Left));
         assert!(!settings.asks_now(asks));
+        assert!(settings.unanswered());
         // The user had one that could come back since, and now another.
         assert!(!settings.asks_now(Shown::Yes));
+        assert!(!settings.unanswered());
         assert!(settings.asks_now(asks));
+        // Answered, either way.
+        for answer in [InScenes::Yes, InScenes::No] {
+            settings.in_scenes = answer;
+            assert!(!settings.unanswered(), "{answer:?}");
+        }
     }
 
     #[test]

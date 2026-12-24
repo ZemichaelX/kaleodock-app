@@ -60,7 +60,7 @@ describe("Next event in the dock", () => {
 
   it("without a calendar it says so", async () => {
     show({ connected: false, updatedMs: 0 });
-    expect((await screen.findByRole("group", { name: "Next event, no calendar yet" })).textContent).toBe("No calendar");
+    expect((await screen.findByRole("group", { name: "Next event, no calendar yet" })).textContent).toBe("No calendar yet");
   });
 
   it("doesn't say there is no calendar when the link can't be read", async () => {

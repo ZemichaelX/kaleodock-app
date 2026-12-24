@@ -48,10 +48,12 @@ for the user's.
   Scene came is remembered too. A screen that never comes back leaves a few
   lines in the journal; every put-back, the uninstaller's too, does what it
   can and ends.
-- **It is owed what the user chose last.** A new Scene changes nothing about
-  that. A picture the user picks on any screen while it is away, a colour, a
-  slideshow or Windows Spotlight does: what the screen had before is over
-  (KD-140). With a slideshow or Spotlight on, Kaleo writes nothing, as any
+- **It is owed what the user chose last for it.** A new Scene changes nothing
+  about that. With two or more screens connected, a picture the user picks on
+  only one of them is that one's, and the screen that is away still gets its
+  own back. A picture picked with one screen connected, or on every connected
+  one, is a choice for the whole desktop, like a colour, a slideshow or
+  Windows Spotlight: what the screen had before is over (KD-140). With a slideshow or Spotlight on, Kaleo writes nothing, as any
   picture would end them. A Scene's picture that a screen brings back under
   Spotlight therefore stays until Spotlight changes it, or until the user
   picks something else.
@@ -63,7 +65,11 @@ for the user's.
   Scene's and goes with it. Picked in Kaleo, or with no Scene on, it stays.
 - **What Kaleo can't tell apart.** With Kaleo closed, a picture picked on one
   screen that Windows also gives to a screen coming back looks like one picked
-  for both; it stays. Where Windows doesn't name the picture of a screen that
+  for both; it stays. A screen that Kaleo knew to be away gets its own then,
+  also if the user did pick the picture for all. Choices made one after the
+  other before Kaleo looks again (at the next Scene, Alt+0 or display change)
+  are seen as one, so a choice for the whole desktop with a picture on a
+  single screen after it may count as pictures on single screens. Where Windows doesn't name the picture of a screen that
   is away, one picked on it just before it was unplugged isn't known until it
   is back, and one that went before the first Scene isn't known at all. The
   colour can't be put on one screen alone: beside a screen with a picture, it
@@ -85,7 +91,7 @@ for the user's.
   asks before the first Scene; "Keep mine" leaves the wallpaper out of all
   Scenes. It asks once, in a toast that also shows through Do Not Disturb,
   and the question stays on the Scenes and Wallpapers pages until it is
-  answered; until then Scenes leave the wallpaper alone. If the user goes on, the last
+  answered, also with no Scene on and after a restart; until then Scenes leave the wallpaper alone. If the user goes on, the last
   Spotlight picture comes back, or for a file that is gone another screen's
   picture or the background colour. Windows stops naming a picture a moment
   after its file is gone, which then reads as a colour alone. So Kaleo also
@@ -151,14 +157,17 @@ one release of their own, separate from the installer's releases:
 
 - A wallpaper downloads when the user picks it, and only that one. Opening
   the page or a set downloads nothing: the small pictures are on the PC.
+- One the user picked and that is gone from the PC, as after an uninstall
+  and a new install, downloads again when its Scene is on: one try each time
+  the app starts. The Scene's 01 shows until then.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
 - A file whose size or SHA-256 doesn't match is deleted and not shown: it
   is checked as it lands, and again each time before it is set. The page
-  then has it as not downloaded, and a click downloads it again. Kaleo
-  checks and deletes only in that folder, never in the user's.
+  then has it as not downloaded, and it downloads again as above, or with a
+  click. Kaleo checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 
