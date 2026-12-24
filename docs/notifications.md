@@ -237,8 +237,9 @@ the same way here. The list shows the note under the first part's title.
 Toasts keep the monitor's scale whatever Windows' text size is (KD-144),
 so the four buttons fit the same at 100% and at 200%.
 
-It stays at least 12 seconds, twice a plain toast's time: there is twice
-as much to read (tester round 1Y). No toast goes while the pointer is on
+It stays at least 12 seconds on the screen, twice a plain toast's time:
+there is twice as much to read (tester round 1Y). The page counts 13,
+since its time starts a moment before its window shows. No toast goes while the pointer is on
 it or the keyboard is on one of its buttons; its whole time starts again
 once both have left.
 

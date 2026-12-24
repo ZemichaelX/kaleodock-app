@@ -31,10 +31,13 @@ export interface ToastActions {
 export const TOAST_MS = 6000;
 
 /**
- * How long a toast with two questions shows at least: there is twice as
- * much to read and to decide (tester round 1Y).
+ * How long a toast with two questions shows: at least 12 seconds on the
+ * screen, there is twice as much to read and to decide (tester round 1Y).
+ * This time starts when the toast is drawn, and its window shows a moment
+ * later, so a second is added: measured on Windows from the window shown
+ * to hidden, 12 s here was slightly less there.
  */
-export const TWO_QUESTIONS_MS = 12_000;
+export const TWO_QUESTIONS_MS = 13_000;
 
 type Clock = Pick<Note, "locale" | "hour12">;
 
