@@ -65,12 +65,15 @@ export function Forecast({
   name,
   label,
   icon,
+  sign = icon,
   children,
 }: ForecastProps & {
   /** The widget's name, for Narrator. */
   name: string;
   label: (city: string) => string;
   icon: IconName;
+  /** What stands beside its name, before there is a city to name. */
+  sign?: IconName;
   children: (ready: Ready) => ReactNode;
 }) {
   const [place, pick] = usePlace(id, core.search);
@@ -101,7 +104,7 @@ export function Forecast({
         size={size}
         head={
           <Head
-            mark={<Icon name={icon} size={16} />}
+            mark={<Icon name={sign} size={16} />}
             label={name}
             opens="Set your city"
             onOpen={() => {
