@@ -63,6 +63,7 @@ public static class Full {
     [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd, int index);
     // GWL_STYLE.
     public static uint StyleOf(IntPtr hwnd) { return unchecked((uint)GetWindowLongW(hwnd, -16)); }
+    public static uint StyleOf(IntPtr hwnd, int index) { return unchecked((uint)GetWindowLongW(hwnd, index)); }
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint how);
@@ -94,6 +95,34 @@ public static class Full {
             int w = box.Right - box.Left, h = box.Bottom - box.Top;
             if (w < 8 || h < 8) continue;
             found.Add("'" + TitleOf(hwnd) + "' (" + ClassOf(hwnd) + ") " + w + "x" + h + " at " + box.Left + "," + box.Top);
+        }
+        return found.ToArray();
+    }
+    // Every shown top-level window that reaches the screen, from the top
+    // one down: its handle, process, class, title, place and whether it
+    // is topmost or cloaked. For reading what still stands over the
+    // screen when something of Kaleo's has not come back.
+    public static string[] Over(int width, int height) {
+        var found = new System.Collections.Generic.List<string>();
+        var names = new System.Collections.Generic.Dictionary<uint, string>();
+        for (IntPtr hwnd = GetTopWindow(IntPtr.Zero); hwnd != IntPtr.Zero; hwnd = GetWindow(hwnd, 2)) {
+            if (!IsWindowVisible(hwnd)) continue;
+            Box box;
+            if (!GetWindowRect(hwnd, out box)) continue;
+            if (box.Right <= 0 || box.Bottom <= 0 || box.Left >= width || box.Top >= height) continue;
+            uint pid = PidOf(hwnd);
+            string name;
+            if (!names.TryGetValue(pid, out name)) {
+                try { name = System.Diagnostics.Process.GetProcessById((int)pid).ProcessName; } catch { name = "?"; }
+                names[pid] = name;
+            }
+            int cloaked;
+            bool hidden = DwmGetWindowAttribute(hwnd, 14, out cloaked, 4) == 0 && cloaked != 0;
+            // GWL_EXSTYLE, WS_EX_TOPMOST.
+            bool topmost = (StyleOf(hwnd, -20) & 0x8) != 0;
+            bool fills = box.Left <= 0 && box.Top <= 0 && box.Right >= width && box.Bottom >= height;
+            found.Add("0x" + hwnd.ToInt64().ToString("x") + " pid " + pid + " " + name + " '" + ClassOf(hwnd) + "' '" + TitleOf(hwnd) + "' " + box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom
+                + " style 0x" + StyleOf(hwnd, -16).ToString("x8") + (topmost ? " topmost" : "") + (hidden ? " cloaked" : "") + (fills ? " FILLS THE SCREEN" : ""));
         }
         return found.ToArray();
     }
@@ -135,6 +164,7 @@ $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:notes = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
 $script:hideWas = $null
+$script:caseFrom = 0
 $script:shots = 0
 
 function Note([string]$Line) { Write-Host $Line; $script:notes.Add($Line) }
@@ -311,6 +341,19 @@ function Watch-Full([string]$What, $Tile, [IntPtr[]]$Full, [int]$Ms) {
     if ($seen.Count -eq 0) { Pass "$What`: nothing of Kaleo or of Windows' taskbar over it, in $looks looks over $Ms ms" }
 }
 
+# For a red run: what still stands over the screen when the dock or the
+# Island has not come back, and what the dock logged since the case
+# began. A print, not a judgement.
+function Write-Stayed {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    Note "  Windows' own word on notifications now: $([KaleoCi.Full]::ShellState()); the windows over the screen, the top one first:"
+    foreach ($window in [KaleoCi.Full]::Over($w, $h)) { Note "    $window" }
+    Note "  the dock's log since the case began:"
+    (Read-LogSince $script:caseFrom) -split "`n" |
+        Where-Object { $_ -match 'island|toast:|quiet|moments|full-screen app|still fills|asked again|own look' -and $_ -notmatch 'own full-screen answer|surface spans|surface at rest|surface on its way' } |
+        Select-Object -Last 40 | ForEach-Object { Note "    $("$_".Trim())" }
+}
+
 # After the full-screen window has gone: the dock on top again within a
 # second, and the Island if it has something to show.
 function Assert-Back([string]$What, $Tile, $Clock, [bool]$Island) {
@@ -324,8 +367,9 @@ function Assert-Back([string]$What, $Tile, $Clock, [bool]$Island) {
     if ($dockAt -lt 0) { Fail "$What`: the dock is not back on top 5 s after the window has gone" }
     elseif ($dockAt -gt 1000) { Fail "$What`: the dock was back on top after $dockAt ms, the limit is 1000" }
     else { Pass "$What`: the dock was back on top after $dockAt ms" }
+    if ($dockAt -lt 0) { Write-Stayed }
     if ($Island) {
-        if ($islandAt -lt 0) { Fail "$What`: the Island is not back 5 s after the window has gone" }
+        if ($islandAt -lt 0) { Fail "$What`: the Island is not back 5 s after the window has gone"; Write-Stayed }
         elseif ($islandAt -gt 1000) { Fail "$What`: the Island was back after $islandAt ms, the limit is 1000" }
         else { Pass "$What`: the Island was back after $islandAt ms" }
     }
@@ -418,6 +462,7 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
     $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })"
     $tile = Get-TilePoints $Edge
     $from = Get-LogLength
+    $script:caseFrom = $from
     $full = Start-Full $Kind
     if ($null -eq $full) { return }
     try {
@@ -474,6 +519,7 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
 function Test-Shrink([string]$Edge) {
     $what = "borderless, dock on the $Edge edge, made smaller and left open"
     $tile = Get-TilePoints $Edge
+    $script:caseFrom = Get-LogLength
     $full = Start-Full 'borderless'
     try {
         try {
