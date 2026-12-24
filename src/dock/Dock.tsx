@@ -63,7 +63,10 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
+    if (event.key === "F6") {
+      event.preventDefault();
+      void core.keysOn("dock", event.shiftKey);
+    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
     // Esc in the tray (Win+B put the keyboard there) gives it back, as Esc
     // in the apps does.
     else if (event.key === "Escape" && event.target instanceof HTMLElement && event.target.closest(".tray")) {

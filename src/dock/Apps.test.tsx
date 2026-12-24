@@ -86,6 +86,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     }),
     dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
+    keysOn: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn<(key: string, click: AppClick) => Promise<void>>(() => Promise.resolve()),
     openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>
       Promise.resolve(),

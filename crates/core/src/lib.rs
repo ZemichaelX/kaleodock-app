@@ -32,6 +32,7 @@ pub mod in_the_way;
 pub mod island;
 pub mod jumplist;
 pub mod keep_awake;
+pub mod keys_route;
 pub mod license;
 pub mod media;
 pub mod menu;

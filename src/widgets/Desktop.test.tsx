@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -22,6 +22,7 @@ const base: WidgetsView = {
 
 function fakeCore(view: WidgetsView) {
   let listener: ((next: WidgetsView | null) => void) | null = null;
+  let keys: ((id: number) => void) | null = null;
   const core = {
     getWidgets: vi.fn(() => Promise.resolve(view)),
     onWidgets: vi.fn((next: (view: WidgetsView | null) => void) => {
@@ -32,6 +33,12 @@ function fakeCore(view: WidgetsView) {
     dragging: vi.fn(() => Promise.resolve()),
     move: vi.fn(() => Promise.resolve()),
     openMenu: vi.fn(() => Promise.resolve()),
+    onKeysToWidget: vi.fn((next: (id: number) => void) => {
+      keys = next;
+      return Promise.resolve(() => undefined);
+    }),
+    keysOn: vi.fn(() => Promise.resolve()),
+    returnKeyboard: vi.fn(() => Promise.resolve()),
     readMemory: vi.fn(() => Promise.resolve(null)),
     readCpu: vi.fn(() => Promise.resolve(null)),
     readBattery: vi.fn(() => Promise.resolve(null)),
@@ -80,6 +87,12 @@ function fakeCore(view: WidgetsView) {
     core,
     publish: (next: WidgetsView) => {
       listener?.(next);
+    },
+    /** F6 brought the keyboard to widget `id`. */
+    keysTo: (id: number) => {
+      act(() => {
+        keys?.(id);
+      });
     },
   };
 }
@@ -490,5 +503,116 @@ describe("A desktop nobody can see", () => {
     seen(false);
     await act(() => vi.advanceTimersByTimeAsync(10 * 24 * 60 * 60_000));
     expect(told.at(-1)).toContain(new Date(2026, 11, 16, 7).getTime());
+  });
+});
+
+/** Tab, as a browser does it: jsdom doesn't. False where the page kept it from going on. */
+function tab(back = false) {
+  const from = document.activeElement ?? document.body;
+  return fireEvent.keyDown(from, { key: "Tab", shiftKey: back });
+}
+
+describe("the keyboard on the desktop (F6)", () => {
+  const view: WidgetsView = {
+    ...base,
+    items: [
+      { id: 1, kind: "stopwatch", size: "M", x: 0, y: 24 },
+      { id: 2, kind: "date", size: "M", x: 600, y: 24 },
+      { id: 3, kind: "recycleBin", size: "M", x: 0, y: 400 },
+    ],
+  };
+  const widget = (name: string) => screen.getByRole("group", { name: `${name} widget` });
+  const wait = () => act(() => new Promise((done) => setTimeout(done, 5)));
+
+  it("goes to the widget the core names, with the ring at once, and on with F6", async () => {
+    const fake = await mounted(view);
+    fake.keysTo(1);
+    const card = widget("Stopwatch");
+    expect(document.activeElement).toBe(card);
+    expect(card.dataset.keys).toBe("");
+    fireEvent.keyDown(card, { key: "F6" });
+    expect(fake.core.keysOn).toHaveBeenLastCalledWith({ widget: 1 }, false);
+    fireEvent.keyDown(within(card).getAllByRole("button")[0] ?? card, { key: "F6", shiftKey: true });
+    expect(fake.core.keysOn).toHaveBeenLastCalledWith({ widget: 1 }, true);
+    // On to the next: the ring leaves the first.
+    fake.keysTo(2);
+    expect(document.activeElement).toBe(widget("Date"));
+    expect(card.dataset).not.toHaveProperty("keys");
+    expect(readFileSync("src/widgets/widgets.css", "utf8")).toMatch(/\.kd-widget\[data-keys\]:focus \{\s+outline: 2px solid var\(--kd-accent-mark\);\s+outline-offset: 1px;/);
+  });
+
+  it("keeps Tab inside the widget: it ends at the last control", async () => {
+    const fake = await mounted(view);
+    fake.keysTo(1);
+    const buttons = within(widget("Stopwatch")).getAllByRole("button").filter((button) => !(button as HTMLButtonElement).disabled);
+    expect(tab(true)).toBe(false);
+    expect(tab()).toBe(true);
+    buttons.at(-1)?.focus();
+    expect(tab()).toBe(false);
+    // Back from its first control: the widget, not the one before it.
+    buttons[0]?.focus();
+    expect(tab(true)).toBe(false);
+    expect(document.activeElement).toBe(widget("Stopwatch"));
+    // One with nothing to press: Tab has nowhere to go.
+    fake.keysTo(2);
+    expect(tab()).toBe(false);
+  });
+
+  it("opens the widget's menu with the menu key and Shift+F10", async () => {
+    const fake = await mounted(view);
+    fake.keysTo(2);
+    fireEvent.keyDown(widget("Date"), { key: "ContextMenu" });
+    fireEvent.keyDown(widget("Date"), { key: "F10", shiftKey: true });
+    expect(fake.core.openMenu.mock.calls).toEqual([
+      [2, true],
+      [2, true],
+    ]);
+  });
+
+  it("gives the keyboard back with Esc, from the widget and from a button in it", async () => {
+    const fake = await mounted(view);
+    fake.keysTo(1);
+    fireEvent.keyDown(widget("Stopwatch"), { key: "Escape" });
+    await wait();
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(1);
+    const button = within(widget("Stopwatch")).getAllByRole("button")[0];
+    button?.focus();
+    fireEvent.keyDown(button ?? document.body, { key: "Escape" });
+    await wait();
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves Esc to the widget first: it closes what is open and keeps the keyboard", async () => {
+    const fake = fakeCore(view);
+    fake.core.recycleBin.read.mockImplementation(() => Promise.resolve({ items: 3, bytes: 4096 } as never));
+    render(<Desktop core={fake.core} />);
+    await wait();
+    fake.keysTo(3);
+    const card = widget("Recycle Bin");
+    const empty = within(card).getByRole("button", { name: /^Empty/ });
+    empty.focus();
+    fireEvent.click(empty);
+    await wait();
+    const asked = document.activeElement;
+    expect(card.contains(asked)).toBe(true);
+    fireEvent.keyDown(asked ?? card, { key: "Escape" });
+    await wait();
+    expect(fake.core.returnKeyboard).not.toHaveBeenCalled();
+    expect(card.contains(document.activeElement)).toBe(true);
+    fireEvent.keyDown(document.activeElement ?? card, { key: "Escape" });
+    await wait();
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("goes to what took the place when a widget is removed", async () => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const fake = await mounted(view);
+    fake.keysTo(2);
+    act(() => {
+      fake.publish({ ...view, items: view.items.filter((item) => item.id !== 2) });
+    });
+    await wait();
+    expect(document.activeElement).toBe(widget("Recycle Bin"));
+    focused.mockRestore();
   });
 });

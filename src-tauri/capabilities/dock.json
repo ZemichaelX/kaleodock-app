@@ -97,6 +97,7 @@
     "allow-report-motion",
     "allow-report-tray",
     "allow-return-keyboard",
+    "allow-keys-on",
     "allow-set-dock-active",
     "allow-set-dock-raised",
     "allow-set-muted",

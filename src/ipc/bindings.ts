@@ -188,6 +188,11 @@ export const commands = {
 	 */
 	returnKeyboard: (options?: InvokeOptions) => __TAURI_INVOKE<void>("return_keyboard", undefined, options),
 	/**
+	 *  F6 where the keyboard is (`from`), or Shift+F6 (`back`): it goes on to
+	 *  the next of the dock, the Island and the widgets that can be seen.
+	 */
+	keysOn: (from: KeysPlace, back: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("keys_on", { from, back }, options),
+	/**
 	 *  Scrolls the previews so tile `first` is the first in view (kept in
 	 *  range).
 	 */
@@ -983,6 +988,8 @@ export const events = {
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
+	keysToIsland: makeEvent<KeysToIsland, KeysToIsland>("keys-to-island"),
+	keysToWidget: makeEvent<KeysToWidget, KeysToWidget>("keys-to-widget"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
 	menuChanged: makeEvent<MenuChanged_Serialize, MenuChanged_Deserialize>("menu-changed"),
 	mixChanged: makeEvent<MixChanged_Serialize, MixChanged_Deserialize>("mix-changed"),
@@ -2976,6 +2983,11 @@ export type KeyFailure =
 /**  This build has no app ID for the service. */
 "notSetUp";
 
+/**  A place on F6's way (`kaleo_core::keys_route`). */
+export type KeysPlace = "dock" | "island" | 
+/**  The desktop widget of this number. */
+{ widget: number };
+
 /**  Where a taskbar shortcut taken over for the dock puts the keyboard. */
 export type KeysTo = 
 /**
@@ -2998,6 +3010,12 @@ export type KeysTo =
  *  front: the UI puts keyboard focus where it says.
  */
 export type KeysToDock = KeysTo;
+
+/**  F6 brought the keyboard to the Island. */
+export type KeysToIsland = null;
+
+/**  F6 brought the keyboard to the desktop widgets: this one takes it. */
+export type KeysToWidget = number;
 
 /**  Whether an address the user typed can be followed. */
 export type LatencyFound = { result: "host"; host: string } | 

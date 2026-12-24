@@ -52,6 +52,7 @@ function fakeCore() {
     onAppIcons: vi.fn(() => Promise.resolve(() => undefined)),
     dockPressed: vi.fn<DockCore["dockPressed"]>(() => Promise.resolve()),
     returnKeyboard: vi.fn(() => Promise.resolve()),
+    keysOn: vi.fn<DockCore["keysOn"]>(() => Promise.resolve()),
     clickApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
     openMoreApps: vi.fn(() => Promise.resolve()),
@@ -103,6 +104,19 @@ describe("Dock", () => {
     fireEvent.keyDown(start, { key: "ContextMenu" });
     fireEvent.keyDown(start, { key: "F10", shiftKey: true });
     expect(core.openMenu).toHaveBeenCalledTimes(2);
+  });
+
+  it("sends the keyboard on with F6, and back with Shift+F6", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const start = screen.getByRole("button", { name: "Start" });
+    // Chromium has a use for F6 of its own.
+    expect(fireEvent.keyDown(start, { key: "F6" })).toBe(false);
+    fireEvent.keyDown(start, { key: "F6", shiftKey: true });
+    expect(core.keysOn.mock.calls).toEqual([
+      ["dock", false],
+      ["dock", true],
+    ]);
   });
 
   it("tells the core once a frame is drawn", async () => {

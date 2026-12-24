@@ -23,20 +23,21 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use kaleo_core::appbar::Rect;
 use kaleo_core::cover::Rest;
 use kaleo_core::glass::{Shows, Surface, TextLook};
+use kaleo_core::keys_route;
 use kaleo_core::recycle::Change;
 use kaleo_core::scenes::{Changes, SceneId};
 use kaleo_core::settings::Settings;
 use kaleo_core::widgets::{
     Added, PlacedWidget, Placing, WidgetKind, WidgetLayout, WidgetSize, wanted,
 };
-use kaleo_core::win::cover::CoverWatch;
+use kaleo_core::win::cover::{CoverWatch, solid_frames};
 use kaleo_core::win::{clock, desktop_layer, popup};
 use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{CalendarView, WidgetLook, WidgetsChanged, WidgetsView};
+use crate::ipc::{CalendarView, KeysToWidget, WidgetLook, WidgetsChanged, WidgetsView};
 
 pub const LABEL: &str = "widgets";
 
@@ -506,18 +507,81 @@ pub fn take_keyboard() {
     }
 }
 
+/// The widgets on the desktop as they are read, and whether any of each
+/// can be seen, for F6.
+pub fn in_reading_order() -> Vec<(u32, bool)> {
+    let Some((items, area, scale)) = with(|state| {
+        let (area, scale) = state.area?;
+        // Before the first frame, locked or with the screen off.
+        if !state.rest.shown || state.rest.resting() {
+            return None;
+        }
+        Some((state.layout.shown().items, area, scale))
+    })
+    .flatten() else {
+        return Vec::new();
+    };
+    let over = solid_frames();
+    let places = items.iter().map(|item| (item.id, item.x, item.y));
+    keys_route::in_reading_order(places.collect())
+        .into_iter()
+        .filter_map(|id| items.iter().find(|item| item.id == id))
+        .map(|item| {
+            let seen = !keys_route::hidden_by(&over, on_screen(item, area, scale));
+            (item.id, seen)
+        })
+        .collect()
+}
+
+/// F6 brought the keyboard to widget `id`: its window takes it where it is,
+/// under the apps, and its page puts focus on the widget. Returns whether
+/// Windows agreed.
+pub fn take_keys(app: &AppHandle, id: u32) -> bool {
+    let Some(hwnd) = with(|state| state.hwnd).flatten() else {
+        return false;
+    };
+    if !popup::take_foreground(hwnd) {
+        warn!("widgets: Windows kept the keyboard elsewhere");
+        return false;
+    }
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return false;
+    };
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "widgets: the page could not take the keyboard");
+    }
+    if let Err(err) = KeysToWidget(id).emit_to(app, LABEL) {
+        warn!(%err, "widgets: the page was not told of the keyboard");
+    }
+    true
+}
+
+/// The menu a widget opened from the keyboard closed: the keyboard goes
+/// back to the widget.
+pub fn refocus(id: u32) {
+    if let Some(app) = with(|state| state.app.clone()).flatten() {
+        take_keys(&app, id);
+    }
+}
+
+/// Where `item` is, in physical pixels.
+fn on_screen(item: &PlacedWidget, area: Rect, scale: f64) -> Rect {
+    let (width, height) = item.size.dip();
+    Rect {
+        left: area.left + to_px(item.x, scale),
+        top: area.top + to_px(item.y, scale),
+        right: area.left + to_px(item.x + width, scale),
+        bottom: area.top + to_px(item.y + height, scale),
+    }
+}
+
 /// A widget's menu: the other two sizes, then "Remove widget".
 pub fn open_menu(id: u32, keyboard: bool) {
     let Some((size, on, dock)) = with(|state| {
         let item = state.layout.items.iter().find(|item| item.id == id)?;
         let (area, scale) = state.area?;
-        let (width, height) = item.size.dip();
-        let widget = Rect {
-            left: area.left + to_px(item.x, scale),
-            top: area.top + to_px(item.y, scale),
-            right: area.left + to_px(item.x + width, scale),
-            bottom: area.top + to_px(item.y + height, scale),
-        };
+        let widget = on_screen(item, area, scale);
         let on = crate::menu::Anchor::Desk {
             widget,
             area,

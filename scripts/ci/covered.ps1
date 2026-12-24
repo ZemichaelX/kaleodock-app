@@ -11,6 +11,10 @@ param(
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
+Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
+[System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+'@
 
 $SW_MAXIMIZE = 3; $SW_MINIMIZE = 6; $SW_RESTORE = 9
 
@@ -114,6 +118,59 @@ function Open-OverAll([string]$Look) {
     } | Out-Null
 }
 
+function Send-Keys([byte[]]$Keys) {
+    # The Windows key is an extended one (1); 2 is up.
+    $kind = { param($key) if ($key -eq 0x5B) { 1 } else { 0 } }
+    foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, (& $kind $key), [UIntPtr]::Zero) }
+    [array]::Reverse($Keys)
+    foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, ((& $kind $key) -bor 2), [UIntPtr]::Zero) }
+}
+
+# Presses $Keys, then waits until $Hwnd has the keyboard, and in it what is
+# called $Name.
+function Wait-KeysAt([string]$What, [byte[]]$Keys, [IntPtr]$Hwnd, [string]$Name = '') {
+    $offset = Get-LogLength
+    $focused = { try { [Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
+    Send-Keys $Keys
+    try {
+        Wait-Until -TimeoutMs 5000 -What $What -Condition {
+            [KaleoCi.Native]::GetForegroundWindow() -eq $Hwnd -and (-not $Name -or (& $focused) -match $Name)
+        } | Out-Null
+    } catch {
+        Write-Host "  in front $(Get-Frame ([KaleoCi.Native]::GetForegroundWindow())), focus on '$(& $focused)'"
+        (Read-LogSince $offset) -split "`n" | Select-Object -Last 12 | ForEach-Object { Write-Host "    $($_.Trim())" }
+        throw
+    }
+    Write-Host "  $What | '$(& $focused)'"
+}
+
+# F6: from the dock to each widget that can be seen, as they are read, and
+# round to the dock; Shift+F6 back; Esc to the app that had the keyboard.
+# $Window is over the Memory and CPU widgets and stays over them.
+function Assert-F6([IntPtr]$Window) {
+    $winT = [byte[]](0x5B, 0x54); $f6 = [byte[]](0x75); $back = [byte[]](0x10, 0x75); $esc = [byte[]](0x1B)
+    $theDock = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    $widgets = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+    Wait-Until -What 'the dock taking the taskbar shortcuts' -Condition { (Read-LogSince 0) -match 'Win\+T and Win\+B act on the dock' } | Out-Null
+    [void][KaleoCi.Native]::MoveWindow($Window, 360, 4, 420, 420, $true)
+    [KaleoCi.Native]::mouse_event(0x0001, 0, 0, 0, [UIntPtr]::Zero)
+    [void][KaleoCi.Keys]::SetForegroundWindow($Window)
+    Wait-Until -What 'the app in front' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq $Window } | Out-Null
+
+    Wait-KeysAt 'Win+T: the dock has the keyboard' $winT $theDock
+    Wait-KeysAt 'F6: the first widget' $f6 $widgets '^Analog clock widget'
+    # The point is in the Memory widget and under the app.
+    $point = New-Object KaleoCi.Native+POINT
+    $point.X = 500; $point.Y = 100
+    $over = [KaleoCi.Native]::GetAncestor([KaleoCi.Native]::WindowFromPoint($point), 2)
+    if ($over -ne $Window) { throw 'the widgets came over the app with the keyboard' }
+    Wait-KeysAt 'F6: past the two under the app' $f6 $widgets '^Date widget'
+    Wait-KeysAt 'F6: round to the dock' $f6 $theDock
+    Wait-KeysAt 'Shift+F6: the last widget' $back $widgets '^Date widget'
+    Wait-KeysAt 'Shift+F6: the one before' $back $widgets '^Analog clock widget'
+    Wait-KeysAt 'Esc: the app has the keyboard again' $esc $Window
+}
+
 function Close-OverAll {
     if ($script:overAll -and -not $script:overAll.HasExited) {
         $script:overAll | Stop-Process -Force
@@ -169,6 +226,8 @@ try {
     Start-Sleep -Seconds 15
     $inView = Measure-Cycles $run.Process.Id 'in view, an app open beside them'
     if ((Read-LogSince $offset) -match 'widgets: page why=.* resting=true') { throw 'the page rests under a window that leaves the desktop in view' }
+
+    Assert-F6 $window
 
     [void](Wait-Page 'maximised' $true { [void][KaleoCi.Native]::ShowWindow($window, $SW_MAXIMIZE) })
     Start-Sleep -Seconds 3
