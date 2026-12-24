@@ -7,12 +7,12 @@ import { AppIcon } from "../widgets/local/AppIcon";
 import { Glyph } from "../widgets/local/Glyph";
 import { Chip, Head, TextButton } from "../widgets/local/parts";
 import { useToday } from "../widgets/useToday";
+import { dates } from "../zone/dates";
 import { SOURCE_ICON } from "./types";
 import type { WidgetRow, WidgetView } from "./types";
 import { useNotifications } from "./widgetCore";
 import type { NotificationsCore } from "./widgetCore";
 import "./widget.css";
-import { dates } from "../zone/dates";
 
 // The Notifications widget (Figma "Notifications" 332:37556): the
 // notifications that wait, in one calm list. S is the count and which
