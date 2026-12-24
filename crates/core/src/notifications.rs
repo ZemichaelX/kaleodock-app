@@ -85,6 +85,24 @@ pub struct Note {
     /// Alarms that were missed, for the page to list with their times in
     /// the user's own way of writing them. Empty for every other toast.
     pub rows: Vec<Row>,
+    /// A second question in the same toast ([`Store::ask_both`]), under a
+    /// hairline: two things to ask at one moment are one toast, never two.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub more: Option<Part>,
+}
+
+/// The second part of a toast that asks two things: its own title, line
+/// and buttons, and whose question it is. A press on one of its buttons is
+/// told as its `source`'s, so whoever asks it alone hears the answer the
+/// same way when it comes in someone else's toast.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Part {
+    pub source: Source,
+    pub title: String,
+    pub body: String,
+    /// At most two, as the toast's own.
+    pub actions: Vec<Action>,
 }
 
 /// One alarm in a "missed" toast: what it is called (may be empty) and
@@ -475,6 +493,40 @@ impl Store {
         self.post(source, title, body, actions, now_ms)
     }
 
+    /// As [`Store::ask`], with a second question in the same toast
+    /// (`more`): what would have been two toasts at one moment is one.
+    /// Listed under the first part's title.
+    pub fn ask_both(
+        &mut self,
+        source: Source,
+        title: &str,
+        body: &str,
+        actions: Vec<Action>,
+        more: Part,
+        now_ms: u64,
+    ) -> Toast {
+        self.question = Some(self.next + 1);
+        let more = Part {
+            source: more.source,
+            title: plain(&more.title, 80),
+            body: plain(&more.body, 200),
+            actions: more.actions.into_iter().take(2).collect(),
+        };
+        self.post_with(source, title, body, actions, Some(more), now_ms)
+    }
+
+    /// Whose a press on `action` of note `id` is: the second part's, if it
+    /// is one of its buttons, else the note's own.
+    #[must_use]
+    pub fn asked_by(&self, id: u64, action: &str) -> Option<Source> {
+        let note = self.note(id)?;
+        let part = note
+            .more
+            .as_ref()
+            .filter(|part| part.actions.iter().any(|button| button.id == action));
+        Some(part.map_or(note.source, |part| part.source))
+    }
+
     /// Whether the toast of note `id` shows through quiet: a question's,
     /// and a moment's, which says that Kaleo turned Do Not Disturb on, and
     /// why.
@@ -492,6 +544,18 @@ impl Store {
         actions: Vec<Action>,
         now_ms: u64,
     ) -> Toast {
+        self.post_with(source, title, body, actions, None, now_ms)
+    }
+
+    fn post_with(
+        &mut self,
+        source: Source,
+        title: &str,
+        body: &str,
+        actions: Vec<Action>,
+        more: Option<Part>,
+        now_ms: u64,
+    ) -> Toast {
         self.next += 1;
         let note = Note {
             id: self.next,
@@ -502,6 +566,7 @@ impl Store {
             actions: actions.into_iter().take(2).collect(),
             stays: false,
             rows: Vec::new(),
+            more,
         };
         self.notes.push_back(note.clone());
         while self.notes.len() > KEPT {
@@ -675,6 +740,7 @@ impl Store {
                     ],
                     stays: true,
                     rows: Vec::new(),
+                    more: None,
                 };
                 self.alarm = Some((front.widget, front.at_ms, note));
             }
@@ -716,6 +782,7 @@ impl Store {
                         at_ms: alarm.at_ms,
                     })
                     .collect(),
+                more: None,
             };
             self.missed = Some((alarms.to_vec(), note));
         }
@@ -1233,6 +1300,73 @@ mod tests {
         );
     }
 
+    fn button(id: &str) -> Action {
+        Action {
+            label: id.to_owned(),
+            id: id.to_owned(),
+        }
+    }
+
+    /// Two questions at one moment (a Scene's keys and its wallpaper) are
+    /// one toast: the second part rides in the first one's note.
+    #[test]
+    fn two_questions_are_one_toast_and_each_answer_goes_to_who_asked() {
+        let mut store = Store::default();
+        store.set_quiet(true);
+        let more = Part {
+            source: Source::Shelf,
+            title: "Keep  this\nwallpaper?".to_owned(),
+            body: "It came with the Scene.".to_owned(),
+            actions: vec![button("keep"), button("change"), button("third")],
+        };
+        let toast = store.ask_both(
+            Source::Trial,
+            "Alt+0 goes back to your desktop.",
+            "",
+            vec![button("back"), button("keys-off")],
+            more,
+            NOW,
+        );
+        // One toast, through quiet as any question, with both parts.
+        assert_eq!(shown(&toast), Some("Alt+0 goes back to your desktop."));
+        let id = 1;
+        let part = store.note(id).and_then(|note| note.more.clone());
+        // The same limits as the first part: plain text, two buttons.
+        assert_eq!(
+            part.as_ref().map(|part| part.title.as_str()),
+            Some("Keep this wallpaper?")
+        );
+        assert_eq!(part.map(|part| part.actions.len()), Some(2));
+        // Each press is told as its own asker's.
+        assert_eq!(store.asked_by(id, "back"), Some(Source::Trial));
+        assert_eq!(store.asked_by(id, "keys-off"), Some(Source::Trial));
+        assert_eq!(store.asked_by(id, "keep"), Some(Source::Shelf));
+        assert_eq!(store.asked_by(id, "change"), Some(Source::Shelf));
+        // One nobody offered is the note's own, as before; no note, nobody.
+        assert_eq!(store.asked_by(id, "third"), Some(Source::Trial));
+        assert_eq!(store.asked_by(id + 1, "back"), None);
+        // Listed once, and nothing else waits behind it.
+        assert_eq!(store.toast_done(), Toast::Hide);
+    }
+
+    #[test]
+    fn a_plain_note_has_no_second_part_and_says_so_in_no_json() {
+        let mut store = Store::default();
+        let toast = store.post(Source::Timer, "Tea is ready", "", Vec::new(), NOW);
+        assert_eq!(shown(&toast), Some("Tea is ready"));
+        let note = store.note(1).cloned();
+        assert_eq!(note.as_ref().map(|note| note.more.is_none()), Some(true));
+        let json = note
+            .as_ref()
+            .and_then(|note| serde_json::to_string(note).ok())
+            .unwrap_or_default();
+        assert!(
+            json.contains("Tea is ready") && !json.contains("more"),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<Note>(&json).ok(), note);
+    }
+
     #[test]
     fn a_question_shows_though_do_not_disturb_is_on() {
         let ask = |store: &mut Store| store.ask(Source::Trial, "Change it?", "", Vec::new(), NOW);
@@ -1455,6 +1589,7 @@ mod tests {
                 actions: Vec::new(),
                 stays: false,
                 rows: Vec::new(),
+                more: None,
             },
         }
     }
