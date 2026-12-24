@@ -122,7 +122,7 @@ export function ClipsWidget({ size, calendar, core, clips: fixed, now: fixedNow,
     const done = copied === String(clip.id);
     const ago = done ? "Copied" : agoText(calendar, clip.at, now);
     return (
-      <li key={clip.id} className="kl-file kl-clip" data-tile="" aria-label={`${what.words}, ${ago}`}>
+      <li key={clip.id} className="kl-file kl-clip" aria-label={`${what.words}, ${ago}`}>
         <button
           type="button"
           className="kl-plain"
