@@ -1,6 +1,7 @@
 // The clock flyout's month (Figma 882:43448): its weeks from the region's
 // first day, and the names Intl gives the locale. The number of a week is
 // the widgets' (widgets/calendar.ts).
+import { dates } from "../zone/dates";
 
 /** A day in the month's grid. */
 export interface CalendarDay {
@@ -32,8 +33,8 @@ export function monthWeeks(year: number, month: number, firstDay: number, today:
 
 /** The weekdays from `firstDay`: a letter to show and the whole name to read. */
 export function weekdayNames(locales: string[], firstDay: number): { short: string; long: string }[] {
-  const narrow = new Intl.DateTimeFormat(locales, { weekday: "narrow" });
-  const long = new Intl.DateTimeFormat(locales, { weekday: "long" });
+  const narrow = dates(locales, { weekday: "narrow" });
+  const long = dates(locales, { weekday: "long" });
   // 4 January 2026 is a Sunday.
   return Array.from({ length: 7 }, (_, at) => {
     const date = new Date(2026, 0, 4 + ((firstDay + at) % 7));

@@ -305,6 +305,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -680,6 +686,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Other apps' tray icons, mirrored
         if: always()
         shell: pwsh

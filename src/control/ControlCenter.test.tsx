@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -424,7 +424,10 @@ describe("Panel", () => {
     const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
     render(<Panel core={core} />);
     await screen.findByText("Pitch deck v3.pdf");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    // The focus follows the row in an effect of its own, just after it is drawn.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    });
   });
 
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {

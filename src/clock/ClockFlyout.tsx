@@ -7,6 +7,7 @@ import { useNow } from "../tray/useNow";
 import { weekNumber } from "../widgets/calendar";
 import { monthWeeks, weekdayNames } from "./calendar";
 import "./ClockFlyout.css";
+import { dates } from "../zone/dates";
 
 interface ClockFlyoutProps {
   clock: TrayView["clock"];
@@ -31,10 +32,10 @@ export function ClockFlyout({ clock, week: rule }: ClockFlyoutProps) {
       locales,
       firstDay,
       time: clockFormatter({ ...clock, seconds: false }),
-      date: new Intl.DateTimeFormat(locales, { weekday: "long", day: "numeric", month: "long" }),
-      month: new Intl.DateTimeFormat(locales, { month: "long", year: "numeric" }),
-      day: new Intl.DateTimeFormat(locales, { day: "numeric" }),
-      fullDay: new Intl.DateTimeFormat(locales, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      date: dates(locales, { weekday: "long", day: "numeric", month: "long" }),
+      month: dates(locales, { month: "long", year: "numeric" }),
+      day: dates(locales, { day: "numeric" }),
+      fullDay: dates(locales, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
       weekdays: weekdayNames(locales, firstDay),
     };
   }, [clock, rule.firstDay]);

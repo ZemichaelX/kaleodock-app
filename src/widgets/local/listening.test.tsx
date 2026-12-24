@@ -214,7 +214,7 @@ describe("Do not disturb", () => {
     const { rerender } = render(<QuietWidget size="L" calendar={calendar} core={asked} state={{ quiet: quiet(true), until: null }} agenda={on} now={NOW} />);
     expect(screen.queryByRole("button", { name: "1 h" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Until 22:00" }));
-    expect(asked.setQuietUntil).toHaveBeenCalledWith(at(22));
+    expect(asked.setQuietUntil).toHaveBeenCalledWith(at(22), undefined);
     rerender(<QuietWidget size="L" calendar={calendar} core={asked} state={{ quiet: quiet(true), until: { from: NOW, to: at(22) } }} agenda={on} now={NOW} />);
     expect(text()).toContain("On until 22:00");
     expect(text()).toContain("Ends with your event, Call with Alex");
@@ -260,9 +260,9 @@ describe("Do not disturb", () => {
   });
 
   it("knows the morning, the event and what is left", () => {
-    expect(morning(NOW)).toBe(at(7, 0, 23));
-    expect(morning(at(3))).toBe(at(7));
-    expect(morning(at(7))).toBe(at(7, 0, 23));
+    expect(morning(NOW).at).toBe(at(7, 0, 23));
+    expect(morning(at(3)).at).toBe(at(7));
+    expect(morning(at(7)).at).toBe(at(7, 0, 23));
     expect(eventNow(null, NOW)).toBeNull();
     expect(eventNow(agenda(event("Long", at(20), at(23)), event("Short", at(21), at(21, 45))), NOW)?.title).toBe("Short");
     expect(quietLeft({ from: 0, to: NOW + 24 * MINUTE }, NOW)).toBe("24 min left");

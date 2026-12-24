@@ -2,18 +2,20 @@
 // regional format.
 import type { CalendarView } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
+import { dates } from "../../zone/dates";
+import type { Dates } from "../../zone/dates";
 
 export const MINUTE = 60_000;
 export const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
-const formats = new Map<string, Intl.DateTimeFormat>();
+const formats = new Map<string, Dates>();
 
-function format(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function format(locale: string, options: Intl.DateTimeFormatOptions): Dates {
   const key = `${locale} ${JSON.stringify(options)}`;
   let made = formats.get(key);
   if (!made) {
-    made = new Intl.DateTimeFormat(localesOf(locale), options);
+    made = dates(localesOf(locale), options);
     formats.set(key, made);
   }
   return made;
