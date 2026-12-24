@@ -43,6 +43,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     windowWidthPx: 0,
     windowHeightPx: 0,
     hidden: false,
+    changing: false,
   };
   const core = {
     getPlacement: vi.fn(() => Promise.resolve(placement)),
@@ -993,6 +994,31 @@ describe("more apps than the dock has room for (KD-072)", () => {
     const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
     expect(slots().length).toBeGreaterThan(50);
     expect(scale * 34.45 * slots().length).toBeLessThanOrEqual(1450.001);
+  });
+
+  it.each(["bottom", "left"] as const)("leaves the pinned widgets their room, on the %s edge (KD-114)", async (edge) => {
+    glassOf(800);
+    // A tile is 100 px long, the widgets as long as those still there.
+    const tiles = (box: Element) => box.querySelectorAll(".dock-w:not([data-dropped])").length;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const long = this.classList.contains("dock-widgets") ? 100 * tiles(this) : 0;
+      return new DOMRect(0, 0, long, long);
+    });
+    const { core } = fakeCore(many.slice(0, 13));
+    const { container } = render(
+      <div>
+        <Apps core={core} edge={edge} />
+        <div className="dock-widgets">
+          <div className="dock-w" />
+          <div className="dock-w" />
+        </div>
+      </div>,
+    );
+    await settle();
+    // 15 slots of 44 px and one of the two widgets.
+    const widgets = container.querySelector(".dock-widgets");
+    expect(widgets && tiles(widgets)).toBe(1);
+    expect(slots()).toHaveLength(15);
   });
 
   it("has no button while all of them fit", async () => {

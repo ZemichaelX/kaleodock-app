@@ -15,6 +15,7 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 
 - Do Not Disturb that was already on when a meeting or quiet hours start stays the user's: nothing is switched and nothing is put back.
 - Switched off by hand during a meeting, it stays off for that meeting. Switched by hand after Kaleo turned it on, it is not put back, at the end or on exit.
+- A Scene can want Do Not Disturb too, and each leaves it to the other. A moment that ends in a Scene that wants it leaves it on, and it is the Scene's from there. A Scene left while a moment still wants it leaves it on, and it is the moment's (docs/architecture.md, Scenes).
 - "End Focus" turns it off and leaves that meeting alone. "Keep it on" makes it the user's.
 - A meeting that starts inside quiet hours changes nothing and shows no toast.
 - The music is only played again if Kaleo paused it and nobody has touched it since. On exit it is left as it is: playing into a call on the way out would be worse.

@@ -14,6 +14,7 @@ const initial: DockPlacement = {
   windowWidthPx: 0,
   windowHeightPx: 0,
   hidden: false,
+  changing: false,
 };
 
 /** The dock's placement, kept in sync with the core's single copy. */

@@ -12,10 +12,10 @@ mod picture;
 mod window;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde::{Deserialize, Serialize};
-use tracing::warn;
+
+use super::kept::{Content, Kept};
 
 /// Fainter, and it couldn't be found again to change it.
 pub const FAINTEST: u8 = 15;
@@ -62,56 +62,45 @@ impl Default for Reference {
     }
 }
 
-static NOW: Mutex<Option<Reference>> = Mutex::new(None);
+impl Content for Reference {
+    const FILE: &'static str = "reference.json";
 
-fn now() -> MutexGuard<'static, Option<Reference>> {
-    NOW.lock().unwrap_or_else(PoisonError::into_inner)
-}
+    fn read(bytes: &[u8]) -> Option<Self> {
+        let mut reference: Self = serde_json::from_slice(bytes).ok()?;
+        reference.opacity = reference.opacity.clamp(FAINTEST, 100);
+        reference.place = reference
+            .place
+            .filter(|place| place.width >= LEAST / 2 && place.height >= LEAST / 2);
+        Some(reference)
+    }
 
-fn file() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("reference.json")
-}
-
-fn saved(text: &[u8]) -> Reference {
-    let mut reference: Reference = serde_json::from_slice(text).unwrap_or_default();
-    reference.opacity = reference.opacity.clamp(FAINTEST, 100);
-    reference.place = reference
-        .place
-        .filter(|place| place.width >= LEAST / 2 && place.height >= LEAST / 2);
-    reference
-}
-
-fn save(reference: &Reference) {
-    // Beside the file and then in its place: a crash leaves the old one.
-    let beside = file().with_extension("json.new");
-    let saved = serde_json::to_vec(reference)
-        .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(&beside, text))
-        .and_then(|()| std::fs::rename(&beside, file()));
-    if let Err(err) = saved {
-        warn!(%err, "reference image: not saved");
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
     }
 }
 
-/// What there is now; none without a widget.
+static NOW: Kept<Reference> = Kept::new();
+
+/// What there is now; none without a widget and while its file is held.
 pub fn current() -> Option<Reference> {
-    now().clone()
+    NOW.with(|now| now.clone())
+}
+
+/// Whether the widget has to say that it can't be read.
+pub fn unread() -> bool {
+    NOW.unread()
 }
 
 /// Changes it and keeps it. Whether anything changed.
-fn change(change: impl FnOnce(&mut Reference)) -> bool {
-    let mut now = now();
-    let Some(reference) = now.as_mut() else {
-        return false;
-    };
+fn change(work: impl FnOnce(&mut Reference)) -> bool {
+    NOW.change(|now| changed(now, work))
+}
+
+fn changed(reference: &mut Reference, change: impl FnOnce(&mut Reference)) -> bool {
     let before = reference.clone();
     change(reference);
     reference.opacity = reference.opacity.clamp(FAINTEST, 100);
-    if *reference == before {
-        return false;
-    }
-    save(reference);
-    true
+    *reference != before
 }
 
 /// A picture's own size made to fit into a third of a screen's free part,
@@ -248,9 +237,9 @@ mod act {
     use std::path::PathBuf;
 
     use tauri::AppHandle;
-    use tracing::{info, warn};
+    use tracing::info;
 
-    use super::{Reference, change, current, file, may_be_picture, now, picture, saved, window};
+    use super::{NOW, change, current, may_be_picture, picture, window};
     use crate::local::com::Com;
     use crate::local::files;
     use crate::shortcut::{WidgetKey, widget_key};
@@ -258,22 +247,12 @@ mod act {
     /// Whether a widget is out. The first one brings the picture back as it
     /// was; with the last one it is gone, and so is what was kept of it.
     pub fn wanted(app: &AppHandle, yes: bool) {
-        {
-            let mut now = now();
-            if now.is_some() == yes {
-                return;
-            }
-            *now = yes.then(|| {
-                std::fs::read(file()).map_or_else(|_| Reference::default(), |text| saved(&text))
-            });
+        let handle = app.clone();
+        if NOW.want(yes, move || changed(&handle)) == yes {
+            return;
         }
         if !yes {
             widget_key(WidgetKey::Reference, None);
-            if let Err(err) = std::fs::remove_file(file())
-                && err.kind() != std::io::ErrorKind::NotFound
-            {
-                warn!(%err, "reference image: its file stayed");
-            }
         }
         window::follow(app);
     }
@@ -365,7 +344,20 @@ mod act {
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept::testing;
     use super::*;
+
+    #[test]
+    fn a_held_or_damaged_one_is_never_written_over() {
+        let old = Reference {
+            opacity: 40,
+            ..Reference::default()
+        };
+        let bytes = serde_json::to_vec(&old).unwrap_or_default();
+        testing::held_and_damaged::<Reference>(&bytes, |now| {
+            now.change(|now| changed(now, |now| now.opacity = 60));
+        });
+    }
 
     const fn place(left: i32, top: i32, width: i32, height: i32) -> Place {
         Place {
@@ -437,10 +429,11 @@ mod tests {
 
     #[test]
     fn what_was_saved_is_put_right() {
-        assert_eq!(saved(b"nonsense"), Reference::default());
-        let odd = saved(
+        assert_eq!(Reference::read(b"nonsense"), None);
+        let odd = Reference::read(
             br#"{"path":"C:\\a.png","opacity":3,"place":{"left":1,"top":1,"width":0,"height":9}}"#,
-        );
+        )
+        .unwrap_or_default();
         assert_eq!((odd.opacity, odd.place, odd.top), (FAINTEST, None, true));
         assert_eq!(odd.path, Some(PathBuf::from("C:\\a.png")));
     }

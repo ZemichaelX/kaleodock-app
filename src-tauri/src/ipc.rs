@@ -41,6 +41,17 @@ impl From<Edge> for DockEdge {
     }
 }
 
+impl From<DockEdge> for Edge {
+    fn from(edge: DockEdge) -> Self {
+        match edge {
+            DockEdge::Bottom => Self::Bottom,
+            DockEdge::Top => Self::Top,
+            DockEdge::Left => Self::Left,
+            DockEdge::Right => Self::Right,
+        }
+    }
+}
+
 /// Dock size, as the UI sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +103,10 @@ pub struct DockPlacement {
     /// the screen edge (or fades it), then calls `dockSlid`; it slides it
     /// back when this turns false and calls `dockSlid` again.
     pub hidden: bool,
+    /// The slide is a change of place, not auto-hide: true from the slide
+    /// off the old edge until the one in from the new edge has said
+    /// `dockSlid`.
+    pub changing: bool,
 }
 
 impl Default for DockPlacement {
@@ -107,6 +122,7 @@ impl Default for DockPlacement {
             window_width_px: 0,
             window_height_px: 0,
             hidden: false,
+            changing: false,
         }
     }
 }
@@ -1005,6 +1021,8 @@ pub struct PanelView {
     /// Opened from the keyboard: its first control takes the focus.
     pub keyboard: bool,
     pub look: GlassLook,
+    /// The edge the dock is on: the panel comes in from there.
+    pub edge: DockEdge,
     /// Where it is in its opening or closing (docs/windows.md, Panels).
     pub stage: PanelStage,
     /// The most height it may take, in DIP: the room beside the dock on
@@ -6509,6 +6527,39 @@ async fn set_reference(app: AppHandle, to: ReferenceChange) {
     let _ = (app, to);
 }
 
+/// A list of the user's that a local widget keeps in a file on this PC.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptList {
+    Pins,
+    Usage,
+    Games,
+    Played,
+    Exports,
+    Reference,
+}
+
+/// Whether another program held the list's file for so long that this run
+/// goes without it, and the widget has to say so. Answers once that is
+/// known, after three seconds at most.
+#[tauri::command]
+#[specta::specta]
+async fn list_unread(list: KeptList) -> bool {
+    use crate::local::List;
+
+    let list = match list {
+        KeptList::Pins => List::Pins,
+        KeptList::Usage => List::Usage,
+        KeptList::Games => List::Games,
+        KeptList::Played => List::Played,
+        KeptList::Exports => List::Exports,
+        KeptList::Reference => List::Reference,
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::local::unread(list))
+        .await
+        .unwrap_or_default()
+}
+
 /// How far a file is that an app writes.
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -7500,6 +7551,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         pick_reference,
         drop_reference,
         set_reference,
+        list_unread,
         read_exports,
         read_export_folders,
         add_export_folder,

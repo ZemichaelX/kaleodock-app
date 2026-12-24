@@ -87,6 +87,10 @@
   transform: scale(1.1429); /* 32 / 28 */
 }
 
+.dock-band:is([data-edge="left"], [data-edge="right"]) .apps > li[data-dragging] .app-icon {
+  transform: scale(1.2308); /* 32 / 26 */
+}
+
 /* Off the dock: the icon goes to the pointer (the core's flyout window)
    and its place here stays open, empty. */
 .apps > li[data-away] {
@@ -188,6 +192,14 @@
   width: calc(28px * var(--app-unit));
   height: calc(28px * var(--app-unit));
   transition: transform 120ms var(--kd-ease-standard);
+}
+
+/* On a side edge the icons are 26 px (Figma 475:28721), as the Start mark. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .app-icon:not(.search-icon) {
+  top: calc(9px * var(--app-unit));
+  left: calc(9px * var(--app-unit));
+  width: calc(26px * var(--app-unit));
+  height: calc(26px * var(--app-unit));
 }
 
 .app:active .app-icon {
