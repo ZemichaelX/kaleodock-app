@@ -4,6 +4,7 @@
 import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
+import { lengthText } from "../../island/length";
 import type { CalendarView } from "../../ipc/bindings";
 import { Fit, Small } from "../../dock/Small";
 import { brief } from "../../dock/brief";
@@ -58,11 +59,11 @@ import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
 import { mainOutput, nextOutput, outputIcon, REFUSED, turned, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
-import { leftOf, lengthText, useSleep } from "./sleep";
+import { leftOf, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
 import { levelText, useMix } from "./mix";
-import { clockOf as playedClock, gameWords, lastSession, lengthOf, useArt, useGames, useStart } from "./games";
+import { clockOf as playedClock, gameWords, lastSession, useArt, useGames, useStart } from "./games";
 import { bareName, countToday, dayOrTime, shotName, useFileCopied, useFiles, sizeText } from "./files";
 import { downloadWords, leftText, percentOf, useDownloads } from "./downloads";
 import { usePlaying } from "./track";
@@ -816,7 +817,7 @@ function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const session = lastSession(games, now);
   if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="gamepad" figure="No game open" short={["None"]} /> });
   const played = session.to - session.from;
-  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="gamepad" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
+  return frame({ label: `Session timer, ${session.name}, ${spanText(played)}`, children: <Shown icon="gamepad" figure={playedClock(played)} short={[spanText(played)]} words="playing" /> });
 }
 
 function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {

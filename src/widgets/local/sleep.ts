@@ -84,5 +84,3 @@ export function leftOf(to: number, now: number): { count: number; unit: "min" | 
   if (to - now < MINUTE) return { count: Math.max(0, Math.ceil((to - now) / 1000)), unit: "sec" };
   return { count: Math.max(1, Math.floor(to / MINUTE) - Math.floor(now / MINUTE)), unit: "min" };
 }
-
-export const lengthText = (minutes: number): string => (minutes % 60 === 0 ? `${String(minutes / 60)} h` : `${String(minutes)} min`);

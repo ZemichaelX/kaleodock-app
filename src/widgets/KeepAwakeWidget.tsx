@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { lengthText } from "../island/length";
 import { Icon } from "../design/Icon";
 import { Switch } from "../design/Switch";
 import type { CalendarView, KeepAwakeSwitches, KeepAwakeView, WidgetSize } from "../ipc/bindings";
@@ -25,8 +26,8 @@ interface KeepAwakeWidgetProps {
 
 /** The quick durations (Figma 101:815). */
 export const DURATIONS: readonly { minutes: number | null; label: string }[] = [
-  { minutes: 60, label: "1 h" },
-  { minutes: 120, label: "2 h" },
+  { minutes: 60, label: "1h" },
+  { minutes: 120, label: "2h" },
   { minutes: null, label: "Until I stop" },
 ];
 
@@ -40,14 +41,6 @@ export function minutesLeft(untilMs: number, now: number): number {
 /** "1:40", as S and L show it. */
 export function clockLeft(minutes: number): string {
   return `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`;
-}
-
-/** "1h 40m", as M shows it; "40m" under an hour, "2h" on the hour. */
-export function wordsLeft(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  return rest === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(rest)}m`;
 }
 
 /** Keep awake as the page knows it: read once, then told of changes. */
@@ -128,7 +121,7 @@ function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCo
   );
 }
 
-/** 1 h, 2 h, Until I stop: picking one starts it for that long. */
+/** 1h, 2h, Until I stop: picking one starts it for that long. */
 function Durations({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCore }) {
   return (
     <span className="kd-awake-tabs" role="radiogroup" aria-label="How long">
@@ -237,7 +230,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
   const untilWords = left === null ? "until you stop it" : `until ${at}`;
 
   if (size === "M") {
-    const figure = !on ? "Off" : left === null ? "On" : wordsLeft(left);
+    const figure = !on ? "Off" : left === null ? "On" : lengthText(left);
     const line = !view
       ? ""
       : !on

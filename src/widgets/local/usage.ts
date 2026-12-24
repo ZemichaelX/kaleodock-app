@@ -58,13 +58,13 @@ export interface Times {
   first: string;
   middle: { words: string; share: number } | null;
   last: string;
-  /** "38 m under Friday"; null with nothing to compare with. */
+  /** "38 min under Friday"; null with nothing to compare with. */
   beside: string | null;
 }
 
-/** Hours aren't turned into days: "29h", "5h 12m", "0m". */
+/** Hours aren't turned into days: "29h", "5h 12m", "0 min". */
 export function hoursText(ms: number): string {
-  if (ms < 24 * HOUR) return ms < MINUTE ? "0m" : spanText(ms);
+  if (ms < 24 * HOUR) return spanText(ms);
   return `${String(Math.floor(ms / HOUR))}h`;
 }
 
@@ -73,13 +73,10 @@ export function columnText(ms: number): string {
   return hoursText(ms).replace(/^(\d+h )(\d)m$/, "$10$2m");
 }
 
-/** "38 m", "1h 5m". */
-const far = (ms: number): string => (ms < HOUR ? `${String(Math.floor(ms / MINUTE))} m` : hoursText(ms));
-
 function compare(ms: number, was: number, name: string): string {
   const more = ms - was;
   if (Math.abs(more) < MINUTE) return `Same as ${name}`;
-  return `${far(Math.abs(more))} ${more < 0 ? "under" : "over"} ${name}`;
+  return `${hoursText(Math.abs(more))} ${more < 0 ? "under" : "over"} ${name}`;
 }
 
 /** At least so many hours are drawn, so that a morning's one bar isn't as wide as the widget. */

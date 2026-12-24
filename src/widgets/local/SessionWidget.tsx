@@ -1,7 +1,7 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Games, LocalCore } from "./core";
 import type { BreakAfter } from "./games";
-import { clockOf, lastSession, lengthOf, nextAfter, sessionStore, sinceDay, useGames, weekOf } from "./games";
+import { clockOf, lastSession, nextAfter, sessionStore, sinceDay, useGames, weekOf } from "./games";
 import { OpenApp } from "./OpenAppButton";
 import { ChipButton, Head, Ring, Well } from "./parts";
 import { useStore } from "./store";
@@ -85,12 +85,12 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
     <ChipButton
       icon="coffee"
       accent={over}
-      label={`${over ? "Time for a break" : session.on ? `Break at ${time(session.from + after)}` : `Break after ${lengthOf(after)}`}. Change to ${lengthOf(nextAfter(choice).after * MINUTE)}`}
+      label={`${over ? "Time for a break" : session.on ? `Break at ${time(session.from + after)}` : `Break after ${spanText(after)}`}. Change to ${spanText(nextAfter(choice).after * MINUTE)}`}
       onClick={() => {
         change(nextAfter);
       }}
     >
-      {over ? `Break, ${lengthOf(after)} is up` : session.on ? `Break at ${time(session.from + after)}` : `Break after ${lengthOf(after)}`}
+      {over ? `Break, ${spanText(after)} is up` : session.on ? `Break at ${time(session.from + after)}` : `Break after ${spanText(after)}`}
     </ChipButton>
   );
 
@@ -102,7 +102,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
           <Ring px={88} stroke={8} share={session.on ? played / after : 0}>
             <span className="kl-session-dial">
               <span className={played >= 10 * HOUR ? "kd-w-display-s kl-digits" : "kd-w-display-m kl-digits"}>{clockOf(played)}</span>
-              {session.on ? <span className="kd-w-caption">{`of ${lengthOf(after)}`}</span> : null}
+              {session.on ? <span className="kd-w-caption">{`of ${spanText(after)}`}</span> : null}
             </span>
           </Ring>
           <span className="kl-stack kl-gap-4">
@@ -137,17 +137,17 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
             <span className="kl-session-wells">
               <Well>
                 <span className="kd-w-label">Longest</span>
-                <span className="kd-w-display-s kl-cut">{week.longest ? `${lengthOf(week.longest.to - week.longest.from)}, ${weekday(calendar.locale, week.longest.from, "short")}` : "–"}</span>
+                <span className="kd-w-display-s kl-cut">{week.longest ? `${spanText(week.longest.to - week.longest.from)}, ${weekday(calendar.locale, week.longest.from, "short")}` : "–"}</span>
               </Well>
               <Well>
                 <span className="kd-w-label">Average</span>
-                <span className="kd-w-display-s kl-cut">{week.longest ? lengthOf(week.average) : "–"}</span>
+                <span className="kd-w-display-s kl-cut">{week.longest ? spanText(week.average) : "–"}</span>
               </Well>
             </span>
-            <span className="kd-w-label">{`This week, ${lengthOf(week.played)}`}</span>
+            <span className="kd-w-label">{`This week, ${spanText(week.played)}`}</span>
             <span className="kl-week-bars" role="list" aria-label="Played each day">
               {week.days.map((day) => (
-                <span key={day.from} role="listitem" aria-label={`${weekday(calendar.locale, day.from)}, ${lengthOf(day.played)}`} title={lengthOf(day.played)}>
+                <span key={day.from} role="listitem" aria-label={`${weekday(calendar.locale, day.from)}, ${spanText(day.played)}`} title={spanText(day.played)}>
                   <span className="kl-week-bar" data-today={day.today ? "" : undefined} style={{ height: Math.max(2, Math.round((day.played / most) * TALL)) }} />
                   <span className="kd-w-caption" aria-hidden="true">
                     {weekday(calendar.locale, day.from, "short")}

@@ -24,7 +24,7 @@ export const nameOf = ({ runs, program }: Port): string => runs ?? program;
 /** "node, next dev" */
 export const fullName = ({ runs, program }: Port): string => (runs === null ? program : `${program}, ${runs}`);
 
-/** "Just started", "48m", "2h 14m", "3 days". */
+/** "Just started", "48 min", "2h 14m", "3 days". */
 export function runningFor(since: number, now: number): string {
   const ms = now - since;
   if (ms < MINUTE) return "just started";

@@ -137,7 +137,7 @@ describe("Focus timer rounds", () => {
     expect(minutesSeconds(18 * 60_000 + 23_100)).toBe("18:24");
     expect(minutesSeconds(0)).toBe("0:00");
     expect(hoursMinutes(75 * 60_000)).toBe("1h 15m");
-    expect(hoursMinutes(25 * 60_000 + 59_000)).toBe("25m");
+    expect(hoursMinutes(25 * 60_000 + 59_000)).toBe("25 min");
   });
 
   it("is kept per widget, and forgotten when the widget goes", () => {

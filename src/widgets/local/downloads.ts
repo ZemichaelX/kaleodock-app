@@ -19,7 +19,7 @@ export function leftText({ had, wanted, speed }: Download): string | null {
   const left = ((wanted - had) / speed) * 1000;
   if (left < MINUTE) return `${String(Math.max(5, Math.ceil(left / 5000) * 5))}s`;
   if (left > 99 * HOUR) return null;
-  return left < HOUR ? `${String(Math.ceil(left / MINUTE))} min` : spanText(left);
+  return spanText(Math.ceil(left / MINUTE) * MINUTE);
 }
 
 /** "2.1 of 3.4 GB", "820 MB of 3.4 GB". */

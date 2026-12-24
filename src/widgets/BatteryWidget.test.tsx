@@ -2,7 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../ipc/bindings";
 import type { BatteryReading } from "./BatteryWidget";
-import { BatteryWidget, chart, duration, healthLine, marks, modeLine, timeLine, wavePath } from "./BatteryWidget";
+import { BatteryWidget, chart, healthLine, marks, modeLine, timeLine, wavePath } from "./BatteryWidget";
 
 const gb: CalendarView = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false };
 const us: CalendarView = { locale: "en-US", firstDay: 6, firstWeek: 0, hour12: true };
@@ -97,8 +97,6 @@ describe("Battery", () => {
   });
 
   it("words each state as Windows would", () => {
-    expect(duration(45)).toBe("45m");
-    expect(duration(120)).toBe("2h");
     expect(timeLine({ ...reading, minutesLeft: null })).toBe("Working it out");
     expect(timeLine({ ...reading, plugged: true, percent: 100 })).toBe("Fully charged");
     expect(timeLine({ ...reading, plugged: true })).toBe("Plugged in");

@@ -1,5 +1,6 @@
 // Time zones for World clock and the widgets that name a place: everything
 // comes from the time zones the page already knows, so nothing goes online.
+import { lengthText } from "../../island/length";
 import { zoneCity } from "../zoneCity";
 import { apart } from "../apart";
 import { fold } from "../../language/fold";
@@ -52,11 +53,7 @@ export function zoneTime(zone: string, home: string, now: number): ZoneTime {
 /** "+5h", "-3h", "+5h 30m", "Same time". */
 export function aheadText(minutes: number): string {
   if (minutes === 0) return "Same time";
-  const size = Math.abs(minutes);
-  const rest = size % 60;
-  const hours = Math.floor(size / 60);
-  const text = [hours > 0 ? `${String(hours)}h` : "", rest > 0 ? `${String(rest)}m` : ""].filter((part) => part !== "").join(" ");
-  return `${minutes > 0 ? "+" : "-"}${text}`;
+  return `${minutes > 0 ? "+" : "-"}${lengthText(Math.abs(minutes))}`;
 }
 
 /** Whether the page knows `zone`. */

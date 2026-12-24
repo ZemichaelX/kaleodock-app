@@ -81,7 +81,7 @@ export function StandWidget({ id, size, calendar, core, stands: fixed, use: fixe
   const head = (
     <span className="kl-head">
       {title("Stand up")}
-      {sat < MINUTE ? <Chip state="ok">Just sat down</Chip> : <Chip state="warn">{isDue ? "Time to stand up" : `Sitting ${sat < 60 * MINUTE ? `${String(Math.floor(sat / MINUTE))} min` : spanText(sat)}`}</Chip>}
+      {sat < MINUTE ? <Chip state="ok">Just sat down</Chip> : <Chip state="warn">{isDue ? "Time to stand up" : `Sitting ${spanText(sat)}`}</Chip>}
     </span>
   );
   const strip = (tall: number, marks: readonly number[]) => (

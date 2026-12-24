@@ -2,11 +2,11 @@ import { off } from "../../focus";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Game, Games, LocalCore } from "./core";
 import { Art } from "./GameArt";
-import { STORES, gameWords, lengthOf, todayOf, useGames, useStart } from "./games";
+import { STORES, gameWords, todayOf, useGames, useStart } from "./games";
 import { OpenApp } from "./OpenAppButton";
 import { GlyphButton, Head, TextButton } from "./parts";
 import { useUnread } from "./unread";
-import { MINUTE } from "./when";
+import { MINUTE, spanText } from "./when";
 
 interface GamesWidgetProps {
   size: WidgetSize;
@@ -66,7 +66,7 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
           <span className="kl-stack kl-gap-0">
             <span className="kd-w-title kl-cut">{first.name}</span>
             {/* "Playing now" and the time together are too long here. */}
-            <span className="kd-w-caption kl-cut">{today >= MINUTE && starting !== first.id ? `${lengthOf(today)} today` : words(first)}</span>
+            <span className="kd-w-caption kl-cut">{today >= MINUTE && starting !== first.id ? `${spanText(today)} today` : words(first)}</span>
           </span>
         </button>
       </div>
