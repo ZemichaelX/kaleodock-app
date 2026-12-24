@@ -47,13 +47,14 @@ function Show-Tree([IntPtr]$Hwnd, [string]$What) {
     }
 }
 
-$taskbar = [KaleoCi.TrayWin]::FindWindowW('Shell_TrayWnd', $null)
-$notify = [KaleoCi.TrayWin]::FindWindowExW($taskbar, [IntPtr]::Zero, 'TrayNotifyWnd', $null)
-$pager = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'SysPager', $null)
-$user = [KaleoCi.TrayWin]::FindWindowExW($pager, [IntPtr]::Zero, 'ToolbarWindow32', $null)
-$system = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'ToolbarWindow32', $null)
-$overflow = [KaleoCi.TrayWin]::FindWindowW('NotifyIconOverflowWindow', $null)
-$overflowBar = [KaleoCi.TrayWin]::FindWindowExW($overflow, [IntPtr]::Zero, 'ToolbarWindow32', $null)
+$taskbar = [KaleoCi.TrayWin]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+$notify = [KaleoCi.TrayWin]::FindWindowExW($taskbar, [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
+$pager = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'SysPager', [NullString]::Value)
+$user = [KaleoCi.TrayWin]::FindWindowExW($pager, [IntPtr]::Zero, 'ToolbarWindow32', [NullString]::Value)
+$system = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'ToolbarWindow32', [NullString]::Value)
+$overflow = [KaleoCi.TrayWin]::FindWindowW('NotifyIconOverflowWindow', [NullString]::Value)
+$overflowBar = [KaleoCi.TrayWin]::FindWindowExW($overflow, [IntPtr]::Zero, 'ToolbarWindow32', [NullString]::Value)
+Write-Output "- windows: taskbar $taskbar, TrayNotifyWnd $notify, SysPager $pager, overflow $overflow"
 Show-Tree $user 'User Promoted Notification Area'
 Show-Tree $system 'System Promoted Notification Area'
 Show-Tree $overflowBar "the overflow window's toolbar"
