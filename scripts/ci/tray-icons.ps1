@@ -523,6 +523,47 @@ try {
         Write-Host "  NOT JUDGED: a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
     }
 
+    # A white icon, as apps draw for Windows 10's dark taskbar. On a light
+    # dock it could hardly be seen (CI run 51541323206: Windows' own Safely
+    # Remove Hardware). The dock measures a one-ink picture against its
+    # glass as it is there, and under 3:1 draws a neutral well behind it.
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    $tones = [regex]::Matches((Read-LogSince $logStart), "glass: the dock's look look=Some\(TextLook \{ tone: (\w+)")
+    $dockTone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
+    if ($live -and $shown -and $dockTone -eq 'Light') {
+        Move-Pointer 0 0
+        $wellLog = Get-LogLength
+        Set-Content -Path "$appLog.white" -Value ''
+        Wait-Until -What 'the test app turned its icon white' -Condition { (Get-AppLog) -contains 'whitened' } | Out-Null
+        $welled = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'a well behind the white icon' -Condition {
+                (Read-LogSince $wellLog) -match 'tray icons: changed[^\n]*wells=[1-9]|wells=[1-9][^\n]*tray icons: changed'
+            } | Out-Null
+        } catch { $welled = $false }
+        Start-Sleep -Milliseconds 800
+        Save-TrayEnd 'q-white-icon'
+        Assert $welled 'a white icon on the light dock gets a well behind it (the dock logs wells=1)'
+        # On screen: the well's dark neutral is where the icon is.
+        $r = $shown.Current.BoundingRectangle
+        $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        $dark = 0
+        $white = 0
+        for ($y = 0; $y -lt $now.Height; $y++) {
+            for ($x = 0; $x -lt $now.Width; $x++) {
+                $p = $now.GetPixel($x, $y)
+                if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                if ($p.R -gt 235 -and $p.G -gt 235 -and $p.B -gt 235) { $white++ }
+            }
+        }
+        $now.Dispose()
+        Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+        Assert ($white -ge 40) "the white icon itself shows on it ($white white pixel(s) in its tile)"
+    } else {
+        Write-Host "  NOT JUDGED: a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
+    }
+
     # The app ends: its icon goes.
     $stopLog = Get-LogLength
     Set-Content -Path "$appLog.stop" -Value ''
