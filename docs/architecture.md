@@ -952,8 +952,8 @@ view differs. Nothing polls.
 - The log has state changes (charging, Wi-Fi off or connected, headphones,
   clock format), never a network's name.
 - Short of room (more apps than fit), battery, Wi-Fi and sound become bare
-  glyphs and the clock keeps its time; on a side edge they stack, and the
-  seconds go on a line of their own.
+  glyphs and the clock keeps its time; on a side edge they stack as bare
+  glyphs, and the clock stands the weekday and day under the time.
 - The bench build takes `KALEO_TRAY_SAMPLE`, a tray as JSON, so the design
   job can shoot every state on a runner with no battery or Wi-Fi.
 
@@ -1040,6 +1040,25 @@ events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
 (`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`, `getControl`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
+
+"Position" is `dock.edge` in settings.json: bottom (the default), top, left
+or right. While `DockPlacement.changing` is true the UI slides the dock out
+past its old edge, says `dockSlid`, and slides it in from the new one, both on
+the dock's 240 ms curve (reduced motion fades). The core's order
+(`EdgeChange` in dock.rs): the glass leaves (`hidden`, `changing`); on
+`dockSlid` the window goes to the new edge and asks Explorer for its band
+there, clipped to one clear pixel so nothing shows; the page draws the glass
+away past the new edge and says `dockSlid` again; only then does the window
+show and the glass come in (`hidden` false), and `changing` ends with the last
+`dockSlid`. Each step has the slide's 1 s timeout. Menus and panels close
+first. A dock that isn't on screen (hidden, behind a full-screen app, not shown
+yet) is simply placed on the new edge; one hidden by auto-hide comes back
+there. Auto-hide waits for the change to end. On a side edge the docked
+widgets are small tiles after the apps: the glyph over its figure, on up to
+two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
+the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
+one short value show there (`SIDE_KINDS` in `DockWidgets.tsx`); the others
+stay in `widgets.dock` and are back on the bottom or top edge.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
 
@@ -1350,6 +1369,9 @@ Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
 with its own `data-tone`. The Scene goes on the root element: every page
 follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+Each accent reads differently over a wallpaper, so a switch also makes the
+dock and the widgets look again whether their texts can be read
+(`glass::scene_on`).
 
 ## Scenes
 

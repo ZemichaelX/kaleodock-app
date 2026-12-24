@@ -2,6 +2,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import { useFigure } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
@@ -43,13 +44,15 @@ export function Figure({
   unit?: string;
   say?: Told | null;
 }) {
+  const text = useFigure(value ?? "");
+  const after = useFigure(tail ?? "");
   const beside = say?.short ?? (value ? unit : undefined);
   return (
     <>
       {value && (
         <span className="dock-w-figure">
-          {value}
-          {tail && <span className="dock-w-unit">{tail}</span>}
+          {text}
+          {after && <span className="dock-w-unit">{after}</span>}
         </span>
       )}
       {beside && <span className="dock-w-label">{beside}</span>}

@@ -6,6 +6,8 @@ import type { ScenesCore } from "../scenes/core";
 import type { FreeOutcome, LicenseLink, LicenseView } from "../ipc/bindings";
 
 export type HideChoice = "never" | "always" | "inTheWay";
+/** The screen edge the dock is on. */
+export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
 export type GlassChoice = "clear" | "prism" | "frost" | "solid";
 /** "windows" is Match Windows. */
@@ -16,6 +18,8 @@ export interface SettingsView {
   /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
   dark: boolean;
   hide: HideChoice;
+  /** "Position". */
+  edge: EdgeChoice;
   size: SizeChoice;
   /** "Keep windows clear of the dock". */
   reserve: boolean;
@@ -33,6 +37,7 @@ export interface SettingsView {
 /** One setting and its new value. */
 export type SettingChange =
   | { hide: HideChoice }
+  | { edge: EdgeChoice }
   | { size: SizeChoice }
   | { reserve: boolean }
   | { seconds: boolean }

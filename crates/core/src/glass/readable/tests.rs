@@ -4,6 +4,7 @@ mod stripes;
 use super::*;
 use crate::glass::Small;
 use crate::glass::texts::{ALL, of_listed};
+use crate::scenes::{DESKTOP_MODE, SceneId};
 use crate::tone::{Fit, Placement};
 
 const STYLES: [GlassStyle; 4] = [
@@ -448,6 +449,16 @@ fn solid_and_windows_without_transparency_need_nothing() {
             assert_eq!((tone, guard), (desk.tone, None));
         }
     }
+}
+
+/// A Scene the list doesn't know would count as all of them, and get guards
+/// it doesn't need.
+#[test]
+fn every_scene_is_in_the_list() {
+    let modes = SceneId::ALL.map(SceneId::mode);
+    assert!(modes.iter().all(|mode| SCENES.contains(mode)), "{modes:?}");
+    assert!(SCENES.contains(&DESKTOP_MODE));
+    assert_eq!(SCENES.len(), modes.len() + 1);
 }
 
 #[test]

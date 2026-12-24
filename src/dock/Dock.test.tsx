@@ -14,6 +14,7 @@ const placed: DockPlacement = {
   windowWidthPx: 0,
   windowHeightPx: 0,
   hidden: false,
+  changing: false,
 };
 
 function fakeCore() {
@@ -423,6 +424,65 @@ describe("Dock", () => {
         animate.mockRestore();
         cleanup();
       }
+    });
+
+    it("changes place on the dock's 240 ms curve: out past the old edge, in from the new one", async () => {
+      const { core, emit, glass } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate");
+      const land = (at: number) => {
+        const slide = animate.mock.results[at]?.value as { onfinish: (() => void) | null };
+        act(() => {
+          slide.onfinish?.();
+          vi.advanceTimersToNextFrame();
+          vi.advanceTimersToNextFrame();
+        });
+      };
+      const curve = { duration: 240, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)" };
+      act(() => {
+        emit({ ...floating, hidden: true, changing: true });
+      });
+      expect(animate).toHaveBeenLastCalledWith([{ transform: "none" }, { transform: "translateY(82px)" }], curve);
+      land(0);
+      expect(core.slid.mock.calls).toEqual([[true]]);
+      // The core moves the window to the new edge, showing nothing: the
+      // glass is drawn away past that edge, with no slide, and the core is
+      // told once it has been.
+      act(() => {
+        emit({ ...floating, edge: "left", hidden: true, changing: true });
+      });
+      expect(animate).toHaveBeenCalledTimes(1);
+      expect(glass.style.transform).toBe("translateX(-82px)");
+      expect(core.slid.mock.calls).toEqual([[true]]);
+      act(() => {
+        vi.advanceTimersToNextFrame();
+        vi.advanceTimersToNextFrame();
+      });
+      expect(core.slid.mock.calls).toEqual([[true], [true]]);
+      act(() => {
+        emit({ ...floating, edge: "left", changing: true });
+      });
+      expect(animate).toHaveBeenLastCalledWith([{ transform: "translateX(-82px)" }, { transform: "none" }], curve);
+      expect(glass.style.transform).toBe("");
+      land(1);
+      expect(core.slid.mock.calls).toEqual([[true], [true], [false]]);
+      // The flag going out is no slide.
+      act(() => {
+        emit({ ...floating, edge: "left" });
+      });
+      expect(animate).toHaveBeenCalledTimes(2);
+      animate.mockRestore();
+    });
+
+    it("fades for a change of place with reduced motion", async () => {
+      const media = reducedMotion();
+      const { emit } = await mounted();
+      const animate = vi.spyOn(Element.prototype, "animate");
+      act(() => {
+        emit({ ...floating, hidden: true, changing: true });
+      });
+      expect(animate.mock.calls[0]?.[0]).toEqual([{ opacity: "1" }, { opacity: "0" }]);
+      animate.mockRestore();
+      media.mockRestore();
     });
 
     it("turns round from where the glass is when it comes back mid-slide", async () => {
