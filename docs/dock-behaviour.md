@@ -188,7 +188,9 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   (pinned in the Scene that is on). It is drawn in the search card, not
   as a window of its own, so search keeps the keyboard and stays open
   for the next app. Esc closes the menu first, then search; a press
-  elsewhere or Tab closes it too. An app of the Start menu that the dock
+  elsewhere or Tab closes it too. A press that closes the menu does
+  nothing else: the click it becomes is not handed to the row under it
+  (KD-287). An app of the Start menu that the dock
   doesn't show is pinned from its Start entry; one the dock shows, as its
   own menu would pin it. Windows, sums and commands have no menu.
 - Open windows: a window whose title matches is listed under "Windows"
