@@ -48,9 +48,13 @@ impl RehideHook {
             return None;
         }
         end_pause();
+        // Installed as the taskbar has just been hidden: Windows may show
+        // it a few more times while it lays the screen out.
+        let mut rate = ShowRate::new(Instant::now());
+        rate.settle(Instant::now());
         TARGET.set(Some(Target {
             taskbar,
-            rate: ShowRate::new(Instant::now()),
+            rate,
             pause: None,
         }));
         // SAFETY: `on_show` matches WINEVENTPROC and lives for the program;
@@ -80,6 +84,20 @@ impl Drop for RehideHook {
         TARGET.set(None);
         // SAFETY: `self.hook` came from SetWinEventHook and is removed once.
         let _ = unsafe { UnhookWinEvent(self.hook) };
+    }
+}
+
+/// The dock is changing the screen's layout itself (edge, size, display
+/// scale): Windows shows its taskbar again many times while it catches up,
+/// which is no other taskbar tool. Each show is still hidden at once; they
+/// count toward a pause only once [`ShowRate::SETTLE`] has passed. A pause
+/// that has begun runs on. UI thread only, like the hook.
+pub fn settling() {
+    if let Some(mut target) = TARGET.get()
+        && target.pause.is_none()
+    {
+        target.rate.settle(Instant::now());
+        TARGET.set(Some(target));
     }
 }
 
