@@ -137,7 +137,7 @@ pub fn when_seen(name: &'static str, say: impl FnOnce() + Send + 'static) {
         .spawn(move || {
             std::thread::sleep(AFTER_THE_FIRST);
             while crate::tray::current().is_some_and(|tray| tray.quiet.on)
-                || kaleo_core::win::cover::shell_sees_fullscreen()
+                || kaleo_core::win::cover::fullscreen_in_front()
             {
                 std::thread::sleep(SAY_AGAIN);
             }

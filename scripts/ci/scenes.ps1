@@ -18,6 +18,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Toast.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
@@ -487,6 +488,24 @@ function Wait-Scene($Expected, [int]$TimeoutMs, [string]$What) {
 $chosen = Join-Path $env:WINDIR 'System32\charmap.exe'
 $app = @{ kind = 'app'; key = "path:$($chosen.ToLowerInvariant())"; name = 'Character Map' }
 
+# A film, a slide show or a program that isn't known as a game: Windows
+# doesn't say which, and Kaleo doesn't guess.
+Record 'A full-screen window that is no known game turns no Scene on (KD-211)' {
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{} }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    $full = Start-FullWindow
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock to step aside' -Condition { (Read-LogSince $at) -match 'a full-screen app opened or closed.*open=true' } | Out-Null
+        Start-Sleep -Seconds 5
+        Assert (Test-FullWindowInFront $full) 'the full-screen window lost the screen: nothing was judged'
+        Assert ($null -eq (Read-Settings).scenes.on) "no Scene should turn on, $((Read-Settings).scenes.on) did"
+    } finally { Stop-FullWindow $full }
+    Stop-Dock $script:Dock $run.Process
+}
+
 Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Set-When 'code' $app
     $run = Start-SceneDock
@@ -578,7 +597,28 @@ Record 'A time brings its Scene and takes it away' {
     Set-When 'chill' @{ kind = 'time'; from = ($minute + 2) % 1440; to = ($minute + 4) % 1440 }
     $run = Start-SceneDock
     Assert ($null -eq (Read-Settings).scenes.on) 'no Scene before its time'
-    Wait-Scene 'chill' 240000 'Chill at its time'
+    # It comes while a game has the screen (KD-211): under it, with nothing
+    # of Kaleo's over it and the keyboard still the game's.
+    $full = Start-FullWindow
+    try {
+        $game = [KaleoCi.Native]::GetForegroundWindow()
+        Wait-Scene 'chill' 240000 'Chill at its time'
+        $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+        $spots = @{ 'the middle' = @(($w / 2), ($h / 2)); 'the dock''s place' = @(($w / 2), ($h - 30)); 'the Island''s place' = @(($w / 2), 20); 'a toast''s place' = @(($w - 120), ($h - 130)) }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 4000) {
+            foreach ($spot in $spots.GetEnumerator()) {
+                $there = Get-WindowAtPoint ([int]$spot.Value[0]) ([int]$spot.Value[1])
+                Assert ($there -eq $game) "at $($spot.Key) there should be the full-screen window, not $there"
+            }
+            foreach ($title in 'Kaleo Dock toast', 'Kaleo Dock Island') {
+                $ours = [KaleoCi.Native]::FindWindowW([NullString]::Value, $title)
+                Assert ($ours -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($ours)) "$title should not show over a game"
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the keyboard'
+    } finally { Stop-FullWindow $full }
     Wait-Scene $null 240000 'the Desktop after it'
     Stop-Dock $script:Dock $run.Process
 }
