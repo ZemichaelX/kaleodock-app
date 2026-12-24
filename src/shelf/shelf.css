@@ -32,7 +32,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 20px;
+  /* As every widget's (widgets.css). */
+  height: 16px;
+  margin-top: 3px;
 }
 
 .shelf-title {
