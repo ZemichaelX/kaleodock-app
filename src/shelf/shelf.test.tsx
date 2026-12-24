@@ -94,6 +94,25 @@ describe("the File shelf widget", () => {
     expect(screen.getByText("files")).toBeTruthy();
     expect(document.querySelectorAll(".shelf-stack-dock .shelf-thumb")).toHaveLength(3);
   });
+
+  it("keeps its stack as the glyph of a side dock's small tile, narrow enough for it", () => {
+    render(<ShelfTile view={FULL} />);
+    // What a side dock keeps of a tile says so (src/dock/DockWidgets.css).
+    expect(document.querySelector(".shelf-stack-dock")?.getAttribute("data-side")).toBe("glyph");
+    // The small tile has 42 px for it.
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    const width = /\.shelf-stack-dock \{[^}]*\bwidth: (\d+)px;/.exec(css)?.[1];
+    expect(Number(width)).toBeGreaterThan(0);
+    expect(Number(width)).toBeLessThanOrEqual(42);
+  });
+
+  it("is the empty stack before the shelf has been read: never blank, and no count it doesn't know", () => {
+    const { container } = render(<ShelfTile view={null} />);
+    expect(container.querySelectorAll(".shelf-stack-dock .shelf-thumb")).toHaveLength(3);
+    expect(container.querySelectorAll('.shelf-thumb[data-empty="true"]')).toHaveLength(3);
+    expect(container.querySelector(".dock-w-figure")).toBeNull();
+    expect(container.querySelector(".dock-w-label")).toBeNull();
+  });
 });
 
 describe("the File shelf flyout", () => {
