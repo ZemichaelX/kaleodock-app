@@ -22,8 +22,16 @@ Add-Type -AssemblyName UIAutomationTypes
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:failures = 0
+$script:oks = 0
+$script:unjudged = 0
 function Assert([bool]$Condition, [string]$What) {
-    if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
+    if ($Condition) { Write-Host "  ok   $What"; $script:oks++ } else { Write-Host "  FAIL $What"; $script:failures++ }
+}
+# A check that could not be judged here is no pass: it is counted, and the
+# last line says how many there were.
+function Skip-Check([string]$What) {
+    Write-Host "  NOT JUDGED: $What"
+    $script:unjudged++
 }
 
 $Uia = [Windows.Automation.AutomationElement]
@@ -520,7 +528,7 @@ try {
         Save-TrayEnd 'q-another-picture'
         Assert $repainted "a new picture of the icon shows in the dock ($script:differ pixel(s) of its tile changed)"
     } else {
-        Write-Host "  NOT JUDGED: a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+        Skip-Check "a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
     }
 
     # A white icon, as apps draw for Windows 10's dark taskbar. On a light
@@ -566,8 +574,76 @@ try {
         Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
         # Brighter than the dock's own glass, so only the icon counts.
         Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
+
+        # And in Hidden icons, where most tray icons live (KD-192): its
+        # tile is almost the panel's tone, so the same icon was as faint
+        # there (1.21:1). Dragged in as before, looked at, dragged out.
+        $name = if (Find-MirrorButton $Renamed) { $Renamed } else { $Tip }
+        $mirror = Find-MirrorButton $name
+        $chevron = Find-Chevron
+        $inList = $null
+        if ($mirror -and $chevron) {
+            $held = $false
+            try {
+                Send-Press (Get-Centre $mirror)
+                $held = $true
+                Send-DragTo (Get-Centre $chevron)
+                Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null
+                $h = Get-WindowRect (Get-HiddenHwnd)
+                Send-DragTo ([pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) })
+                Start-Sleep -Milliseconds 400
+            } catch { Write-Host "  ($($_.Exception.Message))" } finally {
+                if ($held) { Send-Release }
+            }
+            try {
+                Wait-Until -TimeoutMs 5000 -What 'the white icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
+                $inList = Find-HiddenButton $name
+            } catch { Write-Host "  ($($_.Exception.Message))" }
+        }
+        if ($inList) {
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 800
+            Save-HiddenShot 'q-white-icon-hidden'
+            $inList = Find-HiddenButton $name
+            $r = $inList.Current.BoundingRectangle
+            $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+            # The tile's own tone, at its edge away from the picture.
+            $edge = $now.GetPixel(3, [int]($now.Height / 2))
+            $dark = 0
+            for ($y = 0; $y -lt $now.Height; $y++) {
+                for ($x = 0; $x -lt $now.Width; $x++) {
+                    $p = $now.GetPixel($x, $y)
+                    if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                }
+            }
+            $now.Dispose()
+            if ($edge.R + $edge.G + $edge.B -gt 450) {
+                Assert ($dark -ge 40) "in Hidden icons the white icon has its dark backing too ($dark dark pixel(s) in its light tile)"
+            } else {
+                Skip-Check "the white icon in Hidden icons. The list is dark here ($($edge.R),$($edge.G),$($edge.B)), where a white icon is seen as it is."
+            }
+            # Out again: the cases after this one want it on the dock.
+            $chevron = Find-Chevron
+            $c = Get-Centre $chevron
+            $held = $false
+            try {
+                Send-Press (Get-Centre $inList)
+                $held = $true
+                Send-DragTo ([pscustomobject]@{ X = $c.X + [int]($chevron.Current.BoundingRectangle.Width); Y = $c.Y })
+                Start-Sleep -Milliseconds 400
+            } finally {
+                if ($held) { Send-Release }
+            }
+            $out = $true
+            try { Wait-Until -TimeoutMs 5000 -What 'the white icon back on the dock' -Condition { $null -ne (Find-MirrorButton $name) } | Out-Null } catch { $out = $false }
+            Assert $out 'the white icon is dragged back onto the dock'
+            if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+        } else {
+            Skip-Check 'the white icon in Hidden icons. The drag into the list did not put it there.'
+        }
     } else {
-        Write-Host "  NOT JUDGED: a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
+        Skip-Check "a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
     }
 
     # The app ends: its icon goes.
@@ -607,7 +683,7 @@ try {
         }
         Assert $left 'the icon goes when its app is ended without taking it away'
     } else {
-        Write-Host '  NOT JUDGED: an app ended without taking its icon away. On this Windows the mirror has no word of it.'
+        Skip-Check 'an app ended without taking its icon away. On this Windows the mirror has no word of it.'
     }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
@@ -677,7 +753,7 @@ foreach ($case in @(
         Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
         $wasEarly = Send-EarlyClick $since $case.Leave
         if (-not $wasEarly) {
-            Write-Host "  NOT JUDGED: the panels were ready before the click reached the dock"
+            Skip-Check "the panels were ready before the click reached the dock"
         } elseif ($case.Leave) {
             Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $since) -match 'panels ready' } | Out-Null
             Start-Sleep -Seconds 3
@@ -718,5 +794,5 @@ Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
     }
 }
 
+Write-Host "Tray icons: $script:oks check(s) passed, $script:failures failed, $script:unjudged judged nothing"
 if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }
-Write-Host 'All tray icon checks passed.'
