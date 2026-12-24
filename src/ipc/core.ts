@@ -1470,6 +1470,7 @@ export const tauriSettingsCore: SettingsCore = {
     send(commands.copyDiagnostics());
   },
   scenes: tauriScenes,
+  wallpapers: tauriWallpapersCore,
   quit: () => {
     send(commands.quitFromSettings());
   },

@@ -4,6 +4,12 @@
 //   node scripts/readable.mjs --write   writes that file again
 //   node scripts/readable.mjs           fails if it is out of date, or if a
 //                                       text can't be read on any glass
+//   node scripts/readable.mjs --contrast-only
+//                                       fails only on a text that can't be
+//                                       read; a file that differs is noted.
+//                                       For CI, whose Chrome is another build
+//                                       than the one that writes the file: a
+//                                       line's box can fall one 4 px cell over.
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
@@ -343,7 +349,13 @@ try {
     if (write) writeFileSync(FILE, both.source);
     const all = write || both.source === old ? both : await made(first.union(second));
     now = all.source === old ? all : both;
-    if (!write && now.source !== old) now.wrong.push(`${FILE} is out of date: node scripts/readable.mjs --write`);
+    if (!write && now.source !== old) {
+      const was = old.split("\n");
+      const at = now.source.split("\n").findIndex((line, index) => line !== was[index]);
+      const where = `first at line ${String(at + 1)}: ${now.source.split("\n")[at]?.trim() ?? ""} (was ${was[at]?.trim() ?? "nothing"})`;
+      if (process.argv.includes("--contrast-only")) console.log(`::notice::${FILE} differs as this browser measures it, ${where}`);
+      else now.wrong.push(`${FILE} is out of date: node scripts/readable.mjs --write; ${where}`);
+    }
   }
   ({ wrong } = now);
   console.log(`${now.said}, ${((Date.now() - started) / 1000).toFixed(0)} s`);

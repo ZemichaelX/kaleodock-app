@@ -23,6 +23,7 @@ import "../flyout/Flyout.css";
 import "../preview/Previews.css";
 import "../settings/settings.css";
 import "../library/library.css";
+import "../wallpapers/wallpapers.css";
 import { texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 

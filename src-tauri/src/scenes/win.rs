@@ -1,8 +1,8 @@
 //! Puts a Scene on. The switch is made in settings.json by its one writer,
 //! in one write, and once that is saved, what the file has is what the
-//! dock's apps, the widgets, Do Not Disturb and the pages are given. A
-//! switch that can't be saved isn't made: the screen and the file never
-//! have two Scenes on.
+//! dock's apps, the widgets, the wallpaper, Do Not Disturb and the pages are
+//! given. A switch that can't be saved isn't made: the screen and the file
+//! never have two Scenes on.
 //!
 //! Do Not Disturb from a Scene is Kaleo's own change (`Origin::Auto`):
 //! every way out puts it back, unless the user switched it by hand since
@@ -397,6 +397,8 @@ fn show(settings: &Settings) {
     crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
     let widgets = crate::widgets::FromFile::new(settings);
     let scene = settings.scenes.on;
+    // Takes a moment, on a thread of its own: it starts with the switch.
+    crate::wallpapers::scene(scene.into());
     if let Some(app) = APP.get() {
         let shown = app.run_on_main_thread(move || {
             crate::menu::put_away();

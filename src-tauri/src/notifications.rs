@@ -183,6 +183,18 @@ pub fn post(source: Source, title: &str, body: &str, actions: Vec<Action>) {
     apply(toast, bell);
 }
 
+/// Posts a question about what the user did this moment: as [`post`], but
+/// its toast shows though it is quiet.
+pub fn ask(source: Source, title: &str, body: &str, actions: Vec<Action>) {
+    let (toast, bell) = {
+        let mut store = store();
+        let toast = store.ask(source, title, body, actions, now_ms());
+        (toast, store.bell())
+    };
+    info!(?source, "notifications: posted a question of Kaleo's own");
+    apply(toast, bell);
+}
+
 /// A timer, a Focus round or a break ran out by itself: Kaleo's toast for
 /// it, once for one end however many pages tell it. Through Do Not Disturb
 /// it waits in the list without a toast. The log says what kind and for

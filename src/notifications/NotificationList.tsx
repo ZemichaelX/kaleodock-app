@@ -1,6 +1,7 @@
 import { useRef } from "react";
 import { Icon } from "../design/Icon";
 import { useFirstFocus, useFocusAfterRemoval } from "./focus";
+import { useHalfRow } from "./halfRow";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
 import "./notifications.css";
 
@@ -87,6 +88,9 @@ export function NotificationList({
   const { setQuiet } = asked;
   const empty = view.groups.length === 0;
   const root = useRef<HTMLDivElement>(null);
+  const groups = useRef<HTMLDivElement>(null);
+  // With more than fits, half of the next row shows where the list is cut.
+  useHalfRow(groups, ".note-group-head, .note-item", !empty);
   // The list is drawn only once there is something to draw: it is there.
   useFirstFocus(root, takeFocus, true);
 
@@ -158,7 +162,7 @@ export function NotificationList({
       {empty ? null : (
         // Only the groups scroll, newest first: the heading and the
         // switch above and the two actions below stay in place.
-        <div className="note-groups">
+        <div ref={groups} className="note-groups half-row-list">
           {view.groups.map((group) => (
             <GroupCard key={groupKey(group)} group={group} actions={actions} />
           ))}

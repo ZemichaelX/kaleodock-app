@@ -5,12 +5,32 @@
    (ControlCenter.css, styles/glass.css). */
 .cc.cc-hidden {
   width: 216px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  /* Never taller than the room beside the dock (KD-115): the icons give
+     way and scroll, the title and the caption stay. */
+  max-height: var(--panel-room, none);
 }
 
 .hidden-icons {
   display: flex;
+  flex: 0 1 auto;
   flex-direction: column;
   gap: 12px;
+  min-height: 0;
+}
+
+.hidden-icons > :not(.hidden-rows) {
+  flex: none;
+}
+
+/* The icons' own box: it scrolls when they don't fit, cut where half of
+   the next row shows (notifications/halfRow.ts). 4 px of room all round,
+   taken back by the margin, so a focus ring at its edge is drawn whole. */
+.hidden-rows {
+  margin: -4px;
+  padding: 4px;
 }
 
 .hidden-head {
