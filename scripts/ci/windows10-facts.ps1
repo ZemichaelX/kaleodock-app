@@ -104,6 +104,12 @@ try {
         $clicks = @(Get-Content $log | Where-Object { $_ -like 'click*' })
         Say "- the test app heard: $(if ($clicks.Count) { $clicks -join ', ' } else { 'no click' })"
     } catch { Say "- not read: $_" }
+    # Explorer's own interface for the tray, with the test icon alive: its
+    # picture, its program, and a new tooltip half way through.
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $tip -Log $log 2>&1 |
+            ForEach-Object { Say "$_" }
+    } catch { Say "- Explorer's tray interface not read: $_" }
 } catch {
     Say "- not read: $_"
 } finally {
@@ -125,6 +131,9 @@ try {
     Start-Sleep -Seconds 2
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-uia.ps1') -OutDir $OutDir -Tip $ghostTip -Log $ghostLog -Ghost 2>&1 |
         ForEach-Object { Say "$_" }
+    # And what Explorer's own interface says of that icon.
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $ghostTip -ListenMs 1500 2>&1 |
+        Where-Object { "$_" -notmatch '^    event' } | ForEach-Object { Say "$_" }
 } catch {
     Say "- not read: $_"
 } finally {
