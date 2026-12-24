@@ -129,6 +129,48 @@ impl fmt::Display for Origin {
     }
 }
 
+/// Kaleo-only quiet, while Windows' own setting is out of reach: what was
+/// switched meanwhile, and by whom. Windows can take minutes to be there
+/// after a slow sign-in, and a switch made until then is meant for it
+/// (KD-200): read as "off, as Windows has it", the user's own "on" was
+/// silently lost.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct QuietHere {
+    /// The user's last switch.
+    by_hand: Option<bool>,
+    /// Kaleo's own since, while it still differs from the user's: one it
+    /// has taken back is none.
+    auto: Option<bool>,
+}
+
+impl QuietHere {
+    /// Switches Kaleo-only quiet.
+    pub fn switch(&mut self, on: bool, origin: Origin) {
+        match origin {
+            Origin::Manual => {
+                self.by_hand = Some(on);
+                self.auto = None;
+            }
+            Origin::Auto => {
+                self.auto = (self.by_hand.unwrap_or(false) != on).then_some(on);
+            }
+        }
+    }
+
+    /// The switch to send now that Windows is there and has it `windows_on`.
+    /// `None`: Windows' own state counts. That is so when nothing was
+    /// switched or Kaleo took its own switch back, and when Windows already
+    /// has what Kaleo's own switch asks for: then it is the user's, and
+    /// isn't Kaleo's to take back later.
+    #[must_use]
+    pub fn to_send(self, windows_on: bool) -> Option<(bool, Origin)> {
+        if let Some(on) = self.auto {
+            return (on != windows_on).then_some((on, Origin::Auto));
+        }
+        self.by_hand.map(|on| (on, Origin::Manual))
+    }
+}
+
 fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
@@ -778,6 +820,71 @@ mod tests {
         // switch by hand.
         assert_eq!(first.after_report(PRIORITY_ONLY), None);
         assert_eq!(first.after_report(UNRESTRICTED), Some(manual(UNRESTRICTED)));
+    }
+
+    /// KD-200.
+    #[test]
+    fn a_switch_made_out_of_reach_is_sent_with_its_origin() {
+        for on in [true, false] {
+            for windows_on in [true, false] {
+                let mut here = QuietHere::default();
+                here.switch(!on, Origin::Manual);
+                here.switch(on, Origin::Manual);
+                assert_eq!(
+                    here.to_send(windows_on),
+                    Some((on, Origin::Manual)),
+                    "by hand it is always sent, so the journal says whose it is"
+                );
+            }
+        }
+        // A Scene's, or a Smart moment's.
+        let mut here = QuietHere::default();
+        here.switch(true, Origin::Auto);
+        assert_eq!(here.to_send(false), Some((true, Origin::Auto)));
+        assert_eq!(here.to_send(true), None, "on already: the user's");
+        // Off by hand in it: the user's word, whatever Windows has.
+        here.switch(false, Origin::Manual);
+        assert_eq!(here.to_send(false), Some((false, Origin::Manual)));
+        assert_eq!(here.to_send(true), Some((false, Origin::Manual)));
+    }
+
+    #[test]
+    fn with_nothing_switched_windows_own_state_counts() {
+        for windows_on in [true, false] {
+            let mut here = QuietHere::default();
+            assert_eq!(here.to_send(windows_on), None);
+            // A Scene came and went before Windows was there.
+            here.switch(true, Origin::Auto);
+            here.switch(false, Origin::Auto);
+            assert_eq!(here.to_send(windows_on), None);
+        }
+        // The user had switched it on before that Scene.
+        let mut here = QuietHere::default();
+        here.switch(true, Origin::Manual);
+        here.switch(true, Origin::Auto);
+        assert_eq!(here.to_send(false), Some((true, Origin::Manual)));
+    }
+
+    /// Sent, it is journaled as any other switch: the exit leaves the
+    /// user's, and takes back a Scene's.
+    #[test]
+    fn sent_later_it_follows_the_exit_rule() -> TestResult {
+        for (origin, after) in [
+            (Origin::Manual, PRIORITY_ONLY),
+            (Origin::Auto, UNRESTRICTED),
+        ] {
+            let (_dir, journal) = store()?;
+            let windows = FakeHours::new(UNRESTRICTED);
+            let guard = QuietGuard::new(&windows, journal);
+            let mut here = QuietHere::default();
+            here.switch(true, origin);
+            let (on, origin) = here.to_send(guard.is_on()?).ok_or("nothing to send")?;
+            guard.set(on, origin)?;
+            assert!(guard.is_on()?);
+            guard.restore()?;
+            assert_eq!(windows.now(), after);
+        }
+        Ok(())
     }
 
     #[test]

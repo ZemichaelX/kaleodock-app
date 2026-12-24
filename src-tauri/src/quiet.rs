@@ -33,7 +33,9 @@
 //! Windows' own setting. Windows' object can also fail to answer for a
 //! while (its server restarts after a switch); the quiet thread then tries
 //! again by itself after 2 s, 15 s and 2 min, and each Control Center open
-//! tries again after that. That goes for every read: one that failed after
+//! tries again after that. What was switched here until Windows is there is
+//! sent to it then, as whoever switched it (`QuietHere`, KD-200): the tile
+//! waits, and nobody hears Windows' older state in between. That goes for every read: one that failed after
 //! the user's own switch would leave Kaleo believing the state before it.
 //!
 //! Windows can take two minutes to confirm a switch. Switched back by hand
@@ -57,7 +59,7 @@ use kaleo_core::control::SettingsPage;
 use kaleo_core::tray::Wake;
 use taskbar_guard::quiet::is_quiet;
 use taskbar_guard::windows::quiet::QuietKey;
-use taskbar_guard::{Origin, QuietAnswer, QuietCall, QuietRestore};
+use taskbar_guard::{Origin, QuietAnswer, QuietCall, QuietHere, QuietRestore};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
 use windows::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
@@ -109,6 +111,9 @@ pub struct Quiet {
     /// The last switch asked for while Windows had not answered the one
     /// before: sent once it has (KD-106). The last one wins.
     wanted: Arc<Mutex<Option<(bool, Origin)>>>,
+    /// What was switched while Windows was out of reach. Only locked with
+    /// `state` held.
+    here: Arc<Mutex<QuietHere>>,
     requests: Option<Sender<Request>>,
 }
 
@@ -123,19 +128,22 @@ impl Quiet {
             ..QuietView::default()
         }));
         let wanted = Arc::new(Mutex::new(None));
+        let here = Arc::new(Mutex::new(QuietHere::default()));
         let (sender, requests) = channel();
         let shared = Arc::clone(&state);
         let later = Arc::clone(&wanted);
+        let kept = Arc::clone(&here);
         let watcher = sender.clone();
         let spawned = std::thread::Builder::new()
             .name("quiet".into())
-            .spawn(move || work(&shared, &later, &requests, &watcher, &changed));
+            .spawn(move || work(&shared, &later, &kept, &requests, &watcher, &changed));
         if let Err(err) = &spawned {
             warn!(%err, "quiet: no thread; Kaleo-only quiet");
         }
         Self {
             state,
             wanted,
+            here,
             requests: spawned.ok().map(|_| sender),
         }
     }
@@ -170,8 +178,7 @@ impl Quiet {
             self.ask(Request::Set(on, origin));
             return;
         }
-        state.on = on;
-        info!(on, %origin, "quiet: Kaleo-only quiet switched");
+        switch_here(&mut state, &self.here, on, origin);
     }
 
     fn ask(&self, request: Request) {
@@ -181,25 +188,35 @@ impl Quiet {
     }
 }
 
+/// Switches Kaleo-only quiet, and keeps the switch for Windows.
+fn switch_here(state: &mut QuietView, here: &Mutex<QuietHere>, on: bool, origin: Origin) {
+    state.on = on;
+    here.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .switch(on, origin);
+    info!(on, %origin, "quiet: Kaleo-only quiet switched");
+}
+
 /// The quiet thread: every call to Windows' setting, in order.
 fn work(
     state: &Mutex<QuietView>,
     wanted: &Mutex<Option<(bool, Origin)>>,
+    here: &Mutex<QuietHere>,
     requests: &Receiver<Request>,
     watcher: &Sender<Request>,
     changed: &Wake,
 ) {
     let begun = Instant::now();
-    let windows = reach(state, "start-up");
+    let mut backlog = VecDeque::new();
+    let windows = reach(state, here, &mut backlog, "start-up");
     let on = state.lock().unwrap_or_else(PoisonError::into_inner).on;
     let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
     info!(windows, on, ms, "quiet: ready");
     changed();
     let mut reached = windows;
     let mut watching = reached && watch(watcher);
-    let mut backlog = VecDeque::new();
     // A switch asked for while the start-up read waited.
-    send_wanted(state, wanted, &mut backlog, crate::exiting());
+    send_wanted(state, wanted, here, &mut backlog, crate::exiting());
     // The tries left while Windows' state isn't known.
     let mut later = TRY_AGAIN.iter();
     let mut known = reached;
@@ -214,7 +231,7 @@ fn work(
             // Windows' object didn't answer before (its server can fail to
             // start, or be restarting): a few timed tries, then each
             // Control Center open tries again.
-            reached = reach(state, "a later try");
+            reached = reach(state, here, &mut backlog, "a later try");
             if reached {
                 info!("quiet: Windows' Do Not Disturb reached");
                 known = true;
@@ -259,7 +276,7 @@ fn work(
             // Another switch asked for meanwhile goes next, and the tile
             // keeps waiting, so nobody is told a state that is already on
             // its way out.
-            send_wanted(state, wanted, &mut backlog, crate::exiting());
+            send_wanted(state, wanted, here, &mut backlog, crate::exiting());
         }
         unsure &= !over;
         watching = watching || watch(watcher);
@@ -351,6 +368,7 @@ fn report(request: &Request, answer: &Result<QuietAnswer, String>) {
 fn send_wanted(
     state: &Mutex<QuietView>,
     wanted: &Mutex<Option<(bool, Origin)>>,
+    here: &Mutex<QuietHere>,
     backlog: &mut VecDeque<Request>,
     exiting: bool,
 ) {
@@ -367,8 +385,7 @@ fn send_wanted(
         backlog.push_front(Request::Set(on, origin));
         info!(on, %origin, "quiet: the switch asked for meanwhile is sent");
     } else {
-        state.on = on;
-        info!(on, %origin, "quiet: Kaleo-only quiet switched");
+        switch_here(&mut state, here, on, origin);
     }
 }
 
@@ -414,7 +431,12 @@ fn next(backlog: &mut VecDeque<Request>, requests: &Receiver<Request>) -> Option
 
 /// Puts back what an earlier run owes, then reads Windows' own, into
 /// `state`. Returns whether Windows answered.
-fn reach(state: &Mutex<QuietView>, why: &'static str) -> bool {
+fn reach(
+    state: &Mutex<QuietView>,
+    here: &Mutex<QuietHere>,
+    backlog: &mut VecDeque<Request>,
+    why: &'static str,
+) -> bool {
     let answer = ask_windows(QuietCall::Check, CALL_WAIT);
     let profile = match &answer {
         Ok(answer) => {
@@ -429,12 +451,40 @@ fn reach(state: &Mutex<QuietView>, why: &'static str) -> bool {
             None
         }
     };
+    let Some(on) = profile.map(is_quiet) else {
+        // Kaleo-only quiet keeps its own state.
+        state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+        return false;
+    };
+    found(state, here, backlog, on);
+    true
+}
+
+/// Windows is there and has Do Not Disturb `windows_on`. A switch made here
+/// meanwhile is the next call, and the tile waits with what was asked for;
+/// with none, Windows' own state counts. Scenes and Smart moments hear it
+/// before the tray can say how it is (`state` is held), so neither takes the
+/// difference for the user's hand.
+fn found(
+    state: &Mutex<QuietView>,
+    here: &Mutex<QuietHere>,
+    backlog: &mut VecDeque<Request>,
+    windows_on: bool,
+) {
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
-    state.windows = profile.is_some();
-    // No answer: Kaleo-only quiet keeps its own state.
-    state.on = profile.map_or(state.on, is_quiet);
-    state.pending = false;
-    state.windows
+    let kept = std::mem::take(&mut *here.lock().unwrap_or_else(PoisonError::into_inner));
+    let sent = kept.to_send(windows_on);
+    if let Some((on, origin)) = sent {
+        info!(on, %origin, windows_on, "quiet: switched while Windows was out of reach; sent now");
+        backlog.push_front(Request::Set(on, origin));
+    }
+    *state = QuietView {
+        on: sent.map_or(windows_on, |(on, _)| on),
+        windows: true,
+        pending: sent.is_some(),
+    };
+    crate::scenes::quiet_reached(windows_on);
+    crate::moments::quiet_reached(windows_on);
 }
 
 /// Starts the watcher once Windows has a saved setting to watch; false
@@ -528,6 +578,7 @@ mod tests {
         let quiet = Quiet {
             state: Arc::new(Mutex::new(view)),
             wanted: Arc::new(Mutex::new(None)),
+            here: Arc::default(),
             requests: Some(sender),
         };
         (quiet, requests)
@@ -573,7 +624,13 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((false, Origin::Auto));
         let mut backlog = VecDeque::from([Request::Read]);
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.here,
+            &mut backlog,
+            false,
+        );
         // Ahead of what else waits.
         assert!(matches!(
             backlog.front(),
@@ -592,7 +649,13 @@ mod tests {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pending = false;
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.here,
+            &mut backlog,
+            false,
+        );
         assert!(backlog.is_empty());
         assert!(!quiet.view().pending);
     }
@@ -606,7 +669,7 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Auto));
         let mut backlog = VecDeque::new();
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, true);
+        send_wanted(&quiet.state, &quiet.wanted, &quiet.here, &mut backlog, true);
         assert!(
             backlog.is_empty(),
             "nothing is sent after the exit's put-back"
@@ -625,9 +688,64 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Manual));
         let mut backlog = VecDeque::new();
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.here,
+            &mut backlog,
+            false,
+        );
         assert!(backlog.is_empty());
         assert!(quiet.view().on);
+    }
+
+    /// KD-200.
+    #[test]
+    fn what_was_switched_out_of_reach_goes_to_windows_and_the_tile_waits() {
+        let away = QuietView::default();
+        for origin in [Origin::Manual, Origin::Auto] {
+            let (quiet, _requests) = quiet(away);
+            quiet.set(true, origin);
+            let mut backlog = VecDeque::from([Request::Read]);
+            found(&quiet.state, &quiet.here, &mut backlog, false);
+            assert!(
+                matches!(backlog.front(), Some(Request::Set(true, by)) if *by == origin),
+                "the next call, as whoever switched it"
+            );
+            let view = quiet.view();
+            assert!(
+                view.on && view.windows && view.pending,
+                "nobody hears off in between"
+            );
+        }
+        // Off by hand, and Windows had it on.
+        let (quiet, _requests) = quiet(away);
+        quiet.set(true, Origin::Auto);
+        quiet.set(false, Origin::Manual);
+        let mut backlog = VecDeque::new();
+        found(&quiet.state, &quiet.here, &mut backlog, true);
+        assert!(matches!(
+            backlog.front(),
+            Some(Request::Set(false, Origin::Manual))
+        ));
+        assert!(!quiet.view().on && quiet.view().pending);
+        // Sent once only.
+        assert_eq!(
+            *quiet.here.lock().unwrap_or_else(PoisonError::into_inner),
+            QuietHere::default()
+        );
+    }
+
+    #[test]
+    fn with_nothing_switched_windows_state_shows() {
+        for windows_on in [true, false] {
+            let (quiet, _requests) = quiet(QuietView::default());
+            let mut backlog = VecDeque::new();
+            found(&quiet.state, &quiet.here, &mut backlog, windows_on);
+            assert!(backlog.is_empty());
+            let view = quiet.view();
+            assert!(view.on == windows_on && view.windows && !view.pending);
+        }
     }
 
     #[test]

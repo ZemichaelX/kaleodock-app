@@ -53,6 +53,9 @@ enum Told {
     /// how many of Kaleo's own asks the tray's thread had handed on when
     /// it said so (`tray::quiet_asks_handed`).
     Quiet(bool, u64),
+    /// Windows' Do Not Disturb is there for the first time, on or off
+    /// ([`quiet_reached`]).
+    QuietReached(bool),
     Music(bool),
     Call(bool),
     /// The calendar was read again, or the PC woke: look at the time.
@@ -318,6 +321,13 @@ pub fn quiet_landed(on: bool, more_waiting: bool) {
     ));
 }
 
+/// Windows' Do Not Disturb is there for the first time, on or off: until
+/// now it was Kaleo's own quiet. Said before the tray can say how it is, so
+/// the difference isn't taken for the user's hand (KD-200).
+pub fn quiet_reached(windows_on: bool) {
+    tell(Told::QuietReached(windows_on));
+}
+
 /// Whether a moment that is on wants Do Not Disturb. A Scene that is left
 /// then leaves it on and says so ([`left_by_scene`]).
 pub fn holds_quiet() -> bool {
@@ -471,6 +481,7 @@ fn run(
         }
         let event = match heard {
             Ok(Told::Quiet(on, handed)) => quiet_news(on, handed, crate::tray::quiet_asks_made()),
+            Ok(Told::QuietReached(on)) => Event::QuietReached(on),
             Ok(Told::Music(on)) => Event::Music(on),
             Ok(Told::Call(on)) => {
                 if switches.pause_on_call {
