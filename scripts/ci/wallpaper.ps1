@@ -306,6 +306,7 @@ Record 'A slideshow with a second screen away: it runs again after each of two S
         Wait-Up 'game' | Out-Null
         Stop-Process -Id $run.Process.Id -Force
         Wait-Up "slides $Slides" 20000 | Out-Null
+        Assert-Slides
     } finally { Remove-AwayScreen }
 }
 
