@@ -430,6 +430,15 @@ pub fn dragging<R: Runtime>(app: &AppHandle<R>, on: bool) {
     let _ = app.run_on_main_thread(move || with_dock(|dock| dock.catch_escape(on)));
 }
 
+/// Holds Esc (`on`) for the Windows taskbar tile, while Enter on it has the
+/// taskbar up with the keyboard in it, or gives it back. Never while an
+/// app is dragged: that Esc is the drag's. Main thread only.
+pub fn tile_escape(on: bool) {
+    if !dragging_now() {
+        with_dock(|dock| dock.catch_escape(on));
+    }
+}
+
 /// An app is being dragged now.
 static DRAGGING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -964,6 +973,11 @@ impl DockController {
                 // Esc is given back at once: even if the UI never answers,
                 // it holds at most this one press.
                 self.catch_escape(false);
+                // The Windows taskbar tile holds Esc too, while Enter on
+                // it has the taskbar up with the keyboard in it.
+                if crate::windows_tray::escape(self.hwnd) {
+                    return;
+                }
                 info!("drag: Esc pressed, the drag is cancelled");
                 crate::ipc::drag_escape(&self.app);
             }

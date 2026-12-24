@@ -29,6 +29,9 @@ thread_local! {
     // The dock's UI thread: its thread timer calls back there.
     static HOLD: Cell<Hold> = Cell::new(Hold::default());
     static TIMER: Cell<usize> = const { Cell::new(0) };
+    /// Enter on the tile handed the taskbar the keyboard, and Esc is held
+    /// to let it go again: a keyboard has no other way out of the taskbar.
+    static KEYBOARD: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Whether the dock shows the tile: the mirror found no tray it can watch
@@ -99,13 +102,33 @@ fn opened(keyboard: bool) {
         start_looking();
     }
     // Whoever pressed Enter has no pointer to go there with: the taskbar
-    // gets the keyboard, and keeps itself up while it has it (`kept`).
-    if keyboard
-        && let Some(taskbar) = rehide::taskbar()
-        && !kaleo_core::win::popup::take_foreground(taskbar)
-    {
-        warn!("windows taskbar tile: Windows kept the keyboard off the taskbar");
+    // gets the keyboard, and keeps itself up while it has it (`kept`). Esc
+    // lets it go again and brings the keyboard back to the dock.
+    if keyboard && let Some(taskbar) = rehide::taskbar() {
+        if kaleo_core::win::popup::take_foreground(taskbar) {
+            KEYBOARD.set(true);
+            crate::dock::tile_escape(true);
+        } else {
+            warn!("windows taskbar tile: Windows kept the keyboard off the taskbar");
+        }
     }
+}
+
+/// Esc, while Enter on the tile has the taskbar up with the keyboard in it:
+/// the taskbar hides again and the dock has the keyboard back, where it
+/// was before Enter. False when the tile holds no Esc (it is a drag's).
+/// `dock` is the dock's window: this is called from inside the dock's own
+/// handling, where it can't be asked for again. Main thread.
+pub fn escape(dock: HWND) -> bool {
+    if !KEYBOARD.get() {
+        return false;
+    }
+    info!("windows taskbar tile: Esc, the keyboard goes back to the dock");
+    release();
+    if !kaleo_core::win::popup::take_foreground(dock) {
+        warn!("windows taskbar tile: Windows kept the keyboard off the dock");
+    }
+    true
 }
 
 fn start_looking() {
@@ -133,6 +156,9 @@ fn stop_looking() {
 
 fn release() {
     stop_looking();
+    if KEYBOARD.replace(false) {
+        crate::dock::tile_escape(false);
+    }
     let mut hold = HOLD.get();
     hold.drop_now();
     HOLD.set(hold);
