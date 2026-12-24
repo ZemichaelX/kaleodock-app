@@ -86,6 +86,11 @@ for the user's.
 - **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
   by screen, and is what the next put-back returns to. A folder on the
   desktop stops turning once another wallpaper is picked in Windows.
+- **A folder that is away**, on a NAS or a USB drive: the Scene shows its own
+  01 meanwhile. Kaleo looks for the folder again after a minute, then after
+  2, 4 and every 8, however often its pictures turn, and at once when the PC
+  wakes (KD-221). Windows' wallpaper is left
+  alone until it is there.
 - **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
   call for (the slideshow has one), and a picture whose file is gone. Kaleo
   asks before the first Scene; "Keep mine" leaves the wallpaper out of all
