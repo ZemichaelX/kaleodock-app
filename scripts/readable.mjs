@@ -11,15 +11,19 @@
 //                                       than the one that writes the file: a
 //                                       line's box can fall one 4 px cell over.
 //
+// Without --write it also fails if a face isn't drawn alike on every page of
+// the app as it is built (orders.mjs).
+//
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
 // app's styles (src/readable/page.ts). It takes about a minute, two with --write, needs Chrome
 // or Edge (CHROME says where, if it isn't found) and nothing online.
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
+import { browser, drawn } from "./faces.mjs";
+import { unalike } from "./orders.mjs";
 
 const FILE = "crates/core/src/glass/texts.rs";
 const PLACES = ["S", "M", "L", "dock"];
@@ -31,19 +35,6 @@ const LEAST = 4.5;
 const tokens = readFileSync("src/styles/tokens.css", "utf8");
 const scenes = [...tokens.matchAll(/^\[data-scene="(\w+)"\] \{/gm)].map(([, name]) => name);
 const folder = mkdtempSync(join(tmpdir(), "readable-"));
-
-/** Every face the tests draw, as a line each. */
-function drawn() {
-  const out = mkdtempSync(join(folder, "states-"));
-  const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
-  try {
-    // In one time zone, so a time is as wide on every computer.
-    execFileSync(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
-  } catch ({ stdout, message }) {
-    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
-  }
-  return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
-}
 
 function facesOf(lines) {
   // In one order, however the tests were shared out.
@@ -57,56 +48,6 @@ function facesOf(lines) {
     // The tray's own tiles are in every dock. A desktop face of no kind isn't a widget's.
     return kind || state.place === "dock" ? [{ ...state, kind }] : [];
   });
-}
-
-/** A browser page, over Chrome's own protocol. */
-async function browser() {
-  const found = [process.env.CHROME, "/opt/pw-browsers/chromium", "/usr/bin/google-chrome", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((path) => path && existsSync(path));
-  if (!found) throw new Error("no Chrome or Edge was found: say where with CHROME");
-  const chrome = spawn(found, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--remote-debugging-port=0", `--user-data-dir=${join(folder, "chrome")}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
-  const address = await new Promise((done, fail) => {
-    let said = "";
-    chrome.stderr.on("data", (part) => {
-      said += part;
-      const at = /DevTools listening on ws:\/\/([^/]+)\//.exec(said);
-      if (at) done(at[1]);
-    });
-    chrome.once("exit", () => fail(new Error(`the browser ended: ${said}`)));
-  });
-  const open = async (url) => {
-    const { webSocketDebuggerUrl } = await (await fetch(`http://${address}/json/new?about:blank`, { method: "PUT" })).json();
-    const socket = new WebSocket(webSocketDebuggerUrl);
-    await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
-    const waits = new Map();
-    let turn = 0;
-    socket.onmessage = ({ data }) => {
-      const { id, result, error } = JSON.parse(data);
-      if (id) waits.get(id)?.({ result, error });
-      waits.delete(id);
-    };
-    const send = (method, params) => new Promise((done, fail) => {
-      waits.set(++turn, ({ result, error }) => (error ? fail(new Error(error.message)) : done(result)));
-      socket.send(JSON.stringify({ id: turn, method, params }));
-    });
-    const run = async (expression) => {
-      const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
-      return result.value;
-    };
-    await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 2400, deviceScaleFactor: 1, mobile: false });
-    await send("Page.navigate", { url });
-    await run("new Promise((done) => { const wait = () => (window.readable ? Promise.all([...document.fonts].map((font) => font.load())).then(() => done()) : setTimeout(wait, 50)); wait(); })");
-    return run;
-  };
-  const ended = new Promise((done) => chrome.once("exit", done));
-  return {
-    open,
-    // Its helpers let go of the folder a moment after it.
-    close: async () => {
-      chrome.kill();
-      await ended;
-    },
-  };
 }
 
 const DRAWS = (faces, scene) => `readable.draw(${JSON.stringify(faces.map(({ place, html, root }) => ({ place, html, root })))}, ${JSON.stringify(scene)}); readable.read()`;
@@ -252,7 +193,7 @@ pub(super) fn of_listed(
 const started = Date.now();
 const server = await createServer({ configFile: "vite.config.ts", server: { port: 0, strictPort: false, hmr: false, watch: null }, logLevel: "error" });
 await server.listen();
-const chrome = await browser();
+const chrome = await browser(folder);
 const url = `${server.resolvedUrls.local[0]}src/readable/index.html`;
 const pages = [];
 
@@ -335,16 +276,17 @@ async function made(lines) {
 
 let wrong = [];
 try {
-  for (let at = 0; at < 4; at += 1) pages.push(await chrome.open(url));
+  for (let at = 0; at < 4; at += 1) pages.push(await chrome.open(url, "window.readable"));
   const write = process.argv.includes("--write");
-  const first = drawn();
+  const first = drawn(folder);
+  const alike = write ? null : unalike(first, chrome, folder);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
     // A face between two others can stand for less than a frame, so that one
     // run in ten sees it. Only what two runs saw is written; and the file is
     // out of date only if neither that nor all they saw makes it.
-    const second = drawn();
+    const second = drawn(folder);
     const both = await made(first.intersection(second));
     if (write) writeFileSync(FILE, both.source);
     const all = write || both.source === old ? both : await made(first.union(second));
@@ -358,6 +300,11 @@ try {
     }
   }
   ({ wrong } = now);
+  if (alike) {
+    const { lines, said } = await alike;
+    wrong.push(...lines.map((line) => `not drawn alike ${line}`));
+    console.log(said);
+  }
   console.log(`${now.said}, ${((Date.now() - started) / 1000).toFixed(0)} s`);
 } finally {
   await chrome.close();
