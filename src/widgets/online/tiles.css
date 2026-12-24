@@ -45,8 +45,20 @@
   stroke: var(--kd-state-warn);
 }
 
-.kd-on-dock-word {
+.kd-on-dock-icon {
+  color: var(--kd-ink-secondary);
+}
+
+.kd-on-dock-icon.kd-on-dock-accent {
+  color: var(--kd-accent-text);
+}
+
+/* A word where others have a figure: Display/S. */
+.dock-w-figure.kd-on-dock-word {
+  font-size: var(--kd-type-display-s-size);
   font-weight: var(--kd-type-display-s-weight);
+  line-height: var(--kd-type-display-s-line);
+  letter-spacing: var(--kd-type-display-s-tracking);
 }
 
 .dock-w-dot.kd-on-dot-live[data-slow] {
@@ -93,11 +105,11 @@
 .kd-on-dock-two {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   max-width: 180px;
 }
 
 .kd-on-dock-two > .dock-w-label {
-  color: var(--kd-ink-secondary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

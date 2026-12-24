@@ -41,7 +41,7 @@ export const quietOnlineCore: OnlineCore = {
   },
   history: { day: never, open: nothing, backOnline: never },
   latency: { trend: never, find: never, backOnline: never },
-  weather: { read: never, search: never, takeKeyboard: nothing },
+  weather: { read: never, backOnline: () => Promise.resolve(), search: never, takeKeyboard: nothing },
   vercel: {
     account: never,
     onAccount: () => Promise.resolve(nothing),

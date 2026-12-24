@@ -221,7 +221,7 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
     );
   }
   return (
-    <div className="kd-on" data-size={size}>
+    <div className="kd-on" data-size={size} data-gap="12">
       {head}
       <button
         type="button"
@@ -231,7 +231,7 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
         onClick={open}
       >
         <span className="kd-w-display-xl">{number}</span>
-        <span className="kd-w-label kd-on-ink kd-on-clip">{`${repo.branch}, started ${started}`}</span>
+        <span className="kd-w-label kd-on-clip">{`${repo.branch}, started ${started}`}</span>
       </button>
       <div className="kd-on-jobs">
         {firstToSee(read.steps, 5).map((step, at) => (
@@ -245,7 +245,7 @@ function Face({ id, size, calendar, core, now: fixed }: GithubWidgetProps) {
         </div>
         <Recent runs={finished} tall />
       </div>
-      <div className="kd-on-head">
+      <div className="kd-on-head kd-on-last">
         <Icon name="history" size={16} />
         <span className="kd-w-caption">{old ?? failureWords(finished, calendar.locale, now)}</span>
       </div>

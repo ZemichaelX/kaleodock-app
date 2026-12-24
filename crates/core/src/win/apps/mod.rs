@@ -54,7 +54,7 @@ use self::windows::ProcessCache;
 use crate::apps::{
     Arranger, DockApp, Identity, Launch, OpenWindow, PinnedApp, Starting, start_needs_press,
 };
-use crate::scenes::{Pins, SavePins, ShowPins};
+use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
 use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
@@ -84,6 +84,7 @@ const JUMP_LIST_BUDGET: Duration = Duration::from_millis(250);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowView {
     pub id: u64,
+    pub identity: Identity,
     pub title: String,
     pub minimized: bool,
 }
@@ -106,10 +107,13 @@ pub struct AppView {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppMenu {
     pub key: String,
+    /// The Scene it is opened in (`None`: the Desktop): pinning is for that
+    /// one, also when another is on by the time of the choice.
+    pub place: Option<SceneId>,
     pub name: String,
     pub pinned: bool,
     /// Something to pin: a running app with a known way to start it.
-    pub can_pin: bool,
+    pub to_pin: Option<PinnedApp>,
     pub windows: usize,
     /// Pinned items, the app's categories and its tasks.
     pub jump: JumpList,
@@ -186,8 +190,10 @@ pub enum Command {
     CloseWindow(u64),
     /// Close every window of an app.
     CloseApp(String),
-    Pin(String),
-    Unpin(String),
+    /// Pin an app in the Scene its menu was opened in.
+    Pin(Option<SceneId>, PinnedApp),
+    /// Take a pin off in the Scene its menu was opened in.
+    Unpin(Option<SceneId>, String),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
     /// Open an item of an app's jump list, or run one of its tasks.
@@ -892,6 +898,7 @@ fn view(state: &State, app: &DockApp) -> AppView {
             })
             .map(|window| WindowView {
                 id: window.id,
+                identity: window.identity.clone(),
                 title: window.title.clone(),
                 minimized: window.minimized,
             })
@@ -963,14 +970,17 @@ fn handle(state: &mut State, command: Command) {
                 app.windows.iter().copied().for_each(close);
             }
         }
-        Command::Pin(key) => pin(state, &key),
+        Command::Pin(place, app) => pin(state, place, app),
         Command::Drag(key, end) => drag(state, &key, end),
-        Command::Unpin(key) => {
-            let before = state.pins.list.len();
-            state.pins.list.retain(|pin| pin.identity.key() != key);
-            if state.pins.list.len() != before {
-                info!("apps: unpinned an app");
-                (state.listener.pins)(state.pins.changed());
+        Command::Unpin(place, key) => {
+            let save = state.pins.change_in(place, |pins| {
+                let before = pins.len();
+                pins.retain(|pin| pin.identity.key() != key);
+                pins.len() != before
+            });
+            if let Some(save) = save {
+                info!(?place, "apps: unpinned an app");
+                (state.listener.pins)(save);
                 publish(state);
             }
         }
@@ -995,23 +1005,27 @@ fn handle(state: &mut State, command: Command) {
     }
 }
 
-fn pin(state: &mut State, key: &str) {
-    let Some(app) = state.apps.iter().find(|app| app.key == key && !app.pinned) else {
-        return;
-    };
-    let Some(launch) = app.launch.clone() else {
-        return;
-    };
-    state.pins.list.push(PinnedApp {
-        name: app.name.clone(),
-        identity: app.identity.clone(),
-        launch,
+fn pin(state: &mut State, place: Option<SceneId>, app: PinnedApp) {
+    let shown = place == state.pins.place();
+    let arranger = &state.arranger;
+    let save = state.pins.change_in(place, |pins| {
+        let key = app.identity.key();
+        if pins.iter().any(|pin| pin.identity.key() == key) {
+            return false;
+        }
+        pins.push(app);
+        // Pinned where it is, as on the taskbar, not moved to the end. The
+        // order on screen says nothing about a Scene put away.
+        if shown {
+            arranger.order_pins(pins);
+        }
+        true
     });
-    // Pinned where it is, as on the taskbar, not moved to the end.
-    state.arranger.order_pins(&mut state.pins.list);
-    info!("apps: pinned an app");
-    (state.listener.pins)(state.pins.changed());
-    publish(state);
+    if let Some(save) = save {
+        info!(?place, "apps: pinned an app");
+        (state.listener.pins)(save);
+        publish(state);
+    }
 }
 
 /// Moves a dragged app and saves the pins' new order; a cancelled drag
@@ -1085,9 +1099,18 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
     );
     Some(AppMenu {
         key: app.key.clone(),
+        place: state.pins.place(),
         name: app.name.clone(),
         pinned: app.pinned,
-        can_pin: !app.pinned && app.launch.is_some(),
+        to_pin: app
+            .launch
+            .clone()
+            .filter(|_| !app.pinned)
+            .map(|launch| PinnedApp {
+                name: app.name.clone(),
+                identity: app.identity.clone(),
+                launch,
+            }),
         windows: app.windows.len(),
         jump,
         end_task,

@@ -22,6 +22,8 @@ import type { IslandCore } from "../island/Island";
 import type { NotificationsListCore } from "../notifications/BellPanel";
 import type { BellCore } from "../notifications/bellCore";
 import type { ShelfCore } from "../shelf/shelfCore";
+import type { PrivacyCore } from "../privacy/privacyCore";
+import type { LanguageCore, LanguageListCore } from "../language/languageCore";
 import type { FocusTimers } from "../island/timer";
 import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
@@ -29,6 +31,7 @@ import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note, SessionEnded } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
+import type { WallpapersCore } from "../wallpapers/core";
 import type {
   ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
@@ -256,6 +259,19 @@ export interface TrayCore extends IconCore {
    */
   bell?: BellCore;
   openBell?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The "in use" dots (Figma 462:27378): which app uses the camera, the
+   * microphone or location. Missing where they can't be read: the tray
+   * then has no such tile.
+   */
+  privacy?: PrivacyCore;
+  /**
+   * The input language (Figma 462:27428): the installed keyboard layouts,
+   * and a click on the tile, which opens their list above it or closes
+   * it. Missing where there is none: the tray then has no language tile.
+   */
+  language?: LanguageCore;
+  openLanguage?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -307,6 +323,8 @@ export interface ControlCore extends IconCore {
   notifications?: NotificationsListCore;
   /** The File shelf, for its flyout. Missing where there is none. */
   shelf?: ShelfCore;
+  /** The keyboard layouts, for the language tile's list. Missing where there is none. */
+  language?: LanguageListCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -543,6 +561,23 @@ export const tauriTray: TrayCore = {
       }),
   },
   openBell: (anchor, keyboard) => commands.openBell(anchor, keyboard),
+  privacy: {
+    read: () => commands.privacyView(),
+    listen: (hear) =>
+      events.privacyChanged.listen((event) => {
+        hear(event.payload);
+      }),
+    showFlyout: (anchor) => commands.showPrivacyFlyout(anchor),
+    openSettings: () => commands.privacyOpenSettings(),
+  },
+  language: {
+    read: () => commands.languageView(),
+    listen: (hear) =>
+      events.languageChanged.listen((event) => {
+        hear(event.payload);
+      }),
+  },
+  openLanguage: (anchor, keyboard) => commands.openLanguage(anchor, keyboard),
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -629,9 +664,21 @@ const tauriNotificationsList: NotificationsListCore = {
   },
 };
 
+/** The keyboard layouts (src/language), for the list in the popups' window. */
+const tauriLanguageList: LanguageListCore = {
+  read: () => commands.languageView(),
+  listen: (hear) =>
+    events.languageChanged.listen((event) => {
+      hear(event.payload);
+    }),
+  pick: (id) => commands.languageSwitch(id),
+  openSettings: () => commands.languageOpenSettings(),
+};
+
 export const tauriControlCore: ControlCore = {
   notifications: tauriNotificationsList,
   shelf: tauriShelf,
+  language: tauriLanguageList,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,
@@ -706,7 +753,7 @@ export interface DockWidgetsCore {
   keepAwake: Pick<KeepAwakeCore, "read" | "listen" | "start" | "stop">;
   recycleBin: Pick<RecycleBinCore, "read" | "open">;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
-  weather: Pick<WeatherCore, "read">;
+  weather: Pick<WeatherCore, "read" | "backOnline">;
   local: LocalCore;
   online: OnlineCore;
 }
@@ -787,6 +834,7 @@ export const tauriWidgetsCore: WidgetsCore = {
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    backOnline: () => commands.weatherBackOnline(),
     search: (query) => commands.searchCities(query),
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
@@ -1296,6 +1344,16 @@ export const tauriIslandCore: IslandCore = {
   minutesToFull: () => commands.readMinutesToFull(),
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
+  // A Scene that starts with a timer came on: the Island's page starts it.
+  onStartTimer: (listener) =>
+    events.islandStartTimer.listen(() => {
+      listener();
+    }),
+  // The ask itself is kept in the core until this page takes it, once.
+  takeStartTimer: async () => {
+    const ask = await commands.islandTakeTimer();
+    return ask && { minutes: ask.minutes, focusWidget: ask.focusWidget ?? null };
+  },
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
@@ -1367,6 +1425,22 @@ export const tauriLicenseCore: LicenseCore = {
 function send(command: Promise<unknown>) {
   void command.catch(() => undefined);
 }
+
+/** The Wallpapers page of the Settings window. */
+export const tauriWallpapersCore: WallpapersCore = {
+  read: () => commands.readWallpapers(),
+  listen: (next) =>
+    events.wallpapersChanged.listen((event) => {
+      next(event.payload);
+    }),
+  change: (change) => {
+    send(commands.changeWallpapers(change));
+  },
+  chooseFolder: (scene) => {
+    send(commands.chooseWallpaperFolder(scene));
+  },
+  picture: (id) => commands.wallpaperPicture(id).catch(() => null),
+};
 
 export const tauriSettingsCore: SettingsCore = {
   read: () => commands.readSettings(),

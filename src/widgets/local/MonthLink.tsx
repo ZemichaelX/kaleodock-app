@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { LinkAnswer, LinkLeft, WidgetSize } from "../../ipc/bindings";
-import { leftText, linkProblem } from "../agenda";
+import { isProblem, leftText, linkProblem } from "../agenda";
 import type { LinkProblem } from "../agenda";
 import type { MonthCore } from "./core";
 import { Glyph } from "./Glyph";
@@ -41,7 +41,7 @@ export function MonthLink({
   const read = (asked: string) => {
     const end = (answer: LinkAnswer) => {
       if (!live.current) return;
-      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      if (isProblem(answer)) setState(answer);
       else onDone();
     };
     void core.connect(asked).then(end, () => {
@@ -117,12 +117,23 @@ export function MonthLink({
 }
 
 /** Before there is a calendar (Figma 196:3269, State=Add calendar). */
-export function AddMonth({ size, left, onPaste }: { size: Exclude<WidgetSize, "S">; left: LinkLeft | null | undefined; onPaste: () => void }) {
-  const words = left
-    ? leftText(left, size)
-    : size === "M"
+export function AddMonth({
+  size,
+  left,
+  gone,
+  onPaste,
+}: {
+  size: Exclude<WidgetSize, "S">;
+  left: LinkLeft | null | undefined;
+  /** The link there is stopped working: why it is asked for again. */
+  gone?: string | null;
+  onPaste: () => void;
+}) {
+  const plain =
+    size === "M"
       ? "Paste the secret iCal address from your Google Calendar or Outlook settings."
       : "Google Calendar and Outlook both have a secret iCal address in their settings. It stays on this PC.";
+  const words = gone ?? (left ? leftText(left, size) : plain);
   return (
     <div className="kd-agenda" data-size={size}>
       <Head icon="calendar" title="Month" />
@@ -132,10 +143,10 @@ export function AddMonth({ size, left, onPaste }: { size: Exclude<WidgetSize, "S
             <span className="kd-agenda-well">
               <Glyph name="calendar" size={20} />
             </span>
-            {left === "unread" ? null : <span className="kd-w-title">Add your calendar</span>}
+            {left === "unread" || gone ? null : <span className="kd-w-title">Add your calendar</span>}
           </>
         ) : null}
-        <span role={left ? "status" : undefined} className={size === "L" ? "kd-w-body kd-agenda-quiet" : "kd-w-label kd-agenda-wrap"}>
+        <span role={left || gone ? "status" : undefined} className={size === "L" ? "kd-w-body kd-agenda-quiet" : "kd-w-label kd-agenda-wrap"}>
           {words}
         </span>
       </div>

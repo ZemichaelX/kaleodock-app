@@ -9,6 +9,7 @@ const openers: readonly PanelOpener[] = [
   "search",
   "bell",
   "shelf",
+  "language",
   "moreApps",
 ];
 

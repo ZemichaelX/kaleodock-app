@@ -88,7 +88,7 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
           <span className="kd-w-display-l">{fresh.length}</span>
           <span className="kd-w-title kd-on-quiet">new</span>
         </span>
-        <span className="kd-w-caption kd-on-quiet kd-on-last">{old ?? `From ${feeds} you follow`}</span>
+        <span className="kd-w-caption kd-on-quiet kd-on-last">{old ?? silent(reading.value.feeds, "feed") ?? `From ${feeds} you follow`}</span>
       </div>
     );
   }
@@ -115,9 +115,9 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
     >
       <span className="kd-on-new" data-on={fresh.includes(story) ? "" : undefined} />
       <span className="kd-on-row-text">
-        <span className="kd-w-label kd-on-clip kd-on-ink">{story.title}</span>
+        <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{story.title}</span>
         <span className="kd-on-story-foot">
-          <span className="kd-w-caption kd-on-clip">{story.source}</span>
+          <span className="kd-w-caption kd-on-clip" dir="auto">{story.source}</span>
           {story.at !== null && <span className="kd-w-caption">{since(story.at, now, locales)}</span>}
         </span>
       </span>
@@ -136,7 +136,7 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
       )}
       {size === "M" ? (
         <span className="kd-w-caption kd-on-quiet kd-on-last">
-          {old ?? (more > 0 ? `${String(more)} more from ${feeds}` : `From ${feeds}`)}
+          {old ?? silent(reading.value.feeds, "feed") ?? (more > 0 ? `${String(more)} more from ${feeds}` : `From ${feeds}`)}
         </span>
       ) : (
         <div className="kd-on-foot kd-on-last">

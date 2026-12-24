@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-wallpaper-picture"
+description = "Enables the wallpaper_picture command without any pre-configured scope."
+commands.allow = ["wallpaper_picture"]
+
+[[permission]]
+identifier = "deny-wallpaper-picture"
+description = "Denies the wallpaper_picture command without any pre-configured scope."
+commands.deny = ["wallpaper_picture"]

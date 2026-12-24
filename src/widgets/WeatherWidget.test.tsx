@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView } from "../ipc/bindings";
 import { WeatherWidget } from "./WeatherWidget";
 import type { WeatherCore } from "./WeatherWidget";
+import type { Reading } from "./online/core";
 import {
   NEW_YORK,
   current,
@@ -55,7 +56,6 @@ function hour(
 const view: WeatherView = {
   fahrenheit: false,
   mph: false,
-  updatedMs: now,
   hours: [
     hour(nine, 17.8, "partlycloudy_night"),
     hour(nine + HOUR, 16.7, "partlycloudy_night"),
@@ -80,10 +80,12 @@ const view: WeatherView = {
   ]),
 };
 
-function fakeCore(): WeatherCore {
+function fakeCore(answer: Partial<Reading<WeatherView>> = {}): WeatherCore {
+  const reading = { value: view, updatedMs: now, health: "good", nextMs: now + HOUR / 2, ...answer } as const;
   return {
     takeKeyboard: vi.fn(),
-    read: vi.fn(() => Promise.resolve(view)),
+    backOnline: vi.fn(() => Promise.resolve()),
+    read: vi.fn(() => Promise.resolve(reading)),
     search: vi.fn(() =>
       Promise.resolve([
         {
@@ -101,6 +103,14 @@ function fakeCore(): WeatherCore {
       ]),
     ),
   };
+}
+
+async function settled() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 }
 
 afterEach(() => {
@@ -183,17 +193,17 @@ describe("Weather readings", () => {
 });
 
 describe("Weather widget", () => {
-  it("S: the temperature, the sky and today's high and low", () => {
+  it("S: the temperature, the sky and today's high and low", async () => {
     const { getByText, container } = render(
       <WeatherWidget
         id={1}
         size="S"
         calendar={gb}
         core={fakeCore()}
-        weather={view}
         now={now}
       />,
     );
+    await settled();
     expect(getByText("New York")).toBeTruthy();
     expect(getByText("18°")).toBeTruthy();
     expect(getByText("Partly cloudy")).toBeTruthy();
@@ -202,33 +212,33 @@ describe("Weather widget", () => {
     );
   });
 
-  it("M: the next four hours", () => {
+  it("M: the next four hours", async () => {
     const { getByText, queryByText } = render(
       <WeatherWidget
         id={1}
         size="M"
         calendar={gb}
         core={fakeCore()}
-        weather={view}
         now={now}
       />,
     );
+    await settled();
     for (const label of ["22:00", "23:00", "00:00", "01:00"])
       expect(getByText(label)).toBeTruthy();
     expect(queryByText("02:00")).toBeNull();
   });
 
-  it("L: feels-like, rain, three days, the next rain and MET's credit", () => {
+  it("L: feels-like, rain, three days, the next rain and MET's credit", async () => {
     const { getByText } = render(
       <WeatherWidget
         id={1}
         size="L"
         calendar={gb}
         core={fakeCore()}
-        weather={view}
         now={now}
       />,
     );
+    await settled();
     expect(getByText("Feels 16°")).toBeTruthy();
     expect(getByText("Rain 5%")).toBeTruthy();
     expect(getByText("Now")).toBeTruthy();
@@ -238,39 +248,69 @@ describe("Weather widget", () => {
     expect(getByText("Weather: MET Norway")).toBeTruthy();
   });
 
-  it("°F where the region measures in US units", () => {
+  it("°F where the region measures in US units", async () => {
     const { getByText } = render(
       <WeatherWidget
         id={1}
         size="S"
         calendar={gb}
-        core={fakeCore()}
-        weather={{ ...view, fahrenheit: true }}
+        core={fakeCore({ value: { ...view, fahrenheit: true } })}
         now={now}
       />,
     );
+    await settled();
     expect(getByText("64°")).toBeTruthy();
   });
 
   it("reads the weather for its city, and says so while it waits", async () => {
-    const core = fakeCore();
-    let answer: (value: WeatherView | null) => void = () => undefined;
-    core.read = vi.fn(
-      () =>
-        new Promise<WeatherView | null>((resolve) => {
-          answer = resolve;
-        }),
-    );
+    const core = fakeCore({ value: null, updatedMs: 0, health: "offline" });
     const { getByText } = render(
-      <WeatherWidget id={2} size="M" calendar={gb} core={core} />,
+      <WeatherWidget id={2} size="M" calendar={gb} core={core} now={now} />,
     );
     expect(getByText("Reading the weather")).toBeTruthy();
     expect(core.read).toHaveBeenCalledWith(40.7143, -74.006);
-    await act(async () => {
-      answer(null);
-      await Promise.resolve();
-    });
-    expect(getByText("Weather not reached. Trying again soon.")).toBeTruthy();
+    await settled();
+    expect(getByText("MET Norway not reached. Trying again soon.")).toBeTruthy();
+  });
+
+  it.each(["S", "M", "L"] as const)("%s: says why there is no weather", async (size) => {
+    const says = async (answer: Partial<Reading<WeatherView>>) => {
+      const { getByRole, unmount } = render(
+        <WeatherWidget id={2} size={size} calendar={gb} core={fakeCore(answer)} now={now} />,
+      );
+      await settled();
+      const words = getByRole("status").textContent;
+      unmount();
+      return words;
+    };
+    const none = { value: null, updatedMs: 0 };
+    expect(await says({ ...none, health: "refused" })).toBe("MET Norway had a problem. Trying again soon.");
+    expect(await says({ ...none, health: "limited" })).toBe("MET Norway asked us to slow down. Trying again later.");
+    expect(await says({ ...none, health: "offline", clockWrong: true })).toBe(
+      "Set this PC's clock right to reach MET Norway.",
+    );
+    expect(await says({ value: { ...view, hours: [] }, clockWrong: true })).toBe(
+      "This PC's clock is wrong, so there is no hour to show.",
+    );
+  });
+
+  it.each(["S", "M", "L"] as const)("%s: an old forecast stays, with why and how old", async (size) => {
+    const says = async (words: string, answer: Partial<Reading<WeatherView>>) => {
+      const { getByText, getAllByText, unmount } = render(
+        <WeatherWidget id={2} size={size} calendar={gb} core={fakeCore(answer)} now={now} />,
+      );
+      await settled();
+      expect(getByText(words)).toBeTruthy();
+      expect(getAllByText("18°").length).toBeGreaterThan(0);
+      unmount();
+    };
+    const old = { updatedMs: now - 2 * HOUR };
+    await says("Offline, 2 h old", { ...old, health: "offline" });
+    await says("No answer, 2 h old", { ...old, health: "refused" });
+    await says("On hold, 2 h old", { ...old, health: "limited" });
+    // Nothing failed yet, but nobody answered since it ran out.
+    await says("2 h old", { ...old, nextMs: now - HOUR });
+    await says("PC clock is wrong", { clockWrong: true });
   });
 
   it("chooses another city from the search, and keeps it", async () => {
@@ -281,10 +321,10 @@ describe("Weather widget", () => {
         size="L"
         calendar={gb}
         core={core}
-        weather={view}
         now={now}
       />,
     );
+    await settled();
     fireEvent.click(
       getByRole("button", { name: "New York. Choose another city" }),
     );
@@ -298,17 +338,17 @@ describe("Weather widget", () => {
     expect(loadPlace(3).latitude).toBe(-1.2833);
   });
 
-  it("Escape leaves the search without a change", () => {
+  it("Escape leaves the search without a change", async () => {
     const { getByRole, getByText } = render(
       <WeatherWidget
         id={3}
         size="M"
         calendar={gb}
         core={fakeCore()}
-        weather={view}
         now={now}
       />,
     );
+    await settled();
     fireEvent.click(
       getByRole("button", { name: "New York. Choose another city" }),
     );

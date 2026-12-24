@@ -52,7 +52,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
 
   if (size === "S") {
     return (
-      <div className="kd-on" data-size="S">
+      <div className="kd-on" data-live="" data-size="S">
         {heading()}
         <Figure value={part} unit="%" />
         {/* S has room for 20 letters. */}
@@ -74,7 +74,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
   );
   if (size === "M") {
     return (
-      <div className="kd-on" data-size="M">
+      <div className="kd-on" data-live="" data-size="M">
         {heading(chip)}
         {stats}
         <div className="kd-on-line kd-on-last">
@@ -85,7 +85,7 @@ function Face({ size, calendar, core, openAccount }: ObsWidgetProps & { openAcco
     );
   }
   return (
-    <div className="kd-on" data-size="L">
+    <div className="kd-on" data-live="" data-size="L">
       {heading(chip)}
       <div className="kd-on-stack">
         <span className="kd-on-number">

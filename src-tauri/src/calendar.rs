@@ -5,19 +5,26 @@
 //! the settings, and is never written to the log. While one is set and
 //! something shows it ([`needed`]), the calendar is read every 15 minutes,
 //! through Windows' own HTTP stack, and every page hears the events of the
-//! next week. The Month widget (196:3269) asks for the month's, their names
-//! and times only. Once nothing shows it, nothing is read and the events
-//! are forgotten; the link stays until the user removes it.
+//! next week. A read that fails waits longer each time, as every online
+//! widget does (`kaleo_core::online::poll`), and one that found no network
+//! is tried again once there is one. The Month widget (196:3269) asks for
+//! the month's, their names and times only. Once nothing shows it, nothing
+//! is read and the events are forgotten; the link stays until the user
+//! removes it.
 
-use std::sync::{Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::Duration;
 
 use kaleo_core::ical;
+use kaleo_core::online::answer::{Answer, Outcome, sort};
 use kaleo_core::online::kept_link::{Kept, KeptLink, Left, Linked};
 use kaleo_core::online::meeting;
+use kaleo_core::online::poll::{Health, Timetable};
+use kaleo_core::online::windows as net;
 use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
-use kaleo_core::win::{http, zones::WindowsZones};
+use kaleo_core::win::network::NetworkWatch;
+use kaleo_core::win::zones::WindowsZones;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -33,8 +40,6 @@ const USER_AGENT: &str = concat!(
 );
 /// How often a set calendar is read, as the Figma connect card says.
 const EVERY_MS: i64 = 15 * 60_000;
-/// After a failed read, sooner.
-const RETRY_MS: i64 = 2 * 60_000;
 /// The events kept: from a day back to a week ahead.
 const BACK_MS: i64 = 24 * 3_600_000;
 const AHEAD_MS: i64 = 8 * 24 * 3_600_000;
@@ -65,8 +70,8 @@ struct State {
     /// The weeks around now, for the Month widget.
     month: Vec<ical::Event>,
     updated_ms: i64,
-    next_ms: i64,
-    failed: bool,
+    /// When it is read next, and how the last read went.
+    table: Timetable,
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();
@@ -141,21 +146,37 @@ struct Read {
     month: Vec<ical::Event>,
 }
 
+/// How asking for the calendar ended. The link is all there is to a sign-in
+/// here: a server that knows it no longer, or lets nobody in with it, has no
+/// such calendar any more.
+fn ended(answer: Option<&Answer>, now: i64) -> Outcome {
+    match sort(answer, now) {
+        Outcome::SignedOut => Outcome::Missing,
+        Outcome::Refused
+            if answer.is_some_and(|answer| matches!(answer.status, 403 | 404 | 410)) =>
+        {
+            Outcome::Missing
+        }
+        // Never asked "changed since?", so there is nothing to be the same as.
+        Outcome::Same => Outcome::Refused,
+        other => other,
+    }
+}
+
 /// Reads the calendar at `link` and keeps the next week of it, and the
-/// month around it.
-fn fetch(link: &str) -> Option<Read> {
-    let response = match http::get(link, USER_AGENT, None) {
-        Ok(response) => response,
-        Err(err) => {
-            warn!(%err, "calendar: not reached");
-            return None;
+/// month around it; or how that failed.
+fn fetch(link: &str) -> Result<Read, Outcome> {
+    let answer = net::calendar(link, USER_AGENT);
+    let now = now_ms();
+    let outcome = ended(answer.as_ref(), now);
+    let response = match (outcome, answer) {
+        (Outcome::Fresh, Some(answer)) => answer,
+        (outcome, answer) => {
+            let status = answer.map(|answer| answer.status);
+            warn!(?outcome, ?status, "calendar: not read");
+            return Err(outcome);
         }
     };
-    if response.status != 200 {
-        warn!(status = response.status, "calendar: the server said no");
-        return None;
-    }
-    let now = now_ms();
     let zones = WindowsZones::default();
     let within = |back, ahead| ical::parse(&response.body, &zones, now - back, now + ahead);
     let read = within(BACK_MS, AHEAD_MS)
@@ -163,7 +184,7 @@ fn fetch(link: &str) -> Option<Read> {
     match read {
         Ok((week, month)) => {
             info!(events = week.events.len(), "calendar: read");
-            Some(Read {
+            Ok(Read {
                 name: week.name,
                 week: week.events,
                 month,
@@ -171,7 +192,7 @@ fn fetch(link: &str) -> Option<Read> {
         }
         Err(err) => {
             warn!(%err, "calendar: the answer didn't read");
-            None
+            Err(Outcome::Refused)
         }
     }
 }
@@ -236,8 +257,7 @@ impl State {
             events: Vec::new(),
             month: Vec::new(),
             updated_ms: 0,
-            next_ms: 0,
-            failed: false,
+            table: Timetable::new(EVERY_MS),
         }
     }
 
@@ -247,8 +267,7 @@ impl State {
         self.events = Vec::new();
         self.month = Vec::new();
         self.updated_ms = 0;
-        self.next_ms = 0;
-        self.failed = false;
+        self.table.reset();
     }
 
     /// Notes who shows it. True when that starts or ends the reading.
@@ -270,15 +289,27 @@ impl State {
     /// nothing to read or nobody to show it.
     fn due(&self, now: i64) -> Option<(&str, i64)> {
         let link = self.linked.link().filter(|_| self.needs != 0)?;
-        Some((link, self.next_ms - now))
+        let wait = if self.table.due(now) {
+            0
+        } else {
+            self.table.next_ms() - now
+        };
+        Some((link, wait))
+    }
+
+    /// The last read failed; the events are the ones read before.
+    fn failed(&self) -> bool {
+        !matches!(self.table.health(), Health::Waiting | Health::Good)
     }
 }
 
 /// Looks at the link's file, then sleeps until the next read is due, reads,
 /// tells the pages, again. A change of link, or of who shows it, wakes it at
-/// once.
+/// once, and so does the network if that was what it waited for.
 fn reader() {
     load();
+    // From the first read on: without a calendar nothing here listens.
+    let mut network = None;
     loop {
         let due = state()
             .due(now_ms())
@@ -291,6 +322,7 @@ fn reader() {
             std::thread::park_timeout(Duration::from_millis(wait.unsigned_abs()));
             continue;
         }
+        network.get_or_insert_with(|| NetworkWatch::new(Arc::new(network_changed)));
         let read = fetch(&link);
         let now = now_ms();
         let mut state = state();
@@ -306,18 +338,28 @@ fn reader() {
     }
 }
 
-fn keep(state: &mut State, read: Option<Read>, now: i64) {
-    if let Some(read) = read {
-        state.name = read.name;
-        state.events = read.week;
-        state.month = read.month;
-        state.updated_ms = now;
-        state.failed = false;
-        state.next_ms = now + EVERY_MS;
-    } else {
+/// Windows' thread: a connection came or went.
+fn network_changed() {
+    if !net::is_connected() {
+        return;
+    }
+    state().table.back_online();
+    if let Some(reader) = READER.get() {
+        reader.unpark();
+    }
+}
+
+fn keep(state: &mut State, read: Result<Read, Outcome>, now: i64) {
+    match read {
+        Ok(read) => {
+            state.name = read.name;
+            state.events = read.week;
+            state.month = read.month;
+            state.updated_ms = now;
+            state.table.note(Outcome::Fresh, now);
+        }
         // The last week read stays: an offline PC still shows its day.
-        state.failed = true;
-        state.next_ms = now + RETRY_MS;
+        Err(outcome) => state.table.note(outcome, now),
     }
 }
 
@@ -341,7 +383,10 @@ fn view(state: &State) -> AgendaView {
         link_left: link_left(state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
-        failed: state.failed,
+        failed: state.failed(),
+        health: Some(state.table.health().into()),
+        next_ms: Some(state.table.next_ms() as f64),
+        clock_wrong: Some(crate::online::clock_wrong()),
         events: state
             .events
             .iter()
@@ -410,7 +455,10 @@ pub fn month() -> AgendaView {
         link_left: link_left(&state),
         name: state.name.clone(),
         updated_ms: state.updated_ms as f64,
-        failed: state.failed,
+        failed: state.failed(),
+        health: Some(state.table.health().into()),
+        next_ms: Some(state.table.next_ms() as f64),
+        clock_wrong: Some(crate::online::clock_wrong()),
         events: state
             .month
             .iter()
@@ -435,8 +483,10 @@ pub fn connect(link: &str) -> LinkAnswer {
         return LinkAnswer::NotLoaded;
     };
     let asked = loaded_state().linked.ask();
-    let Some(read) = fetch(&link) else {
-        return LinkAnswer::NotLoaded;
+    let read = match fetch(&link) {
+        Ok(read) => read,
+        Err(Outcome::Offline) => return LinkAnswer::NotReached,
+        Err(_) => return LinkAnswer::NotLoaded,
     };
     let view = {
         let mut state = state();
@@ -451,7 +501,7 @@ pub fn connect(link: &str) -> LinkAnswer {
                 return LinkAnswer::Overtaken;
             }
         }
-        keep(&mut state, Some(read), now_ms());
+        keep(&mut state, Ok(read), now_ms());
         view(&state)
     };
     info!("calendar: connected");
@@ -483,9 +533,10 @@ mod tests {
     use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 
     use super::{
-        EVERY_MS, For, KeptLink, Left, LinkLeft, Linked, Read, State, keep, normalise, shown_by,
-        view,
+        Answer, EVERY_MS, For, KeptLink, Left, LinkLeft, Linked, Outcome, Read, State, ended, keep,
+        normalise, shown_by, view,
     };
+    use crate::online::OnlineHealth;
 
     /// None of these tests writes the link's file.
     fn state(link: Option<&str>, left: Option<Left>) -> State {
@@ -512,7 +563,7 @@ mod tests {
         assert_eq!(state.due(0), None);
         assert!(state.need(For::Widgets, true));
         assert_eq!(state.due(0), Some(("https://example.com/a.ics", 0)));
-        keep(&mut state, Some(read()), 1_000);
+        keep(&mut state, Ok(read()), 1_000);
         assert_eq!(state.due(1_000).map(|(_, wait)| wait), Some(EVERY_MS));
         // The last widget goes: the events too, the link stays.
         assert!(state.need(For::Widgets, false));
@@ -521,7 +572,62 @@ mod tests {
         assert!(state.linked.link().is_some());
         // Back again: read at once, not when the old wait ends.
         assert!(state.need(For::Widgets, true));
-        assert_eq!(state.due(2_000).map(|(_, wait)| wait), Some(-2_000));
+        assert_eq!(state.due(2_000).map(|(_, wait)| wait), Some(0));
+    }
+
+    #[test]
+    fn a_calendar_that_fails_waits_longer_and_keeps_its_events() {
+        const MINUTE: i64 = 60_000;
+        let mut state = connected();
+        state.need(For::Widgets, true);
+        keep(&mut state, Ok(read()), MINUTE);
+        let mut waits = Vec::new();
+        for _ in 0..7 {
+            keep(&mut state, Err(Outcome::Refused), MINUTE);
+            waits.push(state.due(MINUTE).map_or(0, |(_, wait)| wait) / 1000);
+        }
+        assert_eq!(waits, [225, 225, 240, 480, 960, 1920, 3600]);
+        let seen = view(&state);
+        assert!(seen.failed);
+        assert_eq!(seen.health, Some(OnlineHealth::Refused));
+        assert_eq!(state.name.as_deref(), Some("Fieldnote"));
+        assert_eq!(state.updated_ms, MINUTE, "as old as it is");
+        // The network coming back ends a wait for the network, no other.
+        state.table.back_online();
+        assert!(state.due(MINUTE).is_some_and(|(_, wait)| wait > 0));
+        keep(&mut state, Err(Outcome::Offline), MINUTE);
+        state.table.back_online();
+        assert_eq!(state.due(MINUTE).map(|(_, wait)| wait), Some(0));
+    }
+
+    #[test]
+    fn a_clock_put_back_holds_no_read_up() {
+        let mut state = connected();
+        state.need(For::Widgets, true);
+        keep(&mut state, Ok(read()), 100 * EVERY_MS);
+        assert_eq!(state.due(EVERY_MS).map(|(_, wait)| wait), Some(0));
+    }
+
+    #[test]
+    fn a_link_the_server_no_longer_knows_is_missing() {
+        let end = |status| {
+            ended(
+                Some(&Answer {
+                    status,
+                    ..Answer::default()
+                }),
+                0,
+            )
+        };
+        assert_eq!(end(200), Outcome::Fresh);
+        for status in [401, 403, 404, 410] {
+            assert_eq!(end(status), Outcome::Missing, "{status}");
+        }
+        for status in [302, 304, 500, 503, 508] {
+            assert_eq!(end(status), Outcome::Refused, "{status}");
+        }
+        assert_eq!(end(429), Outcome::Limited(None));
+        assert_eq!(ended(None, 0), Outcome::Offline);
     }
 
     #[test]

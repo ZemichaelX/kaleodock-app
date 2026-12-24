@@ -24,6 +24,7 @@
     "allow-read-now-playing",
     "allow-press-media-button",
     "allow-read-weather",
+    "allow-weather-back-online",
     "allow-read-agenda",
     "allow-connect-calendar",
     "allow-paste-calendar-link",
