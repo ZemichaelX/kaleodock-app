@@ -260,10 +260,14 @@ impl Pc {
             reply.server_ms,
             self.now,
         );
+        // Kept with a wrong clock too, to be checked again by itself.
+        self.told &= matches!(typed, Typed::Bad(_));
+        if typed == Typed::ClockWrong {
+            self.good_ms = Some(self.now.ms - 40 * DAY_MS);
+        }
         let done = matches!(typed, Typed::Done(_));
         if done {
             self.good_ms = Some(self.now.ms);
-            self.told = false;
             self.start();
         }
         done
