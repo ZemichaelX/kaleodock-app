@@ -17,6 +17,9 @@ pub enum File {
     NewerSettings,
     Alarms,
     Calendar,
+    /// Smart moments' switches or the Island's (KD-101): the run shows
+    /// the defaults and keeps no change to them.
+    Switches,
 }
 
 /// The toast's title and text for `files`. It is headed "Kaleo Dock", and a
@@ -48,10 +51,15 @@ fn words(files: &[File]) -> (&'static str, &'static str) {
                 "Quit and start it again to see your events.",
             )
         }
-    } else {
+    } else if files.contains(&File::Alarms) {
         (
             "Can\u{2019}t read your missed alarms right now",
             "Alarms still ring. Quit and start it again to see any you missed.",
+        )
+    } else {
+        (
+            "Can\u{2019}t read some switches right now",
+            "Quit and start it again. Changes to Smart moments or the Island aren\u{2019}t kept until then.",
         )
     }
 }
@@ -143,5 +151,11 @@ mod tests {
             "Your settings are from a newer Kaleo Dock. Update to change them."
         );
         assert_eq!(words(&[File::NewerSettings, File::Settings]), settings);
+        // KD-101: Smart moments' or the Island's switches, by themselves.
+        let switches = words(&[File::Switches]);
+        assert!(switches.0.contains("switches") && switches.1.contains("aren\u{2019}t kept"));
+        // With another file, the other is what is said, as before.
+        assert_eq!(words(&[File::Switches, File::Alarms]), alarms);
+        assert_eq!(words(&[File::Switches, File::Settings]), settings);
     }
 }

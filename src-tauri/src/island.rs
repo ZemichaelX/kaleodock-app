@@ -33,6 +33,7 @@ use kaleo_core::island::{
     Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
     spans,
 };
+use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
 use kaleo_core::win::{apps::shell, popup};
 use tauri::webview::PageLoadEvent;
@@ -181,11 +182,23 @@ pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
     relay(|relay| relay.app = Some(app.clone()));
     let file = taskbar_guard::paths::data_dir().join("island.json");
-    let choices = std::fs::read_to_string(&file)
-        .map(|text| Choices::from_json(&text))
-        .unwrap_or_default();
-    info!(next_event = choices.next_event, "island: choices loaded");
-    *choices_lock() = Some(Saved { file, choices });
+    // Missing, held and damaged are three answers (KD-101): only a
+    // missing file is the user having chosen nothing.
+    let read = kaleo_core::patient::read_at_start(&file);
+    let (kept, read) = KeptFile::open(file, read, Choices::parse);
+    let choices = read.unwrap_or_default();
+    info!(next_event = choices.next_event, found = ?kept.found(), "island: choices loaded");
+    match kept.found() {
+        Found::Held => {
+            warn!("island: island.json is held by another program; left alone for this run");
+            crate::not_read::tell(crate::not_read::File::Switches);
+        }
+        Found::Damaged => {
+            warn!("island: island.json is damaged; kept aside when the next choice is saved");
+        }
+        Found::Missing | Found::Read => {}
+    }
+    *choices_lock() = Some(Saved { kept, choices });
     // The calendar is read for the Island only while its Next event is
     // on (and a link is set, which the reader knows).
     crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
@@ -241,7 +254,7 @@ pub fn take_timer() -> Option<TimerAsk> {
 
 /// The Island's choices and the file they are kept in.
 struct Saved {
-    file: std::path::PathBuf,
+    kept: KeptFile,
     choices: Choices,
 }
 
@@ -275,13 +288,28 @@ pub fn set_next_event(on: bool) -> bool {
             return false;
         }
         saved.choices.next_event = on;
-        // Written beside the file and swapped in, so a crash mid-way
-        // leaves the old file whole.
-        let beside = saved.file.with_extension("json.new");
-        let written = std::fs::write(&beside, saved.choices.to_json())
-            .and_then(|()| std::fs::rename(&beside, &saved.file));
-        if let Err(err) = written {
-            warn!(%err, "island: the choice was not saved; kept until the dock quits");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| {
+                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+            });
+        match saved.kept.save(&saved.choices.to_json(), now) {
+            kaleo_core::kept::Saved::Written => {}
+            kaleo_core::kept::Saved::WrittenBeside(_) => {
+                info!(
+                    "island: the damaged island.json was kept aside as a copy; a new one is written"
+                );
+            }
+            // Held at the start: what this run shows isn't what the user
+            // had, so it never goes into their file.
+            kaleo_core::kept::Saved::LeftAlone => {
+                warn!(
+                    "island: the choice is kept until the dock quits; island.json was held at the start"
+                );
+            }
+            kaleo_core::kept::Saved::NotWritten(err) => {
+                warn!(%err, "island: the choice was not saved; kept until the dock quits");
+            }
         }
     }
     info!(next_event = on, "island: Next event switched");

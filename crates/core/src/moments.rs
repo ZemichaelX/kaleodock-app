@@ -37,6 +37,22 @@ pub struct Switches {
     pub quiet_to: u16,
 }
 
+impl Switches {
+    /// The switches in `text`, or `None` when it is not switches: the
+    /// file is damaged, which is not the same as the user having switched
+    /// nothing (`crate::kept`). A switch a file lacks is its default.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        // An object and nothing else: a list would otherwise read as the
+        // defaults, one by one.
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        value
+            .is_object()
+            .then(|| serde_json::from_value(value).ok())
+            .flatten()
+    }
+}
+
 impl Default for Switches {
     fn default() -> Self {
         Self {
@@ -525,6 +541,32 @@ pub fn clock_text(minute: u16, hour12: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_switches_file_is_not_the_user_having_switched_nothing() {
+        // KD-101: only what is switches is read as switches.
+        let read =
+            Switches::parse("{\"meetingFocus\":false,\"quietHours\":true,\"quietFrom\":1380}");
+        assert_eq!(
+            read,
+            Some(Switches {
+                meeting_focus: false,
+                quiet_hours: true,
+                quiet_from: 1380,
+                ..Switches::default()
+            })
+        );
+        assert_eq!(Switches::parse("{}"), Some(Switches::default()));
+        for damaged in [
+            "",
+            "{\"meetingFocus\": fal",
+            "null",
+            "[]",
+            "{\"quietFrom\":\"late\"}",
+        ] {
+            assert_eq!(Switches::parse(damaged), None, "{damaged}");
+        }
+    }
 
     const HOUR: u64 = 3_600_000;
     const START: u64 = 1_800_000_000_000;

@@ -349,7 +349,21 @@ impl Choices {
     /// The choices in `text`; the defaults if it is not theirs.
     #[must_use]
     pub fn from_json(text: &str) -> Self {
-        serde_json::from_str(text).unwrap_or_default()
+        Self::parse(text).unwrap_or_default()
+    }
+
+    /// The choices in `text`, or `None` when it is not choices: the file
+    /// is damaged, which is not the same as the user having chosen
+    /// nothing (`crate::kept`). A choice a file lacks is its default.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        // An object and nothing else: a list would otherwise read as the
+        // defaults, one by one.
+        let value: serde_json::Value = serde_json::from_str(text).ok()?;
+        value
+            .is_object()
+            .then(|| serde_json::from_value(value).ok())
+            .flatten()
     }
 
     /// As they are kept.
@@ -598,6 +612,26 @@ mod tests {
         waiting.ask(first, 0);
         waiting.ask(second, 500);
         assert_eq!(waiting.take(TIMER_ASK_WAITS_MS), Some(second));
+    }
+
+    #[test]
+    fn a_damaged_choices_file_is_not_the_user_having_chosen_nothing() {
+        // KD-101: only what is choices is read as choices.
+        assert_eq!(
+            Choices::parse("{\"nextEvent\":false}"),
+            Some(Choices { next_event: false })
+        );
+        // A choice the file lacks is its default.
+        assert_eq!(Choices::parse("{}"), Some(Choices::default()));
+        for damaged in [
+            "",
+            "{\"nextEvent\": fal",
+            "null",
+            "[]",
+            "{\"nextEvent\":\"no\"}",
+        ] {
+            assert_eq!(Choices::parse(damaged), None, "{damaged}");
+        }
     }
 
     #[test]

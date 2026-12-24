@@ -23,7 +23,7 @@
     reason = "called by the hooks and commands the lead adds (docs/smart-moments.md)"
 )]
 
-use std::path::PathBuf;
+use kaleo_core::kept::{Found, KeptFile};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
@@ -74,7 +74,7 @@ static HOLDS: AtomicBool = AtomicBool::new(false);
 static CALLS: OnceLock<()> = OnceLock::new();
 
 struct Saved {
-    file: PathBuf,
+    kept: KeptFile,
     switches: Switches,
 }
 
@@ -101,17 +101,29 @@ fn minute_now() -> u16 {
 /// (the dock's toast, never the Island). Called once at start-up.
 pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     let file = taskbar_guard::paths::data_dir().join("moments.json");
-    let switches = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Switches>(&text).ok())
-        .unwrap_or_default();
+    // Missing, held and damaged are three answers (KD-101): only a
+    // missing file is the user having switched nothing.
+    let read = kaleo_core::patient::read_at_start(&file);
+    let (kept, read) = KeptFile::open(file, read, Switches::parse);
+    let switches = read.unwrap_or_default();
+    match kept.found() {
+        Found::Held => {
+            warn!("moments: moments.json is held by another program; left alone for this run");
+            crate::not_read::tell(crate::not_read::File::Switches);
+        }
+        Found::Damaged => {
+            warn!("moments: moments.json is damaged; kept aside when the switches are next saved");
+        }
+        Found::Missing | Found::Read => {}
+    }
     info!(
+        found = ?kept.found(),
         meeting_focus = switches.meeting_focus,
         pause_on_call = switches.pause_on_call,
         quiet_hours = switches.quiet_hours,
         "moments: loaded"
     );
-    *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved { file, switches });
+    *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved { kept, switches });
     // The calendar is read for "Focus when a meeting starts" only while
     // that moment is on.
     crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
@@ -152,15 +164,22 @@ pub fn set_switches(switches: Switches) {
             return;
         }
         saved.switches = switches;
-        // Written beside the file and swapped in, so a crash mid-way
-        // leaves the old file whole.
-        let beside = saved.file.with_extension("json.new");
-        let written = serde_json::to_string(&switches)
-            .map_err(std::io::Error::other)
-            .and_then(|text| std::fs::write(&beside, text))
-            .and_then(|()| std::fs::rename(&beside, &saved.file));
-        if let Err(err) = written {
-            warn!(%err, "moments: not saved; kept until the dock quits");
+        let text = serde_json::to_string(&switches).unwrap_or_else(|_| "{}".to_owned());
+        match saved.kept.save(&text, now_ms()) {
+            kaleo_core::kept::Saved::Written => {}
+            kaleo_core::kept::Saved::WrittenBeside(_) => {
+                info!(
+                    "moments: the damaged moments.json was kept aside as a copy; a new one is written"
+                );
+            }
+            // Held at the start: what this run shows isn't what the user
+            // had, so it never goes into their file.
+            kaleo_core::kept::Saved::LeftAlone => {
+                warn!("moments: kept until the dock quits; moments.json was held at the start");
+            }
+            kaleo_core::kept::Saved::NotWritten(err) => {
+                warn!(%err, "moments: not saved; kept until the dock quits");
+            }
         }
     }
     info!(
