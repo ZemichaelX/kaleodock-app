@@ -129,7 +129,8 @@ export async function look(env, { at = root, site = fromSite, sign = trySigning 
   }
 
   for (const [name, why] of Object.entries(PUBLIC)) {
-    if (!is[name]) wrong.push(`${name} is not set (a variable of the environment "release"). ${why}`);
+    const place = name.endsWith("_CLIENT_ID") ? "the repository" : 'the environment "release"';
+    if (!is[name]) wrong.push(`${name} is not set (a variable of ${place}). ${why}`);
   }
   for (const [name, why] of Object.entries(SECRET)) {
     if (!is[name]) wrong.push(`${name} is not set (a secret of the environment "release"). ${why}`);
