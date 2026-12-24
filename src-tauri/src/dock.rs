@@ -921,6 +921,7 @@ impl DockController {
         }
         info!(open, "dock: a full-screen app opened or closed");
         self.fullscreen = open;
+        cover::dock_stepped_back(open);
         crate::island::fullscreen(open);
         crate::scenes::fullscreen(open);
         crate::notifications::fullscreen(open);
@@ -989,6 +990,27 @@ impl DockController {
         self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() });
     }
 
+    /// Asks again whether an app has the screen, whatever Windows said
+    /// last: at a start, after Explorer restarted and when the screens
+    /// changed (KD-216). A band claimed again keeps out of the app's way.
+    fn fullscreen_ask(&mut self, why: &'static str) {
+        let seen = self.fullscreen_seen();
+        if seen.any() != self.fullscreen {
+            info!(
+                why,
+                shell = seen.shell,
+                window = seen.window,
+                "dock: asked again whether an app has the whole screen"
+            );
+        }
+        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() });
+        if self.fullscreen
+            && let Some(appbar) = &self.appbar
+        {
+            appbar.set_topmost(false);
+        }
+    }
+
     fn fullscreen_step(&mut self, heard: FullscreenHeard) {
         let (watch, step) = self.fullscreen_watch.step(heard, self.fullscreen);
         self.fullscreen_watch = watch;
@@ -1045,6 +1067,7 @@ impl DockController {
             ShellEvent::DisplayChanged => {
                 self.own_change();
                 self.place();
+                self.fullscreen_ask("the screens changed");
                 // A screen that is back gets its own wallpaper.
                 crate::wallpapers::screens_changed();
             }
@@ -1077,6 +1100,7 @@ impl DockController {
                     let _ = taskbar.shell_started();
                 });
                 self.place();
+                self.fullscreen_ask("Explorer restarted");
                 crate::tray_icons::rebind();
             }
             ShellEvent::Resumed => {
@@ -1121,7 +1145,10 @@ impl DockController {
                 // Also how Windows says that the work area changed.
                 self.look_at_area();
             }
-            ShellEvent::Shown => self.draw_deferred_shadow(),
+            ShellEvent::Shown => {
+                self.draw_deferred_shadow();
+                self.fullscreen_ask("the dock is shown");
+            }
             ShellEvent::Locked(locked) => {
                 if locked {
                     crate::keep_awake::locked();

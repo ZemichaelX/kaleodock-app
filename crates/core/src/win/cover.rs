@@ -28,15 +28,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW,
     GetWindowThreadProcessId, IsZoomed, KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
     LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_CAPTION,
-    WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED,
+    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::apps;
 use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
-use crate::cover::{Cover, Looks, Seen, app_has_screen, hides, seen_through};
+use crate::cover::{Cover, Looks, Seen, app_has_screen, hides, ordinary_maximised, seen_through};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -409,12 +409,25 @@ pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
     }
 }
 
+/// Whether the dock has stepped back for a full-screen app: the one place
+/// that hears Windows' notices and asks again after an Explorer restart, a
+/// start and a screen change (KD-215, KD-216).
+static DOCK_STEPPED_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Told by the dock each time it steps back for a full-screen app or comes
+/// back.
+pub fn dock_stepped_back(back: bool) {
+    DOCK_STEPPED_BACK.store(back, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Whether an app has the whole screen the window in front is on: what a
 /// reminder, a card or a Scene asks before it comes up, so none of them
-/// comes over a game or a full-screen video.
+/// comes over a game or a full-screen video. The dock's own state first,
+/// then Windows' word, then a look at the window in front, for what comes
+/// up before the dock has heard anything.
 #[must_use]
 pub fn fullscreen_in_front() -> bool {
-    if shell_sees_fullscreen() {
+    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) || shell_sees_fullscreen() {
         return true;
     }
     // SAFETY: takes no arguments.
@@ -436,7 +449,7 @@ fn app_fills(monitor: Rect) -> bool {
             Some(Seen {
                 frame: frame_bounds(hwnd)?,
                 topmost: is_topmost(hwnd),
-                maximised_with_title: is_maximised(hwnd) && has_title(hwnd),
+                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
                 // A browser or a game may draw on a surface of its own
                 // (no redirection bitmap) and still be solid.
                 clear: ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0
@@ -451,12 +464,11 @@ fn is_maximised(hwnd: HWND) -> bool {
     unsafe { IsZoomed(hwnd) }.as_bool()
 }
 
-fn has_title(hwnd: HWND) -> bool {
+fn style(hwnd: HWND) -> u32 {
     // SAFETY: plain query on a window handle; a stale handle reads 0.
     let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
     // Styles live in the low 32 bits.
-    let style = u32::try_from(style & 0xFFFF_FFFF).unwrap_or(0);
-    style & WS_CAPTION.0 == WS_CAPTION.0
+    u32::try_from(style & 0xFFFF_FFFF).unwrap_or(0)
 }
 
 /// Windows' own answer, by name, for the log.
