@@ -127,24 +127,10 @@ impl Wallpaper {
     /// Better the other shape than none.
     #[must_use]
     pub fn on_disk(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
-        [shape, shape.other()]
-            .into_iter()
-            .find_map(|shape| self.cut(installed, downloaded, shape))
-    }
-
-    /// As [`Self::on_disk`], but in this shape and no other.
-    #[must_use]
-    pub fn cut(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
-        let file = self.file(shape);
-        file.within(installed).or_else(|| file.within(downloaded))
-    }
-
-    /// Whether `path` has the name of one of its files, in either shape.
-    #[must_use]
-    pub fn is_named(&self, path: &Path) -> bool {
-        [Shape::Wide, Shape::Ultrawide]
-            .into_iter()
-            .any(|shape| path.file_name() == Some(self.file(shape).file.as_ref()))
+        [shape, shape.other()].into_iter().find_map(|shape| {
+            let file = self.file(shape);
+            file.within(installed).or_else(|| file.within(downloaded))
+        })
     }
 
     /// The file name of its small picture, which the installer brings.

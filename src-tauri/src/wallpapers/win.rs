@@ -53,27 +53,19 @@ pub(super) fn run() -> MutexGuard<'static, Option<Run>> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Which shape of a wallpaper fits the main screen.
+fn shape() -> Shape {
+    kaleo_core::win::monitor::primary_monitor().map_or_else(Shape::default, |(rect, _)| {
+        Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs())
+    })
+}
+
 fn now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .ok()
         .and_then(|since| u64::try_from(since.as_millis()).ok())
         .unwrap_or(0)
-}
-
-/// The main screen may be another one since: from here on, what is shown and
-/// downloaded has its shape. While Windows names none, the last one counts.
-pub(super) fn reshape() {
-    let Some((rect, _)) = kaleo_core::win::monitor::primary_monitor() else {
-        return;
-    };
-    let shape = Shape::of(rect.width().unsigned_abs(), rect.height().unsigned_abs());
-    if let Some(run) = run().as_mut()
-        && run.desk.shape != shape
-    {
-        info!(?shape, "wallpapers: the main screen has another shape");
-        run.desk.shape = shape;
-    }
 }
 
 /// The wallpapers as they were saved.
@@ -92,7 +84,8 @@ pub fn configure(settings: WallpaperSettings) {
             return;
         }
     };
-    let desk = Desk::open(library, settings, installed, journal_dir());
+    let mut desk = Desk::open(library, settings, installed, journal_dir());
+    desk.shape = shape();
     *run() = Some(Run {
         desk,
         downloading: false,
@@ -101,7 +94,6 @@ pub fn configure(settings: WallpaperSettings) {
         asks: None,
         refused: false,
     });
-    reshape();
 }
 
 /// The library this build came with. The measurement build has the list
@@ -269,9 +261,12 @@ pub(super) fn with_run(change: impl FnOnce(&mut Run)) {
 pub fn change(change: WallpaperChange) {
     match change {
         WallpaperChange::Pick { scene, id } => {
-            reshape();
+            let shape = shape();
             let scene = scene.into();
-            with(|desk| desk.pick(scene, Pick::Library(id)));
+            with(|desk| {
+                desk.shape = shape;
+                desk.pick(scene, Pick::Library(id));
+            });
             show::picked(&[scene]);
             download();
         }
@@ -318,13 +313,12 @@ pub fn choose_folder(scene: Scene) {
 }
 
 /// `scene` is on. A pick of the user's that is gone from this PC, after a
-/// reinstall say, is downloaded again; the Scene's own shows until then. So
-/// is one that is here only in another screen's shape, which shows until then.
+/// reinstall say, is downloaded again; the Scene's own shows until then.
 pub(super) fn again(scene: Scene) {
     let mut gone = false;
     with(|desk| gone = desk.again(scene));
     if gone {
-        info!("wallpapers: the Scene's pick isn't on this PC, or not in this screen's shape");
+        info!("wallpapers: the Scene's pick isn't on this PC any more");
         download();
     }
 }
@@ -410,9 +404,8 @@ fn listed(desk: &Desk, one: &Wallpaper) -> LibraryWallpaper {
         bytes: u32::try_from(file.bytes).unwrap_or(u32::MAX),
         state: match desk.picks.coming(&one.id) {
             Some(Coming::Bytes(bytes)) => WallpaperState::Coming(percent(bytes, file)),
-            // Also after a try at the shape for another screen that failed.
-            _ if desk.file(one).is_some() => WallpaperState::OnPc,
             Some(Coming::Failed(why)) => WallpaperState::Failed(why.into()),
+            None if desk.file(one).is_some() => WallpaperState::OnPc,
             None => WallpaperState::Away,
         },
     }
