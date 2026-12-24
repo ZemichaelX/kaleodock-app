@@ -22,6 +22,7 @@ import type { ObsCore } from "../online/obs";
 import type { LocalCore } from "./core";
 import { loadQuotes, loadWords, placeFor, shortQuote, skipStore, useList } from "./daily";
 import { countdownStore, leftUntil } from "./countdowns";
+import { asOf } from "./newYear";
 import { useCapacity, wearOf } from "./capacity";
 import { useDisks } from "./disks";
 import { heatText, useGpu } from "./gpu";
@@ -225,7 +226,7 @@ function SunTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 function UntilTile({ id, frame, now: fixedNow }: TileProps) {
   const [list] = useStore(countdownStore, id, undefined);
   const now = useTick("minute", fixedNow);
-  const main = list[0];
+  const main = asOf(list, now)[0];
   if (!main) return null;
   const left = main.at <= now ? "Now" : spanText(untilMinute(main.at, now));
   return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="timer" figure={left} /> });

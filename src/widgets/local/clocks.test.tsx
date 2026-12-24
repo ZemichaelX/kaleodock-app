@@ -9,6 +9,7 @@ import type { Alarm, Alarms } from "./alarms";
 import { alarmStore, answered, comingRings, daysText, isOn, nextOfAll, replace, ringingNow, toggleDay, turn } from "./alarms";
 import type { AlarmAnswer, LocalCore } from "./core";
 import { countdownStore, first, leftUntil, put, waited } from "./countdowns";
+import { asOf } from "./newYear";
 import { bestHour } from "./overlap";
 import { load } from "./store";
 import { LocalTile } from "./tiles";
@@ -343,6 +344,47 @@ describe("Time until", () => {
     fireEvent.click(screen.getByText("Cancel"));
     rerender(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} countdowns={[release]} now={release.at} />);
     expect(screen.getByText("The wait is over")).toBeTruthy();
+  });
+
+  const untilNewYear = (year: number) => ({ id: 1, name: "New year", at: new Date(year, 0, 1).getTime(), since: new Date(year - 1, 0, 1).getTime() });
+  const inDock = (id: number) => (
+    <LocalTile kind="timeUntil" id={id} calendar={calendar} frame={({ label }) => <output aria-label={label} />} core={{} as LocalCore} />
+  );
+
+  it("goes on to the next New Year when one passes, on the desktop and in the dock", () => {
+    vi.setSystemTime(new Date(2026, 11, 31, 23, 58));
+    render(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} />);
+    render(inDock(1));
+    const minutes = (count: number) => {
+      act(() => {
+        vi.advanceTimersByTime(count * MINUTE + 100);
+      });
+    };
+    minutes(1);
+    expect(screen.getByText("Counting since 1 Jan 2026, 99% of the wait done")).toBeTruthy();
+    expect(screen.getByLabelText("Time until New year, 1m")).toBeTruthy();
+    minutes(1);
+    expect(screen.queryByText("The wait is over")).toBeNull();
+    expect(screen.getByText("Counting since 1 Jan, 0% of the wait done")).toBeTruthy();
+    expect(screen.getByLabelText("Time until New year, 365d")).toBeTruthy();
+    // And it goes on counting.
+    minutes(24 * 60);
+    expect(screen.getByLabelText("Time until New year, 364d")).toBeTruthy();
+  });
+
+  it("goes on among dates of the user's, and leaves theirs over", () => {
+    const passed = new Date(2027, 0, 2, 9).getTime();
+    const trip = { id: 2, name: "Trip", at: new Date(2027, 0, 1, 12).getTime(), since: NOW };
+    expect(asOf([untilNewYear(2027), trip], passed)).toEqual([untilNewYear(2028), trip]);
+    // Their own New Year's Day, set on a day in December, is over when it is.
+    const own = { ...untilNewYear(2027), since: NOW };
+    expect(asOf([own], passed)).toEqual([own]);
+    const party = { ...untilNewYear(2027), name: "Party" };
+    expect(asOf([party], passed)).toEqual([party]);
+    // Over a leap year, and one saved in a time zone five hours away.
+    expect(asOf([untilNewYear(2029)], new Date(2029, 0, 1).getTime())).toEqual([untilNewYear(2030)]);
+    const away = { ...untilNewYear(2027), at: untilNewYear(2027).at - 5 * HOUR, since: untilNewYear(2027).since - 5 * HOUR };
+    expect(asOf([away], NOW)).toEqual([untilNewYear(2027)]);
   });
 
   it("sets a wait of years smaller and says its year", () => {

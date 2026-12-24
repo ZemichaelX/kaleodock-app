@@ -9,6 +9,7 @@ import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { dateField, dayMonth, daysBetween, fromFields, shortDay, spanText, timeField, timeText, untilMinute, weekday } from "./when";
 import { homePlace } from "./zones";
+import { asOf } from "./newYear";
 
 interface TimeUntilWidgetProps {
   id: number;
@@ -63,11 +64,12 @@ const nameOf = (one: Countdown) => (one.name === "" ? "Countdown" : one.name);
  * Press the name to change it.
  */
 export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: fixed, now: fixedNow }: TimeUntilWidgetProps) {
-  const [list, set] = useStore(countdownStore, id, fixed);
+  const [kept, set] = useStore(countdownStore, id, fixed);
   const [editing, setEditing] = useState<number | null>(null);
-  const main = list[0];
   // The clock stops when nothing is left to count.
-  const now = useTick((at) => (list.some((one) => one.at > at) ? "minute" : null), fixedNow);
+  const now = useTick((at) => (asOf(kept, at).some((one) => one.at > at) ? "minute" : null), fixedNow);
+  const list = asOf(kept, now);
+  const main = list[0];
   const { locale } = calendar;
   if (!main) return null;
 
