@@ -39,7 +39,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
     return (
       <div className="kl" data-size={size}>
         <Ticks
-          icon="grid"
+          icon="apps"
           title={size === "S" ? "Choose" : "Choose commands"}
           rows={ALL_COMMANDS.map(({ key, name, icon }) => ({ key, name, on: picked.includes(key), full: picked.length >= MOST, picture: <Glyph name={icon} /> }))}
           empty=""
@@ -92,7 +92,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   if (size !== "L") {
     return (
       <div className="kl" data-size={size}>
-        <Head icon="grid" title="Commands">
+        <Head icon="apps" title="Commands">
           <ChipButton icon="add" label="Choose commands" onClick={choose} />
         </Head>
         {grid}
@@ -102,7 +102,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   const [first] = shown;
   return (
     <div className="kl kl-launcher-l" data-size="L">
-      <Head icon="grid" title="Commands" />
+      <Head icon="apps" title="Commands" />
       <div className="kl-finder">
         <label className="kl-search kl-find">
           <Glyph name="search" />

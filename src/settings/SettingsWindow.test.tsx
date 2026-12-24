@@ -13,6 +13,8 @@ const saved: SettingsView = {
   size: "m",
   reserve: true,
   seconds: false,
+  locale: "en-GB",
+  hour12: false,
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,
@@ -252,6 +254,24 @@ describe("Settings window", () => {
     );
   });
 
+  it.each([
+    ["en-GB", false, "21:27:08"],
+    ["en-US", true, "9:27:08 PM"],
+  ])("writes the seconds as the clock tile does in %s", async (locale, hour12, time) => {
+    await open("Dock", { ...saved, seconds: true, locale, hour12 });
+    // Intl puts a narrow space before PM.
+    expect(document.body.textContent.replace(/\u202f/g, " ")).toContain(
+      `The clock tile shows ${time} and gets a little wider.`,
+    );
+  });
+
+  it("names F6 among the shortcuts", async () => {
+    await open("Keyboard");
+    expect(screen.getByText("F6").nextElementSibling?.textContent).toBe(
+      "From the dock, go on to the Island and each desktop widget. Shift+F6 goes back.",
+    );
+  });
+
   it("shows a setting as saved, not as clicked, until the core says so", async () => {
     const { core, heard } = await open("Dock");
     const seconds = screen.getByRole("switch", {
@@ -314,7 +334,7 @@ describe("Settings window", () => {
       heard.tell?.({ ...saved, edge: "left" });
     });
     expect(screen.getByRole<HTMLInputElement>("radio", { name: "Left" }).checked).toBe(true);
-    expect(screen.getByText("Only widgets that fit a small tile show. Panels open toward the screen.")).toBeTruthy();
+    expect(screen.getByText("Every widget becomes a small tile. Panels open toward the screen.")).toBeTruthy();
   });
 
   it("hides the dock when a window is in the way", async () => {
@@ -337,7 +357,7 @@ describe("Settings window", () => {
     const { core } = await open();
     fireEvent.click(screen.getByRole("switch", { name: "Start with Windows" }));
     fireEvent.click(screen.getByRole("button", { name: "Keyboard" }));
-    fireEvent.click(screen.getByRole("switch", { name: "Use Kaleo’s Alt+Tab" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Use Kaleo Dock’s Alt+Tab" }));
     expect(core.change.mock.calls).toEqual([
       [{ startWithWindows: true }],
       [{ altTab: true }],

@@ -3,6 +3,8 @@
 import { zoneCity } from "../AnalogClock";
 import { fold } from "../../language/fold";
 import { localesOf } from "../../tray/clock";
+import { dates, homeZone } from "../../zone/dates";
+import type { Dates } from "../../zone/dates";
 
 const MINUTE = 60_000;
 
@@ -13,12 +15,12 @@ export interface ZoneTime {
   ahead: number;
 }
 
-const parts = new Map<string, Intl.DateTimeFormat>();
+const parts = new Map<string, Dates>();
 
-function partsOf(zone: string): Intl.DateTimeFormat {
+function partsOf(zone: string): Dates {
   let format = parts.get(zone);
   if (!format) {
-    format = new Intl.DateTimeFormat("en-GB", {
+    format = dates("en-GB", {
       timeZone: zone,
       hourCycle: "h23",
       year: "numeric",
@@ -54,10 +56,6 @@ export function aheadText(minutes: number): string {
   const hours = Math.floor(size / 60);
   const text = [hours > 0 ? `${String(hours)}h` : "", rest > 0 ? `${String(rest)}m` : ""].filter((part) => part !== "").join(" ");
   return `${minutes > 0 ? "+" : "-"}${text}`;
-}
-
-export function homeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /** Whether the page knows `zone`. */
@@ -166,13 +164,13 @@ export function homePlace(): ZonePlace | null {
 
 /** The weekday there: "Sun". */
 export function weekdayFormatter(locale: string, zone: string): (now: number) => string {
-  const format = new Intl.DateTimeFormat(localesOf(locale), { weekday: "short", timeZone: zone });
+  const format = dates(localesOf(locale), { weekday: "short", timeZone: zone });
   return (now) => format.format(now);
 }
 
 /** The time there, in the user's format. */
 export function timeFormatter(locale: string, hour12: boolean, zone: string): (now: number) => string {
-  const format = new Intl.DateTimeFormat(localesOf(locale), {
+  const format = dates(localesOf(locale), {
     hour: hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
     hour12,

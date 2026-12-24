@@ -547,6 +547,32 @@ mod tests {
         assert!(sent.load(Ordering::SeqCst) < 10 * LONGEST);
     }
 
+    /// A year of a shared calendar is longer than other answers may be.
+    #[test]
+    fn a_calendar_may_be_longer_than_other_answers() {
+        let length = LONGEST + 1_000_000;
+        let calendar = |limits| {
+            let url = server(move |page| {
+                let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\n\r\n");
+                let _ = page.write_all(head.as_bytes());
+                let _ = page.write_all(&vec![b'a'; length]);
+            })?;
+            let request = Request {
+                url,
+                headers: Vec::new(),
+                body: Body::None,
+            };
+            let answer = ask(&request, limits).ok().flatten()?;
+            Some((answer.status, answer.body.len()))
+        };
+        assert_eq!(calendar(CALENDAR), Some((200, length)));
+        let other = Limits {
+            longest: LONGEST,
+            ..CALENDAR
+        };
+        assert_eq!(calendar(other), Some((200, 0)));
+    }
+
     /// The answer to `file`, and the bytes it handed over.
     fn got(
         most: usize,

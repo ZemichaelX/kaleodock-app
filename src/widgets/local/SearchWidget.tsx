@@ -59,7 +59,7 @@ export function SearchWidget({ id, size, core, searches: fixedSearches, fixed }:
           }}
         >
           <Glyph name="search" />
-          <span className="kd-w-label kl-ink">Search</span>
+          <span className="kd-w-label kl-quiet">Search</span>
         </button>
         <span className="kl-foot kd-w-caption">Apps, files, settings</span>
       </div>
@@ -88,7 +88,7 @@ export function SearchWidget({ id, size, core, searches: fixedSearches, fixed }:
       ) : (
         <span className="kl-found-part">
           <span className="kl-between">
-            <span className="kd-w-label">Opened last</span>
+            <span className="kd-w-caption">Opened last</span>
             <button
               type="button"
               className="kl-plain"
@@ -96,7 +96,7 @@ export function SearchWidget({ id, size, core, searches: fixedSearches, fixed }:
                 change((was) => ({ ...was, recent: [] }));
               }}
             >
-              <span className="kd-w-label">Clear</span>
+              <span className="kd-w-caption">Clear</span>
             </button>
           </span>
           {recents(5)}
@@ -115,9 +115,9 @@ export function SearchWidget({ id, size, core, searches: fixedSearches, fixed }:
     <div className="kl kl-search-l" data-size="L">
       {finder}
       <span className="kl-foot kl-between">
-        <span className="kl-actions">
-          <span className="kl-keycap kd-w-label">Enter</span>
-          <span className="kd-w-label">to open</span>
+        <span className="kl-note">
+          <span className="kl-keycap kd-w-caption">Enter</span>
+          <span className="kd-w-caption">to open</span>
         </span>
         <ChipButton
           icon="globe"

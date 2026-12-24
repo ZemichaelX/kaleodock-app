@@ -142,7 +142,7 @@ describe("ControlCenter", () => {
     expect(dnd.hasAttribute("data-on")).toBe(false);
     expect(dnd.textContent).toContain("Waiting for Windows");
     expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
-    expect(screen.queryByText("Kaleo quiet")).toBeNull();
+    expect(screen.queryByText("Kaleo Dock quiet")).toBeNull();
     fireEvent.click(dnd);
     expect(core.setQuiet).not.toHaveBeenCalled();
   });
@@ -150,7 +150,7 @@ describe("ControlCenter", () => {
   it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
     const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
     expect(screen.queryByText("Do not disturb")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo Dock quiet/ }));
     expect(core.setQuiet).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
     expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
@@ -361,10 +361,7 @@ describe("Panel", () => {
       await Promise.resolve();
     });
     await screen.findByText("Timer done");
-    // The focus follows a moment after the list is drawn.
-    await waitFor(() => {
-      expect(document.activeElement).toBe(screen.getByRole("switch"));
-    });
+    expect(document.activeElement).toBe(screen.getByRole("switch"));
   });
 
   it("shows the File shelf's flyout when its dock tile opened it, as a group in the one dialog", async () => {
@@ -426,6 +423,7 @@ describe("Panel", () => {
     const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
     render(<Panel core={core} />);
     await screen.findByText("Pitch deck v3.pdf");
+    // The focus follows the row in an effect of its own, just after it is drawn.
     await waitFor(() => {
       expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
     });

@@ -1,4 +1,4 @@
-//! Kaleo's Alt+Tab, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu, off
+//! Kaleo's Alt+Tab, opt-in ("Use Kaleo Dock’s Alt+Tab" in the dock's menu, off
 //! by default): Alt held and Tab opens a switcher over the open windows,
 //! most recent first, with the second one chosen, as Windows does. Pure
 //! logic, for the keyboard hook (`win::shortcut_keys`) to hand each key

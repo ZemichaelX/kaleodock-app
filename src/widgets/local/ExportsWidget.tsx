@@ -264,8 +264,8 @@ export function ExportsWidget({ size, calendar, core, exports: fixed, folders, u
         {done ? (
           <span className="kl-foot kl-stack kl-gap-8 kl-export-s">
             <span className="kd-w-label kl-ago kl-most" title={one.name}>
-              <span className="kl-cut">{one.name}</span>
-              <span>{`, ${timeText(calendar, one.ended)}`}</span>
+              <span className="kl-cut">{`${one.name},`}</span>
+              <span>{` ${timeText(calendar, one.ended)}`}</span>
             </span>
             {open(one.id)}
           </span>
@@ -294,7 +294,7 @@ export function ExportsWidget({ size, calendar, core, exports: fixed, folders, u
         </span>
       </span>
       <span className="kl-export-m">
-        <Glyph name={iconOf({ name: one.name, folder: false })} size={20} />
+        <Glyph name={iconOf({ name: one.name, folder: false })} size={24} />
         <span className="kl-stack">
           <span className="kl-between kl-export-line">
             <span className="kd-w-title kl-cut" title={one.name}>
@@ -309,7 +309,7 @@ export function ExportsWidget({ size, calendar, core, exports: fixed, folders, u
         <span className="kl-foot">{open(one.id)}</span>
       ) : (
         <span className="kl-foot kl-note">
-          <Glyph name="history" />
+          <Glyph name="history" className="kl-quiet" />
           <span className="kd-w-caption">{`Started ${timeText(calendar, one.started)}, ${exportCount(today.length)}`}</span>
         </span>
       )}

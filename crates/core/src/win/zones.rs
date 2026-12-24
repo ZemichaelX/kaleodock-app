@@ -9,19 +9,21 @@ use std::collections::HashMap;
 use windows::Globalization::{Calendar, CalendarIdentifiers, ClockIdentifiers};
 use windows::core::HSTRING;
 
+use super::clock;
 use crate::ical::{Civil, Zones};
+use crate::wall;
 
 /// From 1601 to 1970 in 100 ns ticks.
 const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 
-/// One Windows calendar per zone, made on first use. `None` is the PC's
-/// own zone, for floating times and all-day dates.
+/// One Windows calendar per zone, made on first use. The PC's own zone, for
+/// floating times and all-day dates, is the one it is in now ([`clock::shown`]).
 #[derive(Default)]
 pub struct WindowsZones {
     calendars: RefCell<HashMap<String, Option<Calendar>>>,
 }
 
-fn calendar(tzid: Option<&str>) -> Option<Calendar> {
+fn calendar(tzid: &str) -> Option<Calendar> {
     let calendar = Calendar::new().ok()?;
     calendar
         .ChangeCalendarSystem(&CalendarIdentifiers::Gregorian().ok()?)
@@ -29,17 +31,18 @@ fn calendar(tzid: Option<&str>) -> Option<Calendar> {
     calendar
         .ChangeClock(&ClockIdentifiers::TwentyFourHour().ok()?)
         .ok()?;
-    if let Some(id) = tzid {
-        calendar.ChangeTimeZone(&HSTRING::from(id)).ok()?;
-    }
+    calendar.ChangeTimeZone(&HSTRING::from(tzid)).ok()?;
     Some(calendar)
 }
 
 impl Zones for WindowsZones {
     fn to_utc_ms(&self, tzid: Option<&str>, local: Civil) -> Option<i64> {
+        let Some(tzid) = tzid else {
+            return wall::moments(local.wall(), clock::shown).first().copied();
+        };
         let mut calendars = self.calendars.borrow_mut();
         let calendar = calendars
-            .entry(tzid.unwrap_or_default().to_owned())
+            .entry(tzid.to_owned())
             .or_insert_with(|| calendar(tzid))
             .as_ref()?;
         // Day 1 first, so a 31st or a 29 February never meets a month or

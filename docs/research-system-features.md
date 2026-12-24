@@ -115,7 +115,10 @@ the features, not as a separate PR.
   start|quit|uninstall`, each on a fresh runner): the dock stays responsive, the tile shows
   pending and then the right state, quit returns at once, Kaleo's own
   change (the bench cue) is put back once the delay ends, and the
-  uninstaller finishes in bounded time.
+  uninstaller finishes in bounded time. `-Stall away` has the helper say
+  that Windows can't be reached, as after a slow sign-in (KD-200): what is
+  switched meanwhile is sent once Windows is there, as whoever switched it,
+  and with nothing switched Windows' own state counts.
 - Runner-only allowance (owner, 2026-12-22): on the owner's Windows 11 PC
   every helper call answered in 33 to 189 ms (11 dock switches, Read,
   Check, the put-back on Quit in 102 ms) and a fresh start after Quit

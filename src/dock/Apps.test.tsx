@@ -1218,6 +1218,78 @@ describe("more apps than the dock has room for (KD-072)", () => {
     vi.unstubAllGlobals();
   });
 
+  // KD-149: the observer is heard between a frame's layout and its paint, so
+  // what it changes has to be there when it returns, and not a frame later.
+  it.each(["left", "bottom"] as const)("has the apps there is room for in the frame a video call's dots come and go in, on the %s edge", async (edge) => {
+    let changed: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(told: () => void) {
+          changed = told;
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    glassOf(656);
+    const { core } = fakeCore(many);
+    let tray = 200;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const size = this.classList.contains("tray") ? tray : 40;
+      return edge === "left" ? new DOMRect(0, 0, 40, size) : new DOMRect(0, 0, size, 40);
+    });
+    render(
+      <nav>
+        <Apps core={core} edge={edge} />
+        <div className="tray">
+          <button className="tile tile-clock" />
+        </div>
+      </nav>,
+    );
+    await settle();
+    const long = () => slots().length * 44 * Number(screen.getByRole("list").style.getPropertyValue("--app-fit")) + tray;
+    const before = slots().length;
+    tray += 46;
+    changed();
+    expect(slots().length).toBeLessThan(before);
+    expect(long()).toBeLessThanOrEqual(656.001);
+    tray -= 46;
+    changed();
+    expect(slots().length).toBe(before);
+    expect(long()).toBeLessThanOrEqual(656.001);
+    vi.unstubAllGlobals();
+  });
+
+  // KD-149: added while a frame's sizes are being told, it is only told of
+  // in the next one. Here no size is told at all.
+  it("makes room for a pinned widget as soon as it is there", async () => {
+    glassOf(1200);
+    const { core } = fakeCore(many);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const size = this.classList.contains("dock-widgets") ? this.querySelectorAll(".dock-w:not([data-dropped])").length * 200 : 40;
+      return new DOMRect(0, 0, size, 40);
+    });
+    const Glass = ({ widgets }: { widgets: number[] }) => (
+      <nav>
+        <Apps core={core} edge="bottom" />
+        <div className="dock-widgets">
+          {widgets.map((id) => (
+            <button key={id} className="dock-w" data-widget-id={id} />
+          ))}
+        </div>
+      </nav>
+    );
+    const { rerender } = render(<Glass widgets={[1]} />);
+    await settle();
+    const behind = () => [...document.querySelectorAll<HTMLElement>(".dock-w[data-dropped]")].map((tile) => tile.dataset.widgetId);
+    expect(behind()).toEqual([]);
+    rerender(<Glass widgets={[1, 2, 3]} />);
+    await settle();
+    expect(behind()).toEqual(["3"]);
+  });
+
   it("shows what the apps behind it want", async () => {
     glassOf(400);
     const { core, emitApps } = fakeCore(many);

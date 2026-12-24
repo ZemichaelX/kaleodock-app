@@ -38,7 +38,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::widgets::FAR_ABOVE;
-use kaleo_core::{found, patient};
+use kaleo_core::{found, patient, wall};
 use serde::Serialize;
 use tauri::AppHandle;
 use tracing::{debug, info, warn};
@@ -71,6 +71,9 @@ pub struct Ring {
     pub alarm: bool,
     /// What the user called it; may be empty.
     pub name: String,
+    /// What the clock shows at `at`, for an alarm that goes by the clock
+    /// (`kaleo_core::wall`). A timer or a snoozed one is a stretch of time.
+    pub wall: Option<i64>,
 }
 
 /// An alarm that rings now.
@@ -92,6 +95,9 @@ pub struct Due {
     pub widget: u32,
     id: u32,
     pub name: String,
+    /// As [`Ring::wall`], while it is still to come.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wall: Option<i64>,
 }
 
 impl Due {
@@ -107,6 +113,7 @@ impl From<&Ringing> for Due {
             widget: alarm.widget,
             id: alarm.id,
             name: alarm.name.clone(),
+            wall: None,
         }
     }
 }
@@ -148,6 +155,9 @@ struct Plan {
     ringing: Vec<Ringing>,
     /// The alarms nobody answered, each once, the oldest at the front.
     missed: Vec<Due>,
+    /// The alarms that rang and that nobody answered, until the pages were
+    /// told: one that rang is over in every time zone.
+    rang_out: Vec<Due>,
 }
 
 impl Plan {
@@ -187,6 +197,7 @@ impl Plan {
                     id: due.id,
                     alarm: true,
                     name: due.name,
+                    wall: due.wall,
                 });
             }
         }
@@ -209,6 +220,7 @@ impl Plan {
                 widget,
                 id: ring.id,
                 name: ring.name.clone(),
+                wall: ring.wall,
             })
             .collect();
         coming.sort_by_key(|due| (due.at, due.widget, due.id));
@@ -237,6 +249,26 @@ impl Plan {
         }
     }
 
+    /// The PC may be in another time zone, whose clock `shown` is: an alarm
+    /// for the clock's 07:00 rings at 07:00 there. One whose time the clock
+    /// went past is the page's to plan for another day.
+    fn time_set(&mut self, now: i64, shown: impl Fn(i64) -> i64) {
+        let done = self.done;
+        for rings in self.rings.values_mut() {
+            rings.retain_mut(|ring| {
+                let Some(wall) = ring.wall.filter(|_| ring.at > done) else {
+                    return true;
+                };
+                match wall::moved(ring.at, wall, now, &shown) {
+                    Some(at) => ring.at = at,
+                    // One that was due while the PC was off is still missed.
+                    None => return ring.at <= now,
+                }
+                true
+            });
+        }
+    }
+
     /// What to play now, if that changes.
     fn turn(&mut self, now: i64) -> Option<Sound> {
         // The clock was set back: what is coming is coming again.
@@ -260,6 +292,7 @@ impl Plan {
                         widget: *widget,
                         id: ring.id,
                         name: ring.name.clone(),
+                        wall: None,
                     });
                     continue;
                 }
@@ -279,6 +312,7 @@ impl Plan {
         // once are one ring, answered or missed as one.)
         let over =
             self.end(|old| old.until <= now || alarms.iter().any(|new| new.widget == old.widget));
+        self.rang_out.extend(over.iter().cloned());
         late.extend(over);
         // The last time an alarm was due is the one that counts.
         late.sort_by_key(|due| due.at);
@@ -332,6 +366,7 @@ impl Plan {
                 id: alarm.id,
                 alarm: true,
                 name: alarm.name,
+                wall: None,
             });
         }
         (answer, self.silence(now))
@@ -355,6 +390,7 @@ impl Plan {
     /// The sound ends with the last alarm.
     fn silence(&mut self, now: i64) -> Option<Sound> {
         for due in self.end(|alarm| alarm.until <= now) {
+            self.rang_out.push(due.clone());
             self.miss(due);
         }
         self.ringing.is_empty().then_some(Sound::Silence)
@@ -383,6 +419,7 @@ enum Ask {
     Seen,
     Set(u32, Vec<Ring>),
     Forget(u32),
+    TimeSet,
     Once,
     Answer {
         widget: u32,
@@ -467,6 +504,12 @@ pub fn forget(widget: u32) {
     ask(Ask::Forget(widget), false);
 }
 
+/// The PC's clock or its time zone was set.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn time_set() {
+    ask(Ask::TimeSet, false);
+}
+
 /// Sounds once now, unless an alarm is ringing.
 pub fn nudge() {
     ask(Ask::Once, true);
@@ -511,6 +554,17 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
+/// What the PC's clock shows at `at` (`kaleo_core::wall`).
+#[cfg(windows)]
+pub fn shown(at: i64) -> i64 {
+    kaleo_core::win::clock::shown(at)
+}
+
+#[cfg(not(windows))]
+pub fn shown(at: i64) -> i64 {
+    at
+}
+
 fn path() -> PathBuf {
     taskbar_guard::paths::data_dir().join("alarms.json")
 }
@@ -526,6 +580,8 @@ struct Bell {
     /// How the file was read, until a copy of one that isn't whole is kept.
     /// Nothing is written over it before.
     read: Read,
+    /// What the clock shows at a moment.
+    shown: fn(i64) -> i64,
 }
 
 impl Bell {
@@ -536,6 +592,7 @@ impl Bell {
             file,
             not_read: false,
             read: Read::Whole,
+            shown,
         }
     }
 
@@ -548,6 +605,7 @@ impl Bell {
                 match file::read(&self.file) {
                     Ok((old, read)) => {
                         plan.open(old.clone(), widgets.as_deref());
+                        plan.time_set(now, self.shown);
                         self.kept = old;
                         self.read = read;
                     }
@@ -573,6 +631,12 @@ impl Bell {
                 // Its number may be a new widget's one day.
                 board().answers.retain(|answer| answer.widget != widget);
                 plan.forget(widget, now)
+            }
+            Some(Ask::TimeSet) => {
+                // First what was due by the clock as it was.
+                let due = plan.turn(now);
+                plan.time_set(now, self.shown);
+                plan.turn(now).or(due)
             }
             Some(Ask::Once) => plan.ringing.is_empty().then_some(Sound::Once),
             Some(Ask::Answer { widget, snooze }) => {
@@ -638,6 +702,15 @@ fn run(asked: &Receiver<Ask>) {
             crate::not_read::tell(crate::not_read::File::Alarms);
         }
         // First what is on screen: the file may take a moment.
+        for due in std::mem::take(&mut bell.plan.rang_out) {
+            let over = Answer {
+                widget: due.widget,
+                at: due.at,
+                ring: Some(due.at),
+                again: None,
+            };
+            tell(&bell.plan, Some(over));
+        }
         tell(&bell.plan, answer);
         // An alarm rings soon: the window of Kaleo's toast is made ahead,
         // so its toast is on time. While a ring is coming this thread
@@ -756,6 +829,7 @@ mod tests {
             id: 1,
             alarm,
             name: String::new(),
+            wall: None,
         }
     }
 
@@ -925,7 +999,94 @@ mod tests {
             id,
             alarm: ALARM,
             name: name.into(),
+            wall: None,
         }
+    }
+
+    const HOUR: i64 = 60 * MINUTE;
+
+    /// The clock of a zone so many hours east of UTC.
+    fn east(hours: i64) -> impl Fn(i64) -> i64 {
+        move |at| at + hours * HOUR
+    }
+
+    /// One for the clock's 07:00 on the second day of 1970.
+    fn at_seven(zone: i64) -> Ring {
+        Ring {
+            wall: Some(31 * HOUR),
+            ..ring((31 - zone) * HOUR, ALARM)
+        }
+    }
+
+    #[test]
+    fn an_alarm_for_seven_rings_at_seven_wherever_the_pc_is() {
+        // In Berlin the evening before, one hour east; then in Tokyo.
+        let evening = 20 * HOUR;
+        let mut plan = Plan::new(evening);
+        plan.set(1, vec![at_seven(1)]);
+        // A snoozed one is ten minutes, a timer its length, in any zone.
+        plan.set(
+            2,
+            vec![ring(evening + HOUR, ALARM), ring(evening + HOUR, TIMER)],
+        );
+        plan.time_set(evening, east(9));
+        assert_eq!(plan.rings[&1][0].at, 22 * HOUR);
+        assert_eq!(plan.rings[&2][0].at, evening + HOUR);
+        assert_eq!(plan.rings[&2][1].at, evening + HOUR);
+        assert_eq!(plan.turn(22 * HOUR), Some(Sound::Over));
+        assert_eq!(who(&plan), [1]);
+        // Back in Berlin it is over: it rang.
+        plan.time_set(23 * HOUR, east(1));
+        assert_eq!(plan.turn(30 * HOUR), Some(Sound::Silence));
+        assert_eq!(who(&plan), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn one_the_clock_went_past_is_the_pages_to_plan() {
+        let mut plan = Plan::new(23 * HOUR);
+        plan.set(1, vec![at_seven(1)]);
+        plan.time_set(23 * HOUR, east(9));
+        assert_eq!(plan.turn(40 * HOUR), None);
+        assert_eq!(missed_at(&plan), []);
+    }
+
+    #[test]
+    fn a_pc_that_starts_in_another_zone_has_its_alarms_there() {
+        let evening = 20 * HOUR;
+        let mut plan = Plan::new(evening);
+        plan.set(1, vec![at_seven(1)]);
+        let start = |now: i64, zone: i64| {
+            let mut again = Plan::new(now);
+            again.open(plan.kept(), Some(&[1]));
+            again.time_set(now, east(zone));
+            let sound = again.turn(now);
+            (again, sound)
+        };
+        // Past seven in Berlin, but not yet in New York.
+        let (mut west, sound) = start(33 * HOUR, -5);
+        assert_eq!((sound, missed_at(&west)), (None, vec![]));
+        assert_eq!(west.turn(36 * HOUR), Some(Sound::Over));
+        // Past it in Berlin, where the PC still is: missed.
+        let (home, _) = start(33 * HOUR, 1);
+        assert_eq!(missed_at(&home), [(1, 1, 30 * HOUR)]);
+        // Not yet seven in Berlin and past it in Tokyo: for another day.
+        let (tokyo, sound) = start(25 * HOUR, 9);
+        assert_eq!((sound, missed_at(&tokyo)), (None, vec![]));
+        assert!(tokyo.kept().coming.is_empty());
+    }
+
+    #[test]
+    fn the_pages_hear_which_alarm_rang_out() {
+        let mut plan = Plan::new(0);
+        plan.set(1, vec![ring(HOUR, ALARM), ring(2 * HOUR, ALARM)]);
+        let _ = plan.turn(HOUR);
+        assert!(plan.rang_out.is_empty());
+        let _ = plan.turn(HOUR + RINGS_FOR);
+        assert_eq!(plan.rang_out.len(), 1);
+        assert_eq!(plan.rang_out[0].at, HOUR);
+        // One that was due while the PC slept never rang.
+        let _ = plan.turn(5 * HOUR);
+        assert_eq!((plan.rang_out.len(), plan.missed.len()), (1, 1));
     }
 
     fn missed_at(plan: &Plan) -> Vec<(u32, u32, i64)> {

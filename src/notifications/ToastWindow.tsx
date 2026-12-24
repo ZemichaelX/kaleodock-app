@@ -87,7 +87,9 @@ export function ToastWindow({ core }: { core: ToastCore }) {
     const rect = note ? box.current?.getBoundingClientRect() : undefined;
     const parts = rect && rect.width > 0 ? boxParts(rect, RADIUS) : [];
     const resting = leaving === null;
-    const key = `${String(resting)}:${parts
+    // The core counts in the screen's pixels: the same box is another one
+    // to it after the scale or Windows' text size changed.
+    const key = `${String(resting)}:${String(window.devicePixelRatio)}:${parts
       .map((part) => `${String(part.x)},${String(part.y)},${String(part.width)},${String(part.height)}`)
       .join(";")}`;
     if (key === said.current) return;

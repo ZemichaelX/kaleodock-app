@@ -1,6 +1,7 @@
 import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { apart } from "./apart";
+import { dates } from "../zone/dates";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
 export const SOON = 30 * 60_000;
@@ -139,7 +140,7 @@ export interface Words {
 
 export function wordsFor(locale: string, hour12: boolean): Words {
   const time = shortTimeFormatter({ locale, hour12, seconds: false });
-  const weekday = new Intl.DateTimeFormat(localesOf(locale), {
+  const weekday = dates(localesOf(locale), {
     weekday: "long",
   });
   return { time, weekday: (date) => apart(weekday.format(date)) };

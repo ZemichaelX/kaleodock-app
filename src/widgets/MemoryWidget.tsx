@@ -21,17 +21,17 @@ export function fullness(percent: number): { label: string; state: "ok" | "warn"
   return { label: "Plenty free", state: "ok" };
 }
 
-/** GB with one decimal, in the regional format: "9.8". */
+/** GB with one decimal, in the regional format: "9.8"; from 100 up without, as they would need the room. */
 function useFigures(locale: string) {
   return useMemo(() => {
     const one = new Intl.NumberFormat(localesOf(locale), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const whole = new Intl.NumberFormat(localesOf(locale), { maximumFractionDigits: 0 });
     return {
-      gb: (mb: number) => one.format(mb / 1024),
+      gb: (mb: number) => (mb >= 100 * 1024 ? whole : one).format(mb / 1024),
       /** What is fitted: "16 GB". */
       fitted: (mb: number) => `${whole.format(Math.round(mb / 1024))} GB`,
       /** An app's share: "2.4 GB", or "820 MB" under a gigabyte. */
-      amount: (mb: number) => (mb >= 1024 ? `${one.format(mb / 1024)} GB` : `${whole.format(mb)} MB`),
+      amount: (mb: number) => (mb >= 1024 ? `${(mb >= 100 * 1024 ? whole : one).format(mb / 1024)} GB` : `${whole.format(mb)} MB`),
     };
   }, [locale]);
 }
@@ -77,7 +77,11 @@ function AppRow({ app, inUse, amount }: { app: MemoryApp; inUse: number; amount:
   return (
     <div className="kd-mem-app" role="listitem" aria-label={`${app.name}, ${amount(app.mb)}`}>
       <span className="kd-mem-app-name">
-        {app.icon ? <img src={app.icon} alt="" width={18} height={18} /> : <span className="kd-mem-app-blank" />}
+        {app.icon ? <img src={app.icon} alt="" width={18} height={18} /> : (
+          <span className="kd-mem-app-letter kd-w-label" aria-hidden="true">
+            {String.fromCodePoint(app.name.codePointAt(0) ?? 63).toLocaleUpperCase()}
+          </span>
+        )}
         <span className="kd-w-label">{app.name}</span>
       </span>
       <span className="kd-mem-app-track" aria-hidden="true">
@@ -109,13 +113,14 @@ export function MemoryWidget({ size, locale, read, reading: fixed }: MemoryWidge
   const waiting = view ? undefined : "";
   const fittedText = view ? fitted(view.installedMb) : "";
   const percent = view ? `${String(view.percent)}%` : "";
+  const inUse = view ? gb(view.inUseMb) : "";
 
   if (size === "S") {
     return (
       <div className="kd-mem kd-mem-s" data-waiting={waiting}>
         <Heading text="Memory" />
         <span className="kd-mem-figure">
-          <span className="kd-w-display-l">{view ? gb(view.inUseMb) : ""}</span>
+          <span className={inUse.length > 4 ? "kd-w-display-m" : "kd-w-display-l"}>{inUse}</span>
           <span className="kd-w-title">GB</span>
         </span>
         <span className="kd-mem-foot">
@@ -167,14 +172,16 @@ export function MemoryWidget({ size, locale, read, reading: fixed }: MemoryWidge
       <div className="kd-mem-body">
         {figure}
         {split}
-        <div className="kd-mem-apps">
-          <span className="kd-w-label">Using the most</span>
-          <div role="list" aria-label="Apps using the most memory">
-            {(view?.apps ?? []).map((app) => (
-              <AppRow key={app.name} app={app} inUse={view?.inUseMb ?? 0} amount={amount} />
-            ))}
+        {view && view.apps.length > 0 ? (
+          <div className="kd-mem-apps">
+            <span className="kd-w-label">Using the most</span>
+            <div role="list" aria-label="Apps using the most memory">
+              {view.apps.map((app) => (
+                <AppRow key={app.name} app={app} inUse={view.inUseMb} amount={amount} />
+              ))}
+            </div>
           </div>
-        </div>
+        ) : null}
       </div>
     </div>
   );

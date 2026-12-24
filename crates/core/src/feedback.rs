@@ -22,6 +22,12 @@ pub fn email(app: &str, windows: &str) -> String {
     )
 }
 
+/// Whether `build` is Windows 11's or later.
+#[must_use]
+pub const fn is_windows_11(build: u32) -> bool {
+    build >= ELEVEN
+}
+
 /// "Windows 11 24H2 (build 26100.4652)". Windows 11 still calls itself
 /// Windows 10 in its product name, so the build decides.
 #[must_use]

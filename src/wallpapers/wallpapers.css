@@ -112,20 +112,6 @@
   white-space: nowrap;
 }
 
-@media (forced-colors: active) {
-  .kd-wall-tile[aria-pressed="true"] .kd-wall-picture {
-    outline: 3px solid Highlight;
-  }
-
-  .kd-wall-ring {
-    background: conic-gradient(
-      Highlight var(--kd-wall-share),
-      GrayText 0
-    );
-    forced-color-adjust: none;
-  }
-}
-
 .kd-wall-asks {
   display: flex;
   flex-direction: column;

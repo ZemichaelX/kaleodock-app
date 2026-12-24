@@ -15,6 +15,7 @@ import type { DayLight } from "./sunday";
 import { dayLength, lightOn, sinceSun } from "./sunday";
 import { useTick } from "./ticker";
 import { DAY, daysBetween, longDay, midnight, shortDay, timeParts, timeText, weekday } from "./when";
+import { dates } from "../../zone/dates";
 
 interface ClockWidgetProps {
   size: WidgetSize;
@@ -30,7 +31,7 @@ interface ClockWidgetProps {
 /** "EST", or "+5:30" where the zone has no letters of its own. */
 export function zoneLetters(now: number): string {
   for (const locale of ["en-US", "en-GB", "en-AU"]) {
-    const name = new Intl.DateTimeFormat(locale, { timeZoneName: "short" }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value;
+    const name = dates(locale, { timeZoneName: "short" }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value;
     if (name !== undefined && !/^(GMT|UTC)[+-]/.test(name)) return name;
     if (name !== undefined && locale === "en-AU") return name.replace(/^(GMT|UTC)/, "");
   }
@@ -109,8 +110,8 @@ export function ClockWidget({ size, calendar, search, takeKeyboard, home: fixedH
     const sun = light?.sun.kind === "day" ? light.sun : null;
     return (
       <div className="kl" data-size="S">
-        <span className="kl-stack kl-gap-8">
-          <span className="kd-w-label kl-accent">{shortDay(locale, now)}</span>
+        <span className="kd-w-label kl-accent">{shortDay(locale, now)}</span>
+        <span className="kl-stack">
           <Time {...time} look={time.half === "" ? "display-xl" : "display-l"} />
           {city}
         </span>
@@ -142,7 +143,7 @@ export function ClockWidget({ size, calendar, search, takeKeyboard, home: fixedH
 
   if (size === "M") {
     return (
-      <div className="kl kl-clock-m" data-size="M">
+      <div className="kl" data-size="M">
         {head}
         {hero}
         {light && words ? (

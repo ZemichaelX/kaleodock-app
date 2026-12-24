@@ -3,6 +3,7 @@ import { localesOf } from "../../tray/clock";
 import { CLOSE, daysApart, isOver } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import { apart } from "../apart";
+import { dates } from "../../zone/dates";
 
 /** A call can be joined from this long before it starts. */
 const EARLY = 15 * 60_000;
@@ -146,13 +147,13 @@ export interface DayWords {
 export function dayWords(locale: string): DayWords {
   const locales = localesOf(locale);
   const make = (options: Intl.DateTimeFormatOptions) => {
-    const format = new Intl.DateTimeFormat(locales, options);
+    const format = dates(locales, options);
     return (at: number) => format.format(at);
   };
   const weekday = make({ weekday: "long" });
   const short = make({ weekday: "short" });
   // The number alone, not "22日", and in the region's own calendar: Persian's 1 Dey is 22 December.
-  const dayOf = new Intl.DateTimeFormat(locales, { day: "numeric" });
+  const dayOf = dates(locales, { day: "numeric" });
   const number = (at: number) => dayOf.formatToParts(at).find((part) => part.type === "day")?.value ?? dayOf.format(at);
   const month = make({ month: "long" });
   const narrow = make({ weekday: "narrow" });
@@ -166,7 +167,7 @@ export function dayWords(locale: string): DayWords {
     // Windows has no letters for some languages, Urdu for one, and gives English ones.
     return LATIN.test(one) && !LATIN.test(name) ? (lettersOf(name)[0] ?? name) : one;
   };
-  const both = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
+  const both = dates(locales, { day: "numeric", month: "short" });
   const parts = both.formatToParts(0).map((part) => part.type);
   const dayFirst = parts.indexOf("day") < parts.indexOf("month");
   return {

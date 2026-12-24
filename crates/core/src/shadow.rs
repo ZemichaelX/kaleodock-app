@@ -124,19 +124,19 @@ fn byte(value: f32) -> u8 {
 }
 
 #[derive(Debug, Clone, Copy)]
-struct RoundRect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-    r: f64,
+pub(crate) struct RoundRect {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub r: f64,
 }
 
 impl RoundRect {
     /// How much of pixel (`px`, `py`) the shape covers, 0 to 1, from the
     /// signed distance at the pixel centre (one pixel of anti-aliasing).
     #[allow(clippy::cast_precision_loss)] // Pixel indices are far below 2^52.
-    fn coverage(&self, px: usize, py: usize) -> f32 {
+    pub fn coverage(&self, px: usize, py: usize) -> f32 {
         let (cx, cy) = (px as f64 + 0.5, py as f64 + 0.5);
         let qx = (cx - (self.x + self.w / 2.0)).abs() - (self.w / 2.0 - self.r);
         let qy = (cy - (self.y + self.h / 2.0)).abs() - (self.h / 2.0 - self.r);
