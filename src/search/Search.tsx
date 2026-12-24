@@ -489,6 +489,30 @@ function SearchCard({ core, panel }: CardProps) {
   );
 }
 
+/**
+ * The click a press is about to become is taken away, once. A press that
+ * closes a menu does nothing else, as in Windows' own menus: without this
+ * the menu closed on the press and the click still reached the row under
+ * it, which opened that app (KD-287). A press that never becomes a click
+ * (the pointer let go elsewhere) leaves nothing behind: the next press
+ * starts afresh.
+ */
+function swallowItsClick() {
+  const eat = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("click", eat, { capture: true, once: true });
+  // Not heard for the press that is under way: only for the next one.
+  window.addEventListener(
+    "pointerdown",
+    () => {
+      window.removeEventListener("click", eat, true);
+    },
+    { capture: true, once: true },
+  );
+}
+
 /** The row's menu is one row of the app's menu in the dock (src/menu/Menu.css). */
 const MENU_WIDTH = 184;
 const MENU_HEIGHT = 40;
@@ -528,6 +552,9 @@ function RowMenu({
     const onPress = (event: PointerEvent) => {
       if (event.target instanceof Node && box.current?.contains(event.target))
         return;
+      // The press only closes the menu: the click it becomes goes with
+      // it, and never opens the app it landed on (KD-287).
+      if (event.button === 0) swallowItsClick();
       onClose();
     };
     window.addEventListener("pointerdown", onPress, true);
