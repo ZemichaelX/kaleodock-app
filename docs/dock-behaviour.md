@@ -68,8 +68,8 @@ desktop.
 ## More apps than fit
 
 The Hidden icons arrow, the tray's tiles and the clock always stay whole,
-on every edge. The labels go first, then pinned widgets from the end. What
-gives way after that, in this order:
+on every edge. The labels go first, then pinned widgets from the end, behind
+the **+3** tile (below). What gives way after that, in this order:
 
 1. The app slots shrink to half their size, but never under 24 px (the
    least a pointer target may be).
@@ -104,6 +104,27 @@ shows, so the clock never leaves the glass while it comes.
   the button.
 - Differs: the taskbar's own overflow is a grid of icons; this is a list
   with names, in the menu the dock already has.
+
+### Pinned widgets without room: the +3 tile
+
+A tile stands after the last pinned widget there is room for and says how
+many there is none for ("+3"). It is there only then, on every edge. The
+last widgets go first, and they come back with the room; nothing is saved.
+
+| Input | +3 |
+|---|---|
+| Pointer rests on it | A tooltip with their names |
+| Click, Enter or Space | A list of them in the dock's order: icon, name and what each tile says |
+| Again, Esc, or a click elsewhere | Closes the list |
+| A row: click or Enter | What a click on its tile does. What opens from it opens beside +3 |
+| A row: right-click or the menu key | The widget's own menu ("Unpin from dock") |
+
+- The tiles behind it stay in the page, not drawn, so a row says what its
+  tile would, and the list follows them while it is open. Closed, nothing
+  watches them.
+- A tile that only shows something does nothing on a click, and neither does
+  its row: the list closes.
+- Narrator hears "More widgets, 3" and their names.
 
 ## Show desktop
 

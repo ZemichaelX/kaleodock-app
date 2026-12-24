@@ -127,8 +127,8 @@ pub enum Opener {
 }
 
 impl Opener {
-    /// What the page says was pressed; `None` for "More apps", which opens
-    /// a menu, not a panel.
+    /// What the page says was pressed; `None` for "More apps" and "More
+    /// widgets", which open a menu, not a panel.
     pub fn of(opener: crate::ipc::PanelOpener) -> Option<Self> {
         use crate::ipc::PanelOpener as Pressed;
         Some(match opener {
@@ -141,7 +141,7 @@ impl Opener {
             Pressed::Bell => Self::Bell,
             Pressed::Shelf => Self::Shelf,
             Pressed::Language => Self::Language,
-            Pressed::MoreApps => return None,
+            Pressed::MoreApps | Pressed::MoreWidgets => return None,
         })
     }
 }

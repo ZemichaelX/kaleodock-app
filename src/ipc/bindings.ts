@@ -125,11 +125,22 @@ export const commands = {
 	 */
 	openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_more_apps", { keys, anchor, keyboard }, options),
 	/**
+	 *  The "+3" tile (or Enter on it): a menu of `widgets`, the pinned ones
+	 *  without room in the dock, opens beside `anchor`, the tile in the dock
+	 *  window; or closes if it is open. Answers once it has closed.
+	 */
+	openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<HiddenWidgetChoice | null>("open_more_widgets", { widgets, anchor, keyboard }, options),
+	/**
 	 *  What the dock has no room for, whenever it changes: `apps`, behind "More
 	 *  apps", whose list follows while it is open, and `icons`, other apps'
 	 *  tray icons, behind the arrow that opens Hidden icons.
 	 */
 	reportBehind: (apps: string[], icons: number[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_behind", { apps, icons }, options),
+	/**
+	 *  The widgets without room, or what they say, changed while their list is
+	 *  open: it follows.
+	 */
+	reportMoreWidgets: (widgets: HiddenWidget[], options?: InvokeOptions) => __TAURI_INVOKE<void>("report_more_widgets", { widgets }, options),
 	/**
 	 *  A right-click on the clock (or the menu key on it): its menu beside
 	 *  the tile (`anchor`, in the dock window), with "Show seconds".
@@ -2925,6 +2936,26 @@ export type GpuView_Serialize = {
 	apps: GpuApp_Serialize[],
 };
 
+/**
+ *  A pinned widget the dock has no room for, as its row in the list behind
+ *  the "+3" tile.
+ */
+export type HiddenWidget = {
+	id: number,
+	name: string,
+	/**  Its tile's icon, by its name in the design. */
+	icon: string,
+	/**  What its tile says; empty when it says nothing. */
+	value: string,
+};
+
+/**  What was chosen in that list. */
+export type HiddenWidgetChoice = {
+	id: number,
+	/**  The widget's own menu, not the widget. */
+	menu: boolean,
+};
+
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always" | "inTheWay";
 
@@ -3754,6 +3785,8 @@ export type MenuView_Deserialize = {
 	sections: MenuSection_Deserialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Deserialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
@@ -3768,9 +3801,24 @@ export type MenuView_Serialize = {
 	sections: MenuSection_Serialize[],
 	/**  The apps of "More apps", by row; empty in every other menu. */
 	apps: MenuApp_Serialize[],
+	/**  The widgets of "More widgets", by row; empty in every other menu. */
+	widgets: MenuWidget[],
 	/**  Opened from the keyboard: focus starts on the first row. */
 	keyboard: boolean,
 	look: GlassLook,
+};
+
+/**
+ *  What a row of the "More widgets" menu shows of its widget, as its tile
+ *  would.
+ */
+export type MenuWidget = {
+	/**  Its row's item. */
+	id: number,
+	icon: string,
+	value: string,
+	/**  What a right-click on the row chooses: the widget's own menu. */
+	menu: number,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -4418,7 +4466,9 @@ export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" |
 /**  The tray's language tile. */
 "language" | 
 /**  The "More apps" button, which opens a menu. */
-"moreApps";
+"moreApps" | 
+/**  The "+3" tile, which opens a menu of the widgets without room. */
+"moreWidgets";
 
 /**
  *  A panel's way on and off the screen. Its window shows nothing of it

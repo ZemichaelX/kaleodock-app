@@ -2,7 +2,7 @@ import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { frostAt, guardOf } from "../glass/place";
-import type { CalendarView, WidgetKind, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { AnalogClock } from "./AnalogClock";
@@ -21,34 +21,11 @@ import { NextEventWidget } from "./NextEventWidget";
 import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
-import { LOCAL, LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
-import type { LocalKind } from "./local/registry";
-import { ONLINE_NAMES, isOnline } from "./online/kinds";
-import type { OnlineKind } from "./online/kinds";
+import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
+import { nameOf } from "./names";
+import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
 import "./widgets.css";
-
-/** What Narrator calls each kind, as the menus do (kaleo-core widgets.rs). */
-const NAMES: Record<Exclude<WidgetKind, LocalKind | OnlineKind>, string> = {
-  date: "Date",
-  analogClock: "Analog clock",
-  weekNumber: "Week number",
-  memory: "Memory",
-  cpu: "CPU",
-  battery: "Battery",
-  keepAwake: "Keep awake",
-  recycleBin: "Recycle Bin",
-  nowPlaying: "Now playing",
-  focus: "Focus timer",
-  weather: "Weather",
-  stopwatch: "Stopwatch",
-  nextEvent: "Next event",
-};
-
-function nameOf(kind: WidgetKind): string {
-  if (isLocal(kind)) return LOCAL[kind].name;
-  return isOnline(kind) ? ONLINE_NAMES[kind] : NAMES[kind];
-}
 
 /** One widget's face, by its kind. The library's previews draw it too. */
 export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {
