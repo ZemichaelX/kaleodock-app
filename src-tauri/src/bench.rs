@@ -141,9 +141,14 @@ pub struct Scenario {
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
     /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
-    /// it can't show other apps' tray icons (Windows 10), so CI can try it
+    /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
     /// on Windows 11 too (scripts/ci/windows-tray.ps1).
     pub windows_tray: bool,
+    /// `no-tray-found`: the mirror finds no tray to watch and gives up at
+    /// once, as it does after half a minute on a Windows whose tray is
+    /// neither of the two it knows. So CI can check that the "Windows
+    /// taskbar" tile then comes by itself (scripts/ci/windows-tray.ps1).
+    pub no_tray_found: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -224,6 +229,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
             None if part == "windows-tray" => scenario.windows_tray = true,
+            None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -293,6 +299,11 @@ pub fn preload_differs() -> bool {
 /// on any Windows.
 pub fn windows_tray() -> bool {
     scenario().windows_tray
+}
+
+/// With `no-tray-found`: the mirror gives up finding a tray at once.
+pub fn no_tray_found() -> bool {
+    scenario().no_tray_found
 }
 
 /// With `start-slow`: how much later the dock's web view is built.
@@ -1176,7 +1187,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray,no-tray-found"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1209,6 +1220,7 @@ mod tests {
                 start_hang: true,
                 start_slow: std::time::Duration::from_secs(4),
                 windows_tray: true,
+                no_tray_found: true,
             }
         );
         assert_eq!(

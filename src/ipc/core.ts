@@ -251,7 +251,8 @@ export interface IconCore extends IconDragCore {
 
 /**
  * The "Windows taskbar" tile, where the dock can't show other apps' tray
- * icons (Windows 10): the pointer on it holds the Windows taskbar up.
+ * icons (no tray the core can mirror): the pointer on it holds the
+ * Windows taskbar up.
  */
 export interface WindowsTrayCore {
   /** Whether this Windows needs the tile in place of other apps' icons. */

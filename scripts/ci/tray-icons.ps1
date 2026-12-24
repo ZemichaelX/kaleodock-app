@@ -260,12 +260,18 @@ $logStart = Get-LogLength
 $run = $null
 try {
     Start-TestApp
-    Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
-    foreach ($record in Get-TestRecords) {
-        $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
-        Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+    if (Test-Path $settingsKey) {
+        Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
+        foreach ($record in Get-TestRecords) {
+            $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+        Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
+    } else {
+        # Windows 10 keeps no record an icon and has nothing to turn on:
+        # the dock mirrors its tray's toolbars, the overflow's too.
+        Write-Host "  this Windows keeps no record an icon ($settingsKey is not there): nothing to turn on"
     }
-    Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
 
     # Debug lines: each time Windows wakes the tray icons thread.
     $env:KALEO_LOG = 'debug'
@@ -480,6 +486,43 @@ try {
     Assert ($wakes.Count -le 2) "the tray icons thread sleeps while nothing changes ($($wakes.Count) wake(s) in 10 s)"
     (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
+    # The app gives its icon another picture, and the dock shows it. Only
+    # where Windows tells of that: on Windows 10's kind of shell Explorer
+    # itself hands the mirror each picture as it is. On Windows 11 the
+    # mirror keeps the picture Windows took first.
+    $live = -not (Test-Path $settingsKey)
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    if ($live -and $shown) {
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $r = $shown.Current.BoundingRectangle
+        $before = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        Set-Content -Path "$appLog.picture" -Value ''
+        Wait-Until -What 'the test app changed its picture' -Condition { (Get-AppLog) -contains 'repainted' } | Out-Null
+        $script:differ = 0
+        $repainted = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'another picture in the dock' -Condition {
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $script:differ = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $a = $before.GetPixel($x, $y); $b = $now.GetPixel($x, $y)
+                        if ([Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B) -gt 90) { $script:differ++ }
+                    }
+                }
+                $now.Dispose()
+                $script:differ -ge 20
+            } | Out-Null
+        } catch { $repainted = $false }
+        $before.Dispose()
+        Save-TrayEnd 'q-another-picture'
+        Assert $repainted "a new picture of the icon shows in the dock ($script:differ pixel(s) of its tile changed)"
+    } else {
+        Write-Host "  NOT JUDGED: a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+    }
+
     # The app ends: its icon goes.
     $stopLog = Get-LogLength
     Set-Content -Path "$appLog.stop" -Value ''
@@ -495,6 +538,30 @@ try {
         (Read-LogSince $stopLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     }
     Assert $gone 'the icon goes when its app ends'
+
+    # An app that ends without taking its icon away (ended from Task
+    # Manager, or crashed). Windows keeps such an icon until the pointer is
+    # on it, which a hidden taskbar never has. On Windows 10's kind of
+    # shell the mirror hears from Explorer that the app's window is gone
+    # and leaves the icon out.
+    if ($live) {
+        Start-TestApp
+        $again = Wait-DockButton $Tip 'the test icon in the dock again'
+        Assert ($null -ne $again) 'the icon is mirrored again when its app starts again'
+        $endLog = Get-LogLength
+        $script:testApp | Stop-Process -Force
+        $left = $true
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'the ended app''s icon gone' -Condition { $null -eq (Find-MirrorButton $Tip) } | Out-Null
+        } catch { $left = $false }
+        if (-not $left) {
+            Write-Host "  the dock shows: $(Get-MirrorNames)"
+            (Read-LogSince $endLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+        Assert $left 'the icon goes when its app is ended without taking it away'
+    } else {
+        Write-Host '  NOT JUDGED: an app ended without taking its icon away. On this Windows the mirror has no word of it.'
+    }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
     $script:failures++

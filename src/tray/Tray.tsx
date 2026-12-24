@@ -550,16 +550,27 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * room, the dock sets `data-layout="icon"` on this group and battery,
  * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
-/** Whether this Windows needs the "Windows taskbar" tile (Windows 10). */
+/**
+ * Whether the "Windows taskbar" tile stands in for other apps' icons: the
+ * core found no tray it can mirror on this Windows. It gives up only
+ * after half a minute of tries, and finds one again when Explorer
+ * restarts, so the question is asked again whenever the icons are told.
+ */
 function useWindowsTray(core: TrayCore): boolean {
   const [needed, setNeeded] = useState(false);
   useEffect(() => {
     let live = true;
-    void core.windowsTray?.needed().then((answer) => {
-      if (live) setNeeded(answer);
-    });
+    const ask = () =>
+      void core.windowsTray?.needed().then((answer) => {
+        if (live) setNeeded(answer);
+      });
+    ask();
+    const heard = core.windowsTray ? core.onTrayIcons(ask) : null;
     return () => {
       live = false;
+      void heard?.then((stop) => {
+        stop();
+      });
     };
   }, [core]);
   return needed;
