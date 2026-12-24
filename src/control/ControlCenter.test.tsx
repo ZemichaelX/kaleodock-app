@@ -10,6 +10,7 @@ const tray: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  week: { firstDay: 0, firstWeek: 2 },
   quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
