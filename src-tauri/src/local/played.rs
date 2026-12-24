@@ -6,12 +6,9 @@
 //! file on this PC (`played.json`), so a restart doesn't empty the list.
 //! Without the widget the file is deleted.
 
-use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard, PoisonError};
-
 use serde::{Deserialize, Serialize};
-use tracing::{info, warn};
 
+use super::kept::{Content, Kept};
 use super::ring;
 
 /// Less than this is skipping through, not listening.
@@ -177,35 +174,29 @@ impl Log {
     }
 }
 
-/// None while no widget wants it.
-static LOG: Mutex<Option<Log>> = Mutex::new(None);
+impl Content for Log {
+    const FILE: &'static str = "played.json";
 
-fn log() -> MutexGuard<'static, Option<Log>> {
-    LOG.lock().unwrap_or_else(PoisonError::into_inner)
+    fn read(bytes: &[u8]) -> Option<Self> {
+        serde_json::from_slice(bytes).ok()
+    }
+
+    fn write(&self) -> serde_json::Result<Vec<u8>> {
+        serde_json::to_vec(self)
+    }
 }
 
-fn file() -> PathBuf {
-    taskbar_guard::paths::data_dir().join("played.json")
-}
+static LOG: Kept<Log> = Kept::new();
 
 /// Whether a Recently played widget is on the desktop. Without one the
 /// list is forgotten.
 pub fn wanted(yes: bool) {
-    let mut log = log();
-    if yes && log.is_none() {
-        let saved = std::fs::read(file())
-            .ok()
-            .and_then(|text| serde_json::from_slice::<Log>(&text).ok());
-        *log = Some(saved.unwrap_or_default());
-    }
-    if !yes {
-        *log = None;
-        match std::fs::remove_file(file()) {
-            Ok(()) => info!("recently played: forgotten"),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => warn!(%err, "recently played: the list stayed"),
-        }
-    }
+    LOG.want(yes, || {});
+}
+
+/// Whether the widget has to say that its list can't be read.
+pub fn unread() -> bool {
+    LOG.unread()
 }
 
 /// Now playing has news.
@@ -225,38 +216,27 @@ pub fn hear(view: Option<&crate::ipc::NowPlayingView>) {
         playing: view.playing,
         left: left(view),
     });
-    let mut log = log();
-    let Some(log) = log.as_mut() else { return };
-    if !log.hear(track, ring::now(), super::cover::small) {
-        return;
-    }
-    let saved = serde_json::to_vec(log)
-        .map_err(std::io::Error::other)
-        .and_then(|text| std::fs::write(file(), text));
-    if let Err(err) = saved {
-        warn!(%err, "recently played: not saved");
-    }
+    LOG.note(|log| log.hear(track, ring::now(), super::cover::small));
 }
 
+/// Waits for a file another program holds: not on the dock's thread.
 pub fn read() -> Played {
     // The first question starts Now playing's thread. What was on before
     // the list was wanted, `hear` wasn't told.
     #[cfg(windows)]
     {
         let view = crate::now_playing::read();
-        let missed = log().as_ref().is_some_and(|log| log.on.is_none());
+        let missed = LOG.read(|log| log.on.is_none()).unwrap_or(false);
         if missed && view.is_some() {
             hear(view.as_ref());
         }
     }
-    log()
-        .as_ref()
-        .map(|log| log.read(ring::now()))
-        .unwrap_or_default()
+    LOG.read(|log| log.read(ring::now())).unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::kept::testing;
     use super::*;
 
     const SECOND: i64 = 1_000;
@@ -363,5 +343,17 @@ mod tests {
         let back: Log = serde_json::from_slice(&text).unwrap_or_default();
         assert_eq!(back.entries, log.entries);
         assert_eq!(back.times, log.times);
+    }
+
+    #[test]
+    fn a_held_or_damaged_list_is_never_written_over() {
+        let mut old = Log::default();
+        old.on("Old", true, 0);
+        old.off(90 * SECOND);
+        let bytes = serde_json::to_vec(&old).unwrap_or_default();
+        testing::held_and_damaged::<Log>(&bytes, |log| {
+            log.note(|log| log.on("New", true, 100 * SECOND));
+            log.note(|log| log.off(190 * SECOND));
+        });
     }
 }

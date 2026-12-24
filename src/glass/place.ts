@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import type { WidgetLook } from "../ipc/bindings";
 import type { DockPlacement } from "../ipc/core";
 
 /**
@@ -24,4 +25,9 @@ export function dockFrostAt(placement: DockPlacement, ratio: number, atEdge: boo
   const first = edge === "top" || edge === "left";
   const px = atEdge ? (first ? gapPx : room - gapPx) : first ? room : 0;
   return across ? frostAt(0, px / ratio) : frostAt(px / ratio, 0);
+}
+
+/** How much guard a widget's glass has, for `data-guarded` (styles/glass.css). */
+export function guardOf(look: WidgetLook | null | undefined): CSSProperties {
+  return look?.guard ? ({ "--kd-guard": `${String(look.guard)}%` } as CSSProperties) : {};
 }

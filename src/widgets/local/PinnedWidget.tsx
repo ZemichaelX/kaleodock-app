@@ -6,13 +6,16 @@ import { Glyph } from "./Glyph";
 import { Chip, ChipButton, Head, TextButton } from "./parts";
 import { useTick } from "./ticker";
 import { useAsked } from "./useAsked";
+import { useUnread } from "./unread";
+import { Unread } from "./UnreadFace";
 import { useDropped } from "./useDropped";
 
 interface PinnedWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "files">;
+  core: Pick<LocalCore, "files" | "unread">;
   /** For tests and the design shots. */
+  unread?: boolean;
   files?: Files;
   now?: number;
 }
@@ -23,13 +26,16 @@ function pinState(calendar: CalendarView, file: FileEntry, now: number): string 
 }
 
 /** Pinned files (Figma 212:1043): the files and folders the user put here, a press away. */
-export function PinnedWidget({ size, calendar, core, files: fixed, now: fixedNow }: PinnedWidgetProps) {
+export function PinnedWidget({ size, calendar, core, files: fixed, unread: fixedUnread, now: fixedNow }: PinnedWidgetProps) {
   const [files, ask] = useAsked(useFiles(core, "pinned", fixed));
   const now = useTick("minute", fixedNow);
+  const unread = useUnread(core, "pins", files, fixedUnread);
   const from = core.files;
   const face = useDropped(from, from?.pinDropped);
 
   const title = size === "S" ? "Pinned" : "Pinned files";
+  if (unread) return <Unread list="pins" size={size} icon="pin" title={title} />;
+
   const pins = files?.files ?? [];
   const pick = () => {
     from?.pick();

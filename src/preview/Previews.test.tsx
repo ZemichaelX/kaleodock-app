@@ -28,7 +28,7 @@ const preview: WindowPreview = {
   ],
   first: 0,
   visible: 2,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
 };
 
 /** Nine windows, three in view from the second: a sliver of the first and fifth. */
@@ -49,7 +49,7 @@ const many: WindowPreview = {
   }),
   first: 1,
   visible: 3,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
 };
 
 function fakeCore() {
@@ -414,12 +414,12 @@ describe("Previews", () => {
     const { emit } = await mounted();
     const card = () => screen.getByRole("region", { name: "Notepad windows" });
     expect(card().dataset.tone).toBe("light");
-    expect(card().dataset.guard).toBeUndefined();
+    expect(card().dataset.guarded).toBeUndefined();
     act(() => {
-      emit({ ...preview, seq: 6, look: { dark: true, guard: true } });
+      emit({ ...preview, seq: 6, look: { dark: true, guard: 68 } });
     });
     expect(card().dataset.tone).toBe("dark");
-    expect(card().dataset.guard).toBe("true");
+    expect(card().style.getPropertyValue("--kd-guard")).toBe("68%");
   });
 
   it("gives each look its own tokens: a popup's tone wins over the dock's", () => {

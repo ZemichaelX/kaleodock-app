@@ -6,15 +6,18 @@ import { iconOf, sizeText } from "./files";
 import { Glyph } from "./Glyph";
 import { Chip, ChipButton, Head, Hero, TextButton } from "./parts";
 import { useTick } from "./ticker";
+import { useUnread } from "./unread";
+import { Unread } from "./UnreadFace";
 import { timeText } from "./when";
 
-type Core = Pick<LocalCore, "exports">;
+type Core = Pick<LocalCore, "exports" | "unread">;
 
 interface ExportsWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
   core: Core;
   /** For tests and the design shots. */
+  unread?: boolean;
   exports?: readonly Export[];
   folders?: readonly ExportFolder[];
   picking?: boolean;
@@ -155,14 +158,16 @@ function Row({ one, calendar, onPress }: { one: Export; calendar: CalendarView; 
  * it is by now and how fast it grows. Its title opens the folders that are
  * watched.
  */
-export function ExportsWidget({ size, calendar, core, exports: fixed, folders, picking: atFirst = false, now: fixedNow }: ExportsWidgetProps) {
+export function ExportsWidget({ size, calendar, core, exports: fixed, folders, unread: fixedUnread, picking: atFirst = false, now: fixedNow }: ExportsWidgetProps) {
   const all = useExports(core, fixed);
+  const unread = useUnread(core, "exports", all, fixedUnread);
   const [picking, setPicking] = useState(atFirst);
   // A done one leaves after ten minutes, and the list at midnight.
   const now = useTick(all?.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
   const { locale } = calendar;
   const from = core.exports;
 
+  if (unread) return <Unread list="exports" size={size} icon="upload" title={size === "S" ? "Exports" : "Export progress"} />;
   if (picking) {
     return (
       <Folders
