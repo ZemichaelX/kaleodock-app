@@ -88,10 +88,11 @@ jobs:
           Expect 'Nothing set' @('KALEO_LICENSE_PUBLIC_KEY', 'KALEO_UPDATE_URL', 'KALEO_UPDATE_PUBLIC_KEY', 'KALEO_GITHUB_CLIENT_ID', 'KALEO_NETLIFY_CLIENT_ID', 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD') { node scripts/release/check.mjs }
           $env:RELEASE_TAG = 'v1.0.2'
           Expect 'Another tag' @('v1.0.2', '1.0.0') { node scripts/release/check.mjs }
-          Expect 'No pack' @('wallpapers-v1', 'kaleodock-releases') { node scripts/release/wallpapers.mjs --must }
+          Expect 'No pack' @('wallpapers-v1', 'kaleodock-releases', 'wallpapers-small.zip', 'missing 153 files') { node scripts/release/wallpapers.mjs --must }
           Write-Host "== What kaleodock.com answers for its key today"
           try { (Invoke-WebRequest https://kaleodock.com/api/license/public-key -SkipHttpErrorCheck).Content } catch { $_.Exception.Message }
           if ($failed) { throw "$failed not as it should be" }
+          exit 0 # not the code of the last one that stopped, as it should
       - name: The throwaway keys and the stand-ins
         id: keys
         shell: pwsh
