@@ -1,7 +1,7 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
-import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
@@ -32,7 +32,9 @@ const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
 import { isOnline } from "../widgets/online/kinds";
+import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
+import { anchorOf } from "./anchor";
 import { Side, spills, useFigure } from "./side";
 import "./DockWidgets.css";
 
@@ -44,18 +46,6 @@ const EarlyTile = lazy(async () => ({ default: (await import("../widgets/EarlyTi
 
 /** Next event's, which stands with the other calendar widgets' tiles. */
 const NextEventTile = lazy(async () => ({ default: (await import("../widgets/online/agendaTiles")).NextEventTile }));
-
-/** A tile's rectangle in the dock window, in physical pixels. */
-function anchorOf(element: Element): PxRect {
-  const rect = element.getBoundingClientRect();
-  const scale = window.devicePixelRatio;
-  return {
-    x: Math.round(rect.left * scale),
-    y: Math.round(rect.top * scale),
-    width: Math.round(rect.width * scale),
-    height: Math.round(rect.height * scale),
-  };
-}
 
 /** "18:24", or "1:02:05" past the hour. Whole seconds. */
 export function dockClock(ms: number): string {
@@ -496,7 +486,7 @@ function KindTile({
 
 type PinnedWidget = Pick<WidgetView, "id" | "kind">;
 
-/** The pinned widgets, in pin order; the dock's layout drops them from the right when tight. */
+/** The pinned widgets, in pin order; the dock's layout puts the last ones behind the "+3" tile when tight. */
 export function pinned(view: WidgetsView | null): PinnedWidget[] {
   if (!view) return [];
   // One waiting for room on the desktop keeps its tile: the dock has its own room.
@@ -510,16 +500,22 @@ export function pinned(view: WidgetsView | null): PinnedWidget[] {
  * mirrors its desktop widget: the same city, the same timer. On a side edge
  * they follow the apps as small tiles, every one of them (Figma
  * 475:28721): a kind that says nothing of the small tile gets its glyph
- * over its figure, or its glyph alone, and none is left out.
+ * over its figure, or its glyph alone, and none is left out. The last ones
+ * go behind the "+3" tile when the dock is tight.
  */
+const NONE: readonly number[] = [];
+
 export function DockWidgets({
   core,
   side = false,
+  behind = NONE,
   now,
 }: {
   core: DockWidgetsCore;
   /** The dock stands on the left or right edge. */
   side?: boolean;
+  /** The ones the dock has no room for, as its layout found (Apps.tsx). */
+  behind?: readonly number[];
   now?: number;
 }) {
   const [view, setView] = useState<WidgetsView | null>(null);
@@ -542,7 +538,8 @@ export function DockWidgets({
       stop?.();
     };
   }, [core]);
-  const tiles = pinned(view);
+  const tiles = useMemo(() => pinned(view), [view]);
+  const hidden = useMemo(() => tiles.filter(({ id }) => behind.includes(id)), [tiles, behind]);
   if (!view || tiles.length === 0) return null;
   return (
     <Side value={side}>
@@ -550,6 +547,7 @@ export function DockWidgets({
         {tiles.map((widget) => (
           <KindTile key={widget.id} widget={widget} calendar={view.calendar} core={core} now={now} />
         ))}
+        <MoreWidgets widgets={hidden} core={core} />
       </div>
     </Side>
   );

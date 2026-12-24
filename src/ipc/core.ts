@@ -35,6 +35,7 @@ import type { WallpapersCore } from "../wallpapers/core";
 import type {
   ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
+  HiddenWidgetChoice,
   WidgetsView,
   FileList,
   ExportView_Serialize,
@@ -60,6 +61,7 @@ import type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
@@ -70,6 +72,7 @@ import type {
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   MirroredIcon_Serialize as MirroredIcon,
   PreviewTile,
   TrayTile,
@@ -125,6 +128,7 @@ export type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
@@ -136,6 +140,7 @@ export type {
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   PreviewTile,
   TrayTile,
   TrayView,
@@ -757,6 +762,10 @@ export interface DockWidgetsCore {
   onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
   /** A tile's menu ("Unpin from dock") beside it. */
   openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The list of the widgets without room, beside the "+3" tile, or closes it; what was chosen in it. */
+  openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean) => Promise<HiddenWidgetChoice | null>;
+  /** That list follows while it is open. */
+  reportMoreWidgets: (widgets: HiddenWidget[]) => Promise<void>;
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
   readBattery: WidgetsCore["readBattery"];
@@ -1264,6 +1273,8 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   getWidgets: tauriWidgetsCore.getWidgets,
   onWidgets: tauriWidgetsCore.onWidgets,
   openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
+  openMoreWidgets: (widgets, anchor, keyboard) => commands.openMoreWidgets(widgets, anchor, keyboard),
+  reportMoreWidgets: (widgets) => commands.reportMoreWidgets(widgets),
   readMemory: tauriWidgetsCore.readMemory,
   readCpu: tauriWidgetsCore.readCpu,
   readBattery: tauriWidgetsCore.readBattery,
