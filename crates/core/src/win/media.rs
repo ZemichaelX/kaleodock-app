@@ -23,6 +23,7 @@ use windows::Storage::Streams::DataReader;
 use windows::core::Result;
 
 use crate::media::{Controls, Playing, Track, span_ms};
+use crate::moments::{Press, Stands, sends};
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
@@ -250,6 +251,42 @@ impl Media {
             sniff(&bytes).to_owned()
         };
         Some((bytes, kind))
+    }
+
+    /// The session of the app `source` (Windows' id for it), wherever it
+    /// stands among the players: not only the one Windows calls current.
+    fn session_of(&self, source: &str) -> Option<Session> {
+        self.manager
+            .GetSessions()
+            .ok()?
+            .into_iter()
+            .find(|session| session.SourceAppUserModelId().is_ok_and(|id| id == source))
+    }
+
+    /// Pauses the player `source`, or plays it again, for a call (KD-223).
+    /// Never the toggle, and only where the press would change something:
+    /// a pause to a player that plays, a play to one that is paused
+    /// ([`sends`]). Returns whether it was sent.
+    pub fn press(&self, source: &str, press: Press) -> bool {
+        let Some(session) = self.session_of(source) else {
+            return false;
+        };
+        let stands = match session
+            .GetPlaybackInfo()
+            .and_then(|info| info.PlaybackStatus())
+        {
+            Ok(Status::Playing) => Stands::Playing,
+            Ok(Status::Paused) => Stands::Paused,
+            _ => Stands::Other,
+        };
+        if !sends(press, stands) {
+            return false;
+        }
+        let sent = match press {
+            Press::Pause => session.TryPauseAsync(),
+            Press::Play => session.TryPlayAsync(),
+        };
+        sent.and_then(|done| done.join()).unwrap_or(false)
     }
 
     /// Play or pause.

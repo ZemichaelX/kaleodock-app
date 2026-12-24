@@ -9,6 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::media::{Playing, Track, source_label};
+use kaleo_core::moments::{Heard, Press};
 use kaleo_core::win::apps::shell;
 use kaleo_core::win::media::Media;
 use tauri::AppHandle;
@@ -36,6 +37,11 @@ enum Command {
     Next,
     Previous,
     Read(SyncSender<Option<NowPlayingView>>),
+    /// Which player is current and whether it plays, for a call's pause.
+    Heard(SyncSender<Heard>),
+    /// A pause or a play for one player, by its app's id, and whether it
+    /// was sent.
+    Press(String, Press, SyncSender<bool>),
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -71,6 +77,24 @@ pub fn read() -> Option<NowPlayingView> {
     answer.recv_timeout(FIRST_READ).ok().flatten()
 }
 
+/// The current player and whether it plays; no player at all when
+/// Windows names none. The first call starts the thread.
+pub fn heard() -> Heard {
+    let (reply, answer) = mpsc::sync_channel(1);
+    if !send(Command::Heard(reply)) {
+        return Heard::default();
+    }
+    answer.recv_timeout(FIRST_READ).unwrap_or_default()
+}
+
+/// Pauses the player `source` or plays it again, for a call: only if that
+/// would change something (KD-223). Returns whether it was sent.
+pub fn press(source: &str, press: Press) -> bool {
+    let (reply, answer) = mpsc::sync_channel(1);
+    send(Command::Press(source.to_owned(), press, reply))
+        && answer.recv_timeout(FIRST_READ).unwrap_or(false)
+}
+
 pub fn toggle() {
     send(Command::Toggle);
 }
@@ -87,6 +111,8 @@ pub fn previous() {
 #[derive(Default)]
 struct Reader {
     view: Option<NowPlayingView>,
+    /// The current player, by its app's id, and whether it plays.
+    heard: Heard,
     /// The cover, for this track, and how many times it was tried.
     art: Option<(Track, Option<String>, u8)>,
     /// Each source app's icon, read once.
@@ -138,6 +164,13 @@ impl Reader {
             (Command::Read(reply), _) => {
                 let _ = reply.send(self.view.clone());
             }
+            (Command::Heard(reply), _) => {
+                let _ = reply.send(self.heard.clone());
+            }
+            (Command::Press(source, press, reply), media) => {
+                let sent = media.is_some_and(|media| media.press(&source, press));
+                let _ = reply.send(sent);
+            }
             (Command::Toggle, Some(media)) => media.toggle(),
             (Command::Next, Some(media)) => media.next(),
             (Command::Previous, Some(media)) => media.previous(),
@@ -148,12 +181,16 @@ impl Reader {
     /// Reads again and tells the widgets when anything changed.
     fn refresh(&mut self, media: Option<&Media>) {
         let now = media.and_then(Media::now);
+        let heard = now.as_ref().map_or_else(Heard::default, |playing| Heard {
+            source: playing.track.source.clone(),
+            playing: playing.playing,
+        });
         let view = now.map(|playing| {
             let art = self.art(media, &playing.track);
             let icon = self.icon(&playing.track.source);
             view_of(&playing, art, icon)
         });
-        if view == self.view {
+        if view == self.view && heard == self.heard {
             return;
         }
         debug!(
@@ -162,7 +199,8 @@ impl Reader {
         );
         self.view.clone_from(&view);
         crate::local::played::hear(view.as_ref());
-        crate::moments::music_changed(view.as_ref().is_some_and(|view| view.playing));
+        self.heard.clone_from(&heard);
+        crate::moments::music_changed(heard);
         if let Some(app) = APP.get() {
             // The desktop widgets, the tile of one pinned to the dock, and
             // the Island.
