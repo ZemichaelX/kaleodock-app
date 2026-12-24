@@ -59,6 +59,7 @@ windows = { workspace = true, features = [
   "UI_Notifications",
   "UI_Notifications_Management",
   "UI_Composition_Desktop",
+  "UI_ViewManagement",
   "Web_Http",
   "Web_Http_Filters",
   "Web_Http_Headers",

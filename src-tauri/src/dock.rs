@@ -937,6 +937,7 @@ impl DockController {
                 crate::solid::settings_changed(&self.app);
                 crate::tone::settings_changed();
                 crate::settings_window::windows_changed();
+                crate::page_scale::windows_changed(&self.app);
                 crate::tray::settings_changed();
                 crate::widgets::settings_changed();
                 self.redraw_shadow();

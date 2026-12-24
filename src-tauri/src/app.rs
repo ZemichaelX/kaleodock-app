@@ -771,6 +771,7 @@ fn build_and_run(
             #[cfg(windows)]
             log_raw_input();
             ipc.mount_events(app);
+            crate::page_scale::start(app.handle());
             if crate::license::start(app.handle()) {
                 // No dock in this run, so the taskbar is never hidden: the
                 // start is over as far as the watchdog goes.
