@@ -49,8 +49,10 @@ const RETRIES: u8 = 3;
 
 /// What the thread is told.
 enum Told {
-    /// Do Not Disturb as Windows has it, once Windows has answered.
-    Quiet(bool),
+    /// Do Not Disturb as Windows has it, once Windows has answered, and
+    /// how many of Kaleo's own asks the tray's thread had handed on when
+    /// it said so (`tray::quiet_asks_handed`).
+    Quiet(bool, u64),
     Music(bool),
     Call(bool),
     /// The calendar was read again, or the PC woke: look at the time.
@@ -163,7 +165,9 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     // Missing, held and damaged are three answers (KD-101): only a
     // missing file is the user having switched nothing.
     let read = kaleo_core::patient::read_at_start(&file);
-    let (kept, read) = KeptFile::open(file, read, Kept::parse);
+    // Value by value: one that is not understood costs only itself
+    // (KD-130).
+    let (kept, read) = KeptFile::open_each(file, read, Kept::parse_each);
     let Kept {
         switches,
         turned_down,
@@ -175,6 +179,11 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
         }
         Found::Damaged => {
             warn!("moments: moments.json is damaged; kept aside when the switches are next saved");
+        }
+        Found::Partly => {
+            warn!(
+                "moments: a value in moments.json was not understood and took its default; the file is kept aside when the switches are next saved"
+            );
         }
         Found::Missing | Found::Read => {}
     }
@@ -245,6 +254,22 @@ pub fn set_switches(switches: Switches) {
     tell(Told::Switches(switches));
 }
 
+/// What a piece of news about Do Not Disturb is to the moments
+/// ([`Event::news`]): said while an ask of Kaleo's was still on its way to
+/// Windows, it is not the answer.
+fn quiet_news(on: bool, handed: u64, made: u64) -> Event {
+    let event = Event::news(on, handed, made);
+    if event != Event::Quiet(on) {
+        info!(
+            on,
+            handed,
+            made,
+            "moments: Do Not Disturb as it was before Kaleo's last ask; waiting for its answer"
+        );
+    }
+    event
+}
+
 /// The tray's Do Not Disturb, each time the tray tells the dock. Only a
 /// state Windows has confirmed is passed on, and only when it is news: a
 /// change, or Windows' answer to a switch.
@@ -257,7 +282,9 @@ pub fn quiet_changed(view: QuietView) {
         return;
     }
     if was.is_none_or(|was| was.pending || was.on != view.on) {
-        tell(Told::Quiet(view.on));
+        // On the tray's thread, as it publishes: the asks handed on so far
+        // are the ones this state includes.
+        tell(Told::Quiet(view.on, crate::tray::quiet_asks_handed()));
     }
 }
 
@@ -413,7 +440,7 @@ fn run(
             return;
         }
         let event = match heard {
-            Ok(Told::Quiet(on)) => Event::Quiet(on),
+            Ok(Told::Quiet(on, handed)) => quiet_news(on, handed, crate::tray::quiet_asks_made()),
             Ok(Told::Music(on)) => Event::Music(on),
             Ok(Told::Call(on)) => {
                 if switches.pause_on_call {
