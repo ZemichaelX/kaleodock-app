@@ -430,7 +430,9 @@ Invoke-Case '14. Both files unreadable for good: every start asks for the key, a
         Wait-Dock 40 "start $start without a license to read"
         Assert-WindowSays "Kaleo Dock can${q}t read your license on this PC"
         Assert-WindowSays 'Enter your license key to save it again.'
-        Assert-WindowSays 'Buy a license'
+        # A license that can't be read may well be paid for: nothing is sold.
+        Assert-WindowSays 'Contact support'
+        Assert-WindowSaysNot 'Buy a license'
         if ($start -eq 1) { Stop-All }
     }
     if ($before -ne (Get-FileHash $license).Hash + (Get-FileHash $copy).Hash) { throw 'the files were written over before a key was typed' }
