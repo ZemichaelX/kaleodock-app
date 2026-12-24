@@ -442,7 +442,14 @@ try {
             $fresh | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
             try {
                 Wait-Until -TimeoutMs 15000 -What 'the crash counted' -Condition { (Read-LogSince $crashAt) -match 'page process ended on its own; the page loads again' } | Out-Null
-            } catch { $problems += 'a crash of the new page process soon after a recycle was not counted as a crash' }
+            } catch {
+                $problems += 'a crash of the new page process soon after a recycle was not counted as a crash'
+                # What the dock said instead, for whoever reads a red run:
+                # the recycle and every page process line since.
+                foreach ($line in @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'page process|memory: recycle|page_crash' } | Select-Object -Last 15)) {
+                    Write-Host "  dock log: $(("$line" -replace '^\S+\s+', '').Trim())"
+                }
+            }
             Start-Sleep -Seconds 3
             if ($process.HasExited) { $problems += 'the dock exited after one crash' }
             if (Test-TaskbarVisible) { $problems += 'the taskbar showed after one crash' }

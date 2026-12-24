@@ -42,7 +42,12 @@ function Install-TranslucentTBDependencies($Release) {
     $asset = $Release.assets | Where-Object { $_.name -match '\.appinstaller$' } | Select-Object -First 1
     if (-not $asset) { throw 'TranslucentTB: no .appinstaller in the latest release to say what it runs on' }
     $headers = @{ 'User-Agent' = 'kaleo-dock-ci' }
-    [xml]$list = (Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url).Content
+    # To a file and read as XML from there: GitHub serves the list as bytes,
+    # which PowerShell can't cast to XML (run 51596017160).
+    $listFile = Join-Path $script:TtbDir $asset.name
+    Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url -OutFile $listFile
+    $list = New-Object Xml.XmlDocument
+    $list.Load($listFile)
     $wanted = @($list.AppInstaller.Dependencies.Package | Where-Object { $_.ProcessorArchitecture -eq 'x64' })
     if (-not $wanted) { throw "TranslucentTB: its .appinstaller lists no x64 package it runs on" }
     foreach ($package in $wanted) {
