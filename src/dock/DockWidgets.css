@@ -52,6 +52,7 @@ button.dock-w:hover {
   font-variant-numeric: tabular-nums;
 }
 
+.dock-w-icon,
 .dock-w-unit,
 .dock-w-label,
 .dock-w-artist {
