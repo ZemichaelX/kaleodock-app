@@ -106,7 +106,7 @@ export function doing(stream: ObsStream, good: string): { word: string; tone: "u
 /** A figure with its name, on a well (Figma's stat). */
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
-    <div className="kd-on-stat kd-on-stat-low">
+    <div className="kd-on-stat">
       <span className="kd-w-label kd-on-clip">{label}</span>
       {/* A well has room for "5.8 Mbps". */}
       <span className={value.length > 8 ? "kd-w-title kd-on-clip" : "kd-w-display-s kd-on-clip"}>{value}</span>

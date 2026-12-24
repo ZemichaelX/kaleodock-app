@@ -33,12 +33,11 @@ impl Track {
     }
 
     pub fn add(&mut self, sample: Sample) {
-        // Totals only grow. Fewer is another count: OBS started over.
-        if self
-            .samples
-            .back()
-            .is_some_and(|last| sample.bytes < last.bytes || sample.skipped < last.skipped)
-        {
+        // Totals only grow. Fewer is another count: OBS started over. An
+        // earlier time is another clock: the PC's was put back.
+        if self.samples.back().is_some_and(|last| {
+            sample.bytes < last.bytes || sample.skipped < last.skipped || sample.at_ms < last.at_ms
+        }) {
             self.samples.clear();
         }
         self.samples.push_back(sample);
@@ -200,6 +199,22 @@ mod tests {
         steady(&mut track, 0, 60, |_| 0);
         steady(&mut track, 300, 320, |_| 0);
         assert_eq!(track.curve(), vec![6000; 32]);
+        assert_eq!(track.kbps(), Some(6000));
+    }
+
+    #[test]
+    fn a_clock_that_is_put_back_starts_over() {
+        let mut track = Track::default();
+        steady(&mut track, 7200, 7300, |_| 0);
+        let bytes = 7302 * 750_000;
+        for at in 0..2 {
+            track.add(Sample {
+                at_ms: 100_000 + at * 2000,
+                bytes: bytes + u64::try_from(at).unwrap_or(0) * 1_500_000,
+                skipped: 0,
+                frames: 0,
+            });
+        }
         assert_eq!(track.kbps(), Some(6000));
     }
 

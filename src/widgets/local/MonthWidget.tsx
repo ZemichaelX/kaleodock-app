@@ -78,11 +78,12 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
   if (link !== null && core.month) {
     return <MonthLink size={size} first={link} connected={month?.connected ?? false} core={core.month} takeKeyboard={core.takeKeyboard} onDone={done} />;
   }
-  if (month && !month.connected) {
+  if (month && (!month.connected || month.gone)) {
     return (
       <AddMonth
         size={size}
         left={month.linkLeft}
+        gone={month.gone ? month.waits : null}
         onPaste={() => {
           void core.month?.paste().then((found) => {
             setLink(found ?? "");
@@ -106,6 +107,7 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
     </button>
   );
   const events = month?.events ?? [];
+  const old = month?.old(now) ?? null;
   const line = (event: MonthEvent) => `${String(event.startMs)} ${event.title}`;
 
   if (size === "M") {
@@ -117,7 +119,7 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
           <Grid size="M" calendar={calendar} now={now} />
         </span>
         <span className="kl-stack kl-gap-8">
-          <span className="kd-w-label">Coming up</span>
+          <span className="kd-w-label">{old ?? "Coming up"}</span>
           {coming.map((event) => (
             <span key={line(event)} className="kl-stack kl-gap-0 kl-most">
               <span className="kd-w-caption kl-accent">{dayLine(calendar, event, now)}</span>
@@ -142,7 +144,7 @@ export function MonthWidget({ size, calendar, core, agenda, now: fixedNow }: Mon
       </span>
       <Grid size="L" calendar={calendar} now={now} busy={busyDays(events)} />
       <span className="kl-stack kl-most">
-        <span className="kd-w-label">Later this month</span>
+        <span className="kd-w-label">{old ? `Later this month. ${old}` : "Later this month"}</span>
         {later.map((event) => (
           <span key={line(event)} className="kl-month-event">
             <span className="kl-stack kl-gap-0">

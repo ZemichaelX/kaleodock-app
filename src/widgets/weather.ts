@@ -4,12 +4,33 @@
 // where the region measures in US units.
 
 import type { IconName } from "../design/icons";
-import type { WeatherBlock, WeatherHour, WeatherView } from "../ipc/bindings";
+import type {
+  CalendarView,
+  WeatherBlock,
+  WeatherHour,
+  WeatherView,
+} from "../ipc/bindings";
+import { shortTimeFormatter } from "../tray/clock";
 
 export interface Place {
   name: string;
   latitude: number;
   longitude: number;
+}
+
+/**
+ * A forecast's hours: "22:00", or "10 PM" on a 12-hour clock, where six times
+ * "10:00 PM" in a row touch. Minutes stay where a time zone has them.
+ */
+export function hourFormatter({
+  locale,
+  hour12,
+}: Pick<CalendarView, "locale" | "hour12">): (date: Date) => string {
+  const time = shortTimeFormatter({ locale, hour12, seconds: false });
+  return (date) =>
+    hour12 && date.getMinutes() === 0
+      ? time(date).replace(/[:.]00(?!\d)/, "")
+      : time(date);
 }
 
 /** Figma's default. */

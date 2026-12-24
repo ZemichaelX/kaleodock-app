@@ -32,6 +32,7 @@ const COMMANDS: &[&str] = &[
     "read_now_playing",
     "press_media_button",
     "read_weather",
+    "weather_back_online",
     "read_agenda",
     "connect_calendar",
     "paste_calendar_link",

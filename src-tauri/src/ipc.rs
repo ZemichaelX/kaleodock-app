@@ -3034,54 +3034,6 @@ async fn read_memory(apps: u32) -> Option<MemoryView> {
     }
 }
 
-/// One hour of MET Norway's forecast. Temperatures in °C.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherHour {
-    /// Start of the hour, ms since 1970.
-    pub time_ms: f64,
-    pub temperature: f64,
-    pub feels: f64,
-    /// MET's symbol code, like `partlycloudy_night`.
-    pub symbol: String,
-    pub rain_mm: f64,
-    /// Chance of rain, 0 to 100, when MET gives one.
-    pub chance: Option<f64>,
-    /// m/s, the hour's mean.
-    pub wind: Option<f64>,
-    /// m/s. MET seldom gives gusts outside the Nordic countries.
-    pub gust: Option<f64>,
-    /// Where the wind comes from: degrees clockwise from north.
-    pub wind_from: Option<f64>,
-    /// The UV index under a clear sky.
-    pub uv: Option<f64>,
-}
-
-/// Six hours of the forecast, further out.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherBlock {
-    pub time_ms: f64,
-    pub min: f64,
-    pub max: f64,
-    pub symbol: String,
-    pub chance: Option<f64>,
-}
-
-/// A place's forecast, and how to show it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "camelCase")]
-pub struct WeatherView {
-    /// The user's region measures in US units.
-    pub fahrenheit: bool,
-    /// When MET last answered, ms since 1970.
-    pub updated_ms: f64,
-    pub hours: Vec<WeatherHour>,
-    pub blocks: Vec<WeatherBlock>,
-    /// Wind in miles an hour (the US and the UK), or else in km/h.
-    pub mph: bool,
-}
-
 /// One event from the user's calendar, as it happens on this PC.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -3123,8 +3075,10 @@ pub enum AgendaReply {
 #[serde(rename_all = "camelCase")]
 pub enum LinkAnswer {
     Connected,
-    /// Not a link, not reached, or no calendar there.
+    /// Not a link, or no calendar there.
     NotLoaded,
+    /// Its server wasn't reached, so nobody can say whether the link is good.
+    NotReached,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one
@@ -3159,6 +3113,12 @@ pub struct AgendaView {
     pub updated_ms: f64,
     /// The last read failed; the events are the ones read before.
     pub failed: bool,
+    /// How that read went.
+    pub health: Option<crate::online::OnlineHealth>,
+    /// When it is read next, ms since 1970.
+    pub next_ms: Option<f64>,
+    /// This PC's clock is wrong, by what a service said.
+    pub clock_wrong: Option<bool>,
     pub events: Vec<AgendaEvent>,
 }
 
@@ -3238,25 +3198,6 @@ pub struct CityView {
     pub country: String,
     pub latitude: f64,
     pub longitude: f64,
-}
-
-/// The forecast for a place, from MET Norway. Goes online only for a
-/// Weather widget, and no more often than MET's answers allow.
-#[tauri::command]
-#[specta::specta]
-async fn read_weather(latitude: f64, longitude: f64) -> Option<WeatherView> {
-    #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(move || crate::weather::read(latitude, longitude))
-            .await
-            .ok()
-            .flatten()
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (latitude, longitude);
-        None
-    }
 }
 
 /// The calendar as it stands; then it follows `AgendaChanged`.
@@ -3974,6 +3915,8 @@ pub struct NudgeView {
     pub every: u32,
     /// Minutes away that start it again.
     pub rest: u32,
+    /// Sounds again after each further `every` without that rest (Stand up).
+    pub again: bool,
     /// Seconds of the pause it asks for, after which it starts over by
     /// itself; 0 waits for the user.
     pub lasts: u32,
@@ -4003,6 +3946,7 @@ fn set_nudge(widget: u32, nudge: Option<NudgeView>) {
     let nudge = nudge.map(|one| crate::local::activity::Nudge {
         every: i64::from(one.every) * 60_000,
         rest: i64::from(one.rest) * 60_000,
+        again: one.again,
         lasts: i64::from(one.lasts) * 1_000,
         from: date(one.from),
         snoozed: one.snoozed.map(|(at, until)| (date(at), date(until))),
@@ -7674,7 +7618,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         read_recycle_bin,
         read_now_playing,
         press_media_button,
-        read_weather,
+        crate::online::weather::read_weather,
+        crate::online::weather::weather_back_online,
         read_agenda,
         read_month,
         connect_calendar,

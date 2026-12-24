@@ -1154,10 +1154,10 @@ UI asks.
   to the front. The slot uses the Figma Attention state's soft accent glow
   and tinted well, with a wider dot, never an outline: a crisp accent line
   is the keyboard focus ring.
-- **Keyboard and screen readers**: Win+Alt+D focuses the dock
-  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; where
-  Windows keeps Win+Alt+D for its clock, Ctrl+Win+Alt+D, and the log says
-  which). Focus lands on the app in front, else the first app; Tab and the
+- **Keyboard and screen readers**: Ctrl+Win+Alt+D focuses the dock,
+  and Win+Alt+D where Windows doesn't keep it for its clock
+  (`kaleo_core::win::hotkey`, `RegisterHotKey` on its own thread; the log
+  says which it got). Focus lands on the app in front, else the first app; Tab and the
   arrow keys move, Enter opens, the menu key or Shift+F10 opens the menu.
   The dock is a landmark named "Kaleo Dock" holding a list named "Apps";
   each app is a button in a list item, named for its app, window count and
