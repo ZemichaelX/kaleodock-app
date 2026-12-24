@@ -309,7 +309,7 @@ describe("Month", () => {
   it("says when the calendar can't be reached yet, rather than that it is empty", async () => {
     show(link(view([], { updatedMs: 0, failed: true })).month);
     await pass();
-    expect(text()).toContain("Calendar not reached. Trying again soon.");
+    expect(text()).toContain("Can’t reach your calendar. Trying again soon.");
     expect(text()).not.toMatch(/No events|Nothing/);
   });
 

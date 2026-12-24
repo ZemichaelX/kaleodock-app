@@ -22,13 +22,14 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
-use crate::apps::{Identity, known_aumid};
+use crate::apps::{Identity, known_aumid, shows_untitled};
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
 pub struct Found {
     pub hwnd: HWND,
     pub identity: Identity,
+    /// Empty when the window has none.
     pub title: String,
     pub minimized: bool,
 }
@@ -143,6 +144,12 @@ pub fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
 /// Whether a top-level window of this class is a pane Windows opens over the
 /// desktop, by the Windows key or a shortcut with it: the key brings the
 /// dock in, so what it opens must not send the dock away.
+/// Whether `hwnd` is one of Windows' own panes (Start, Search, Task view,
+/// quick settings, Widgets) rather than an app.
+pub fn is_shell_pane_window(hwnd: HWND) -> bool {
+    is_shell_pane(class_name(hwnd).as_str())
+}
+
 fn is_shell_pane(class: &str) -> bool {
     matches!(
         class,
@@ -180,16 +187,21 @@ pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, 
         return None;
     }
     let title = window_text(hwnd);
-    if title.is_empty() {
-        return None;
-    }
+    let title = title.trim();
     let identity = identify(hwnd, pid, cache);
+    if title.is_empty() {
+        let class = class_name(hwnd);
+        let has_app = class != "ApplicationFrameWindow" || app_pid(hwnd) != pid;
+        if !shows_untitled(&class, identity.exe.as_deref(), has_app) {
+            return None;
+        }
+    }
     Some((
         pid,
         Found {
             hwnd,
             identity,
-            title,
+            title: title.to_owned(),
             minimized: is_minimized(hwnd),
         },
     ))

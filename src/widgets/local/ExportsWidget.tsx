@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Export, ExportFolder, LocalCore } from "./core";
-import { exportCount, exportSpeed, standing, useExports } from "./exports";
+import { exportCount, exportSpeed, standing, useExports, useFolders } from "./exports";
 import { iconOf, sizeText } from "./files";
 import { Glyph } from "./Glyph";
 import { Chip, ChipButton, Head, Hero, TextButton } from "./parts";
@@ -22,23 +22,6 @@ interface ExportsWidgetProps {
   folders?: readonly ExportFolder[];
   picking?: boolean;
   now?: number;
-}
-
-/** Read again whenever the core has news: `news` changes then. */
-function useFolders(core: Core, news: unknown, fixed: readonly ExportFolder[] | undefined): readonly ExportFolder[] | null {
-  const from = core.exports;
-  const [folders, setFolders] = useState<readonly ExportFolder[] | null>(null);
-  useEffect(() => {
-    if (fixed !== undefined || !from) return undefined;
-    let gone = false;
-    void from.folders().then((next) => {
-      if (!gone) setFolders(next);
-    });
-    return () => {
-      gone = true;
-    };
-  }, [from, news, fixed]);
-  return fixed ?? folders;
 }
 
 /** "Videos", "Videos and Desktop", "Videos, Desktop or 2 more". */
@@ -118,9 +101,20 @@ function Quiet({ size, calendar, core, news, folders: fixed, today, onFolders }:
         <span className="kd-w-label kl-say">{words}</span>
       )}
       <span className="kl-foot">
-        <TextButton icon="folder" onClick={onFolders}>
-          Folders
-        </TextButton>
+        {folders?.length === 0 ? (
+          <TextButton
+            icon="folder"
+            onClick={() => {
+              void core.exports?.addFolder();
+            }}
+          >
+            Choose folder
+          </TextButton>
+        ) : (
+          <TextButton icon="folder" onClick={onFolders}>
+            Folders
+          </TextButton>
+        )}
       </span>
     </div>
   );

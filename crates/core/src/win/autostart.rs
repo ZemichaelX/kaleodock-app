@@ -5,6 +5,12 @@
 //!
 //! The entry starts the dock with [`AT_SIGN_IN_ARG`], so a slow start at
 //! sign-in says nothing (`crate::starting`).
+//!
+//! An uninstall that keeps the settings keeps this one as a note in the
+//! app's folder ([`note_for_reinstall`]), and the first start of a reinstall
+//! puts the entry back ([`after_reinstall`]).
+
+use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
@@ -20,6 +26,9 @@ const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 const APPROVED: PCWSTR =
     w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 const NAME: PCWSTR = w!("Kaleo Dock");
+/// There between an uninstall and the next start, if Kaleo Dock started
+/// with Windows. Empty.
+const NOTE: &str = "start-with-windows";
 
 /// Whether Windows starts Kaleo Dock at sign-in: the entry is there and
 /// the user hasn't turned it off in Windows' settings or Task Manager.
@@ -87,6 +96,33 @@ pub fn bring_up_to_date() -> std::io::Result<()> {
         return Ok(());
     }
     write(&format!("{program} {AT_SIGN_IN_ARG}"))
+}
+
+/// Run by the uninstaller, before it takes the entry away: notes in `dir`
+/// that it was on. One the user turned off, in Kaleo or in Windows, leaves
+/// no note.
+///
+/// # Errors
+/// The note can't be written.
+pub fn note_for_reinstall(dir: &Path) -> std::io::Result<()> {
+    if is_on() {
+        std::fs::write(dir.join(NOTE), "")?;
+    }
+    Ok(())
+}
+
+/// Turns it on again if the uninstall found it on. Says whether it did. The
+/// note is taken first: whatever comes of it, no later start turns on what
+/// the user has turned off since.
+///
+/// # Errors
+/// The note can't be deleted, and nothing was changed; or as [`set`].
+pub fn after_reinstall(dir: &Path) -> std::io::Result<bool> {
+    match std::fs::remove_file(dir.join(NOTE)) {
+        Ok(()) => set(true).map(|()| true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
 }
 
 fn this_program() -> std::io::Result<String> {

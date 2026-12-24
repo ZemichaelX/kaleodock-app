@@ -124,11 +124,15 @@ pub struct WallpaperSettings {
     pub shuffle: bool,
     #[serde(default, skip_serializing_if = "InScenes::is_default")]
     pub in_scenes: InScenes,
-    /// The user was asked ([`InScenes::Ask`]) and hasn't answered: they
-    /// aren't asked again at every Scene. A Scene's that could be put back
-    /// clears it.
+    /// The user was asked ([`InScenes::Ask`]) and hasn't answered. The
+    /// question comes once more, at the next Scene. A Scene's that could be
+    /// put back clears both.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub asked: bool,
+    /// It came once more, and still has no answer: from now on it only
+    /// waits on the pages.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked_twice: bool,
 }
 
 /// What a Scene shows.
@@ -142,11 +146,17 @@ pub enum Shown<'a> {
 impl WallpaperSettings {
     /// What `scene` shows. A pick that can't be kept (a wallpaper an update
     /// took away, a folder that was never chosen) counts as none. None for
-    /// the desktop is what the user has in Windows: Kaleo leaves it.
+    /// the desktop is what the user has in Windows: Kaleo leaves it. One of
+    /// the library's that an update took away from the desktop is the
+    /// desktop's own instead. That alone changes nothing on the screen: the
+    /// desktop's comes up when the user picks it, never by itself.
     #[must_use]
     pub fn shown<'a>(&'a self, library: &'a Library, scene: Scene) -> Option<Shown<'a>> {
         let picked = match self.picks.get(&scene) {
-            Some(Pick::Library(id)) => library.find(id).map(Shown::Library),
+            Some(Pick::Library(id)) => library
+                .find(id)
+                .or_else(|| library.own(scene))
+                .map(Shown::Library),
             Some(Pick::Folder) => self.folder.as_deref().map(Shown::Folder),
             None => None,
         };
@@ -157,17 +167,39 @@ impl WallpaperSettings {
     }
 
     /// What came of a Scene's wallpaper: whether the user is to be asked
-    /// now. Once, not at every Scene until they answer; a Scene that could
-    /// show its own starts that over, for a trouble that comes later.
-    pub fn asks_now(&mut self, shown: back::Shown) -> bool {
+    /// now. A question without an answer comes once more, at the next Scene
+    /// (`next`), whatever the reason: Go back, Turn these keys off, Alt+0,
+    /// its time ran out, or a game hid it. Then it only waits on the pages:
+    /// never a third toast. A Scene that could show its own starts that
+    /// over, for a trouble that comes later.
+    ///
+    /// `seen`: whether a toast would be seen as a new one. Behind a
+    /// full-screen app, or while the first is still up, the second time
+    /// isn't used up.
+    pub fn asks_now(&mut self, shown: back::Shown, next: bool, seen: bool) -> bool {
         match shown {
-            back::Shown::Asks(_) => !std::mem::replace(&mut self.asked, true),
+            back::Shown::Asks(_) if !self.asked => {
+                self.asked = true;
+                seen
+            }
+            back::Shown::Asks(_) if next && seen && !self.asked_twice => {
+                self.asked_twice = true;
+                true
+            }
             back::Shown::Yes => {
                 self.asked = false;
+                self.asked_twice = false;
                 false
             }
-            back::Shown::Theirs | back::Shown::Left => false,
+            back::Shown::Asks(_) | back::Shown::Theirs | back::Shown::Left => false,
         }
+    }
+
+    /// Whether the question still waits for the user's answer. It stays on
+    /// the pages until then, with a Scene on or not.
+    #[must_use]
+    pub fn unanswered(&self) -> bool {
+        self.asked && self.in_scenes == InScenes::Ask
     }
 
     /// Picks for `scene`. Its own first wallpaper is kept as no pick, so a
@@ -223,21 +255,68 @@ mod tests {
         assert_eq!(id(settings.shown(&library, Scene::Focus)), own);
     }
 
+    fn again(settings: &WallpaperSettings) -> WallpaperSettings {
+        serde_json::from_str(&serde_json::to_string(settings).unwrap()).unwrap()
+    }
+
+    /// The same for each way a toast goes without an answer: this knows
+    /// none of them, so none can use the question up.
     #[test]
-    fn the_question_comes_once() {
+    fn a_question_without_an_answer_comes_once_more() {
         use back::{Shown, Trouble};
         let asks = Shown::Asks(Trouble::Spotlight);
         let mut settings = WallpaperSettings::default();
-        assert!(settings.asks_now(asks));
-        assert!(!settings.asks_now(asks));
-        // Nor after a restart, nor once a Scene was left alone.
-        let text = serde_json::to_string(&settings).unwrap();
-        let mut settings: WallpaperSettings = serde_json::from_str(&text).unwrap();
-        assert!(!settings.asks_now(Shown::Left));
-        assert!(!settings.asks_now(asks));
+        assert!(settings.asks_now(asks, true, true));
+        assert!(settings.unanswered());
+        // The same Scene looks again: a restart, or a pick on the pages.
+        let mut settings = again(&settings);
+        assert!(!settings.asks_now(asks, false, true));
+        // The next one, while the toast is still up, and then after it.
+        assert!(!settings.asks_now(asks, true, false));
+        let mut settings = again(&settings);
+        assert!(settings.asks_now(asks, true, true));
+        // Never a third time; the pages have it.
+        let mut settings = again(&settings);
+        for _ in 0..3 {
+            assert!(!settings.asks_now(asks, true, true));
+        }
+        assert!(settings.unanswered());
         // The user had one that could come back since, and now another.
-        assert!(!settings.asks_now(Shown::Yes));
-        assert!(settings.asks_now(asks));
+        assert!(!settings.asks_now(Shown::Left, true, true));
+        assert!(!settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(Shown::Yes, true, true));
+        assert!(!settings.unanswered());
+        assert!(settings.asks_now(asks, true, true));
+        assert!(settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(asks, true, true));
+        // Answered, either way.
+        for answer in [InScenes::Yes, InScenes::No] {
+            settings.in_scenes = answer;
+            assert!(!settings.unanswered(), "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_question_that_a_game_hides_comes_at_the_next_scene_that_shows_it() {
+        use back::{Shown, Trouble};
+        let asks = Shown::Asks(Trouble::FileGone);
+        let mut settings = WallpaperSettings::default();
+        for _ in 0..3 {
+            assert!(!settings.asks_now(asks, true, false));
+            // The pages have it meanwhile.
+            assert!(settings.unanswered());
+        }
+        let mut settings = again(&settings);
+        assert!(settings.asks_now(asks, true, true));
+        assert!(!settings.asks_now(asks, true, true));
+    }
+
+    #[test]
+    fn a_file_from_before_the_second_time_still_reads() {
+        let mut old = serde_json::to_value(WallpaperSettings::default()).unwrap();
+        old["asked"] = true.into();
+        let old: WallpaperSettings = serde_json::from_value(old).unwrap();
+        assert!(old.asked && !old.asked_twice);
     }
 
     #[test]
@@ -253,6 +332,19 @@ mod tests {
             id(settings.shown(&library, Scene::Night)),
             r"folder D:\Walls"
         );
+    }
+
+    #[test]
+    fn a_desktop_pick_that_is_gone_is_the_desktop_s_own() {
+        let (mut settings, library) = (WallpaperSettings::default(), library());
+        settings
+            .picks
+            .insert(Scene::Desktop, Pick::Library("classics/01".into()));
+        let own = library.own(Scene::Desktop).unwrap().id.clone();
+        assert_eq!(id(settings.shown(&library, Scene::Desktop)), own);
+        // A build without wallpapers has none to give.
+        let none = Library::shipped().unwrap();
+        assert_eq!(settings.shown(&none, Scene::Desktop), None);
     }
 
     #[test]

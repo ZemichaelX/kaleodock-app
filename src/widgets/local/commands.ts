@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { isFocusKey, running, load as loadFocus, save as saveFocus, start as startFocus } from "../focus";
 import type { LocalCore } from "./core";
 import type { IconName } from "../../design/icons";
+import { fold } from "../../language/fold";
 import { useQuiet } from "./quiet";
 import { useReading } from "../useReading";
 import { useAsked } from "./useAsked";
@@ -47,7 +48,7 @@ export const ALL_COMMANDS: readonly Command[] = (Object.keys(COMMANDS) as Comman
  * with it come first.
  */
 export function findCommands(query: string): readonly Command[] {
-  const words = (text: string) => text.toLocaleLowerCase().split(/\s+/).filter((word) => word !== "");
+  const words = (text: string) => fold(text).split(/\s+/).filter((word) => word !== "");
   const asked = words(query);
   if (asked.length === 0) return [];
   const has = (text: string) => {
@@ -90,6 +91,8 @@ export interface CommandState {
   /** The next press does it. */
   asks: boolean;
   said: "Done" | "Couldn’t" | null;
+  /** What it is for isn't on this PC. */
+  missing?: boolean;
 }
 
 /** What came of a press: it asks first, Windows took it, or didn't. */
@@ -201,13 +204,18 @@ export function useCommands(core: CommandCore, shown: readonly CommandKey[], fix
       on: on[key] === true,
       asks: said?.key === key && said.words === "ask",
       said: said?.key === key && said.words !== "ask" ? said.words : null,
+      missing: key === "mic" && mic !== null && muted === null,
     }),
     press,
   };
 }
 
+/** The one command that needs something a PC may not have. */
+export const NO_MIC = { name: "No mic", words: "This PC has no microphone." };
+
 /** What a tile is called, for Narrator and as its caption at L. */
-export function commandLabel({ name }: Command, { asks, said }: CommandState): string {
+export function commandLabel({ name }: Command, { asks, said, missing }: CommandState): string {
+  if (missing) return NO_MIC.name;
   if (asks) return "Sure?";
   return said ?? name;
 }

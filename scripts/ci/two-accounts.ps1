@@ -1,0 +1,172 @@
+# KD-176: two people signed in on one PC, both with Kaleo Dock. An installer
+# or uninstaller in one account, elevated (every program is, on this
+# runner), leaves the other account's dock, watchdog and taskbar alone.
+#
+#   1. Programs with Kaleo's names that run as another account in this very
+#      session are not ended either.
+#   2. A second account, really signed in (Remote Desktop to this PC), runs
+#      its own installed dock. The first account installs over its copy and
+#      uninstalls it: the second's programs are the same ones as before.
+#      Then its dock is ended as Task Manager does: its watchdog brings its
+#      taskbar back, so that person was never at risk.
+#
+# The build before the fix fails both: its installer ran `taskkill /F /IM`.
+param(
+    [Parameter(Mandatory)] [string]$Installer
+)
+. $PSScriptRoot/Kaleo.ps1
+
+function Assert([bool]$Condition, [string]$Message) {
+    if (-not $Condition) { throw $Message }
+    Write-Host "  ok   $Message"
+}
+
+$name = 'kaleosecond'
+$password = "Kd!$([guid]::NewGuid().ToString('N').Substring(0, 20))"
+$secret = ConvertTo-SecureString $password -AsPlainText -Force
+$account = "$env:COMPUTERNAME\$name"
+$credential = New-Object System.Management.Automation.PSCredential($account, $secret)
+# A folder both accounts can use.
+$shared = Join-Path $env:PUBLIC 'kaleo-two-accounts'
+$failed = @()
+
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+Assert ([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'this script runs elevated, and so will the installer'
+
+New-LocalUser -Name $name -Password $secret -AccountNeverExpires -PasswordNeverExpires | Out-Null
+Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue # Users
+Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $name # Remote Desktop Users
+New-Item -ItemType Directory -Force $shared | Out-Null
+icacls $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+$setup = Join-Path $shared 'setup.exe'
+Copy-Item $Installer $setup
+
+# The second account's Kaleo programs: id and name, in the order they started.
+function Get-Seconds {
+    @(Get-Process -Name 'kaleo-dock', 'kaleo-watchdog' -IncludeUserName -ErrorAction SilentlyContinue |
+        Where-Object UserName -eq $account | Sort-Object Id)
+}
+function Format-Seconds($Processes) { (@($Processes) | ForEach-Object { "$($_.ProcessName) $($_.Id)" }) -join ', ' }
+
+# Runs one command line in the second account's own session, and waits.
+function Invoke-AsSecond([string]$What, [string]$Command, [int]$TimeoutMs = 120000, [switch]$NoWait) {
+    $script:tasks = 1 + $script:tasks
+    $task = "kaleo-two-accounts-$script:tasks"
+    $script = Join-Path $shared "$task.cmd"
+    $done = Join-Path $shared "$task.done"
+    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`necho %errorlevel%> `"$done`""
+    $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
+    $who = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive
+    Register-ScheduledTask -TaskName $task -Action $action -Principal $who -Force | Out-Null
+    Start-ScheduledTask -TaskName $task
+    if ($NoWait) { return }
+    Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { (Test-Path $done) -and "$(Get-Content $done -Raw)".Trim() } | Out-Null
+    return "$(Get-Content $done -Raw)".Trim()
+}
+
+# What the second account's own watchdog says of its taskbar.
+function Get-SecondsTaskbar {
+    $out = Join-Path $shared 'status.json'
+    Remove-Item $out -ErrorAction SilentlyContinue
+    $null = Invoke-AsSecond 'the second account''s taskbar status' "`"%LOCALAPPDATA%\Kaleo Dock\kaleo-watchdog.exe`" --status > `"$out`""
+    return Get-Content $out -Raw | ConvertFrom-Json
+}
+
+function Invoke-Case([string]$Name, [scriptblock]$Body) {
+    Write-Host "== $Name"
+    try { & $Body; Write-Host "PASS $Name" } catch {
+        $script:failed += $Name
+        Write-Host "::error::FAIL $Name : $($_.Exception.Message)"
+    }
+}
+
+try {
+    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $dock = Find-InstalledDock
+    $null = Start-Dock $dock
+
+    Invoke-Case 'An installer ends no program of another account in this session' {
+        # Any program that runs on will do: Windows' own ping under our names.
+        $stand = @()
+        try {
+            foreach ($as in 'kaleo-dock', 'kaleo-watchdog') {
+                $exe = Join-Path $shared "$as.exe"
+                Copy-Item "$env:SystemRoot\System32\PING.EXE" $exe -Force
+                $stand += Start-Process -FilePath $exe -ArgumentList '-n 900 127.0.0.1' -Credential $credential -WorkingDirectory $shared -WindowStyle Hidden -PassThru
+            }
+            Start-Sleep -Seconds 2
+            Assert (@($stand | Where-Object HasExited).Count -eq 0) 'the other account''s two programs run'
+            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            Assert (@(Get-Process -Name 'kaleo-dock' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -ne $account).Count -eq 0) 'the installer ended this account''s dock'
+            Assert (-not $stand[0].HasExited) 'the other account''s kaleo-dock.exe still runs'
+            Assert (-not $stand[1].HasExited) 'the other account''s kaleo-watchdog.exe still runs'
+            Assert ((Get-TaskbarStatus (Join-Path (Split-Path $dock) 'kaleo-watchdog.exe')).primaryTaskbarVisible -eq $true) 'this account''s taskbar is back'
+        } finally {
+            $stand | Where-Object { $_ -and -not $_.HasExited } | Stop-Process -Force
+        }
+    }
+
+    Invoke-Case 'With a second account signed in, an install and an uninstall leave its dock and taskbar alone' {
+        # Remote Desktop to this very PC, with nothing to click on the way.
+        Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
+        Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0
+        # -Type is known to Set-ItemProperty only with a path of its own,
+        # not through the pipe (run 51553332305): New-ItemProperty, then.
+        if (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE')) { New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Force | Out-Null }
+        New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+        if (-not (Test-Path 'HKCU:\Software\Microsoft\Terminal Server Client')) { New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Out-Null }
+        New-ItemProperty 'HKCU:\Software\Microsoft\Terminal Server Client' -Name AuthenticationLevelOverride -Value 0 -PropertyType DWord -Force | Out-Null
+        Start-Service TermService
+        Wait-Until -TimeoutMs 30000 -What 'Remote Desktop listening' -Condition { @(Get-NetTCPConnection -State Listen -LocalPort 3389 -ErrorAction SilentlyContinue).Count -gt 0 } | Out-Null
+        cmdkey.exe /generic:TERMSRV/127.0.0.2 /user:$account /pass:$password | Out-Null
+        $remote = Start-Process mstsc.exe -ArgumentList '/v:127.0.0.2 /w:1280 /h:800' -PassThru
+        try {
+            Wait-Until -TimeoutMs 150000 -What 'the second account signed in (Remote Desktop to this PC, its own Explorer)' -Condition {
+                @(Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -eq $account).Count -gt 0
+            } | Out-Null
+            $explorer = Get-Process -Name explorer -IncludeUserName | Where-Object UserName -eq $account | Select-Object -First 1
+            $mine = (Get-Process -Id $PID).SessionId
+            Assert ($explorer.SessionId -ne $mine) "the second account has a session of its own ($($explorer.SessionId), this one is $mine)"
+
+            $null = Invoke-AsSecond 'the second account''s install' "`"$setup`" /S" 240000
+            Invoke-AsSecond 'the second account''s dock' 'start "" "%LOCALAPPDATA%\Kaleo Dock\kaleo-dock.exe"' -NoWait
+            Wait-Until -TimeoutMs 90000 -What 'the second account''s dock in place of its taskbar' -Condition {
+                $script:theirs = Get-SecondsTaskbar
+                $script:theirs.appRunning -and $script:theirs.primaryTaskbarVisible -eq $false
+            } | Out-Null
+            # Its helpers (Do Not Disturb, the wallpaper) end by themselves.
+            Start-Sleep -Seconds 5
+            $before = Get-Seconds
+            Assert (@($before | Where-Object ProcessName -eq 'kaleo-dock').Count -eq 1 -and @($before | Where-Object ProcessName -eq 'kaleo-watchdog').Count -ge 1) "the second account's dock and watchdog run ($(Format-Seconds $before))"
+
+            foreach ($step in 'installs over its copy', 'uninstalls') {
+                if ($step -eq 'uninstalls') {
+                    Start-Process -FilePath (Join-Path (Split-Path $dock) 'uninstall.exe') -ArgumentList '/S' -Wait
+                    Wait-Until -TimeoutMs 60000 -What 'this account''s app gone' -Condition { -not (Test-Path $dock) } | Out-Null
+                } else {
+                    $null = Start-Dock $dock
+                    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+                }
+                $gone = @($before | Where-Object { $_.HasExited })
+                Assert ($gone.Count -eq 0) "this account ${step}: the second's dock and watchdog are the same ones ($(Format-Seconds (Get-Seconds)))"
+                $theirs = Get-SecondsTaskbar
+                Assert ($theirs.appRunning -and $theirs.primaryTaskbarVisible -eq $false) "this account ${step}: the second's dock still has its taskbar's place"
+            }
+
+            ($before | Where-Object ProcessName -eq 'kaleo-dock') | Stop-Process -Force
+            Wait-Until -TimeoutMs 30000 -What 'the second account''s taskbar back after its dock was ended' -Condition { (Get-SecondsTaskbar).primaryTaskbarVisible -eq $true } | Out-Null
+            Write-Host '  ok   its dock ended as Task Manager does: its own watchdog brought its taskbar back'
+        } finally {
+            Get-Process -Name 'kaleo-dock', 'kaleo-watchdog' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -eq $account | Stop-Process -Force -ErrorAction SilentlyContinue
+            $session = Get-Process -Name explorer -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -eq $account | Select-Object -First 1
+            if ($session) { logoff.exe $session.SessionId }
+            if (-not $remote.HasExited) { $remote | Stop-Process -Force -ErrorAction SilentlyContinue }
+            cmdkey.exe /delete:TERMSRV/127.0.0.2 | Out-Null
+        }
+    }
+} finally {
+    Get-ScheduledTask -TaskName 'kaleo-two-accounts-*' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false
+    Stop-LeftDocks
+    Remove-LocalUser -Name $name -ErrorAction SilentlyContinue
+}
+if ($failed.Count) { exit 1 }

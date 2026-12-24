@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { pruneSaved, put, useKeeps } from "./saved";
 
 /**
  * A widget's own settings and content, kept in the page's storage on this
@@ -30,15 +31,12 @@ export function load<T>(store: Store<T>, id: number): T {
 const SAVED = "kl-saved";
 
 export function save<T>(store: Store<T>, id: number, value: T): void {
-  try {
-    const key = keyOf(store, id);
-    window.localStorage.setItem(key, JSON.stringify(value));
-    queueMicrotask(() => {
-      window.dispatchEvent(new CustomEvent(SAVED, { detail: key }));
-    });
-  } catch {
-    // Storage full or off: the widget still works, unsaved.
-  }
+  const key = keyOf(store, id);
+  // Not taken, the widget still works, and the core has its copy.
+  if (!put(key, JSON.stringify(value))) return;
+  queueMicrotask(() => {
+    window.dispatchEvent(new CustomEvent(SAVED, { detail: key }));
+  });
 }
 
 /** Calls `hear` with the key of an entry that changed, here or in another page; null when all of them may have. */
@@ -68,22 +66,13 @@ export function settle<T>(store: Store<T>, id: number): void {
 
 /** Forgets what removed widgets kept, so a new widget given an old id starts fresh. */
 export function prune(prefix: string, ids: readonly number[]): void {
-  try {
-    const keep = new Set(ids.map((id) => `${prefix}.${String(id)}`));
-    const gone: string[] = [];
-    for (let at = 0; at < window.localStorage.length; at += 1) {
-      const key = window.localStorage.key(at);
-      if (key?.startsWith(`${prefix}.`) && !keep.has(key)) gone.push(key);
-    }
-    for (const key of gone) window.localStorage.removeItem(key);
-  } catch {
-    // Nothing saved to forget.
-  }
+  pruneSaved(`${prefix}.`, ids);
 }
 
 /** Widget `id`'s entry and a way to change it, given the time of the change. `store` keeps its identity between renders. */
 export function useStore<T>(store: Store<T>, id: number, fixed: T | undefined): [T, (change: (was: T, at: number) => T) => void] {
   const [value, setValue] = useState<T>(() => fixed ?? load(store, id));
+  useKeeps(keyOf(store, id));
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     const key = keyOf(store, id);

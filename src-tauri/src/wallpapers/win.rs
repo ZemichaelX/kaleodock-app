@@ -116,7 +116,7 @@ pub fn start(app: &AppHandle, scene: Scene) {
     if scene == Scene::Desktop {
         show::left_over();
     } else {
-        show::scene(scene);
+        show::still_on(scene);
     }
     let turns = run()
         .as_ref()
@@ -294,6 +294,17 @@ pub fn choose_folder(scene: Scene) {
         Ok(None) => {}
         // Cancel is an error to Windows.
         Err(err) => debug!(%err, "wallpapers: no folder chosen"),
+    }
+}
+
+/// `scene` is on. A pick of the user's that is gone from this PC, after a
+/// reinstall say, is downloaded again; the Scene's own shows until then.
+pub(super) fn again(scene: Scene) {
+    let mut gone = false;
+    with(|desk| gone = desk.again(scene));
+    if gone {
+        info!("wallpapers: the Scene's pick isn't on this PC any more");
+        download();
     }
 }
 

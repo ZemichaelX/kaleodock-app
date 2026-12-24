@@ -176,6 +176,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .spawn(move || {
                 wallpapers::ending();
                 local::sleep::settle();
+                local::saved::settle();
                 local::clips::end();
                 let asked = std::time::Instant::now();
                 tracing::info!(

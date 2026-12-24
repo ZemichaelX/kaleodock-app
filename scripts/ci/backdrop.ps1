@@ -27,11 +27,20 @@ param(
     [string]$ClickLog = '',
     [string]$EventLog = ''
 )
-if ($ClickLog -or $EventLog) {
-    # Physical pixels at every display scale (per-monitor aware, v2).
-    Add-Type -Namespace KaleoCi -Name Dpi -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);'
-    [void][KaleoCi.Dpi]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
-}
+# Physical pixels at every display scale (per-monitor aware, v2), for the
+# logged points and for the window's own place. A process that does not
+# follow the scale is given a smaller screen to live on when the scale
+# goes up: at 125% a 1024 x 768 screen is 819 x 614 to it. Its window can
+# then be at most that plus 20, so putting it back to 1024 x 768 gave
+# 839 x 634 of its own pixels, which are 1049 x 793 real ones: over the
+# dock and past the screen (group 8's glitch watcher, job 159357311811).
+# The thread is set as well, in case the process was already set otherwise.
+Add-Type -Namespace KaleoCi -Name Dpi -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(System.IntPtr value);
+[DllImport("user32.dll")] public static extern System.IntPtr SetThreadDpiAwarenessContext(System.IntPtr value);
+'@
+[void][KaleoCi.Dpi]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
+[void][KaleoCi.Dpi]::SetThreadDpiAwarenessContext([IntPtr]::new(-4))
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 if ($EventLog) {
@@ -172,6 +181,20 @@ $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 # The screen has as many pixels as before, so the place it had is still
 # the work area.
 $form.Add_DpiChanged({ param($source, $change) $change.Cancel = $true })
+# That event only comes to a process that follows each monitor's scale,
+# which this one now is (above). Twice it was not, and the form still grew
+# to 0,0-1049,793: in group 7's run (51529172648) with the event alone,
+# and in group 8's (job 159357311811) with the hold below, which then put
+# back a size the smaller screen could not take. The form does not scale
+# itself with the font either, and whatever still moves or resizes it is
+# undone at once, in real pixels.
+$form.AutoScaleMode = 'None'
+$place = $form.Bounds
+$hold = {
+    if (-not $form.Bounds.Equals($place)) { $form.Bounds = $place }
+}.GetNewClosure()
+$form.Add_SizeChanged($hold)
+$form.Add_LocationChanged($hold)
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 if ($SplitX -ge 0 -and $Right) {
     $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))

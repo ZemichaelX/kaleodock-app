@@ -30,8 +30,8 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
-    spans,
+    Beside, Choices, Due, HeldBack, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, due,
+    look_again_after_ms, meeting_link, on_screen, spans,
 };
 use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
@@ -62,6 +62,8 @@ struct State {
     area: Option<Beside>,
     live: bool,
     fullscreen: bool,
+    /// Held back by the Island's own look at the screen (KD-211).
+    held_back: HeldBack,
     shown: bool,
     /// The window on screen, in physical pixels: left, top, width, height.
     frame: Option<(i32, i32, i32, i32)>,
@@ -843,17 +845,55 @@ fn watch_behind() {
     with(|state| state.behind = watch);
 }
 
+/// Whether an app has the whole screen `hwnd` is on, by Windows' word or
+/// by the look at its windows the dock takes too.
+fn app_fills_screen_of(hwnd: HWND) -> bool {
+    kaleo_core::win::monitor::bounds_for(hwnd)
+        .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).any())
+}
+
+/// An app fills the screen and the dock said nothing of it, so nobody
+/// will say when it has gone: the Island stays away and looks again in a
+/// moment, one look at a time.
+fn look_for_room() {
+    let Some(Some((app, looks))) = with(|state| {
+        let looks = state.held_back.filled()?;
+        Some((state.app.clone()?, looks))
+    }) else {
+        return;
+    };
+    if HeldBack::first(looks) {
+        info!("island: an app fills the screen and the dock heard of none; the Island waits");
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(look_again_after_ms(looks)));
+        let _ = app.run_on_main_thread(|| {
+            with(|state| state.held_back.looked());
+            refresh();
+        });
+    });
+}
+
 /// Shows the window while something is live and no full-screen app is in
 /// front; hides it otherwise. Before it shows, what is behind is read (the
 /// window is hidden, so nothing of the Island is in it), and if that gives
 /// a look the page has not drawn, the page draws it first: the Island
 /// never shows in one tone and turns to another.
 fn refresh() {
-    let Some(Some((hwnd, show, shown))) =
-        with(|state| Some((state.hwnd?, state.live && !state.fullscreen, state.shown)))
+    let Some(Some((hwnd, live, fullscreen, shown))) =
+        with(|state| Some((state.hwnd?, state.live, state.fullscreen, state.shown)))
     else {
         return;
     };
+    // Before the Island comes up it looks at the screen itself where the
+    // dock heard of no full-screen app: nothing of Kaleo's over a game
+    // (KD-211).
+    if live && !shown && due(fullscreen, || app_fills_screen_of(hwnd)) == Due::LookAgain {
+        look_for_room();
+        return;
+    }
+    with(|state| state.held_back.free());
+    let show = live && !fullscreen;
     if show == shown {
         return;
     }

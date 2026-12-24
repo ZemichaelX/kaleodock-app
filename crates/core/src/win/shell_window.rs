@@ -93,6 +93,13 @@ pub enum ShellEvent {
     BandAnswered,
     /// The PC's clock or its time zone was set, by the user or by Windows.
     TimeSet,
+    /// Posted by the dock to itself: look again whether an app has the
+    /// whole screen (KD-211: Windows' notice alone isn't enough).
+    FullscreenLook,
+    /// Told by the window tracker while the dock has stepped back for a
+    /// full-screen app: a window went, hid or gave up the front, so the
+    /// dock looks now whether the app still has the screen.
+    FullscreenStirred,
 }
 
 impl ShellEvent {
@@ -117,6 +124,8 @@ impl ShellEvent {
             Self::TaskbarInFront => 17,
             Self::BandAnswered => 18,
             Self::TimeSet => 19,
+            Self::FullscreenLook => 20,
+            Self::FullscreenStirred => 21,
         }
     }
 
@@ -141,6 +150,8 @@ impl ShellEvent {
             17 => Self::TaskbarInFront,
             18 => Self::BandAnswered,
             19 => Self::TimeSet,
+            20 => Self::FullscreenLook,
+            21 => Self::FullscreenStirred,
             _ => return None,
         })
     }
@@ -445,6 +456,8 @@ mod tests {
             ShellEvent::TaskbarInFront,
             ShellEvent::BandAnswered,
             ShellEvent::TimeSet,
+            ShellEvent::FullscreenLook,
+            ShellEvent::FullscreenStirred,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

@@ -53,10 +53,21 @@ public static class InTheWay {
     public static void Start() { Clock.Restart(); }
     // Since Start: when the dock starts to leave (or come back) and when it
     // has. -1: not within `limit` ms.
+    // What the dock's region was when the last Wait saw it begin: kind
+    // (0 error, 1 empty, 2 one rectangle, 3 more) and box, and whether the
+    // shadow showed. A dock that starts to come in has a region taller than
+    // the strip; anything else is named, not taken for it.
+    public static string Seen = "";
+    public static string Region() {
+        RECT box;
+        int kind = GetWindowRgnBox(Dock, out box);
+        return "region kind " + kind + " box " + box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom + ", shadow " + (ShadowShown() ? "shown" : "hidden");
+    }
     public static double[] Wait(bool leaves, int limit) {
         double began = -1;
+        Seen = "";
         while (Clock.ElapsedMilliseconds < limit) {
-            if (began < 0 && (leaves ? !ShadowShown() : !Strip())) began = Clock.Elapsed.TotalMilliseconds;
+            if (began < 0 && (leaves ? !ShadowShown() : !Strip())) { began = Clock.Elapsed.TotalMilliseconds; Seen = Region(); }
             if (began >= 0 && (leaves ? Strip() : ShadowShown())) return new[] { began, Clock.Elapsed.TotalMilliseconds };
             Thread.Sleep(1);
         }
@@ -133,7 +144,11 @@ function Move-NearDock([IntPtr]$Hwnd, [int]$X) {
 }
 
 # Both windows at the top of the screen, the pointer away, the dock shown.
-function Reset-Desktop {
+# -Settle is for the first reset only: the two windows have just opened
+# where Windows put them, maybe over the dock, which may still be leaving
+# for one when they move away. There the dock gets a few tries within 6 s
+# to be back and calm for 300 ms. Every later reset is strict.
+function Reset-Desktop([switch]$Settle) {
     [void][KaleoCi.Native]::SetCursorPos($awayX, $awayY)
     foreach ($hwnd in $one, $two) {
         # Twice: a minimised window that was maximised comes back maximised
@@ -144,8 +159,22 @@ function Reset-Desktop {
     }
     Move-Window $one 140 40
     Move-Window $two 580 40
+    if ($Settle) {
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $tries = 0
+        while ($clock.ElapsedMilliseconds -lt 6000) {
+            $tries++
+            $back = -not [KaleoCi.InTheWay]::Strip() -and [KaleoCi.InTheWay]::ShadowShown()
+            if ($back -and [KaleoCi.InTheWay]::Stays($false, 300)) {
+                if ($tries -gt 1) { Write-Host "  the dock settled after the windows opened, on try $tries ($($clock.ElapsedMilliseconds) ms)" }
+                return
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        throw "the dock did not settle with nothing in its way within 6 s of the windows opening, $tries tries: $([KaleoCi.InTheWay]::Region())"
+    }
     Wait-Until -TimeoutMs 6000 -What 'the dock back on screen' -Condition { -not [KaleoCi.InTheWay]::Strip() -and [KaleoCi.InTheWay]::ShadowShown() } | Out-Null
-    if (-not [KaleoCi.InTheWay]::Stays($false, 300)) { throw 'the dock did not stay with nothing in its way' }
+    if (-not [KaleoCi.InTheWay]::Stays($false, 300)) { throw "the dock did not stay with nothing in its way: $([KaleoCi.InTheWay]::Region())" }
 }
 
 # Has the first window over the dock and the dock gone.
@@ -157,7 +186,8 @@ function Cover-Dock {
 }
 
 function Assert-Between([double]$Ms, [double]$From, [double]$To, [string]$What) {
-    if ($Ms -lt $From -or $Ms -gt $To) { throw "$What after $([math]::Round($Ms)) ms, not $From to $To" }
+    $seen = [KaleoCi.InTheWay]::Seen
+    if ($Ms -lt $From -or $Ms -gt $To) { throw "$What after $([math]::Round($Ms)) ms, not $From to $To$(if ($seen) { " ($seen then)" })" }
 }
 
 function Assert-Gone([double[]]$Times, [string]$What) {
@@ -254,7 +284,7 @@ try {
     $one = $opened[0].MainWindowHandle
     $two = $opened[1].MainWindowHandle
 
-    Reset-Desktop
+    Reset-Desktop -Settle
     # Its box ends where the dock's begins. The invisible border Windows
     # puts round it reaches over the dock, and must not count.
     Move-Window $one $overX (Get-TopFor $one $glass.Top)

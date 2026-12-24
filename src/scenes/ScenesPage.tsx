@@ -5,7 +5,7 @@ import type { SceneName, ScenesCore, ScenesView } from "./core";
 import { DESKTOP, SCENES, numberOf } from "./core";
 import type { WallpapersCore } from "../wallpapers/core";
 import { WallpaperQuestion } from "../wallpapers/WallpapersPage";
-import { WhenRows, whenText } from "./WhenRows";
+import { type Region, WhenRows, whenText } from "./WhenRows";
 import "./scenes.css";
 
 /** Its key, or why it has none. */
@@ -37,11 +37,13 @@ function SceneRow({
   view,
   scene,
   dark,
+  region,
 }: {
   core: ScenesCore;
   view: ScenesView;
   scene: SceneName | null;
   dark: boolean;
+  region: Region;
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -50,7 +52,7 @@ function SceneRow({
   const name = scene === null ? DESKTOP : SCENES[scene].name;
   const info = view.scenes.find((one) => one.id === scene);
   const quiet = info?.quiet ?? false;
-  const auto = info && whenText(info, view.games);
+  const auto = info && whenText(info, view.games, region);
   const text =
     scene === null
       ? "Your own apps and widgets, with no Scene on."
@@ -137,10 +139,12 @@ export function ScenesPage({
   core,
   wallpapers,
   dark,
+  region,
 }: {
   core: ScenesCore;
   wallpapers: Pick<WallpapersCore, "read" | "listen" | "change">;
   dark: boolean;
+  region: Region;
 }) {
   const view = useCoreValue(core.read, core.listen);
   const asks = useCoreValue(wallpapers.read, wallpapers.listen)?.asks ?? null;
@@ -157,9 +161,9 @@ export function ScenesPage({
       </p>
       <WallpaperQuestion asks={asks} core={wallpapers} />
       <Rows>
-        <SceneRow core={core} view={view} scene={null} dark={dark} />
+        <SceneRow core={core} view={view} scene={null} dark={dark} region={region} />
         {view.scenes.map(({ id }) => (
-          <SceneRow key={id} core={core} view={view} scene={id} dark={dark} />
+          <SceneRow key={id} core={core} view={view} scene={id} dark={dark} region={region} />
         ))}
         <ToggleRow
           title="Scene shortcuts"

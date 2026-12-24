@@ -92,7 +92,7 @@ describe("Recently played", () => {
 
   it("says how it fills while it is empty", () => {
     render(<PlayedWidget size="S" core={{}} played={{ tracks: [], times: [] }} now={NOW} />);
-    expect(text()).toContain("Music you listen to shows up here when it ends.");
+    expect(text()).toContain("Music shows up here when it ends.");
   });
 
   it("tells how long ago, and only counts today", () => {
