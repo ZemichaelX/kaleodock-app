@@ -159,4 +159,21 @@ Names, order and focus from real pages and the browser's accessibility tree. I c
 - **The wallpapers in a dark system theme, with Prism, Frost and Solid, and on a real graphics chip.**
 - **What the Lead or the lanes pushed after 16:35 UTC,** and #46's newest commits (074a91c0), which I haven't read.
 
+## ADDED AT 17:05 UTC: LANE 5'S OTHER TWO PRs
+These rows replace "NOT YET" for KD-283, 284 and 292 in part A. No new bugs.
+
+| Bug | Commit | Verdict | Proof |
+| --- | --- | --- | --- |
+| KD-283 | [#334](https://github.com/ZemichaelX/kaleodock-app/pull/334) 620fa03b | **Right by the code, not judged on Windows** | An update asks for room and free files before the dock closes. The copying is a silent second run, so a failure is exit code 2 and no box. 30 update tests and 40 Settings tests pass here |
+| KD-284 | #334 | **Right by the code, not judged on Windows** | By hand the same check says how many MB are missing, or which file is held, and the page stays. If a copy fails, the old files go back and the dock starts again |
+| KD-292 | [#335](https://github.com/ZemichaelX/kaleodock-app/pull/335) f599f0d9 | **Right by the code, not judged on Windows** | The toast waits until no app has had the whole screen for 4 seconds, and is saved as said only once it shows. Go back and Not for games do what they say. 69 Scene tests pass here |
+
+**For the Lead: #334 merges into the landing without a conflict, but then the type check fails.** `SettingsWindow.test.tsx` has two update views without the new `refusal: null` (they come with #279). I merged #333, #334 and #335 onto cd6a8a6d to see it. Apart from that, 148 page tests and 173 core tests of these parts pass together.
+
+**Two decisions of lane 5 beyond the ruling on KD-292.** Both look sensible to me:
+- If the game is already closed, the toast says "Game was on while you played", with Not for games alone.
+- The first Scene brought by an app or a time says why once too, with Go back and Not by itself.
+
+**Suggestion:** these toasts carry the license key's icon. The Scene's own would fit better.
+
 REPORT READY - ROUND 2H
