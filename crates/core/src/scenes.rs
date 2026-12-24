@@ -42,6 +42,9 @@ pub enum SceneId {
     Create,
 }
 
+/// The mode with no Scene on.
+pub const DESKTOP_MODE: &str = "desktop";
+
 impl SceneId {
     /// In the order of their keys, Alt+1 to Alt+7.
     pub const ALL: [Self; 7] = [
@@ -64,6 +67,21 @@ impl SceneId {
             Self::Night => "Night",
             Self::Code => "Code",
             Self::Create => "Create",
+        }
+    }
+
+    /// Its mode in Figma, `data-scene` on a page and in the glass's list of
+    /// texts. The Desktop's is [`DESKTOP_MODE`].
+    #[must_use]
+    pub const fn mode(self) -> &'static str {
+        match self {
+            Self::Focus => "focus",
+            Self::Game => "game",
+            Self::Stream => "stream",
+            Self::Chill => "chill",
+            Self::Night => "night",
+            Self::Code => "code",
+            Self::Create => "create",
         }
     }
 

@@ -36,6 +36,7 @@ use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::TaskbarState;
 use kaleo_core::win::appbar::AppBar;
+use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::RehideHook;
 use kaleo_core::win::shadow::ShadowWindow;
@@ -239,9 +240,14 @@ struct DockController {
     clipped: Option<Clip>,
     /// "Hide the dock automatically": whether the dock is away now.
     autohide: AutoHide,
+    /// The watch for a window over the dock, while the choice is "When a
+    /// window is in the way" and the dock has taken over.
+    in_the_way: Option<InTheWay>,
     /// The glass sliding out or back in, until the UI says it has arrived.
     slide: Slide,
     slide_count: u64,
+    /// A change of screen edge under way.
+    edge_change: Option<EdgeChange>,
     /// What held the dock on screen at the last hide check, so each hold
     /// is logged once.
     holding: Option<&'static str>,
@@ -290,6 +296,23 @@ enum Clip {
     Whole,
     /// These, in the window's own pixels.
     Parts(Vec<Rect>),
+    /// Nothing that shows: one clear pixel, so the page still paints.
+    Veil,
+}
+
+/// The dock going to another screen edge ("Position" in Settings), in the
+/// order it goes. The page slides the glass on the dock's 240 ms curve
+/// while `DockPlacement.changing` is true (Figma "Dock - placement").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EdgeChange {
+    /// The glass slides off past the old edge, toward this one.
+    Leaving(Edge),
+    /// The window is at the new edge, showing nothing, until the page has
+    /// drawn the glass away past that edge and said so, or this timeout
+    /// token runs out.
+    Moved(u64),
+    /// The glass slides in from the new edge.
+    Arriving,
 }
 
 /// What the page draws beyond the glass, into the room for magnified
@@ -352,18 +375,27 @@ pub fn hide_mode() -> DockHide {
     hide
 }
 
+/// What "Hide the dock automatically" in the dock's menu sets when clicked:
+/// Never if the dock hides now, by either choice, else the user's last
+/// choice (KD-068). Main thread.
+pub fn toggled_hide() -> DockHide {
+    let mut hide = DockHide::Always;
+    with_dock(|dock| hide = dock.toggled_hide());
+    hide
+}
+
 /// "Hide the dock automatically" from the dock's menu: applied at once and
 /// saved to settings.json, keeping everything else in it.
 pub fn save_hide(app: &AppHandle, hide: DockHide) {
     let _ = app.run_on_main_thread(move || {
         with_dock(|dock| {
             let mut settings = dock.settings;
-            settings.hide = hide;
+            settings.set_hide(hide);
             dock.apply_settings(settings);
         });
     });
     crate::settings_write::change("dock: hide", move |settings| {
-        settings.dock.hide = hide;
+        settings.dock.set_hide(hide);
     });
 }
 
@@ -519,7 +551,7 @@ pub fn start(
         appbar: None,
         rehide: None,
         shadow: create_shadow(),
-        edge: Edge::Bottom,
+        edge: settings.edge,
         settings,
         placed: None,
         area: None,
@@ -536,7 +568,9 @@ pub fn start(
         raised: Raised::default(),
         clipped: None,
         autohide: AutoHide::new(settings.hide),
+        in_the_way: None,
         slide: Slide::Still,
+        edge_change: None,
         slide_count: 0,
         holding: None,
     }));
@@ -765,6 +799,7 @@ impl DockController {
         // the band once the taskbar is gone.
         self.place();
         self.auto_hide(Event::Arrived);
+        self.watch_in_the_way();
         crate::shortcut::take_keys(&self.app);
         true
     }
@@ -979,9 +1014,10 @@ impl DockController {
         let appbar = self
             .appbar
             .get_or_insert_with(|| AppBar::register(self.hwnd, APPBAR_CALLBACK));
-        // A dock that hides itself floats and reserves nothing, so windows
-        // keep their size when it comes and goes.
-        let hides = self.settings.hide == DockHide::Always;
+        // A dock that hides itself, by either choice, floats and reserves
+        // nothing, so windows keep their size when it comes and goes
+        // (KD-067: "When a window is in the way" kept its room).
+        let hides = self.settings.hide != DockHide::Never;
         let layout = DockLayout::new(
             self.settings.size,
             self.settings.reserve_space && !hides,
@@ -1047,6 +1083,9 @@ impl DockController {
             "dock placed"
         );
         self.placed = Some(placed);
+        if let Some(watch) = &self.in_the_way {
+            watch.set_glass(placed.glass);
+        }
         // The window was moved: give it its clip again, whatever it had.
         self.clipped = None;
         self.apply_reach();
@@ -1069,7 +1108,7 @@ impl DockController {
     fn tell_area(&mut self, area: Rect, placed: &Placed) {
         self.area = Some(area);
         crate::widgets::area_changed(area, placed.scale);
-        crate::island::area_changed(area, placed.glass, placed.scale);
+        crate::island::area_changed(area, placed.glass, self.edge, placed.monitor, placed.scale);
         crate::notifications::area_changed(area, placed.glass, placed.scale);
     }
 
@@ -1126,8 +1165,14 @@ impl DockController {
         // A hidden dock comes straight to its new place as it slides back.
         let gap_only = settings.size == self.settings.size && !self.autohide.hidden();
         info!(?settings, "dock settings changed");
+        let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
+        self.watch_in_the_way();
+        if edge_changed {
+            self.change_edge(settings.edge);
+            return;
+        }
         let from = self
             .placed
             .filter(|_| gap_only && self.arrival != Arrival::Hidden && !self.fullscreen);
@@ -1183,6 +1228,9 @@ impl DockController {
         let window = self.window_for(&placed);
         self.move_window(window);
         self.placed = Some(placed);
+        if let Some(watch) = &self.in_the_way {
+            watch.set_glass(placed.glass);
+        }
         // The window was moved: give it its clip again, whatever it had.
         self.clipped = None;
         self.apply_reach();
@@ -1212,7 +1260,13 @@ impl DockController {
         if crate::bench::no_clip() {
             return Clip::Whole;
         }
-        if self.autohide.hidden() && !matches!(self.slide, Slide::Out(_)) {
+        if matches!(self.edge_change, Some(EdgeChange::Moved(_))) {
+            return Clip::Veil;
+        }
+        if self.autohide.hidden()
+            && self.edge_change.is_none()
+            && !matches!(self.slide, Slide::Out(_))
+        {
             let window = self.window_for(placed);
             return Clip::Parts(vec![edge_strip(
                 window.width(),
@@ -1246,6 +1300,7 @@ impl DockController {
         match &hit {
             Clip::Whole => kaleo_core::win::popup::clip(self.hwnd, None),
             Clip::Parts(parts) => kaleo_core::win::popup::clip_parts(self.hwnd, parts),
+            Clip::Veil => kaleo_core::win::popup::veil(self.hwnd),
         }
         self.clipped = Some(hit);
     }
@@ -1282,7 +1337,12 @@ impl DockController {
                 move_px: travel,
                 window_width_px: px(window.width()),
                 window_height_px: px(window.height()),
-                hidden: self.autohide.hidden(),
+                hidden: match self.edge_change {
+                    Some(EdgeChange::Leaving(_) | EdgeChange::Moved(_)) => true,
+                    Some(EdgeChange::Arriving) => false,
+                    None => self.autohide.hidden(),
+                },
+                changing: self.edge_change.is_some(),
             },
         );
     }
@@ -1323,7 +1383,7 @@ impl DockController {
             glass.width(),
             glass.height(),
             placed.scale,
-            crate::tone::current().is_dark(),
+            crate::tone::dock().is_dark(),
         );
         match shadow.update(spec, glass) {
             Ok(Some(redraw)) => info!(
@@ -1350,6 +1410,7 @@ impl DockController {
             && self.moving.is_none()
             && !self.autohide.hidden()
             && self.slide == Slide::Still
+            && self.edge_change.is_none()
             && !theme::high_contrast()
         {
             shadow.show_below(self.hwnd);
@@ -1373,6 +1434,7 @@ impl DockController {
             Clip::Parts(parts) => parts
                 .iter()
                 .any(|part| part.offset(window.left, window.top).contains(x, y)),
+            Clip::Veil => false,
         }
     }
 
@@ -1388,18 +1450,64 @@ impl DockController {
             Action::ArmHide(timer) => self.arm(timer, true),
             Action::Reveal(then) => {
                 let why = match event {
+                    Event::RestCheck { .. } if self.settings.hide == DockHide::InTheWay => {
+                        "edge rest or nothing in the way"
+                    }
                     Event::RestCheck { .. } => "edge rest",
                     Event::Shortcut => "shortcut",
                     _ => "setting",
                 };
                 info!("dock: revealed ({why})");
-                self.slide(false);
+                // A dock changing edge comes in on its own.
+                if self.edge_change.is_none() {
+                    self.slide(false);
+                }
                 if let Some(timer) = then {
                     self.arm(timer, true);
                 }
             }
+            // It slides away once it is on its new edge.
+            Action::Hide if self.edge_change.is_some() => {}
             Action::Hide => self.slide(true),
         }
+    }
+
+    /// Starts the watch for a window in the way when the choice is that and
+    /// the dock has taken over; ends it for any other choice. Its answers
+    /// come back on the main thread as [`Event::Overlap`].
+    fn watch_in_the_way(&mut self) {
+        let wanted = self.settings.hide == DockHide::InTheWay && self.arrival == Arrival::TookOver;
+        if !wanted {
+            if self.in_the_way.take().is_some() {
+                info!("dock: the in-the-way watch ended");
+            }
+            return;
+        }
+        if self.in_the_way.is_some() {
+            return;
+        }
+        let Some(placed) = self.placed else {
+            return;
+        };
+        let app = self.app.clone();
+        let notify = move |over: bool| {
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| dock.auto_hide(Event::Overlap(over)));
+            });
+        };
+        match InTheWay::start(placed.glass, notify) {
+            Ok(watch) => {
+                info!("dock: the in-the-way watch started");
+                self.in_the_way = Some(watch);
+            }
+            Err(err) => warn!(%err, "dock: no in-the-way watch; the dock stays"),
+        }
+    }
+
+    /// The hiding choice the menu's row sets: Never if it hides now, else
+    /// the user's last choice, which settings.json keeps (KD-068).
+    const fn toggled_hide(&self) -> DockHide {
+        self.settings.toggled_hide()
     }
 
     /// Arms a one-shot check: the hide check (`hide`) or the reveal's rest
@@ -1513,6 +1621,11 @@ impl DockController {
     /// `None`) or its timeout `token` runs out: hidden, only the strip at
     /// the edge is left; back in, the shadow returns.
     fn end_slide(&mut self, hidden: bool, token: Option<u64>) {
+        if hidden && token.is_none() && matches!(self.edge_change, Some(EdgeChange::Moved(_))) {
+            // The page has drawn the glass away past the new edge.
+            self.arrive(None);
+            return;
+        }
         let current = match self.slide {
             Slide::Out(current) if hidden => current,
             Slide::In(current) if !hidden => current,
@@ -1526,11 +1639,96 @@ impl DockController {
         }
         self.slide = Slide::Still;
         if hidden {
+            if let Some(EdgeChange::Leaving(to)) = self.edge_change {
+                self.move_to_edge(to);
+                return;
+            }
             self.apply_reach();
             info!("dock: hidden");
         } else {
+            if self.edge_change == Some(EdgeChange::Arriving) {
+                self.edge_change = None;
+                info!(edge = ?self.edge, "dock: on its new edge");
+                if let Some(placed) = self.placed {
+                    self.publish(&placed, self.window_for(&placed), 0);
+                }
+                if self.autohide.hidden() {
+                    // Hidden while it came: it goes now.
+                    self.slide(true);
+                    return;
+                }
+                self.apply_reach();
+            }
             self.show_shadow();
         }
+    }
+
+    /// Takes the dock to `to` ("Position" in Settings). On screen it slides
+    /// off the old edge and in from the new one; otherwise (not shown yet,
+    /// hidden, under a full-screen app, mid-move) it is simply placed there,
+    /// and a hidden dock comes back on the new edge.
+    fn change_edge(&mut self, to: Edge) {
+        crate::menu::close_now();
+        crate::panel::close_now();
+        match self.edge_change {
+            Some(EdgeChange::Leaving(_)) => {
+                info!(?to, "dock: changing edge, now to another");
+                self.edge_change = Some(EdgeChange::Leaving(to));
+                return;
+            }
+            Some(EdgeChange::Moved(_)) => {
+                info!(?to, "dock: changing edge, now to another");
+                self.edge = to;
+                self.place();
+                return;
+            }
+            Some(EdgeChange::Arriving) | None => {}
+        }
+        let slides = self.arrival == Arrival::TookOver
+            && self.placed.is_some()
+            && self.moving.is_none()
+            && !self.fullscreen
+            && !self.autohide.hidden();
+        info!(from = ?self.edge, ?to, slides, "dock: changing edge");
+        if !slides {
+            self.edge_change = None;
+            self.edge = to;
+            self.place();
+            return;
+        }
+        self.edge_change = Some(EdgeChange::Leaving(to));
+        self.slide(true);
+    }
+
+    /// The glass is off the old edge: the window goes to `to`, showing
+    /// nothing until the page has drawn the glass away past it.
+    fn move_to_edge(&mut self, to: Edge) {
+        self.edge = to;
+        self.slide_count += 1;
+        let token = self.slide_count;
+        self.edge_change = Some(EdgeChange::Moved(token));
+        self.place();
+        let app = self.app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(SLIDE_TIMEOUT).await;
+            let _ = app.run_on_main_thread(move || with_dock(|dock| dock.arrive(Some(token))));
+        });
+    }
+
+    /// The window is on the new edge and the glass drawn away past it:
+    /// it slides in.
+    fn arrive(&mut self, token: Option<u64>) {
+        let Some(EdgeChange::Moved(current)) = self.edge_change else {
+            return;
+        };
+        if token.is_some_and(|token| token != current) {
+            return;
+        }
+        if token.is_some() {
+            warn!("the dock UI did not say it was ready on its new edge in time");
+        }
+        self.edge_change = Some(EdgeChange::Arriving);
+        self.slide(false);
     }
 }
 

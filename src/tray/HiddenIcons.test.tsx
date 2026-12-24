@@ -5,9 +5,9 @@ import type { MirroredIcon } from "../ipc/core";
 import { fakeIconCore } from "../test/fakeIcons";
 import { HiddenIcons, hiddenCaption } from "./HiddenIcons";
 
-const steam: MirroredIcon = { id: 3, name: "Steam", picture: "data:image/png;base64,AAAA", hidden: false };
-const slack: MirroredIcon = { id: 5, name: "Slack\n2 new messages", picture: null, hidden: true };
-const obs: MirroredIcon = { id: 6, name: "OBS", picture: null, hidden: true };
+const steam: MirroredIcon = { id: 3, name: "Steam", picture: "data:image/png;base64,AAAA", hidden: false, behind: false };
+const slack: MirroredIcon = { id: 5, name: "Slack\n2 new messages", picture: null, hidden: true, behind: false };
+const obs: MirroredIcon = { id: 6, name: "OBS", picture: null, hidden: true, behind: false };
 
 async function mounted(icons: MirroredIcon[]) {
   const fake = fakeIconCore(icons);
@@ -26,6 +26,21 @@ describe("Hidden icons", () => {
     expect(names).toEqual(["Slack, 2 new messages", "OBS"]);
     expect(screen.getByText("2")).toBeTruthy();
     expect(screen.getByText("Drag an icon onto the dock to pin it")).toBeTruthy();
+  });
+
+  it("has the icons the dock has no room for first, and hides one dropped here after them (KD-084)", async () => {
+    const zoom: MirroredIcon = { ...steam, id: 8, name: "Zoom", behind: true };
+    const { core, emitDrag } = await mounted([steam, zoom, slack, obs]);
+    const grid = screen.getByRole("group", { name: "Hidden icons" });
+    const names = [...grid.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"));
+    expect(names).toEqual(["Zoom", "Slack, 2 new messages", "OBS"]);
+    expect(screen.getByText("3")).toBeTruthy();
+    // Over its second well: the first of the hidden ones.
+    act(() => {
+      emitDrag({ id: 3, window: "hidden", x: 60, y: 0 });
+    });
+    expect(core.iconDropSlot).toHaveBeenLastCalledWith({ hidden: true, index: 0 });
+    expect([...grid.children].map((cell) => cell.className)).toEqual(["hidden-icon", "hidden-place", "hidden-icon", "hidden-icon"]);
   });
 
   it("forwards a click and the right button to the app", async () => {

@@ -13,7 +13,7 @@
 mod act;
 #[cfg(windows)]
 mod found;
-mod pins;
+pub mod pins;
 #[cfg(windows)]
 mod recent;
 

@@ -1,4 +1,6 @@
+import { useRef } from "react";
 import { Icon } from "../design/Icon";
+import { useFirstFocus, useFocusAfterRemoval } from "./focus";
 import { SOURCE_ICON, type Group, type ItemKey, type ListView, type Source } from "./types";
 import "./notifications.css";
 
@@ -20,6 +22,11 @@ export interface ListActions {
   openSettings: () => void;
   /** Opens Windows' page with the notification access switch. */
   openAccess: () => void;
+}
+
+/** A group's name in the list: Kaleo's source, or the Windows app. */
+function groupKey(group: Pick<Group, "app" | "source">): string {
+  return `${group.source ?? "windows"}.${group.app}`;
 }
 
 function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
@@ -64,11 +71,49 @@ function GroupCard({ group, actions }: { group: Group; actions: ListActions }) {
   );
 }
 
-export function NotificationList({ view, actions }: { view: ListView; actions: ListActions }) {
-  const { setQuiet } = actions;
+export function NotificationList({
+  view,
+  actions: asked,
+  inPanel = false,
+  takeFocus = false,
+}: {
+  view: ListView;
+  actions: ListActions;
+  /** Drawn inside the tray's panel, which is the dialog: the list is then a group in it. */
+  inPanel?: boolean;
+  /** Opened from the keyboard and on screen: the first control takes the focus. */
+  takeFocus?: boolean;
+}) {
+  const { setQuiet } = asked;
   const empty = view.groups.length === 0;
+  const root = useRef<HTMLDivElement>(null);
+  // The list is drawn only once there is something to draw: it is there.
+  useFirstFocus(root, takeFocus, true);
+
+  // A dismissed group takes its X with it, and the X had the focus. It
+  // goes to the X of the group that takes its place, or to the first
+  // control when no group is left: never to the page.
+  const taken = useFocusAfterRemoval(root, view.groups.map(groupKey), ".note-close");
+  const actions: ListActions = {
+    ...asked,
+    dismissGroup: (group) => {
+      taken(groupKey(group));
+      asked.dismissGroup(group);
+    },
+    clearAll: () => {
+      taken(null);
+      asked.clearAll();
+    },
+  };
   return (
-    <div className="note-list kd-glass" role="dialog" aria-label="Notifications">
+    <div
+      ref={root}
+      className="note-list kd-glass"
+      role={inPanel ? "group" : "dialog"}
+      aria-label="Notifications"
+      // Never a tab stop; only where the focus rests when nothing else can take it.
+      tabIndex={-1}
+    >
       <div className="note-head">
         <h2 className="note-heading">Notifications</h2>
         <span className="note-quiet-label" id="note-quiet">
@@ -110,13 +155,15 @@ export function NotificationList({ view, actions }: { view: ListView; actions: L
           </button>
         </div>
       ) : null}
-      {view.groups.map((group) => (
-        <GroupCard
-          key={`${group.source ?? "windows"}.${group.app}`}
-          group={group}
-          actions={actions}
-        />
-      ))}
+      {empty ? null : (
+        // Only the groups scroll, newest first: the heading and the
+        // switch above and the two actions below stay in place.
+        <div className="note-groups">
+          {view.groups.map((group) => (
+            <GroupCard key={groupKey(group)} group={group} actions={actions} />
+          ))}
+        </div>
+      )}
       {empty && view.access === "allowed" ? (
         <div className="note-empty">
           <Icon name="bell" size={16} />

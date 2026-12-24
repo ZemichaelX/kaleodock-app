@@ -2,6 +2,8 @@ import { useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Usage } from "./core";
 import { Bar, Chip, Head, Tabs } from "./parts";
+import { useUnread } from "./unread";
+import { Unread } from "./UnreadFace";
 import type { AppTime } from "./usage";
 import { hoursText, todayTimes, useUsage, weekTimes } from "./usage";
 import { MINUTE, timeText } from "./when";
@@ -9,8 +11,9 @@ import { MINUTE, timeText } from "./when";
 interface ScreenTimeWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "readUsage">;
+  core: Pick<LocalCore, "readUsage" | "unread">;
   /** For tests and the design shots. */
+  unread?: boolean;
   usage?: Usage;
   span?: Span;
   now?: number;
@@ -50,9 +53,12 @@ function Rows({ apps }: { apps: readonly AppTime[] }) {
  * Screen time (Figma 101:739): how long apps were in front today. The core
  * counts while the widget is out, and keeps it on this PC only.
  */
-export function ScreenTimeWidget({ size, calendar, core, usage: fixed, span: fixedSpan, now: fixedNow }: ScreenTimeWidgetProps) {
+export function ScreenTimeWidget({ size, calendar, core, usage: fixed, unread: fixedUnread, span: fixedSpan, now: fixedNow }: ScreenTimeWidgetProps) {
   const { usage, now } = useUsage(core, fixed, fixedNow);
   const [span, setSpan] = useState<Span>(fixedSpan ?? "today");
+  const unread = useUnread(core, "usage", usage, fixedUnread);
+  if (unread) return <Unread list="usage" size={size} icon="monitor" title="Screen time" />;
+
   const hour = (ms: number) => timeText(calendar, ms);
   const week = size === "L" && span === "week";
   const times = usage && (week ? weekTimes(usage, now, calendar.locale, calendar.firstDay) : todayTimes(usage, now, calendar.locale, hour, WORDS[size]));

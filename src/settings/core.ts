@@ -3,9 +3,11 @@
 // (src/ipc/core.ts fills this in).
 import type { LibraryCore } from "../library/core";
 import type { ScenesCore } from "../scenes/core";
-import type { LicenseLink, LicenseView } from "../ipc/bindings";
+import type { FreeOutcome, LicenseLink, LicenseView } from "../ipc/bindings";
 
-export type HideChoice = "never" | "always";
+export type HideChoice = "never" | "always" | "inTheWay";
+/** The screen edge the dock is on. */
+export type EdgeChoice = "bottom" | "top" | "left" | "right";
 export type SizeChoice = "s" | "m" | "l";
 export type GlassChoice = "clear" | "prism" | "frost" | "solid";
 /** "windows" is Match Windows. */
@@ -16,6 +18,8 @@ export interface SettingsView {
   /** The tone the user asked for, or the one picked from what is behind the window as it opened. */
   dark: boolean;
   hide: HideChoice;
+  /** "Position". */
+  edge: EdgeChoice;
   size: SizeChoice;
   /** "Keep windows clear of the dock". */
   reserve: boolean;
@@ -33,6 +37,7 @@ export interface SettingsView {
 /** One setting and its new value. */
 export type SettingChange =
   | { hide: HideChoice }
+  | { edge: EdgeChoice }
   | { size: SizeChoice }
   | { reserve: boolean }
   | { seconds: boolean }
@@ -73,8 +78,11 @@ export interface SettingsCore {
   copyDiagnostics: () => void;
   /** As in the dock's menu: the taskbar comes back. */
   quit: () => void;
-  /** Opens an email to support with the versions in it. Sends nothing. */
-  writeFeedback: () => void;
+  /** Opens an email to support with the versions in it. Sends nothing.
+   * Says whether a mail app answered. */
+  writeFeedback: () => Promise<boolean>;
+  /** Puts support's address on the clipboard. */
+  copyAddress: () => void;
   library: LibraryCore;
   scenes: ScenesCore;
   update: {
@@ -89,7 +97,7 @@ export interface SettingsCore {
     listen: (next: (view: LicenseView) => void) => Promise<() => void>;
     /** Opens the license window, where a key is typed. */
     enterKey: () => void;
-    free: () => Promise<boolean>;
+    free: () => Promise<FreeOutcome>;
     open: (link: LicenseLink) => void;
   };
 }
