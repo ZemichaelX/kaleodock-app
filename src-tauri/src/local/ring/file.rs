@@ -107,12 +107,15 @@ fn due(value: Value, read: &mut Read) -> Option<Due> {
         *read = Read::Damaged;
         String::new()
     };
+    // One an older version kept has none.
+    let wall = value.remove("wall").and_then(|wall| wall.as_i64());
     more(&value, read);
     Some(Due {
         at,
         widget,
         id,
         name,
+        wall,
     })
 }
 
@@ -150,12 +153,17 @@ mod tests {
             widget,
             id: 1,
             name: name.to_owned(),
+            wall: None,
         }
     }
 
     fn kept() -> Kept {
+        let by_the_clock = Due {
+            wall: Some(3_605_000),
+            ..due(5_000, 1, "Tåg \"missed\":[")
+        };
         Kept {
-            coming: vec![due(5_000, 1, "Tåg \"missed\":["), due(6_000, 2, "Two")],
+            coming: vec![by_the_clock, due(6_000, 2, "Two")],
             missed: vec![due(1_000, 3, "Three")],
         }
     }
@@ -215,6 +223,13 @@ mod tests {
             understand(br#"{"coming":7,"missed":[{"at":1000,"widget":3,"id":1,"name":"Three"}]}"#);
         assert_eq!((kept.coming.len(), kept.missed.len()), (0, 1));
         assert_eq!(read, Read::Damaged);
+    }
+
+    #[test]
+    fn an_alarm_an_older_version_kept_is_whole() {
+        let old = br#"{"coming":[{"at":5000,"widget":1,"id":1,"name":"One"}],"missed":[]}"#;
+        let (kept, read) = understand(old);
+        assert_eq!((kept.coming[0].wall, read), (None, Read::Whole));
     }
 
     #[test]

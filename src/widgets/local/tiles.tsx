@@ -12,7 +12,7 @@ import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HOURS, standingHours, useUse } from "./activity";
-import { alarmStore, comingRings, ringingNow } from "./alarms";
+import { comingRings, ringingNow, useAlarms } from "./alarms";
 import { convert as recode, guess, length } from "./base64";
 import { STAND, breakDay, breakStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
@@ -51,7 +51,7 @@ import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
 import { dayMonth, daysBetween, longDay, midnight, spanText, timeText, untilMinute } from "./when";
-import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
+import { aheadText, timeFormatter, zoneTime } from "./zones";
 import { screenName, useScreens } from "./screens";
 import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
@@ -89,6 +89,7 @@ import { ShelfDockTile } from "../../shelf/ShelfDockTile";
 import { NO_SHELF } from "../../shelf/shelfCore";
 import type { PanelOpener } from "../../ipc/core";
 import "./tiles.css";
+import { homeZone } from "../../zone/dates";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
 export type Frame = (tile: {
@@ -189,9 +190,9 @@ function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
 }
 
 function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
-  const [alarms] = useStore(alarmStore, id, undefined);
   useAnswers(id, core.alarm);
   const now = useTick("minute", fixedNow);
+  const [alarms] = useAlarms(id, now);
   const ringing = ringingNow(alarms, now);
   if (ringing) {
     return frame({
