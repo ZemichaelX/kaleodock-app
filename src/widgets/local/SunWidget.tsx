@@ -130,7 +130,7 @@ export function SunWidget({ size, calendar, search, takeKeyboard, home: fixedHom
       <div className="kl" data-size="M">
         {head(title)}
         <span className="kl-foot kl-sun-m">
-          <span className="kl-stack kl-gap-8">
+          <span className="kl-stack">
             <Time {...at} look="display-l" />
             <span className="kd-w-label">{other ? `${other[0]} ${timeText(calendar, other[1])}` : home.name}</span>
           </span>

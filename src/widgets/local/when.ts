@@ -26,9 +26,12 @@ export function written(locale: string, options: Intl.DateTimeFormatOptions, ms:
   return format(locale, options).format(ms).replace(/^(\p{L}+\.?), /u, "$1 ");
 }
 
-export const shortDay = (locale: string, ms: number) => written(locale, { weekday: "short", day: "numeric", month: "short" }, ms);
-export const longDay = (locale: string, ms: number) => written(locale, { weekday: "long", day: "numeric", month: "long" }, ms);
-export const dayMonth = (locale: string, ms: number) => written(locale, { day: "numeric", month: "short" }, ms);
+/** The year too, for a date a year or more from `now`: without it, it reads as one of these months. */
+const far = (ms: number, now: number): Intl.DateTimeFormatOptions => (Math.abs(ms - now) >= 364 * DAY ? { year: "numeric" } : {});
+
+export const shortDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "short", day: "numeric", month: "short", ...far(ms, now) }, ms);
+export const longDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "long", day: "numeric", month: "long", ...far(ms, now) }, ms);
+export const dayMonth = (locale: string, ms: number, now = ms) => written(locale, { day: "numeric", month: "short", ...far(ms, now) }, ms);
 export const weekday = (locale: string, ms: number, width: "narrow" | "short" | "long" = "long") => written(locale, { weekday: width }, ms);
 
 type Clock = Pick<CalendarView, "locale" | "hour12">;

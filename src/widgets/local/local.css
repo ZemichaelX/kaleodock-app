@@ -103,6 +103,12 @@
   min-width: 0;
 }
 
+/* A button is no wider than the lines beside it. */
+.kl-stack > .kl-plain.kl-stack,
+.kl-plain.kl-stack > .kl-title {
+  max-width: 100%;
+}
+
 .kl-stack.kl-stack-12 {
   gap: 12px;
 }
@@ -175,6 +181,14 @@
 .kl-calc:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
+}
+
+/* Rows with room of their own at the sides, in a list that cuts at its edge. */
+.kl-found .kl-choice:focus-visible,
+.kl-nets > .kl-net:focus-visible,
+.kl-found-row[data-small]:focus-visible,
+.kl-scroll .kl-unpin:focus-visible {
+  outline-offset: -2px;
 }
 
 /* Buttons */
@@ -729,8 +743,14 @@ input.kl-amount {
   user-select: text;
 }
 
-.kl-amount:focus {
-  box-shadow: 0 2px 0 var(--kd-accent-mark);
+/* Fields without a box of their own: the ring stands around the words. */
+input.kl-amount:focus,
+textarea.kl-words:focus,
+.kl-item input:focus {
+  position: relative;
+  border-radius: 4px;
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: 2px;
 }
 
 /* A field isn't trimmed to its capitals as figures are, so it takes their
@@ -756,7 +776,7 @@ input.kl-amount[class*="kd-w-display"] {
   flex: 1 0 0;
   flex-direction: column;
   align-items: flex-start;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
   padding: 8px 12px;
 }
@@ -778,7 +798,7 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-convert-l > .kl-recent {
   align-items: stretch;
   gap: 0;
-  margin-block-start: -8px;
+  margin-block-start: -12px;
 }
 
 .kl-foot {
@@ -872,7 +892,11 @@ input.kl-amount[class*="kd-w-display"] {
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 12px 8px 8px;
+  padding: 10px 8px;
+}
+
+.kl-trio:not([data-above]) > .kl-well {
+  gap: 4px;
 }
 
 .kl-trio[data-above] > .kl-well {
@@ -1146,6 +1170,11 @@ input.kl-amount[class*="kd-w-display"] {
   gap: 12px;
 }
 
+/* The path is 16 under the header. */
+.kl-sun-l > .kl-head {
+  margin-block-end: 4px;
+}
+
 .kl-sun-none {
   height: 148px;
   flex: none;
@@ -1233,7 +1262,9 @@ input.kl-amount[class*="kd-w-display"] {
 
 .kl-two {
   display: -webkit-box;
+  max-width: 100%;
   overflow: hidden;
+  overflow-wrap: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
@@ -1257,6 +1288,16 @@ input.kl-amount[class*="kd-w-display"] {
   overflow: hidden auto;
   scrollbar-color: var(--kd-ink-tertiary) transparent;
   scrollbar-width: thin;
+}
+
+/* A list cuts what reaches past it: 4 around it is the room for the ring of
+   a row or a button at its edge. A well has room of its own. */
+.kl .kl-scroll:not(.kl-well),
+.kl .kl-device-many,
+.kl .kl-mixer {
+  margin: -4px;
+  padding: 4px;
+  scroll-padding: 4px;
 }
 
 .kl-area {
@@ -1584,7 +1625,7 @@ button.kl-sticky:focus-visible {
 }
 
 .kl-day-block.kl-day-big {
-  gap: 8px;
+  gap: 4px;
   width: 96px;
   height: 96px;
   border-radius: 11px;
@@ -1892,7 +1933,8 @@ button.kl-sticky:focus-visible {
 }
 
 .kl-code:has(.kl-code-input:focus) {
-  box-shadow: inset 0 0 0 2px var(--kd-accent-mark);
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
 }
 
 /* 32 px buttons in a 16 px header don't push the body down. */
@@ -2480,6 +2522,7 @@ button.kl-swatch:focus-visible {
 .kl-two-lines {
   display: -webkit-box;
   overflow: hidden;
+  overflow-wrap: break-word;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   white-space: normal;
@@ -2535,10 +2578,11 @@ button.kl-swatch:focus-visible {
   align-items: stretch;
 }
 
-/* More than three devices scroll in their own space. */
+/* More than three devices scroll in their own space, four whole rows of it. */
 .kl-device-many {
+  flex: none;
   overflow-y: auto;
-  max-height: 176px;
+  max-height: 220px;
   scrollbar-width: thin;
 }
 
@@ -2575,8 +2619,14 @@ button.kl-swatch:focus-visible {
   padding-inline: 8px;
 }
 
+.kl[data-size="M"] .kl-ears {
+  padding-inline: 12px;
+}
+
+/* Grey, and still easy to see: 3 to 1 or more. */
 [data-away] .kl-ring-part {
-  opacity: 0.4;
+  opacity: 0.8;
+  stroke: var(--kd-ink-tertiary);
 }
 
 [data-away] > .kl-digits {
@@ -2731,6 +2781,7 @@ button.kl-swatch:focus-visible {
 
 .kl-health > .kl-stack:first-child {
   flex: none;
+  align-self: flex-end;
   width: 132px;
 }
 
@@ -2838,7 +2889,8 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-month-m > .kl-stack {
-  overflow: hidden;
+  overflow: clip;
+  overflow-clip-margin: 4px;
 }
 
 .kl.kl-month-l[data-size="L"] {
@@ -2932,6 +2984,15 @@ button.kl-swatch:focus-visible {
   gap: 12px;
 }
 
+/* Its lines are taller than their capitals: 8 to the names around it. */
+.kl-song-l .kl-two-high {
+  margin-block: -5px;
+}
+
+.kl-song-l ~ .kl-loudness > .kd-icon {
+  color: var(--kd-ink-secondary);
+}
+
 .kl-song > .kl-stack > * {
   max-width: 100%;
 }
@@ -2969,6 +3030,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-stack.kl-place {
+  overflow: visible;
   align-items: stretch;
 }
 
@@ -3488,6 +3550,10 @@ button.kl-swatch:focus-visible {
   height: 30px;
 }
 
+.kl-file:not([data-tile]) > .kl-plain > .kd-icon {
+  color: var(--kd-ink-secondary);
+}
+
 .kl-file-tile {
   display: inline-flex;
   flex: none;
@@ -3520,12 +3586,13 @@ button.kl-swatch:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* Rows 20 high for the pointer, their lines 8 apart and 12 under the header. */
 .kl-recents {
   display: flex;
-  flex: 1 0 0;
+  flex: none;
   flex-direction: column;
-  justify-content: center;
-  gap: 8px;
+  gap: 4px;
+  margin-block-start: -2px;
 }
 
 .kl-recents > .kl-plain {
@@ -3537,6 +3604,10 @@ button.kl-swatch:focus-visible {
 
 .kl-recents .kl-cut {
   flex: 1 1 0;
+}
+
+.kl-recents .kd-icon {
+  color: var(--kd-accent-text);
 }
 
 .kl-pins {
@@ -3662,7 +3733,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -3670,18 +3741,13 @@ button.kl-swatch:focus-visible {
 .kl-launch > .kl-cut {
   max-width: calc(100% + 8px);
   margin-inline: -4px;
-  color: var(--kd-ink-primary);
+  color: var(--kd-ink-secondary);
 }
 
 /* An app's name may be as long as it likes: it keeps its distance. */
 .kl-launch-app > .kl-cut {
   max-width: 100%;
   margin-inline: 0;
-  color: var(--kd-ink-secondary);
-}
-
-.kl-launch.kl-launch-app {
-  gap: 4px;
 }
 
 .kl-launch-tile {
@@ -3803,8 +3869,6 @@ button.kl-swatch:focus-visible {
 /* Room at both sides for a small row's look, which the scrolling would cut. */
 .kl-founds {
   gap: 8px;
-  margin-inline: -4px;
-  padding-inline: 4px;
 }
 
 .kl-found-part {

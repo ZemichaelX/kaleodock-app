@@ -68,7 +68,7 @@ function WeekTile({ calendar, frame, now }: TileProps) {
     label: week,
     children: (
       <>
-        <Icon name="calendar-week" />
+        <Icon name="calendar-week" className="dock-w-icon" />
         <Fit figure={week} />
       </>
     ),

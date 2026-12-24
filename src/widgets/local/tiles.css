@@ -70,6 +70,7 @@
 /* Mini player's three buttons, each a target of its own. */
 .kl-tile-plays {
   display: flex;
+  margin-inline: -4px;
 }
 
 /* On a side dock they stand in a column, and a palette's strip is as wide
