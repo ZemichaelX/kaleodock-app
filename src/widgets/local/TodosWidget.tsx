@@ -197,7 +197,7 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
     return (
       <div className="kl" data-size={size}>
         {title("To-dos")}
-        <span className="kd-w-title kl-say">Nothing to do yet</span>
+        <span className="kd-w-title kl-say">No to-dos yet</span>
         <span className="kl-foot kl-actions">
           <TextButton icon="add" onClick={add}>
             Add a to-do
@@ -284,7 +284,7 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
       </span>
       <span className="kl-scroll kl-todo-list" role="list">
         {list.map((todo) => row(todo, "full"))}
-        {list.length === 0 ? <span className="kd-w-body kl-quiet">{all.length === 0 ? "Nothing to do yet. Add the first one below." : "Nothing for today"}</span> : null}
+        {list.length === 0 ? <span className="kd-w-body kl-quiet">{all.length === 0 ? "No to-dos yet. Add the first one below." : "Nothing for today"}</span> : null}
       </span>
       <QuickAdd
         now={now}

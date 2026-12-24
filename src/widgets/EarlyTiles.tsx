@@ -123,11 +123,11 @@ function BatteryTile({ core, frame }: TileProps) {
   const box = useBattery(core.readBattery, undefined);
   if (!box?.battery) {
     return frame({
-      label: box ? "No battery in this PC" : "Battery, not known",
+      label: box ? "This PC has no battery" : "Battery, not known",
       children: (
         <>
           <Icon name="battery" />
-          <Figure value="–" />
+          {box ? <Fit figure="No battery" short={["None"]} /> : <Figure value="–" />}
         </>
       ),
     });

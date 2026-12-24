@@ -86,14 +86,14 @@ describe("Battery", () => {
 
   it("a PC without a battery says so", async () => {
     const { findByText } = render(<BatteryWidget size="M" calendar={gb} read={never} openSaver={vi.fn()} />);
-    expect(await findByText("No battery")).toBeTruthy();
+    expect(await findByText("This PC has no battery.")).toBeTruthy();
   });
 
   it("waits quietly before the first reading", () => {
     const pending = () => new Promise<null>(() => undefined);
     const { container } = render(<BatteryWidget size="S" calendar={gb} read={pending} openSaver={vi.fn()} />);
     expect(container.querySelector("[data-waiting]")).toBeTruthy();
-    expect(container.textContent).not.toContain("No battery");
+    expect(container.textContent).not.toContain("no battery");
   });
 
   it("words each state as Windows would", () => {

@@ -71,7 +71,7 @@ import type { WaveBox } from "./wave";
 import { Swatch } from "./Swatch";
 import { usePicks } from "./usePicks";
 import { AppIcon } from "./AppIcon";
-import { commandOf, commandStore, useCommands } from "./commands";
+import { NO_MIC, commandOf, commandStore, useCommands } from "./commands";
 import { launchStore, shownApps, useApps } from "./launcher";
 import { CANT_READ, CANT_READ_LABEL, useUnread } from "./unread";
 import { hoursText, todayTimes, useUsage } from "./usage";
@@ -84,12 +84,15 @@ import { sizeWords } from "./ruler";
 import { NotificationsTile } from "../../notifications/NotificationsTile";
 import { UNREAD } from "../../notifications/widgetCore";
 import { useHeard } from "./useHeard";
-import { exportCount, exportSpeed, standing, useExports } from "./exports";
+import { exportCount, exportSpeed, standing, useExports, useFolders } from "./exports";
 import { ShelfDockTile } from "../../shelf/ShelfDockTile";
 import { NO_SHELF } from "../../shelf/shelfCore";
 import type { PanelOpener } from "../../ipc/core";
+import { useOpenApp } from "./openApp";
 import "./tiles.css";
 import { homeZone } from "../../zone/dates";
+
+const NO_BLUETOOTH = "This PC has no Bluetooth";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
 export type Frame = (tile: {
@@ -215,7 +218,9 @@ function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
 
 function SunTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const now = useTick("minute", fixedNow);
-  const { spot } = useHome(core.searchCities, undefined);
+  const { name, spot } = useHome(core.searchCities, undefined);
+  // Picked in the widget: the dock has no field to type a city in.
+  if (name === null) return frame({ label: "Sunrise and sunset. Set your city on the desktop widget", children: <Shown icon="sunrise" figure="No city yet" short={["None"]} /> });
   const next = spot ? nextSun(now, spot) : null;
   const time = next ? timeText(calendar, next.at) : "None";
   const word = next?.kind === "set" ? "Sunset" : "Sunrise";
@@ -274,8 +279,8 @@ function TodosTile({ frame, now: fixedNow }: TileProps) {
   const now = useTick(saved.length > 0 ? "minute" : null, fixedNow);
   const list = kept(saved, now);
   const left = undone(list).length;
-  const figure = list.length === 0 ? "No to-dos" : left === 0 ? "All done" : `${String(left)} left`;
-  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" accent figure={figure} /> });
+  const figure = list.length === 0 ? "No to-dos yet" : left === 0 ? "All done" : `${String(left)} left`;
+  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" accent figure={figure} short={[list.length === 0 ? "None" : "Done"]} /> });
 }
 
 function NoteTile({ frame }: TileProps) {
@@ -295,8 +300,8 @@ function NoteTile({ frame }: TileProps) {
 
 function StickyTile({ id, frame }: TileProps) {
   const [notes] = useStore(stickyStore, id, undefined);
-  const figure = notes.length === 0 ? "No notes" : notes.length === 1 ? "1 note" : `${String(notes.length)} notes`;
-  return frame({ label: `Sticky notes, ${figure}`, children: <Shown icon="note" figure={figure} /> });
+  const figure = notes.length === 0 ? "No notes yet" : notes.length === 1 ? "1 note" : `${String(notes.length)} notes`;
+  return frame({ label: `Sticky notes, ${figure}`, children: <Shown icon="note" figure={figure} short={["None"]} /> });
 }
 
 function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
@@ -476,8 +481,8 @@ function ContrastTile({ id, frame }: TileProps) {
 function BrightnessTile({ core, frame }: TileProps) {
   const [view] = useScreens(core, undefined);
   const main = view?.screens[0];
-  const figure = main ? `${String(main.percent)}%` : "–";
-  return frame({ label: main ? `Brightness, ${screenName(main)}, ${figure}` : "Brightness, not known", children: <Shown icon="sun" figure={figure} /> });
+  const figure = main ? `${String(main.percent)}%` : view ? "Can’t dim" : "–";
+  return frame({ label: main ? `Brightness, ${screenName(main)}, ${figure}` : view ? "This screen can’t be dimmed from here" : "Brightness, not known", children: <Shown icon="sun" figure={figure} short={["None"]} /> });
 }
 
 function WarmTile({ calendar, core, frame, now: fixedNow }: TileProps) {
@@ -507,7 +512,7 @@ function UptimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 function NetworkTile({ calendar, core, frame }: TileProps) {
   const links = useLinks(core, null, undefined);
   const link = links?.find(({ main }) => main) ?? links?.[0];
-  if (!link) return frame({ label: links ? "Network, not connected" : "Network, not known", children: <Shown icon="download" figure="–" /> });
+  if (!link) return frame({ label: links ? "Network, this PC is offline" : "Network, not known", children: <Shown icon="download" figure={links ? "Offline" : "–"} short={["None"]} /> });
   const { down, up } = speedNow(link);
   const { figure, unit } = speedParts(calendar.locale, down, true);
   return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up`, children: <Shown icon="download" accent figure={`${figure} ${unit}`} /> });
@@ -518,6 +523,8 @@ function WifiTile({ core, frame }: TileProps) {
   const link = useLinks(core, null, undefined)?.find(({ wireless }) => wireless);
   const words = wifiWords(radios, link);
   const on = radios?.wifi === "on";
+  // Nothing to choose from.
+  if (radios?.wifi === null) return frame({ label: "This PC has no Wi-Fi", children: <Shown icon="wifi-off" figure={words} short={["None"]} /> });
   return frame({
     label: `Wi-Fi, ${words.toLowerCase() === words || link ? words : words.toLowerCase()}. Choose a network`,
     onPress: () => {
@@ -531,38 +538,45 @@ function BluetoothTile({ core, frame }: TileProps) {
   const [radios] = useRadios(core, undefined);
   const connected = useDevices(core, undefined)?.devices.filter((device) => device.connected).length ?? 0;
   const on = radios?.bluetooth === "on";
+  if (radios?.bluetooth === null) return frame({ label: NO_BLUETOOTH, children: <Shown icon="bluetooth-off" figure="No Bluetooth" short={["None"]} /> });
   return frame({
-    label: radios?.bluetooth === null ? "This PC has no Bluetooth. Open its settings" : `Bluetooth ${on ? `on, ${String(connected)} connected` : "off"}. Open its settings`,
+    label: `Bluetooth ${on ? `on, ${String(connected)} connected` : "off"}. Open its settings`,
     onPress: () => {
       core.openSettings?.("bluetooth");
     },
-    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : radios?.bluetooth === null ? "No Bluetooth" : "Off"} short={["None"]} />,
+    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : "Off"} />,
   });
 }
 
 function HeadphonesTile({ core, frame }: TileProps) {
-  const main = headphonesOf(useDevices(core, undefined))?.[0];
+  const list = headphonesOf(useDevices(core, undefined));
+  const main = list?.[0];
   const battery = main?.connected ? main.battery : null;
-  const figure = battery === null ? "–" : `${String(battery)}%`;
-  return frame({ label: main ? `${main.name}, ${battery === null ? (main.connected ? "battery not known" : "not connected") : figure}` : "No headphones", children: <Shown icon="headphones" figure={figure} /> });
+  const figure = battery !== null ? `${String(battery)}%` : !list ? "–" : !main ? "No headphones" : main.connected ? "Connected" : "Not connected";
+  return frame({ label: main ? `${main.name}, ${battery === null ? (main.connected ? "battery not known" : "not connected") : figure}` : "No headphones", children: <Shown icon="headphones" figure={figure} short={[main?.connected ? "On" : "None"]} /> });
 }
 
 function ControllerTile({ core, frame }: TileProps) {
   const read = useDevices(core, undefined);
   const main = read ? padsOf(read)[0] : undefined;
-  return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main?.figure ?? "–"} /> });
+  return frame({ label: main ? `${main.name}, ${main.share === null ? main.by.toLowerCase() : main.figure}` : "No controller connected", children: <Shown icon="gamepad" figure={main ? (main.figure === "–" ? main.by : main.figure) : read ? "No controller" : "–"} short={[main ? "On" : "None"]} /> });
 }
 
 function GpuTile({ core, frame }: TileProps) {
-  const card = useGpu(core, false, undefined)?.card;
-  const figure = card ? `${String(card.load)}%` : "–";
-  return frame({ label: card ? `Graphics card, load ${figure}` : "Graphics card, not known", children: <Shown icon="cpu" figure={figure} words="GPU" /> });
+  const gpu = useGpu(core, false, undefined);
+  const card = gpu?.card;
+  const figure = card ? `${String(card.load)}%` : gpu ? "No GPU" : "–";
+  return frame({ label: card ? `Graphics card, load ${figure}` : gpu ? "This PC has no graphics card" : "Graphics card, not known", children: <Shown icon="cpu" figure={figure} short={["None"]} words={card ? "GPU" : undefined} /> });
 }
 
 function GpuHeatTile({ core, frame }: TileProps) {
-  const card = useGpu(core, false, undefined)?.card;
-  const figure = heatText(card?.heat ?? null);
-  return frame({ label: `Graphics card, ${figure === "–" ? "temperature not known" : figure}`, children: <Shown icon="temperature" figure={figure} words="GPU" /> });
+  const gpu = useGpu(core, false, undefined);
+  const heat = gpu?.card?.heat ?? null;
+  const figure = heat !== null ? heatText(heat) : !gpu ? "–" : !gpu.card ? "No GPU" : gpu.card.resting ? "Resting" : "Not shared";
+  return frame({
+    label: `Graphics card, ${heat !== null ? figure : gpu?.card?.resting ? "resting" : "temperature not shared with Windows"}`,
+    children: <Shown icon="temperature" figure={figure} short={[gpu?.card?.resting ? "Rests" : "None"]} words={heat === null ? undefined : "GPU"} />,
+  });
 }
 
 function DiskTile({ calendar, core, frame }: TileProps) {
@@ -573,8 +587,8 @@ function DiskTile({ calendar, core, frame }: TileProps) {
 
 function BatteryHealthTile({ id, core, frame }: TileProps) {
   const read = useCapacity(core, id, undefined);
-  const figure = read?.battery ? `${String(read.battery.health)}%` : "–";
-  return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "No battery in this PC" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} words="health" /> });
+  const figure = read?.battery ? `${String(read.battery.health)}%` : read ? "No battery" : "–";
+  return frame({ label: read?.battery ? `Battery health ${figure}, ${wearOf(read.battery.health).word.toLowerCase()}` : read ? "This PC has no battery" : "Battery health, not known", children: <Shown icon="battery-full" figure={figure} short={["None"]} words={read?.battery ? "health" : undefined} /> });
 }
 
 /** A tile that is a line of words, cut when it is long. */
@@ -617,7 +631,15 @@ function WordTile({ frame, now: fixedNow }: TileProps) {
 /** The cover, and the three buttons; the tile itself has no press. */
 function PlayerTile({ core, frame }: TileProps) {
   const view = usePlaying(core, undefined);
-  const cover = view?.art ?? view?.appIcon;
+  const music = useOpenApp(core.apps, "music");
+  if (!view) {
+    return frame({
+      label: `Mini player, ${music.missing ?? `nothing playing${music.open ? ". Open a music app" : ""}`}`,
+      ...(music.open && { onPress: music.open }),
+      children: <Line icon="music" line={music.missing ? "No music app" : "Nothing playing"} short={["Music"]} />,
+    });
+  }
+  const cover = view.art ?? view.appIcon;
   const button = (name: "previous" | "playPause" | "next", icon: GlyphName, label: string, able: boolean) => (
     <button
       type="button"
@@ -633,14 +655,14 @@ function PlayerTile({ core, frame }: TileProps) {
     </button>
   );
   return frame({
-    label: view ? `Mini player, ${view.title}, ${view.artist}` : "Mini player, nothing playing",
+    label: `Mini player, ${view.title}, ${view.artist}`,
     children: (
       <>
         {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Face name="music" />}
         <span className="kl-tile-plays" data-side="body">
-          {button("previous", "previous", "Previous", view?.controls.previous ?? false)}
-          {button("playPause", view?.playing ? "pause" : "play", view?.playing ? "Pause" : "Play", view?.controls.toggle ?? false)}
-          {button("next", "next", "Next", view?.controls.next ?? false)}
+          {button("previous", "previous", "Previous", view.controls.previous)}
+          {button("playPause", view.playing ? "pause" : "play", view.playing ? "Pause" : "Play", view.controls.toggle)}
+          {button("next", "next", "Next", view.controls.next)}
         </span>
       </>
     ),
@@ -649,7 +671,7 @@ function PlayerTile({ core, frame }: TileProps) {
 
 function VolumeTile({ core, frame }: TileProps) {
   const { level, set, mute } = useVolume(core, undefined);
-  if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="–" /> });
+  if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="No speakers" short={["None"]} /> });
   return frame({
     label: `Volume, ${volumeText(level)}. ${level.muted ? "Unmute" : "Mute"}`,
     onPress: () => {
@@ -719,12 +741,14 @@ const TILE_WAVE: WaveBox = { wide: 36, high: 20, bars: 9, thick: 2.2 };
 
 function WaveTile({ core, frame }: TileProps) {
   const view = usePlaying(core, undefined);
+  const music = useOpenApp(core.apps, "music");
   return frame({
-    label: view ? `Waveform, ${view.title}, ${view.artist}` : "Waveform, nothing playing",
+    label: view ? `Waveform, ${view.title}, ${view.artist}` : `Waveform, ${music.missing ?? `nothing playing${music.open ? ". Open a music app" : ""}`}`,
+    ...(!view && music.open && { onPress: music.open }),
     children: (
       <>
         <Wave core={core} on={view?.playing ?? false} box={TILE_WAVE} />
-        <span className="kl-tile-song">{view ? view.title : "Nothing playing"}</span>
+        <span className="kl-tile-song">{view ? view.title : music.missing ? "No music app" : "Nothing playing"}</span>
       </>
     ),
   });
@@ -790,7 +814,7 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const { games, now } = useGames(core, undefined, fixedNow);
   const session = lastSession(games, now);
-  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game" /> });
+  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game open" short={["None"]} /> });
   const played = session.to - session.from;
   return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
 }
@@ -802,7 +826,8 @@ function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const game = games?.games.find(({ id }) => id === games.playing) ?? games?.games[0];
   // A wide picture says nothing this small: Steam's own icon stands in.
   const art = useArt(core, game?.store === "steam" ? "steam" : game?.id);
-  if (!games || !game) return frame({ label: "Game library, no games found", children: <Shown icon="gamepad" figure="No games" /> });
+  if (!games) return frame({ label: "Game library", children: <Shown icon="gamepad" figure="–" /> });
+  if (!game) return frame({ label: "Game library, no games yet", children: <Shown icon="gamepad" figure="No games yet" short={["None"]} /> });
   const words = gameWords(calendar.locale, games, game, now, starting === game.id, unread);
   return frame({
     label: `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words}`,
@@ -883,13 +908,22 @@ function PinnedTile({ core, frame }: TileProps) {
   if (unread) return frame({ label: `Pinned files, ${CANT_READ_LABEL}`, children: <Shown icon="pin" figure={CANT_READ} /> });
   const count = files?.files.length ?? 0;
   const figure = count === 1 ? "1 file" : `${String(count)} files`;
+  if (files && count === 0) {
+    return frame({
+      label: "Pinned files. Pin a file",
+      onPress: () => {
+        core.files?.pick();
+      },
+      children: <Shown icon="pin" figure="Pin a file" short={["Pin"]} />,
+    });
+  }
   return frame({ label: `Pinned files, ${figure}`, children: <Shown icon="pin" figure={figure} /> });
 }
 
 function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const now = useTick("minute", fixedNow);
   const [last] = useFiles(core, "recent", undefined)?.files ?? [];
-  if (!last) return frame({ label: "Recent files, nothing opened yet", children: <Shown icon="history" figure="No files" /> });
+  if (!last) return frame({ label: "Recent files, no files yet", children: <Shown icon="history" figure="No files yet" short={["None"]} /> });
   return frame({
     label: `Recent files. Open ${last.name}, ${dayOrTime(calendar, last.at, now)}`,
     onPress: () => {
@@ -967,15 +1001,16 @@ function CommandsTile({ id, core, frame }: TileProps) {
           .slice(0, BUTTONS)
           .map(commandOf)
           .map(({ key, name, icon }) => {
-            const { on, asks, said } = state(key);
+            const { on, asks, said, missing } = state(key);
             return (
               <button
                 key={key}
                 type="button"
                 className="dock-w-play kl-tile-play kl-tile-launch"
-                aria-label={asks ? "Empty the Recycle Bin for good? Press again" : name}
+                aria-label={missing ? NO_MIC.words : asks ? "Empty the Recycle Bin for good? Press again" : name}
+                disabled={missing}
                 aria-pressed={on || undefined}
-                title={asks ? "Press again to empty the Recycle Bin for good" : name}
+                title={missing ? NO_MIC.words : asks ? "Press again to empty the Recycle Bin for good" : name}
                 onClick={(event) => {
                   event.stopPropagation();
                   void press(key);
@@ -1000,10 +1035,21 @@ function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 }
 
 function GitTile({ id, core, frame }: TileProps) {
-  const [{ folder }] = useStore(repoStore, id, undefined);
+  const [{ folder }, follow] = useStore(repoStore, id, undefined);
   const repo = useRepo(core, folder, undefined);
   const [copied, copy] = useCopied(core.copyText);
-  if (!repo) return frame({ label: "Git branch, no folder chosen", children: <Shown icon="branch" figure="No project" short={["None"]} /> });
+  if (folder === null) {
+    return frame({
+      label: "Git branch. Choose a project’s folder",
+      onPress: () => {
+        void core.git?.pick().then((picked) => {
+          if (picked !== null) follow(() => ({ folder: picked }));
+        });
+      },
+      children: <Shown icon="branch" figure="Choose folder" short={["Pick"]} />,
+    });
+  }
+  if (!repo) return frame({ label: "Git branch, no Git project in that folder", children: <Shown icon="branch" figure="No project" short={["None"]} /> });
   const { ahead = 0, behind = 0 } = repo.apart ?? {};
   const words = ahead > 0 ? `+${String(ahead)}` : behind > 0 ? `−${String(behind)}` : null;
   return frame({
@@ -1025,7 +1071,7 @@ function GitTile({ id, core, frame }: TileProps) {
 function DevServersTile({ core, frame }: TileProps) {
   const running = devServers(usePorts(core, undefined) ?? []);
   const first = running.find(({ kind }) => kind === "web") ?? running[0];
-  if (!first) return frame({ label: "Dev servers, none running", children: <Shown icon="server" figure="None" /> });
+  if (!first) return frame({ label: "Dev servers, none running", children: <Shown icon="server" figure="None running" short={["None"]} /> });
   const port = String(first.port);
   const words = `Dev servers, ${String(running.length)} running, ${nameOf(first)} on port ${port}`;
   return frame({
@@ -1058,6 +1104,7 @@ function PortsTile({ core, frame }: TileProps) {
 function ClaudeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const use = useClaude(core, undefined);
   const now = useTick(use?.block ? "minute" : null, fixedNow);
+  if (use && !use.found) return frame({ label: "Claude Code, not used on this PC yet", children: <Shown icon="claude-code" figure="Not used yet" short={["None"]} /> });
   const tokens = tokenText(calendar.locale, use?.block?.tokens ?? 0);
   return frame({
     label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
@@ -1081,9 +1128,9 @@ function ClipsTile({ core, frame }: TileProps) {
   const last = clips?.clips[0];
   const what = last && clipOf(last.text);
   const paused = clips?.paused === true;
-  const words = paused ? "Paused" : (what?.words ?? "Nothing copied");
+  const words = paused ? "Paused" : (what?.words ?? "No clips yet");
   return frame({
-    label: paused ? "Clipboard history is paused. Press to resume" : `Clipboard history, ${last ? `last copied: ${words}` : "nothing copied yet"}. Press to pause`,
+    label: paused ? "Clipboard history is paused. Press to resume" : `Clipboard history, ${last ? `last copied: ${words}` : "no clips yet"}. Press to pause`,
     onPress: () => {
       if (clips) core.clips?.pause(!paused);
     },
@@ -1099,8 +1146,16 @@ function ClipsTile({ core, frame }: TileProps) {
 
 function DockerTile({ core, frame }: TileProps) {
   const containers = useDocker(core, undefined)?.containers;
+  const app = useOpenApp(core.apps, "docker");
   const running = containers?.filter((one) => one.running).length ?? 0;
-  if (!containers) return frame({ label: containers === null ? "Docker isn't running" : "Docker containers", children: <Shown icon="package" figure={containers === null ? "Off" : "–"} /> });
+  if (!containers) {
+    if (containers === undefined) return frame({ label: "Docker containers", children: <Shown icon="package" figure="–" /> });
+    return frame({
+      label: app.missing ?? `Docker isn’t running${app.open ? ". Start it" : ""}`,
+      ...(app.open && { onPress: app.open }),
+      children: <Shown icon="package" figure={app.missing ? "No Docker" : "Not running"} short={[app.missing ? "None" : "Off"]} />,
+    });
+  }
   return frame({
     label: `Docker, ${String(running)} of ${String(containers.length)} containers running`,
     children: (
@@ -1128,7 +1183,15 @@ function ReferenceTile({ core, frame }: TileProps) {
   const unread = useUnread(core, "reference", reference);
   if (unread) return frame({ label: `Reference image, ${CANT_READ_LABEL}`, children: <Shown icon="image" figure={CANT_READ} /> });
   const name = reference?.name;
-  if (!reference || !name) return frame({ label: "Reference image, none picked", children: <Shown icon="image" figure="No image" /> });
+  if (!reference || !name) {
+    return frame({
+      label: "Reference image. Pick one",
+      onPress: () => {
+        void core.reference?.pick();
+      },
+      children: <Shown icon="image" figure="Pick image" short={["Pick"]} />,
+    });
+  }
   return frame({
     label: `Reference image, ${name}. ${reference.shown ? "Hide" : "Show"} it`,
     onPress: () => {
@@ -1151,8 +1214,18 @@ function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const all = read ?? [];
   const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
   const { now: one, more, today } = standing(all, now);
+  const folders = useFolders(core, read, undefined);
   if (unread) return frame({ label: `Export progress, ${CANT_READ_LABEL}`, children: <Shown icon="upload" figure={CANT_READ} /> });
-  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} short={["None"]} /> });
+  if (!one && folders?.length === 0) {
+    return frame({
+      label: "Export progress. Choose a folder to watch",
+      onPress: () => {
+        void core.exports?.addFolder();
+      },
+      children: <Shown icon="upload" figure="Choose folder" short={["Pick"]} />,
+    });
+  }
+  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports yet"} short={["None"]} /> });
   const size = sizeText(calendar.locale, one.bytes);
   if (one.state === "done") {
     return frame({
