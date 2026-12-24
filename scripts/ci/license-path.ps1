@@ -11,7 +11,10 @@
 #    2. offline, then online: starts by itself. Passes
 #    3. not_activated: the key goes and the window asks for it (KD-040).
 #       Fails: it activates again by itself
-#    4. revoked: only then is the key off. Passes
+#    4. revoked: the key is off and stays here without its token, the window
+#       says so and not that it was refunded, and the dock comes back by
+#       itself once the site has turned the key on again. A new start doesn't
+#       ask again the same day. Fails: the key is forgotten, "refunded"
 #    5. the PC's clock 60 days ahead (KD-035). Fails: asks without a pause
 #    6. the clock 5 hours ahead, then put right (KD-042). Fails: the next
 #       try waits 5 hours
@@ -234,16 +237,45 @@ Invoke-Case '3. This PC was taken off the key: the key goes, and only typing it 
     Assert-TaskbarSeen 'after the key went'
 }
 
-Invoke-Case '4. Revoked: only then is the key gone, and the dock stays off' {
+Invoke-Case '4. Turned off: the dock stays off and the key stays here, then the dock comes back by itself' {
     Write-State
     Start-Site 'revoked'
     Start-Bench
     Wait-Until -TimeoutMs 30000 -What 'the key turned off' -Condition { (Get-Since) -match 'turned the key off' } | Out-Null
     Start-Sleep -Seconds 3
     if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started on a revoked key' }
+    Assert-WindowSays 'This key is no longer active'
+    Assert-WindowSays 'support@kaleodock.com'
+    Assert-WindowSaysNot 'Your license was refunded'
+    Assert-WindowSaysNot 'Buy a license'
+    Assert-TaskbarSeen 'after the key was turned off'
+    # The same day, a new start says it without asking.
+    Stop-All
+    $asked = (Get-Asked).Count
+    Start-Bench
+    Assert-WindowSays 'This key is no longer active'
+    Start-Sleep -Seconds 5
+    if ((Get-Asked).Count -ne $asked) { throw "a new start asked again: $(Get-SiteLog)" }
+    if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started on a key that is off' }
+    # The dispute is won, and it is the next day.
+    Write-State 'token=none', 'off=yes', "checked=$(25 * 3600)"
+    Start-Site 'token'
+    Start-Bench
+    Wait-Dock 45 'the dock started once the key was on again'
+    if ((Get-Since) -notmatch 'turned the key on again') { throw 'the key was not turned on again' }
+    if ((Get-SiteLog) -match 'activate ') { throw "the key was activated anew: $(Get-SiteLog)" }
+    Assert-NeverEnded
+}
+
+Invoke-Case '4b. Refunded: only the sites own word for it says so' {
+    Write-State
+    Start-Site 'refunded'
+    Start-Bench
+    Wait-Log 'turned the key off' 30 'the key turned off'
     Assert-WindowSays 'Your license was refunded'
     Assert-WindowSaysNot 'Buy a license'
-    Assert-TaskbarSeen 'after the key was revoked'
+    if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started on a refunded key' }
+    Assert-TaskbarSeen 'after the refund'
 }
 
 Invoke-Case '5. The clock 60 days ahead: one ask in 30 s, the window says the clock is wrong, then it starts by itself' {
@@ -398,7 +430,9 @@ Invoke-Case '14. Both files unreadable for good: every start asks for the key, a
         Wait-Dock 40 "start $start without a license to read"
         Assert-WindowSays "Kaleo Dock can${q}t read your license on this PC"
         Assert-WindowSays 'Enter your license key to save it again.'
-        Assert-WindowSays 'Buy a license'
+        # A license that can't be read may well be paid for: nothing is sold.
+        Assert-WindowSays 'Contact support'
+        Assert-WindowSaysNot 'Buy a license'
         if ($start -eq 1) { Stop-All }
     }
     if ($before -ne (Get-FileHash $license).Hash + (Get-FileHash $copy).Hash) { throw 'the files were written over before a key was typed' }

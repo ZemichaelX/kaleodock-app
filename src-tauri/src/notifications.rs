@@ -549,6 +549,7 @@ fn open(page: &'static str) {
 )]
 pub use window::{
     LABEL as TOAST, area_changed, focus, fullscreen, hit, keys, leave, look_drawn, pointer_input,
+    text_size_changed,
 };
 
 /// The toast's window.
@@ -560,7 +561,7 @@ mod window {
     use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
     use kaleo_core::notifications::ToastKeys;
     use kaleo_core::win::behind::BehindWatch;
-    use kaleo_core::win::popup;
+    use kaleo_core::win::{monitor, popup};
     use tauri::webview::PageLoadEvent;
     use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
     use tauri_specta::Event;
@@ -747,6 +748,12 @@ mod window {
         }
     }
 
+    /// Windows' text size changed: the window takes its new size. The page
+    /// gives the toast's box again, and that places it.
+    pub fn text_size_changed(app: &AppHandle) {
+        place(app);
+    }
+
     #[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
     fn px(dip: f64, scale: f64) -> i32 {
         (dip * scale).round() as i32
@@ -790,8 +797,12 @@ mod window {
         let Some(window) = app.get_webview_window(LABEL) else {
             return;
         };
-        let width = px(WIDTH, scale);
-        let height = px(HEIGHT, scale);
+        // Kaleo's questions are read here: the page grows with Windows'
+        // text size, and its window with it.
+        let screen = monitor::work_area(area).unwrap_or(area);
+        let page = crate::page_scale::on(LABEL, scale, screen);
+        let width = px(WIDTH, page);
+        let height = px(HEIGHT, page);
         let size = PhysicalSize::new(
             u32::try_from(width).unwrap_or(0),
             u32::try_from(height).unwrap_or(0),

@@ -97,7 +97,7 @@ function Networks({ list, link, core }: { list: readonly Nearby[]; link: Link | 
     >
       <Glyph name={percentIcon(network.signal)} size={20} />
       <span className="kl-stack kl-gap-0">
-        <span className="kd-w-title kl-cut">{network.name}</span>
+        <span className="kd-w-title kl-cut" dir="auto">{network.name}</span>
         <span className="kd-w-caption">{joining === network.name && link?.name !== network.name ? "Connecting" : `${network.secured ? "Secured" : "Open"}${network.profile === "" ? "" : ", saved"}`}</span>
       </span>
       {network.secured ? <Glyph name="lock" /> : null}
@@ -169,14 +169,14 @@ export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRo
       <div className="kl" data-size={size}>
         {head}
         <button type="button" className="kl-plain kl-net-now" aria-label={`${words}. Choose a network`} onClick={choose}>
-          {size === "M" ? <Glyph name={link ? signalIcon(link.bars) : "wifi-no-internet"} size={20} /> : null}
+          {size === "M" ? <Glyph name={link ? signalIcon(link.bars) : "wifi-no-internet"} size={24} /> : null}
           <span className="kl-stack kl-most">
-            <span className="kd-w-display-s kl-cut kl-most">{words}</span>
+            <span className="kd-w-display-s kl-cut kl-most" dir="auto">{words}</span>
             <span className="kd-w-label">{state}</span>
           </span>
         </button>
         {link && size === "S" ? (
-          <span className="kl-foot kl-title kd-w-label kl-ink">
+          <span className="kl-foot kl-title kl-signal kd-w-label kl-ink">
             <Glyph name={signalIcon(link.bars)} size={20} />
             <span>{`${signalWord(link.bars)} signal`}</span>
           </span>
@@ -206,7 +206,7 @@ export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRo
         <Well className="kl-net">
           <Glyph name={link ? signalIcon(link.bars) : "wifi-no-internet"} size={20} />
           <span className="kl-stack kl-gap-0">
-            <span className="kd-w-title kl-cut">{words}</span>
+            <span className="kd-w-title kl-cut" dir="auto">{words}</span>
             <span className="kd-w-caption">{link ? state : "Choose a network below"}</span>
           </span>
           {link ? <Chip accent>Connected</Chip> : null}

@@ -37,10 +37,3 @@ body,
 :where(span, p, div, li, h1, h2, h3, label) {
   text-align: match-parent;
 }
-
-/* Windows high contrast: drop the glass effects, use system colours. */
-@media (forced-colors: active) {
-  :root {
-    color: CanvasText;
-  }
-}

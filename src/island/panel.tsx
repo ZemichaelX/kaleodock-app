@@ -248,7 +248,7 @@ export function PanelContent({
       <div className="island-tiles">
         <Tile
           icon="bell-off"
-          title="Do Not Disturb"
+          title="Do not disturb"
           caption={quiet?.pending ? "Waiting for Windows" : quiet?.on ? "On" : "Off"}
           on={quiet?.on === true && !quiet.pending}
           shown={shown}

@@ -209,6 +209,14 @@ export const commands = {
 	showPrivacyFlyout: (anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_privacy_flyout", { anchor }, options),
 	/**  A click on the dots: Windows' own privacy settings. */
 	privacyOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("privacy_open_settings", undefined, options),
+	/**
+	 *  Whether the tray has the "Windows taskbar" tile: where the dock can't
+	 *  show other apps' tray icons (Windows 10), the pointer on it holds the
+	 *  Windows taskbar up (`crate::windows_tray`).
+	 */
+	windowsTrayNeeded: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("windows_tray_needed", undefined, options),
+	/**  The pointer came onto the "Windows taskbar" tile (`on`) or left it. */
+	windowsTrayPointer: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_pointer", { on }, options),
 	/**  The layouts now, for a page that loads. */
 	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
 	/**
@@ -702,7 +710,7 @@ export const commands = {
 	 *  The rings a widget has coming (Alarm, Timer), in place of the ones it
 	 *  had. Rung here because the page sleeps while nobody can see it.
 	 */
-	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
+	setRings: (widget: number, rings: RingView_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
 	/**  The alarms that ring now, for a page that loads meanwhile. */
 	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
 	/**  The alarms that were missed and not dismissed yet. */
@@ -827,8 +835,11 @@ export const commands = {
 	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
-	/**  Do not disturb until `to`, ms since 1970. */
-	setQuietUntil: (to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to }, options),
+	/**
+	 *  Do not disturb until `to`, ms since 1970; `until` is what the clock shows
+	 *  then, for an end that goes by the clock (`kaleo_core::wall`).
+	 */
+	setQuietUntil: (to: number | null, until: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to, until }, options),
 	/**  The games on this PC and when they were played. */
 	readGames: (options?: InvokeOptions) => __TAURI_INVOKE<GamesView_Serialize>("read_games", undefined, options),
 	/**  The picture of a game `read_games` or `read_downloads` told about. */
@@ -1118,6 +1129,7 @@ export const events = {
 	shelfDropped: makeEvent<ShelfDropped, ShelfDropped>("shelf-dropped"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
+	timeSet: makeEvent<TimeSet, TimeSet>("time-set"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
 	toastLook: makeEvent<ToastLook, ToastLook>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
@@ -1132,13 +1144,20 @@ export const events = {
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
 export type ActivateOutcome = "done" | "wrongKey" | 
-/**  The key was refunded. */
+/**  The key was turned off. */
+"revoked" | 
+/**  The same, and the site says that it was a refund. */
 "refunded" | "deviceLimit" | "offline" | 
 /**
  *  The site was reached and couldn't say: too many tries, or its own
  *  trouble.
  */
 "busy" | 
+/**
+ *  The site doesn't know the key, which is the one saved here: a fault
+ *  on the site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
 /**  Activated and kept, but this PC's clock is wrong. */
 "clockWrong" | 
 /**  Activated, but not saved yet. It is saved again by itself. */
@@ -3479,8 +3498,10 @@ export type LicenseTrouble =
 "unconfirmed" | 
 /**  The site took this PC off the key, and the key is forgotten here. */
 "takenOff" | 
-/**  The key was refunded or blocked, and is forgotten here. */
+/**  The site turned the key off. It is kept, and asked about again. */
 "revoked" | 
+/**  The same, and the site says that it was a refund. */
+"refunded" | 
 /**  The user released this PC, and the key is forgotten here. */
 "released" | 
 /**
@@ -4926,7 +4947,10 @@ export type RepoView_Serialize = {
 };
 
 /**  A sound a widget has coming. */
-export type RingView = {
+export type RingView = RingView_Serialize | RingView_Deserialize;
+
+/**  A sound a widget has coming. */
+export type RingView_Deserialize = {
 	/**  Milliseconds since 1970. */
 	at: number | null,
 	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
@@ -4935,6 +4959,28 @@ export type RingView = {
 	alarm: boolean,
 	/**  What an alarm is called, for the screen; may be empty. */
 	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall?: number | null,
+};
+
+/**  A sound a widget has coming. */
+export type RingView_Serialize = {
+	/**  Milliseconds since 1970. */
+	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
+	/**  Over and over until it is stopped; otherwise once. */
+	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall: number | null,
 };
 
 /**  An alarm that rings now, or was missed. */
@@ -5280,7 +5326,13 @@ export type SettingsView = {
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,
 	seconds: boolean,
-	/**  "Use Kaleo's Alt+Tab". */
+	/**
+	 *  Windows' regional format, and whether its clock is a 12 hour one: the
+	 *  page writes an example of the clock as the tile does.
+	 */
+	locale: string,
+	hour12: boolean,
+	/**  "Use Kaleo Dock's Alt+Tab". */
 	altTab: boolean,
 	startWithWindows: boolean,
 	checkForUpdates: boolean,
@@ -5639,6 +5691,12 @@ export type SwitcherView_Serialize = {
 	total: number,
 	look: GlassLook,
 };
+
+/**
+ *  The PC's clock or its time zone was set: every page works its times out
+ *  again.
+ */
+export type TimeSet = null;
 
 /**  From one time to another, in milliseconds since 1970. */
 export type TimesView = {

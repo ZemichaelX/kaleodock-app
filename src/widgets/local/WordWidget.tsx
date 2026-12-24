@@ -12,6 +12,9 @@ interface WordWidgetProps {
   now?: number;
 }
 
+/** How long a word is drawn: an m and a w take the room of two letters. */
+const lettersOf = (word: string) => word.length + (word.match(/[mw]/g)?.length ?? 0);
+
 /** Word of the day (Figma 332:36242): one a day from the app's own list, new at 06:00. */
 export function WordWidget({ size, words: fixed, now: fixedNow }: WordWidgetProps) {
   const words = useList(loadWords, fixed);
@@ -23,7 +26,7 @@ export function WordWidget({ size, words: fixed, now: fixedNow }: WordWidgetProp
     return (
       <div className="kl kl-gap-8" data-size="S">
         <Head icon="book-open" title="Word of the day" />
-        <span className={(word?.word.length ?? 0) > 10 ? "kd-w-display-s" : "kd-w-display-m"}>{word?.word}</span>
+        <span className={word && lettersOf(word.word) > 9 ? "kd-w-display-s" : "kd-w-display-m"}>{word?.word}</span>
         <span className="kd-w-caption kl-foot">{word?.meaning}</span>
       </div>
     );

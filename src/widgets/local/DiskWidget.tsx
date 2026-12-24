@@ -26,7 +26,7 @@ function Drive({ locale, disk }: { locale: string; disk: Disk }) {
         </span>
         <span className="kd-w-label kl-digits kl-whole">{`${megaText(locale, disk.freeMb)} free of ${megaText(locale, disk.sizeMb)}`}</span>
       </span>
-      <Bar share={fullOf(disk) / 100} />
+      <Bar share={fullOf(disk) / 100} state={stateOf(fullOf(disk))} />
     </span>
   );
 }
@@ -59,12 +59,12 @@ export function DiskWidget({ size, calendar, core, disks: fixed, contents: fixed
     return (
       <div className="kl" data-size="S">
         <Head icon="hard-drive" title={`Disk ${main.letter}`} />
-        <span className="kl-stack kl-lower">
+        <span className="kl-stack">
           <span className="kd-w-display-l kl-digits">{free}</span>
           <span className="kd-w-label">{all}</span>
         </span>
         <span className="kl-foot kl-stack kl-fill">
-          <Bar share={full / 100} />
+          <Bar share={full / 100} state={stateOf(full)} />
         </span>
       </div>
     );
@@ -112,7 +112,7 @@ export function DiskWidget({ size, calendar, core, disks: fixed, contents: fixed
         <span className="kl-stack kl-fill">
           {parts.map(({ key, word, mb }) => (
             <span key={key} className="kl-between kl-fill">
-              <span className="kl-part kd-w-label">
+              <span className="kl-part kd-w-label kl-ink">
                 <span data-part={key} aria-hidden="true" />
                 {word}
               </span>

@@ -23,7 +23,7 @@ function Part({ name, figure, share, words, well }: { name: string; figure: stri
   return (
     <span className={well ? "kl-well kl-claude-part" : "kl-claude-part"}>
       <span className="kl-between">
-        <span className={well ? "kd-w-label" : "kd-w-title"}>{name}</span>
+        <span className={well ? "kd-w-label kl-ink" : "kd-w-title"}>{name}</span>
         <span className="kd-w-title kl-digits">{figure}</span>
       </span>
       <Bar share={share} />

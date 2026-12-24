@@ -268,7 +268,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
           // its own alerts quiet, and Windows' setting is one click away.
           <Tile
             glyph="bell-off"
-            name="Kaleo quiet"
+            name="Kaleo Dock quiet"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
             onClick={() => void core.setQuiet(!tray.quiet.on)}

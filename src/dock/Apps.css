@@ -340,18 +340,3 @@
     opacity: 0.6;
   }
 }
-
-@media (forced-colors: active) {
-  .app-dot {
-    background: CanvasText;
-  }
-
-  .app[data-active] .app-well,
-  .app[data-attention] .app-well {
-    background: Highlight;
-  }
-
-  .start-icon {
-    fill: ButtonText;
-  }
-}

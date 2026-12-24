@@ -68,7 +68,9 @@ export function GpuHeatWidget({ size, calendar, core, gpu: fixed }: GpuHeatWidge
         <span className="kl-body kl-middle">
           <span className="kl-beside">
             <Ring px={88} stroke={8} share={share}>
-              <span className="kl-ring-value">{heatText(heat)}</span>
+              <span className="kl-ring-value" data-long={heat >= 100 ? "" : undefined}>
+                {heatText(heat)}
+              </span>
               {limit === null ? null : <span className="kd-w-caption">{`of ${heatText(limit)}`}</span>}
             </Ring>
             <span className="kl-stack kl-gap-8 kl-grow">

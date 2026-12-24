@@ -1,4 +1,5 @@
 // Palette (Figma 261:25707) and Contrast checker (261:28119): what each keeps.
+import { apart } from "../apart";
 import type { Named } from "./colour";
 import { contrast, gradeOf, ratioText } from "./colour";
 import { isHex } from "./picks";
@@ -75,7 +76,7 @@ export function swapped(was: readonly Pair[]): readonly Pair[] {
 
 export const ratioOf = ({ text, back }: Pair): number => contrast(text.hex, back.hex);
 
-export const pairName = ({ text, back }: Pair): string => `${text.name} on ${back.name}`;
+export const pairName = ({ text, back }: Pair): string => `${apart(text.name)} on ${apart(back.name)}`;
 
 /** "Rust on Paper 3.9:1, large text only". */
 export function pairLine(pair: Pair): string {

@@ -16,6 +16,7 @@ const same = (arg: null): null => arg;
 const BEATS = 2;
 import { useToday } from "./useToday";
 import type { Day } from "./calendar";
+import { dates } from "../zone/dates";
 
 /** What the Recycle Bin widget asks of the core. */
 export interface RecycleBinCore {
@@ -105,11 +106,11 @@ export function useSizes(locale: string) {
 /** When an item was deleted: "Today", "Yesterday", "3 Dec", "3 Dec 2025". */
 function useDeletedText(locale: string, today: Day) {
   return useMemo(() => {
-    const day = new Intl.DateTimeFormat(localesOf(locale), {
+    const day = dates(localesOf(locale), {
       day: "numeric",
       month: "short",
     });
-    const dayYear = new Intl.DateTimeFormat(localesOf(locale), {
+    const dayYear = dates(localesOf(locale), {
       day: "numeric",
       month: "short",
       year: "numeric",

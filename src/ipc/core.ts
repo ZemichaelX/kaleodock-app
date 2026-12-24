@@ -9,6 +9,7 @@ import type { GlassSource } from "../glass/follow";
 import type { ScenesCore, ScenesView } from "../scenes/core";
 import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
+import type { ZoneSource } from "../zone/zone";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
@@ -247,6 +248,17 @@ export interface IconCore extends IconDragCore {
   placeTrayIcon: (id: number, slot: IconSlot) => Promise<void>;
 }
 
+/**
+ * The "Windows taskbar" tile, where the dock can't show other apps' tray
+ * icons (Windows 10): the pointer on it holds the Windows taskbar up.
+ */
+export interface WindowsTrayCore {
+  /** Whether this Windows needs the tile in place of other apps' icons. */
+  needed: () => Promise<boolean>;
+  /** The pointer came onto the tile (`true`) or left it. */
+  pointer: (on: boolean) => Promise<void>;
+}
+
 /** What the tray tiles ask of the core. */
 export interface TrayCore extends IconCore {
   getTray: () => Promise<TrayView | null>;
@@ -281,6 +293,11 @@ export interface TrayCore extends IconCore {
    */
   language?: LanguageCore;
   openLanguage?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The "Windows taskbar" tile in place of other apps' icons, where this
+   * Windows needs it. Missing: the tray never has it.
+   */
+  windowsTray?: WindowsTrayCore;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -467,6 +484,11 @@ export const tauriSolid: SolidSource = {
     }),
 };
 
+/** The PC's clock and its time zone, for every page. */
+export const tauriZone: ZoneSource = {
+  onTimeSet: (listener) => events.timeSet.listen(listener),
+};
+
 /** The user's glass, for every page. */
 export const tauriGlass: GlassSource = {
   readGlass: () => commands.readGlass(),
@@ -588,6 +610,10 @@ export const tauriTray: TrayCore = {
       }),
   },
   openLanguage: (anchor, keyboard) => commands.openLanguage(anchor, keyboard),
+  windowsTray: {
+    needed: () => commands.windowsTrayNeeded(),
+    pointer: (on) => commands.windowsTrayPointer(on),
+  },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -891,7 +917,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     setRings: (id, rings) =>
       commands.setRings(
         id,
-        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "" })),
+        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "", wall: ring.wall ?? null })),
       ),
     alarm: {
       stop: (id) => commands.alarmStop(id),
@@ -1051,8 +1077,8 @@ export const tauriWidgetsCore: WidgetsCore = {
       const until = await commands.readQuietUntil();
       return { until: until && { from: until.from ?? 0, to: until.to ?? 0 } };
     },
-    setQuietUntil: (to) => {
-      void commands.setQuietUntil(to);
+    setQuietUntil: (to, wall) => {
+      void commands.setQuietUntil(to, wall ?? null);
     },
     games: {
       read: readGames,

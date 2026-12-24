@@ -3,10 +3,15 @@
 //! settings change ("intl"). Also how it writes numbers, for Start
 //! search's calculation, read each time search opens.
 
+use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::Globalization::{
     GetLocaleInfoEx, GetUserDefaultLocaleName, LOCALE_SDECIMAL, LOCALE_SSHORTTIME, LOCALE_STHOUSAND,
 };
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Time::{
+    DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation,
+    SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
+};
 use windows::core::PCWSTR;
 
 use crate::tray::{ClockFormat, is_12_hour, language_tag};
@@ -76,6 +81,48 @@ pub fn local_minutes() -> u32 {
     let days = crate::ical::days_from_civil(now.wYear.into(), now.wMonth.into(), now.wDay.into());
     // Only a clock set before 1970 isn't one.
     u32::try_from(days * 1440).unwrap_or(0) + u32::from(now.wHour) * 60 + u32::from(now.wMinute)
+}
+
+/// From 1601 to 1970 in milliseconds.
+const EPOCH_MS: i64 = 11_644_473_600_000;
+
+/// What the PC's clock shows at `at`, ms since 1970, in the time zone it is
+/// in now ([`crate::wall`]). UTC's time if Windows can't say.
+#[must_use]
+pub fn shown(at: i64) -> i64 {
+    local(at).unwrap_or(at)
+}
+
+fn local(at: i64) -> Option<i64> {
+    let ticks = u64::try_from(at + EPOCH_MS).ok()?.checked_mul(10_000)?;
+    let utc = FILETIME {
+        dwLowDateTime: u32::try_from(ticks & u64::from(u32::MAX)).ok()?,
+        dwHighDateTime: u32::try_from(ticks >> 32).ok()?,
+    };
+    let mut then = SYSTEMTIME::default();
+    let mut there = SYSTEMTIME::default();
+    let mut wall = FILETIME::default();
+    // SAFETY: reads and writes the locals only.
+    unsafe { FileTimeToSystemTime(&raw const utc, &raw mut then) }.ok()?;
+    // SAFETY: as above; no zone is the one the PC is in.
+    unsafe { SystemTimeToTzSpecificLocalTimeEx(None, &raw const then, &raw mut there) }.ok()?;
+    // SAFETY: as above.
+    unsafe { SystemTimeToFileTime(&raw const there, &raw mut wall) }.ok()?;
+    let ticks = (u64::from(wall.dwHighDateTime) << 32) | u64::from(wall.dwLowDateTime);
+    Some(i64::try_from(ticks / 10_000).ok()? - EPOCH_MS)
+}
+
+/// The time zone the PC is in, and whether it is told not to change the
+/// clocks. Only to see that it is another one.
+#[must_use]
+pub fn zone() -> (Vec<u16>, bool) {
+    let mut zone = DYNAMIC_TIME_ZONE_INFORMATION::default();
+    // SAFETY: writes the struct only.
+    let _ = unsafe { GetDynamicTimeZoneInformation(&raw mut zone) };
+    (
+        zone.TimeZoneKeyName.to_vec(),
+        zone.DynamicDaylightTimeDisabled,
+    )
 }
 
 /// The text a Windows call wrote, `written` counting its NUL.

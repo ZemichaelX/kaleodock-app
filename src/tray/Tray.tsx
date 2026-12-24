@@ -13,6 +13,7 @@ import { PrivacyTile } from "../privacy/PrivacyTile";
 import { LanguageTile } from "../language/LanguageTile";
 import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
+import { WindowsTaskbarTile } from "./WindowsTaskbarTile";
 import { useNow } from "./useNow";
 import { useTileOrder } from "./useTileOrder";
 import type { SlotProps } from "./useTileOrder";
@@ -549,9 +550,25 @@ export function clockStatus(tray: TrayView): ClockStatus {
  * room, the dock sets `data-layout="icon"` on this group and battery,
  * Wi-Fi and sound collapse to their glyphs (Figma 392:21287).
  */
+/** Whether this Windows needs the "Windows taskbar" tile (Windows 10). */
+function useWindowsTray(core: TrayCore): boolean {
+  const [needed, setNeeded] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void core.windowsTray?.needed().then((answer) => {
+      if (live) setNeeded(answer);
+    });
+    return () => {
+      live = false;
+    };
+  }, [core]);
+  return needed;
+}
+
 export function Tray({ core, side = false }: TrayProps) {
   const tray = useTray(core);
   const panel = useCoreValue(core.getPanel, core.onPanel);
+  const windowsTray = useWindowsTray(core);
   const group = useRef<HTMLDivElement>(null);
   const has = (tile: TrayTile) => tile === "clock" || (tray !== null && tray[tile] !== null);
   const order = useTileOrder(
@@ -592,7 +609,11 @@ export function Tray({ core, side = false }: TrayProps) {
           use come first, the input language after other apps' icons. Like
           the bell, neither is one of the tiles the user orders. */}
       {core.privacy ? <PrivacyTile core={core.privacy} hideTooltip={core.hideTooltip} /> : null}
-      <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
+      {windowsTray && core.windowsTray ? (
+        <WindowsTaskbarTile core={core.windowsTray} />
+      ) : (
+        <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
+      )}
       {core.language && core.openLanguage ? (
         <LanguageTile
           core={core.language}

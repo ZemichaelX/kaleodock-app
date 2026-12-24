@@ -29,6 +29,8 @@ use windows::core::w;
 
 use crate::dock::BrowserExtras;
 
+mod parts;
+
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -87,6 +89,9 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
+    /// Logs once what our own process's memory is made of, after CI has read
+    /// how much there is.
+    pub memory_parts: bool,
     /// Switches Do Not Disturb as a change Kaleo makes on its own each time
     /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
     /// that every exit puts such a change back. Nothing in the shipped app
@@ -131,6 +136,14 @@ pub struct Scenario {
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
     pub start_hang: bool,
+    /// `start-slow=MS`: the dock's web view is built this much later, as on
+    /// a PC where Windows' own web view starts for the first time. The UI
+    /// thread runs meanwhile (scripts/ci/starting.ps1).
+    pub start_slow: std::time::Duration,
+    /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
+    /// it can't show other apps' tray icons (Windows 10), so CI can try it
+    /// on Windows 11 too (scripts/ci/windows-tray.ps1).
+    pub windows_tray: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -180,6 +193,9 @@ pub fn parse(spec: &str) -> Scenario {
     let mut scenario = Scenario::default();
     for part in spec.split(',').map(str::trim) {
         match part.split_once('=') {
+            Some(("start-slow", ms)) => {
+                scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
@@ -198,6 +214,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
+            None if part == "memory-parts" => scenario.memory_parts = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
             None if part == "island-hang" => scenario.island_hang = true,
@@ -206,6 +223,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
+            None if part == "windows-tray" => scenario.windows_tray = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -269,6 +287,17 @@ pub fn shared_renderer() -> &'static [&'static str] {
 
 pub fn preload_differs() -> bool {
     scenario().preload_differs
+}
+
+/// With `windows-tray`: the tile that holds the Windows taskbar up shows
+/// on any Windows.
+pub fn windows_tray() -> bool {
+    scenario().windows_tray
+}
+
+/// With `start-slow`: how much later the dock's web view is built.
+pub fn start_slow() -> std::time::Duration {
+    scenario().start_slow
 }
 
 /// With `start-hang`: never returns, as a dock whose web view never comes.
@@ -390,6 +419,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
+    }
+    if scenario.memory_parts {
+        parts::log_once();
     }
     if scenario.quiet_auto {
         start_quiet_cues();
@@ -1144,7 +1176,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1165,6 +1197,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
+                memory_parts: true,
                 quiet_auto: true,
                 recycle_now: true,
                 island_hang: true,
@@ -1174,6 +1207,8 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 start_hang: true,
+                start_slow: std::time::Duration::from_secs(4),
+                windows_tray: true,
             }
         );
         assert_eq!(

@@ -215,18 +215,3 @@
     transition: none;
   }
 }
-
-@media (forced-colors: active) {
-  .menu-icon {
-    background: ButtonText;
-  }
-
-  .menu-row:focus {
-    background: Highlight;
-    color: HighlightText;
-  }
-
-  .menu-row:focus .menu-icon {
-    background: HighlightText;
-  }
-}

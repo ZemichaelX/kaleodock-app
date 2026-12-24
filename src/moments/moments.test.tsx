@@ -230,19 +230,14 @@ describe("the Smart moments page", () => {
     });
   });
 
-  it("opens with the page's heading, above the card's own", async () => {
+  it("has its name once, as the page's heading", async () => {
     const moments = {
       read: () => Promise.resolve({ switches: saved, calendar: true }),
       save: vi.fn(),
     };
     render(<MomentsPage moments={moments} />);
     await screen.findByRole("switch", { name: "Quiet hours", checked: true });
-    expect(
-      screen.getByRole("heading", { level: 1, name: "Smart moments" }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("heading", { level: 2, name: "Smart moments" }),
-    ).toBeTruthy();
+    expect(screen.getAllByRole("heading").map((one) => one.textContent)).toEqual(["Smart moments"]);
   });
 
   it("marks what is not built yet with an hourglass and the words", () => {

@@ -245,6 +245,18 @@ describe("Uptime", () => {
     expect(sinceText(calendar, at(6, 9, 12), NOW)).toBe("Since 09:12");
     expect(sinceText(calendar, since, NOW)).toBe("Since Thu 15:12");
     expect(sinceText(calendar, NOW - 7 * DAY, NOW)).toBe("Since 29 Nov");
+    expect(sinceText(calendar, NOW - 400 * DAY, NOW)).toBe("Since 1 Nov 2025");
+  });
+
+  it("sets a span too long for S smaller", () => {
+    const digits = (days: number) => {
+      const { container, unmount } = render(<UptimeWidget size="S" calendar={calendar} core={coreWith()} uptime={{ ...UPTIME, since: NOW - days * DAY - 23 * HOUR }} now={NOW} />);
+      const look = container.querySelector(".kl-digits")?.className;
+      unmount();
+      return look;
+    };
+    expect(digits(3)).toContain("kd-w-display-l");
+    expect(digits(1234)).toContain("kd-w-display-m");
   });
 
   it("splits the hours on at midnight", () => {

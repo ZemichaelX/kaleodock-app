@@ -115,9 +115,3 @@
   font-size: 15px;
   font-weight: 500;
 }
-
-@media (forced-colors: active) {
-  .tooltip-count {
-    color: CanvasText;
-  }
-}

@@ -157,6 +157,18 @@ describe("Word of the day", () => {
   const word: Word = { word: "petrichor", part: "noun", said: "PET-ri-kor", meaning: "The clean smell of rain on dry ground.", sentence: "We let the petrichor in.", origin: "From Greek petra, stone" };
   const show = () => render(<WordWidget size="L" words={[word]} now={NOW} />);
 
+  it("sets a word too wide for S smaller", () => {
+    for (const [long, look] of [
+      ["petrichor", "kd-w-display-m"],
+      ["conundrum", "kd-w-display-s"],
+      ["wanderlust", "kd-w-display-s"],
+    ] as const) {
+      const { unmount } = render(<WordWidget size="S" words={[{ ...word, word: long }]} now={NOW} />);
+      expect(screen.getByText(long).className).toBe(look);
+      unmount();
+    }
+  });
+
   it("has no speaker where nothing can speak", () => {
     show();
     expect(text()).toContain("petrichorPET-ri-kor");

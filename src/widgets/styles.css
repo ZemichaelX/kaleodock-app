@@ -1,0 +1,10 @@
+/* The widgets' own styles, in the one order that holds on every page: the
+   shared parts first, then the local widgets', then the online ones', which
+   use the local ones' parts and change some. Import this file and never one
+   of these: a page gets files imported one by one in the order its code
+   happens to load, and a rule won in the library and lost on the desktop
+   (KD-145). scripts/orders.mjs watches it. */
+@import "./widgets.css";
+@import "./local/local.css";
+@import "./online/online.css";
+@import "../notifications/widget.css";
