@@ -116,7 +116,7 @@
   width: 200px;
   height: 124px;
   border-radius: 4px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
 }
 
 .switcher-none {

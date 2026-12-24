@@ -65,6 +65,7 @@
     --kd-nav-active-rim: var(--hc-ink) !important;
     --kd-page-base: var(--hc-ground) !important;
     --kd-page-raised: var(--hc-ground) !important;
+    --kd-raised: var(--hc-ground) !important;
     --kd-page-line: var(--hc-ink) !important;
     --kd-line-divider: var(--hc-ink) !important;
     --kd-surface-cover: var(--hc-ground) !important;
