@@ -105,6 +105,17 @@ pub fn hold(session: Option<&Session>, options: KeepAwakeOptions, on_battery: bo
     }
 }
 
+/// A screen that was off at least this long and is on again counts as the
+/// PC waking up: on laptops with Modern Standby Windows may never send the
+/// resume message (KD-224). Shorter is a screen that dimmed and came back.
+pub const SCREEN_OFF_WAKE: std::time::Duration = std::time::Duration::from_mins(1);
+
+/// Whether the screen coming on after `off_for` counts as waking up.
+#[must_use]
+pub fn screen_on_is_a_wake(off_for: std::time::Duration) -> bool {
+    off_for >= SCREEN_OFF_WAKE
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +196,14 @@ mod tests {
         assert_eq!(KeepAwakeOptions::duration(Some(120)), Some(120));
         assert_eq!(KeepAwakeOptions::duration(None), None);
         assert_eq!(KeepAwakeOptions::duration(Some(7)), Some(60));
+    }
+
+    #[test]
+    fn the_screen_on_after_a_while_off_counts_as_waking_up() {
+        use std::time::Duration;
+        assert!(!screen_on_is_a_wake(Duration::from_secs(5)));
+        assert!(!screen_on_is_a_wake(Duration::from_secs(59)));
+        assert!(screen_on_is_a_wake(Duration::from_mins(1)));
+        assert!(screen_on_is_a_wake(Duration::from_mins(30)));
     }
 }
