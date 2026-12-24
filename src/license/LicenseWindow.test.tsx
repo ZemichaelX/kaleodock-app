@@ -772,7 +772,8 @@ describe("the window's foot", () => {
   it("has its links in one colour, the ended trial's too (KD-260)", async () => {
     const { readFileSync } = await import("node:fs");
     const css = readFileSync("src/license/license.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    // The text colour, not background-color (KD-276).
     const links = [...css.matchAll(/([^{}]*\.kd-lic-link[^{}]*)\{([^{}]*)\}/g)].filter((rule) => /(^|\s)color:/.test(rule[2] ?? ""));
-    expect(links.map((rule) => [rule[1]?.trim(), /color: ([^;]+)/.exec(rule[2] ?? "")?.[1]])).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
+    expect(links.map((rule) => [rule[1]?.trim(), /(?:^|\s)color: ([^;]+)/.exec(rule[2] ?? "")?.[1]])).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
   });
 });
