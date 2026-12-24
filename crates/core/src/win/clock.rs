@@ -9,7 +9,7 @@ use windows::Win32::Globalization::{
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::core::PCWSTR;
 
-use crate::tray::{ClockFormat, is_12_hour};
+use crate::tray::{ClockFormat, is_12_hour, language_tag};
 
 /// Room for any locale name (`LOCALE_NAME_MAX_LENGTH`) or short time
 /// pattern.
@@ -28,7 +28,10 @@ pub fn format() -> ClockFormat {
     let written =
         unsafe { GetLocaleInfoEx(PCWSTR(name.as_ptr()), LOCALE_SSHORTTIME, Some(&mut pattern)) };
     let hour12 = text(&pattern, written).is_some_and(|pattern| is_12_hour(&pattern));
-    ClockFormat { locale, hour12 }
+    ClockFormat {
+        locale: language_tag(&locale),
+        hour12,
+    }
 }
 
 /// The user's decimal mark and thousands mark (Windows' regional format),
