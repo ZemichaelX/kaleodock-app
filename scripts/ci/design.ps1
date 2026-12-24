@@ -35,10 +35,31 @@ param(
     [string]$BenchDir = '',
     # The scale shot beside 100%. 125 in every landing's run; the run on
     # Windows 10's kind of shell asks for 150.
-    [ValidateSet(125, 150)] [int]$Zoom = 125
+    [ValidateSet(125, 150)] [int]$Zoom = 125,
+    # For a machine where the app goes solid by its own rule (only
+    # Microsoft's basic graphics adapters, KD-071) although Windows draws
+    # the blur there, as Windows 10's kind of shell does on a CI runner:
+    # every dock here is the test build, asked for glass anyway, so the
+    # glass is still what these shots measure. Needs -BenchDir.
+    [switch]$GlassAnyway
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+if ($GlassAnyway) {
+    if (-not $BenchDir) { throw '-GlassAnyway needs -BenchDir: the switch belongs to the test build' }
+    $script:glassDock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $script:plainStart = ${function:Start-Dock}
+    $script:plainStop = ${function:Stop-Dock}
+    # The installed dock's place is taken by the test build, which gets
+    # the shipped renderer switch with it; a test build asked for by a
+    # section keeps its own words and gains this one.
+    function Start-Dock([string]$Exe, [string]$Bench = '') {
+        $words = @(if ($Bench) { $Bench -split ',' } else { 'renderer-limit' }) + 'glass-anyway' | Select-Object -Unique
+        & $script:plainStart $script:glassDock ($words -join ',')
+    }
+    function Stop-Dock([string]$Exe, $Process) { & $script:plainStop $script:glassDock $Process }
+    Write-Host "glass anyway: every dock in this run is the test build ($script:glassDock)"
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
