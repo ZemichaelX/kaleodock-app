@@ -907,7 +907,7 @@ export const commands = {
 	/**  Apps and pages of Windows Settings. */
 	findQuick: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_quick", { query }, options),
 	/**  The user's own files, by their name. */
-	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_files", { query }, options),
+	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFilesView_Serialize>("find_files", { query }, options),
 	/**  Opens what a search found. */
 	openFound: (id: string, kind: FoundKind, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_found", { id, kind }, options),
 	/**  Opens the browser with the words. */
@@ -2420,6 +2420,23 @@ export type FolderState = "reading" | "gone" | { pictures: {
 	/**  Left out: only in the cloud, and showing one would download it. */
 	online: number,
 } };
+
+/**  What a search found among the user's files. */
+export type FoundFilesView = FoundFilesView_Serialize | FoundFilesView_Deserialize;
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Deserialize = {
+	found: FoundView_Deserialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Serialize = {
+	found: FoundView_Serialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
 
 export type FoundKind = "app" | "file" | "folder" | 
 /**  A page of Windows Settings. */
