@@ -610,10 +610,30 @@ try {
         # tile is almost the panel's tone, so the same icon was as faint
         # there (1.21:1). Dragged in as before, looked at, dragged out.
         $name = if (Find-MirrorButton $Renamed) { $Renamed } else { $Tip }
-        $mirror = Find-MirrorButton $name
-        $chevron = Find-Chevron
         $inList = $null
-        if ($mirror -and $chevron) {
+        # The scale has just gone back to 100%. In run 51578048716 the drag
+        # right after it opened the list and then dropped nothing in it, so
+        # the look of the list was not judged. What is judged here is that
+        # look, not the drag (which has its own checks above): the drag
+        # waits for the icon to stand still, and is tried up to three
+        # times, each miss said.
+        for ($try = 1; $try -le 3 -and -not $inList; $try++) {
+            $script:stoodAt = ''
+            try {
+                Wait-Until -TimeoutMs 8000 -What 'the icon standing still on the dock' -Condition {
+                    $now = Find-MirrorButton $name
+                    if ($null -eq $now) { return $false }
+                    $at = $now.Current.BoundingRectangle
+                    $place = "$($at.X),$($at.Y),$($at.Width)"
+                    $still = $script:stoodAt -eq $place
+                    $script:stoodAt = $place
+                    if (-not $still) { Start-Sleep -Milliseconds 400 }
+                    $still
+                } | Out-Null
+            } catch { Write-Host "  ($($_.Exception.Message))" }
+            $mirror = Find-MirrorButton $name
+            $chevron = Find-Chevron
+            if (-not ($mirror -and $chevron)) { Write-Host "  try $try`: no icon or no chevron on the dock; it shows: $(Get-MirrorNames)"; break }
             $held = $false
             try {
                 Send-Press (Get-Centre $mirror)
@@ -629,7 +649,11 @@ try {
             try {
                 Wait-Until -TimeoutMs 5000 -What 'the white icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
                 $inList = Find-HiddenButton $name
-            } catch { Write-Host "  ($($_.Exception.Message))" }
+            } catch {
+                Write-Host "  try $try`: the drag into the list dropped nothing there ($($_.Exception.Message)); the dock shows: $(Get-MirrorNames)"
+                if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+                Start-Sleep -Milliseconds 1000
+            }
         }
         if ($inList) {
             if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
