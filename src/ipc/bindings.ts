@@ -694,6 +694,12 @@ export const commands = {
 	dropReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("drop_reference", undefined, options),
 	/**  Changes how the picture is shown. */
 	setReference: (to: ReferenceChange_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_reference", { to }, options),
+	/**
+	 *  Whether another program held the list's file for so long that this run
+	 *  goes without it, and the widget has to say so. Answers once that is
+	 *  known, after three seconds at most.
+	 */
+	listUnread: (list: KeptList, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("list_unread", { list }, options),
 	/**  The files being written, the newest first, and then those done today. */
 	readExports: (options?: InvokeOptions) => __TAURI_INVOKE<ExportView_Serialize[]>("read_exports", undefined, options),
 	/**  The folders Export progress watches. */
@@ -1808,6 +1814,12 @@ export type DockPlacement = {
 	 *  back when this turns false and calls `dockSlid` again.
 	 */
 	hidden: boolean,
+	/**
+	 *  The slide is a change of place, not auto-hide: true from the slide
+	 *  off the old edge until the one in from the new edge has said
+	 *  `dockSlid`.
+	 */
+	changing: boolean,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -2942,6 +2954,9 @@ export type KeepAwakeView_Serialize = {
 	paused: boolean,
 };
 
+/**  A list of the user's that a local widget keeps in a file on this PC. */
+export type KeptList = "pins" | "usage" | "games" | "played" | "exports" | "reference";
+
 /**  Where the account stands: the widgets' Connect states. */
 export type KeyAccount = KeyAccount_Serialize | KeyAccount_Deserialize;
 
@@ -3991,8 +4006,11 @@ export type ObsStatus_Deserialize = {
 	format?: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk?: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
-	longestMs: number | null,
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
+	longestMs?: number | null,
 };
 
 /**  OBS now. */
@@ -4011,7 +4029,10 @@ export type ObsStatus_Serialize = {
 	format: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
 	longestMs: number | null,
 };
 
@@ -4136,6 +4157,8 @@ export type PanelView_Deserialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 	/**
@@ -4159,6 +4182,8 @@ export type PanelView_Serialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 	/**
@@ -4757,7 +4782,7 @@ export type SearchWindowHit = {
 export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -4802,6 +4827,8 @@ export type SettingsView = {
 	 */
 	dark: boolean,
 	hide: HideChoice,
+	/**  "Position": the screen edge the dock is on. */
+	edge: DockEdge,
 	size: DockSizeName,
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,

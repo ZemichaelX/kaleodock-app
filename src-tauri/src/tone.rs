@@ -226,7 +226,7 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();
     let PopupLook { look, worst } =
-        popup_look(settings, &cells, apps_dark, what, crate::glass::SCENE);
+        popup_look(settings, &cells, apps_dark, what, crate::glass::scene());
     let read_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
     debug!(
         what,

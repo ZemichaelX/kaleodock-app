@@ -16,6 +16,11 @@ const innerSide: Record<DockPlacement["edge"], Side> = {
   right: "left",
 };
 
+/** The dock stands on the left or right edge: its groups stack down the screen. */
+export function onSide(edge: DockPlacement["edge"]): boolean {
+  return edge === "left" || edge === "right";
+}
+
 /** The page's size in CSS pixels (`innerWidth`, `innerHeight`). */
 export interface Viewport {
   width: number;
@@ -64,10 +69,9 @@ export function glassStyle(
     right: overreach(page.width, placement.windowWidthPx, ratio),
     bottom: overreach(page.height, placement.windowHeightPx, ratio),
   };
-  const horizontal = placement.edge === "bottom" || placement.edge === "top";
-  const style: CSSProperties = horizontal
-    ? { left: 0, right: css(beyond.right), height: px(placement.glassPx) }
-    : { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) };
+  const style: CSSProperties = onSide(placement.edge)
+    ? { top: 0, bottom: css(beyond.bottom), width: px(placement.glassPx) }
+    : { left: 0, right: css(beyond.right), height: px(placement.glassPx) };
   if (atScreenEdge(placement, holdEdge)) {
     const side = outerSide[placement.edge];
     style[side] = css(placement.gapPx / ratio + beyond[side]);
