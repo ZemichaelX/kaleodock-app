@@ -57,7 +57,7 @@ describe("Flyout", () => {
     const { core, container } = await mounted({
       seq: 3,
       content: { kind: "tooltip", name: "Notepad", windows: 1 },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(screen.getByRole("tooltip").textContent).toBe("Notepad");
     expect(container.querySelector(".tooltip-count")).toBeNull();
@@ -75,7 +75,7 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 4,
       content: { kind: "tooltip", name: "Telegram", windows: 2 },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(container.querySelector(".tooltip-name")?.textContent).toBe("Telegram");
     expect(container.querySelector(".tooltip-count")?.textContent).toBe("2 windows");
@@ -86,7 +86,7 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 6,
       content: { kind: "note", title: "82%, Balanced", detail: "About 5h 10m left" },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(container.querySelector(".tooltip-note .tooltip-name")?.textContent).toBe("82%, Balanced");
     expect(container.querySelector(".tooltip-note .tooltip-detail")?.textContent).toBe(
@@ -99,7 +99,7 @@ describe("Flyout", () => {
     const { emit } = await mounted({
       seq: 5,
       content: { kind: "tooltip", name: "Paint", windows: 0 },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(screen.getByRole("tooltip")).toBeTruthy();
     act(() => {
@@ -112,7 +112,7 @@ describe("Flyout", () => {
     const { core, container } = await mounted({
       seq: 9,
       content: { kind: "ghost", name: "Telegram", icon: "data:image/png;base64,AA==" },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(container.querySelector(".ghost-tile img")?.getAttribute("src")).toBe("data:image/png;base64,AA==");
     expect(screen.getByRole("tooltip").textContent).toBe(CANCEL_LABEL);
@@ -128,18 +128,18 @@ describe("Flyout", () => {
     const { container } = await mounted({
       seq: 11,
       content: { kind: "ghost", name: "Paint", icon: null },
-      look: { dark: true, guard: true },
+      look: { dark: true, guard: 68 },
     });
     const root = container.querySelector<HTMLElement>(".flyout");
     expect(root?.dataset.tone).toBe("dark");
-    expect(root?.dataset.guard).toBe("true");
+    expect(root?.style.getPropertyValue("--kd-guard")).toBe("68%");
   });
 
   it("an app with no icon yet shows its first letter in the tile", async () => {
     const { container } = await mounted({
       seq: 10,
       content: { kind: "ghost", name: "Paint", icon: null },
-      look: { dark: false, guard: false },
+      look: { dark: false, guard: 0 },
     });
     expect(container.querySelector(".ghost-icon-blank")?.textContent).toBe("P");
   });

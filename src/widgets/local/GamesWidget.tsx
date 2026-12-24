@@ -3,13 +3,15 @@ import type { Game, Games, LocalCore } from "./core";
 import { Art } from "./GameArt";
 import { STORES, gameWords, lengthOf, todayOf, useGames, useStart } from "./games";
 import { GlyphButton, Head, TextButton } from "./parts";
+import { useUnread } from "./unread";
 import { MINUTE } from "./when";
 
 interface GamesWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "openStore">;
+  core: Pick<LocalCore, "games" | "openStore" | "unread">;
   /** For tests and the design shots. */
+  unread?: boolean;
   games?: Games;
   now?: number;
 }
@@ -18,8 +20,9 @@ interface GamesWidgetProps {
  * Game library (Figma 248:19612): the games on this PC, the last played
  * first. A press on a game starts it, or brings it to the front if it runs.
  */
-export function GamesWidget({ size, calendar, core, games: fixed, now: fixedNow }: GamesWidgetProps) {
+export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedUnread, now: fixedNow }: GamesWidgetProps) {
   const { games, now } = useGames(core, fixed, fixedNow);
+  const unread = useUnread(core, "games", games, fixedUnread);
   const [starting, start] = useStart(core, games?.playing ?? null);
   const title = size === "S" ? "Continue" : "Library";
   // The one that runs goes first, though the others may have been noted later.
@@ -35,7 +38,7 @@ export function GamesWidget({ size, calendar, core, games: fixed, now: fixedNow 
     );
   }
 
-  const words = (game: Game) => gameWords(calendar.locale, games, game, now, starting === game.id);
+  const words = (game: Game) => gameWords(calendar.locale, games, game, now, starting === game.id, unread);
   const press = (game: Game) => ({
     "aria-label": `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words(game)}`,
     disabled: game.installing || starting === game.id,

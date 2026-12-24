@@ -1,5 +1,6 @@
 // What every online tile in the dock is given, and draws with.
 import type { ReactNode } from "react";
+import { useFigure } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
@@ -22,10 +23,11 @@ export interface TileProps {
 
 /** A tile's figure and its unit. What is wrong with it takes the unit's place, or the whole of it before there is a figure. */
 export function Figure({ value, unit, say }: { value?: string | null | undefined; unit?: string; say?: Told | null }) {
+  const text = useFigure(value ?? "");
   const beside = say?.short ?? (value ? unit : undefined);
   return (
     <>
-      {value && <span className="dock-w-figure">{value}</span>}
+      {value && <span className="dock-w-figure">{text}</span>}
       {beside && <span className="dock-w-label">{beside}</span>}
     </>
   );

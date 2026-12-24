@@ -223,10 +223,10 @@ impl<'a> Account<'a> {
             };
             match read_tokens(&answer, every, self.clock.now_ms()) {
                 Asked::Wait(next) => every = next,
-                Asked::Unread => {}
+                Asked::Later => {}
                 Asked::Denied => return Err(Some(Failure::Denied)),
                 Asked::Expired => return Err(Some(Failure::Expired)),
-                Asked::Failed => return Err(Some(Failure::Refused)),
+                Asked::Ended | Asked::Failed => return Err(Some(Failure::Refused)),
                 Asked::Tokens(tokens) => {
                     // Held from the check to the end, so that a Disconnect
                     // comes before both or after both, and never between.
@@ -320,8 +320,9 @@ impl<'a> Account<'a> {
                 state.phase = Phase::In(tokens);
                 Ok(access)
             }
-            Asked::Unread | Asked::Wait(_) => Err(NoToken::Offline),
-            Asked::Denied | Asked::Expired | Asked::Failed => {
+            // The sign-in stays, and is renewed at the next request.
+            Asked::Later | Asked::Wait(_) | Asked::Failed => Err(NoToken::Offline),
+            Asked::Denied | Asked::Expired | Asked::Ended => {
                 self.end(attempt);
                 Err(NoToken::SignIn)
             }
@@ -646,6 +647,32 @@ mod tests {
         assert_eq!(account.view(), View::Ended);
         assert!(!vault.has());
         account.connect(&|_| {}, &|| true);
+        assert_eq!(account.token().as_deref(), Ok("two"));
+    }
+
+    /// KD-096: any word in `error` ended the sign-in, a server's fault too.
+    #[test]
+    fn a_fault_of_theirs_during_a_renewal_signs_nobody_out() {
+        let (net, vault, clock) = (
+            Tape::of(&[
+                CODE,
+                TOKENS,
+                r#"{"error":"server_error"}"#,
+                r#"{"error":"slow_down"}"#,
+                r#"{"error":"incorrect_client_credentials"}"#,
+                NEXT_TOKENS,
+            ]),
+            Safe::default(),
+            Hands::default(),
+        );
+        let account = account(&net, &vault, &clock);
+        account.connect(&|_| {}, &|| true);
+        clock.sleep_ms(28_800_000);
+        for _ in 0..3 {
+            assert_eq!(account.token(), Err(NoToken::Offline));
+            assert_eq!(account.view(), View::In);
+            assert!(vault.read("test").is_some_and(|kept| kept.contains("r1")));
+        }
         assert_eq!(account.token().as_deref(), Ok("two"));
     }
 

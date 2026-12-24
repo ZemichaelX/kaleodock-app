@@ -1,0 +1,261 @@
+//! Watches for a window over the dock's place, for "Hide the dock: when a
+//! window is in the way".
+//!
+//! One thread, only while someone watches, asleep until Windows says a
+//! window changed: moved, sized, opened, hidden, closed, minimised,
+//! restored, cloaked (another virtual desktop), or another one in front.
+//! Nothing polls. How often it looks while windows move is
+//! `crate::in_the_way`'s.
+//!
+//! Unlike `cover`, it must hear every program's moves, as any window may
+//! reach the dock. Most of what comes that way is the pointer, the caret
+//! and the parts of windows, which cost a comparison each.
+
+use std::cell::RefCell;
+use std::sync::mpsc;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use tracing::debug;
+use windows::Win32::Foundation::{E_FAIL, HWND, LPARAM, WPARAM};
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_DESKTOPSWITCH,
+    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GA_ROOT,
+    GetAncestor, GetMessageW, KillTimer, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW,
+    PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT,
+    WM_TIMER,
+};
+use windows::core::{Error, Result};
+
+use super::apps;
+use super::peek_scene::frame_bounds;
+use crate::appbar::Rect;
+use crate::in_the_way::{Next, Pace};
+
+/// Posted to the thread to look again.
+const LOOK: u32 = WM_APP + 0x44;
+
+/// What is listened for. Shown, hidden and closed are one range: a program
+/// that is ended closes its windows without hiding them first.
+const EVENTS: [(u32, u32); 6] = [
+    (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+    (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+    (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+    (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+    (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+    (EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH),
+];
+
+type Notify = Box<dyn Fn(bool) + Send>;
+
+struct State {
+    glass: Arc<Mutex<Rect>>,
+    notify: Notify,
+    over: bool,
+    pace: Pace,
+    /// The one timer that runs, or 0.
+    timer: usize,
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+}
+
+fn with(work: impl FnOnce(&mut State)) {
+    STATE.with(|cell| {
+        if let Ok(mut state) = cell.try_borrow_mut()
+            && let Some(state) = state.as_mut()
+        {
+            work(state);
+        }
+    });
+}
+
+/// A running watch. Dropping it ends its thread.
+#[derive(Debug)]
+pub struct InTheWay {
+    thread: u32,
+    glass: Arc<Mutex<Rect>>,
+}
+
+impl InTheWay {
+    /// Watches `glass`, the dock's box on screen (physical pixels). `notify`
+    /// hears, on the watch's own thread, whether a window overlaps it each
+    /// time that changes, and nothing at first unless one does already.
+    ///
+    /// # Errors
+    /// No thread, or Windows refused one of the events. Then nothing runs.
+    pub fn start(glass: Rect, notify: impl Fn(bool) + Send + 'static) -> Result<Self> {
+        let glass = Arc::new(Mutex::new(glass));
+        let shared = Arc::clone(&glass);
+        let (ready, started) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("in-the-way".into())
+            .spawn(move || run(shared, Box::new(notify), &ready))
+            .map_err(|err| Error::new(E_FAIL, err.to_string()))?;
+        let thread = started
+            .recv()
+            .map_err(|err| Error::new(E_FAIL, err.to_string()))??;
+        Ok(Self { thread, glass })
+    }
+
+    /// The dock moved or changed size.
+    pub fn set_glass(&self, glass: Rect) {
+        let mut was = self.glass.lock().unwrap_or_else(PoisonError::into_inner);
+        if *was != glass {
+            *was = glass;
+            self.post(LOOK);
+        }
+    }
+
+    fn post(&self, message: u32) {
+        // SAFETY: plain values; an id of a thread that ended just fails.
+        let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(0), LPARAM(0)) };
+    }
+}
+
+impl Drop for InTheWay {
+    fn drop(&mut self) {
+        self.post(WM_QUIT);
+    }
+}
+
+fn run(glass: Arc<Mutex<Rect>>, notify: Notify, ready: &mpsc::Sender<Result<u32>>) {
+    let mut msg = MSG::default();
+    // SAFETY: gives this thread its message queue, so nothing posted from
+    // here on is lost; `msg` is a valid out-pointer.
+    let _ = unsafe { PeekMessageW(&raw mut msg, None, 0, 0, PM_NOREMOVE) };
+    STATE.set(Some(State {
+        glass,
+        notify,
+        over: false,
+        pace: Pace::default(),
+        timer: 0,
+    }));
+    let mut hooks = Vec::new();
+    for (min, max) in EVENTS {
+        match hook(min, max) {
+            Ok(hook) => hooks.push(hook),
+            Err(err) => {
+                unhook(hooks);
+                STATE.set(None);
+                let _ = ready.send(Err(err));
+                return;
+            }
+        }
+    }
+    // SAFETY: takes no arguments.
+    let _ = ready.send(Ok(unsafe { GetCurrentThreadId() }));
+    with(changed);
+    // SAFETY: a standard message loop on this thread.
+    while unsafe { GetMessageW(&raw mut msg, None, 0, 0) }.0 > 0 {
+        match msg.message {
+            WM_TIMER if msg.hwnd.is_invalid() => with(|state| {
+                if msg.wParam.0 == state.timer {
+                    stop_timer(state);
+                    let next = state.pace.rang(Instant::now());
+                    follow(state, next);
+                }
+            }),
+            LOOK => with(changed),
+            // SAFETY: `msg` came from GetMessageW. This is what delivers the
+            // window events.
+            _ => drop(unsafe { DispatchMessageW(&raw const msg) }),
+        }
+    }
+    with(stop_timer);
+    unhook(hooks);
+    STATE.set(None);
+}
+
+fn hook(min: u32, max: u32) -> Result<HWINEVENTHOOK> {
+    // Our own windows never count, so their moves aren't heard either.
+    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    // SAFETY: `on_event` matches WINEVENTPROC and lives for the program;
+    // out-of-context hooks need no DLL and call back on this thread.
+    let hook = unsafe { SetWinEventHook(min, max, None, Some(on_event), 0, 0, flags) };
+    if hook.is_invalid() {
+        return Err(Error::new(E_FAIL, "a window event hook was refused"));
+    }
+    Ok(hook)
+}
+
+fn unhook(hooks: Vec<HWINEVENTHOOK>) {
+    for hook in hooks {
+        // SAFETY: each came from SetWinEventHook on this thread and is
+        // removed once.
+        let _ = unsafe { UnhookWinEvent(hook) };
+    }
+}
+
+unsafe extern "system" fn on_event(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    // The caret and the pointer move too. A switch of desktops names none.
+    if event != EVENT_SYSTEM_DESKTOPSWITCH
+        && (object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed())
+    {
+        return;
+    }
+    // Parts of a window move while it scrolls or plays. One that is gone by
+    // now has no root, so only moves are told apart by it.
+    // SAFETY: plain query on a window handle; a stale one reads null.
+    if event == EVENT_OBJECT_LOCATIONCHANGE && unsafe { GetAncestor(hwnd, GA_ROOT) } != hwnd {
+        return;
+    }
+    with(changed);
+}
+
+fn changed(state: &mut State) {
+    let next = state.pace.changed(Instant::now());
+    follow(state, next);
+}
+
+fn follow(state: &mut State, next: Next) {
+    if let Some(wait) = next.wait {
+        stop_timer(state);
+        let ms = u32::try_from(wait.as_millis()).unwrap_or(u32::MAX);
+        // SAFETY: a thread timer (no window, no callback), stopped when it
+        // fires, is replaced, or the watch ends.
+        state.timer = unsafe { SetTimer(None, 0, ms, None) };
+    }
+    if next.look {
+        look(state);
+    }
+}
+
+fn stop_timer(state: &mut State) {
+    let timer = std::mem::take(&mut state.timer);
+    if timer != 0 {
+        // SAFETY: a timer of this thread, stopped once.
+        let _ = unsafe { KillTimer(None, timer) };
+    }
+}
+
+fn look(state: &mut State) {
+    let glass = *state.glass.lock().unwrap_or_else(PoisonError::into_inner);
+    let began = Instant::now();
+    let windows = apps::windows_in_the_way(std::process::id());
+    let over = windows
+        .iter()
+        // What Windows draws: the plain rectangle has an invisible border,
+        // and a maximised window beside the dock would reach over it.
+        .filter_map(|hwnd| frame_bounds(*hwnd))
+        .filter(|frame| frame.intersection(&glass).is_some())
+        .count();
+    if (over > 0) != state.over {
+        state.over = over > 0;
+        let ms = began.elapsed().as_millis();
+        debug!(over, of = windows.len(), ms, "in the way: changed");
+        (state.notify)(state.over);
+    }
+}

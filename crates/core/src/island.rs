@@ -17,7 +17,7 @@
 //! This file is the rule for the sensor's shape, with no Windows in it,
 //! so it is tested on any OS. `src-tauri/src/island.rs` applies it.
 
-use crate::appbar::Rect;
+use crate::appbar::{Edge, Rect};
 
 /// A mouse button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,6 +199,93 @@ pub fn meeting_link(link: &str) -> Option<&str> {
     (plain && named).then_some(link)
 }
 
+/// The pill's top below the work area's top edge, in DIP (Figma's
+/// boards).
+pub const TOP_DIP: f64 = 16.0;
+/// The pill's top below a dock on the top edge, in DIP (Figma section
+/// 475:28474, note 479:30013: "The Island sits under the dock, 12 below
+/// it").
+pub const BELOW_DOCK_DIP: f64 = 12.0;
+
+#[allow(clippy::cast_possible_truncation)] // A screen's pixels fit an i32.
+fn px(dip: f64, scale: f64) -> i32 {
+    (dip * scale).round() as i32
+}
+
+/// Where the Island's window goes, given where the dock is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Beside {
+    /// What the dock leaves of the screen (physical pixels).
+    pub area: Rect,
+    /// The dock's glass where it rests. A dock that hides itself slides
+    /// away from there and comes back to it: this is not where it is
+    /// while hidden.
+    pub glass: Rect,
+    /// The edge the dock is on.
+    pub edge: Edge,
+    /// The whole screen the dock is on.
+    pub monitor: Rect,
+    pub scale: f64,
+}
+
+impl Beside {
+    /// The top of the Island's pill, in physical pixels.
+    ///
+    /// With the dock on the top edge the pill sits 12 below the dock's
+    /// glass, whether or not the dock keeps its room: where it does, the
+    /// area starts at the glass's lower side, and measuring 16 from there
+    /// would put the pill 16 below the dock. On every other edge it sits
+    /// 16 below the area's top.
+    ///
+    /// The glass is the dock's resting place, so the pill does not move
+    /// while a dock on the top edge hides and comes back.
+    #[must_use]
+    pub fn pill_top(&self) -> i32 {
+        if self.edge == Edge::Top {
+            self.glass.bottom + px(BELOW_DOCK_DIP, self.scale)
+        } else {
+            self.area.top + px(TOP_DIP, self.scale)
+        }
+    }
+
+    /// The screen from side to side, less a dock on the left or the
+    /// right: from the dock's glass to the far side of the screen. This
+    /// is the work area as the Island's design means it ("the screen
+    /// minus the dock", docs/island-2.md), whether or not the dock keeps
+    /// its room from other windows. With the dock on the top or the
+    /// bottom it is the whole width of the screen.
+    #[must_use]
+    pub fn span(&self) -> (i32, i32) {
+        let (left, right) = (self.monitor.left, self.monitor.right);
+        match self.edge {
+            Edge::Left => (self.glass.right.clamp(left, right), right),
+            Edge::Right => (left, self.glass.left.clamp(left, right)),
+            Edge::Top | Edge::Bottom => (left, right),
+        }
+    }
+
+    /// The left side of a window `width_px` wide, centred on the work
+    /// area ([`Beside::span`]), not on the screen: with the dock on the
+    /// left or the right the Island sits half the dock's room to the
+    /// other side of the screen's centre (Figma "Island 2.0", notes
+    /// 730:77789 and 730:77953: "centres on the work area (84 to 1440
+    /// px), not the screen").
+    ///
+    /// Centred there, the panel (the widest the surface gets) is as far
+    /// from the dock as from the screen's far side, so it keeps its 8
+    /// from both wherever there is room for it at all.
+    #[must_use]
+    pub fn window_left(&self, width_px: i32) -> i32 {
+        let (from, to) = self.span();
+        from + (to - from - width_px) / 2
+    }
+}
+
+/// The widest the Island's surface gets: the panel (Figma 729:74138).
+pub const PANEL_WIDTH_DIP: f64 = 400.0;
+/// What the panel keeps from the dock and from the screen's edge.
+pub const PANEL_MARGIN_DIP: f64 = 8.0;
+
 /// What the user chose for the Island, kept in `island.json` beside the
 /// settings. A missing or damaged file, or one from a build that knew
 /// fewer choices, reads as the defaults.
@@ -234,6 +321,208 @@ impl Choices {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    fn beside(area: Rect, glass: Rect, edge: Edge, monitor: Rect, scale: f64) -> Beside {
+        Beside {
+            area,
+            glass,
+            edge,
+            monitor,
+            scale,
+        }
+    }
+
+    #[test]
+    fn the_pill_sits_sixteen_below_the_top_or_twelve_below_a_dock_on_the_top() {
+        let screen = at(0, 0, 1920, 1080);
+        let top = |area, glass, edge, monitor, scale| {
+            beside(area, glass, edge, monitor, scale).pill_top()
+        };
+        // The dock on the bottom: 16 from the top.
+        assert_eq!(
+            top(screen, at(560, 996, 1360, 1060), Edge::Bottom, screen, 1.0),
+            16
+        );
+        // On the top, floating 20 from the edge, its room not kept: 12
+        // below the glass.
+        assert_eq!(
+            top(screen, at(560, 20, 1360, 84), Edge::Top, screen, 1.0),
+            96
+        );
+        // On the top with its room kept: the area starts where the glass
+        // ends, and the pill is still 12 below the glass, not 16.
+        let below = at(0, 72, 1920, 1080);
+        assert_eq!(top(below, at(560, 8, 1360, 72), Edge::Top, screen, 1.0), 84);
+        // On the left or the right: 16 from the top, as on the bottom.
+        assert_eq!(
+            top(screen, at(20, 140, 84, 940), Edge::Left, screen, 1.0),
+            16
+        );
+        let right_of = at(72, 0, 1920, 1080);
+        assert_eq!(
+            top(right_of, at(8, 140, 72, 940), Edge::Left, screen, 1.0),
+            16
+        );
+        assert_eq!(
+            top(screen, at(1836, 140, 1900, 940), Edge::Right, screen, 1.0),
+            16
+        );
+        // At 150% the distances scale and the screen's pixels do not.
+        let large = at(0, 0, 2880, 1620);
+        assert_eq!(
+            top(large, at(840, 1494, 2040, 1590), Edge::Bottom, large, 1.5),
+            24
+        );
+        assert_eq!(
+            top(large, at(840, 30, 2040, 126), Edge::Top, large, 1.5),
+            144
+        );
+        // A second screen above the first: measured from that screen.
+        let above = at(0, -1080, 1920, 0);
+        assert_eq!(
+            top(above, at(560, -84, 1360, -20), Edge::Bottom, above, 1.0),
+            -1064
+        );
+        assert_eq!(
+            top(above, at(560, -1060, 1360, -996), Edge::Top, above, 1.0),
+            -984
+        );
+        // The edge is what the dock says, not what its shape suggests: a
+        // short dock on the left that is wider than tall is still on the
+        // left.
+        assert_eq!(
+            top(screen, at(20, 500, 120, 580), Edge::Left, screen, 1.0),
+            16
+        );
+    }
+
+    #[test]
+    fn the_pill_stays_under_a_top_dock_s_resting_place_while_the_dock_hides() {
+        // The glass given here is where the dock rests. A dock that
+        // hides itself slides its glass off the edge with a transform on
+        // its page and the app is not told a new place for it (the dock's
+        // tell_area runs when the dock is placed or the work area
+        // changes, never during a slide). So the pill is placed once, 12
+        // below the resting place, and does not follow the dock up or
+        // jump when it comes back. If the app ever starts passing the
+        // glass as it slides, the pill would ride with it: pass the
+        // resting place.
+        let screen = at(0, 0, 1920, 1080);
+        let resting = at(560, 20, 1360, 84);
+        let shown = beside(screen, resting, Edge::Top, screen, 1.0);
+        // Hidden or shown, the app passes the same thing.
+        let hidden = beside(screen, resting, Edge::Top, screen, 1.0);
+        assert_eq!(shown.pill_top(), 96);
+        assert_eq!(hidden.pill_top(), shown.pill_top());
+    }
+
+    #[test]
+    fn the_island_centres_on_the_work_area_not_the_screen() {
+        let screen = at(0, 0, 1920, 1080);
+        let left = |area, glass, edge| beside(area, glass, edge, screen, 1.0).window_left(480);
+        // Bottom and top: the work area is as wide as the screen.
+        assert_eq!(left(screen, at(560, 996, 1360, 1060), Edge::Bottom), 720);
+        assert_eq!(
+            left(at(0, 72, 1920, 1080), at(560, 8, 1360, 72), Edge::Top),
+            720
+        );
+        // Left and right with the dock's room kept: the work area starts
+        // at the dock's glass, and the Island is 36 to the other side of
+        // the screen's centre.
+        assert_eq!(
+            left(at(72, 0, 1920, 1080), at(8, 140, 72, 940), Edge::Left),
+            756
+        );
+        assert_eq!(
+            left(at(0, 0, 1848, 1080), at(1848, 140, 1912, 940), Edge::Right),
+            684
+        );
+        // Left and right with the dock floating, its room not kept: other
+        // windows may go under the dock, but the Island's work area is
+        // still the screen minus the dock.
+        assert_eq!(left(screen, at(20, 140, 84, 940), Edge::Left), 762);
+        assert_eq!(left(screen, at(1836, 140, 1900, 940), Edge::Right), 678);
+        // Figma's own boards, 1440 wide: "the work area (84 to 1440 px)"
+        // and "(0 to 1356 px)". The 400 panel is centred at 762 and 678.
+        let board = at(0, 0, 1440, 900);
+        let on_board = |glass, edge| beside(board, glass, edge, board, 1.0);
+        assert_eq!(
+            on_board(at(20, 100, 84, 800), Edge::Left).span(),
+            (84, 1440)
+        );
+        assert_eq!(
+            on_board(at(1356, 100, 1420, 800), Edge::Right).span(),
+            (0, 1356)
+        );
+        assert_eq!(
+            on_board(at(20, 100, 84, 800), Edge::Left).window_left(400),
+            562
+        );
+        assert_eq!(
+            on_board(at(1356, 100, 1420, 800), Edge::Right).window_left(400),
+            478
+        );
+        // A second screen to the left of the first.
+        let other = at(-1920, 0, 0, 1080);
+        assert_eq!(
+            beside(other, at(-1360, 996, -560, 1060), Edge::Bottom, other, 1.0).window_left(480),
+            -1200
+        );
+        assert_eq!(
+            beside(other, at(-1900, 140, -1836, 940), Edge::Left, other, 1.0).window_left(480),
+            -1158
+        );
+    }
+
+    #[test]
+    fn the_panel_keeps_eight_from_the_dock_and_from_the_screen_s_edge() {
+        // "The panel keeps 8 px from the dock and the screen edge"
+        // (730:77789). Centred on the work area it does, on any screen
+        // with room for it; this says so for the narrowest Windows
+        // allows comfortably (1024 wide at 100%, 1280 at 125% and 150%).
+        for (width, scale) in [
+            (1920, 1.0),
+            (1440, 1.0),
+            (1024, 1.0),
+            (1280, 1.25),
+            (1280, 1.5),
+        ] {
+            let screen = at(0, 0, width, 900);
+            let depth = px(64.0, scale);
+            let gap = px(20.0, scale);
+            for (edge, glass) in [
+                (Edge::Left, at(gap, 100, gap + depth, 800)),
+                (Edge::Right, at(width - gap - depth, 100, width - gap, 800)),
+            ] {
+                let placed = beside(screen, glass, edge, screen, scale);
+                let panel = px(PANEL_WIDTH_DIP, scale);
+                let from = placed.window_left(panel);
+                let to = from + panel;
+                let margin = px(PANEL_MARGIN_DIP, scale);
+                let (dock_side, far_side) = match edge {
+                    Edge::Left => (from - glass.right, width - to),
+                    _ => (glass.left - to, from),
+                };
+                assert!(
+                    dock_side >= margin,
+                    "{width} at {scale}, {edge:?}: {dock_side} from the dock"
+                );
+                assert!(
+                    far_side >= margin,
+                    "{width} at {scale}, {edge:?}: {far_side} from the edge"
+                );
+            }
+        }
+    }
 
     #[test]
     fn the_island_shows_the_next_event_unless_the_user_turned_it_off() {

@@ -6,6 +6,7 @@ import { GlassPage } from "./GlassPage";
 const saved: SettingsView = {
   dark: false,
   hide: "never",
+  edge: "bottom",
   size: "m",
   reserve: true,
   seconds: false,
