@@ -3481,6 +3481,25 @@ fn island_take_timer() -> Option<IslandStartTimer> {
     None
 }
 
+/// When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+/// set until a time, a meeting's end, the end of quiet hours. `None` when
+/// the user or Windows switched it, or it is off. Sent when it changes.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandQuietUntil(pub Option<f64>);
+
+/// When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+/// (KD-262). The page asks when Do Not Disturb goes on and hears
+/// [`IslandQuietUntil`] when the end changes.
+#[tauri::command]
+#[specta::specta]
+fn island_quiet_until() -> Option<f64> {
+    #[cfg(windows)]
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    return crate::moments::quiet_until_ms().map(|at| at as f64);
+    #[cfg(not(windows))]
+    None
+}
+
 /// "Next event on the Island" was switched in Settings: on or off.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct IslandNextEventChanged(pub bool);
@@ -8167,6 +8186,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         moments_switches,
         set_moments_switches,
         island_next_event,
+        island_quiet_until,
         island_take_timer,
         set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
@@ -8210,6 +8230,7 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         IslandNextEventChanged,
+        IslandQuietUntil,
         IslandStartTimer,
         AlarmAnswered,
         AlarmsRinging,
