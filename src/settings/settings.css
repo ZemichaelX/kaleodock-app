@@ -5,6 +5,8 @@
 
 html:has(.kd-set),
 body:has(.kd-set) {
+  /* No word alone on a last line. */
+  text-wrap: pretty;
   background: transparent;
   overflow: hidden;
 }

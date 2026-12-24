@@ -27,7 +27,6 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  min-height: 16px;
 }
 
 .kl-title {
@@ -1058,7 +1057,7 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-alarm-m {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
@@ -1200,7 +1199,7 @@ input.kl-amount[class*="kd-w-display"] {
 }
 
 .kl-hours > span[data-state="work"] {
-  background: var(--kd-accent-soft);
+  background: color-mix(in srgb, var(--kd-accent-mark) 55%, transparent);
 }
 
 .kl-hours > span[data-state="now"] {
@@ -1280,11 +1279,6 @@ input.kl-amount[class*="kd-w-display"] {
   min-width: 0;
 }
 
-/* A header that holds a 22 chip and is as tall as it (Figma L). */
-.kl-head.kl-head-chip {
-  min-height: 22px;
-}
-
 .kl-scroll {
   display: flex;
   flex: 1 1 0;
@@ -1318,10 +1312,6 @@ input.kl-amount[class*="kd-w-display"] {
 /* To-dos (Figma 103:1403). */
 .kl.kl-todos-l {
   gap: 12px;
-}
-
-.kl-todos-l > .kl-head {
-  min-height: 28px;
 }
 
 .kl-todo-list {
@@ -1771,7 +1761,7 @@ button.kl-sticky:focus-visible {
 }
 
 .kl-breath-press {
-  align-self: flex-start;
+  align-self: center;
   border-radius: 50%;
 }
 
@@ -2360,6 +2350,22 @@ button.kl-swatch:focus-visible {
   outline: none;
 }
 
+/* The time is there twice: said as everywhere, and the field to change it. */
+.kl-hour:has(> input) {
+  position: relative;
+}
+
+.kl-hour:not(:focus-within) > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+
+.kl-hour:focus-within > span:has(+ input) {
+  display: none;
+}
+
 .kl-hour:focus-within {
   outline: 2px solid var(--kd-accent-mark);
 }
@@ -2370,6 +2376,10 @@ button.kl-swatch:focus-visible {
 
 .kl-hours-set {
   align-items: stretch;
+}
+
+.kl-hours-set > .kl-tabs > .kl-tab {
+  flex: 1 0 auto;
 }
 
 
@@ -2638,14 +2648,6 @@ button.kl-swatch:focus-visible {
   gap: 2px;
 }
 
-.kl-ears {
-  padding-inline: 8px;
-}
-
-.kl[data-size="M"] .kl-ears {
-  padding-inline: 12px;
-}
-
 /* Grey, and still easy to see: 3 to 1 or more. */
 [data-away] .kl-ring-part {
   opacity: 0.8;
@@ -2798,13 +2800,12 @@ button.kl-swatch:focus-visible {
 
 .kl > .kl-body.kl-health {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 
 .kl-health > .kl-stack:first-child {
   flex: none;
-  align-self: flex-end;
   width: 132px;
 }
 
@@ -3408,10 +3409,6 @@ button.kl-swatch:focus-visible {
   border-radius: var(--kd-radius-inner-s);
 }
 
-.kl-library > .kl-head {
-  min-height: 32px;
-}
-
 .kl-library > .kl-body > .kl-between > .kd-ibtn {
   flex: none;
 }
@@ -3679,7 +3676,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-shot[data-side="130"] {
-  height: 72px;
+  height: 68px;
 }
 
 .kl-shot[data-side="98"] {
@@ -3970,7 +3967,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex: none;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 12px;
   width: 124px;
 }
 
@@ -3990,7 +3987,7 @@ button.kl-swatch:focus-visible {
 /* 12 under the line of the header beside them. */
 .kl-times-m > .kl-times {
   gap: 8px;
-  margin-block-start: 28px;
+  margin-block-start: 31px;
 }
 
 .kl-times-m > .kl-say {
@@ -4453,9 +4450,19 @@ button.kl-swatch:focus-visible {
   gap: 4px;
 }
 
-/* Three rows end 16 from the edge. */
-.kl[data-size="M"] > .kl-clips {
-  gap: 3px;
+/* Three rows, 4 apart, end 16 from the edge under a header (KD-250, KD-257). */
+.kl[data-size="M"] > .kl-containers {
+  gap: 4px;
+}
+
+.kl[data-size="M"] > .kl-clips > .kl-file,
+.kl[data-size="M"] > .kl-containers > .kl-container {
+  height: 30px;
+}
+
+.kl[data-size="M"] > .kl-clips .kl-file-tile {
+  width: 28px;
+  height: 28px;
 }
 
 /* The pin shows on a pinned one, and on the row in hand. */
@@ -4834,10 +4841,6 @@ button.kl-swatch:focus-visible {
 
 .kl-gauge[data-clips] > span {
   background: var(--kd-state-down);
-}
-
-.kd-on.kl-mic[data-size="S"] {
-  gap: 8px;
 }
 
 .kd-on.kl-mic[data-size="M"] {

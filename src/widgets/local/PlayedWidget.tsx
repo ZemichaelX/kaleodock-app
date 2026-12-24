@@ -61,7 +61,7 @@ export function PlayedWidget({ size, core, played: fixed, unread: fixedUnread, n
     return (
       <div className="kl" data-size="S">
         <Head icon="rotate-left" title="Recently played" />
-        <Art track={last} wide={64} high={56} />
+        <Art track={last} wide={64} high={52} />
         <span className="kl-foot kl-stack kl-gap-0 kl-played-last">
           <span className="kd-w-title kl-cut">{last.title}</span>
           <span className="kl-ago kd-w-label">

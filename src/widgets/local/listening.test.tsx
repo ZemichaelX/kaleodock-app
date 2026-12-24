@@ -234,6 +234,13 @@ describe("Do not disturb", () => {
     expect(asked.quiet.set).not.toHaveBeenCalled();
   });
 
+  it.each(["S", "M", "L"] as const)("says nothing of off before the first answer, at %s (KD-249)", (size) => {
+    render(<QuietWidget size={size} calendar={calendar} core={core(quiet(false))} state={{ quiet: null, until: null }} agenda={null} now={NOW} />);
+    expect(text()).toContain("Waiting");
+    expect(text()).not.toMatch(/–|\bOff\b|usual/);
+    expect(screen.getByRole("switch").hasAttribute("disabled")).toBe(true);
+  });
+
   it("says when only Kaleo Dock can be quiet, and leads to Windows' switch", () => {
     const asked = core(quiet(false));
     render(<QuietWidget size="L" calendar={calendar} core={asked} state={{ quiet: quiet(false, { windows: false }), until: null }} agenda={null} now={NOW} />);

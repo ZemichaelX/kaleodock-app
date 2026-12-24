@@ -147,7 +147,7 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
 
   return (
     <div className="kl" data-size="L">
-      <span className="kl-head kl-head-chip">
+      <span className="kl-head">
         <Head icon="calendar" title="Holidays" />
         <ChipButton icon="globe" label={`Change region, ${name}`} onClick={pick}>
           <span className="kl-cut kl-chip-name">{name}</span>

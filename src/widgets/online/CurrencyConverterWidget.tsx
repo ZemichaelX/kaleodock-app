@@ -49,17 +49,18 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
     );
   }
 
-  // Beside a long number a name would be two letters: the code stands alone.
-  const name = (place: number, code: string, beside = "") => (
+  // M has no room for a name beside a number: the code stands alone there.
+  const name = (place: number, code: string) => (
     <button
       type="button"
       className="kd-on-change kd-on-currency-name"
       aria-label={`${nameOf(code)}. Choose another currency`}
+      title={nameOf(code)}
       onClick={() => {
         choose(place);
       }}
     >
-      <Named code={code} alone={beside.length > 9} />
+      <Named code={code} alone={size === "M"} />
     </button>
   );
 
@@ -70,7 +71,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         {head("Currency", <span className="kd-w-label kd-on-aside">{quote}</span>)}
         <span className="kd-on-convert-m">
           <span className="kd-on-sum">
-            {name(0, money.from, money.text)}
+            {name(0, money.from)}
             {amount(fitted(money.text, 60, "s") ? "kd-w-display-s" : "kd-w-label")}
           </span>
           <GlyphButton
@@ -81,7 +82,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
             }}
           />
           <span className="kd-on-sum">
-            {name(1, to, result)}
+            {name(1, to)}
             <span className={fitted(result, 60, "s") ? "kd-w-display-s" : "kd-w-label"} aria-live="polite">
               {result}
             </span>

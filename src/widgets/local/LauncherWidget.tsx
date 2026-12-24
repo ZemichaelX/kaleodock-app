@@ -4,7 +4,7 @@ import type { AppName, LocalCore } from "./core";
 import { AppIcon } from "./AppIcon";
 import { Finder } from "./FoundList";
 import type { FixedApps, Launch } from "./launcher";
-import { MOST, launchStore, shownApps, turned, useApps } from "./launcher";
+import { MOST, launchStore, shortName, shownApps, turned, useApps } from "./launcher";
 import { ChipButton, Head, TextButton } from "./parts";
 import { useStore } from "./store";
 import { Ticks } from "./Ticks";
@@ -81,7 +81,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
       <span className="kl-launch-tile">
         <AppIcon core={core} app={app} px={size === "S" ? 26 : size === "M" ? 24 : 30} />
       </span>
-      {size === "L" ? <span className="kd-w-caption kl-cut">{opening === app.id ? "Opening" : app.name}</span> : null}
+      {size === "L" ? <span className="kd-w-caption kl-cut">{opening === app.id ? "Opening" : shortName(app.name)}</span> : null}
     </button>
   );
   const none = shown.length === 0 && list !== null;

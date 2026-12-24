@@ -126,7 +126,7 @@ export function StickyWidget({ id, size, calendar, takeKeyboard, notes: fixed, n
   }
   return (
     <div className="kl kl-gap-8" data-size="L">
-      <span className="kl-head kl-head-chip">
+      <span className="kl-head">
         <Head icon="note" title="Sticky notes" />
         <Chip icon="note">{notes.length === 1 ? "1 note" : `${String(notes.length)} notes`}</Chip>
       </span>

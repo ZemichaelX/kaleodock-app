@@ -214,7 +214,7 @@ describe("Screenshot", () => {
     const { files: from } = core({});
     render(<ScreenshotWidget size="S" calendar={calendar} core={{ files: from }} />);
     await settle();
-    expect(text()).toContain("Win + PrtScn");
+    expect(text()).toContain("Win+PrtScn");
   });
 });
 

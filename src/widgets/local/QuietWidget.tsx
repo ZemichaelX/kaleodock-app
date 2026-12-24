@@ -32,13 +32,15 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const event = eventNow(useHeard(size === "S" ? undefined : core.agenda, fixedAgenda), now);
   // Which length was pressed; an hour from then isn't an hour from now.
   const [picked, setPicked] = useState<{ minutes: number; to: number } | null>(null);
+  // Until Windows has answered nothing here says "off" (KD-249).
+  const waiting = quiet === null || quiet.pending;
   const on = quiet?.on ?? false;
   const kaleo = quiet?.windows === false && !quiet.pending;
   const title = kaleo ? "Kaleo Dock quiet" : "Do not disturb";
-  const toggle = <Switch on={on && !quiet?.pending} label={title} disabled={quiet === null} off={quiet?.pending ?? false} onChange={set} />;
+  const toggle = <Switch on={on && !waiting} label={title} disabled={quiet === null} off={quiet?.pending ?? false} onChange={set} />;
   const left = until ? quietLeft(until, now) : null;
   const ends = event && until?.to === event.end ? `Ends with your event, ${event.title}` : null;
-  const about = quiet?.pending ? "Windows hasn’t answered yet" : on ? (ends ?? left ?? "Until you turn it off") : kaleo ? "Only Kaleo Dock would be quiet" : "Notifications show as usual";
+  const about = waiting ? "Windows hasn’t answered yet" : on ? (ends ?? left ?? "Until you turn it off") : kaleo ? "Only Kaleo Dock would be quiet" : "Notifications show as usual";
 
   if (size === "S") {
     return (
@@ -46,10 +48,10 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
         <Head icon="bell-off" title={title} />
         <span className="kl-stack kl-gap-4">
           <span className="kd-w-display-s">{quietText(calendar, state)}</span>
-          <span className="kd-w-label">{quiet?.pending ? "for Windows" : on ? (left ?? "No end set") : "All as usual"}</span>
+          <span className="kd-w-label">{waiting ? "for Windows" : on ? (left ?? "No end set") : "All as usual"}</span>
         </span>
         <span className="kl-foot kl-between">
-          <span className="kd-w-label">{quiet?.pending ? "" : on ? "On" : "Off"}</span>
+          <span className="kd-w-label">{waiting ? "" : on ? "On" : "Off"}</span>
           {toggle}
         </span>
       </div>
@@ -88,7 +90,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
       {chip("Until morning", () => dawn.at, until?.to === dawn.at, dawn.wall)}
     </span>
   );
-  const headline = until && !quiet?.pending ? `On until ${timeText(calendar, until.to)}` : quietText(calendar, state);
+  const headline = until && !waiting ? `On until ${timeText(calendar, until.to)}` : quietText(calendar, state);
 
   if (size === "M") {
     return (

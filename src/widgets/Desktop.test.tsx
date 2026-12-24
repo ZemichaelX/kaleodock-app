@@ -245,7 +245,7 @@ describe("Desktop widgets", () => {
     fake.unsaved({ keys: [], full: false });
     fake.unsaved({ keys: ["kd.notes.0"], full: false });
     expect(said()).toEqual(["2"]);
-    expect(screen.getByText("Not saved yet. Kaleo keeps trying.")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Not saved yet. Kaleo keeps trying.");
   });
 
   it("one widget that can't be drawn says so on its card, and the others stay", async () => {
