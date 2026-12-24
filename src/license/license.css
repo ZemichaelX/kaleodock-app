@@ -3,6 +3,8 @@
 
 html:has(.kd-lic),
 body:has(.kd-lic) {
+  /* No word alone on a last line. */
+  text-wrap: pretty;
   background: transparent;
   overflow: hidden;
 }
