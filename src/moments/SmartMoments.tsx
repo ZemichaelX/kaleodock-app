@@ -35,6 +35,17 @@ export function clockOf(minutes: number): string {
   return `${String(Math.floor(whole / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
 }
 
+/**
+ * A time as the PC's own clock says it: "22:00" on a 24 hour clock,
+ * "10:00 PM" on a 12 hour one, as the fields beside it show it (KD-111).
+ */
+export function clockWords(minutes: number, hour12: boolean): string {
+  if (!hour12) return clockOf(minutes);
+  const whole = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const hours = Math.floor(whole / 60);
+  return `${String(((hours + 11) % 12) + 1)}:${String(whole % 60).padStart(2, "0")} ${hours < 12 ? "AM" : "PM"}`;
+}
+
 /** 1320 for "22:00"; null for what is not a time. */
 export function minutesOf(clock: string): number | null {
   const found = /^(\d{1,2}):(\d{2})$/.exec(clock.trim());
@@ -133,39 +144,53 @@ const Soon = () => (
 function Hours({
   from,
   to,
+  hour12,
   onChange,
 }: {
   from: number;
   to: number;
+  /** The PC's clock is a 12 hour one. */
+  hour12: boolean;
   onChange: (from: number, to: number) => void;
 }) {
   const [editing, setEditing] = useState(false);
   if (!editing) {
+    const words = `${clockWords(from, hour12)} to ${clockWords(to, hour12)}`;
     return (
       <button
         type="button"
         className="moment-tag moment-tag-button"
-        aria-label={`Quiet hours, ${clockOf(from)} to ${clockOf(to)}. Change`}
+        aria-label={`Quiet hours, ${words}. Change`}
         onClick={() => {
           setEditing(true);
         }}
       >
-        {`${clockOf(from)} to ${clockOf(to)}`}
+        {words}
       </button>
     );
   }
-  const field = (label: string, value: number, set: (minutes: number) => void) => (
-    <input
-      className="moment-time"
-      type="time"
-      aria-label={label}
-      defaultValue={clockOf(value)}
-      onChange={(event) => {
-        const minutes = minutesOf(event.currentTarget.value);
-        if (minutes !== null) set(minutes);
-      }}
-    />
-  );
+  // A time is kept when the field is left or Enter is pressed, not at
+  // every key: typing "11 PM" passes through 1 PM on its way (KD-107).
+  const field = (label: string, value: number, set: (minutes: number) => void) => {
+    const keep = (input: HTMLInputElement) => {
+      const minutes = minutesOf(input.value);
+      if (minutes !== null && minutes !== value) set(minutes);
+    };
+    return (
+      <input
+        className="moment-time"
+        type="time"
+        aria-label={label}
+        defaultValue={clockOf(value)}
+        onBlur={(event) => {
+          keep(event.currentTarget);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") keep(event.currentTarget);
+        }}
+      />
+    );
+  };
   return (
     <span className="moment-hours">
       {field("Quiet hours start", from, (minutes) => {
@@ -191,11 +216,14 @@ function Hours({
 export function SmartMoments({
   value,
   calendar,
+  hour12 = false,
   onChange,
 }: {
   value: MomentSwitches;
   /** A calendar link is set: without one, no meeting can start Focus. */
   calendar: boolean;
+  /** The PC's clock is a 12 hour one: quiet hours' times are said its way. */
+  hour12?: boolean;
   onChange: (next: MomentSwitches) => void;
 }) {
   return (
@@ -265,6 +293,7 @@ export function SmartMoments({
             <Hours
               from={value.quietFrom}
               to={value.quietTo}
+              hour12={hour12}
               onChange={(quietFrom, quietTo) => {
                 onChange({ ...value, quietFrom, quietTo });
               }}

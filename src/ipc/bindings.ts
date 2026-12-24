@@ -3836,6 +3836,11 @@ export type MomentSwitches = {
 export type MomentsView = {
 	switches: MomentSwitches,
 	calendar: boolean,
+	/**
+	 *  The PC's clock is a 12 hour one: the page says quiet hours' times
+	 *  the way the PC does (KD-111).
+	 */
+	hour12: boolean,
 };
 
 export type NearbyNetwork = {
