@@ -863,7 +863,9 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     children: (
       <>
         <Face name="history" />
-        <span className="kl-tile-song">{bareName(last)}</span>
+        <span className="dock-w-figure kl-tile-device" dir="auto">
+          {bareName(last)}
+        </span>
       </>
     ),
   });
@@ -880,7 +882,7 @@ function LauncherTile({ id, core, frame, now: fixedNow }: TileProps) {
     label: "Quick launcher",
     children: (
       <>
-        <Face name="grid" />
+        <Face name="apps" />
         {shown.map((app) => (
           <button
             key={app.id}
@@ -927,7 +929,7 @@ function CommandsTile({ id, core, frame }: TileProps) {
     label: "Commands",
     children: (
       <>
-        <Face name="grid" />
+        <Face name="apps" />
         {picked
           .slice(0, BUTTONS)
           .map(commandOf)

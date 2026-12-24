@@ -68,6 +68,7 @@
 /* Mini player's three buttons, each a target of its own. */
 .kl-tile-plays {
   display: flex;
+  margin-inline: -4px;
 }
 
 .dock-w-play.kl-tile-play {

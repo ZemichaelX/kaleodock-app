@@ -344,6 +344,20 @@ describe("Time until", () => {
     rerender(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} countdowns={[release]} now={release.at} />);
     expect(screen.getByText("The wait is over")).toBeTruthy();
   });
+
+  it("sets a wait of years smaller and says its year", () => {
+    const far = { ...release, at: NOW + 1234.8 * DAY };
+    for (const [size, look] of [
+      ["S", "kd-w-display-m"],
+      ["M", "kd-w-display-l"],
+      ["L", "kd-w-display-l"],
+    ] as const) {
+      const { container, unmount } = render(<TimeUntilWidget id={1} size={size} calendar={calendar} takeKeyboard={vi.fn()} countdowns={[far]} now={NOW} />);
+      expect(container.innerHTML).toMatch(new RegExp(`${look}[^>]*>1234`));
+      expect(container.textContent).toContain("2030");
+      unmount();
+    }
+  });
 });
 
 describe("Time zones", () => {

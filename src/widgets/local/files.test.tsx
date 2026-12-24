@@ -88,6 +88,7 @@ describe("a file in words", () => {
 
   it("has a time today and a day before that", () => {
     expect([at(9, 5), at(23, 0, 21), at(9, 0, 18), at(9, 0, 1)].map((when) => dayOrTime(calendar, when, NOW))).toEqual(["09:05", "Yesterday", "Fri", "1 Dec"]);
+    expect(dayOrTime(calendar, NOW - 400 * 86_400_000, NOW)).toMatch(/ 2025$/);
     expect([NOW - 30_000, NOW - 5 * 60_000, at(9, 5)].map((when) => agoText(calendar, when, NOW))).toEqual(["Just now", "5 min ago", "09:05"]);
   });
 
@@ -146,6 +147,8 @@ describe("Downloads", () => {
     await settle();
     expect(from.downloads).toHaveBeenCalledWith(false);
     expect(text()).toContain("3 finished today, 6 MB");
+    // A count is no state: its chip has no colour.
+    expect(document.querySelector(".kd-chip-dot")).toBeNull();
   });
 
   it("says when there is nothing, and nothing before it knows", async () => {
