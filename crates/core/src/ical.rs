@@ -1180,7 +1180,7 @@ fn make_event(
         uid: raw.uid.clone(),
         title: inherit(raw.summary.as_ref(), |m| m.summary.as_ref())
             .map(outside::words)
-            .filter(|title| !title.trim().is_empty())
+            .filter(|title| !title.is_empty())
             .unwrap_or_else(|| NO_TITLE.to_owned()),
         start_ms,
         end_ms,
@@ -1504,7 +1504,12 @@ mod tests {
     /// KD-170: only a time was left of it.
     #[test]
     fn an_event_without_a_title_says_so() -> TestResult {
-        for summary in ["DESCRIPTION:x", "SUMMARY:", "SUMMARY:   "] {
+        for summary in [
+            "DESCRIPTION:x",
+            "SUMMARY:",
+            "SUMMARY:   ",
+            "SUMMARY:\u{200B}",
+        ] {
             let lines = [
                 "BEGIN:VEVENT",
                 "UID:a",

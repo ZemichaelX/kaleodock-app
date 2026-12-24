@@ -5664,19 +5664,13 @@ fn files_view(files: crate::local::files::Files) -> FilesView {
     #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
     let date = |ms: i64| ms as f64;
     let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
-    let name = |path: &std::path::Path| {
-        path.file_name().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-    };
     FilesView {
         files: files
             .list
             .into_iter()
             .map(|file| FileView {
                 id: file.path.to_string_lossy().into_owned(),
-                name: name(&file.path),
+                name: kaleo_core::outside::file(&file.path),
                 folder: file.folder,
                 bytes: bytes(file.bytes),
                 at: date(file.at),
@@ -6949,11 +6943,7 @@ fn export_view(file: &crate::local::exports::Shown) -> ExportView {
     use crate::local::exports::State;
     ExportView {
         id: file.id,
-        name: file
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: kaleo_core::outside::file(&file.path),
         bytes: file.bytes as f64,
         speed: file.speed.map(|speed| speed as f64),
         state: match file.state {
@@ -6996,10 +6986,7 @@ async fn read_export_folders() -> Vec<ExportFolder> {
             .into_iter()
             .map(|folder| ExportFolder {
                 // A drive has no name but its letter.
-                name: folder.path.file_name().map_or_else(
-                    || folder.path.to_string_lossy().into_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                ),
+                name: kaleo_core::outside::file(&folder.path),
                 id: folder.path.to_string_lossy().into_owned(),
                 gone: folder.gone,
             })

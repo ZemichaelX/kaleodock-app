@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use kaleo_core::outside;
 use kaleo_core::search::{Named, best, fold};
 
 /// The most names kept, and how deep the folders are followed.
@@ -89,24 +90,18 @@ fn names(roots: &[PathBuf], most: usize) -> Vec<Entry> {
 }
 
 fn files_in(all: &[Entry], query: &str) -> Vec<Hit> {
-    let name = |path: &Path| {
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    };
     best(all, query, SHOWN)
         .into_iter()
         .filter_map(|at| all.get(at))
-        .filter_map(|entry| {
-            Some(Hit {
-                id: entry.path.to_string_lossy().into_owned(),
-                name: name(&entry.path)?,
-                place: entry.path.parent().and_then(name),
-                kind: if entry.folder {
-                    Kind::Folder
-                } else {
-                    Kind::File
-                },
-            })
+        .map(|entry| Hit {
+            id: entry.path.to_string_lossy().into_owned(),
+            name: outside::file(&entry.path),
+            place: entry.path.parent().map(outside::file),
+            kind: if entry.folder {
+                Kind::Folder
+            } else {
+                Kind::File
+            },
         })
         .collect()
 }

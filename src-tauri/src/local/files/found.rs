@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use kaleo_core::outside;
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{
@@ -222,7 +223,7 @@ fn downloads(folders: &[PathBuf], midnight: i64) -> Files {
     let coming = parts
         .into_iter()
         .map(|(path, _)| Coming {
-            name: part_name(&path, &empty),
+            name: part_name(&path, &empty).map(outside::words),
             path,
             bytes: 0,
             speed: None,
