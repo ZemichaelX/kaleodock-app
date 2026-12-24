@@ -48,6 +48,22 @@
   display: flex;
 }
 
+/* On a side dock they stand in a column, and a palette's strip is as wide
+   as the small tile lets it be. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-plays {
+  flex-direction: column;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-strip {
+  gap: 2px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .kl-tile-strip > .kl-swatch {
+  width: 5px;
+  height: 16px;
+  border-radius: 2px;
+}
+
 .dock-w-play.kl-tile-play {
   margin-inline-end: 0;
 }

@@ -11,7 +11,15 @@ import type {
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import fan from "./fan.svg";
-import { BUSY, OFFLINE, UNREADABLE } from "./words";
+import { useRelease } from "./useRelease";
+import {
+  BUSY,
+  NOT_RELEASED,
+  OFFLINE,
+  RELEASE,
+  SUPPORT,
+  UNREADABLE,
+} from "./words";
 import "./license.css";
 
 export interface LicenseCore {
@@ -30,7 +38,7 @@ export interface LicenseCore {
 type Problem = Exclude<ActivateOutcome, "done">;
 
 /** What the note under the key field says. */
-type Notice = Problem | LicenseTrouble | "misread";
+type Notice = Problem | LicenseTrouble | "misread" | "notReleased";
 
 /** Shown as soon as a key has a character no key ever uses. */
 export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
@@ -51,6 +59,23 @@ const TAKEN_OFF = {
   title: "This PC was taken off your license",
   text: "Enter your license key to use Kaleo Dock here again.",
 };
+/** The site doesn't know a key that worked here: our fault, not the user's. */
+const UNCONFIRMED = {
+  title: "We couldn’t confirm your key",
+  text: "Your key is still saved on this PC. Kaleo Dock keeps asking the license server and starts by itself once it’s confirmed.",
+  /** With the dock on: the key is checked again once an hour. */
+  running: "It’s still saved on this PC, and Kaleo Dock asks again by itself.",
+};
+const REVOKED = {
+  title: "Your license was refunded",
+  text: "Its key no longer works. Enter another key to use Kaleo Dock here.",
+};
+const RELEASED = {
+  title: "You released this PC",
+  text: "Its spot on your key is free. Enter a license key to use Kaleo Dock here again.",
+};
+/** Why the key that was here is gone, by what the core says. */
+const GONE = { takenOff: TAKEN_OFF, revoked: REVOKED, released: RELEASED };
 
 const PROBLEMS: Record<
   Notice,
@@ -71,7 +96,7 @@ const PROBLEMS: Record<
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${devices ? pcs(devices) : "3 PCs"}. Release a PC in its Kaleo Dock Settings, then try again.`,
+      `This key is already active on ${String(devices?.max ?? 3)} PCs. Release a PC in its Kaleo Dock Settings, then try again.`,
   },
   offline: {
     icon: "alert-triangle",
@@ -90,9 +115,25 @@ const PROBLEMS: Record<
     icon: "alert-triangle",
     text: () => `${NOT_SAVED.title}. ${NOT_SAVED.text}`,
   },
+  notReleased: {
+    icon: "alert-triangle",
+    text: () => `${NOT_RELEASED} Your key stays here.`,
+  },
+  unconfirmed: {
+    icon: "alert-triangle",
+    text: () => `${UNCONFIRMED.title}. ${UNCONFIRMED.running}`,
+  },
   takenOff: {
     icon: "alert-triangle",
     text: () => `${TAKEN_OFF.title}. ${TAKEN_OFF.text}`,
+  },
+  revoked: {
+    icon: "alert-triangle",
+    text: () => `${REVOKED.title}. ${REVOKED.text}`,
+  },
+  released: {
+    icon: "alert-triangle",
+    text: () => `${RELEASED.title}. ${RELEASED.text}`,
   },
   unreadable: {
     icon: "alert-triangle",
@@ -311,19 +352,8 @@ function Success({
 }
 
 function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
-  const free = () => {
-    setBusy(true);
-    setFailed(null);
-    void core
-      .free()
-      .catch((): FreeOutcome => "offline")
-      .then((outcome) => {
-        setBusy(false);
-        setFailed(outcome === "done" ? null : outcome);
-      });
-  };
+  const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
+    useRelease(core.free);
   return (
     <>
       <h1 className="kd-lic-title">License</h1>
@@ -339,18 +369,55 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
         {view.devices && (
           <p className="kd-lic-devices">On {pcs(view.devices)}</p>
         )}
-        <div>
-          <button
-            type="button"
-            className="kd-lic-secondary"
-            disabled={busy}
-            onClick={free}
+        {asking ? (
+          <div
+            className="kd-lic-release"
+            role="group"
+            aria-labelledby="kd-lic-release"
+            aria-describedby="kd-lic-release-text"
           >
-            Release this PC
-          </button>
-        </div>
+            <p className="kd-lic-key-hint" id="kd-lic-release">
+              {RELEASE.title}
+            </p>
+            <p className="kd-lic-body" id="kd-lic-release-text">
+              {RELEASE.text}
+            </p>
+            <div className="kd-lic-answers">
+              <button
+                type="button"
+                className="kd-lic-secondary"
+                disabled={busy}
+                onClick={release}
+              >
+                Release
+              </button>
+              <button
+                ref={focusKeep}
+                type="button"
+                className="kd-lic-secondary"
+                disabled={busy}
+                onClick={keep}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <button
+              ref={focusAsk}
+              type="button"
+              className="kd-lic-secondary"
+              onClick={ask}
+            >
+              Release this PC
+            </button>
+          </div>
+        )}
       </div>
-      {failed && <Note problem={failed} />}
+      {failed && (
+        <Note problem={failed === "unconfirmed" ? "notReleased" : failed} />
+      )}
       <p className="kd-lic-privacy">
         <Icon name="lock" size={16} />
         <span>
@@ -413,9 +480,11 @@ function days(left: number): string {
  * the key field while the trial runs, "Your 7 days are up" once it ended
  * with no key, "You’re all set" after activation, and the key with "Release
  * this PC" once licensed. What is in the way of a saved key (no
- * connection, a wrong clock, a full disk, too many PCs, or this PC taken
- * off it) has its own words, never "the trial is over". It tells the window its height so the window
- * fits the card.
+ * connection, a wrong clock, a full disk, too many PCs, or a site that
+ * doesn't know it) and why a key is gone (this PC taken off it or released,
+ * or a refund) have their own words, never "the trial is over", and nothing
+ * there offers to buy one. It tells the window its height so the window fits
+ * the card.
  */
 export function LicenseWindow({
   core,
@@ -468,9 +537,12 @@ export function LicenseWindow({
   };
 
   let content: ReactNode;
+  // Nothing is sold to a PC that holds or held a paid license.
+  const buyOr = (words: string) =>
+    view.paid ? null : <LinkButton onClick={buy}>{words}</LinkButton>;
   let foot: ReactNode = (
     <Foot
-      left={<LinkButton onClick={buy}>Buy a license</LinkButton>}
+      left={buyOr("Buy a license")}
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
@@ -480,6 +552,10 @@ export function LicenseWindow({
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
+  const gone =
+    view.trouble && view.trouble in GONE
+      ? GONE[view.trouble as keyof typeof GONE]
+      : null;
   let state: string;
   if (activated) {
     state = "success";
@@ -540,6 +616,51 @@ export function LicenseWindow({
         <TryAgain core={core} />
       </>
     );
+  } else if (view.standing === "check" && view.trouble === "unconfirmed") {
+    // The key worked here and the site doesn't know it now. It is asked for
+    // again by itself; a new key from support can be typed too.
+    state = "unconfirmed";
+    content = (
+      <>
+        <Waiting
+          title={UNCONFIRMED.title}
+          text={UNCONFIRMED.text}
+          keyHint={view.keyHint ?? null}
+        />
+        <p className="kd-lic-body">
+          If this goes on, write to{" "}
+          <span className="kd-lic-address">{SUPPORT}</span>.
+        </p>
+        {entering && (
+          <KeyForm
+            core={core}
+            label="License key"
+            problem={problem}
+            devices={null}
+            gated={view.gated}
+            onProblem={setProblem}
+            onDone={done}
+          />
+        )}
+        <TryAgain core={core} />
+      </>
+    );
+    foot = (
+      <Foot
+        left={
+          entering ? null : (
+            <LinkButton
+              onClick={() => {
+                setEntering(true);
+              }}
+            >
+              Enter another key
+            </LinkButton>
+          )
+        }
+        right={<LinkButton onClick={support}>Contact support</LinkButton>}
+      />
+    );
   } else if (view.standing === "check") {
     // A saved key whose token can't be used: never "the trial is over", no
     // Buy, no retyping. The app checks the key and starts the dock by itself.
@@ -565,12 +686,12 @@ export function LicenseWindow({
         />
       );
     foot = supportOnly;
-  } else if (view.standing === "ended" && view.trouble === "takenOff") {
+  } else if (view.standing === "ended" && gone) {
     state = "key";
     content = (
       <>
-        <h1 className="kd-lic-title">{TAKEN_OFF.title}</h1>
-        <p className="kd-lic-body">{TAKEN_OFF.text}</p>
+        <h1 className="kd-lic-title">{gone.title}</h1>
+        <p className="kd-lic-body">{gone.text}</p>
         <KeyForm
           core={core}
           label="License key"
@@ -609,9 +730,7 @@ export function LicenseWindow({
     );
     foot = (
       <Foot
-        left={
-          <LinkButton onClick={buy}>14-day refund after you buy</LinkButton>
-        }
+        left={buyOr("14-day refund after you buy")}
         right={<LinkButton onClick={support}>Contact support</LinkButton>}
       />
     );
@@ -652,12 +771,6 @@ export function LicenseWindow({
           onDone={done}
         />
       </>
-    );
-    foot = (
-      <Foot
-        left={<LinkButton onClick={buy}>Buy a license</LinkButton>}
-        right={<LinkButton onClick={support}>Contact support</LinkButton>}
-      />
     );
   } else {
     state = problem ?? "key";

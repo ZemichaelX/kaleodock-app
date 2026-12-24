@@ -6,6 +6,8 @@ import type { SceneName, ScenesCore, ScenesView, SceneWhen } from "./core";
 import { SCENES, sceneTile } from "./core";
 import { followScene } from "./follow";
 import { ScenesPage } from "./ScenesPage";
+import type { WallpapersView } from "../wallpapers/core";
+import { sampleWallpapers } from "../wallpapers/sample";
 import { spoken } from "./WhenRows";
 
 const order: SceneName[] = ["focus", "game", "stream", "chill", "night", "code", "create"];
@@ -42,9 +44,14 @@ function fakeCore(view: ScenesView) {
   return { core, heard };
 }
 
-async function open(view = desktop) {
-  const fake = fakeCore(view);
-  render(<ScenesPage core={fake.core} dark={false} />);
+async function open(view = desktop, asks: WallpapersView["asks"] = null) {
+  const wallpapers = {
+    read: () => Promise.resolve({ ...sampleWallpapers, asks }),
+    listen: () => Promise.resolve(() => undefined),
+    change: vi.fn(),
+  };
+  const fake = { ...fakeCore(view), wallpapers };
+  render(<ScenesPage core={fake.core} wallpapers={wallpapers} dark={false} />);
   await act(async () => {
     await Promise.resolve();
   });
@@ -68,6 +75,18 @@ describe("Settings > Scenes", () => {
     ]);
   });
 
+  it("asks about a wallpaper that can't come back, where Scenes are turned on", async () => {
+    const { wallpapers } = await open(desktop, "spotlight");
+    expect(screen.getByText("Let Scenes change your wallpaper?")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Keep mine" }));
+    expect(wallpapers.change).toHaveBeenCalledWith({ inScenes: false });
+  });
+
+  it("asks nothing about the wallpaper otherwise", async () => {
+    await open();
+    expect(screen.queryByText("Let Scenes change your wallpaper?")).toBeNull();
+  });
+
   it("turns a Scene on, and shows it on once the core says so", async () => {
     const { core, heard } = await open();
     expect(within(row("Desktop")).getByText("On")).toBeTruthy();
@@ -80,6 +99,24 @@ describe("Settings > Scenes", () => {
     expect(within(row("Code")).getByText("On")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Back to Desktop" }));
     expect(core.turnOn).toHaveBeenLastCalledWith(null);
+  });
+
+  it("keeps the focus in the row when its button and its chip take each other's place", async () => {
+    const { heard } = await open();
+    const tell = (on: SceneName | null) => {
+      act(() => {
+        heard.tell?.({ ...desktop, on });
+      });
+    };
+    screen.getByRole("button", { name: "Turn on Code" }).focus();
+    tell("code");
+    expect(document.activeElement).toBe(within(row("Code")).getByText("On"));
+    // Off again, by its key: back to the button.
+    tell(null);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Turn on Code" }));
+    // One that turns on elsewhere takes no focus.
+    tell("night");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Turn on Code" }));
   });
 
   it("says why a switch that couldn't be saved wasn't made", async () => {

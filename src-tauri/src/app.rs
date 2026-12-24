@@ -200,6 +200,15 @@ pub fn taskbar_status() -> String {
     )
 }
 
+/// The calling thread runs the UI. From here on, any time it stops taking
+/// messages for over 250 ms, the log gets how long and where it was.
+fn watch_for_stalls() {
+    let stall_file = paths::logs_dir().join("ui-stalls.log");
+    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
+        warn!(%err, "ui: hang detector unavailable");
+    }
+}
+
 /// The settings, made on the first start and brought up to date after an
 /// update.
 fn load_settings() -> Settings {
@@ -277,12 +286,7 @@ pub fn run() -> ExitCode {
     // WebView2's browser process starts now, beside the rest of the start,
     // not on the UI thread inside the dock's first web view.
     crate::preload::start();
-    // This thread runs the UI. From here on, any time it stops taking
-    // messages for over 250 ms, the log gets how long and where it was.
-    let stall_file = paths::logs_dir().join("ui-stalls.log");
-    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
-        warn!(%err, "ui: hang detector unavailable");
-    }
+    watch_for_stalls();
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {
@@ -310,9 +314,11 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    // Before the wallpapers take their part of the settings.
+    crate::scenes::configure(&settings);
+    crate::wallpapers::configure(settings.wallpapers);
     crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
-    crate::scenes::configure(&settings.scenes);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -375,6 +381,8 @@ fn installer_errand() -> Option<ExitCode> {
 /// profile and loads the dock page in a hidden window, then exits. The first
 /// real start then finds a warm profile (creating it took seconds on CI).
 /// Touches nothing else: no instance lock, no watchdog, no taskbar.
+/// An installer run as administrator starts it as the user and waits for
+/// this window by its title (`KALEO_WARM_UP_AS_USER` in nsis/hooks.nsh).
 fn warm_up() -> ExitCode {
     // Never hold up the installer, whatever WebView2 does.
     let _ = std::thread::Builder::new()
@@ -474,11 +482,35 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
-/// Loads the File shelf's links. Until the shelf has its tile, its flyout
-/// and its IPC, a change is only counted in the log.
+/// Loads the File shelf's links. Every page that shows the shelf hears
+/// when it changes, and reads it again.
 #[cfg(windows)]
 fn start_shelf(app: &tauri::AppHandle) {
-    crate::shelf::start(app, |_| tracing::debug!("shelf: changed"));
+    crate::shelf::start(app, |app| {
+        tracing::debug!("shelf: changed");
+        if let Err(err) = tauri_specta::Event::emit(&crate::ipc::ShelfChanged, app) {
+            tracing::warn!(%err, "shelf: a page was not told");
+        }
+    });
+}
+
+/// Starts what the hidden taskbar was the only place to show: the dots for
+/// a camera, microphone or location in use, and the input language. Both
+/// follow Windows' own notices; nothing is polled.
+#[cfg(windows)]
+fn start_tray_extras(app: &tauri::AppHandle) {
+    crate::privacy::start(app, |app, view| {
+        let told = crate::ipc::PrivacyChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "privacy: the dock was not told");
+        }
+    });
+    crate::language::start(app, |app, view| {
+        let told = crate::ipc::LanguageChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "language: the pages were not told");
+        }
+    });
 }
 
 /// Starts Kaleo's own notifications, the bell's list and the toast. The
@@ -530,7 +562,9 @@ fn start_notifications(app: &tauri::AppHandle) {
                     action,
                     ..
                 } => {
-                    crate::license::answered(app, &action);
+                    if !crate::wallpapers::answered(&action) {
+                        crate::license::answered(app, &action);
+                    }
                     Ok(())
                 }
                 // A button of a moment's toast: "End Focus" or "Keep it on".
@@ -651,6 +685,7 @@ fn start_dock(
     startup::mark("setup_done");
     crate::shortcut::start(app);
     crate::scenes::start(app);
+    crate::wallpapers::start(app, crate::scenes::on().into());
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);
@@ -690,10 +725,26 @@ fn build_and_run(
             }
             // Files dropped on the widgets: Pinned files takes them.
             #[cfg(windows)]
-            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
-                && window.label() == crate::widgets::LABEL
-            {
-                crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
+                if window.label() == crate::widgets::LABEL {
+                    crate::local::files::dropped(
+                        window.app_handle(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
+                // And the File shelf, on the desktop or as a tile in the
+                // dock: the one under the drop takes them.
+                if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
+                    crate::shelf::dropped(
+                        window.app_handle(),
+                        window.label(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
             }
         })
         .setup(move |app| {
@@ -706,6 +757,8 @@ fn build_and_run(
                 // start is over as far as the watchdog goes.
                 watchdog::settled();
                 verify_restore_later();
+                // No Scenes either: one an ended run left up goes.
+                crate::wallpapers::left_over();
                 crate::update::started();
                 if let Some(signals) = signals {
                     listen(app.handle().clone(), signals);
@@ -731,6 +784,7 @@ fn build_and_run(
             start_island(app.handle());
             start_notifications(app.handle());
             start_shelf(app.handle());
+            start_tray_extras(app.handle());
             crate::calendar::start(app.handle());
             start_moments(app.handle());
             // The dock's web view waits for the early environment
@@ -805,8 +859,8 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     dock::stop(handle);
     info!("exit: the taskbar");
     restore_at_the_end(&parts.taskbar);
-    // Do Not Disturb's exit rule ran before the exit began (`quit`); any
-    // other ending leaves it to the watchdog.
+    info!("exit: Do not disturb and the wallpaper");
+    put_back_the_rest();
     info!("exit: settings");
     crate::settings_write::finish();
     drop(parts.instance);
@@ -819,6 +873,36 @@ pub fn exit_steps(handle: &tauri::AppHandle, from: &'static str) -> bool {
     crate::bench::release();
     crate::logging::flush(LAST_LINES_WITHIN);
     true
+}
+
+/// How long the end of the app waits for Do not disturb and a Scene's
+/// wallpaper to be put back, both together. Each also stops waiting at 2 s
+/// by itself; what isn't done by then, its helper and the watchdog finish.
+const REST_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Puts back what else Kaleo changed on its own, once the taskbar is back:
+/// Do Not Disturb (Kaleo's own change undone, a switch by hand kept) and a
+/// Scene's wallpaper, side by side, so a slow Windows costs 2 s, not 4.
+/// Neither needs this thread: Do not disturb has its helper, the wallpaper
+/// its own thread. Waits at most [`REST_WAIT`].
+fn put_back_the_rest() {
+    let (done, finished) = std::sync::mpsc::sync_channel(1);
+    let spawned = std::thread::Builder::new()
+        .name("put-back".into())
+        .spawn(move || {
+            std::thread::scope(|both| {
+                both.spawn(|| crate::quiet::restore("exit"));
+                both.spawn(|| crate::wallpapers::put_back(REST_WAIT));
+            });
+            let _ = done.send(());
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "exit: Do not disturb and the wallpaper are left to the watchdog");
+        return;
+    }
+    if finished.recv_timeout(REST_WAIT).is_err() {
+        warn!("exit: Do not disturb or the wallpaper is slow; the watchdog finishes it");
+    }
 }
 
 /// Listens for `kaleo-dock.exe --quit` (and the uninstaller) and for a

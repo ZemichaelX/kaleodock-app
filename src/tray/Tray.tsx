@@ -1,4 +1,4 @@
-import { breakable } from "../dock/side";
+import { breakable, useFirstThatFits } from "../dock/side";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react";
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
@@ -8,6 +8,8 @@ import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { BellIcon, bellLabel } from "../notifications/BellIcon";
 import { useBell, type BellCore } from "../notifications/bellCore";
+import { PrivacyTile } from "../privacy/PrivacyTile";
+import { LanguageTile } from "../language/LanguageTile";
 import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
@@ -402,6 +404,16 @@ function statusLabel(status: ClockStatus, eventTime: string | null): string {
   }
 }
 
+/** The date on a side dock's clock, as long as its language has room for. */
+function ShortDate({ forms }: { forms: readonly string[] }) {
+  const ref = useFirstThatFits(forms);
+  return (
+    <span className="clock-short" ref={ref}>
+      {forms[0]}
+    </span>
+  );
+}
+
 /**
  * The clock tile (Figma "Dock tile/Clock" A3b, 425:22900): the time in
  * Display/S, a hairline, then the day over the date in Text/Caps. Bare at
@@ -468,7 +480,7 @@ export function ClockTile({
       </time>
       {side ? (
         <span className="clock-side" aria-hidden="true">
-          <span className="clock-short">{text.short}</span>
+          <ShortDate forms={text.short} />
           {status.kind === "quiet" && <Moon />}
           {status.kind === "notifications" && <span className="clock-dot" />}
           {eventTime !== null && (
@@ -575,7 +587,18 @@ export function Tray({ core, side = false }: TrayProps) {
       data-dragging={order.dragging ? "" : undefined}
       {...order.handlers}
     >
+      {/* Figma "Dock - taskbar parts" 461:27193: the dots for a sensor in
+          use come first, the input language after other apps' icons. Like
+          the bell, neither is one of the tiles the user orders. */}
+      {core.privacy ? <PrivacyTile core={core.privacy} hideTooltip={core.hideTooltip} /> : null}
       <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
+      {core.language && core.openLanguage ? (
+        <LanguageTile
+          core={core.language}
+          open={panel?.kind === "language" && panel.stage !== "leave"}
+          onOpen={core.openLanguage}
+        />
+      ) : null}
       {order.shown.map(tile)}
       {core.bell && core.openBell ? (
         <BellTile

@@ -1,5 +1,6 @@
 import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
 import { ShelfFace, ShelfTile } from "./FileShelf";
 import { ShelfFlyout } from "./ShelfFlyout";
 import type { ShelfActions, ShelfView } from "./types";
@@ -93,6 +94,25 @@ describe("the File shelf widget", () => {
     expect(screen.getByText("files")).toBeTruthy();
     expect(document.querySelectorAll(".shelf-stack-dock .shelf-thumb")).toHaveLength(3);
   });
+
+  it("keeps its stack as the glyph of a side dock's small tile, narrow enough for it", () => {
+    render(<ShelfTile view={FULL} />);
+    // What a side dock keeps of a tile says so (src/dock/DockWidgets.css).
+    expect(document.querySelector(".shelf-stack-dock")?.getAttribute("data-side")).toBe("glyph");
+    // The small tile has 42 px for it.
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    const width = /\.shelf-stack-dock \{[^}]*\bwidth: (\d+)px;/.exec(css)?.[1];
+    expect(Number(width)).toBeGreaterThan(0);
+    expect(Number(width)).toBeLessThanOrEqual(42);
+  });
+
+  it("is the empty stack before the shelf has been read: never blank, and no count it doesn't know", () => {
+    const { container } = render(<ShelfTile view={null} />);
+    expect(container.querySelectorAll(".shelf-stack-dock .shelf-thumb")).toHaveLength(3);
+    expect(container.querySelectorAll('.shelf-thumb[data-empty="true"]')).toHaveLength(3);
+    expect(container.querySelector(".dock-w-figure")).toBeNull();
+    expect(container.querySelector(".dock-w-label")).toBeNull();
+  });
 });
 
 describe("the File shelf flyout", () => {
@@ -128,6 +148,98 @@ describe("the File shelf flyout", () => {
     const gone = screen.getByTitle("Q4 invoices.zip");
     expect(gone.getAttribute("draggable")).toBe("false");
     expect(gone.querySelector("[data-icon='grip-vertical']")).toBeNull();
+  });
+
+  describe("the keyboard (KD-086, as in the bell's list)", () => {
+    const without = (...names: string[]): ShelfView => ({
+      ...FULL,
+      items: FULL.items.filter((item) => !names.includes(item.name)),
+    });
+
+    it("opened from the keyboard, the first row's remove takes the focus", () => {
+      render(<ShelfFlyout view={FULL} actions={actions()} takeFocus />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    });
+
+    it("opened from the keyboard with nothing parked, the flyout itself takes it, not the page", () => {
+      render(<ShelfFlyout view={NONE} actions={actions()} takeFocus />);
+      expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "File shelf" }));
+    });
+
+    it("opened with the mouse, nothing takes the focus", () => {
+      const { container } = render(<ShelfFlyout view={FULL} actions={actions()} />);
+      expect(container.contains(document.activeElement)).toBe(false);
+    });
+
+    it("after a file is removed, the next row's remove has the focus", () => {
+      const told = actions();
+      const { rerender } = render(<ShelfFlyout view={FULL} actions={told} />);
+      const remove = screen.getByRole("button", { name: "Remove hero-shot.png" });
+      remove.focus();
+      fireEvent.click(remove);
+      expect(told.remove).toHaveBeenCalledWith("C:\\Desktop\\hero-shot.png");
+      // The core has not answered yet: the row is still there and keeps it.
+      rerender(<ShelfFlyout view={FULL} actions={told} />);
+      expect(document.activeElement).toBe(remove);
+      rerender(<ShelfFlyout view={without("hero-shot.png")} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Lease draft.pdf" }));
+    });
+
+    it("after the last row is removed, the one before it has the focus", () => {
+      const told = actions();
+      const { rerender } = render(<ShelfFlyout view={FULL} actions={told} />);
+      const remove = screen.getByRole("button", { name: "Remove fifth.txt" });
+      remove.focus();
+      fireEvent.click(remove);
+      rerender(<ShelfFlyout view={without("fifth.txt")} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Q4 invoices.zip" }));
+    });
+
+    it("after the only file is removed, or Clear all, the flyout holds the focus, never the page", () => {
+      const told = actions();
+      const one: ShelfView = { ...FULL, items: FULL.items.slice(0, 1) };
+      const { rerender } = render(<ShelfFlyout view={one} actions={told} />);
+      const remove = screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" });
+      remove.focus();
+      fireEvent.click(remove);
+      rerender(<ShelfFlyout view={NONE} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "File shelf" }));
+      rerender(<ShelfFlyout view={FULL} actions={told} />);
+      const clear = screen.getByRole("button", { name: "Clear all" });
+      clear.focus();
+      fireEvent.click(clear);
+      expect(told.clearAll).toHaveBeenCalledTimes(1);
+      rerender(<ShelfFlyout view={NONE} actions={told} />);
+      expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "File shelf" }));
+    });
+
+    it("a file that went by itself moves no focus", () => {
+      const told = actions();
+      const { container, rerender } = render(<ShelfFlyout view={FULL} actions={told} />);
+      rerender(<ShelfFlyout view={without("hero-shot.png")} actions={told} />);
+      expect(container.contains(document.activeElement)).toBe(false);
+    });
+  });
+
+  it("is never taller than the room the panel gives it: the rows give way (KD-081, as in the bell's list)", () => {
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    const rule = (selector: string) => css.split(`\n${selector} {`)[1]?.split("}")[0] ?? "";
+    expect(rule(".shelf-flyout")).toContain("max-height: var(--panel-room, none)");
+    expect(rule(".shelf-flyout > :not(.shelf-rows)")).toContain("flex: none");
+    const rows = rule(".shelf-rows");
+    expect(rows).toContain("flex: 0 1 auto");
+    expect(rows).toContain("min-height: 0");
+    expect(rows).toContain("overflow-y: auto");
+  });
+
+  it("shows half of the next file where the list is cut, with the bar of the other lists (KD-115)", () => {
+    const { container } = render(<ShelfFlyout view={FULL} actions={actions()} />);
+    // The shared rule for lists that grow (src/notifications/halfRow.ts), by file.
+    const rows = container.querySelector(".shelf-rows");
+    expect(rows?.classList.contains("half-row-list")).toBe(true);
+    expect(rows?.querySelectorAll(".shelf-flyout-row")).toHaveLength(5);
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    expect(css).not.toContain("scrollbar-width");
   });
 
   it("empty, it says how files get here", () => {

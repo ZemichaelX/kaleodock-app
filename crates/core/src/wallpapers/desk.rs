@@ -1,0 +1,570 @@
+//! Everything about the wallpapers on this PC, in one place: the library,
+//! the picks, what is downloaded and the user's folder. The app asks it
+//! what a Scene shows ([`Desk::up`]) and tells it what happened.
+
+use std::io;
+use std::path::{Path, PathBuf};
+
+use taskbar_guard::atomic;
+
+use super::fetch::{self, Failure, Web};
+use super::folder::{Every, Pictures, Turn, Turning};
+use super::library::{File, Library, Shape, Wallpaper};
+use super::picks::Picks;
+use super::{Pick, Scene, Shown, WallpaperSettings};
+
+/// The folder's turn, in the downloads' folder.
+const TURN: &str = "turn.json";
+
+/// The user's folder, as it was when it was last read.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Contents {
+    /// Not read yet.
+    #[default]
+    Unread,
+    Pictures(Pictures),
+    /// Not there: taken away, or on a drive that isn't connected.
+    Gone,
+}
+
+#[derive(Debug)]
+pub struct Desk {
+    pub library: Library,
+    pub picks: Picks,
+    /// What the installer brought.
+    installed: PathBuf,
+    /// What was downloaded, and the folder's turn.
+    downloaded: PathBuf,
+    contents: Contents,
+    turn: Turn,
+    /// The main screen's.
+    pub shape: Shape,
+}
+
+impl Desk {
+    /// Opens it. What a download that never ended left is deleted.
+    #[must_use]
+    pub fn open(
+        library: Library,
+        settings: WallpaperSettings,
+        installed: PathBuf,
+        downloaded: PathBuf,
+    ) -> Self {
+        fetch::tidy(&downloaded);
+        let turn = std::fs::read(downloaded.join(TURN))
+            .ok()
+            .and_then(|text| serde_json::from_slice(&text).ok())
+            .unwrap_or_default();
+        Self {
+            library,
+            picks: Picks::new(settings),
+            installed,
+            downloaded,
+            contents: Contents::Unread,
+            turn,
+            shape: Shape::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn settings(&self) -> &WallpaperSettings {
+        &self.picks.settings
+    }
+
+    /// The wallpaper's file, if it is on this PC.
+    #[must_use]
+    pub fn file(&self, one: &Wallpaper) -> Option<PathBuf> {
+        one.on_disk(&self.installed, &self.downloaded, self.shape)
+    }
+
+    /// The small picture that stands for a wallpaper in the list. The
+    /// installer brings one of each, so the list is there without a
+    /// download.
+    #[must_use]
+    pub fn small(&self, id: &str) -> Option<PathBuf> {
+        let one = self.library.find(id)?;
+        Some(self.installed.join("small").join(one.small()))
+    }
+
+    /// The picture that `scene` shows now. A folder that is gone or empty,
+    /// or a file deleted from the PC, gives way to the Scene's own. For the
+    /// desktop there is none then: what is up stays.
+    #[must_use]
+    pub fn up(&self, scene: Scene) -> Option<PathBuf> {
+        let shown = match self.settings().shown(&self.library, scene)? {
+            Shown::Library(one) => self.file(one),
+            Shown::Folder(_) => self.folder_picture(),
+        };
+        if scene == Scene::Desktop {
+            return shown;
+        }
+        shown.or_else(|| self.file(self.library.own(scene)?))
+    }
+
+    /// The downloads that [`Self::up`] may answer with for `scene`: each is
+    /// checked before one is set, away from the desk, as that reads them
+    /// whole. Never a file of the user's, nor one the installer brought.
+    #[must_use]
+    pub fn downloads(&self, scene: Scene) -> Vec<Download> {
+        let picked = match self.settings().shown(&self.library, scene) {
+            Some(Shown::Library(one)) => Some(one),
+            _ => None,
+        };
+        let own = self.library.own(scene).filter(|own| {
+            scene != Scene::Desktop && picked.is_none_or(|picked| picked.id != own.id)
+        });
+        picked
+            .into_iter()
+            .chain(own)
+            .flat_map(|one| [Shape::Wide, Shape::Ultrawide].map(|shape| one.file(shape)))
+            .map(|file| Download {
+                file: file.clone(),
+                path: self.downloaded.join(&file.file),
+            })
+            .filter(|download| download.path.is_file())
+            .collect()
+    }
+
+    /// The picture that is up in the user's folder.
+    #[must_use]
+    pub fn folder_picture(&self) -> Option<PathBuf> {
+        let Contents::Pictures(pictures) = &self.contents else {
+            return None;
+        };
+        let up = self.turn.picture.as_ref()?;
+        pictures
+            .names
+            .contains(up)
+            .then(|| {
+                Path::new(self.settings().folder.as_deref()?)
+                    .join(up)
+                    .into()
+            })
+            .flatten()
+    }
+
+    #[must_use]
+    pub const fn contents(&self) -> &Contents {
+        &self.contents
+    }
+
+    /// Picks for one Scene. What isn't on the PC is queued.
+    pub fn pick(&mut self, scene: Scene, pick: Pick) {
+        let Self {
+            library,
+            picks,
+            installed,
+            downloaded,
+            shape,
+            ..
+        } = self;
+        picks.pick(library, scene, pick, |id| {
+            library
+                .find(id)
+                .is_some_and(|one| one.on_disk(installed, downloaded, *shape).is_some())
+        });
+    }
+
+    /// The user chose a folder: `scene` shows it from now on. Another
+    /// folder starts at its beginning, once it is read.
+    pub fn choose_folder(&mut self, scene: Scene, path: String) {
+        if self.settings().folder.as_ref() != Some(&path) {
+            self.picks.settings.folder = Some(path);
+            self.contents = Contents::Unread;
+            self.turn = Turn::default();
+        }
+        self.pick(scene, Pick::Folder);
+    }
+
+    /// How often it turns; the picture that is up gets the whole of it.
+    pub fn set_every(&mut self, every: Every, now_ms: u64) {
+        self.picks.settings.every = every;
+        self.turn.since_ms = now_ms;
+        self.save_turn();
+    }
+
+    /// The folder was read. Its next picture comes up if it is time.
+    /// `path` is the one that was read: the user may have chosen another
+    /// since. One that can't be read keeps its place for when it is back.
+    pub fn read(&mut self, path: &str, found: io::Result<Pictures>, now_ms: u64) {
+        if self.settings().folder.as_deref() != Some(path) {
+            return;
+        }
+        let Ok(pictures) = found else {
+            self.contents = Contents::Gone;
+            return;
+        };
+        let how = Turning {
+            every: self.settings().every,
+            shuffle: self.settings().shuffle,
+        };
+        if self.turn.go(&pictures.names, how, now_ms) {
+            self.save_turn();
+        }
+        self.contents = Contents::Pictures(pictures);
+    }
+
+    /// When the folder has to be read again for its next picture, from now;
+    /// none while no Scene uses it or it doesn't turn. One that is gone or
+    /// has a single picture is looked at once each time round.
+    #[must_use]
+    pub fn left_ms(&self, now_ms: u64) -> Option<u64> {
+        let settings = self.settings();
+        let used = settings.folder.is_some() && settings.picks.values().any(|p| *p == Pick::Folder);
+        if !used {
+            return None;
+        }
+        match self.contents {
+            Contents::Gone => settings.every.ms(),
+            _ => self.turn.left_ms(settings.every, now_ms),
+        }
+    }
+
+    fn save_turn(&self) {
+        // Lost only for a restart: the folder then starts over.
+        if let Ok(text) = serde_json::to_vec(&self.turn) {
+            let _ = std::fs::create_dir_all(&self.downloaded)
+                .and_then(|()| atomic::write(&self.downloaded.join(TURN), &text));
+        }
+    }
+
+    /// The next wallpaper to download.
+    pub fn next_job(&mut self) -> Option<Job> {
+        let id = self.picks.next_id()?;
+        let file = self.library.find(&id)?.file(self.shape).clone();
+        Some(Job {
+            id,
+            file,
+            dir: self.downloaded.clone(),
+        })
+    }
+
+    /// A download ended.
+    pub fn ended(&mut self, id: &str, how: Result<(), Failure>) {
+        self.picks.ended(&self.library, id, how);
+    }
+}
+
+/// A file in the downloads' folder under a name from the list.
+#[derive(Debug)]
+pub struct Download {
+    pub file: File,
+    path: PathBuf,
+}
+
+impl Download {
+    /// Whether it still is what the list says. One that isn't is deleted,
+    /// so the page has it as not downloaded.
+    ///
+    /// # Errors
+    /// It can't be read, or not deleted. Nothing may set it then.
+    pub fn check(&self) -> io::Result<bool> {
+        let right = fetch::right(&self.file, &self.path)?;
+        if !right {
+            std::fs::remove_file(&self.path)?;
+        }
+        Ok(right)
+    }
+}
+
+/// One download, away from the desk so nothing waits for it.
+#[derive(Debug)]
+pub struct Job {
+    /// The wallpaper's.
+    pub id: String,
+    pub file: File,
+    dir: PathBuf,
+}
+
+impl Job {
+    /// # Errors
+    /// [`Failure`]; nothing is left behind then.
+    pub fn run(&self, web: &mut dyn Web, progress: &mut dyn FnMut(u64)) -> Result<(), Failure> {
+        fetch::fetch(web, &self.file, &self.dir, progress).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
+    use super::super::fetch::{Answer, Unreached};
+    use super::super::folder;
+    use super::super::library::test;
+    use super::*;
+
+    const HOUR: u64 = 60 * 60_000;
+    const AWAY: &str = "focus/test-2";
+
+    struct Bench {
+        dir: TempDir,
+        desk: Desk,
+    }
+
+    fn open(dir: &TempDir, settings: WallpaperSettings) -> Desk {
+        Desk::open(
+            test::library(),
+            settings,
+            test::installed(),
+            dir.path().join("wallpapers"),
+        )
+    }
+
+    impl Bench {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir(dir.path().join("mine")).unwrap();
+            for name in ["a.jpg", "b.jpg", "c.jpg"] {
+                fs::write(dir.path().join("mine").join(name), "x").unwrap();
+            }
+            let desk = open(&dir, WallpaperSettings::default());
+            Self { dir, desk }
+        }
+
+        fn mine(&self) -> String {
+            self.dir.path().join("mine").to_str().unwrap().to_owned()
+        }
+
+        /// What the app does when it is time to look.
+        fn read(&mut self, now_ms: u64) {
+            let path = self.desk.settings().folder.clone().unwrap();
+            let found = folder::pictures(Path::new(&path));
+            self.desk.read(&path, found, now_ms);
+        }
+
+        fn up(&self, scene: Scene) -> String {
+            let path = self.desk.up(scene).unwrap();
+            path.file_name().unwrap().to_str().unwrap().to_owned()
+        }
+    }
+
+    /// Hands out `0`, in place of the internet.
+    struct Hands(Vec<u8>);
+
+    impl Web for Hands {
+        fn get(
+            &mut self,
+            _: &str,
+            take: &mut dyn FnMut(&[u8]) -> bool,
+        ) -> Result<Answer, Unreached> {
+            take(&self.0);
+            Ok(Answer {
+                status: 200,
+                location: None,
+            })
+        }
+    }
+
+    #[test]
+    fn every_scene_has_a_picture_from_the_start() {
+        let bench = Bench::new();
+        assert_eq!(bench.desk.up(Scene::Desktop), None);
+        for scene in Scene::SCENES {
+            let own = bench.desk.library.own(scene).unwrap();
+            assert_eq!(bench.up(scene), own.file(Shape::Wide).file);
+        }
+    }
+
+    #[test]
+    fn each_wallpaper_has_a_small_picture() {
+        let bench = Bench::new();
+        for one in bench.desk.library.all() {
+            assert!(bench.desk.small(&one.id).unwrap().is_file(), "{}", one.id);
+        }
+        assert_eq!(bench.desk.small("../small/focus-test-2"), None);
+    }
+
+    /// A wrong file never reaches the Scene.
+    #[test]
+    fn a_wrong_download_leaves_the_scene_as_it_was() {
+        let mut bench = Bench::new();
+        let own = bench.up(Scene::Focus);
+        bench.desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
+        let job = bench.desk.next_job().unwrap();
+        let bytes = usize::try_from(job.file.bytes).unwrap();
+        let how = job.run(&mut Hands(vec![0; bytes]), &mut |_| ());
+        assert_eq!(how, Err(Failure::Wrong));
+        bench.desk.ended(AWAY, how);
+        assert_eq!(bench.up(Scene::Focus), own);
+        let one = bench.desk.library.find(AWAY).unwrap();
+        assert!(bench.desk.file(one).is_none());
+    }
+
+    /// A bench whose list has `picture` as the ultrawide [`AWAY`], downloaded
+    /// and shown by Focus. Also that file's path.
+    fn downloaded(picture: &[u8]) -> (Bench, PathBuf) {
+        let mut bench = Bench::new();
+        bench.desk.shape = Shape::Ultrawide;
+        let mut list: serde_json::Value = serde_json::from_str(test::LIST).unwrap();
+        let mut name = String::new();
+        for one in list["wallpapers"].as_array_mut().unwrap() {
+            if one["id"] == AWAY {
+                let jpg = &mut one["variants"]["21:9"]["jpg"];
+                jpg["bytes"] = picture.len().into();
+                jpg["sha256"] = fetch::hash(picture).into();
+                name = jpg["file"].as_str().unwrap().into();
+            }
+        }
+        bench.desk.library = Library::parse(&list.to_string()).unwrap();
+        bench.desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
+        let how = bench
+            .desk
+            .next_job()
+            .unwrap()
+            .run(&mut Hands(picture.to_vec()), &mut |_| ());
+        assert_eq!(how, Ok(()));
+        bench.desk.ended(AWAY, how);
+        assert_eq!(bench.up(Scene::Focus), name);
+        let path = bench.dir.path().join("wallpapers").join(name);
+        (bench, path)
+    }
+
+    fn checked(desk: &Desk, scene: Scene) -> Vec<bool> {
+        let downloads = desk.downloads(scene);
+        downloads.iter().map(|one| one.check().unwrap()).collect()
+    }
+
+    /// One that is on the PC is picked without a download, also after a
+    /// restart.
+    #[test]
+    fn a_download_is_made_once() {
+        let (bench, _) = downloaded(&[7; 100]);
+        let mut again = open(&bench.dir, bench.desk.settings().clone());
+        again.library = bench.desk.library.clone();
+        again.pick(Scene::Code, Pick::Library(AWAY.into()));
+        assert!(again.next_job().is_none());
+        assert_eq!(again.up(Scene::Code), again.up(Scene::Focus));
+        assert_eq!(checked(&again, Scene::Code), [true]);
+        assert_eq!(again.up(Scene::Code), again.up(Scene::Focus));
+    }
+
+    /// Changed on the disk since: as long as before, shorter, or empty.
+    #[test]
+    fn a_download_that_is_another_file_now_is_deleted_and_can_come_again() {
+        for changed in [&[8; 100][..], &[7; 99], &[]] {
+            let (mut bench, path) = downloaded(&[7; 100]);
+            fs::write(&path, changed).unwrap();
+            assert_eq!(checked(&bench.desk, Scene::Focus), [false]);
+            assert!(!path.exists());
+            let desk = &mut bench.desk;
+            assert!(desk.file(desk.library.find(AWAY).unwrap()).is_none());
+            let own = desk.library.own(Scene::Focus).unwrap();
+            assert_eq!(desk.up(Scene::Focus), desk.file(own));
+            assert!(checked(desk, Scene::Focus).is_empty());
+            desk.pick(Scene::Focus, Pick::Library(AWAY.into()));
+            assert_eq!(desk.next_job().unwrap().id, AWAY);
+        }
+    }
+
+    /// The user's folder and the installer's are never looked at, also with
+    /// a file of the same name.
+    #[test]
+    fn only_the_downloads_folder_is_checked() {
+        let (mut bench, path) = downloaded(&[7; 100]);
+        let mine = Path::new(&bench.mine()).join(path.file_name().unwrap());
+        fs::write(&mine, "x").unwrap();
+        let folder = bench.mine();
+        bench.desk.choose_folder(Scene::Focus, folder.clone());
+        bench.desk.choose_folder(Scene::Desktop, folder);
+        bench.read(0);
+        for scene in Scene::ALL {
+            assert!(checked(&bench.desk, scene).is_empty(), "{scene:?}");
+        }
+        assert!(mine.exists() && path.exists());
+    }
+
+    #[test]
+    fn a_folder_turns_and_keeps_its_place_over_a_restart() {
+        let mut bench = Bench::new();
+        let mine = bench.mine();
+        assert_eq!(bench.desk.left_ms(0), None);
+        bench.desk.choose_folder(Scene::Desktop, mine);
+        bench.desk.set_every(Every::Hour, HOUR);
+        bench.read(HOUR);
+        assert_eq!(bench.up(Scene::Desktop), "a.jpg");
+        assert_eq!(bench.desk.left_ms(HOUR), Some(HOUR));
+        bench.read(2 * HOUR);
+        assert_eq!(bench.up(Scene::Desktop), "b.jpg");
+
+        bench.desk = open(&bench.dir, bench.desk.settings().clone());
+        bench.read(2 * HOUR + 1);
+        assert_eq!(bench.up(Scene::Desktop), "b.jpg");
+        assert_eq!(bench.desk.left_ms(2 * HOUR + 1), Some(HOUR - 1));
+    }
+
+    #[test]
+    fn a_folder_nobody_shows_does_not_turn() {
+        let mut bench = Bench::new();
+        let mine = bench.mine();
+        bench.desk.choose_folder(Scene::Chill, mine);
+        bench.desk.set_every(Every::HalfHour, 0);
+        assert!(bench.desk.left_ms(0).is_some());
+        let own = bench.desk.library.own(Scene::Chill).unwrap().id.clone();
+        bench.desk.pick(Scene::Chill, Pick::Library(own));
+        assert_eq!(bench.desk.left_ms(0), None);
+        assert!(bench.desk.settings().folder.is_some(), "it is remembered");
+    }
+
+    /// A drive that comes and goes: the Scene's own meanwhile, no hurry to
+    /// look again, and the same picture once it is back.
+    #[test]
+    fn a_folder_that_is_gone_gives_way_and_comes_back() {
+        let mut bench = Bench::new();
+        let (mine, away) = (bench.mine(), bench.dir.path().join("away"));
+        let own = bench.up(Scene::Night);
+        bench.desk.choose_folder(Scene::Night, mine.clone());
+        bench.desk.set_every(Every::Hour, 0);
+        bench.read(0);
+        fs::rename(&mine, &away).unwrap();
+        bench.read(5 * HOUR);
+        assert_eq!(bench.desk.contents(), &Contents::Gone);
+        assert_eq!(bench.up(Scene::Night), own);
+        assert_eq!(bench.desk.left_ms(5 * HOUR), Some(HOUR));
+        fs::rename(&away, &mine).unwrap();
+        bench.read(6 * HOUR);
+        assert_eq!(bench.up(Scene::Night), "b.jpg");
+    }
+
+    #[test]
+    fn an_empty_folder_gives_way_and_is_no_hurry() {
+        let mut bench = Bench::new();
+        let own = bench.up(Scene::Night);
+        let empty = bench.dir.path().join("empty");
+        fs::create_dir(&empty).unwrap();
+        bench
+            .desk
+            .choose_folder(Scene::Night, empty.to_str().unwrap().into());
+        bench.desk.set_every(Every::Hour, 0);
+        bench.read(9 * HOUR);
+        assert_eq!(bench.up(Scene::Night), own);
+        assert_eq!(bench.desk.left_ms(9 * HOUR), Some(HOUR));
+    }
+
+    /// Reading a slow folder may end after the user chose another.
+    #[test]
+    fn an_answer_about_another_folder_is_dropped() {
+        let mut bench = Bench::new();
+        let mine = bench.mine();
+        bench.desk.choose_folder(Scene::Desktop, mine);
+        let slow = Pictures {
+            names: vec!["z.jpg".into()],
+            online: 0,
+        };
+        bench.desk.read("elsewhere", Ok(slow), 0);
+        assert_eq!(bench.desk.contents(), &Contents::Unread);
+    }
+
+    #[test]
+    fn a_new_wait_starts_at_the_whole_of_it() {
+        let mut bench = Bench::new();
+        let mine = bench.mine();
+        bench.desk.choose_folder(Scene::Desktop, mine);
+        bench.read(0);
+        bench.desk.set_every(Every::HalfHour, 9 * HOUR);
+        bench.read(9 * HOUR);
+        assert_eq!(bench.up(Scene::Desktop), "a.jpg");
+    }
+}

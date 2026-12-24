@@ -43,7 +43,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
-use kaleo_core::flyout::{place, room, start_aligned};
+use kaleo_core::flyout::{across, place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager};
@@ -64,6 +64,10 @@ pub const HIDDEN_WIDTH_DIP: f64 = 216.0;
 pub const SEARCH_WIDTH_DIP: f64 = 680.0;
 /// The notifications list (Figma 463:27308): its glass card's width.
 pub const NOTIFICATIONS_WIDTH_DIP: f64 = 380.0;
+/// The File shelf's flyout (Figma 932:41930): its glass card's width.
+pub const SHELF_WIDTH_DIP: f64 = 340.0;
+/// The keyboard layouts (Figma 462:27482): the card's width.
+pub const LANGUAGE_WIDTH_DIP: f64 = 296.0;
 /// Each panel's height before the UI has measured one, in DIP: about its
 /// main view.
 const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
@@ -72,6 +76,10 @@ const FIRST_HIDDEN_HEIGHT_DIP: f64 = 150.0;
 const FIRST_SEARCH_HEIGHT_DIP: f64 = 560.0;
 /// The list with nothing in it: its head, "All caught up" and its foot.
 const FIRST_NOTIFICATIONS_HEIGHT_DIP: f64 = 200.0;
+/// The flyout with nothing parked: its head, one line and its foot.
+const FIRST_SHELF_HEIGHT_DIP: f64 = 180.0;
+/// The list with two layouts: its head, two rows and its link.
+const FIRST_LANGUAGE_HEIGHT_DIP: f64 = 188.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to draw it. Past it, the page
@@ -112,11 +120,15 @@ pub enum Opener {
     Search,
     /// The tray's bell: the notifications list.
     Bell,
+    /// The File shelf's tile in the dock: its flyout.
+    Shelf,
+    /// The tray's language tile: the keyboard layouts.
+    Language,
 }
 
 impl Opener {
-    /// What the page says was pressed; `None` for "More apps", which opens
-    /// a menu, not a panel.
+    /// What the page says was pressed; `None` for "More apps" and "More
+    /// widgets", which open a menu, not a panel.
     pub fn of(opener: crate::ipc::PanelOpener) -> Option<Self> {
         use crate::ipc::PanelOpener as Pressed;
         Some(match opener {
@@ -127,7 +139,9 @@ impl Opener {
             Pressed::Overflow => Self::Overflow,
             Pressed::Search => Self::Search,
             Pressed::Bell => Self::Bell,
-            Pressed::MoreApps => return None,
+            Pressed::Shelf => Self::Shelf,
+            Pressed::Language => Self::Language,
+            Pressed::MoreApps | Pressed::MoreWidgets => return None,
         })
     }
 }
@@ -150,6 +164,8 @@ struct Open {
     stage: PanelStage,
     /// The most height it may take, in DIP: the room beside the dock.
     room_dip: f64,
+    /// The most width it may take, in DIP.
+    across_dip: f64,
     /// When the press that opened it was taken up.
     opened: Instant,
 }
@@ -196,7 +212,7 @@ struct Panels {
     open: Option<Open>,
     /// The heights the UI last measured (Control Center, clock, Hidden
     /// icons, search), so the next panel of that kind opens close to it.
-    last_height_dip: [f64; 5],
+    last_height_dip: [f64; 7],
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
@@ -246,6 +262,8 @@ pub fn init(hwnd: HWND) {
                     FIRST_HIDDEN_HEIGHT_DIP,
                     FIRST_SEARCH_HEIGHT_DIP,
                     FIRST_NOTIFICATIONS_HEIGHT_DIP,
+                    FIRST_SHELF_HEIGHT_DIP,
+                    FIRST_LANGUAGE_HEIGHT_DIP,
                 ],
                 lost_keyboard: None,
                 painted: false,
@@ -553,6 +571,8 @@ fn kind_of(tile: Opener) -> PanelKind {
         Opener::Overflow => PanelKind::Hidden,
         Opener::Search => PanelKind::Search,
         Opener::Bell => PanelKind::Notifications,
+        Opener::Shelf => PanelKind::Shelf,
+        Opener::Language => PanelKind::Language,
     }
 }
 
@@ -574,6 +594,8 @@ fn width_dip(kind: PanelKind) -> f64 {
         PanelKind::Hidden => HIDDEN_WIDTH_DIP,
         PanelKind::Search => SEARCH_WIDTH_DIP,
         PanelKind::Notifications => NOTIFICATIONS_WIDTH_DIP,
+        PanelKind::Shelf => SHELF_WIDTH_DIP,
+        PanelKind::Language => LANGUAGE_WIDTH_DIP,
     }
 }
 
@@ -584,6 +606,8 @@ fn window_name(kind: PanelKind) -> &'static str {
         PanelKind::Hidden => "Kaleo Dock hidden icons",
         PanelKind::Search => "Kaleo Dock search",
         PanelKind::Notifications => "Kaleo Dock notifications",
+        PanelKind::Shelf => "Kaleo Dock file shelf",
+        PanelKind::Language => "Kaleo Dock keyboard",
     }
 }
 
@@ -602,13 +626,23 @@ fn center_of(kind: PanelKind, anchor: Rect, size_dip: (f64, f64), scale: f64) ->
 
 impl Panels {
     fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
-        let [control, clock, hidden, search, notifications] = &mut self.last_height_dip;
+        let [
+            control,
+            clock,
+            hidden,
+            search,
+            notifications,
+            file_shelf,
+            language,
+        ] = &mut self.last_height_dip;
         match kind {
             PanelKind::Control => control,
             PanelKind::Clock => clock,
             PanelKind::Hidden => hidden,
             PanelKind::Search => search,
             PanelKind::Notifications => notifications,
+            PanelKind::Shelf => file_shelf,
+            PanelKind::Language => language,
         }
     }
 
@@ -643,6 +677,9 @@ impl Panels {
         // told the room and scrolls inside it.
         let room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
         size_dip.1 = size_dip.1.min(room_dip);
+        // Nor wider than the screen: search is, on a portrait one (KD-116).
+        let across_dip = across(dock.edge, dock.glass, dock.monitor, dock.scale);
+        size_dip.0 = size_dip.0.min(across_dip);
         if kind == PanelKind::Search {
             crate::search::opened(room_dip);
         }
@@ -678,6 +715,7 @@ impl Panels {
             revealed: false,
             stage: PanelStage::Prepare,
             room_dip,
+            across_dip,
             opened: Instant::now(),
         });
         // The window is clipped to one clear pixel before the page is told
@@ -723,13 +761,18 @@ impl Panels {
             kind: open.kind,
             tile: match open.tile {
                 Opener::Tile(tile) => Some(tile),
-                Opener::Overflow | Opener::Search | Opener::Bell => None,
+                Opener::Overflow
+                | Opener::Search
+                | Opener::Bell
+                | Opener::Shelf
+                | Opener::Language => None,
             },
             keyboard: open.keyboard,
             look: open.look,
             edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
+            across: Some(whole_dip(open.across_dip)),
         }));
     }
 
@@ -762,8 +805,10 @@ impl Panels {
         };
         // The page keeps to the room it was told; a page that did not is
         // cut at it, never drawn over the dock or off the screen.
-        let room_dip = self.open.as_ref().map_or(f64::MAX, |open| open.room_dip);
-        let size_dip = (size_dip.0, size_dip.1.min(room_dip));
+        let (across_dip, room_dip) = self.open.as_ref().map_or((f64::MAX, f64::MAX), |open| {
+            (open.across_dip, open.room_dip)
+        });
+        let size_dip = (size_dip.0.min(across_dip), size_dip.1.min(room_dip));
         if size_dip.1.is_finite() && size_dip.1 > 0.0 {
             *self.last_height(kind) = size_dip.1;
         }

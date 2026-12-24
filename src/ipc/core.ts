@@ -21,6 +21,9 @@ import type { AgendaCore } from "../widgets/NextEventWidget";
 import type { IslandCore } from "../island/Island";
 import type { NotificationsListCore } from "../notifications/BellPanel";
 import type { BellCore } from "../notifications/bellCore";
+import type { ShelfCore } from "../shelf/shelfCore";
+import type { PrivacyCore } from "../privacy/privacyCore";
+import type { LanguageCore, LanguageListCore } from "../language/languageCore";
 import type { FocusTimers } from "../island/timer";
 import { addMinute, entry, runningEntry, toggle } from "../widgets/focus";
 import type { NextEventRowCore } from "../island/NextEventRow";
@@ -28,9 +31,11 @@ import type { ToastCore } from "../notifications/ToastWindow";
 import type { Note, SessionEnded } from "../notifications/types";
 import { physical } from "../island/shape";
 import type { IconDragCore } from "../tray/useIconDrag";
+import type { WallpapersCore } from "../wallpapers/core";
 import type {
   ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
+  HiddenWidgetChoice,
   WidgetsView,
   FileList,
   ExportView_Serialize,
@@ -56,15 +61,18 @@ import type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   MirroredIcon_Serialize as MirroredIcon,
   PreviewTile,
   TrayTile,
@@ -120,9 +128,11 @@ export type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MirroredIcon,
   MenuApp,
@@ -130,6 +140,7 @@ export type {
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   PreviewTile,
   TrayTile,
   TrayView,
@@ -163,6 +174,8 @@ export interface DockCore extends IconSource {
   dockPressed: (onIcon: boolean, opener: PanelOpener | null) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
+  /** F6 (Shift+F6: `back`) with the keyboard at `from`: on to the next of the dock, the Island and the widgets. */
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   /**
    * What the dock draws beyond its glass: a drag's lift (`lifted`) and the
@@ -255,6 +268,19 @@ export interface TrayCore extends IconCore {
    */
   bell?: BellCore;
   openBell?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /**
+   * The "in use" dots (Figma 462:27378): which app uses the camera, the
+   * microphone or location. Missing where they can't be read: the tray
+   * then has no such tile.
+   */
+  privacy?: PrivacyCore;
+  /**
+   * The input language (Figma 462:27428): the installed keyboard layouts,
+   * and a click on the tile, which opens their list above it or closes
+   * it. Missing where there is none: the tray then has no language tile.
+   */
+  language?: LanguageCore;
+  openLanguage?: (anchor: PxRect, keyboard: boolean) => Promise<void>;
   /** The panel open now, and every change: its tile shows Panel = Open. */
   getPanel: () => Promise<PanelView | null>;
   onPanel: (listener: (panel: PanelView | null) => void) => Promise<() => void>;
@@ -304,6 +330,10 @@ export interface ControlCore extends IconCore {
   openSettings: (tile: SettingsTile) => Promise<void>;
   /** The bell's list, for the notifications panel. Missing where there is none. */
   notifications?: NotificationsListCore;
+  /** The File shelf, for its flyout. Missing where there is none. */
+  shelf?: ShelfCore;
+  /** The keyboard layouts, for the language tile's list. Missing where there is none. */
+  language?: LanguageListCore;
 }
 
 /** What any panel's page asks of the core: what is open, its size, Esc and its fade out. */
@@ -379,6 +409,7 @@ export const tauriCore: DockCore = {
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
   dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
+  keysOn: (from, back) => commands.keysOn(from, back),
   setActive: (active) => commands.setDockActive(active),
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
@@ -540,6 +571,23 @@ export const tauriTray: TrayCore = {
       }),
   },
   openBell: (anchor, keyboard) => commands.openBell(anchor, keyboard),
+  privacy: {
+    read: () => commands.privacyView(),
+    listen: (hear) =>
+      events.privacyChanged.listen((event) => {
+        hear(event.payload);
+      }),
+    showFlyout: (anchor) => commands.showPrivacyFlyout(anchor),
+    openSettings: () => commands.privacyOpenSettings(),
+  },
+  language: {
+    read: () => commands.languageView(),
+    listen: (hear) =>
+      events.languageChanged.listen((event) => {
+        hear(event.payload);
+      }),
+  },
+  openLanguage: (anchor, keyboard) => commands.openLanguage(anchor, keyboard),
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
     events.panelChanged.listen((event) => {
@@ -567,6 +615,40 @@ export const tauriTray: TrayCore = {
   openHiddenIcons: (anchor, keyboard, dragging) => commands.openHiddenIcons(anchor, keyboard, dragging),
 };
 
+/** The File shelf (src/shelf): its widget, its tile in the dock and its flyout. */
+const tauriShelf: ShelfCore = {
+  read: async () => {
+    const view = await commands.shelfRead();
+    return view && { ...view, items: view.items.map(({ thumb, ...item }) => (thumb ? { ...item, thumb } : item)) };
+  },
+  listen: (hear) =>
+    events.shelfChanged.listen(() => {
+      hear();
+    }),
+  add: (paths) => commands.shelfAdd(paths),
+  remove: (path) => {
+    void commands.shelfRemove(path);
+  },
+  clearAll: () => {
+    void commands.shelfClear();
+  },
+  dragOut: (path) => {
+    void commands.shelfDrag(path);
+  },
+  // The core speaks in the window's physical pixels.
+  dropped: (hear) =>
+    events.shelfDropped.listen(({ payload }) => {
+      const ratio = window.devicePixelRatio || 1;
+      hear((payload.x ?? 0) / ratio, (payload.y ?? 0) / ratio);
+    }),
+  takeDropped: () => {
+    void commands.shelfTakeDropped();
+  },
+  openFlyout: (anchor, keyboard) => {
+    void commands.openShelf(anchor, keyboard);
+  },
+};
+
 /** The bell's list, in the notifications panel (src/notifications/BellPanel.tsx). */
 const tauriNotificationsList: NotificationsListCore = {
   read: (fresh) => commands.notificationsList(fresh),
@@ -592,8 +674,21 @@ const tauriNotificationsList: NotificationsListCore = {
   },
 };
 
+/** The keyboard layouts (src/language), for the list in the popups' window. */
+const tauriLanguageList: LanguageListCore = {
+  read: () => commands.languageView(),
+  listen: (hear) =>
+    events.languageChanged.listen((event) => {
+      hear(event.payload);
+    }),
+  pick: (id) => commands.languageSwitch(id),
+  openSettings: () => commands.languageOpenSettings(),
+};
+
 export const tauriControlCore: ControlCore = {
   notifications: tauriNotificationsList,
+  shelf: tauriShelf,
+  language: tauriLanguageList,
   getTrayIcons: tauriTray.getTrayIcons,
   onTrayIcons: tauriTray.onTrayIcons,
   clickTrayIcon: tauriTray.clickTrayIcon,
@@ -637,6 +732,11 @@ export interface WidgetsCore {
   move: (id: number, x: number, y: number) => Promise<void>;
   /** A widget's menu, at the pointer. */
   openMenu: (id: number, keyboard: boolean) => Promise<void>;
+  /** F6 brought the keyboard to this widget. */
+  onKeysToWidget: (listener: (id: number) => void) => Promise<() => void>;
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
+  /** Esc: the keyboard goes back to the window that had it. */
+  returnKeyboard: () => Promise<void>;
   /** The PC's memory now, with up to `apps` apps holding the most. */
   readMemory: (apps: number) => Promise<MemoryView | null>;
   /** The processor now; `apps` asks for the busiest app too. */
@@ -662,13 +762,17 @@ export interface DockWidgetsCore {
   onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
   /** A tile's menu ("Unpin from dock") beside it. */
   openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The list of the widgets without room, beside the "+3" tile, or closes it; what was chosen in it. */
+  openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean) => Promise<HiddenWidgetChoice | null>;
+  /** That list follows while it is open. */
+  reportMoreWidgets: (widgets: HiddenWidget[]) => Promise<void>;
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
   readBattery: WidgetsCore["readBattery"];
   keepAwake: Pick<KeepAwakeCore, "read" | "listen" | "start" | "stop">;
   recycleBin: Pick<RecycleBinCore, "read" | "open">;
   nowPlaying: Pick<NowPlayingCore, "read" | "listen" | "press">;
-  weather: Pick<WeatherCore, "read">;
+  weather: Pick<WeatherCore, "read" | "backOnline">;
   local: LocalCore;
   online: OnlineCore;
 }
@@ -698,6 +802,12 @@ export const tauriWidgetsCore: WidgetsCore = {
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
+  onKeysToWidget: (listener) =>
+    events.keysToWidget.listen((event) => {
+      listener(event.payload);
+    }),
+  keysOn: (from, back) => commands.keysOn(from, back),
+  returnKeyboard: () => commands.returnKeyboard(),
   readMemory: (apps) => commands.readMemory(apps),
   readCpu: (apps) => commands.readCpu(apps),
   readBattery: () => commands.readBattery(),
@@ -749,6 +859,7 @@ export const tauriWidgetsCore: WidgetsCore = {
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    backOnline: () => commands.weatherBackOnline(),
     search: (query) => commands.searchCities(query),
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
@@ -1046,6 +1157,7 @@ export const tauriWidgetsCore: WidgetsCore = {
         block: block && { from: count(block.from), to: count(block.to), tokens: count(block.tokens), cached: count(block.cached) },
       };
     },
+    shelf: tauriShelf,
     clips: {
       read: async (search) => {
         const view = await commands.readClips(search);
@@ -1161,6 +1273,8 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   getWidgets: tauriWidgetsCore.getWidgets,
   onWidgets: tauriWidgetsCore.onWidgets,
   openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
+  openMoreWidgets: (widgets, anchor, keyboard) => commands.openMoreWidgets(widgets, anchor, keyboard),
+  reportMoreWidgets: (widgets) => commands.reportMoreWidgets(widgets),
   readMemory: tauriWidgetsCore.readMemory,
   readCpu: tauriWidgetsCore.readCpu,
   readBattery: tauriWidgetsCore.readBattery,
@@ -1257,6 +1371,16 @@ export const tauriIslandCore: IslandCore = {
   minutesToFull: () => commands.readMinutesToFull(),
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
+  // A Scene that starts with a timer came on: the Island's page starts it.
+  onStartTimer: (listener) =>
+    events.islandStartTimer.listen(() => {
+      listener();
+    }),
+  // The ask itself is kept in the core until this page takes it, once.
+  takeStartTimer: async () => {
+    const ask = await commands.islandTakeTimer();
+    return ask && { minutes: ask.minutes, focusWidget: ask.focusWidget ?? null };
+  },
   live: (live) => commands.islandLive(live),
   onShown: (listener) =>
     events.islandShown.listen((event) => {
@@ -1289,6 +1413,14 @@ export const tauriIslandCore: IslandCore = {
       events.islandPanelClosed.listen(() => {
         listener();
       }),
+    keys: {
+      onHere: (listener) =>
+        events.keysToIsland.listen(() => {
+          listener();
+        }),
+      on: (back) => commands.keysOn("island", back),
+      giveBack: () => commands.returnKeyboard(),
+    },
     open: (link) => commands.islandOpenLink(link),
     scene: {
       read: async () => sceneTile(await tauriScenes.read()),
@@ -1329,6 +1461,22 @@ function send(command: Promise<unknown>) {
   void command.catch(() => undefined);
 }
 
+/** The Wallpapers page of the Settings window. */
+export const tauriWallpapersCore: WallpapersCore = {
+  read: () => commands.readWallpapers(),
+  listen: (next) =>
+    events.wallpapersChanged.listen((event) => {
+      next(event.payload);
+    }),
+  change: (change) => {
+    send(commands.changeWallpapers(change));
+  },
+  chooseFolder: (scene) => {
+    send(commands.chooseWallpaperFolder(scene));
+  },
+  picture: (id) => commands.wallpaperPicture(id).catch(() => null),
+};
+
 export const tauriSettingsCore: SettingsCore = {
   read: () => commands.readSettings(),
   listen: (next) =>
@@ -1357,6 +1505,7 @@ export const tauriSettingsCore: SettingsCore = {
     send(commands.copyDiagnostics());
   },
   scenes: tauriScenes,
+  wallpapers: tauriWallpapersCore,
   quit: () => {
     send(commands.quitFromSettings());
   },

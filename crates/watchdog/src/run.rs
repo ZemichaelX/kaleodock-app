@@ -9,6 +9,7 @@ use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
 use taskbar_guard::quiet::{QuietHours, QuietRead};
+use taskbar_guard::wallpaper;
 use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::{self, Settled, Waited, WatchedProcess};
@@ -16,7 +17,7 @@ use taskbar_guard::windows::quiet::ShellQuietHours;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
     COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
-    START_LIMIT, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
+    START_LIMIT, START_LIMIT_TASKBAR_HIDDEN, Shown, TaskbarGuard, TaskbarShell, Verify, paths,
 };
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Threading::{
@@ -39,11 +40,12 @@ pub fn execute(command: Command) -> ExitCode {
                 "restore requested",
                 Ending::Expected,
                 ENDING_APP_WAIT,
-                QUIET_WAIT_REQUESTED,
+                REST_WAIT_REQUESTED,
             )
         }
         Command::Status => print_status(),
         Command::Quiet(call) => quiet_call(call),
+        Command::Wallpaper => crate::wallpaper::put_back(),
         Command::Stack { pid, tid } => crate::stack::print(pid, tid),
         Command::ForgetAccounts => crate::accounts::forget(),
     }
@@ -92,7 +94,7 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // A put-back that owes nothing (no journal, or the last change was the
     // user's) never reaches Windows.
     if !call.is_restore() || store.read().may_owe() {
-        ci_stall();
+        ci_stall("KALEO_CI_QUIET_STALL");
         if matches!(call, QuietCall::Set(..)) {
             // A slow Windows makes this first call wait. Whether the switch
             // still stands is decided once it has answered, not before.
@@ -132,12 +134,12 @@ const SLOW_CALL_MS: u128 = 1000;
 /// How long a call that may change the setting waits for its turn.
 const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
 
-/// CI's "Windows stalls" case (scripts/ci/quiet.ps1): while the file named
-/// by `KALEO_CI_QUIET_STALL` holds a time (Unix ms) still to come, every
+/// CI's "Windows stalls" cases (scripts/ci/quiet.ps1, wallpaper.ps1): while
+/// the file named by `variable` holds a time (Unix ms) still to come, every
 /// call waits for it before it reaches Windows, as calls do while Windows'
 /// own service doesn't answer. Unset everywhere else.
-fn ci_stall() {
-    let Some(path) = std::env::var_os("KALEO_CI_QUIET_STALL") else {
+pub(crate) fn ci_stall(variable: &str) {
+    let Some(path) = std::env::var_os(variable) else {
         return;
     };
     let until = std::fs::read_to_string(path)
@@ -153,7 +155,7 @@ fn ci_stall() {
     }
 }
 
-fn log(message: &str) {
+pub(crate) fn log(message: &str) {
     let Ok(mut file) = RotatingFile::open(&paths::logs_dir(), "watchdog", LOG_MAX_BYTES, 1) else {
         return;
     };
@@ -217,16 +219,17 @@ enum Ending {
 /// unexpectedly, so the user sees it is back.
 const PEEK_FOR: Duration = Duration::from_secs(3);
 
-/// How long putting Do Not Disturb back may take, after the app ended,
-/// before the watchdog ends and leaves the helper to finish on its own.
-const QUIET_WAIT: Duration = Duration::from_secs(5);
+/// How long putting Do Not Disturb and the wallpaper back, side by side, may
+/// take after the app ended, before the watchdog ends and leaves the helpers
+/// to finish on their own.
+const REST_WAIT: Duration = Duration::from_secs(5);
 
 /// The same for `--restore`. The uninstaller stops every watchdog process
 /// once it returns, a helper waiting on Windows included, so it waits
 /// longer than Windows' own two-minute limit for an unanswered call: the
-/// user's setting is back before Kaleo's files go. Without a journal the
-/// helper answers at once.
-const QUIET_WAIT_REQUESTED: Duration = Duration::from_secs(150);
+/// user's setting and wallpaper are back before Kaleo's files go. Without a
+/// journal the helper answers at once.
+const REST_WAIT_REQUESTED: Duration = Duration::from_secs(150);
 
 /// How long `--restore` waits for a dock that is ending to let go of its
 /// lock. The uninstaller kills the dock just before it asks, and a killed
@@ -242,13 +245,13 @@ fn watch(pid: u32, created: u64) -> ExitCode {
             "app ended before the watch began",
             Ending::Unexpected,
             Duration::ZERO,
-            QUIET_WAIT,
+            REST_WAIT,
         );
     };
     if let Some(settled) = Settled::open(pid, created) {
-        let left = START_LIMIT.saturating_sub(process::age(created));
-        if app.wait_until_settled(&settled, left) == Waited::TimedOut {
-            return end_hung_start(&app, pid, created);
+        let limit = start_limit(JournalStore::in_dir(&paths::data_dir()).read());
+        if app.wait_until_settled(&settled, limit) == Waited::TimedOut {
+            return end_hung_start(&app, pid, created, limit);
         }
     }
     if !app.wait_for_exit() {
@@ -268,22 +271,36 @@ fn watch(pid: u32, created: u64) -> ExitCode {
     if ending == Ending::Unexpected && crate::keys::release_windows_keys() {
         log("a Windows key was still down after the app ended; let go");
     }
-    restore_unless_running(&reason, ending, Duration::ZERO, QUIET_WAIT)
+    restore_unless_running(&reason, ending, Duration::ZERO, REST_WAIT)
 }
 
 /// The exit code a hung start is ended with ("KD-065" in hex, more or
 /// less): the log and Windows' own records then say who ended it.
 const HUNG_START_CODE: u32 = 0x0000_4065;
 
-/// The app has run for [`START_LIMIT`] with no dock drawn and no license
+/// How long this start may take ([`START_LIMIT`]), counted from now: the
+/// app starts its watchdog once it holds the instance lock, so any earlier
+/// copy has ended. Shorter when a journal says the taskbar is hidden, or
+/// can't say: then the user has no taskbar while this start runs.
+fn start_limit(journal: JournalRead) -> Duration {
+    match journal {
+        JournalRead::Missing => START_LIMIT,
+        JournalRead::Valid(journal) if journal.restored => START_LIMIT,
+        JournalRead::Valid(_) | JournalRead::Corrupt | JournalRead::Unreadable => {
+            START_LIMIT_TASKBAR_HIDDEN
+        }
+    }
+}
+
+/// The app has run for its start limit ([`start_limit`]) with no dock drawn and no license
 /// window (KD-065): WebView2 never answered, and the UI thread waits on it
 /// for good. Ends the app, restores the taskbar a copy before it may have
 /// left hidden, and says so once it is back. The message waits for OK in
 /// this process, never the app's: the app's UI thread is the one stuck.
-fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64) -> ExitCode {
+fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64, limit: Duration) -> ExitCode {
     let reason = format!(
         "the dock hadn't drawn {} s after its start",
-        START_LIMIT.as_secs()
+        limit.as_secs()
     );
     if process::end(pid, created, HUNG_START_CODE) {
         log(&format!("{reason}; ended it"));
@@ -296,7 +313,7 @@ fn end_hung_start(app: &WatchedProcess, pid: u32, created: u64) -> ExitCode {
             ENDING_APP_WAIT.as_secs()
         ));
     }
-    let outcome = restore_outcome(&reason, Ending::Unexpected, ENDING_APP_WAIT, QUIET_WAIT);
+    let outcome = restore_outcome(&reason, Ending::Unexpected, ENDING_APP_WAIT, REST_WAIT);
     if outcome == Outcome::Done {
         say_could_not_start();
     }
@@ -358,9 +375,9 @@ fn restore_unless_running(
     reason: &str,
     ending: Ending,
     app_wait: Duration,
-    quiet_wait: Duration,
+    rest_wait: Duration,
 ) -> ExitCode {
-    exit_code(restore_outcome(reason, ending, app_wait, quiet_wait))
+    exit_code(restore_outcome(reason, ending, app_wait, rest_wait))
 }
 
 /// [`restore_unless_running`], saying how it went.
@@ -368,7 +385,7 @@ fn restore_outcome(
     reason: &str,
     ending: Ending,
     app_wait: Duration,
-    quiet_wait: Duration,
+    rest_wait: Duration,
 ) -> Outcome {
     let turn = match instance::claim_restore_turn(Duration::ZERO) {
         Ok(Claim::Owned(turn)) => Some(turn),
@@ -393,7 +410,7 @@ fn restore_outcome(
         // Can't tell: restoring is the safe side.
         Err(_) => None,
     };
-    let outcome = restore_in_turn(reason, ending, app_wait, quiet_wait);
+    let outcome = restore_in_turn(reason, ending, app_wait, rest_wait);
     if outcome == Outcome::Failed {
         keep_net(reason);
     }
@@ -426,7 +443,7 @@ fn restore_in_turn(
     reason: &str,
     ending: Ending,
     app_wait: Duration,
-    quiet_wait: Duration,
+    rest_wait: Duration,
 ) -> Outcome {
     let mut retry = ShowRetry::default();
     let mut patience = app_wait.max(BRIEF_HOLDER);
@@ -452,7 +469,7 @@ fn restore_in_turn(
                          the sign-in safety net stay",
                         retry.waited().as_secs()
                     ));
-                    restore_quiet_unless_running(reason, quiet_wait);
+                    restore_the_rest_unless_running(reason, rest_wait);
                     return Outcome::Failed;
                 };
                 if retry.waited() == gap {
@@ -467,19 +484,19 @@ fn restore_in_turn(
         match wait_until_seen(reason) {
             Outcome::Done => {}
             other => {
-                restore_quiet_unless_running(reason, quiet_wait);
+                restore_the_rest_unless_running(reason, rest_wait);
                 return other;
             }
         }
     }
     match report.autohide_restored_to {
         None => {
-            restore_quiet_unless_running(reason, quiet_wait);
+            restore_the_rest_unless_running(reason, rest_wait);
             Outcome::Done
         }
-        Some(true) if ending == Ending::Unexpected => verify_with_peek(reason, quiet_wait),
+        Some(true) if ending == Ending::Unexpected => verify_with_peek(reason, rest_wait),
         Some(_) => {
-            restore_quiet_unless_running(reason, quiet_wait);
+            restore_the_rest_unless_running(reason, rest_wait);
             verify_restore()
         }
     }
@@ -533,11 +550,24 @@ fn wait_until_seen(reason: &str) -> Outcome {
     Outcome::Failed
 }
 
+/// Puts back what else Kaleo itself changed, unless a dock is running again:
+/// Do Not Disturb, and beside it a Scene's wallpaper. Runs once the taskbar
+/// is back, or was tried for its whole minute: the taskbar matters most and
+/// never waits on these. Each has its own helper, so one that Windows
+/// doesn't answer holds up neither the other nor the watchdog, which waits
+/// at most `wait` for both.
+fn restore_the_rest_unless_running(reason: &str, wait: Duration) {
+    if app_is_running() {
+        return;
+    }
+    std::thread::scope(|both| {
+        both.spawn(|| crate::wallpaper::ask(reason, wait));
+        restore_quiet(reason, wait);
+    });
+}
+
 /// Applies the exit rule to Do Not Disturb (Kaleo's own automatic change
-/// is put back, a switch by hand stays; `taskbar_guard::quiet`), unless a
-/// dock is running again (it owns the journal then). Runs after the
-/// taskbar is back and its peek has started: the taskbar matters most and
-/// never waits on this.
+/// is put back, a switch by hand stays; `taskbar_guard::quiet`).
 ///
 /// The call runs in a helper (this program, `--quiet-restore-after-end`),
 /// waited for at most `wait`: a helper Windows hasn't answered yet finishes
@@ -547,10 +577,7 @@ fn wait_until_seen(reason: &str) -> Outcome {
 /// minutes to answer, and a dock the user starts meanwhile must start. The
 /// helper checks again once its turn has come and leaves the setting to a
 /// dock that started (`quiet_call`).
-fn restore_quiet_unless_running(reason: &str, wait: Duration) {
-    if app_is_running() {
-        return;
-    }
+fn restore_quiet(reason: &str, wait: Duration) {
     let begun = std::time::Instant::now();
     let answer = std::env::current_exe()
         .map_err(|err| err.to_string())
@@ -580,11 +607,11 @@ fn restore_quiet_unless_running(reason: &str, wait: Duration) {
 /// After an unexpected end the restored taskbar is back but auto-hidden,
 /// and the screen's edge looks empty. Shows it for a moment while the
 /// restore is verified; the auto-hide setting itself is left alone.
-fn verify_with_peek(reason: &str, quiet_wait: Duration) -> Outcome {
+fn verify_with_peek(reason: &str, rest_wait: Duration) -> Outcome {
     let peek = std::thread::Builder::new()
         .name("peek".to_owned())
         .spawn(|| peek_primary(PEEK_FOR));
-    restore_quiet_unless_running(reason, quiet_wait);
+    restore_the_rest_unless_running(reason, rest_wait);
     let verified = verify_restore();
     match peek.map(std::thread::JoinHandle::join) {
         Ok(Ok(Peek::Shown)) => log("showed the auto-hidden taskbar for 3 s"),
@@ -696,6 +723,8 @@ struct Status {
     /// The Do Not Disturb journal: "missing", "present", "corrupt" or
     /// "unreadable".
     quiet_journal: &'static str,
+    /// Whether a Scene's wallpaper is still to be put back.
+    wallpaper_owed: bool,
 }
 
 fn print_status() -> ExitCode {
@@ -725,6 +754,7 @@ fn print_status() -> ExitCode {
         app_running: app_is_running(),
         quiet_profile: ShellQuietHours.profile().ok(),
         quiet_journal,
+        wallpaper_owed: wallpaper::owes(&wallpaper::journal_dir()),
     };
     match serde_json::to_string(&status) {
         Ok(json) => {
@@ -732,5 +762,34 @@ fn print_status() -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(_) => ExitCode::FAILURE,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use taskbar_guard::Journal;
+
+    #[test]
+    fn a_start_with_the_taskbar_on_screen_gets_the_long_limit() {
+        assert_eq!(start_limit(JournalRead::Missing), START_LIMIT);
+        assert_eq!(
+            start_limit(JournalRead::Valid(Journal::restored(false))),
+            START_LIMIT
+        );
+        assert_eq!(START_LIMIT.as_secs(), 60);
+    }
+
+    #[test]
+    fn a_start_with_the_taskbar_left_hidden_gets_the_short_limit() {
+        for read in [
+            JournalRead::Valid(Journal::new(false)),
+            JournalRead::Valid(Journal::new(true)),
+            JournalRead::Corrupt,
+            JournalRead::Unreadable,
+        ] {
+            assert_eq!(start_limit(read), START_LIMIT_TASKBAR_HIDDEN, "{read:?}");
+        }
+        assert_eq!(START_LIMIT_TASKBAR_HIDDEN, Duration::from_secs(20));
     }
 }

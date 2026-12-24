@@ -19,16 +19,21 @@ export interface State {
 /**
  * The popups, by the test that draws them: what the core calls each
  * (`tone::look_behind`), and its card's classes, for a test that draws only
- * what is on it.
+ * what is on it. A file that draws other things too says so: only the card
+ * itself is the popup's then.
  */
-const POPUPS: Record<string, readonly [kind: string, root: string]> = {
+const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and more"]> = {
   "clock/ClockFlyout": ["panel", "cc cc-clock"],
   "control/ControlCenter": ["panel", "cc"],
   "flyout/Flyout": ["tooltip", "tooltip"],
+  "language/language": ["panel", "language-list", "and more"],
   "menu/Menu": ["menu", "menu"],
+  "notifications/bell": ["panel", "note-list", "and more"],
+  "notifications/notifications": ["panel", "note-list", "and more"],
   "preview/Previews": ["previews", "previews"],
   "search/Search": ["panel", "cc cc-search"],
   "settings/SettingsWindow": ["settings", "kd-set"],
+  "shelf/shelf": ["panel", "shelf-flyout", "and more"],
   "tray/HiddenIcons": ["panel", "cc cc-hidden"],
 };
 
@@ -76,10 +81,10 @@ function add(state: State) {
 function lookAtPopups() {
   const popup = POPUPS[/src\/(\w+\/\w+)\.test/.exec(expect.getState().testPath?.replaceAll("\\", "/") ?? "")?.[1] ?? ""];
   if (!popup) return;
-  const [kind, root] = popup;
+  const [kind, root, more] = popup;
   const cards = [...document.querySelectorAll(`.${root.split(" ")[0] ?? ""}`)];
   for (const card of cards) add({ kind, component: null, place: "popup", html: card.innerHTML, root: card.className });
-  if (cards.length > 0) return;
+  if (cards.length > 0 || more) return;
   for (const { innerHTML: html } of document.querySelectorAll("body > div")) if (html) add({ kind, component: null, place: "popup", html, root });
 }
 

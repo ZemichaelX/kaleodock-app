@@ -1,0 +1,164 @@
+/* The keyboard layouts (Figma "Language flyout" 462:27482): a glass card
+   296 wide, 16 px in from the glass's 1 px rim, 4 px between its
+   parts, 20 px corners. Its own type, so it reads the same wherever it is
+   placed: on a page by itself, or in the dock's panel, whose own text is
+   smaller. */
+.language-list {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 296px;
+  /* In the dock's panel it is never taller than the room beside the dock
+     (`--panel-room`, src/control/ControlCenter.tsx): the layouts give way. */
+  max-height: var(--panel-room, none);
+  padding: 16px;
+  border-radius: 20px;
+  color: var(--kd-ink-primary);
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  white-space: nowrap;
+}
+
+/* "Keyboard" in Text/Title 14/18, 4 px in from the card's padding, and
+   Windows' shortcut at the other end in Text/Caption and the secondary
+   ink; 4 px under it before the first layout's 4 px gap. */
+.language-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 4px 4px;
+}
+
+.language-title {
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+}
+
+.language-shortcut,
+.language-keyboard {
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+}
+
+/* The head and the link keep their height at the limit. */
+.language-list > :not(.language-rows) {
+  flex: none;
+}
+
+/* Room for five layouts; more scroll, with half of the next one showing
+   where the list is cut and the bar of the other lists
+   (notifications/halfRow.css). On a short screen fewer show. */
+.language-rows {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  max-height: 256px;
+  overflow-y: auto;
+}
+
+/* A layout: 48 tall, 8 px in, 8 px corners; its 32 px badge, 12 px, its
+   name in Text/Title over its keyboard in Text/Caption, and on the active
+   one the tick at the end. The active one sits on fill/well. */
+.language-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  margin: 0;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.language-row[aria-checked="true"] {
+  background: var(--kd-fill-well);
+}
+
+.language-row[aria-checked="false"]:hover {
+  background: color-mix(in srgb, var(--kd-fill-well) 55%, transparent);
+}
+
+.language-row:focus-visible,
+.language-settings:focus-visible {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
+}
+
+.language-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--kd-fill-well);
+}
+
+.language-names {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.language-name {
+  overflow: hidden;
+  font-family: var(--kd-type-text-title-family);
+  font-size: var(--kd-type-text-title-size);
+  font-weight: var(--kd-type-text-title-weight);
+  line-height: var(--kd-type-text-title-line);
+  letter-spacing: var(--kd-type-text-title-tracking);
+  text-overflow: ellipsis;
+}
+
+.language-keyboard {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.language-tick {
+  flex: none;
+}
+
+/* "Language settings": Text/Label in accent/text, 4 px in, 8 px under the
+   last layout's gap. */
+.language-settings {
+  align-self: flex-start;
+  margin: 0;
+  padding: 8px 4px 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--kd-accent-text);
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: default;
+}
+
+.language-settings:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}

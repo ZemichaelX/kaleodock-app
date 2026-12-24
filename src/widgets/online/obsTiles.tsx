@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
-import { Icon } from "../../design/Icon";
+import { Small } from "../../dock/Small";
 import type { ObsStatus_Serialize as ObsStatus } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { useTick } from "../local/ticker";
+import { spanText } from "../local/when";
 import type { Reading } from "./core";
 import { clock, mbps, recorded, share, useObs, without } from "./obs";
 import type { ObsIcon } from "./obs";
-import { Figure } from "./tile";
+import { Figure, TileIcon } from "./tile";
 import type { TileProps } from "./tile";
 
 /** A tile with one word on it: OBS isn't set up, isn't open, or has nothing going. */
@@ -15,8 +16,9 @@ function word(icon: ObsIcon, label: string, said: string): { label: string; chil
     label,
     children: (
       <>
-        <Icon name={icon} size={20} />
+        <TileIcon name={icon} />
         <span className="dock-w-label">{said}</span>
+        {said !== "" && <Small forms={[said, "Off"]} />}
       </>
     ),
   };
@@ -52,8 +54,9 @@ export function LiveTimerTile(props: TileProps) {
     label: stream.reconnecting ? "Live timer, reconnecting" : "Live timer, live",
     children: (
       <>
+        <Small icon="broadcast" />
         <span className="dock-w-dot kd-on-dot-live" data-slow={stream.reconnecting ? "" : undefined} />
-        <Figure value={clock(now - (stream.startedMs ?? now))} unit="live" />
+        <Figure value={clock(now - (stream.startedMs ?? now))} short={[spanText(now - (stream.startedMs ?? now))]} unit="live" />
       </>
     ),
   });
@@ -68,7 +71,7 @@ export function BitrateTile(props: TileProps) {
     label: `Bitrate, ${value} Mbps`,
     children: (
       <>
-        <Icon name="upload" size={20} />
+        <TileIcon name="upload" />
         <Figure value={value} unit="Mbps" />
       </>
     ),
@@ -79,13 +82,13 @@ export function DroppedFramesTile(props: TileProps) {
   const { reading, instead } = useTile(props, "alert-triangle", "Dropped frames");
   const stream = reading?.value?.stream;
   if (!stream) return props.frame(instead);
-  const value = `${share(stream, undefined)}%`;
+  const value = share(stream, undefined);
   return props.frame({
-    label: `Dropped frames, ${value}`,
+    label: `Dropped frames, ${value}%`,
     children: (
       <>
-        <Icon name="alert-triangle" size={20} />
-        <Figure value={value} unit="dropped" />
+        <TileIcon name="alert-triangle" />
+        <Figure value={value} tail="%" unit="dropped" />
       </>
     ),
   });
@@ -101,9 +104,10 @@ export function RecordingTile(props: TileProps) {
     label: recording.paused ? "Recording, paused" : "Recording now",
     children: (
       <>
+        <Small icon="record" />
         <span className="dock-w-dot kd-on-dot-live" data-slow={recording.paused ? "" : undefined} />
         <span className="dock-w-label kd-on-ink">{state}</span>
-        <Figure value={clock(recorded(recording, now))} />
+        <Figure value={clock(recorded(recording, now))} short={[spanText(recorded(recording, now))]} />
       </>
     ),
   });

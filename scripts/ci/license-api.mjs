@@ -45,7 +45,7 @@ function answer(action, deviceId) {
       return [503, { error: "unavailable" }];
     default:
       return action === "deactivate"
-        ? [200, { ok: true, devices: { used: 0, max: 3 } }]
+        ? [200, { ok: true, released: true, devices: { used: 0, max: 3 } }]
         : [200, { ok: true, token: token(deviceId), devices: { used: 1, max: 3 } }];
   }
 }

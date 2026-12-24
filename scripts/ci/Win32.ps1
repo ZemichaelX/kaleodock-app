@@ -124,8 +124,10 @@ function Get-WorkArea {
 # The part of the dock window on screen, in physical pixels, or $null if
 # it isn't open. The window always keeps room above the glass for
 # magnified icons, clipped away (its region) but for the icons magnified
-# now: with none magnified this is the glass's band, and its top is the
-# glass's top. With icons magnified its top is the tallest one's; during
+# now: with none magnified this is the glass and the gap between it and
+# the screen's edge, which belong to the window too (Get-DockGlassRect is
+# the glass alone), and a bottom dock's top is the glass's top. With icons
+# magnified its top is the tallest one's; during
 # a drag, or while the dock moves, it is the whole window.
 function Get-DockWindowRect {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -425,6 +427,12 @@ function Invoke-MenuItem([string]$Name) {
     if ($r -ne $first) { Write-Host "  note: menu item '$Name' was at $first by UI Automation at first, then at $r (menu window $($win.Left),$($win.Top),$($win.Right),$($win.Bottom))" }
     $x = [int]($r.X + $r.Width / 2)
     $y = [int]($r.Y + $r.Height / 2)
+    # Off the screen, the pointer would stop at its edge and click another
+    # row there, without a word (the update path's first run did).
+    $left = [KaleoCi.Native]::GetSystemMetrics(76); $top = [KaleoCi.Native]::GetSystemMetrics(77)
+    if ($x -lt $left -or $y -lt $top -or $x -ge $left + [KaleoCi.Native]::GetSystemMetrics(78) -or $y -ge $top + [KaleoCi.Native]::GetSystemMetrics(79)) {
+        throw "menu item '$Name' is off the screen ($x, $y): the menu is $($win.Left),$($win.Top),$($win.Right),$($win.Bottom)"
+    }
     Move-Pointer $x $y
     Start-Sleep -Milliseconds 150
     Send-Click $x $y

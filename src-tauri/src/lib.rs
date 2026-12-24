@@ -35,6 +35,8 @@ mod icon_drag;
 mod island;
 #[cfg(windows)]
 mod keep_awake;
+#[cfg(windows)]
+mod language;
 mod library;
 #[cfg(windows)]
 mod license;
@@ -58,6 +60,8 @@ mod popups;
 mod preload;
 #[cfg(windows)]
 mod preview;
+#[cfg(windows)]
+mod privacy;
 #[cfg(windows)]
 mod quiet;
 #[cfg(windows)]
@@ -85,10 +89,9 @@ mod tray;
 #[cfg(windows)]
 mod tray_icons;
 mod update;
+mod wallpapers;
 #[cfg(windows)]
 mod warm;
-#[cfg(windows)]
-mod weather;
 #[cfg(windows)]
 mod widget_data;
 #[cfg(windows)]
@@ -144,11 +147,9 @@ const EXIT_STALLED: u32 = 3;
 
 /// Every quit goes through here.
 ///
-/// Do Not Disturb's exit rule runs first (Kaleo's own change put back, a
-/// switch by hand kept), on a thread of its own that waits at most 2 s for
-/// Windows, so the window keeps answering meanwhile and a slow
-/// Windows can't hold up the exit; the helper finishes the put-back on its
-/// own if Windows takes longer. Then the exit begins.
+/// The Windows taskbar comes back first on every way out: the exit's steps
+/// hand it back, and only then put back Do not disturb and a Scene's
+/// wallpaper, side by side and for at most 2 s (`app::put_back_the_rest`).
 ///
 /// A quit always ends the app, through its usual steps
 /// (`app::exit_steps`). The event loop runs them when it ends. It can be
@@ -167,7 +168,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let spawned = std::thread::Builder::new()
             .name("quit".into())
             .spawn(move || {
-                quiet::restore("quit");
+                wallpapers::ending();
                 local::sleep::settle();
                 local::clips::end();
                 let asked = std::time::Instant::now();

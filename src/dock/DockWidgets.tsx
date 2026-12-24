@@ -1,13 +1,16 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
-import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
-import type { DockWidgetsCore } from "../ipc/core";
+import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
+import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
 import { useListened } from "../widgets/NowPlayingWidget";
 import { useWatch } from "../widgets/StopwatchWidget";
 import { useWeather } from "../widgets/WeatherWidget";
+import { labelled } from "../widgets/online/tile";
+import { told } from "../widgets/online/words";
+import { useMinute } from "../widgets/useMinute";
 import {
   length,
   left,
@@ -29,7 +32,10 @@ const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
 import { isOnline } from "../widgets/online/kinds";
-import { Side, useFigure } from "./side";
+import { MoreWidgets } from "./MoreWidgets";
+import { Fit, Small } from "./Small";
+import { anchorOf } from "./anchor";
+import { Side, spills, useFigure } from "./side";
 import "./DockWidgets.css";
 
 /** Loaded once an online widget is in the dock, so a dock without one doesn't carry them. */
@@ -41,18 +47,6 @@ const EarlyTile = lazy(async () => ({ default: (await import("../widgets/EarlyTi
 /** Next event's, which stands with the other calendar widgets' tiles. */
 const NextEventTile = lazy(async () => ({ default: (await import("../widgets/online/agendaTiles")).NextEventTile }));
 
-/** A tile's rectangle in the dock window, in physical pixels. */
-function anchorOf(element: Element): PxRect {
-  const rect = element.getBoundingClientRect();
-  const scale = window.devicePixelRatio;
-  return {
-    x: Math.round(rect.left * scale),
-    y: Math.round(rect.top * scale),
-    width: Math.round(rect.width * scale),
-    height: Math.round(rect.height * scale),
-  };
-}
-
 /** "18:24", or "1:02:05" past the hour. Whole seconds. */
 export function dockClock(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
@@ -62,6 +56,12 @@ export function dockClock(ms: number): string {
   return hours > 0
     ? `${String(hours)}:${two(minutes)}:${two(seconds % 60)}`
     : `${two(minutes)}:${two(seconds % 60)}`;
+}
+
+/** "10h 24m": hours and minutes, for a clock too long for a small tile. */
+function hoursMinutes(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
 }
 
 /**
@@ -106,68 +106,6 @@ function Figure({ value, unit }: { value: string; unit?: string | undefined }) {
 }
 
 /**
- * The widgets a side dock shows: those that are a glyph or a ring over one
- * short value, whole in a 44 px wide tile (Figma 475:28721 draws the Focus
- * ring and weather). The others stay pinned and are back on the bottom or
- * top edge. No date or calendar: the clock tile has the date. Keys, not
- * strings: a kind in quotes that is also an icon's name would count as an
- * icon the dock draws at start (scripts/icons-used.mjs).
- */
-const SIDE_KINDS: Partial<Record<WidgetView["kind"], true>> = {
-  cpu: true,
-  memory: true,
-  gpu: true,
-  gpuTemperature: true,
-  diskSpace: true,
-  networkSpeed: true,
-  batteryHealth: true,
-  uptime: true,
-  focus: true,
-  timer: true,
-  sleepTimer: true,
-  alarm: true,
-  eyeRest: true,
-  standUp: true,
-  water: true,
-  screenTime: true,
-  worldClock: true,
-  sun: true,
-  timeUntil: true,
-  weather: true,
-  hourlyForecast: true,
-  fiveDayForecast: true,
-  uvIndex: true,
-  wind: true,
-  volume: true,
-  brightness: true,
-  warmScreen: true,
-  bluetooth: true,
-  headphoneBattery: true,
-  controllerBattery: true,
-  pinnedFiles: true,
-  contrastChecker: true,
-  portMonitor: true,
-  dockerContainers: true,
-  claudeCode: true,
-  latency: true,
-  githubStreak: true,
-  githubPulls: true,
-  githubStars: true,
-  bitrate: true,
-  droppedFrames: true,
-  rssFeed: true,
-  readLater: true,
-};
-
-/** A widget has a tile on this dock. */
-function shown(kind: WidgetView["kind"], side: boolean): boolean {
-  return !side || SIDE_KINDS[kind] === true;
-}
-
-/** A small tile's figure takes two lines at most, of Text/Label's 16 px. */
-const FIGURE_LINES = 2 * 16;
-
-/**
  * A small tile's figure that outgrows it ("10:00:00") gives way to its
  * glyph: marks the tile `data-tight` while so. Looked at when the tile's
  * own content changes and, for a font that arrives late, when the figure's
@@ -180,8 +118,7 @@ function useTight(side: boolean): (element: HTMLElement | null) => void {
     const element = tile.current;
     const figure = side ? (element?.querySelector<HTMLElement>(":scope > .dock-w-figure") ?? null) : null;
     const look = () => {
-      const tight = figure !== null && (figure.scrollWidth > figure.clientWidth || figure.clientHeight > FIGURE_LINES);
-      element?.toggleAttribute("data-tight", tight);
+      element?.toggleAttribute("data-tight", figure !== null && spills(figure));
     };
     look();
     if ((watched.current?.figure ?? null) === figure) return;
@@ -211,6 +148,10 @@ interface TileProps {
   label: string;
   /** A press on the tile; left out, the tile only shows. */
   onPress?: () => void;
+  /** The tile opens a panel above itself (`data-opener`, dock/opener.ts). */
+  opener?: PanelOpener;
+  /** The wheel over the tile, a step at a time. */
+  onTurn?: (up: boolean) => void;
   children: ReactNode;
 }
 
@@ -219,7 +160,7 @@ interface TileProps {
  * a side edge it folds to a 44 px wide tile, its glyph over its figure
  * (DockWidgets.css), and what that leaves out is its tooltip.
  */
-function Tile({ id, core, label, onPress, children }: TileProps) {
+function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
   const openMenu = (
@@ -233,10 +174,14 @@ function Tile({ id, core, label, onPress, children }: TileProps) {
   const common = {
     className: "tile dock-w",
     "data-widget-id": id,
+    "data-opener": opener,
     "aria-label": label,
     title: side ? label : undefined,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);
+    },
+    onWheel: ({ deltaY }: WheelEvent<HTMLElement>) => {
+      if (deltaY !== 0) onTurn?.(deltaY < 0);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (
@@ -326,7 +271,8 @@ function StopwatchTile({ id, core, now: fixedNow }: KindProps) {
         data-on={on ? "" : undefined}
         aria-hidden="true"
       />
-      <Figure value={time} />
+      <Small icon="timer" />
+      <Fit figure={time} short={[hoursMinutes(elapsed(watch, now))]} />
       {lap && <span className="dock-w-label">{lap}</span>}
     </Tile>
   );
@@ -381,10 +327,11 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
 
 function WeatherTile({ id, core, now: fixedNow }: KindProps) {
   const place = useMemo(() => loadPlace(id), [id]);
-  const reading = useWeather(core.weather, place, undefined);
-  const view = reading?.view ?? null;
-  // This hour as of the last read; reads come every 10 minutes.
-  const hour = view && reading ? current(view, fixedNow ?? reading.at) : null;
+  const reading = useWeather(core.weather, place);
+  const now = useMinute(fixedNow);
+  const say = told(reading, now);
+  const view = reading?.value ?? null;
+  const hour = view ? current(view, now) : null;
   const look = hour ? sky(hour.symbol) : null;
   const shown =
     hour && view && typeof hour.temperature === "number"
@@ -394,14 +341,17 @@ function WeatherTile({ id, core, now: fixedNow }: KindProps) {
     <Tile
       id={id}
       core={core}
-      label={
+      label={labelled(
         hour && look
           ? `${place.name} ${shown}, ${look.words}`
-          : `Weather in ${place.name}`
-      }
+          : `Weather in ${place.name}`,
+        say,
+      )}
     >
       <Icon name={look?.icon ?? "cloud"} />
-      <Figure value={shown.replace("°", "")} unit={shown ? "°" : undefined} />
+      {shown && <Figure value={shown.replace("°", "")} unit="°" />}
+      {!shown && say && <Small forms={[say.short]} />}
+      {say && <span className="dock-w-label">{say.short}</span>}
     </Tile>
   );
 }
@@ -432,6 +382,7 @@ function NowPlayingTile({ id, core }: KindProps) {
         </span>
         {view?.artist && <span className="dock-w-artist">{view.artist}</span>}
       </span>
+      {!(view && canToggle) && <Small forms={view ? [view.title, "Music"] : ["Music"]} />}
       {view && canToggle && (
         <button
           type="button"
@@ -535,7 +486,7 @@ function KindTile({
 
 type PinnedWidget = Pick<WidgetView, "id" | "kind">;
 
-/** The pinned widgets, in pin order; the dock's layout drops them from the right when tight. */
+/** The pinned widgets, in pin order; the dock's layout puts the last ones behind the "+3" tile when tight. */
 export function pinned(view: WidgetsView | null): PinnedWidget[] {
   if (!view) return [];
   // One waiting for room on the desktop keeps its tile: the dock has its own room.
@@ -547,16 +498,24 @@ export function pinned(view: WidgetsView | null): PinnedWidget[] {
  * The widgets pinned to the dock (Figma's Size=Dock tiles, "In the dock at
  * 1440" 429:23293): the middle group, between the apps and the tray. Each
  * mirrors its desktop widget: the same city, the same timer. On a side edge
- * they follow the apps as small tiles (Figma 475:28721).
+ * they follow the apps as small tiles, every one of them (Figma
+ * 475:28721): a kind that says nothing of the small tile gets its glyph
+ * over its figure, or its glyph alone, and none is left out. The last ones
+ * go behind the "+3" tile when the dock is tight.
  */
+const NONE: readonly number[] = [];
+
 export function DockWidgets({
   core,
   side = false,
+  behind = NONE,
   now,
 }: {
   core: DockWidgetsCore;
   /** The dock stands on the left or right edge. */
   side?: boolean;
+  /** The ones the dock has no room for, as its layout found (Apps.tsx). */
+  behind?: readonly number[];
   now?: number;
 }) {
   const [view, setView] = useState<WidgetsView | null>(null);
@@ -579,7 +538,8 @@ export function DockWidgets({
       stop?.();
     };
   }, [core]);
-  const tiles = pinned(view).filter(({ kind }) => shown(kind, side));
+  const tiles = useMemo(() => pinned(view), [view]);
+  const hidden = useMemo(() => tiles.filter(({ id }) => behind.includes(id)), [tiles, behind]);
   if (!view || tiles.length === 0) return null;
   return (
     <Side value={side}>
@@ -587,6 +547,7 @@ export function DockWidgets({
         {tiles.map((widget) => (
           <KindTile key={widget.id} widget={widget} calendar={view.calendar} core={core} now={now} />
         ))}
+        <MoreWidgets widgets={hidden} core={core} />
       </div>
     </Side>
   );

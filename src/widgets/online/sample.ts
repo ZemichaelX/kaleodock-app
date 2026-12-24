@@ -41,13 +41,12 @@ function fresh<T>(answer: T, readMs: number = fixture.streak.updatedMs): T {
 }
 
 /** The forecast from this hour on. Each hour is the recorded one at the same time of day, so the sun is up by day. */
-function weather(): WeatherView {
+function weather(): Reading<WeatherView> {
   const now = new Date();
   const hour = Math.floor(now.getTime() / HOUR) * HOUR;
   const byClock = new Map(forecast.hours.map((one) => [new Date(one.timeMs ?? 0).getHours(), one]));
-  return {
+  const value = {
     ...forecast,
-    updatedMs: now.getTime(),
     hours: forecast.hours.map((from, at) => {
       const timeMs = hour + at * HOUR;
       return { ...(byClock.get(new Date(timeMs).getHours()) ?? from), timeMs };
@@ -57,6 +56,7 @@ function weather(): WeatherView {
       timeMs: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, at * 6).getTime(),
     })),
   };
+  return { value, updatedMs: now.getTime(), health: "good", nextMs: now.getTime() + DAY };
 }
 
 /** When the recorded day's call is, and how far today's events can move without leaving the day. */

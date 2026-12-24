@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "island",
-  "description": "The Island's window: listen to core events, read what is playing, the tray (battery, sound, Do Not Disturb), the apps and their icons and the time to a full battery, say when it has something live and which parts of it take the pointer, read solid or glass and which Scene is on, and its hover level's controls: the media buttons, the volume, Do Not Disturb on and off, a meeting's https link, the Settings window at its Scenes, and taking the keyboard while its panel is open. Nothing else.",
+  "description": "The Island's window: listen to core events, read what is playing, the tray (battery, sound, Do Not Disturb), the apps and their icons and the time to a full battery, say when it has something live and which parts of it take the pointer, read solid or glass and which Scene is on, and its hover level's controls: the media buttons, the volume, Do Not Disturb on and off, a meeting's https link, the Settings window at its Scenes, taking the keyboard while its panel is open, and passing it on with F6 or giving it back with Esc. Nothing else.",
   "windows": [
     "island"
   ],
@@ -21,12 +21,15 @@
     "allow-island-live",
     "allow-island-look-drawn",
     "allow-island-next-event",
+    "allow-island-take-timer",
     "allow-island-open-link",
     "allow-island-panel",
     "allow-press-media-button",
     "allow-read-agenda",
     "allow-read-minutes-to-full",
     "allow-read-now-playing",
+    "allow-return-keyboard",
+    "allow-keys-on",
     "allow-set-quiet",
     "allow-set-volume"
   ]

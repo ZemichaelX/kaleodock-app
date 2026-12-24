@@ -30,8 +30,10 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Input, Part, Sensor, Surface, meeting_link, on_screen, spans,
+    Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
+    spans,
 };
+use kaleo_core::kept::{Found, KeptFile};
 use kaleo_core::win::behind::BehindWatch;
 use kaleo_core::win::{apps::shell, popup};
 use tauri::webview::PageLoadEvent;
@@ -40,7 +42,7 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, IslandLook, IslandShown};
+use crate::ipc::{GlassLook, IslandLook, IslandShown, KeysToIsland};
 
 pub const LABEL: &str = "island";
 
@@ -180,19 +182,81 @@ pub fn start(app: &AppHandle) {
     with(|state| state.app = Some(app.clone()));
     relay(|relay| relay.app = Some(app.clone()));
     let file = taskbar_guard::paths::data_dir().join("island.json");
-    let choices = std::fs::read_to_string(&file)
-        .map(|text| Choices::from_json(&text))
-        .unwrap_or_default();
-    info!(next_event = choices.next_event, "island: choices loaded");
-    *choices_lock() = Some(Saved { file, choices });
+    // Missing, held and damaged are three answers (KD-101): only a
+    // missing file is the user having chosen nothing.
+    let read = kaleo_core::patient::read_at_start(&file);
+    let (kept, read) = KeptFile::open(file, read, Choices::parse);
+    let choices = read.unwrap_or_default();
+    info!(next_event = choices.next_event, found = ?kept.found(), "island: choices loaded");
+    match kept.found() {
+        Found::Held => {
+            warn!("island: island.json is held by another program; left alone for this run");
+            crate::not_read::tell(crate::not_read::File::Switches);
+        }
+        Found::Damaged => {
+            warn!("island: island.json is damaged; kept aside when the next choice is saved");
+        }
+        // Only a file read value by value is ever partly understood; the
+        // Island's is read whole.
+        Found::Missing | Found::Read | Found::Partly => {}
+    }
+    *choices_lock() = Some(Saved { kept, choices });
     // The calendar is read for the Island only while its Next event is
     // on (and a link is set, which the reader knows).
     crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
 }
 
+static TIMER: Mutex<WaitingTimer> = Mutex::new(WaitingTimer::new());
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// A Scene that starts with a timer came on (Focus and Create): the
+/// Island starts it (src/island/startTimer.ts). Call this where the Scene
+/// comes on, by hand or by itself, also as the app starts: the ask is
+/// kept until the Island's page has taken it once, so one made before
+/// the page has loaded is not lost. `focus_widget` is the id of the
+/// Scene's Focus widget, `None` when the user took it off. Any thread.
+pub fn start_timer(app: &AppHandle, minutes: u32, focus_widget: Option<u32>) {
+    TIMER.lock().unwrap_or_else(PoisonError::into_inner).ask(
+        TimerAsk {
+            minutes,
+            focus_widget,
+        },
+        now_ms(),
+    );
+    info!(
+        minutes,
+        widget = focus_widget.is_some(),
+        "island: a Scene asks for its timer"
+    );
+    // The page takes the ask itself (`take_timer`), when it is told and
+    // when it loads; a page that is not there yet hears nothing here.
+    let told = crate::ipc::IslandStartTimer {
+        minutes,
+        focus_widget,
+    };
+    if let Err(err) = told.emit(app) {
+        warn!(%err, "island: the page was not told of the Scene's timer; it takes it when it loads");
+    }
+}
+
+/// The Island's page takes the Scene's ask, if one waits: once.
+pub fn take_timer() -> Option<TimerAsk> {
+    TIMER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take(now_ms())
+}
+
 /// The Island's choices and the file they are kept in.
 struct Saved {
-    file: std::path::PathBuf,
+    kept: KeptFile,
     choices: Choices,
 }
 
@@ -226,13 +290,28 @@ pub fn set_next_event(on: bool) -> bool {
             return false;
         }
         saved.choices.next_event = on;
-        // Written beside the file and swapped in, so a crash mid-way
-        // leaves the old file whole.
-        let beside = saved.file.with_extension("json.new");
-        let written = std::fs::write(&beside, saved.choices.to_json())
-            .and_then(|()| std::fs::rename(&beside, &saved.file));
-        if let Err(err) = written {
-            warn!(%err, "island: the choice was not saved; kept until the dock quits");
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| {
+                u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+            });
+        match saved.kept.save(&saved.choices.to_json(), now) {
+            kaleo_core::kept::Saved::Written => {}
+            kaleo_core::kept::Saved::WrittenBeside(_) => {
+                info!(
+                    "island: the damaged island.json was kept aside as a copy; a new one is written"
+                );
+            }
+            // Held at the start: what this run shows isn't what the user
+            // had, so it never goes into their file.
+            kaleo_core::kept::Saved::LeftAlone => {
+                warn!(
+                    "island: the choice is kept until the dock quits; island.json was held at the start"
+                );
+            }
+            kaleo_core::kept::Saved::NotWritten(err) => {
+                warn!(%err, "island: the choice was not saved; kept until the dock quits");
+            }
         }
     }
     info!(next_event = on, "island: Next event switched");
@@ -582,13 +661,7 @@ pub fn watch_panel(closed: fn(&AppHandle)) {
 )]
 pub fn panel(open: bool) -> bool {
     if open {
-        let Some(Some(hwnd)) = with(|state| state.hwnd) else {
-            return false;
-        };
-        let took = popup::take_foreground(hwnd);
-        with(|state| {
-            state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
-        });
+        let took = take();
         info!(took, "island: panel opened");
         took
     } else {
@@ -601,6 +674,46 @@ pub fn panel(open: bool) -> bool {
         info!(had, "island: panel closed");
         false
     }
+}
+
+/// Brings the keyboard to the Island; returns whether Windows agreed.
+fn take() -> bool {
+    let Some(Some(hwnd)) = with(|state| state.hwnd) else {
+        return false;
+    };
+    let took = popup::take_foreground(hwnd);
+    with(|state| {
+        state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
+    });
+    took
+}
+
+/// Whether the Island is on screen, for F6.
+pub fn in_sight() -> bool {
+    with(|state| state.shown && state.hwnd.is_some()).unwrap_or(false)
+}
+
+/// F6 brought the keyboard here. It goes back as the panel's does: with
+/// Esc, or when the Island hides. Returns whether Windows agreed.
+pub fn take_keys(app: &AppHandle) -> bool {
+    // The panel stays shut, and the log says so: CI tells an open one by
+    // its line.
+    let took = take();
+    info!(took, "island: keyboard here by F6");
+    if !took {
+        return false;
+    }
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return false;
+    };
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "island: the page could not take the keyboard");
+    }
+    if let Err(err) = KeysToIsland.emit_to(app, LABEL) {
+        warn!(%err, "island: the page was not told of the keyboard");
+    }
+    true
 }
 
 /// The Island's window stopped being the active one. With the panel open

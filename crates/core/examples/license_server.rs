@@ -12,8 +12,8 @@
 //! - `serve <port> <answer-file>`: answers `POST /activate` and
 //!   `/validate`, with the site's `Date` in every reply. The answer file is
 //!   read on every request. Its first word is the answer: `token` (a fresh
-//!   30-day token), `revoked`, `not_activated`, `device_limit`,
-//!   `unavailable`, or `reactivate` (`validate` says `not_activated`,
+//!   30-day token), `revoked`, `invalid_key`, `not_activated`,
+//!   `device_limit`, `unavailable`, or `reactivate` (`validate` says `not_activated`,
 //!   `activate` gives a token). A number after it is how many seconds the
 //!   site's clock is from this PC's: `token -5184000` is what a PC sees
 //!   whose own clock is 60 days ahead. Each request is printed as one line:
@@ -194,6 +194,7 @@ fn answer(stream: &TcpStream, answers: &str) {
             ),
         ),
         "revoked" => ("403 Forbidden", refusal(word)),
+        "invalid_key" => ("404 Not Found", refusal(word)),
         "not_activated" => (
             "404 Not Found",
             r#"{"ok":false,"error":"not_activated","devices":{"used":1,"max":3}}"#.to_owned(),

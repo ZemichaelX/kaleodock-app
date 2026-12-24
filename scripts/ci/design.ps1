@@ -3147,6 +3147,17 @@ function Test-Switcher {
 
 # --- More apps than fit ------------------------------------------------------
 
+# Whether the list's rows are the pins in $Rest, in that order, and then
+# only apps that run ("Terminal, running, in front").
+function Split-MoreRows([string[]]$Rows, [string[]]$Rest) {
+    $first = @($Rows | Select-Object -First $Rest.Count)
+    $others = @($Rows | Select-Object -Skip $Rest.Count)
+    return [pscustomobject]@{
+        Pins = ($first -join '|') -ceq ($Rest -join '|')
+        Others = @($others | Where-Object { $_ -notmatch ', (running|\d+ windows)\b' -or $_ -match '^Pin\d\d\b' }).Count -eq 0
+    }
+}
+
 # KD-072: at 150% with more apps than the dock has room for, the ones
 # without room are behind a "More apps" button at the end of the list, and
 # the tray and the clock are whole and inside the glass. 60 pins fill the
@@ -3204,12 +3215,17 @@ function Test-MoreApps {
                 Assert ($least -ge 24 * 1.5 - 1) "$script:prefix every app is at least 24 px to click ($least physical px)"
                 Assert ($null -ne $more) "$script:prefix a More apps button ($($shown.Count) of $count apps in the dock)"
                 if ($more) {
-                    Assert ($more.Current.Name -match "^More apps, $($count - $shown.Count)\b") "$script:prefix it counts the rest ('$($more.Current.Name)')"
+                    $said = $more.Current.Name
                     $m = Get-Centre $more
                     Send-Click $m.X $m.Y
                     $rows = @(Wait-Menu)
-                    Assert ($rows.Count -eq $count - $shown.Count) "$script:prefix it lists each of them ($($rows.Count) rows: $($rows -join ' | '))"
-                    Assert ($rows[-1] -eq ('Pin{0:00}' -f $count)) "$script:prefix the last pin is the last row ('$($rows[-1])')"
+                    # The pins without room in their order, then the apps that
+                    # run without a pin: this job's own terminal is one.
+                    $rest = @($pins | Select-Object -Skip $shown.Count | ForEach-Object { $_.name })
+                    $split = Split-MoreRows $rows $rest
+                    Assert $split.Pins "$script:prefix it lists every pin without room, in order ($($rest.Count) of them; rows: $($rows -join ' | '))"
+                    Assert $split.Others "$script:prefix after the pins it lists only apps that are running ($($rows.Count - $rest.Count): $(@($rows | Select-Object -Skip $rest.Count) -join ' | '))"
+                    Assert ($said -match "^More apps, $($rows.Count)\b") "$script:prefix it counts the rows it lists ('$said', $($rows.Count) rows)"
                     Move-Pointer 0 0
                     Start-Sleep -Milliseconds 400
                     Save-Popup (Get-MenuWindow) 'b-open'
@@ -3324,7 +3340,8 @@ function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
         Start-Sleep -Milliseconds 800
         Assert ((Get-DockEdge) -eq $Edge) "$script:prefix the dock starts on the $Edge edge ($(Get-DockEdge))"
         Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar is hidden"
-        $glass = Get-DockWindowRect
+        # The glass, not the window: that reaches the screen's edge, gap and all.
+        $glass = Get-DockGlassRect
         $screen = Get-MonitorRect (Get-DockHwnd)
         $deep = if ($Edge -eq 'top') { $glass.Bottom - $glass.Top } else { $glass.Right - $glass.Left }
         Assert ([math]::Abs($deep - [math]::Round(62 * $scale)) -le 1) "$script:prefix the glass is 62 px deep ($deep px)"
@@ -3395,6 +3412,7 @@ function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
 function Test-EdgeChange([string]$Exe) {
     $script:prefix = 'edge-change'
     Write-Host '== The dock moved to each edge while it runs'
+    $at = Get-LogLength
     $run = Start-Dock $Exe 'renderer-limit'
     try {
         [void](Wait-Button '^Start$')
@@ -3407,6 +3425,12 @@ function Test-EdgeChange([string]$Exe) {
             $taken = @('Left', 'Top', 'Right', 'Bottom' | Where-Object { $area.$_ -ne $full.$_ })
             Assert ($taken.Count -eq 1) "$script:prefix only the $edge edge keeps space for the dock (kept: $($taken -join ', '))"
             Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar stays hidden on the $edge edge"
+        }
+        $log = Read-LogSince $at
+        $paused = [regex]::Matches($log, 'the taskbar keeps coming back|the dock band keeps being moved')
+        Assert ($paused.Count -eq 0) "$script:prefix moving the dock round never makes it stop hiding the taskbar or placing itself ($(@($paused | ForEach-Object Value | Select-Object -Unique) -join '; '))"
+        if ($paused.Count) {
+            $log -split "`n" | Where-Object { $_ -match 'taskbar|band|dock:|WARN' } | Select-Object -Last 60 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
         }
     } catch {
         Assert $false "$script:prefix`: $($_.Exception.Message)"

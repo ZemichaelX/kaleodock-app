@@ -1,0 +1,391 @@
+{
+ "zip": {
+  "file": "wallpapers-small.zip",
+  "bytes": 967261,
+  "sha256": "cd0836454917817c82013f2d5da97fdb71d303da077d32c9c33d174951654577"
+ },
+ "width": 480,
+ "height": 270,
+ "files": [
+  {
+   "file": "desktop-four-petals.jpg",
+   "bytes": 7847,
+   "sha256": "f5c1680d90ad1fee228d4899617a1f32aedcfa001dcbbac264fffd70436001a5"
+  },
+  {
+   "file": "desktop-four-petals-night.jpg",
+   "bytes": 6736,
+   "sha256": "6ba4633d80e31f7267fbd574a00f4d2155c72e88c0ed3b3479f6a6c68cb81804"
+  },
+  {
+   "file": "desktop-glass-sunrise.jpg",
+   "bytes": 10345,
+   "sha256": "56e7c14048bdcfda904cb45f7aac7f4910ac1d3b77f99f00520ae185f0bd5d53"
+  },
+  {
+   "file": "desktop-mountains.jpg",
+   "bytes": 8400,
+   "sha256": "8b67abd42465e69dfe6f593fa9e355f4da4ce181e827eb2c5019241463e3e93c"
+  },
+  {
+   "file": "abstract-01.jpg",
+   "bytes": 18773,
+   "sha256": "be9b80b64ac6a79f9473e560084a89326d325d06e8f9adb40b51c5b528efa461"
+  },
+  {
+   "file": "abstract-02.jpg",
+   "bytes": 10147,
+   "sha256": "c2364810016ec890d4647e53e43786e1d9996961db6ed15db24425b334672ec5"
+  },
+  {
+   "file": "abstract-03.jpg",
+   "bytes": 8346,
+   "sha256": "814bc39a555881334e2dd99cb1c77479805b5941f6711aeff06677c78f059e35"
+  },
+  {
+   "file": "abstract-04.jpg",
+   "bytes": 18228,
+   "sha256": "d24582fb18bc3db66bb6e8233ad403d89ddab59e2c9de3ae6e12a94e2a5559ed"
+  },
+  {
+   "file": "abstract-05.jpg",
+   "bytes": 6088,
+   "sha256": "d3f61b0ca5985820a56cd0c3d0cd1b753aadec29f443b36b7e259048f94444dc"
+  },
+  {
+   "file": "abstract-06.jpg",
+   "bytes": 31345,
+   "sha256": "678d99adb3271f171cf3df367e12fbdf2fc317c3eda3da6b9509e8e6b5b1152a"
+  },
+  {
+   "file": "glass-01.jpg",
+   "bytes": 8797,
+   "sha256": "ec608a02654344766db7dd1e2abb46f168076fc4473260b947644157c352cc3a"
+  },
+  {
+   "file": "glass-02.jpg",
+   "bytes": 7967,
+   "sha256": "285a9d22ae0ce6e73a87ad567e612355483ab551356eed6b2b9dae8d9f1727c2"
+  },
+  {
+   "file": "glass-03.jpg",
+   "bytes": 17042,
+   "sha256": "753ce6e634031fb8962f63cc29d2c42507fe75b62b66b607ddcacd597ef5eaf9"
+  },
+  {
+   "file": "glass-04.jpg",
+   "bytes": 9229,
+   "sha256": "65a70223d466d317624a46d8ade4c87a4c32f5bd32c47d59cc421d7781531e74"
+  },
+  {
+   "file": "glass-05.jpg",
+   "bytes": 13653,
+   "sha256": "6791834b770db65d4f840729552a650b8d275a96acff55b2167818f068010a2b"
+  },
+  {
+   "file": "glass-06.jpg",
+   "bytes": 13401,
+   "sha256": "ea53d946e16eaf19311a4e9d7e1e6e1da533189f1c70b47acb7b76539b0cba07"
+  },
+  {
+   "file": "nature-01.jpg",
+   "bytes": 14582,
+   "sha256": "2fe35cef63f2bff9300150f98112c1a7085d5c5b962e065547a0ea98fd7edf79"
+  },
+  {
+   "file": "nature-02.jpg",
+   "bytes": 8621,
+   "sha256": "174b8d2388ed0e0471827a07cef801d4fb46bdbb445c7aa02f107888fe566bb3"
+  },
+  {
+   "file": "nature-03.jpg",
+   "bytes": 19374,
+   "sha256": "fc7d58c7c68ea3eeaa577b490adf85c1ef3a49d24466108793e572f6ed29d46d"
+  },
+  {
+   "file": "nature-04.jpg",
+   "bytes": 13464,
+   "sha256": "241530912fc37233d145164569bdbac331228c1d7a33b063afda12691add4f18"
+  },
+  {
+   "file": "nature-05.jpg",
+   "bytes": 15144,
+   "sha256": "d4142952b8af30c6cf11011fa607b67bd638de4948164683ba7fb00789b38214"
+  },
+  {
+   "file": "nature-06.jpg",
+   "bytes": 14163,
+   "sha256": "0d193713a8a3b6d7dfc4fceabbb4e2f8613040cb67bf8f5e8de10e73e76a7a8e"
+  },
+  {
+   "file": "cities-01.jpg",
+   "bytes": 29512,
+   "sha256": "0f8b84a3bfc4521db879d88da4fc0d39f77f88bf63ac089717421396df10fe33"
+  },
+  {
+   "file": "cities-03.jpg",
+   "bytes": 14783,
+   "sha256": "dfbb8e9049fd48b37dc69babaff92df8347832b5478ce3306bbd285ad72555c6"
+  },
+  {
+   "file": "cities-04.jpg",
+   "bytes": 17855,
+   "sha256": "b28b4efb16833fe82f154df5884647be3047dfca4a0370f52adfddc2ee1d9060"
+  },
+  {
+   "file": "cities-05.jpg",
+   "bytes": 22383,
+   "sha256": "db04223dca7dc97846221644e89b66c92c5e29e55e0884ebf956e82dabf0370b"
+  },
+  {
+   "file": "space-01.jpg",
+   "bytes": 14292,
+   "sha256": "2378b098efd2e62803a72e22e6271854f753b7808e96bb8df5a596efa9c05bac"
+  },
+  {
+   "file": "space-02.jpg",
+   "bytes": 11313,
+   "sha256": "f6824c8f70ed98b6ee9e107ce2803687dc1c8451b99fa596ba7c1fce3cec670e"
+  },
+  {
+   "file": "space-03.jpg",
+   "bytes": 11989,
+   "sha256": "32c78bc3a11c77aecc9b98d3ec8a97c31dd561b1426371988a828429ea0f91ba"
+  },
+  {
+   "file": "space-04.jpg",
+   "bytes": 10951,
+   "sha256": "b156635e2509abbe24104dd5c3a6a96c72571a36a97b668c2542fe5eee56902b"
+  },
+  {
+   "file": "space-05.jpg",
+   "bytes": 10800,
+   "sha256": "b489f12bd4d023bbbe0d82e0ca8e6d4ab1e0c96517dcece5d04eafdc52370b5b"
+  },
+  {
+   "file": "space-06.jpg",
+   "bytes": 12031,
+   "sha256": "8b9a8a1865e035ee7e51515c903623baee12c66cf9ff07a22e2ae9e3a620ee64"
+  },
+  {
+   "file": "minimal-01.jpg",
+   "bytes": 4758,
+   "sha256": "183cfdc0e4f37d69e339b80a0092ef131b56246ca907cdfa2e699a8fd3cd277a"
+  },
+  {
+   "file": "minimal-02.jpg",
+   "bytes": 6533,
+   "sha256": "d1f480e31fd5e9d122cc1d2803455ee34e47be2cf9e6f043d81c8a378f49a69d"
+  },
+  {
+   "file": "minimal-03.jpg",
+   "bytes": 4028,
+   "sha256": "61f56025af292a8c5dc64ae38db8e0ebc5797be590df4a0ebdc651ede032c4d3"
+  },
+  {
+   "file": "minimal-04.jpg",
+   "bytes": 4054,
+   "sha256": "05f7987a1e0465769233eccbfd16801db00a54d115be7cf822b207a00b0bd256"
+  },
+  {
+   "file": "minimal-05.jpg",
+   "bytes": 16067,
+   "sha256": "9017a0e8b3e6ae878514224c77957dd9f441bd6cf8a3b7e959fe48ea0262f4d9"
+  },
+  {
+   "file": "minimal-06.jpg",
+   "bytes": 4733,
+   "sha256": "9e7cfbe29249f1f4b5514fe99c7167f5bd867f68a978e5a6f1cd8488ddfce070"
+  },
+  {
+   "file": "classics-01.jpg",
+   "bytes": 13769,
+   "sha256": "2535422e521fa24bf51a84f081828a76a9bc055fc0b617e0d5e4f0010717a86f"
+  },
+  {
+   "file": "classics-02.jpg",
+   "bytes": 9185,
+   "sha256": "f063b608e987dd393ae61b3e49c24f3acced65875ce6ec60de19978da367273d"
+  },
+  {
+   "file": "classics-03.jpg",
+   "bytes": 8826,
+   "sha256": "d5ef9f0409b629ce5147a53801f5dde0b5788299532ecdd1b098c2c0fb269062"
+  },
+  {
+   "file": "focus-sage-stones.jpg",
+   "bytes": 8180,
+   "sha256": "be9cae432f992797fe88d0cc1ba1243919e36d626e81d3e20a93933aaa36582c"
+  },
+  {
+   "file": "focus-misty-hills.jpg",
+   "bytes": 7541,
+   "sha256": "c9da9706d6559339107ed829c82c4d08b8eebf71a6ca8be2918866b6383aa9ba"
+  },
+  {
+   "file": "focus-morning-wall.jpg",
+   "bytes": 6015,
+   "sha256": "cf9c09a6064a15a78adab5e16f01e11c6ca7b4642c0ce93b267adc29fce70267"
+  },
+  {
+   "file": "focus-cotton-paper.jpg",
+   "bytes": 22348,
+   "sha256": "1b97b1016d3039ea0b4545c280c7ecdfb4893165a93b75210cc8efc87dad9dcb"
+  },
+  {
+   "file": "focus-waves.jpg",
+   "bytes": 7477,
+   "sha256": "543d8804d14166dcc209d0a9777f111a1ca7302153f8187050e87b8a6da965f4"
+  },
+  {
+   "file": "game-red-blades.jpg",
+   "bytes": 14035,
+   "sha256": "c79ff75bed15c1139625d2e1019252331f006288741de8bb9e8aa5219162e0a5"
+  },
+  {
+   "file": "game-neon-rain.jpg",
+   "bytes": 19580,
+   "sha256": "fb3fed7f281227f27061657dd84d752152af1eb7af6d16f9cd062f7e62121bb8"
+  },
+  {
+   "file": "game-red-strokes.jpg",
+   "bytes": 19325,
+   "sha256": "3eb9f5014cc78dfc199189f2f89771452539bdd43f9213d1c3d7ef9348da560b"
+  },
+  {
+   "file": "game-red-horizon.jpg",
+   "bytes": 9363,
+   "sha256": "a3492454d2a848afa0882ec431ab119872b3c8d06fcd546111c33d45a001c7b1"
+  },
+  {
+   "file": "game-waves.jpg",
+   "bytes": 8622,
+   "sha256": "f7086c9e117d562226c5fc3d0d7cc23ae4cd842f038e1069c094c58e5c717082"
+  },
+  {
+   "file": "stream-lime-discs.jpg",
+   "bytes": 20010,
+   "sha256": "926e05402328a52d63eb8ad4b36eddc83bc875973d84e3be33cb3841d24ee301"
+  },
+  {
+   "file": "stream-lime-silk.jpg",
+   "bytes": 8189,
+   "sha256": "7d242af7ddcdfb42d035105378c78acae1efe275f7740643dfed14f4557a9a94"
+  },
+  {
+   "file": "stream-studio-lights.jpg",
+   "bytes": 9790,
+   "sha256": "5f58d977c74e2d787b23e248b716d883b10da813f068c7a0e4c470b2395b115f"
+  },
+  {
+   "file": "stream-blue-hour.jpg",
+   "bytes": 12820,
+   "sha256": "587bcc3105769247507a7b1927592ac4ae5ff16d19db4bff6e9358e415a5200d"
+  },
+  {
+   "file": "stream-waves.jpg",
+   "bytes": 9180,
+   "sha256": "41dc554ea65d7c128e74da6bb91cdd5f1b94d12111b78cf48039526b7a0373b2"
+  },
+  {
+   "file": "chill-apricot-glass.jpg",
+   "bytes": 10566,
+   "sha256": "eda545844b201a55836211f00ab7d6d5b7159eeb8a642d3dad6a5d1a6720d2e0"
+  },
+  {
+   "file": "chill-golden-grass.jpg",
+   "bytes": 12679,
+   "sha256": "b056b02effa89b0721edc9c6750832c4184d040e1730bbc63dfa2301a6ec51d5"
+  },
+  {
+   "file": "chill-apricot-curtain.jpg",
+   "bytes": 9192,
+   "sha256": "19db073bddeb38e39f9c7daaf72b2056bd1b90d43fdb53f3a7807974a4ba813c"
+  },
+  {
+   "file": "chill-sea-balcony.jpg",
+   "bytes": 17566,
+   "sha256": "3913cde1202664b35be953bd156233da23d1261a2871e1cc4d30b467ea4a5e83"
+  },
+  {
+   "file": "chill-waves.jpg",
+   "bytes": 8295,
+   "sha256": "d4fbe796e6867b6ec1961b52a381f866b9b217a9f70b3b74b10635a765a465d6"
+  },
+  {
+   "file": "night-amber-crescent.jpg",
+   "bytes": 11894,
+   "sha256": "2808a7b8742c114481648e82bfb3a42fcf4dff2ecc7d5df33a28e0214a71c334"
+  },
+  {
+   "file": "night-milky-way.jpg",
+   "bytes": 14756,
+   "sha256": "bc8a43487dba4b79775ff9a11c0f045ee6c082f1f7c4c44edaf261d79cb0aced"
+  },
+  {
+   "file": "night-sleeping-town.jpg",
+   "bytes": 10427,
+   "sha256": "5da3a261b0e4db0cbe4ba06f92b3702d01fa69fff1a3030ca476e56a88cf5265"
+  },
+  {
+   "file": "night-moonlit-sea.jpg",
+   "bytes": 8879,
+   "sha256": "9e5f4a47d4993a8a65660eb3f9dd0339bb4548dd596f1a099c986899666015e6"
+  },
+  {
+   "file": "night-waves.jpg",
+   "bytes": 8534,
+   "sha256": "2f2db0ad15a64e6fa9e83e4883c5611764a6d9af7687ff77430951e75d19686c"
+  },
+  {
+   "file": "code-glass-cubes.jpg",
+   "bytes": 12934,
+   "sha256": "8a7427879f8b883126ba692266af1fff05df8594ffbde3ff48c26957aefe4235"
+  },
+  {
+   "file": "code-violet-grid.jpg",
+   "bytes": 18950,
+   "sha256": "7b0732f9c5ac992523ea1dab92c2e889e50e0eaefc99eac4bb7797e986e44ad2"
+  },
+  {
+   "file": "code-circuit-city.jpg",
+   "bytes": 34063,
+   "sha256": "fd60349d1f1ffacdb9dc31b71d83d26448b5cdf7d27ed264c6683823ffbc90a2"
+  },
+  {
+   "file": "code-violet-nebula.jpg",
+   "bytes": 17316,
+   "sha256": "a43c9c5fd81845a185caf53b7a5e97fb89ebc31164bc26ed216172b46d703a83"
+  },
+  {
+   "file": "code-waves.jpg",
+   "bytes": 7412,
+   "sha256": "9f7fd51c9fef8cc3ce29dde1f8d37b7c1346b337221efb4efb1f4f4fe5ad9f18"
+  },
+  {
+   "file": "create-blush-loop.jpg",
+   "bytes": 12929,
+   "sha256": "5624cff597a51259c7b2ad1a9f6bbbf722d9c64ece227c667217ffc90d9371cc"
+  },
+  {
+   "file": "create-sunny-studio.jpg",
+   "bytes": 14390,
+   "sha256": "e75a7856fd4b64232d3821148bff36685559c6b62ba2984738814d8796c04626"
+  },
+  {
+   "file": "create-paint-bloom.jpg",
+   "bytes": 12293,
+   "sha256": "c9131253f683e1f5e0a31d9d7f5e9793087e89b6d0c1230246b5233ea3301639"
+  },
+  {
+   "file": "create-paper-hills.jpg",
+   "bytes": 15630,
+   "sha256": "605b46bff26b279f620d60d28742066a161467dadf70c07c80eefe2192b709dd"
+  },
+  {
+   "file": "create-waves.jpg",
+   "bytes": 8143,
+   "sha256": "b58bed3216aa3174d8072de9c45b44d9d552cceb7c043b5ed21797e389f16fa2"
+  }
+ ]
+}

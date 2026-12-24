@@ -11,6 +11,7 @@ import type { DockWidgetsCore } from "../ipc/core";
 import { load as loadFocus, save as saveFocus } from "../widgets/focus";
 import { load as loadWatch } from "../widgets/stopwatch";
 import { DockWidgets, dockClock, dockCountdown, pinned } from "./DockWidgets";
+import { valueOf } from "./MoreWidgets";
 import { minutesSeconds } from "../widgets/focus";
 import { quietOnlineCore } from "../widgets/online/quiet";
 
@@ -55,7 +56,6 @@ function weatherNow(): WeatherView {
   return {
     fahrenheit: true,
     mph: true,
-    updatedMs: hour,
     hours: [0, 1, 2].map((at) => ({
       timeMs: hour + at * 3_600_000,
       temperature: 17.8,
@@ -94,13 +94,15 @@ function layout(dock: number[]): WidgetsView {
 
 function fakeCore(dock: number[]) {
   let tell: (view: WidgetsView | null) => void = () => undefined;
-  const core: DockWidgetsCore = {
+  const core = {
     getWidgets: vi.fn(() => Promise.resolve(layout(dock))),
     onWidgets: vi.fn((listener: (view: WidgetsView | null) => void) => {
       tell = listener;
       return Promise.resolve(() => undefined);
     }),
     openMenu: vi.fn(() => Promise.resolve()),
+    openMoreWidgets: vi.fn<DockWidgetsCore["openMoreWidgets"]>(() => Promise.resolve(null)),
+    reportMoreWidgets: vi.fn<DockWidgetsCore["reportMoreWidgets"]>(() => Promise.resolve()),
     readCpu: vi.fn(() => Promise.resolve(cpu)),
     readMemory: vi.fn(() => Promise.resolve(memory)),
     readBattery: vi.fn(() => Promise.resolve(null)),
@@ -125,14 +127,19 @@ function fakeCore(dock: number[]) {
       listen: vi.fn(() => Promise.resolve(() => undefined)),
       press: vi.fn(),
     },
-    weather: { read: vi.fn(() => Promise.resolve(weatherNow())) },
+    weather: {
+      read: vi.fn(() =>
+        Promise.resolve({ value: weatherNow(), updatedMs: Date.now(), health: "good" as const, nextMs: 0 }),
+      ),
+      backOnline: vi.fn(() => Promise.resolve()),
+    },
     online: quietOnlineCore,
     local: {
       takeKeyboard: vi.fn(),
       searchCities: vi.fn(() => Promise.resolve([])),
       copyText: vi.fn(() => Promise.resolve()),
     },
-  };
+  } satisfies DockWidgetsCore;
   return {
     core,
     tell: (view: WidgetsView | null) => {
@@ -273,29 +280,21 @@ describe("dock widget tiles", () => {
     expect(getByRole("group", { name: "CPU 24%" }).hasAttribute("title")).toBe(false);
   });
 
-  it("on a side edge shows only the widgets that fit, and all of them again elsewhere", async () => {
-    // A track's name has no room, nor has a stopwatch past ten hours; the date is the clock tile's.
+  it("on a side edge shows every widget it shows elsewhere", async () => {
     const { core } = fakeCore([4, 5, 6, 3, 1]);
     const { container, rerender } = render(<DockWidgets core={core} side />);
     await settled();
-    const ids = () => [...container.querySelectorAll<HTMLElement>(".dock-w")].map((tile) => tile.dataset.widgetId);
-    expect(ids()).toEqual(["5", "3", "1"]);
+    const ids = () => [...container.querySelectorAll<HTMLElement>(".dock-w:not([hidden])")].map((tile) => tile.dataset.widgetId);
+    expect(ids()).toEqual(["4", "5", "6", "3", "1"]);
     rerender(<DockWidgets core={core} />);
     await settled();
     expect(ids()).toEqual(["4", "5", "6", "3", "1"]);
   });
 
-  it("on a side edge with none that fit there is no group", async () => {
-    const { core } = fakeCore([4, 6]);
-    const { container } = render(<DockWidgets core={core} side />);
-    await settled();
-    expect(container.querySelector(".dock-widgets")).toBeNull();
-  });
-
   it("on a side edge gives up a figure that doesn't fit, until one does", async () => {
     let wide = true;
-    const scroll = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockImplementation(() => (wide ? 61 : 24));
-    const client = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => (wide ? 42 : 24));
+    const run = vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, wide ? 61 : 24, 14));
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, wide ? 42 : 24, 14));
     const { core } = fakeCore([1]);
     const { getByRole, rerender } = render(<DockWidgets core={core} side />);
     await settled();
@@ -310,8 +309,8 @@ describe("dock widget tiles", () => {
     rerender(<DockWidgets core={{ ...core }} />);
     await settled();
     expect(getByRole("group", { name: "CPU 24%" }).dataset.tight).toBeUndefined();
-    scroll.mockRestore();
-    client.mockRestore();
+    run.mockRestore();
+    box.mockRestore();
   });
 
   it("draws the first widgets' tiles too, loaded with the first of them", async () => {
@@ -340,5 +339,126 @@ describe("dock widget tiles", () => {
     fireEvent.keyDown(tile, { key: "ContextMenu" });
     expect(core.openMenu).toHaveBeenLastCalledWith(1, expect.anything(), true);
     expect(outer).not.toHaveBeenCalled();
+  });
+});
+
+describe("the widgets without room (+3)", () => {
+  const more = () => document.querySelector<HTMLButtonElement>(".dock-more");
+  const press = async () => {
+    await act(async () => {
+      more()?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+  };
+
+  it("stands after the last widget, says how many and names them, only when there are any", async () => {
+    const { core } = fakeCore([1, 3, 6, 4]);
+    const { rerender, container } = render(<DockWidgets core={core} />);
+    await settled();
+    expect(more()?.hidden).toBe(true);
+    rerender(<DockWidgets core={core} behind={[6, 4]} />);
+    expect(more()?.hidden).toBe(false);
+    expect(more()?.textContent).toBe("+2");
+    expect(more()?.title).toBe("Stopwatch, Now playing");
+    expect(more()?.getAttribute("aria-label")).toBe("More widgets, 2: Stopwatch, Now playing");
+    expect(container.querySelector(".dock-widgets")?.lastElementChild).toBe(more());
+  });
+
+  it("forgets one that is unpinned", async () => {
+    const { core, tell } = fakeCore([1, 6]);
+    render(<DockWidgets core={core} behind={[6]} />);
+    await settled();
+    expect(more()?.textContent).toBe("+1");
+    act(() => {
+      tell(layout([1]));
+    });
+    expect(more()?.hidden).toBe(true);
+  });
+
+  it("opens a list with each one's icon, name and value, and a row does what its tile does", async () => {
+    const { core } = fakeCore([1, 2, 3, 6, 4]);
+    core.openMoreWidgets.mockResolvedValueOnce({ id: 6, menu: false });
+    render(<DockWidgets core={core} behind={[1, 2, 3, 6, 4]} />);
+    await settled();
+    await press();
+    const [rows, , keyboard] = core.openMoreWidgets.mock.calls[0] ?? [];
+    expect(keyboard).toBe(true);
+    expect(rows?.map(({ id, name, value }) => [id, name, value])).toEqual([
+      [1, "CPU", "24%"],
+      [2, "Memory", "61% RAM"],
+      [3, "Weather", "64°"],
+      [6, "Stopwatch", "00:00"],
+      [4, "Now playing", "Low Tide Study, Mara Ilse"],
+    ]);
+    for (const row of rows ?? []) expect(decodeURIComponent(row.icon)).toMatch(/^data:image\/svg\+xml,<svg .*currentColor/);
+    // Chosen: the stopwatch runs, as after a press on its tile.
+    expect(loadWatch(6).since).not.toBeNull();
+    expect(core.openMenu).not.toHaveBeenCalled();
+  });
+
+  it("opens a widget's own menu from its row, at the tile", async () => {
+    const { core } = fakeCore([1, 6]);
+    core.openMoreWidgets.mockResolvedValueOnce({ id: 6, menu: true });
+    render(<DockWidgets core={core} behind={[6]} />);
+    await settled();
+    await press();
+    expect(core.openMenu).toHaveBeenCalledWith(6, core.openMoreWidgets.mock.calls[0]?.[1], true);
+    expect(loadWatch(6).since).toBeNull();
+  });
+
+  it("keeps the list as the tiles are while it is open, and only then", async () => {
+    const { core } = fakeCore([1, 6]);
+    let close: () => void = () => undefined;
+    core.openMoreWidgets.mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          close = () => {
+            done(null);
+          };
+        }),
+    );
+    render(<DockWidgets core={core} behind={[1]} />);
+    await settled();
+    const figure = document.querySelector('[data-widget-id="1"] .dock-w-figure');
+    const say = async (text: string) => {
+      await act(async () => {
+        if (figure?.firstChild) figure.firstChild.textContent = text;
+        await Promise.resolve();
+      });
+    };
+    await say("25");
+    expect(core.reportMoreWidgets).not.toHaveBeenCalled();
+    await press();
+    await say("31");
+    expect(core.reportMoreWidgets.mock.lastCall?.[0]).toMatchObject([{ id: 1, value: "31%" }]);
+    const calls = core.reportMoreWidgets.mock.calls.length;
+    await act(async () => {
+      close();
+      await Promise.resolve();
+    });
+    await say("40");
+    expect(core.reportMoreWidgets).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    ["CPU", '<svg></svg><span>24<span>%</span></span>', "24%"],
+    // Two facts, and a unit.
+    ["World clock", "<span>01:58</span><span>London</span>", "01:58, London"],
+    ["Disk space", "<span>213 GB</span><span>free</span>", "213 GB free"],
+    // The name's own word, twice over in the row; "Pick" isn't one.
+    ["Battery health", "<span>91%</span><span>health</span>", "91%"],
+    ["Colour picker", "<span>Pick</span><span>a colour</span>", "Pick a colour"],
+    // A small tile's short form, beside the words it stands for and alone.
+    ["Trip countdown", '<span>No trip yet</span><span data-small="true">No trip</span>', "No trip yet"],
+    ["Weather", '<span data-small="true">Offline</span>', "Offline"],
+    ["To-dos", "<span>No to\u2011dos</span>", "No to-dos"],
+    ["Palette", '<span aria-hidden="true"></span>', "Ink, Rust"],
+    ["Search", "<span>Search</span>", ""],
+  ])("%s says %s as %s", (name, inner, value) => {
+    const tile = document.createElement("button");
+    tile.innerHTML = inner;
+    tile.setAttribute("aria-label", name === "Palette" ? "My palette, Ink, Rust. Copy all" : name);
+    expect(valueOf(tile, name)).toBe(value);
   });
 });

@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::kept::KeptFile;
+
 /// The shelf holds at most this many: parking more lets the oldest go.
 pub const MAX: usize = 100;
 /// A path longer than this is not a file's.
@@ -148,14 +150,24 @@ impl Shelf {
     /// The shelf from its saved file. A file that is damaged, from a
     /// newer version, or holds what is not a full path gives what can be
     /// read of it, never an error: an empty shelf is always a safe start.
+    /// Such a start must not be saved over the file: see [`loaded`].
     #[must_use]
     pub fn from_json(text: &str) -> Self {
-        let Ok(saved) = serde_json::from_str::<Saved>(text) else {
-            return Self::default();
-        };
+        Self::read_json(text).unwrap_or_default()
+    }
+
+    /// The shelf from its saved file, or `None` if the text is not a
+    /// shelf this build can read: damaged, or from another version.
+    #[must_use]
+    pub fn read_json(text: &str) -> Option<Self> {
+        let saved = serde_json::from_str::<Saved>(text).ok()?;
         if saved.v != VERSION {
-            return Self::default();
+            return None;
         }
+        Some(Self::from_saved(saved))
+    }
+
+    fn from_saved(saved: Saved) -> Self {
         let mut entries: Vec<Entry> = Vec::new();
         for entry in saved.files {
             if is_full_path(&entry.path)
@@ -168,6 +180,83 @@ impl Shelf {
         }
         entries.truncate(MAX);
         Self { entries }
+    }
+
+    /// The saved shelf, read late, with what was parked while it could
+    /// not be read: the saved links keep their places and the new ones go
+    /// on top, as if they had been parked on it.
+    #[must_use]
+    pub fn joined(mut self, parked_meanwhile: &Self) -> Self {
+        // Oldest first, so the newest ends on top.
+        for entry in parked_meanwhile.entries.iter().rev() {
+            self.add([entry.path.as_str()], entry.added_ms);
+        }
+        self
+    }
+}
+
+/// The shelf's file as it is found at start-up, and the shelf it gives
+/// ([`crate::kept`], as the Island's and Smart moments' files).
+///
+/// - Not there: an empty shelf; the first save makes the file.
+/// - Read: the shelf.
+/// - Held by another program for longer than the start waits (`read` is
+///   the answer of [`crate::patient::read_at_start`], 3 s): an empty
+///   shelf for this run, and nothing is written over the file this run,
+///   not even once it is free. It is not renamed either: the next start
+///   reads it (KD-131: after 3 s it was renamed and never read again).
+/// - Read and not a shelf this build knows (damaged, or from a newer
+///   version): an empty shelf; before a save writes a new file, that one
+///   is kept beside it as a copy.
+pub fn open(path: std::path::PathBuf, read: std::io::Result<Vec<u8>>) -> (KeptFile, Shelf) {
+    let (kept, shelf) = KeptFile::open(path, read, Shelf::read_json);
+    (kept, shelf.unwrap_or_default())
+}
+
+/// Whether a row may be dragged out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carry {
+    /// It is on the shelf and the disk has it.
+    Yes,
+    /// It is on the shelf and the disk no longer has it: nothing is
+    /// carried, and the pages are told so the row reads "Moved or
+    /// deleted".
+    Gone,
+    /// It is not on the shelf: a page can never make the dock hand out a
+    /// file that was not parked.
+    NotParked,
+}
+
+/// Decides a drag out of `path`, asking the disk now (`find`), not what a
+/// page last read.
+#[must_use]
+pub fn carry(shelf: &Shelf, path: &str, find: impl Fn(&str) -> Option<Found>) -> Carry {
+    if !shelf.holds(path) {
+        Carry::NotParked
+    } else if find(path).is_some() {
+        Carry::Yes
+    } else {
+        Carry::Gone
+    }
+}
+
+/// A mouse button, as Windows names the two.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Right,
+}
+
+/// The physical button that does a drag: the left one, or the right one
+/// where the user swapped the buttons in Windows' mouse settings.
+/// `swapped` is that setting. Windows reports a held button by its
+/// physical side, so the side has to be asked for.
+#[must_use]
+pub fn drag_button(swapped: bool) -> MouseButton {
+    if swapped {
+        MouseButton::Right
+    } else {
+        MouseButton::Left
     }
 }
 
@@ -220,6 +309,11 @@ pub struct ShelfView {
     pub total: String,
     /// "3 files here, 1 missing" (the flyout's foot), or "4 files here".
     pub summary: String,
+    /// The shelf's own file could be neither read nor set aside, so
+    /// nothing is saved while the dock runs: what is parked now is gone
+    /// after a restart, and the shelf says so in one line. The app sets
+    /// it; the rules here know nothing of the file.
+    pub not_kept: bool,
 }
 
 /// A path's last part: the file's name.
@@ -376,6 +470,7 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
         count,
         total,
         summary,
+        not_kept: false,
     }
 }
 
@@ -478,6 +573,166 @@ mod tests {
         assert!(!shelf.remove(SHOT));
         shelf.clear();
         assert!(shelf.entries().is_empty());
+    }
+
+    use crate::kept::{Found as FileFound, Saved as KeptSaved};
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn place(name: &str) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        let dir = std::env::temp_dir().join(format!("kaleo-shelf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("shelf.json");
+        Ok((dir, file))
+    }
+
+    fn names(dir: &std::path::Path) -> std::io::Result<Vec<String>> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
+    #[test]
+    fn only_a_missing_file_is_an_empty_shelf_that_may_be_saved() -> TestResult {
+        // KD-057: every read error was an empty shelf, and the next drop
+        // wrote over the list.
+        let (dir, file) = place("missing")?;
+        let (mut kept, found) = open(file.clone(), std::fs::read(&file));
+        assert_eq!(
+            (kept.found(), &found),
+            (FileFound::Missing, &Shelf::default())
+        );
+        let parked = shelf(&[DECK]);
+        assert!(matches!(
+            kept.save(&parked.to_json(), 1),
+            KeptSaved::Written
+        ));
+        // And it is read back whole.
+        let (kept, read) = open(file.clone(), std::fs::read(&file));
+        assert_eq!((kept.found(), read), (FileFound::Read, parked));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_shelf_file_is_left_alone_for_the_run_not_renamed_and_read_at_the_next_start()
+    -> TestResult {
+        // KD-131. Two files are parked; a scanner holds shelf.json for
+        // longer than the start waits.
+        let (dir, file) = place("held")?;
+        let parked = shelf(&[DECK, SHOT]);
+        std::fs::write(&file, parked.to_json())?;
+        for kind in [
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::TimedOut,
+            std::io::ErrorKind::Other,
+        ] {
+            let held = Err(std::io::Error::new(kind, "held by another program"));
+            let (mut kept, found) = open(file.clone(), held);
+            assert_eq!((kept.found(), &found), (FileFound::Held, &Shelf::default()));
+            // A file is dropped on the shelf meanwhile: the save writes
+            // nothing, now or once the file is free again.
+            let dropped = shelf(&[ZIP]);
+            assert!(matches!(
+                kept.save(&dropped.to_json(), 7),
+                KeptSaved::LeftAlone
+            ));
+            assert!(matches!(
+                kept.save(&dropped.to_json(), 8),
+                KeptSaved::LeftAlone
+            ));
+        }
+        // The file is where it was, under its own name, with nothing
+        // beside it: it was neither renamed nor copied.
+        assert_eq!(names(&dir)?, ["shelf.json"]);
+        // The next start reads the two files again.
+        let (kept, read) = open(file.clone(), std::fs::read(&file));
+        assert_eq!((kept.found(), read), (FileFound::Read, parked));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_shelf_file_or_one_from_a_newer_version_is_kept_as_a_copy() -> TestResult {
+        for (name, text) in [
+            ("empty", ""),
+            ("damaged", "not json"),
+            (
+                "newer",
+                r#"{"v":2,"files":[{"path":"C:\\a.txt","addedMs":1,"pinned":true}]}"#,
+            ),
+        ] {
+            let (dir, file) = place(name)?;
+            std::fs::write(&file, text)?;
+            let (mut kept, found) = open(file.clone(), std::fs::read(&file));
+            assert_eq!(
+                (kept.found(), &found),
+                (FileFound::Damaged, &Shelf::default()),
+                "{name}"
+            );
+            // Until something is parked the file stays as it is.
+            assert_eq!(std::fs::read_to_string(&file)?, text);
+            let dropped = shelf(&[ZIP]);
+            let saved = kept.save(&dropped.to_json(), 1700);
+            assert!(
+                matches!(saved, KeptSaved::WrittenBeside(_)),
+                "{name}: {saved:?}"
+            );
+            // The copy holds what the file held, the file the new shelf.
+            assert_eq!(names(&dir)?, ["shelf.damaged-1700.json", "shelf.json"]);
+            assert_eq!(
+                std::fs::read_to_string(dir.join("shelf.damaged-1700.json"))?,
+                text
+            );
+            let (_, read) = open(file.clone(), std::fs::read(&file));
+            assert_eq!(read, dropped);
+            std::fs::remove_dir_all(dir)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn what_was_parked_while_the_file_could_not_be_read_joins_it() {
+        let saved = shelf(&[DECK, SHOT]);
+        let mut meanwhile = Shelf::default();
+        meanwhile.add([ZIP], NOW + 10);
+        meanwhile.add([DECK], NOW + 11);
+        let joined = saved.joined(&meanwhile);
+        // The new ones on top, newest first, and nothing twice.
+        assert_eq!(paths(&joined), [DECK, ZIP, SHOT]);
+    }
+
+    #[test]
+    fn a_file_that_is_gone_is_not_carried_and_one_not_parked_never_is() {
+        // KD-055: a parked file deleted in Explorer could still be dragged.
+        let shelf = shelf(&[DECK, SHOT]);
+        let disk = |path: &str| (path == DECK).then_some(Found::File(1));
+        assert_eq!(carry(&shelf, DECK, disk), Carry::Yes);
+        assert_eq!(carry(&shelf, SHOT, disk), Carry::Gone);
+        assert_eq!(
+            carry(&shelf, ZIP, |_| Some(Found::File(1))),
+            Carry::NotParked
+        );
+        // And the view says so for the one that is gone.
+        let view = view(&shelf, disk);
+        let gone = view.items.iter().find(|item| item.path == SHOT);
+        assert_eq!(
+            gone.map(|item| item.detail.as_str()),
+            Some("Moved or deleted")
+        );
+        assert_eq!(gone.map(|item| item.missing), Some(true));
+        assert_eq!(gone.map(|item| item.size.as_str()), Some(""));
+    }
+
+    #[test]
+    fn the_drag_s_button_follows_swapped_mouse_buttons() {
+        // KD-056: with the buttons swapped no drag started.
+        assert_eq!(drag_button(false), MouseButton::Left);
+        assert_eq!(drag_button(true), MouseButton::Right);
     }
 
     #[test]

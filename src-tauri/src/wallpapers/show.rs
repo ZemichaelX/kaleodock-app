@@ -1,0 +1,501 @@
+//! Changes Windows' wallpaper, on a thread of its own: Explorer answers
+//! these calls, and nothing may wait for a hung one. What may change and
+//! what goes back is `kaleo_core::wallpapers::back`.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use kaleo_core::notifications::{Action, Source};
+use kaleo_core::wallpapers::back::windows::WindowsWalls;
+use kaleo_core::wallpapers::back::{Back, Keeper, Shown, Trouble, journal_dir, owes};
+use kaleo_core::wallpapers::desk::Contents;
+use kaleo_core::wallpapers::{InScenes, Pick, Scene};
+use taskbar_guard::windows::instance::{self, Claim};
+use tracing::{info, warn};
+
+use super::win::{look, run, tell, with_run};
+use crate::local::com::Com;
+
+/// What the thread is asked, one after the other.
+pub(super) enum Do {
+    /// The user picked another for the desktop.
+    Desktop,
+    /// A Scene came on or went, or shows another now.
+    Scene,
+    /// The folder was read; its next picture may be up.
+    Turned,
+    /// The page opened: has the user picked another in Windows since?
+    Check,
+    /// A screen came or went. Answered once Windows has settled
+    /// ([`SETTLES`]).
+    Screens,
+    /// The app ends.
+    Back(SyncSender<()>),
+}
+
+/// How long after the last display change Windows has given a screen its
+/// picture. It says that a screen came before it draws the desktop there,
+/// and says it several times.
+const SETTLES: Duration = Duration::from_secs(2);
+
+static ASKED: Mutex<Option<Sender<Do>>> = Mutex::new(None);
+/// A [`Do::Scene`] waits already. It shows whichever Scene is on when its
+/// turn comes, so ten quick switches are one or two changes, and the last
+/// Scene's is the one that stays.
+static SCENE_WAITS: AtomicBool = AtomicBool::new(false);
+/// The Scene that is on shows the folder, which is being read.
+static FOLDER_UNREAD: AtomicBool = AtomicBool::new(false);
+/// The app ends: no Scene's comes up any more.
+static ENDED: AtomicBool = AtomicBool::new(false);
+
+/// How long a change waits for a watchdog's put-back that is under way,
+/// after a dock that has ended. Explorer can keep that one waiting.
+const TURN_WAIT: Duration = Duration::from_mins(2);
+
+/// What the question's two buttons send back.
+const KEEP_MINE: &str = "wallpaper-keep";
+const CHANGE_IT: &str = "wallpaper-change";
+
+pub(super) fn ask(what: Do) {
+    if matches!(what, Do::Scene) && SCENE_WAITS.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let mut asked = ASKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if asked.is_none() {
+        let (to, from) = mpsc::channel();
+        let started = std::thread::Builder::new()
+            .name("wallpaper".into())
+            .spawn(move || {
+                let _com = Com::enter();
+                serve(&from);
+            });
+        match started {
+            Ok(_) => *asked = Some(to),
+            Err(err) => {
+                SCENE_WAITS.store(false, Ordering::SeqCst);
+                warn!(%err, "wallpapers: no thread to show them");
+            }
+        }
+    }
+    if let Some(to) = asked.as_ref() {
+        let _ = to.send(what);
+    }
+}
+
+/// Answers one after the other, and the last display change once it is over.
+/// Nothing else waits for that.
+fn serve(from: &Receiver<Do>) {
+    let mut screens: Option<Instant> = None;
+    loop {
+        let asked = match screens {
+            Some(due) => from.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match asked {
+            Ok(Do::Screens) => screens = Some(Instant::now() + SETTLES),
+            Ok(what) => {
+                if matches!(what, Do::Scene) {
+                    SCENE_WAITS.store(false, Ordering::SeqCst);
+                }
+                answer(what);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                screens = None;
+                answer(Do::Screens);
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// A screen came or went. One that is back gets its own picture, if a Scene
+/// had the wallpaper when it went. Returns at once, and asks Windows
+/// nothing while no screen waits and no Scene has the wallpaper.
+pub fn screens_changed() {
+    if owes(&journal_dir()) {
+        ask(Do::Screens);
+    }
+}
+
+/// `scene` is on now; the desktop when none is (Alt+0). Returns at once.
+pub fn scene(scene: Scene) {
+    with_run(|run| run.on = scene);
+    ask(Do::Scene);
+}
+
+/// Puts the user's own back as the app ends, and waits for it at most
+/// `within`. The watchdog looks again after the app.
+pub fn put_back(within: Duration) {
+    ending();
+    if !owes(&journal_dir()) {
+        return;
+    }
+    let (done, wait) = mpsc::sync_channel(1);
+    ask(Do::Back(done));
+    if wait.recv_timeout(within).is_err() {
+        warn!("wallpapers: not back in time; the watchdog does it");
+    }
+}
+
+/// The app is ending: a Scene that still waits for its turn no longer
+/// comes up. A quit says so at once; the put-back comes after the taskbar.
+pub fn ending() {
+    ENDED.store(true, Ordering::SeqCst);
+}
+
+/// An ended run may have left a Scene's, and no Scene is on.
+pub fn left_over() {
+    if owes(&journal_dir()) {
+        ask(Do::Scene);
+    }
+}
+
+/// The user picked for these. What isn't on the PC comes up when it is.
+pub(super) fn picked(scenes: &[Scene]) {
+    let on = {
+        let mut guard = run();
+        let Some(run) = guard.as_mut() else {
+            return;
+        };
+        // One that is on its way has not been picked yet.
+        let desktop =
+            scenes.contains(&Scene::Desktop) && run.desk.picks.waits_for(Scene::Desktop).is_none();
+        run.due |= desktop;
+        (desktop, scenes.contains(&run.on))
+    };
+    if on.0 {
+        ask(Do::Desktop);
+    } else if on.1 {
+        ask(Do::Scene);
+    }
+}
+
+fn answer(what: Do) {
+    // Never in the middle of a watchdog's put-back for the dock before this
+    // one: that would take this one's down, and delete its journal.
+    let Ok(Claim::Owned(_turn)) = instance::claim_wallpaper_turn(TURN_WAIT) else {
+        warn!("wallpapers: another change of it is under way; nothing changed");
+        return;
+    };
+    let keeper = match WindowsWalls::new() {
+        Ok(walls) => Keeper::new(walls, journal_dir()),
+        Err(err) => {
+            warn!(%err, "wallpapers: Windows' own can't be reached");
+            return;
+        }
+    };
+    match what {
+        Do::Desktop => desktop(&keeper),
+        Do::Scene => in_scene(&keeper),
+        Do::Turned => turned(&keeper),
+        Do::Check => {
+            check(&keeper);
+        }
+        Do::Screens => told(&keeper.screens_changed()),
+        Do::Back(done) => {
+            back(&keeper);
+            let _ = done.send(());
+        }
+    }
+}
+
+type Walls = Keeper<WindowsWalls>;
+
+/// Reads the downloads `scene` may show in full, once before one is set.
+/// Whether they may be: a wrong one is deleted by now, and one that can't be
+/// read or deleted is not to be set.
+fn sound(scene: Scene) -> bool {
+    let downloads = run()
+        .as_ref()
+        .map(|run| run.desk.downloads(scene))
+        .unwrap_or_default();
+    let mut gone = false;
+    let mut fine = true;
+    for one in downloads {
+        match one.check() {
+            Ok(true) => {}
+            Ok(false) => {
+                warn!(file = one.file.file, "wallpapers: a wrong file is deleted");
+                gone = true;
+            }
+            Err(err) => {
+                warn!(%err, file = one.file.file, "wallpapers: can't be checked, so not set");
+                fine = false;
+            }
+        }
+    }
+    if gone {
+        tell();
+    }
+    fine
+}
+
+/// Shows what the user picked for the desktop, or notes it for after the
+/// Scene. A folder that isn't read yet comes up once it is.
+fn desktop(keeper: &Walls) {
+    if !run().as_ref().is_some_and(|run| run.due) {
+        return;
+    }
+    let sound = sound(Scene::Desktop);
+    let (file, folder) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        let folder = run.desk.settings().picks.get(&Scene::Desktop) == Some(&Pick::Folder);
+        (run.desk.up(Scene::Desktop), folder)
+    };
+    if !sound {
+        with_run(|run| (run.due, run.refused) = (false, true));
+        return;
+    }
+    let Some(file) = file else {
+        // A folder is still to be read; a deleted download is to be picked
+        // again.
+        with_run(|run| run.due &= folder);
+        return;
+    };
+    let before = keeper.picked();
+    let shown = if folder {
+        keeper.pick(&file).map(|()| file)
+    } else {
+        kept(&file).and_then(|file| keeper.pick(&file).map(|()| file))
+    };
+    if let Err(err) = &shown {
+        warn!(%err, "wallpapers: the desktop's is not up");
+    }
+    let refused = shown.is_err();
+    with_run(|run| (run.due, run.refused) = (false, refused));
+    if let (Ok(now), Some(before)) = (shown, before)
+        && now != before
+    {
+        let_go(&before);
+    }
+}
+
+fn in_scene(keeper: &Walls) {
+    let Some(on) = run().as_ref().map(|run| run.on) else {
+        return;
+    };
+    let sound = sound(on);
+    let (file, may, asked, unread) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        if run.on != on {
+            // Another came on meanwhile, and has asked for itself.
+            return;
+        }
+        let may = if ENDED.load(Ordering::SeqCst) {
+            InScenes::No
+        } else {
+            run.desk.settings().in_scenes
+        };
+        let folder = on != Scene::Desktop
+            && run.desk.settings().picks.get(&on) == Some(&Pick::Folder)
+            && run.desk.settings().folder.is_some();
+        let unread = folder && may != InScenes::No && *run.desk.contents() == Contents::Unread;
+        let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
+            .then(|| run.desk.up(run.on))
+            .flatten();
+        (file, may, run.desk.settings().asked, unread)
+    };
+    FOLDER_UNREAD.store(unread, Ordering::SeqCst);
+    if unread {
+        // What is up stays until the folder is read, a moment on most PCs.
+        look();
+        return;
+    }
+    let Some(file) = file else {
+        back(keeper);
+        with_run(|run| run.asks = None);
+        // The desktop's folder may have turned meanwhile.
+        turned(keeper);
+        return;
+    };
+    let shown = if may == InScenes::Ask && asked {
+        keeper.scene_unanswered(&file)
+    } else {
+        keeper.scene(&file, may != InScenes::Ask)
+    };
+    match &shown {
+        Ok(shown) => info!(?shown, "wallpapers: a Scene's"),
+        Err(err) => warn!(%err, "wallpapers: a Scene's is not up"),
+    }
+    let mut ask = false;
+    with_run(|run| {
+        if let Ok(shown) = shown {
+            ask = run.desk.picks.settings.asks_now(shown);
+        }
+        run.asks = match shown {
+            Ok(Shown::Asks(trouble)) => Some(trouble),
+            _ => None,
+        };
+        run.refused = shown.is_err();
+    });
+    if let (true, Ok(Shown::Asks(trouble))) = (ask, shown) {
+        ask_user(trouble);
+    }
+}
+
+/// Asks the user once. The pages have the question too, in more words, for
+/// as long as it isn't answered (`src/wallpapers/WallpapersPage.tsx`).
+fn ask_user(trouble: Trouble) {
+    info!(?trouble, "wallpapers: asks first");
+    let button = |label: &str, id: &str| Action {
+        label: label.to_owned(),
+        id: id.to_owned(),
+    };
+    crate::notifications::ask(
+        Source::Trial,
+        "Let Scenes change your wallpaper?",
+        match trouble {
+            Trouble::Spotlight => SPOTLIGHT,
+            Trouble::FileGone => FILE_GONE,
+        },
+        vec![
+            button("Keep mine", KEEP_MINE),
+            button("Let Scenes change it", CHANGE_IT),
+        ],
+    );
+}
+
+// A toast has two lines for these.
+const SPOTLIGHT: &str =
+    "Windows Spotlight won\u{2019}t come back after a Scene, only its last picture.";
+const FILE_GONE: &str =
+    "Your wallpaper\u{2019}s file is gone, so it can\u{2019}t come back after a Scene.";
+
+/// A button of one of Kaleo's toasts: whether it was the question's.
+pub fn answered(button: &str) -> bool {
+    let may = match button {
+        KEEP_MINE => InScenes::No,
+        CHANGE_IT => InScenes::Yes,
+        _ => return false,
+    };
+    info!(?may, "wallpapers: the question was answered from the toast");
+    with_run(|run| {
+        run.asks = None;
+        run.desk.picks.settings.in_scenes = may;
+    });
+    ask(Do::Scene);
+    true
+}
+
+/// The folder may have another picture up now.
+fn turned(keeper: &Walls) {
+    // The Scene that is on waited for the folder to be read.
+    if FOLDER_UNREAD.swap(false, Ordering::SeqCst) {
+        in_scene(keeper);
+        return;
+    }
+    let (due, desktop_s, scene_s) = {
+        let guard = run();
+        let Some(run) = guard.as_ref() else {
+            return;
+        };
+        let folder = |scene| {
+            (run.desk.settings().picks.get(&scene) == Some(&Pick::Folder))
+                .then(|| run.desk.folder_picture())
+                .flatten()
+        };
+        let scene_s = (run.on != Scene::Desktop).then(|| folder(run.on)).flatten();
+        (run.due, folder(Scene::Desktop), scene_s)
+    };
+    if due {
+        desktop(keeper);
+    } else if let Some(file) = desktop_s
+        && check(keeper)
+        && keeper.picked().as_ref() != Some(&file)
+        && let Err(err) = keeper.pick(&file)
+    {
+        warn!(%err, "wallpapers: the folder's next is not up");
+    }
+    if let Some(file) = scene_s
+        && keeper.owes()
+        && let Err(err) = keeper.scene_turned(&file)
+    {
+        warn!(%err, "wallpapers: the Scene's next is not up");
+    }
+}
+
+/// Whether the desktop still has what was picked in Kaleo. Another picked
+/// in Windows wins: Kaleo then has no pick for the desktop any more.
+fn check(keeper: &Walls) -> bool {
+    let picked =
+        |run: &super::win::Run| !run.due && run.desk.settings().picks.contains_key(&Scene::Desktop);
+    if !run().as_ref().is_some_and(picked) {
+        return false;
+    }
+    match keeper.has_pick() {
+        Ok(true) => true,
+        Ok(false) => {
+            with_run(|run| {
+                // Not one that was picked in Kaleo this moment.
+                if picked(run) {
+                    info!("wallpapers: another was picked in Windows; it stays");
+                    run.desk.picks.settings.picks.remove(&Scene::Desktop);
+                }
+            });
+            false
+        }
+        // Windows doesn't say: nothing is known, so nothing changes.
+        Err(err) => {
+            warn!(%err, "wallpapers: Windows doesn't say what is up");
+            false
+        }
+    }
+}
+
+fn back(keeper: &Walls) {
+    told(&keeper.put_back());
+}
+
+fn told(done: &std::io::Result<Back>) {
+    match done {
+        Ok(Back::Nothing) => {}
+        Ok(done) => info!(?done, "wallpapers: the Scene's is gone"),
+        Err(err) => warn!(%err, "wallpapers: the user's own is not back yet"),
+    }
+}
+
+/// Where a library wallpaper goes that the user picks for the desktop: it
+/// stays when Kaleo is removed, and Kaleo's own folders don't.
+fn pictures() -> std::io::Result<PathBuf> {
+    use windows::Win32::UI::Shell::{FOLDERID_Pictures, KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+
+    // SAFETY: a static id, and no token means this user's.
+    let path = unsafe { SHGetKnownFolderPath(&FOLDERID_Pictures, KF_FLAG_DEFAULT, None) }?;
+    // SAFETY: a NUL-terminated string the shell allocated for us.
+    let folder = PathBuf::from(String::from_utf16_lossy(unsafe { path.as_wide() }));
+    // SAFETY: ours to free, once.
+    unsafe { windows::Win32::System::Com::CoTaskMemFree(Some(path.as_ptr().cast())) };
+    Ok(folder.join("Kaleo Dock"))
+}
+
+fn kept(file: &Path) -> std::io::Result<PathBuf> {
+    let folder = pictures()?;
+    let name = file.file_name().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let copy = folder.join(name);
+    std::fs::create_dir_all(&folder)?;
+    std::fs::copy(file, &copy)?;
+    Ok(copy)
+}
+
+/// Deletes the copy of the library wallpaper the desktop had before. Never
+/// a file that isn't one of those.
+fn let_go(before: &Path) {
+    let ours =
+        run().as_ref().is_some_and(|run| {
+            run.desk.library.all().iter().any(|one| {
+                before.file_name() == Path::new(&one.file(run.desk.shape).file).file_name()
+            })
+        });
+    if ours && pictures().is_ok_and(|folder| before.parent() == Some(folder.as_path())) {
+        let _ = std::fs::remove_file(before);
+    }
+}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Icon } from "../../design/Icon";
 import { shortTimeFormatter } from "../../tray/clock";
 import { useTick } from "../local/ticker";
+import { Chart } from "./Chart";
 import { Stat, clock, mbps, share, useObs, without } from "./obs";
 import type { ObsCore, ObsWidgetProps } from "./obs";
 import { Chip, Head, Quiet } from "./parts";
@@ -99,7 +100,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
     // Ten hours in, S has no room for the large figures.
     const type = size === "S" && time.length > 7 ? "kd-w-display-m" : "kd-w-display-l";
     return (
-      <div className="kd-on" data-size={size}>
+      <div className="kd-on" data-live="" data-size={size}>
         {heading(live)}
         <span className={`${type} kd-on-clock`} role="timer">
           {time}
@@ -116,20 +117,28 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
     );
   }
   return (
-    <div className="kd-on" data-size="L">
+    <div className="kd-on" data-live="" data-size="L">
       {heading(live)}
       <div className="kd-on-stack">
         <span className="kd-on-number">
           <span className="kd-w-display-xl kd-on-clock" role="timer">
             {time}
           </span>
-          {status.scene !== null && <span className="kd-w-label kd-on-clip">{status.scene}</span>}
+          {status.scene !== null && <span className="kd-w-label kd-on-clip" dir="auto">{status.scene}</span>}
         </span>
-        <div className="kd-on-stats kd-on-stats-tall">
+        <div className="kd-on-stats kd-on-last">
           <Stat label="FPS" value={String(stream.fps)} />
           <Stat label="Bitrate" value={`${mbps(stream.kbps, calendar.locale)} Mbps`} />
-          <Stat label="Dropped frames" value={`${share(stream, calendar.locale)}%`} />
+          <Stat label="Dropped" value={`${share(stream, calendar.locale)}%`} />
         </div>
+        {stream.curve.length > 1 && (
+          <Chart
+            curve={stream.curve}
+            width={310}
+            height={56}
+            words={`Bitrate, last 10 minutes: ${mbps(stream.kbps, calendar.locale)} Mbps now`}
+          />
+        )}
         <div className="kd-on-line">
           <Icon name="history" size={16} />
           <span className="kd-w-caption kd-on-clip">

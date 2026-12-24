@@ -598,6 +598,13 @@ button.tile,
   font-variant-numeric: tabular-nums;
 }
 
+/* Inside the tile's outline; what is wider is written shorter
+   (useFirstThatFits). */
+.clock-short {
+  max-width: 41px;
+  white-space: nowrap;
+}
+
 .clock-side > :is(.clock-moon, .clock-dot) {
   margin: 1px 0 0;
 }

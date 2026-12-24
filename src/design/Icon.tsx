@@ -80,3 +80,14 @@ export function Icon({ name, size = 20, tone, className }: IconProps) {
     </svg>
   );
 }
+
+/** The icon as an image of its own at 16 px: a CSS mask, for a page that draws an icon another page names (src/menu). */
+export function iconImage(name: IconName): string {
+  const { file, marks } = fileFor(name, 16);
+  const paths = marks.map(([d, width, light, evenodd]) => {
+    const ink = width > 0 ? `stroke="currentColor" stroke-width="${String((width * file) / 16)}" stroke-linecap="round" stroke-linejoin="round"` : `fill="currentColor"${evenodd ? ' fill-rule="evenodd"' : ""}`;
+    return `<path d="${d}" ${ink}${light ? ' opacity="0.5"' : ""}/>`;
+  });
+  const size = String(file);
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" fill="none">${paths.join("")}</svg>`)}`;
+}

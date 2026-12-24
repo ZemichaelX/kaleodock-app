@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode, Ref } from "react";
 import { useId } from "react";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
@@ -153,6 +153,7 @@ export function ChoiceRow<T extends string>({
 
 /** A text button, 32 tall (Figma 59:44). */
 export function Button({
+  ref,
   children,
   icon,
   primary = false,
@@ -161,6 +162,7 @@ export function Button({
   describedby,
   onClick,
 }: {
+  ref?: Ref<HTMLButtonElement>;
   children: ReactNode;
   icon?: KitIconName;
   primary?: boolean;
@@ -168,10 +170,11 @@ export function Button({
   /** What Narrator reads instead of the button's own text. */
   label?: string;
   describedby?: string;
-  onClick: () => void;
+  onClick: (event: MouseEvent) => void;
 }) {
   return (
     <button
+      ref={ref}
       type="button"
       className="kd-set-button"
       data-primary={primary || undefined}

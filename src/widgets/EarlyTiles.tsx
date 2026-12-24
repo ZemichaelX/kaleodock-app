@@ -5,6 +5,7 @@
 import "../design/allIcons";
 import type { ReactNode } from "react";
 import { Icon } from "../design/Icon";
+import { Fit } from "../dock/Small";
 import { batteryIcon } from "../design/iconState";
 import type { CalendarView } from "../ipc/bindings";
 import type { DockWidgetsCore } from "../ipc/core";
@@ -15,7 +16,7 @@ import { itemsText, useBin, useSizes } from "./RecycleBinWidget";
 import { asDate, weekNumber } from "./calendar";
 import { useTick } from "./local/ticker";
 import type { Frame } from "./local/tiles";
-import { longDay, shortDay, timeParts } from "./local/when";
+import { dayMonth, longDay, shortDay, timeParts } from "./local/when";
 import { useToday } from "./useToday";
 import type { Day } from "./calendar";
 import "./EarlyTiles.css";
@@ -53,7 +54,7 @@ function DateTile({ calendar, frame, now }: TileProps) {
     children: (
       <>
         <Icon name="calendar" />
-        <Figure value={shortDay(calendar.locale, day)} />
+        <Fit figure={shortDay(calendar.locale, day)} short={[dayMonth(calendar.locale, day), String(new Date(day).getDate())]} />
       </>
     ),
   });
@@ -68,7 +69,7 @@ function WeekTile({ calendar, frame, now }: TileProps) {
     children: (
       <>
         <Icon name="calendar-week" />
-        <Figure value={week} />
+        <Fit figure={week} />
       </>
     ),
   });
@@ -161,7 +162,7 @@ function AwakeTile({ core, frame, now: fixedNow }: TileProps) {
     },
     children: (
       <>
-        <span className="dock-w-awake" data-on={(view.on && !paused) || undefined}>
+        <span className="dock-w-awake" data-side="glyph" data-on={(view.on && !paused) || undefined}>
           <Icon name="coffee" />
         </span>
         <Figure value={figure} />

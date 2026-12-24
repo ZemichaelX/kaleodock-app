@@ -68,8 +68,8 @@ desktop.
 ## More apps than fit
 
 The Hidden icons arrow, the tray's tiles and the clock always stay whole,
-on every edge. The labels go first, then pinned widgets from the end. What
-gives way after that, in this order:
+on every edge. The labels go first, then pinned widgets from the end, behind
+the **+3** tile (below). What gives way after that, in this order:
 
 1. The app slots shrink to half their size, but never under 24 px (the
    least a pointer target may be).
@@ -104,6 +104,27 @@ shows, so the clock never leaves the glass while it comes.
   the button.
 - Differs: the taskbar's own overflow is a grid of icons; this is a list
   with names, in the menu the dock already has.
+
+### Pinned widgets without room: the +3 tile
+
+A tile stands after the last pinned widget there is room for and says how
+many there is none for ("+3"). It is there only then, on every edge. The
+last widgets go first, and they come back with the room; nothing is saved.
+
+| Input | +3 |
+|---|---|
+| Pointer rests on it | A tooltip with their names |
+| Click, Enter or Space | A list of them in the dock's order: icon, name and what each tile says |
+| Again, Esc, or a click elsewhere | Closes the list |
+| A row: click or Enter | What a click on its tile does. What opens from it opens beside +3 |
+| A row: right-click or the menu key | The widget's own menu ("Unpin from dock") |
+
+- The tiles behind it stay in the page, not drawn, so a row says what its
+  tile would, and the list follows them while it is open. Closed, nothing
+  watches them.
+- A tile that only shows something does nothing on a click, and neither does
+  its row: the list closes.
+- Narrator hears "More widgets, 3" and their names.
 
 ## Show desktop
 
@@ -314,8 +335,8 @@ Notes, row by row:
 
 ## Keyboard
 
-- The shortcut (Win+Alt+D, or Ctrl+Win+Alt+D where Windows keeps
-  Win+Alt+D) brings the dock to the front and puts keyboard focus on the
+- The shortcut (Ctrl+Win+Alt+D, and Win+Alt+D where Windows leaves it
+  free) brings the dock to the front and puts keyboard focus on the
   app in front, else the first app after Start and Search. The focus ring shows at
   once. Scenario `shortcut-then-mouse`.
 - Left and Right (Up and Down on a side dock) move between apps; Home and
@@ -328,6 +349,20 @@ Notes, row by row:
   Narrator says its new place ("Notepad, moved to position 3 of 7").
 - After the shortcut, mouse clicks behave exactly as without it: the next
   click decides from what is in front at that moment (the dock).
+- F6 in the dock takes the keyboard on to the Island, then to each desktop
+  widget as they are read (by row, from the left), and back to the dock;
+  Shift+F6 goes the other way. The Island is left out while nothing is
+  live, and a widget with windows over all of it. Nothing comes to the
+  front for it: the widgets stay under the apps. In a widget the menu key
+  opens its menu. On the Island Enter opens the panel. Esc gives the
+  keyboard back to the window that had it, from everything on the dock,
+  the Island and a widget. F6 is Kaleo's only while the keyboard is on the
+  dock, the Island or a widget: no other app loses the key.
+- Tab goes through the controls of the part that has the keyboard and
+  stays at the last one (at the first with Shift+Tab); F6 is the way on.
+  The keyboard is never on nothing: when what had it goes, it moves to
+  what took the place, and with the last desktop widget it goes back to
+  the window that had it. F6, Tab and Esc work even then.
 - Win+T brings the dock forward with focus on the first app, as on the
   taskbar; each Win+T after moves to the next app, round to the first.
   Win+B puts focus on the tray: the Hidden icons chevron when it shows,
