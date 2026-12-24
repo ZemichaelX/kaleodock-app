@@ -4,6 +4,8 @@
 // widget). A break starts on its own when a focus round ends; the next
 // focus round waits for Start.
 
+import { pruneSaved, put } from "./local/saved";
+
 export type Phase = "focus" | "break";
 
 export const ROUNDS = 4;
@@ -274,23 +276,10 @@ export function toggle(id: number, now: number): void {
 }
 
 export function save(id: number, focus: Focus): void {
-  try {
-    window.localStorage.setItem(keyOf(id), JSON.stringify(focus));
-  } catch {
-    // Storage full or off: the timer still works, unsaved.
-  }
+  put(keyOf(id), JSON.stringify(focus));
 }
 
 /** Forgets the timers of widgets that are gone, so a new widget given an old id starts fresh. */
 export function prune(ids: readonly number[]): void {
-  try {
-    const keep = new Set(ids.map((id) => KEY + String(id)));
-    for (let at = window.localStorage.length - 1; at >= 0; at -= 1) {
-      const key = window.localStorage.key(at);
-      if (key?.startsWith(KEY) && !keep.has(key))
-        window.localStorage.removeItem(key);
-    }
-  } catch {
-    // Storage off: nothing kept to forget.
-  }
+  pruneSaved(KEY, ids);
 }

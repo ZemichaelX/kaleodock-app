@@ -389,6 +389,16 @@ export const commands = {
 	 *  go, so the UI thread goes on answering. One drag at a time.
 	 */
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
+	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
+	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
+	/**
+	 *  Keeps a copy of what a widget saved in the page's storage, which can't
+	 *  say when the disk is full. No value takes it away.
+	 */
+	saveWidget: (key: string, value: string | null, at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("save_widget", { key, value, at }, options),
+	/**  The copies, for the dock's page as it starts. */
+	savedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<SavedWidget_Serialize[]>("saved_widgets", undefined, options),
+	unsavedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<UnsavedWidgets>("unsaved_widgets", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -1144,6 +1154,7 @@ export const events = {
 	wallpapersChanged: makeEvent<WallpapersChanged_Serialize, WallpapersChanged_Deserialize>("wallpapers-changed"),
 	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged_Serialize, WidgetsChanged_Deserialize>("widgets-changed"),
+	widgetsUnsaved: makeEvent<WidgetsUnsaved, WidgetsUnsaved>("widgets-unsaved"),
 };
 
 /* Types */
@@ -5013,6 +5024,34 @@ export type RouterView_Serialize = {
 /**  The user measured something. */
 export type RulerChanged = MeasureView;
 
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget = SavedWidget_Serialize | SavedWidget_Deserialize;
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Deserialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value?: string | null,
+	at: number | null,
+};
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Serialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value: string | null,
+	at: number | null,
+};
+
 /**  An app a Scene can turn on with: one in the dock now. */
 export type SceneApp = {
 	key: string,
@@ -5829,6 +5868,16 @@ export type TrayView_Serialize = {
 	order: TrayTile[],
 };
 
+/**
+ *  What widgets keep that is not on the disk yet: it could not be written,
+ *  and is tried again.
+ */
+export type UnsavedWidgets = {
+	keys: string[],
+	/**  Because the disk is full. */
+	full: boolean,
+};
+
 /**  Updates stand differently now. */
 export type UpdateChanged = UpdateChanged_Serialize | UpdateChanged_Deserialize;
 
@@ -6302,6 +6351,9 @@ export type WidgetsChanged_Deserialize = WidgetsView_Deserialize;
  *  or the regional format did.
  */
 export type WidgetsChanged_Serialize = WidgetsView_Serialize;
+
+/**  What isn't on the disk yet changed. For the widgets' page. */
+export type WidgetsUnsaved = UnsavedWidgets;
 
 /**  The desktop's widgets, back to front, and the calendar they count with. */
 export type WidgetsView = WidgetsView_Serialize | WidgetsView_Deserialize;

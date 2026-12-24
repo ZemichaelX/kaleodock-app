@@ -11,6 +11,7 @@ import type {
   WeatherView,
 } from "../ipc/bindings";
 import { shortTimeFormatter } from "../tray/clock";
+import { pruneSaved, put } from "./local/saved";
 
 export interface Place {
   name: string;
@@ -224,24 +225,11 @@ export function loadPlace(id: number): Place {
 }
 
 export function savePlace(id: number, place: Place): void {
-  try {
-    window.localStorage.setItem(KEY + String(id), JSON.stringify(place));
-  } catch {
-    // Storage full or off: the widget shows the city until it restarts.
-  }
+  put(KEY + String(id), JSON.stringify(place));
   window.dispatchEvent(new Event(PLACE_CHANGED));
 }
 
 /** Forgets the cities of widgets that are gone. */
 export function prune(ids: readonly number[]): void {
-  try {
-    const keep = new Set(ids.map((id) => KEY + String(id)));
-    for (let at = window.localStorage.length - 1; at >= 0; at -= 1) {
-      const key = window.localStorage.key(at);
-      if (key?.startsWith(KEY) && !keep.has(key))
-        window.localStorage.removeItem(key);
-    }
-  } catch {
-    // Storage off: nothing kept to forget.
-  }
+  pruneSaved(KEY, ids);
 }

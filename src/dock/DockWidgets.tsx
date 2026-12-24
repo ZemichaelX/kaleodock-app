@@ -1,6 +1,7 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
+import { Guard } from "../fault/Guard";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
@@ -31,6 +32,7 @@ import { useReading } from "../widgets/useReading";
 const either = (a: boolean, b: boolean): boolean => a || b;
 import { degrees, current, loadPlace, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
+import { nameOf } from "../widgets/names";
 import { isOnline } from "../widgets/online/kinds";
 import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
@@ -545,7 +547,19 @@ export function DockWidgets({
     <Side value={side}>
       <div className="dock-widgets" role="group" aria-label="Widgets">
         {tiles.map((widget) => (
-          <KindTile key={widget.id} widget={widget} calendar={view.calendar} core={core} now={now} />
+          <Guard
+            key={widget.id}
+            what={`${widget.kind} tile`}
+            again={view}
+            instead={(retry) => (
+              <Tile id={widget.id} core={core} label={`${nameOf(widget.kind)} couldn’t be shown. Try again`} onPress={retry}>
+                <Icon name="alert-triangle" />
+                <span className="dock-w-label">Try again</span>
+              </Tile>
+            )}
+          >
+            <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+          </Guard>
         ))}
         <MoreWidgets widgets={hidden} core={core} />
       </div>

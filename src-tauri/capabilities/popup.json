@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-page-fault",
     "allow-click-tray-icon",
     "allow-close-panel",
     "allow-close-window",

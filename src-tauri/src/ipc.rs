@@ -2844,6 +2844,87 @@ fn read_minutes_to_full() -> Option<u32> {
     None
 }
 
+/// A part of a page couldn't be drawn: `what` it was and `why`, for the log.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments.
+fn page_fault(window: tauri::WebviewWindow, what: String, why: String) {
+    tracing::warn!(
+        window = window.label(),
+        what = kaleo_core::fault::part(&what),
+        why = kaleo_core::fault::reason(&why),
+        "page: a part could not be shown"
+    );
+}
+
+/// What a widget keeps, as a page saved it, and when, in milliseconds since
+/// 1970. The newer of two counts.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SavedWidget {
+    pub key: String,
+    /// None for one that was taken away.
+    pub value: Option<String>,
+    pub at: f64,
+}
+
+/// What widgets keep that is not on the disk yet: it could not be written,
+/// and is tried again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct UnsavedWidgets {
+    pub keys: Vec<String>,
+    /// Because the disk is full.
+    pub full: bool,
+}
+
+impl From<crate::local::saved::Unsaved> for UnsavedWidgets {
+    fn from(unsaved: crate::local::saved::Unsaved) -> Self {
+        Self {
+            keys: unsaved.keys,
+            full: unsaved.full,
+        }
+    }
+}
+
+/// What isn't on the disk yet changed. For the widgets' page.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct WidgetsUnsaved(pub UnsavedWidgets);
+
+/// Keeps a copy of what a widget saved in the page's storage, which can't
+/// say when the disk is full. No value takes it away.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_possible_truncation)] // Milliseconds since 1970.
+fn save_widget(app: AppHandle, key: String, value: Option<String>, at: f64) {
+    crate::local::saved::put(key, value, at as i64, move |unsaved| {
+        if let Err(err) = WidgetsUnsaved(unsaved.into()).emit(&app) {
+            tracing::warn!(%err, "saved: could not tell the page");
+        }
+    });
+}
+
+/// The copies, for the dock's page as it starts.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+async fn saved_widgets() -> Vec<SavedWidget> {
+    tauri::async_runtime::spawn_blocking(crate::local::saved::all)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(key, entry)| SavedWidget {
+            key,
+            value: entry.value,
+            at: entry.at as f64,
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn unsaved_widgets() -> UnsavedWidgets {
+    crate::local::saved::unsaved().into()
+}
+
 /// The widgets' page drew `items`: the window can show.
 #[tauri::command]
 #[specta::specta]
@@ -7810,6 +7891,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_remove,
         shelf_clear,
         shelf_drag,
+        page_fault,
+        save_widget,
+        saved_widgets,
+        unsaved_widgets,
         widgets_drawn,
         island_live,
         island_look_drawn,
@@ -8111,6 +8196,7 @@ fn events() -> tauri_specta::Events {
         ClipsChanged,
         TrayIconsChanged,
         WidgetsChanged,
+        WidgetsUnsaved,
         RulerChanged,
         ReferenceChanged,
         ExportsChanged,

@@ -8,6 +8,9 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-save-widget",
+    "allow-unsaved-widgets",
+    "allow-page-fault",
     "allow-drag-widget",
     "allow-get-solid",
     "allow-page-zone",

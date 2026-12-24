@@ -4,6 +4,7 @@ import type { KeyboardEvent, MouseEvent, PointerEvent, WheelEvent } from "react"
 import type { PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
+import { Guard, Later } from "../fault/Guard";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { BellIcon, bellLabel } from "../notifications/BellIcon";
@@ -620,7 +621,11 @@ export function Tray({ core, side = false }: TrayProps) {
           onOpen={core.openLanguage}
         />
       ) : null}
-      {order.shown.map(tile)}
+      {order.shown.map((key) => (
+        <Guard key={key} what={`tray ${key}`} again={tray} instead={(retry, times) => <Later retry={retry} times={times} />}>
+          {tile(key)}
+        </Guard>
+      ))}
       {core.bell && core.openBell ? (
         <BellTile
           bell={core.bell}

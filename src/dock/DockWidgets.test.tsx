@@ -189,6 +189,21 @@ describe("dock widget tiles", () => {
     expect(dockCountdown(-5)).toBe("00:00");
   });
 
+  it("one tile that can't be drawn tries again on a press, and the others stay", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const { core } = fakeCore([1, 2]);
+    core.readCpu.mockResolvedValue({ ...cpu, percent: Object.create(null) as number });
+    const { findByRole, getByRole } = render(<DockWidgets core={core} />);
+    const tile = await findByRole("button", { name: "CPU couldn’t be shown. Try again" });
+    expect(getByRole("group", { name: "Memory 61% in use" })).toBeTruthy();
+    fireEvent.contextMenu(tile);
+    expect(core.openMenu).toHaveBeenCalled();
+    core.readCpu.mockResolvedValue(cpu);
+    fireEvent.click(tile);
+    expect(await findByRole("group", { name: "CPU 24%" })).toBeTruthy();
+    error.mockRestore();
+  });
+
   it("shows nothing until a widget is pinned, then follows the layout", async () => {
     const { core, tell } = fakeCore([]);
     const { container, getByRole } = render(<DockWidgets core={core} />);
