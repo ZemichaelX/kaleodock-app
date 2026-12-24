@@ -41,6 +41,10 @@ on:
         description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id, or facts for the first job alone"
         type: string
         default: ""
+      windows10_parts:
+        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design). Empty for all"
+        type: string
+        default: ""
 
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
@@ -1589,8 +1593,34 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows10 != '' }}
     runs-on: windows-2022
     timeout-minutes: 15
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+      - name: Which parts run
+        id: parts
+        shell: pwsh
+        env:
+          ASKED: ${{ inputs.windows10_parts }}
+        run: |
+          $all = @(
+            @{ part = 'smoke'; minutes = 30; asked = '' },
+            @{ part = 'safety'; minutes = 60; asked = 'safety-asked-stalls.txt' },
+            @{ part = 'safety-translucenttb'; minutes = 60; asked = 'safety-asked-stalls.txt' },
+            @{ part = 'first-start'; minutes = 30; asked = '' },
+            @{ part = 'apps'; minutes = 45; asked = '' },
+            @{ part = 'tray'; minutes = 30; asked = '' },
+            @{ part = 'corners'; minutes = 45; asked = '' },
+            @{ part = 'island-pointer'; minutes = 90; asked = 'windows10/island-pointer/asked-stalls.txt' },
+            @{ part = 'quiet'; minutes = 60; asked = '' },
+            @{ part = 'design'; minutes = 120; asked = '' }
+          )
+          $wanted = @("$env:ASKED" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          $unknown = @($wanted | Where-Object { $_ -notin $all.part })
+          if ($unknown.Count) { throw "no such part: $($unknown -join ', ')" }
+          $parts = @(if ($wanted.Count) { $all | Where-Object { $_.part -in $wanted } } else { $all })
+          Write-Host "parts: $(($parts.part) -join ', ')"
+          "parts=$(ConvertTo-Json -Compress -InputObject $parts)" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Which Windows this is
         shell: pwsh
         run: |
@@ -1640,17 +1670,9 @@ jobs:
       # Windows runners are shared with the landings.
       max-parallel: 6
       matrix:
-        include:
-          - { part: smoke, minutes: 30, asked: "" }
-          - { part: safety, minutes: 60, asked: "safety-asked-stalls.txt" }
-          - { part: safety-translucenttb, minutes: 60, asked: "safety-asked-stalls.txt" }
-          - { part: first-start, minutes: 30, asked: "" }
-          - { part: apps, minutes: 45, asked: "" }
-          - { part: tray, minutes: 30, asked: "" }
-          - { part: corners, minutes: 45, asked: "" }
-          - { part: island-pointer, minutes: 90, asked: "windows10/island-pointer/asked-stalls.txt" }
-          - { part: quiet, minutes: 60, asked: "" }
-          - { part: design, minutes: 120, asked: "" }
+        # Every part, or those named in windows10_parts (the first job
+        # makes the list).
+        include: ${{ fromJSON(needs.windows10-image.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
