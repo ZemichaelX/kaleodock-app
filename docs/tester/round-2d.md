@@ -182,7 +182,7 @@ I checked the live texts against the code and the app's own pages. I didn't clic
 | KD-259 | #307 2f847cd7 | **PASSED** | "Shift+Tab", and the help line starts at the pictures' edge |
 | Bell crossed out while off (held back in 2C) | #307 2f847cd7 | **PASSED** | Plain bell when off |
 | KD-163, 180, 221 | #283 0b67cb61, #278 9976ade9, #294 054f75b0 | Earlier verdicts stand | They only took in `next`; their own change is identical. Same for #267 |
-| KD-214 to 220, 224 | no new commit | **NOT YET** | Right by code, not judged on Windows |
+| KD-214 to 220, 224 | no new commit | **NOT YET** | As in 2C, not judged on Windows |
 | KD-226, 227, 229 to 231, 235 to 244, 246 to 251, 256 to 258, 260 | no new commit | **STILL OPEN** | |
 
 The PASSED ones were judged in a browser, not on Windows.
