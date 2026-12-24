@@ -120,6 +120,7 @@ export function DaysWidget(props: ForecastProps) {
       {...props}
       name="5-day forecast"
       icon={small ? "calendar" : "map-pin"}
+      sign="calendar"
       label={(city) => (small ? "Next days" : city)}
     >
       {(ready) => <Face size={props.size} ready={ready} />}

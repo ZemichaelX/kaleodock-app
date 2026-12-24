@@ -7,7 +7,7 @@ import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
 import { heldStates, hold } from "./held";
-import { laid, titled, worded } from "./layout";
+import { laid, signOf, titled, worded } from "./layout";
 import type { Fault } from "./layout";
 import { over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
@@ -39,7 +39,7 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => { titled: boolean; faults: Fault[] }[]; signs: () => (readonly [title: string, sign: string] | null)[] };
   }
 }
 
@@ -145,4 +145,7 @@ function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Stan
 /** What each face breaks of the rules it is laid out by. */
 const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("size" in face.dataset ? laid(face) : []), ...worded(face)] }));
 
-window.readable = { draw, read, stand, lay };
+/** The sign beside each widget's title. */
+const signs = () => drawn.map((face) => ("size" in face.dataset ? signOf(face) : null));
+
+window.readable = { draw, read, stand, lay, signs };

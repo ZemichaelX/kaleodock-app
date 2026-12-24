@@ -233,7 +233,7 @@ function UntilTile({ id, frame, now: fixedNow }: TileProps) {
   const main = list[0];
   if (!main) return null;
   const left = main.at <= now ? "Now" : spanText(untilMinute(main.at, now));
-  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="timer" figure={left} /> });
+  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="calendar-clock" figure={left} /> });
 }
 
 function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
@@ -814,9 +814,9 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const { games, now } = useGames(core, undefined, fixedNow);
   const session = lastSession(games, now);
-  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game open" short={["None"]} /> });
+  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="gamepad" figure="No game open" short={["None"]} /> });
   const played = session.to - session.from;
-  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
+  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="gamepad" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
 }
 
 function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {

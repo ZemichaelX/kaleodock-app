@@ -41,7 +41,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
   if (!session) {
     return (
       <div className="kl" data-size={size}>
-        <Head icon={size === "M" ? "gamepad" : "timer"} title={title} />
+        <Head icon="gamepad" title={title} />
         {unread ? <UnreadWords list="games" size={size} /> : games ? (
           <>
             <span className="kd-w-label kl-say">{size === "S" ? "Counts from when you open a game." : "Open a game and its time shows up here. The times stay on this PC."}</span>
@@ -63,7 +63,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
   if (size === "S") {
     return (
       <div className="kl" data-size="S">
-        <Head icon="timer" title={title} />
+        <Head icon="gamepad" title={title} />
         <span className="kd-w-display-l kl-digits">{clockOf(played)}</span>
         <span className="kl-foot kl-game-since kd-w-label">
           {`${session.name}, ${words}`.length > 36 ? (
@@ -83,7 +83,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
   const over = session.on && played >= after;
   const chip = (
     <ChipButton
-      icon="timer"
+      icon="coffee"
       accent={over}
       label={`${over ? "Time for a break" : session.on ? `Break at ${time(session.from + after)}` : `Break after ${lengthOf(after)}`}. Change to ${lengthOf(nextAfter(choice).after * MINUTE)}`}
       onClick={() => {
@@ -119,7 +119,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
   const most = Math.max(...week.days.map((day) => day.played), MINUTE);
   return (
     <div className="kl" data-size="L">
-      <Head icon="timer" title={title}>
+      <Head icon="gamepad" title={title}>
         {chip}
       </Head>
       <span className="kl-body">
