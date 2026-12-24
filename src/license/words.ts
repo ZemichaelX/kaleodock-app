@@ -8,6 +8,10 @@ export const UNREADABLE = {
 export const OFFLINE =
   "Can’t reach the license server. Check your connection and try again.";
 export const BUSY = "The license server is busy. Try again in a minute.";
+/** An answer to "Release this PC" that doesn't say it was. */
+export const NOT_RELEASED =
+  "The license server didn’t confirm the release. Try again in a minute.";
+export const SUPPORT = "support@kaleodock.com";
 
 /** What "Release this PC" asks before it does it. */
 export const RELEASE = {

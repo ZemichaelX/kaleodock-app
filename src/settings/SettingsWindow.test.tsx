@@ -29,9 +29,11 @@ const trial: LicenseView = {
   max: 0,
   gated: false,
   trouble: null,
+  paid: false,
 };
 const licensed: LicenseView = {
   ...trial,
+  paid: true,
   standing: "licensed",
   day: 0,
   daysLeft: 0,
@@ -441,6 +443,23 @@ describe("Settings > License", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Can’t reach the license server. Check your connection and try again. This PC keeps its key.",
     );
+  });
+
+  it("keeps the key when the server doesn't confirm the release", async () => {
+    await open("License", saved, licensed, "unconfirmed");
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The license server didn’t confirm the release. Try again in a minute. This PC keeps its key.",
+    );
+  });
+
+  it("sells nothing in the trial to a PC that has held a key", async () => {
+    await open("License", saved, { ...trial, paid: true, trouble: "released" });
+    expect(screen.getByText("Free trial")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enter license key" })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Buy/);
   });
 
   it("doesn't blame the connection when the server is busy", async () => {

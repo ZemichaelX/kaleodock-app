@@ -9,7 +9,10 @@ import type { FreeOutcome } from "../ipc/bindings";
 export function useRelease(free: () => Promise<FreeOutcome>) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
+  const [failed, setFailed] = useState<Exclude<
+    FreeOutcome,
+    "done"
+  > | null>(null);
   const [kept, setKept] = useState(false);
   // The keyboard goes with the question: to the answer that changes nothing,
   // and back to the button it came from.
