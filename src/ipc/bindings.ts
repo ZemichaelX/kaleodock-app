@@ -5783,6 +5783,9 @@ export type ToastNote = {
 	stays: boolean,
 	/**  Alarms that were missed, for the page to list with their times. */
 	rows: ToastRow[],
+	/**  The user's regional format, for `Intl`, as the clock tile has it. */
+	locale: string,
+	hour12: boolean,
 };
 
 /**  One alarm in a "missed" toast. */
