@@ -467,6 +467,30 @@ Record "An app pinned on the Desktop but not in its Scene: the Scene comes once 
     Stop-Dock $script:Dock $run.Process
 }
 
+Record 'Of two apps the one opened last has its Scene, also after a restart (KD-114)' {
+    # Create is the later one in the list of Scenes, Code the later opened.
+    $other = Join-Path $env:WINDIR 'System32\notepad.exe'
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{
+            create = @{ quiet = $false; when = @{ kind = 'app'; key = "path:$($other.ToLowerInvariant())"; name = 'Notepad' } }
+            code = @{ quiet = $false; when = $app } } }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $opened = @(Start-Process $other -PassThru)
+    try {
+        Wait-Scene 'create' 15000 'Create with the first app'
+        $opened += Start-Process $chosen -PassThru
+        Wait-Scene 'code' 15000 'Code with the second app'
+        Stop-Dock $script:Dock $run.Process
+        $run = Start-SceneDock
+        Start-Sleep -Seconds 6
+        Assert ((Read-Settings).scenes.on -eq 'code') "Code should still be on after a restart, it is $((Read-Settings).scenes.on)"
+        Stop-Process -Id $opened[1].Id -Force
+        Wait-Scene 'create' 15000 'Create once the second app is closed'
+    } finally { $opened | Stop-Process -Force -ErrorAction SilentlyContinue }
+    Stop-Dock $script:Dock $run.Process
+}
+
 Record 'A time brings its Scene and takes it away' {
     $minute = [int][math]::Floor([datetime]::Now.TimeOfDay.TotalMinutes)
     Set-When 'chill' @{ kind = 'time'; from = ($minute + 2) % 1440; to = ($minute + 4) % 1440 }

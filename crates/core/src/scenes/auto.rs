@@ -4,7 +4,9 @@
 //!
 //! The rules:
 //! - A full-screen game goes before an app, and an app before a time. Of
-//!   two alike, the one that began last wins.
+//!   two alike, the one that began last wins, also after a restart
+//!   (KD-114): their order is saved ([`ScenesSettings::began`]), and what
+//!   is new at the start began after them.
 //! - When the last reason ends, what was on before the first comes back.
 //! - A switch by hand wins until the reason has ended and begun again, also
 //!   after a restart: what it turned down is saved with its reason
@@ -173,6 +175,11 @@ pub fn causes(
             reason: Reason::Game { key: key.clone() },
         });
     }
+    // New at the same look, the time that began last comes last.
+    found.sort_by_key(|cause| match cause.reason {
+        Reason::Time { began } => began,
+        _ => u32::MAX,
+    });
     found
 }
 
@@ -260,14 +267,36 @@ pub struct Auto {
 }
 
 impl Auto {
-    /// At the start, with what the user had turned down before it
-    /// ([`ScenesSettings::turned_down`]). What no longer holds goes at the
-    /// first look, as any other does.
+    /// At the start, with what held before it and what of that the user had
+    /// turned down. What no longer holds goes at the first look, as any
+    /// other does.
     #[must_use]
-    pub fn new(turned_down: &[Cause]) -> Self {
+    pub fn new(scenes: &ScenesSettings) -> Self {
         let mut auto = Self::default();
-        auto.by_hand(turned_down);
+        auto.add(&scenes.began, false);
+        auto.add(&scenes.turned_down, true);
+        for one in &mut auto.held {
+            one.turned_down = scenes.turned_down.contains(&one.cause);
+        }
         auto
+    }
+
+    /// Everything that holds, in the order it began, to be saved.
+    #[must_use]
+    pub fn began(&self) -> Vec<Cause> {
+        self.held.iter().map(|one| one.cause.clone()).collect()
+    }
+
+    /// Writes down in `scenes` what the next start has to know.
+    pub fn note(&self, scenes: &mut ScenesSettings) {
+        scenes.began = self.began();
+        scenes.turned_down = self.turned_down();
+    }
+
+    /// Whether `scenes` has it as it is.
+    #[must_use]
+    pub fn is_noted(&self, scenes: &ScenesSettings) -> bool {
+        scenes.began == self.began() && scenes.turned_down == self.turned_down()
     }
 
     /// What the user has turned down, to be saved.
@@ -476,13 +505,13 @@ mod tests {
             while let Some(to) = self.auto.next(self.rules.on, self.rules.back, self.clock) {
                 (self.rules.on, self.rules.back) = (to.to, to.back);
             }
-            self.rules.turned_down = self.auto.turned_down();
+            self.auto.note(&mut self.rules);
             self.rules.on
         }
 
         fn hand(&mut self, to: Option<SceneId>) {
             self.auto.by_hand(&self.found);
-            self.rules.turned_down = self.auto.turned_down();
+            self.auto.note(&mut self.rules);
             (self.rules.on, self.rules.back) = (to, None);
         }
 
@@ -490,7 +519,7 @@ mod tests {
         fn restart(&mut self) {
             let file = serde_json::to_string(&self.rules).unwrap();
             self.rules = serde_json::from_str(&file).unwrap();
-            self.auto = Auto::new(&self.rules.turned_down);
+            self.auto = Auto::new(&self.rules);
             self.found = Vec::new();
         }
     }
@@ -541,6 +570,58 @@ mod tests {
         );
         assert_eq!(desk.now(&["figma"], NOON, false), Some(SceneId::Create));
         assert_eq!(desk.now(&[], NOON, false), None);
+    }
+
+    /// KD-114: Create comes after Code in the list of Scenes, so without
+    /// the order saved it would win at every start.
+    #[test]
+    fn of_two_apps_the_one_opened_last_wins_after_a_restart_too() {
+        let create = Some(SceneId::Create);
+        let code = Some(SceneId::Code);
+        for (first, last, wins) in [("figma", "code", code), ("code", "figma", create)] {
+            let mut desk = Desk::new();
+            desk.now(&[first], NOON, false);
+            assert_eq!(desk.now(&["code", "figma"], NOON, false), wins);
+            for _ in 0..3 {
+                desk.restart();
+                assert_eq!(desk.now(&["code", "figma"], NOON, false), wins);
+            }
+            // And the first again once the last is closed.
+            assert_ne!(desk.now(&[first], NOON, false), wins);
+            assert_eq!(desk.rules.began.len(), 1, "{last} is over");
+            assert_eq!(desk.now(&[], NOON, false), None);
+            assert!(desk.rules.began.is_empty());
+        }
+    }
+
+    #[test]
+    fn an_app_opened_while_kaleo_was_closed_came_last() {
+        let mut desk = Desk::new();
+        desk.now(&["figma"], NOON, false);
+        desk.restart();
+        let both = ["code", "figma"];
+        assert_eq!(desk.now(&both, NOON, false), Some(SceneId::Code));
+    }
+
+    /// Only one of the two was turned down: the other wins, before and after.
+    #[test]
+    fn what_was_turned_down_stays_so_in_its_place() {
+        let both = ["code", "figma"];
+        let mut desk = Desk::new();
+        desk.now(&["figma"], NOON, false);
+        desk.hand(None);
+        assert_eq!(desk.now(&both, NOON, false), Some(SceneId::Code));
+        desk.restart();
+        assert_eq!(desk.now(&both, NOON, false), Some(SceneId::Code));
+        assert_eq!(desk.now(&["figma"], NOON, false), None);
+    }
+
+    #[test]
+    fn of_two_times_the_one_that_began_last_wins_also_at_the_start() {
+        let mut desk = Desk::new();
+        // Focus comes before Night in the list of Scenes.
+        desk.rules.scene_mut(SceneId::Focus).when = Some(night(23 * 60, 24 * 60 - 1));
+        assert_eq!(desk.now(&[], 23 * 60 + 5, false), Some(SceneId::Focus));
     }
 
     #[test]
@@ -670,7 +751,7 @@ mod tests {
         desk.rules.scene_mut(SceneId::Night).when = Some(night(21 * 60, 6 * 60));
         desk.auto
             .edited(&causes(&desk.rules, &closed(), late, None));
-        desk.rules.turned_down = desk.auto.turned_down();
+        desk.auto.note(&mut desk.rules);
         assert_eq!(desk.at(&[], late, None), None);
         desk.restart();
         assert_eq!(desk.at(&[], late, None), None);

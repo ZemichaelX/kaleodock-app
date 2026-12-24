@@ -190,6 +190,11 @@ pub struct ScenesSettings {
     /// again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub turned_down: Vec<Cause>,
+    /// Every reason for a Scene to be on that holds, in the order they
+    /// began: of two alike the last wins, also after a restart, when both
+    /// are there already.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub began: Vec<Cause>,
     /// The user's own Desktop, put away while a Scene is on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desktop: Option<SceneSet>,
@@ -215,6 +220,7 @@ impl Default for ScenesSettings {
             games: true,
             back: None,
             turned_down: Vec::new(),
+            began: Vec::new(),
             desktop: None,
             quiet_off: false,
             scenes: BTreeMap::new(),

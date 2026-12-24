@@ -1420,7 +1420,10 @@ and a toast and the Scenes page say so.
   is in front. One that another app has is shown as such in Settings.
 - **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
   Game with a full-screen game, until the game closes. A game goes before an
-  app and an app before a time. What was on before is saved
+  app and an app before a time. Of two alike the one that began last wins;
+  their order is saved (`ScenesSettings::began`), so it also does after a
+  restart (KD-114), and what is new at the start began after those. What was
+  on before is saved
   (`ScenesSettings::back`) and comes back after the last reason ends, also
   after a restart. A switch by hand wins until the reason has ended and
   begun again, also after a restart (KD-109): what it turned down is saved

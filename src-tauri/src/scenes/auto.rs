@@ -18,7 +18,7 @@ use kaleo_core::settings::Settings;
 use kaleo_core::win::clock;
 use tracing::{info, warn};
 
-use super::win::{arrange, save_turned_down, with};
+use super::win::{arrange, save_held, with};
 
 /// An app that starts may close its first window before the next opens, and
 /// a game may leave the screen for a moment: only what stays away this long
@@ -165,7 +165,7 @@ fn watch(news: &Receiver<()>) {
         };
         if left.is_zero() {
             away = None;
-            let (due, ended) = with(|now| {
+            let (due, other) = with(|now| {
                 now.playing.clone_from(&playing);
                 // Changed since: `found` is of the old times, and the news
                 // of it is on its way here.
@@ -175,13 +175,10 @@ fn watch(news: &Receiver<()>) {
                 let at = Instant::now();
                 now.auto.see(&found, at);
                 let due = now.auto.next(now.scenes.on, now.scenes.back, at);
-                (
-                    due.is_some(),
-                    now.auto.turned_down() != now.scenes.turned_down,
-                )
+                (due.is_some(), !now.auto.is_noted(&now.scenes))
             });
-            if ended {
-                save_turned_down();
+            if other {
+                save_held();
             }
             if due {
                 // Not which app or game it is.
