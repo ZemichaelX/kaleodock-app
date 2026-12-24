@@ -27,7 +27,7 @@ pub use act::{
     show, take_dropped, unpin,
 };
 #[cfg(windows)]
-pub use found::{known, read};
+pub use found::{known, own_folders, read};
 
 const MINUTE: i64 = 60_000;
 
@@ -237,16 +237,20 @@ pub fn is_program(path: &Path) -> bool {
         .is_some_and(|end| PROGRAMS.iter().any(|one| end.eq_ignore_ascii_case(one)))
 }
 
-/// Whether a recent file is one of the user's own: in their folder, but
-/// not among what apps keep there.
-fn is_own(path: &Path, profile: &Path) -> bool {
-    let (path, profile) = (
-        path.to_string_lossy().to_lowercase(),
-        profile.to_string_lossy().to_lowercase(),
-    );
-    path.strip_prefix(profile.trim_end_matches('\\'))
-        .and_then(|rest| rest.strip_prefix('\\'))
-        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with("appdata\\"))
+/// Whether a recent file is one of the user's own: in their profile, but
+/// not among what apps keep there, or in one of their folders, which may be
+/// on another drive.
+fn is_own(path: &Path, profile: &Path, folders: &[PathBuf]) -> bool {
+    let small = |path: &Path| path.to_string_lossy().to_lowercase();
+    let path = small(path);
+    let within = |folder: &Path| {
+        path.strip_prefix(small(folder).trim_end_matches('\\'))
+            .and_then(|rest| rest.strip_prefix('\\'))
+            .filter(|rest| !rest.is_empty())
+            .map(str::to_owned)
+    };
+    within(profile).is_some_and(|rest| !rest.starts_with("appdata\\"))
+        || folders.iter().any(|folder| within(folder).is_some())
 }
 
 pub fn ms(at: std::io::Result<SystemTime>) -> i64 {
@@ -352,11 +356,31 @@ mod tests {
 
     #[test]
     fn only_files_from_the_users_folders_are_own() {
-        let own = |path: &str| is_own(Path::new(path), Path::new("C:\\Users\\sam"));
-        assert!(own("c:\\users\\Sam\\Documents\\a.docx"));
-        assert!(!own("C:\\Users\\sam\\AppData\\Local\\a.log"));
-        assert!(!own("C:\\Users\\samuel\\a.docx"));
-        assert!(!own("D:\\a.docx"));
-        assert!(!own("C:\\Users\\sam"));
+        let mut folders = Vec::new();
+        let own = |path: &str, folders: &[PathBuf]| {
+            is_own(Path::new(path), Path::new("C:\\Users\\sam"), folders)
+        };
+        assert!(own("c:\\users\\Sam\\Documents\\a.docx", &folders));
+        assert!(!own("C:\\Users\\sam\\AppData\\Local\\a.log", &folders));
+        assert!(!own("C:\\Users\\samuel\\a.docx", &folders));
+        assert!(!own("D:\\a.docx", &folders));
+        assert!(!own("C:\\Users\\sam", &folders));
+        // KD-167: Documents on another drive, OneDrive too, and a whole
+        // drive as Pictures.
+        folders.extend(["D:\\Dokumente", "E:\\OneDrive\\", "P:\\"].map(PathBuf::from));
+        for path in [
+            "d:\\dokumente\\Übersicht.xlsx",
+            "E:\\OneDrive\\a\\b.pdf",
+            "P:\\2026\\a.jpg",
+        ] {
+            assert!(own(path, &folders), "{path}");
+        }
+        for path in [
+            "D:\\Dokumente alt\\a.docx",
+            "D:\\Games\\a.log",
+            "D:\\Dokumente",
+        ] {
+            assert!(!own(path, &folders), "{path}");
+        }
     }
 }
