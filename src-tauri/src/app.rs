@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::settings::{DockSettings, LoadOutcome, Settings, SettingsStore};
 use kaleo_core::taskbar::TaskbarService;
 use kaleo_core::win::instance::{self, InstanceLock, Launch, Signals};
-use kaleo_core::win::{startup, watchdog};
+use kaleo_core::win::{autostart, starting, startup, watchdog};
 use taskbar_guard::settle::{Settle, SettleStep};
 use taskbar_guard::windows::process::WatchedProcess;
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell};
@@ -209,6 +209,21 @@ fn watch_for_stalls() {
     }
 }
 
+/// A start by the user's own hand that takes longer than two seconds says
+/// so, until the dock has drawn or the start ends some other way
+/// (`kaleo_core::starting`). Before the settings are read: that can take a
+/// while too.
+fn watch_for_a_slow_start() {
+    let data = paths::data_dir();
+    // Never started here before, or Windows' web view never has for us.
+    let first = !data.join("settings.json").exists() || !dock::webview_data_dir().exists();
+    let by_hand = kaleo_core::starting::by_hand(std::env::args());
+    starting::watch(by_hand, first);
+    if let Err(err) = autostart::bring_up_to_date() {
+        warn!(%err, "the start with Windows is left as it was");
+    }
+}
+
 /// The settings, made on the first start and brought up to date after an
 /// update.
 fn load_settings() -> Settings {
@@ -283,6 +298,7 @@ pub fn run() -> ExitCode {
     };
     info!(version = env!("CARGO_PKG_VERSION"), ?log_path, "starting");
     startup::mark("instance_checked");
+    watch_for_a_slow_start();
     // WebView2's browser process starts now, beside the rest of the start,
     // not on the UI thread inside the dock's first web view.
     crate::preload::start();
@@ -298,6 +314,7 @@ pub fn run() -> ExitCode {
     };
 
     let settings = load_settings();
+    starting::dock_edge(settings.dock.edge);
     // Apps are found while the dock window is created, so the first frame
     // can show them.
     let scale = kaleo_core::win::monitor::primary_monitor().map_or(1.0, |(_, scale)| scale);
@@ -678,6 +695,7 @@ fn start_dock(
         // The start is over: the watchdog mustn't end this copy while its
         // message waits for OK, and then say it again.
         watchdog::settled();
+        starting::over();
         say_it_could_not_start();
         app.exit(1);
         return;
@@ -756,6 +774,7 @@ fn build_and_run(
                 // No dock in this run, so the taskbar is never hidden: the
                 // start is over as far as the watchdog goes.
                 watchdog::settled();
+                starting::over();
                 verify_restore_later();
                 // No Scenes either: one an ended run left up goes.
                 crate::wallpapers::left_over();
