@@ -8,7 +8,9 @@
 #      a single request with the key and the device ID and nothing else; no
 #      answer, a refusal and no connection never fail it or hold it up.
 #   2. Uninstall frees the spot and brings the taskbar back; a reinstall
-#      takes the spot back by itself; an update asks nothing.
+#      takes the spot back by itself; an update asks nothing. What is in
+#      the widgets, their places and "Start with Windows" come back with the
+#      reinstall; nothing else of the web profile stays.
 #   3. The reminder shows on day 5, once, and its button opens the license
 #      window.
 # The key, the token and the device ID must not be in the log.
@@ -93,6 +95,27 @@ function Invoke-Uninstall {
     return $ms
 }
 
+# A UUID widget makes its UUID by chance the first time it is drawn and keeps
+# it like every widget keeps what the user put in: seen again after a
+# reinstall, it was kept.
+$settingsFile = Join-Path $script:DataDir 'settings.json'
+$webProfile = Join-Path $script:DataDir 'WebView2'
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$approvedKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+function Get-ShownUuid {
+    Wait-Until -TimeoutMs 60000 -What 'the UUID widget' -Condition {
+        $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $names = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll(
+            [Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition) |
+            ForEach-Object { try { $_.Current.Name } catch { } }
+        $script:uuid = $names | Where-Object { $_ -match '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' } | Select-Object -First 1
+        $null -ne $script:uuid
+    } | Out-Null
+    return $script:uuid
+}
+function Test-StartsWithWindows { $null -ne (Get-Item $runKey -ErrorAction SilentlyContinue).GetValue('Kaleo Dock') }
+
 $node = Start-Process node -ArgumentList "`"$PSScriptRoot\license-api.mjs`" `"$folder`"" -PassThru -NoNewWindow
 $script:dock = $null
 $run = $null
@@ -159,17 +182,34 @@ try {
     Assert (-not [string]::IsNullOrEmpty((Read-State).token)) 'the license is as it was'
 
     Write-Host '== uninstall while the dock runs'
+    $settings = Get-Content $settingsFile -Raw | ConvertFrom-Json
+    $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'uuid'; size = 'M'; x = 24; y = 24 })
+    Set-Content -Path $settingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
+    Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value "`"$script:dock`""
     $run = Start-Dock $script:dock
+    $uuid = Get-ShownUuid
     Set-Mode 'ok'
     $ms = Invoke-Uninstall
     $run = $null
     Assert-OneRequest 'deactivate' 'uninstall'
     $state = Read-State
     Assert ($state.key -eq $key -and -not $state.token -and $state.uninstalled -eq $true) "the spot is free and the key is kept ($ms ms)"
+    $left = @(Get-ChildItem $webProfile -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($webProfile.Length + 1) })
+    $others = @($left | Where-Object { -not $_.StartsWith('EBWebView\Default\Local Storage\') })
+    Assert ($left.Count -gt $others.Count) "what the widgets hold is kept ($($left.Count - $others.Count) files)"
+    Assert ($others.Count -eq 0) "nothing else of the web profile is (left: $(($others | Select-Object -First 5) -join ', '))"
+    Assert (-not (Test-StartsWithWindows)) 'Windows no longer starts it'
 
     Write-Host '== uninstall while the site never answers'
     Install-Bench
     $run = Start-Dock $script:dock
+    $again = Get-ShownUuid
+    Assert ($again -eq $uuid) "reinstalled: the widget is in its place with what it held ($again, was $uuid)"
+    Assert (Test-StartsWithWindows) 'reinstalled: it starts with Windows again'
+    # Turned off by the user in Windows since: the next reinstall leaves it off.
+    if (-not (Test-Path $approvedKey)) { New-Item -Path $approvedKey -Force | Out-Null }
+    Set-ItemProperty -Path $approvedKey -Name 'Kaleo Dock' -Type Binary -Value ([byte[]](3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
     Set-Mode 'silent'
     $slow = Invoke-Uninstall
     $run = $null
@@ -192,6 +232,7 @@ try {
 
     Write-Host '== the trial reminder on day 5'
     Set-Mode 'ok'
+    Assert (-not (Test-StartsWithWindows)) 'a start with Windows that was turned off stays off after a reinstall'
     Write-State @{ trialStartedMs = (Get-Started 4.5) }
     $since = Get-LogLength
     $run = Start-Dock $script:dock

@@ -151,14 +151,17 @@ one release of their own, separate from the installer's releases:
 
 - A wallpaper downloads when the user picks it, and only that one. Opening
   the page or a set downloads nothing: the small pictures are on the PC.
+- One the user picked and that is gone from the PC, as after an uninstall
+  and a new install, downloads again when its Scene is on: one try each time
+  the app starts. The Scene's 01 shows until then.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
 - A file whose size or SHA-256 doesn't match is deleted and not shown: it
   is checked as it lands, and again each time before it is set. The page
-  then has it as not downloaded, and a click downloads it again. Kaleo
-  checks and deletes only in that folder, never in the user's.
+  then has it as not downloaded, and it downloads again as above, or with a
+  click. Kaleo checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 
