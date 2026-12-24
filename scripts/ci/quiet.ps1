@@ -90,6 +90,17 @@ function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
 # The bench build, which makes Kaleo's own change on cue.
 $script:BenchDock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $script:AutoCue = 'renderer-limit,quiet-auto'
+# "Keep it on" in a Smart moment's toast, by the bench cue: Do Not Disturb
+# on as the user's own wish.
+function Send-QuietKeep {
+    $name = 'Local\KaleoBench.QuietKeep'
+    $script:cue = $null
+    Wait-Until -TimeoutMs 5000 -What "the bench cue $name" -Condition {
+        try { $script:cue = [Threading.EventWaitHandle]::OpenExisting($name); $true } catch { $false }
+    } | Out-Null
+    try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
+    Write-Host '  the user keeps Do Not Disturb on (bench cue)'
+}
 function Send-QuietCue([bool]$On) {
     $name = if ($On) { 'Local\KaleoBench.QuietAuto.On' } else { 'Local\KaleoBench.QuietAuto.Off' }
     $script:cue = $null
@@ -410,6 +421,26 @@ if (-not $Stall) {
         [KaleoCi.Quiet]::Set($Off)
     }
 
+    # KD-108: "Keep it on" in a Smart moment's toast. Kaleo's own on is
+    # already what Windows shows, so there is nothing to switch, but it is
+    # the user's from then on: the journal says so and Quit leaves it on.
+    # The cue makes the call the toast's button makes.
+    Record 'Do Not Disturb: Kaleo''s own on, then Keep it on, stays on after Quit' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock $script:BenchDock $script:AutoCue
+        Send-QuietCue $true
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Assert ((Get-QuietOrigin) -eq 'auto') "the journal should say auto (says $(Get-QuietOrigin))"
+        Send-QuietKeep
+        Wait-Quiet 'the journal says it is the user''s' 10000 { (Get-QuietOrigin) -eq 'manual' }
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "Keep it on switches nothing (has $([KaleoCi.Quiet]::Get()))"
+        & $script:Quit $run
+        Wait-Quiet 'the journal gone after Quit' 20000 { (Get-QuietJournal) -eq 'missing' }
+        Start-Sleep -Seconds 2
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "what the user kept should stay on; a put-back would have turned it off (has $([KaleoCi.Quiet]::Get()))"
+        [KaleoCi.Quiet]::Set($Off)
+    }
+
     # The same with Windows' own switch: the dock reads each change Windows
     # reports and journals it as the user's, even one that ends on the very
     # profile Kaleo had set.
@@ -705,6 +736,38 @@ if ($Stall -eq 'quit') {
         Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should stay (has $([KaleoCi.Quiet]::Get()))"
         $log = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $log) { Get-Content $log -Tail 4 | ForEach-Object { Write-Host "  watchdog: $_" } }
+    }
+    # The taskbar comes back first on every way out (owner's rule, KD Tester
+    # on #194): a quit while Windows doesn't answer Do not disturb gives the
+    # taskbar back at once, and only then waits for the put-back, at most
+    # 2 s. Before, the put-back came first and held the taskbar 2 s or more.
+    Record 'Do Not Disturb: a quit during a 30 s stall gives the taskbar back first' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock $script:BenchDock $script:AutoCue
+        Send-QuietCue $true
+        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        Wait-Until -TimeoutMs 10000 -What 'the taskbar hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($tray) } | Out-Null
+        $until = Start-QuietStall 30
+        $at = Get-LogLength
+        $null = $run.Process.Handle
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        Start-Process -FilePath $run.Exe -ArgumentList '--quit' -NoNewWindow
+        Wait-Until -TimeoutMs 10000 -What 'the taskbar back' -Condition { [KaleoCi.Native]::IsWindowVisible($tray) } | Out-Null
+        $backMs = $timer.ElapsedMilliseconds
+        Wait-Until -TimeoutMs 15000 -What 'dock exit' -Condition { $run.Process.HasExited } | Out-Null
+        $quitMs = $timer.ElapsedMilliseconds
+        Write-Host "  the taskbar was back $backMs ms after the quit; the dock ended at $quitMs ms"
+        Assert ($run.Process.ExitCode -eq 0) ('Quit ended the dock with 0x{0:x8}, not 0' -f $run.Process.ExitCode)
+        $log = Read-LogSince $at
+        $taskbar = $log.IndexOf('exit: the taskbar')
+        $rest = $log.IndexOf('exit: Do not disturb and the wallpaper')
+        Assert ($taskbar -ge 0 -and $rest -gt $taskbar) "the exit should give the taskbar back before Do not disturb (taskbar at $taskbar, the rest at $rest)"
+        Assert ($backMs -lt 1500) "the taskbar came back $backMs ms after the quit, with only Do not disturb slow"
+        Assert ($quitMs -lt 6000) "quit took $quitMs ms with Windows stalled"
+        Wait-Until -TimeoutMs ([int]($until - (Get-UnixMs)) + 30000) -What "the user's off back after the stall" -Condition {
+            ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+        } | Out-Null
     }
     # Started again straight after that Quit, Windows still stalled: the
     # dock starts at once (the put-back waiting on Windows used to keep the

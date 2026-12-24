@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::kept::{Content, Kept};
+use super::kept::{self, Content, Kept};
 use super::ring;
 
 /// Less than this is skipping through, not listening.
@@ -90,7 +90,9 @@ impl On {
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Log {
+    #[serde(deserialize_with = "kept::each")]
     entries: Vec<Entry>,
+    #[serde(deserialize_with = "kept::each")]
     times: Vec<(i64, i64)>,
     #[serde(skip)]
     on: Option<On>,
@@ -267,6 +269,17 @@ mod tests {
             .iter()
             .map(|one| one.title.as_str())
             .collect()
+    }
+
+    #[test]
+    fn an_unknown_value_costs_only_itself() {
+        let text = br#"{"entries": [
+            {"title": "A", "artist": "B", "app": "C", "art": null, "icon": null, "at": 1},
+            {"title": 5}
+        ], "times": [[1, 2], "x", [3, 4]]}"#;
+        let log: Log = Content::read(text).unwrap_or_default();
+        assert_eq!(log.entries.len(), 1);
+        assert_eq!(log.times, [(1, 2), (3, 4)]);
     }
 
     #[test]

@@ -897,6 +897,8 @@ export function sampleDock(
       }),
     onWidgets: unheard,
     openMenu: () => Promise.resolve(),
+    openMoreWidgets: () => Promise.resolve(null),
+    reportMoreWidgets: () => Promise.resolve(),
     readMemory: sampleCore.readMemory,
     readCpu: sampleCore.readCpu,
     readBattery: sampleCore.readBattery,

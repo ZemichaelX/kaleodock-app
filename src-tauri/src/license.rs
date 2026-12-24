@@ -7,7 +7,9 @@
 //! dock doesn't start: the Windows taskbar stays, and only the license
 //! window shows until a key is activated. A key is activated once with the
 //! site, then checked offline against the signed token it sent, and again
-//! with the site at least daily while the PC is online.
+//! with the site at least daily while the PC is online. What each answer
+//! does to the license is [`kaleo_core::license::held`]'s: only `revoked`,
+//! or this PC taken off its key, ends one.
 //!
 //! What goes online, and only to the site's license API: the key and an
 //! anonymous device ID, when the user activates or frees a key, and for
@@ -40,11 +42,13 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+use kaleo_core::license::held::{
+    Freed, Gone, Held, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed, prepare,
+};
 use kaleo_core::license::store::{Found, Store};
-use kaleo_core::license::{self, Answer, Claims, Devices, Env, Fresh, Refusal, Standing};
+use kaleo_core::license::{self, Answer, Devices, Env, Refusal, Standing};
 use kaleo_core::notifications::{Action, Source};
 use kaleo_core::win::{apps::shell, cover, dpapi, http, machine, monitor, popup};
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
 use tauri_specta::Event;
 use tracing::{info, warn};
@@ -73,14 +77,6 @@ const USER_AGENT: &str = concat!(
 /// height comes from the page once it has drawn.
 const WIDTH: f64 = 440.0;
 const RADIUS: f64 = 24.0;
-/// After a daily check that left no usable token, the next try.
-const RETRY: Duration = Duration::from_hours(1);
-/// With the dock held back for a saved key, how often the site is asked
-/// again while the license window is open: a network that comes back, or a
-/// clock put right, is noticed within this. It is also the pause after any
-/// answer that leaves no usable token, so the site is never asked without
-/// one.
-const RECHECK: Duration = Duration::from_secs(30);
 /// After a save that failed, the next try. The site isn't asked again.
 const SAVE_AGAIN: Duration = Duration::from_secs(30);
 /// How long a saved state that can't be read gets at the start, before the
@@ -90,9 +86,6 @@ const READ_PATIENCE: Duration = Duration::from_secs(3);
 const RELEASE_READ_PATIENCE: Duration = Duration::from_millis(500);
 /// With neither file readable, how often they are tried again.
 const READ_AGAIN: Duration = Duration::from_mins(1);
-/// The longest the watcher sleeps: a PC that slept wakes it this late at
-/// most, since its timer doesn't count the sleep.
-const LONGEST_WAIT_MS: i64 = 60 * 60_000;
 /// How long the uninstaller waits for the site to free this PC's spot.
 const RELEASE_WITHIN: Duration = Duration::from_secs(4);
 /// How long a reinstalled app whose trial is over waits for its spot back
@@ -106,50 +99,9 @@ const REMIND_AGAIN: Duration = Duration::from_mins(10);
 const REMIND_BUY: &str = "buy";
 const REMIND_KEY: &str = "key";
 
-/// `license.json` in the app's data folder.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
-struct Stored {
-    trial_started_ms: Option<i64>,
-    key: Option<String>,
-    token: Option<String>,
-    /// The site's last answer to a check, ms since 1970.
-    checked_ms: Option<i64>,
-    /// Only where Windows' machine GUID can't be read: a device ID made
-    /// once on this PC.
-    device: Option<String>,
-    /// The latest time seen, ms since 1970: this PC's clock at its
-    /// latest, or the site's time after a good check.
-    high_water_ms: Option<i64>,
-    /// How many PCs the key is on, as the site last said.
-    devices: Option<Devices>,
-    /// The app was uninstalled with this key and its spot was, or may have
-    /// been, freed: the next start takes the spot back.
-    uninstalled: bool,
-    /// The site said this PC was taken off its key, and the key was
-    /// forgotten here: the license window says so until a key is typed.
-    taken_off: bool,
-    /// The trial day its last reminder showed on.
-    reminded_day: Option<u32>,
-}
-
 struct State {
-    stored: Stored,
-    device: String,
-    public_key: Option<[u8; 32]>,
+    held: Held,
     api: String,
-    /// The dock didn't start: the trial ended with no key, or a saved
-    /// key's token ran out and the site hasn't confirmed the key yet.
-    gated: bool,
-    /// Gated for a saved key to check: the dock starts by itself once the
-    /// site confirms it.
-    rechecking: bool,
-    /// The last answer (or silence) that left no usable token. Time that
-    /// passed, never this PC's clock: a clock put right must not stop the
-    /// tries.
-    tried: Option<Instant>,
-    /// What is in the way since then, for the license window.
-    trouble: Option<LicenseTrouble>,
     /// The state isn't in the file: when the last save failed.
     unsaved: Option<Instant>,
     /// Neither file can be read: when they were last tried. A trial runs
@@ -198,7 +150,7 @@ fn save(state: &mut State) -> bool {
     if state.unread.is_some() {
         return false;
     }
-    match store().write(&state.stored) {
+    match store().write(&state.held.stored) {
         Ok(()) => {
             if state.unsaved.take().is_some() {
                 info!("license: saved at last");
@@ -217,9 +169,9 @@ fn save(state: &mut State) -> bool {
 fn in_file(state: &State) -> bool {
     match read(Duration::ZERO) {
         Found::Saved { state: found, .. } => {
-            found.key == state.stored.key
-                && found.token == state.stored.token
-                && found.trial_started_ms == state.stored.trial_started_ms
+            found.key == state.held.stored.key
+                && found.token == state.held.stored.token
+                && found.trial_started_ms == state.held.stored.trial_started_ms
         }
         Found::Nothing | Found::Unreadable => false,
     }
@@ -229,7 +181,7 @@ fn in_file(state: &State) -> bool {
 /// has to be told ([`license::TRIAL_OVER_ARG`]). Never with a key here or in
 /// a file: that is only safe to restart with once it is saved.
 fn from_memory(state: &State) -> bool {
-    state.stored.key.is_none() && !matches!(read(Duration::ZERO), Found::Saved { .. })
+    state.held.stored.key.is_none() && !matches!(read(Duration::ZERO), Found::Saved { .. })
 }
 
 /// What is left of `pause` since `at`, in ms; 0 when it is over or never
@@ -238,6 +190,15 @@ fn left(at: Option<Instant>, pause: Duration) -> i64 {
     at.map_or(0, |at| {
         i64::try_from(pause.saturating_sub(at.elapsed()).as_millis()).unwrap_or(i64::MAX)
     })
+}
+
+/// This PC's clock, and the time since the first call here.
+fn now() -> Now {
+    static UP: OnceLock<Instant> = OnceLock::new();
+    Now {
+        ms: now_ms(),
+        up: UP.get_or_init(Instant::now).elapsed(),
+    }
 }
 
 /// The key that checks the site's tokens. The owner supplies it at build
@@ -273,72 +234,18 @@ fn api() -> String {
     API.to_owned()
 }
 
-/// The time to judge the trial and the token by (`license::judged_now`).
-fn judged(state: &State, now: i64) -> i64 {
-    license::judged_now(now, state.stored.high_water_ms)
-}
-
 /// Moves the latest time seen up to `now`; saves when it moved. A save
 /// that already waits for its next try takes it along.
 fn observe(state: &mut State, now: i64) {
-    let high = license::raise_high_water(state.stored.high_water_ms, now);
-    if state.stored.high_water_ms != Some(high) {
-        state.stored.high_water_ms = Some(high);
-        if state.unsaved.is_none() {
-            save(state);
-        }
+    if state.held.observe(now) && state.unsaved.is_none() {
+        save(state);
     }
 }
 
-fn verify(state: &State, token: &str, at: i64) -> Option<Claims> {
-    let public_key = state.public_key.as_ref()?;
-    license::verify(token, public_key, &state.device, ENV, at / 1000).ok()
-}
-
-fn claims(state: &State, now: i64) -> Option<Claims> {
-    verify(state, state.stored.token.as_deref()?, judged(state, now))
-}
-
-fn standing(state: &State, now: i64) -> Standing {
-    let at = judged(state, now);
-    license::standing_with_key(
-        claims(state, now).is_some(),
-        state.stored.key.is_some(),
-        license::trial_start(state.stored.trial_started_ms, at),
-        at,
-    )
-}
-
-/// Brings a state that was read, or a new one, up to `now`: the latest
-/// time seen, the trial's start and this PC's device ID. Returns the
-/// device ID, and whether the state changed.
-fn prepare(stored: &mut Stored, now: i64) -> (String, bool) {
-    let before = stored.clone();
-    stored.high_water_ms = Some(license::raise_high_water(stored.high_water_ms, now));
-    let start = license::trial_start(
-        stored.trial_started_ms,
-        license::judged_now(now, stored.high_water_ms),
-    );
-    match stored.trial_started_ms {
-        None => info!("license: the free trial starts today"),
-        Some(saved) if saved != start => {
-            warn!("license: the trial's start was in the future; it counts from now");
-        }
-        Some(_) => {}
-    }
-    stored.trial_started_ms = Some(start);
-    let device = if let Some(guid) = machine::guid() {
-        license::device_id(&guid)
-    } else if let Some(device) = stored.device.clone() {
-        device
-    } else {
-        let device = license::device_id(&format!("{now}/{}", std::process::id()));
-        stored.device = Some(device.clone());
-        warn!("license: no machine GUID; this PC has a device ID of its own");
-        device
-    };
-    let changed = *stored != before;
-    (device, changed)
+/// [`prepare`], with this PC's machine GUID.
+fn prepared(stored: &mut Stored, now: i64) -> (String, bool) {
+    let made = format!("{now}/{}", std::process::id());
+    prepare(stored, now, machine::guid().as_deref(), &made)
 }
 
 /// Reads the trial and the key, and starts the trial on the first launch.
@@ -363,7 +270,7 @@ pub fn load() -> bool {
             (unsaved(), false, Some(Instant::now()))
         }
     };
-    let (device, changed) = prepare(&mut stored, now);
+    let (device, changed) = prepared(&mut stored, now);
     let public_key = public_key();
     if public_key.is_none() {
         warn!("license: this build has no public key, so it can't activate a key");
@@ -372,14 +279,8 @@ pub fn load() -> bool {
         info!("license: a build for testing; it takes sandbox tokens only, never live ones");
     }
     let mut state = State {
-        stored,
-        device,
-        public_key,
+        held: Held::new(stored, device, public_key, ENV),
         api: api(),
-        gated: false,
-        rechecking: false,
-        tried: None,
-        trouble: None,
         unsaved: None,
         unread,
         remind: (Instant::now(), REMIND_AFTER_START),
@@ -387,14 +288,13 @@ pub fn load() -> bool {
     if rewrite || changed {
         save(&mut state);
     }
-    let mut standing = standing(&state, now);
-    state.gated = matches!(standing, Standing::TrialEnded | Standing::KeyToCheck);
-    state.rechecking = standing == Standing::KeyToCheck;
+    let mut standing = state.held.gate(now);
     let back = state
+        .held
         .stored
         .key
         .clone()
-        .filter(|_| state.gated && state.stored.uninstalled);
+        .filter(|_| state.held.gated && state.held.stored.uninstalled);
     let _ = STATE.set(Mutex::new(state));
     if let Some(key) = back {
         standing = taken_back(key).unwrap_or(standing);
@@ -432,16 +332,13 @@ fn taken_back(key: String) -> Option<Standing> {
         warn!("license: the site didn't give this PC's spot back in time");
     }
     let mut state = state()?;
-    let standing = standing(&state, now_ms());
-    state.gated = matches!(standing, Standing::TrialEnded | Standing::KeyToCheck);
-    state.rechecking = standing == Standing::KeyToCheck;
-    Some(standing)
+    Some(state.held.gate(now_ms()))
 }
 
 /// Whether the dock stays off: the trial ended with no key, or a saved
 /// key waits for the site.
 pub fn gated() -> bool {
-    state().is_some_and(|state| state.gated)
+    state().is_some_and(|state| state.held.gated)
 }
 
 /// Keeps the app's handle and starts the watcher: with the dock running
@@ -471,7 +368,7 @@ pub fn start(app: &AppHandle) -> bool {
 pub fn menu_label() -> &'static str {
     if state().is_some_and(|state| {
         matches!(
-            standing(&state, now_ms()),
+            state.held.standing(now_ms()),
             Standing::Licensed | Standing::KeyToCheck
         )
     }) {
@@ -496,26 +393,33 @@ fn mask(key: &str) -> String {
 }
 
 fn view_of(state: &State, now: i64) -> LicenseView {
-    let held = claims(state, now);
-    let (standing, day, days_left) = match standing(state, now) {
+    let claims = state.held.claims(now);
+    let (standing, day, days_left) = match state.held.standing(now) {
         Standing::Licensed => (LicenseStanding::Licensed, 0, 0),
         Standing::Trial { day, days_left, .. } => (LicenseStanding::Trial, day, days_left),
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
         Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
-    let shown_key = held.is_some() || standing == LicenseStanding::Check;
+    let shown_key = claims.is_some() || standing == LicenseStanding::Check;
     LicenseView {
         standing,
         day,
         days_left,
-        key_hint: state.stored.key.as_deref().filter(|_| shown_key).map(mask),
-        max: held.map_or(0, |claims| claims.max),
-        devices: state.stored.devices.map(|devices| LicenseDevices {
+        key_hint: state
+            .held
+            .stored
+            .key
+            .as_deref()
+            .filter(|_| shown_key)
+            .map(mask),
+        max: claims.map_or(0, |claims| claims.max),
+        devices: state.held.stored.devices.map(|devices| LicenseDevices {
             used: devices.used,
             max: devices.max,
         }),
-        gated: state.gated,
+        gated: state.held.gated,
         trouble: trouble(state),
+        paid: state.held.paid() || state.unread.is_some(),
     }
 }
 
@@ -524,13 +428,22 @@ fn trouble(state: &State) -> Option<LicenseTrouble> {
     if state.unread.is_some() {
         return Some(LicenseTrouble::Unreadable);
     }
-    if state.stored.key.is_none() {
-        return state.stored.taken_off.then_some(LicenseTrouble::TakenOff);
+    if state.held.stored.key.is_none() {
+        return state.held.stored.gone.map(|gone| match gone {
+            Gone::TakenOff => LicenseTrouble::TakenOff,
+            Gone::Revoked => LicenseTrouble::Revoked,
+            Gone::Released => LicenseTrouble::Released,
+        });
     }
     if state.unsaved.is_some() {
         return Some(LicenseTrouble::NotSaved);
     }
-    state.trouble
+    state.held.trouble.map(|trouble| match trouble {
+        Trouble::Offline => LicenseTrouble::Offline,
+        Trouble::ClockWrong => LicenseTrouble::ClockWrong,
+        Trouble::DeviceLimit => LicenseTrouble::DeviceLimit,
+        Trouble::Unconfirmed => LicenseTrouble::Unconfirmed,
+    })
 }
 
 pub fn view() -> LicenseView {
@@ -546,55 +459,24 @@ fn tell() {
     }
 }
 
-/// What the site said to one request.
-struct Reply {
-    answer: Answer,
-    /// How many PCs the key is on, when the site said.
-    devices: Option<Devices>,
-    /// The site's time, from its `Date` header, ms since 1970.
-    server_ms: Option<i64>,
-}
-
 /// Sends `key` and the device ID to the site's `action`.
 fn ask(action: &str, key: &str) -> Option<Reply> {
     let (api, device) = {
         let state = state()?;
-        (state.api.clone(), state.device.clone())
+        (state.api.clone(), state.held.device.clone())
     };
     let url = format!("{api}{action}");
     match http::post_json(&url, USER_AGENT, &license::request_body(key, &device)) {
-        Ok(response) => Some(Reply {
-            answer: license::answer(response.status, &response.body),
-            devices: license::devices(&response.body),
-            server_ms: response.date.as_deref().and_then(license::http_date_ms),
-        }),
+        Ok(response) => Some(Reply::read(
+            response.status,
+            &response.body,
+            response.date.as_deref(),
+        )),
         Err(err) => {
             warn!(%err, action, "license: the site wasn't reached");
             None
         }
     }
-}
-
-/// Judges a token the site just sent. A good token's site time becomes the
-/// latest time seen, even if it is earlier: a clock that was once set far
-/// ahead can't lock the PC for good.
-fn take_token(state: &mut State, token: &str, server_ms: Option<i64>, now: i64) -> Fresh {
-    let Some(public_key) = state.public_key.as_ref() else {
-        return Fresh::Bad(license::TokenError::Signature);
-    };
-    let high = state.stored.high_water_ms;
-    let fresh = license::judge_fresh(token, public_key, &state.device, ENV, now, high, server_ms);
-    if matches!(fresh, Fresh::Good(_)) && server_ms.is_some() {
-        state.stored.high_water_ms = server_ms;
-    }
-    fresh
-}
-
-/// An answer, or none, that left no usable token: the next try waits, and
-/// the license window says what is in the way.
-fn stuck(state: &mut State, trouble: Option<LicenseTrouble>) {
-    state.tried = Some(Instant::now());
-    state.trouble = trouble;
 }
 
 fn refused(refusal: Refusal) -> ActivateOutcome {
@@ -620,7 +502,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
         info!("license: that isn't a key");
         return ActivateOutcome::WrongKey;
     };
-    if state().is_none_or(|state| state.public_key.is_none()) {
+    if state().is_none_or(|state| state.held.public_key.is_none()) {
         warn!("license: this build can't check a key");
         return ActivateOutcome::Offline;
     }
@@ -638,7 +520,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
             if reply.devices.is_some()
                 && let Some(mut state) = state()
             {
-                state.stored.devices = reply.devices;
+                state.held.stored.devices = reply.devices;
                 save(&mut state);
                 drop(state);
                 tell();
@@ -665,30 +547,13 @@ fn keep(
     devices: Option<Devices>,
     server_ms: Option<i64>,
 ) -> ActivateOutcome {
-    let now = now_ms();
-    let fresh = take_token(state, &token, server_ms, now);
-    if let Fresh::Bad(err) = &fresh {
-        warn!(%err, "license: the site's token didn't check out");
-        return ActivateOutcome::WrongKey;
-    }
-    state.stored.key = Some(key);
-    state.stored.token = Some(token);
-    state.stored.devices = devices;
-    state.stored.uninstalled = false;
-    state.stored.taken_off = false;
+    let outcome = match state.held.typed(key, token, devices, server_ms, now()) {
+        Typed::Bad(_) => return ActivateOutcome::WrongKey,
+        Typed::Done(_) => ActivateOutcome::Done,
+        Typed::ClockWrong => ActivateOutcome::ClockWrong,
+    };
     // Typed by the user: from here on the files are this key's.
     state.unread = None;
-    let outcome = if let Fresh::Good(claims) = fresh {
-        info!(max = claims.max, "license: activated on this PC");
-        state.stored.checked_ms = Some(now);
-        state.tried = None;
-        state.trouble = None;
-        ActivateOutcome::Done
-    } else {
-        warn!("license: activated, but this PC's clock is wrong by the site's time");
-        stuck(state, Some(LicenseTrouble::ClockWrong));
-        ActivateOutcome::ClockWrong
-    };
     let saved = save(state);
     let outcome = if saved {
         outcome
@@ -696,7 +561,7 @@ fn keep(
         ActivateOutcome::NotSaved
     };
     // Done, the user presses "Start Kaleo Dock"; else it starts by itself.
-    state.rechecking = state.gated && outcome != ActivateOutcome::Done;
+    state.held.rechecking = state.held.gated && outcome != ActivateOutcome::Done;
     outcome
 }
 
@@ -704,17 +569,6 @@ fn wake() {
     if let Some(watcher) = WATCHER.get() {
         watcher.unpark();
     }
-}
-
-fn forget(state: &mut State, taken_off: bool) {
-    state.stored.key = None;
-    state.stored.token = None;
-    state.stored.checked_ms = None;
-    state.stored.uninstalled = false;
-    state.stored.taken_off = taken_off;
-    state.tried = None;
-    state.trouble = None;
-    save(state);
 }
 
 /// `kaleo-dock.exe --release-license`, run by the uninstaller once the dock
@@ -758,21 +612,17 @@ pub fn release_for_uninstall() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     match answered.recv_timeout(RELEASE_WITHIN) {
-        Ok(Ok(response)) => match license::answer(response.status, &response.body) {
-            Answer::Token(_) | Answer::Done => {
-                stored.token = None;
-                stored.checked_ms = None;
-                stored.devices = license::devices(&response.body);
-                keep(&stored);
-                info!("license: uninstalling; this PC's spot was freed");
-            }
-            Answer::Refused(refusal) => {
-                info!(
-                    ?refusal,
-                    "license: uninstalling, and the site freed no spot"
-                );
-            }
-        },
+        Ok(Ok(response)) if license::released(response.status, &response.body) => {
+            stored.token = None;
+            stored.checked_ms = None;
+            stored.devices = license::devices(&response.body);
+            keep(&stored);
+            info!("license: uninstalling; this PC's spot was freed");
+        }
+        Ok(Ok(response)) => info!(
+            status = response.status,
+            "license: uninstalling, and the site didn't say that it freed this PC's spot"
+        ),
         Ok(Err(err)) => warn!(%err, "license: uninstalling, and the site wasn't reached"),
         Err(_) => warn!("license: uninstalling, and the site didn't answer in time"),
     }
@@ -780,49 +630,45 @@ pub fn release_for_uninstall() -> ExitCode {
 }
 
 /// "Release this PC": the site takes this PC off the key, and the key is
-/// forgotten here. If the site can't say so now, the key stays.
+/// forgotten here. Unless the site clearly says so, the key stays.
 pub fn free() -> FreeOutcome {
-    let Some(key) = state().and_then(|state| state.stored.key.clone()) else {
+    let Some(key) = state().and_then(|state| state.held.stored.key.clone()) else {
         return FreeOutcome::Done;
     };
-    let Some(reply) = ask("deactivate", &key) else {
+    let reply = ask("deactivate", &key);
+    let Some(mut state) = state() else {
         return FreeOutcome::Offline;
     };
-    match reply.answer {
-        Answer::Token(_) | Answer::Done => {}
-        // The site doesn't have this PC on the key: nothing to free there.
-        Answer::Refused(refusal) if refusal.ends_license() => {}
-        Answer::Refused(refusal) => {
-            info!(?refusal, "license: the site didn't free this PC");
-            return if refusal.from_elsewhere() {
-                FreeOutcome::Offline
-            } else {
-                FreeOutcome::Busy
-            };
+    let freed = state.held.free(&key, reply);
+    if freed == Freed::Done {
+        save(&mut state);
+    }
+    drop(state);
+    match freed {
+        Freed::Done => {
+            tell();
+            wake();
+            FreeOutcome::Done
         }
+        Freed::Offline => FreeOutcome::Offline,
+        Freed::Busy => FreeOutcome::Busy,
+        Freed::Unconfirmed => FreeOutcome::Unconfirmed,
     }
-    if let Some(mut state) = state() {
-        // What's left on the key, to show once this PC is off it.
-        state.stored.devices = reply.devices;
-        forget(&mut state, false);
-    }
-    info!("license: this PC was freed from the key");
-    tell();
-    wake();
-    FreeOutcome::Done
 }
 
 /// The daily check of a held key, and the check of a saved key whose
-/// token can't be used. The key goes only when the site revoked it, doesn't
-/// know it, or took this PC off it; then the user types a key to come back.
+/// token can't be used. The key goes only when the site revoked it or took
+/// this PC off it; then the user types a key to come back.
 /// Only a key our own uninstaller marked is activated again by itself: that
 /// takes back the spot the uninstall freed. After any other answer, or
 /// none, the key stays and the site is asked again later.
 fn check(key: &str) {
-    let back = state().is_some_and(|state| state.stored.uninstalled);
+    let back = state().is_some_and(|state| state.held.stored.uninstalled);
     let reply = ask(if back { "activate" } else { "validate" }, key);
-    if let Some(mut state) = state() {
-        settle(&mut state, key, back, reply, now_ms());
+    if let Some(mut state) = state()
+        && state.held.settle(key, back, reply, now()) == Settled::Save
+    {
+        save(&mut state);
     }
     tell();
 }
@@ -831,8 +677,8 @@ fn check(key: &str) {
 pub fn check_now() {
     let key = state().and_then(|mut state| {
         // The watcher doesn't ask too in the meantime.
-        state.tried = Some(Instant::now());
-        state.stored.key.clone()
+        state.held.tried = Some(now().up);
+        state.held.stored.key.clone()
     });
     if let Some(key) = key {
         check(&key);
@@ -840,96 +686,19 @@ pub fn check_now() {
     wake();
 }
 
-/// Takes the site's answer to a check of `key`. Every answer that leaves
-/// no usable token goes through [`stuck`], so the next one waits.
-fn settle(state: &mut State, key: &str, back: bool, reply: Option<Reply>, now: i64) {
-    if state.stored.key.as_deref() != Some(key) {
-        info!("license: another key was typed meanwhile; this answer doesn't count");
-        return;
-    }
-    let Some(reply) = reply else {
-        stuck(state, Some(LicenseTrouble::Offline));
-        return;
-    };
-    state.stored.devices = reply.devices.or(state.stored.devices);
-    match reply.answer {
-        Answer::Refused(Refusal::NotActivated) if !back => {
-            info!("license: this PC was taken off the key; the key is forgotten here");
-            forget(state, true);
-        }
-        Answer::Refused(refusal @ (Refusal::Revoked | Refusal::InvalidKey)) => {
-            info!(?refusal, "license: the site turned the key off");
-            state.stored.devices = reply.devices;
-            forget(state, false);
-        }
-        Answer::Refused(refusal) => {
-            info!(
-                ?refusal,
-                "license: the site didn't confirm the key; asking again later"
-            );
-            let full = refusal == Refusal::DeviceLimit;
-            stuck(state, full.then_some(LicenseTrouble::DeviceLimit));
-        }
-        Answer::Token(token) => match take_token(state, &token, reply.server_ms, now) {
-            Fresh::Good(_) => {
-                if back {
-                    info!("license: reinstalled; this PC has its spot back");
-                }
-                state.stored.token = Some(token);
-                state.stored.uninstalled = false;
-                confirmed(state, now);
-            }
-            Fresh::ClockWrong => {
-                warn!("license: this PC's clock is wrong by the site's time; asking again later");
-                stuck(state, Some(LicenseTrouble::ClockWrong));
-            }
-            Fresh::Bad(err) => {
-                warn!(%err, "license: the site's new token didn't check out; asking again later");
-                stuck(state, None);
-            }
-        },
-        // An activation always comes with a token, and a check without one
-        // is worth no more than the token already here.
-        Answer::Done if !back && claims(state, now).is_some() => confirmed(state, now),
-        Answer::Done => {
-            warn!("license: the site sent no token; asking again later");
-            stuck(state, None);
-        }
-    }
-}
-
-fn confirmed(state: &mut State, now: i64) {
-    state.stored.checked_ms = Some(now);
-    state.tried = None;
-    state.trouble = None;
-    save(state);
-}
-
-/// What the watcher does next, and how long it waits first.
-enum Next {
-    Check(String),
-    /// The trial's reminder, on its day `day`.
-    Remind {
-        day: u32,
-        days_left: u32,
-    },
-    End,
-    /// The same for a trial that no file knows.
-    EndFromMemory,
-    /// A saved key the dock was held back for checked out.
-    StartDock,
-    Wait(i64),
-}
-
 /// What to do next. A new copy of the app reads its license from the file,
 /// so none starts before the file has it: until then this waits for the
 /// next save, or it would restart for ever.
-fn next(now: i64) -> Next {
+fn next(now: Now) -> Next {
     let Some(mut state) = state() else {
         return Next::Wait(LONGEST_WAIT_MS);
     };
     let state = &mut *state;
-    let next = match plan(state, now) {
+    let next = match state.held.plan(
+        now,
+        state.unread.is_some(),
+        left(Some(state.remind.0), state.remind.1),
+    ) {
         restart @ (Next::End | Next::StartDock) => {
             if in_file(state) || (state.unsaved.is_none() && save(state)) {
                 return restart;
@@ -971,11 +740,11 @@ fn upkeep(now: i64) -> bool {
                 info!("license: the saved state can be read again");
                 state.unread = None;
                 if let Found::Saved { state: stored, .. } = found {
-                    state.stored = stored;
-                    state.device = prepare(&mut state.stored, now).0;
+                    state.held.stored = stored;
+                    state.held.device = prepared(&mut state.held.stored, now).0;
                     // With the dock off, it starts by itself if this license
                     // allows it.
-                    state.rechecking = state.gated;
+                    state.held.rechecking = state.held.gated;
                 }
                 save(state);
             }
@@ -986,93 +755,6 @@ fn upkeep(now: i64) -> bool {
         save(state);
     }
     view_of(state, now) != before
-}
-
-fn plan(state: &State, now: i64) -> Next {
-    let key = state.stored.key.clone();
-    let retry = left(state.tried, RETRY);
-    match standing(state, now) {
-        // With the dock off, the window waits for a key.
-        Standing::TrialEnded if state.gated => Next::Wait(LONGEST_WAIT_MS),
-        Standing::TrialEnded => Next::End,
-        Standing::KeyToCheck => match key {
-            Some(key) => plan_key_check(key, state.gated, state.tried.map(|tried| tried.elapsed())),
-            None => Next::Wait(LONGEST_WAIT_MS),
-        },
-        // A trial: the files can be read again, and theirs still runs.
-        Standing::Trial { .. } | Standing::Licensed if state.gated && state.rechecking => {
-            Next::StartDock
-        }
-        Standing::Trial {
-            day,
-            days_left,
-            ends_ms,
-        } => {
-            let at = judged(state, now);
-            let ends = ends_ms - at;
-            // A saved key whose token can't be used is checked during the
-            // trial too, so it never runs into the trial's end.
-            if let Some(key) = key {
-                return if retry > 0 {
-                    Next::Wait(ends.min(retry))
-                } else {
-                    Next::Check(key)
-                };
-            }
-            // With the files unreadable these are no known trial's days: the
-            // key in them may be a paid one.
-            if state.unread.is_none() && license::reminder_due(day, state.stored.reminded_day) {
-                let (since, pause) = state.remind;
-                return match left(Some(since), pause) {
-                    0 => Next::Remind { day, days_left },
-                    wait => Next::Wait(wait.min(ends)),
-                };
-            }
-            let start = license::trial_start(state.stored.trial_started_ms, at);
-            Next::Wait(
-                license::next_reminder_ms(start, day).map_or(ends, |next| (next - at).min(ends)),
-            )
-        }
-        Standing::Licensed => {
-            let due =
-                state.stored.uninstalled || license::revalidate_due(state.stored.checked_ms, now);
-            let Some(key) = key else {
-                return Next::Wait(LONGEST_WAIT_MS);
-            };
-            if due && retry == 0 {
-                return Next::Check(key);
-            }
-            // Never sooner than a retry: a check that can't be made yet
-            // must not spin the watcher.
-            let check = if due {
-                retry
-            } else {
-                state.stored.checked_ms.unwrap_or(now) + license::REVALIDATE_MS - now
-            };
-            let expires = claims(state, now).map_or(i64::MAX, |claims| {
-                claims
-                    .exp
-                    .saturating_mul(1000)
-                    .saturating_sub(judged(state, now))
-            });
-            Next::Wait(check.min(expires))
-        }
-    }
-}
-
-/// A saved key whose token can't be used, `since_tried` the last answer
-/// that didn't help. Held back, the dock waits while the site is asked
-/// every [`RECHECK`]. Running, the site is asked once straight away; if
-/// that doesn't help, the app restarts into the license window, which
-/// keeps asking.
-fn plan_key_check(key: String, gated: bool, since_tried: Option<Duration>) -> Next {
-    match since_tried.map(|since| RECHECK.saturating_sub(since)) {
-        Some(left) if !left.is_zero() && gated => {
-            Next::Wait(i64::try_from(left.as_millis()).unwrap_or(LONGEST_WAIT_MS))
-        }
-        Some(left) if !left.is_zero() => Next::End,
-        _ => Next::Check(key),
-    }
 }
 
 /// Shows the trial's reminder as Kaleo's own toast (Figma "Trial toast"
@@ -1087,7 +769,9 @@ fn remind(day: u32, days_left: u32) {
         info!(day, "license: the trial's reminder waits for a better time");
         return;
     }
-    let (title, text) = license::reminder_words(days_left);
+    // A key was here once: the reminder asks for it, and sells nothing.
+    let paid = state().is_some_and(|state| state.held.paid());
+    let (title, text) = license::reminder_words(days_left, paid);
     let button = |label: &str, id: &str| Action {
         label: label.to_owned(),
         id: id.to_owned(),
@@ -1096,13 +780,17 @@ fn remind(day: u32, days_left: u32) {
         Source::Trial,
         &title,
         text,
-        vec![
-            button("Buy a license", REMIND_BUY),
-            button("Enter license key", REMIND_KEY),
-        ],
+        if paid {
+            vec![button("Enter license key", REMIND_KEY)]
+        } else {
+            vec![
+                button("Buy a license", REMIND_BUY),
+                button("Enter license key", REMIND_KEY),
+            ]
+        },
     );
     if let Some(mut state) = state() {
-        state.stored.reminded_day = Some(day);
+        state.held.stored.reminded_day = Some(day);
         save(&mut state);
     }
     info!(day, days_left, "license: the trial's reminder shows");
@@ -1127,7 +815,7 @@ fn watcher() {
         if upkeep(now_ms()) {
             tell();
         }
-        match next(now_ms()) {
+        match next(now()) {
             Next::Check(key) => check(&key),
             Next::StartDock => {
                 info!("license: the site confirmed the key; the dock starts");
@@ -1297,8 +985,7 @@ pub fn open_link(link: LicenseLink) {
 
 #[cfg(test)]
 mod tests {
-    use super::{ActivateOutcome, Duration, Next, RECHECK, RETRY, Refusal};
-    use super::{mask, plan_key_check, refused};
+    use super::{ActivateOutcome, Refusal, mask, refused};
 
     #[test]
     fn a_refused_key_gets_the_true_reason() {
@@ -1314,22 +1001,6 @@ mod tests {
         ] {
             assert_eq!(refused(refusal), outcome, "{refusal:?}");
         }
-    }
-
-    #[test]
-    fn a_key_to_check_is_asked_for_straight_away_then_again_while_held_back() {
-        let plan = |gated: bool, since: Option<Duration>| {
-            plan_key_check("KD-AAAA-BBBB-CCCC-DDDD".to_owned(), gated, since)
-        };
-        let ago = |seconds: u64| Some(Duration::from_secs(seconds));
-        assert!(matches!(plan(true, None), Next::Check(_)));
-        assert!(matches!(plan(true, ago(10)), Next::Wait(20_000)));
-        assert!(matches!(plan(true, Some(RECHECK)), Next::Check(_)));
-        // Running: asked once; if that didn't help, into the window.
-        assert!(matches!(plan(false, None), Next::Check(_)));
-        assert!(matches!(plan(false, ago(1)), Next::End));
-        // A failed daily check long ago doesn't skip the first try.
-        assert!(matches!(plan(false, Some(RETRY)), Next::Check(_)));
     }
 
     #[test]

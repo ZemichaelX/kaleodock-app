@@ -100,6 +100,58 @@ pub fn room_dip(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     f64::from(px.max(0)) / scale - ROOM_MARGIN_DIP
 }
 
+/// How far in from a widget's corner its menu opens from the keyboard, in
+/// DIP.
+const KEYBOARD_IN_DIP: f64 = 16.0;
+
+/// Where a menu of something on the desktop opens, and how large: its corner
+/// at `pointer`, as Windows' own menus do, or at the start of `owner` from
+/// the keyboard (`None`). To the other side where there is no room, and
+/// always whole within `area`. All in physical pixels, but `size_dip`.
+#[must_use]
+pub fn place_on_desk(
+    owner: Rect,
+    pointer: Option<(i32, i32)>,
+    area: Rect,
+    size_dip: (f64, f64),
+    scale: f64,
+) -> Rect {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let px = |dip: f64| crate::appbar::to_px(dip, scale);
+    // A widget can have moved since the click.
+    let (x, y) = pointer.map_or_else(
+        || {
+            (
+                owner.left + px(KEYBOARD_IN_DIP),
+                owner.top + px(KEYBOARD_IN_DIP),
+            )
+        },
+        |(x, y)| {
+            (
+                x.clamp(owner.left, owner.right.max(owner.left)),
+                y.clamp(owner.top, owner.bottom.max(owner.top)),
+            )
+        },
+    );
+    let side = |at: i32, size: i32, low: i32, high: i32| {
+        let start = if at + size <= high { at } else { at - size };
+        start.clamp(low, (high - size).max(low))
+    };
+    let (width, height) = (px(size_dip.0), px(size_dip.1));
+    let left = side(x, width, area.left, area.right);
+    let top = side(y, height, area.top, area.bottom);
+    Rect {
+        left,
+        top,
+        right: left + width,
+        bottom: top + height,
+    }
+}
+
 /// A menu Kaleo closed by itself, with a Scene that went or an app that is
 /// gone, while the user may have just clicked in it. The click goes through
 /// the menu's page, so it can come after the menu is off the screen. It was
@@ -168,6 +220,41 @@ impl RowIds {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// It opened at the dock, however far away the widget was.
+    #[test]
+    fn a_widgets_menu_opens_at_the_pointer_and_stays_on_the_screen() {
+        // A screen left of the main one, with a dock at the bottom.
+        let area = rect(-1920, 0, 0, 1000);
+        let size = (WIDTH_DIP, 160.0);
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let px = |dip: f64| crate::appbar::to_px(dip, scale);
+            for x in (-1904..=-16).step_by(118) {
+                for y in (16..=984).step_by(44) {
+                    let widget = rect(x - 16, y - 16, x + 164, y + 164);
+                    let at = place_on_desk(widget, Some((x, y)), area, size, scale);
+                    assert_eq!((at.width(), at.height()), (px(size.0), px(size.1)));
+                    assert!(at.left >= area.left && at.right <= area.right, "{at:?}");
+                    assert!(at.top >= area.top && at.bottom <= area.bottom, "{at:?}");
+                    // One of its corners is under the pointer.
+                    let near = [at.left, at.right].contains(&x) && [at.top, at.bottom].contains(&y);
+                    let fits = (x + px(size.0) <= area.right || x - px(size.0) >= area.left)
+                        && (y + px(size.1) <= area.bottom || y - px(size.1) >= area.top);
+                    assert!(near || !fits, "{x},{y} {scale}: {at:?}");
+                }
+            }
+        }
+        // Down and to the right where there is room.
+        let widget = rect(-1000, 200, -836, 364);
+        let at = place_on_desk(widget, Some((-900, 300)), area, size, 1.0);
+        assert_eq!((at.left, at.top), (-900, 300));
+        // From the keyboard: on the widget, wherever the pointer is.
+        let at = place_on_desk(widget, None, area, size, 1.5);
+        assert_eq!((at.left, at.top), (-976, 224));
+        // The pointer left the widget before the menu came.
+        let at = place_on_desk(widget, Some((-100, 900)), area, size, 1.0);
+        assert_eq!((at.left, at.top), (-836, 364));
+    }
 
     /// KD-085: "More apps" follows the apps while it is open.
     #[test]

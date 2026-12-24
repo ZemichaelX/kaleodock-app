@@ -88,6 +88,9 @@ pub struct Background {
     /// on again.
     #[serde(default)]
     pub spotlight: bool,
+    /// The user chose a colour alone in Windows' Settings.
+    #[serde(default)]
+    pub plain: bool,
 }
 
 /// Why something can't be put back as it was.
@@ -267,18 +270,42 @@ impl Background {
             && self.screens.iter().all(|screen| same(&screen.file, file))
     }
 
+    /// Whether a screen has no picture by name, and the user didn't choose
+    /// that.
+    fn unnamed(&self) -> bool {
+        self.slides.is_none()
+            && !self.plain
+            && self.screens.iter().any(|screen| screen.file.is_empty())
+    }
+
+    /// Windows stops naming a picture for each screen a moment after its
+    /// file is gone, as with a colour alone. `last` is the last picture it
+    /// was given: with that file gone too, it is what the user had.
+    pub fn name_gone(&mut self, last: &str) {
+        let none = self.screens.iter().all(|screen| screen.file.is_empty());
+        if none && self.unnamed() && !last.is_empty() && !there(last) {
+            for screen in &mut self.screens {
+                last.clone_into(&mut screen.file);
+            }
+        }
+    }
+
     /// What keeps it from being put back once it was changed.
     #[must_use]
     pub fn trouble(&self) -> Option<Trouble> {
         if self.spotlight {
             return Some(Trouble::Spotlight);
         }
-        let gone = match &self.slides {
-            Some(slides) => !slides.items.iter().any(|item| Path::new(item).exists()),
-            None => self
-                .screens
+        let gone = if let Some(slides) = &self.slides {
+            !slides.items.iter().any(|item| Path::new(item).exists())
+        } else {
+            // A colour is on every screen: with a picture on another one, a
+            // screen without has lost its own.
+            let named = |screen: &Screen| !screen.file.is_empty();
+            let some = self.screens.iter().any(named);
+            self.screens
                 .iter()
-                .any(|screen| !screen.file.is_empty() && !there(&screen.file)),
+                .any(|screen| (some || named(screen)) && !there(&screen.file))
         };
         gone.then_some(Trouble::FileGone)
     }
@@ -389,6 +416,7 @@ impl Journal {
             colour: now.colour,
             slides: self.before.slides.clone().filter(|_| all),
             spotlight: self.before.spotlight && all,
+            plain: self.before.plain && all,
         }
     }
 
@@ -505,6 +533,7 @@ impl Journal {
             colour: self.before.colour,
             slides: None,
             spotlight: false,
+            plain: false,
         });
         next.others.clone_from(&self.others);
         next.away = next
@@ -528,6 +557,16 @@ impl Journal {
         next.note_others(now);
         Some(next)
     }
+}
+
+/// Whether a Scene may change what can't be put back as it was.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum May {
+    Yes,
+    /// The user is to be asked.
+    Ask,
+    /// They were, and haven't answered.
+    Unanswered,
 }
 
 /// What came of showing a Scene's wallpaper.
@@ -670,9 +709,23 @@ impl<W: Walls> Keeper<W> {
     /// The journal couldn't be written, and then nothing was changed; or
     /// Windows refused, and then what was there is back.
     pub fn scene(&self, file: &Path, anyway: bool) -> io::Result<Shown> {
+        self.scene_if(file, if anyway { May::Yes } else { May::Ask })
+    }
+
+    /// The same for a user who was asked and hasn't answered. Windows stops
+    /// naming a picture whose file is gone a moment after it did, which then
+    /// reads as the background colour. That is not their answer.
+    ///
+    /// # Errors
+    /// As [`Keeper::scene`].
+    pub fn scene_unanswered(&self, file: &Path) -> io::Result<Shown> {
+        self.scene_if(file, May::Unanswered)
+    }
+
+    fn scene_if(&self, file: &Path, may: May) -> io::Result<Shown> {
         match self.kept() {
-            Kept::Nothing => self.change(file, anyway, &self.walls.read()?, None),
-            Kept::Known(journal) => self.change(file, anyway, &self.walls.read()?, Some(journal)),
+            Kept::Nothing => self.change(file, may, &self.walls.read()?, None),
+            Kept::Known(journal) => self.change(file, may, &self.walls.read()?, Some(journal)),
             // The next change has a journal to go by again.
             Kept::Copy(journal) => {
                 self.set_aside(JOURNAL);
@@ -694,7 +747,7 @@ impl<W: Walls> Keeper<W> {
             Kept::Known(journal) => {
                 let now = self.walls.read()?;
                 if !journal.waits() && journal.all_ours(&now) {
-                    self.change(file, true, &now, Some(journal))
+                    self.change(file, May::Yes, &now, Some(journal))
                 } else {
                     Ok(Shown::Theirs)
                 }
@@ -706,7 +759,7 @@ impl<W: Walls> Keeper<W> {
     fn change(
         &self,
         file: &Path,
-        anyway: bool,
+        may: May,
         now: &Background,
         journal: Option<Journal>,
     ) -> io::Result<Shown> {
@@ -715,7 +768,11 @@ impl<W: Walls> Keeper<W> {
         next.take_named(now);
         let before = next.owed(now);
         // A screen that isn't there blocks no Scene.
-        if let Some(trouble) = before.on(now).trouble().filter(|_| !anyway) {
+        let there = before.on(now);
+        let unnamed = || (may == May::Unanswered && there.unnamed()).then_some(Trouble::FileGone);
+        if may != May::Yes
+            && let Some(trouble) = there.trouble().or_else(unnamed)
+        {
             return Ok(Shown::Asks(trouble));
         }
         next.before = before;
@@ -856,6 +913,7 @@ impl<W: Walls> Keeper<W> {
                     colour: now.colour,
                     slides: None,
                     spotlight: false,
+                    plain: false,
                 };
                 self.keep(&journal)?;
             }

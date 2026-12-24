@@ -1,8 +1,10 @@
 // What every online tile in the dock is given, and draws with.
+import { use } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
-import { useFigure } from "../../dock/side";
+import { Fit, Small } from "../../dock/Small";
+import { Side } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
@@ -28,31 +30,39 @@ export function TileIcon({ name, accent = false }: { name: IconName; accent?: bo
   return <Icon name={name} size={20} className={accent ? "kd-on-dock-icon kd-on-dock-accent" : "kd-on-dock-icon"} />;
 }
 
+/** What is wrong, beside a tile's own value. A small tile has it in its tooltip, with the unit. */
+export function Beside({ say }: { say: Told | null }) {
+  return say && <span className="dock-w-label">{say.short}</span>;
+}
+
 /**
  * A tile's figure, what belongs to it (a degree sign, " ms") in ink 2, and
  * its unit. What is wrong with it takes the unit's place, or the whole of
- * it before there is a figure.
+ * it before there is a figure. A small tile leaves the unit out, and writes
+ * the first of `short` that fits when the figure doesn't.
  */
 export function Figure({
   value,
-  tail,
+  tail = "",
   unit,
   say,
+  short,
 }: {
   value?: string | null | undefined;
   tail?: string;
   unit?: string;
   say?: Told | null;
+  short?: readonly string[] | undefined;
 }) {
-  const text = useFigure(value ?? "");
-  const after = useFigure(tail ?? "");
+  const small = use(Side);
   const beside = say?.short ?? (value ? unit : undefined);
+  if (small) return value ? <Fit figure={`${value}${tail}`} short={short} /> : say && <Small forms={[say.short]} />;
   return (
     <>
       {value && (
         <span className="dock-w-figure">
-          {text}
-          {after && <span className="dock-w-unit">{after}</span>}
+          {value}
+          {tail && <span className="dock-w-unit">{tail}</span>}
         </span>
       )}
       {beside && <span className="dock-w-label">{beside}</span>}
@@ -79,6 +89,8 @@ export function useGithub(core: GithubCore): { on: boolean; instead: Parameters<
         <>
           <GithubLogo size={20} />
           <span className="dock-w-label">{account === null ? "" : (code ?? "Connect")}</span>
+          {/* "WDJB-MJHT" breaks after its hyphen, to be read whole. */}
+          {account && <Small forms={code ? [code.replace("-", "-\u200b")] : ["Connect", "Sign in"]} />}
         </>
       ),
     },

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../design/Icon";
-import { loadRepo } from "./builds";
+import { Fit } from "../../dock/Small";
+import { brief } from "../../dock/brief";
+import { CHECK_SHORT, loadRepo } from "./builds";
 import { useOnline } from "./core";
 import { CHECK_WORDS, CheckMark, useChecks } from "./github";
 import { GithubLogo } from "./logos";
-import { Figure, labelled, useGithub } from "./tile";
+import { Beside, Figure, labelled, useGithub } from "./tile";
 import type { TileProps } from "./tile";
 import { plural, told } from "./words";
 import { useMinute } from "../useMinute";
@@ -81,10 +83,11 @@ export function ChecksTile({ id, core: { github }, frame, now: fixed }: TileProp
         {run && (
           <>
             <CheckMark check={run.check} label={false} />
-            <span className="dock-w-figure kd-on-dock-word">{CHECK_WORDS[run.check]}</span>
+            <Fit className="kd-on-dock-word" figure={CHECK_WORDS[run.check]} short={[CHECK_SHORT[run.check]]} />
+            <Beside say={say} />
           </>
         )}
-        <Figure say={say} />
+        {!run && <Figure say={say} />}
       </>
     ),
   });
@@ -101,7 +104,7 @@ export function StarsTile({ core: { github }, frame, now: fixed }: TileProps) {
     children: (
       <>
         <Icon name="star" size={20} />
-        <Figure value={first && number(first.count)} say={say} />
+        <Figure value={first && number(first.count)} short={first && brief(first.count, [])} say={say} />
       </>
     ),
   });

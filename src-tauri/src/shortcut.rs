@@ -25,6 +25,7 @@ use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use kaleo_core::keys_route::{self, Out, Place};
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
 use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
 use tauri::{AppHandle, Manager};
@@ -299,6 +300,39 @@ fn dock_in_front(app: &AppHandle) -> bool {
     };
     // SAFETY: takes nothing; only reads which window is in front.
     unsafe { GetForegroundWindow() == hwnd }
+}
+
+/// F6 at `from` (Shift+F6: `back`): the keyboard goes on to the next of the
+/// dock, the Island and the widgets. Nothing comes to the front for it.
+/// Main thread.
+pub fn keys_on(app: &AppHandle, from: Place, back: bool) {
+    let mut out = Out {
+        island: crate::island::in_sight(),
+        widgets: crate::widgets::in_reading_order(),
+    };
+    let mut at = from;
+    // One that Windows keeps the keyboard from is passed over too.
+    for _ in 0..out.widgets.len() + 2 {
+        at = keys_route::next(at, back, &out);
+        let took = match at {
+            Place::Dock if from == Place::Dock => return,
+            Place::Dock => {
+                dock::shortcut();
+                keys_to_dock(app, KeysTo::FirstApp);
+                true
+            }
+            Place::Island => crate::island::take_keys(app),
+            Place::Widget(id) => crate::widgets::take_keys(app, id),
+        };
+        if took {
+            info!(?from, to = ?at, back, "shortcuts: F6");
+            return;
+        }
+        match at {
+            Place::Island => out.island = false,
+            _ => out.widgets.clear(),
+        }
+    }
 }
 
 /// The dock takes the keyboard and its page puts focus on `to`.
