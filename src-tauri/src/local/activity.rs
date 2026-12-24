@@ -455,23 +455,24 @@ mod tests {
     /// Windows' own word isn't enough: for some games it says nothing
     /// (KD-211). `kaleo_core::win::cover` asks it, and looks for itself.
     #[test]
-    fn nothing_here_goes_by_windows_word_for_full_screen_alone() {
+    fn nothing_here_goes_by_windows_word_for_full_screen_alone() -> std::io::Result<()> {
         let asks = concat!("SHQueryUser", "NotificationState");
         let mut folders = vec![std::path::PathBuf::from("src")];
         let mut files = 0;
         while let Some(folder) = folders.pop() {
-            for entry in std::fs::read_dir(folder).unwrap() {
-                let path = entry.unwrap().path();
+            for entry in std::fs::read_dir(folder)? {
+                let path = entry?.path();
                 if path.is_dir() {
                     folders.push(path);
                 } else if path.extension().is_some_and(|kind| kind == "rs") {
                     files += 1;
-                    let code = std::fs::read_to_string(&path).unwrap();
+                    let code = std::fs::read_to_string(&path)?;
                     assert!(!code.contains(asks), "{} asks by itself", path.display());
                 }
             }
         }
         assert!(files > 50, "{files} files looked at");
+        Ok(())
     }
 
     /// Stand up: "every hour", also for who sits on through the first one.
