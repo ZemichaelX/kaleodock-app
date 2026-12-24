@@ -106,7 +106,7 @@ const asked = (element: Element) => [element.tagName, ...[...element.attributes]
 function first(element: Element, attribute: string, face: Element): boolean {
   let around = "";
   for (let at = element.parentElement; at && at !== face.parentElement; at = at.parentElement) around += ` ${asked(at)} >`;
-  const key = `${attribute} ${around} ${held.has(attribute) ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
+  const key = `${attribute} ${around} ${held.has(attribute) || attribute === "still" ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
   return !turned.has(key) && turned.add(key).has(key);
 }
 
@@ -142,7 +142,35 @@ function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Stan
   });
 }
 
+const BUTTONS = ":is(button, [role='button'], [role='switch'], [role='tab'], [role='checkbox'], [role='radio'], [role='menuitem'], [role='option']):not(:disabled, [aria-disabled='true'])";
+/** The one picked of several: pressing it does nothing, so it needs no look for that. */
+const PICKED = "[aria-selected='true'], [aria-current]:not([aria-current='false']), [role='radio'][aria-checked='true']";
+const LOOKS = ["backgroundColor", "backgroundImage", "borderColor", "boxShadow", "color", "fill", "filter", "opacity", "outline", "scale", "stroke", "textDecorationLine", "transform", "translate", "visibility"] as const;
+
+/** All that shows of a button: its own, what is in it, and the row it lies on. */
+const looks = (button: Element) =>
+  [button.parentElement, button, ...button.querySelectorAll("*")]
+    .flatMap((one) => (one ? [null, "::before", "::after"].map((pseudo) => getComputedStyle(one, pseudo)) : []))
+    .map((style) => LOOKS.map((look) => style[look]).join(";"))
+    .join("|");
+
+/** The buttons that stay as they are under the pointer or while pressed, one for each look. */
+function unmoved(face: Element): Fault[] {
+  return [...face.querySelectorAll(BUTTONS)].filter((button) => getComputedStyle(button).visibility === "visible" && button.childNodes.length > 0 && !button.closest("[data-dragging]") && !button.matches(PICKED) && first(button, "still", face)).flatMap((button): Fault[] => {
+    const rest = looks(button);
+    const held = (state: string) => {
+      const back = hold(button, state, face);
+      const now = looks(button);
+      back();
+      return now;
+    };
+    const [hover, press] = [held("hover"), held("press")];
+    const name = `${nameOf(button)} ("${button.getAttribute("aria-label") ?? button.textContent}")`;
+    return [...(hover === rest ? [["hover", `${name}: the same under the pointer`] as const] : []), ...(press === hover || press === rest ? [["press", `${name}: the same while it is pressed`] as const] : [])];
+  });
+}
+
 /** What each face breaks of the rules it is laid out by. */
-const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("size" in face.dataset ? laid(face) : []), ...worded(face)] }));
+const lay = () => drawn.map((face) => ({ titled: titled(face), faults: [...("size" in face.dataset ? laid(face) : []), ...worded(face), ...unmoved(face)] }));
 
 window.readable = { draw, read, stand, lay };
