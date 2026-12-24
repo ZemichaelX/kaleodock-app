@@ -194,6 +194,12 @@ pub enum Command {
     Pin(Option<SceneId>, PinnedApp),
     /// Take a pin off in the Scene its menu was opened in.
     Unpin(Option<SceneId>, String),
+    /// Start search's "Pin to dock" for an app of the Start menu's list
+    /// that the dock doesn't show: pinned in the Scene that is on.
+    PinListed(PinnedApp),
+    /// Start search's "Pin to dock" (`true`) or "Unpin from dock" for an
+    /// app the dock shows, by its key, in the Scene that is on.
+    PinShown(String, bool),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
     /// Open an item of an app's jump list, or run one of its tasks.
@@ -1020,16 +1026,21 @@ fn handle(state: &mut State, command: Command) {
         }
         Command::Pin(place, app) => pin(state, place, app),
         Command::Drag(key, end) => drag(state, &key, end),
-        Command::Unpin(place, key) => {
-            let save = state.pins.change_in(place, |pins| {
-                let before = pins.len();
-                pins.retain(|pin| pin.identity.key() != key);
-                pins.len() != before
-            });
-            if let Some(save) = save {
-                info!(?place, "apps: unpinned an app");
-                (state.listener.pins)(save);
-                publish(state);
+        Command::Unpin(place, key) => unpin(state, place, &key),
+        Command::PinListed(app) => {
+            let place = state.pins.place();
+            pin(state, place, app);
+        }
+        Command::PinShown(key, on) => {
+            let place = state.pins.place();
+            if !on {
+                unpin(state, place, &key);
+            } else if let Some(app) = to_pin(state, &key) {
+                pin(state, place, app);
+            } else {
+                // Nothing known to start it with: its menu offers no pin
+                // either.
+                info!("apps: nothing to pin for that app");
             }
         }
         Command::OpenJump(item) => {
@@ -1051,6 +1062,32 @@ fn handle(state: &mut State, command: Command) {
         Command::Start => toggle_start(state),
         Command::ShowDesktop => show_desktop(),
     }
+}
+
+/// Takes the pin of the app with this key off in `place`.
+fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
+    let save = state.pins.change_in(place, |pins| {
+        let before = pins.len();
+        pins.retain(|pin| pin.identity.key() != key);
+        pins.len() != before
+    });
+    if let Some(save) = save {
+        info!(?place, "apps: unpinned an app");
+        (state.listener.pins)(save);
+        publish(state);
+    }
+}
+
+/// What pinning the app with this key keeps: a running app with a known
+/// way to start it that isn't pinned yet.
+fn to_pin(state: &State, key: &str) -> Option<PinnedApp> {
+    let app = state.apps.iter().find(|app| app.key == key)?;
+    let launch = app.launch.clone().filter(|_| !app.pinned)?;
+    Some(PinnedApp {
+        name: app.name.clone(),
+        identity: app.identity.clone(),
+        launch,
+    })
 }
 
 fn pin(state: &mut State, place: Option<SceneId>, app: PinnedApp) {
@@ -1150,15 +1187,7 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
         place: state.pins.place(),
         name: app.name.clone(),
         pinned: app.pinned,
-        to_pin: app
-            .launch
-            .clone()
-            .filter(|_| !app.pinned)
-            .map(|launch| PinnedApp {
-                name: app.name.clone(),
-                identity: app.identity.clone(),
-                launch,
-            }),
+        to_pin: to_pin(state, key),
         windows: app.windows.len(),
         jump,
         end_task,

@@ -263,6 +263,31 @@ export function actionsOf(item: Item): Action[] {
   return actions;
 }
 
+/**
+ * What the row's menu offers (a right-click, or the menu key): for an app,
+ * "Pin to dock" or "Unpin from dock", in the words of the app's menu in
+ * the dock. Nothing else has a menu.
+ */
+export function menuOf(item: Item | undefined): Action | null {
+  if (item?.kind !== "app") return null;
+  const { id, pinned } = item.app;
+  return pinned
+    ? {
+        id: "unpin",
+        label: "Unpin from dock",
+        icon: "pin-off",
+        choice: { kind: "unpin", id },
+        primary: false,
+      }
+    : {
+        id: "pin",
+        label: "Pin to dock",
+        icon: "pin",
+        choice: { kind: "pin", id },
+        primary: false,
+      };
+}
+
 /** The line under the results: what the keys do for this row. */
 export function hintOf(item: Item | undefined): string {
   if (!item) return "Up and Down move. Enter opens.";

@@ -407,3 +407,77 @@
   margin: 0;
   padding: 0 4px;
 }
+
+/* An app's menu ("Pin to dock"): one row of the app's menu in the dock
+   (src/menu/Menu.css), drawn in the card so search keeps the keyboard. */
+.search-menu {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  width: 184px;
+  padding: 4px;
+  border: 1px solid var(--kd-page-line);
+  border-radius: 12px;
+  background: var(--kd-page-raised);
+  box-shadow: var(--kd-shadow-clear);
+  color: var(--kd-ink-primary);
+  animation: search-menu-in 120ms var(--kd-ease-standard);
+}
+
+@keyframes search-menu-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.search-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 32px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--kd-radius-inner-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: default;
+  outline: none;
+  transition: background-color 120ms var(--kd-ease-standard);
+}
+
+.search-menu-row:is(:focus, :hover) {
+  background: var(--kd-fill-well);
+}
+
+/* The keyboard's ring only when the menu key opened it. */
+.search-menu[data-keyed] .search-menu-row:focus {
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
+}
+
+.search-menu-row > .kd-icon {
+  flex: none;
+}
+
+.search-menu-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .search-menu {
+    animation: none;
+  }
+}

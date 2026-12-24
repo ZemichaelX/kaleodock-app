@@ -88,6 +88,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::flyout::apps_changed(keys.clone());
                 crate::menu::apps_changed(keys);
                 crate::menu::refresh_more_apps(more_rows);
+                crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
             }
@@ -174,6 +175,18 @@ pub fn press(key: String, input: ClickInput) {
 /// Start search's "New window": another copy of the app starts.
 pub fn launch(key: String) {
     send(Command::Launch(key));
+}
+
+/// Start search's "Pin to dock" (`on`) or "Unpin from dock" for an app
+/// the dock shows, in the Scene that is on.
+pub fn pin_shown(key: String, on: bool) {
+    send(Command::PinShown(key, on));
+}
+
+/// Start search's "Pin to dock" for an app of the Start menu's list that
+/// the dock doesn't show.
+pub fn pin_listed(app: PinnedApp) {
+    send(Command::PinListed(app));
 }
 
 /// Esc in the dock: the keyboard goes back to the window that had it.
