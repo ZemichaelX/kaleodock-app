@@ -29,22 +29,63 @@ public static class TrayWin {
 }
 }
 '@
-$uia = New-Object Uia.CUIAutomation8Class
-$types = @{ 50000 = 'Button'; 50021 = 'ToolBar'; 50033 = 'Pane'; 50011 = 'MenuItem'; 50032 = 'Window'; 50020 = 'Text'; 50026 = 'Group'; 50006 = 'Image' }
+# The walk is C#: Windows PowerShell can't call a COM interface's methods
+# on the objects UI Automation hands back.
+Add-Type -ReferencedAssemblies $dll -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using Uia;
+namespace KaleoCi {
+public static class TrayUia {
+    static readonly CUIAutomation8 uia = new CUIAutomation8();
+    static string Type(int id) {
+        switch (id) {
+            case 50000: return "Button";
+            case 50021: return "ToolBar";
+            case 50033: return "Pane";
+            case 50011: return "MenuItem";
+            case 50032: return "Window";
+            case 50020: return "Text";
+            case 50026: return "Group";
+            case 50006: return "Image";
+            default: return id.ToString();
+        }
+    }
+    // Every element under a window, 40 at most, as one line each.
+    public static string[] Tree(IntPtr hwnd) {
+        var lines = new List<string>();
+        IUIAutomationElement root = uia.ElementFromHandle(hwnd);
+        IUIAutomationElementArray all = root.FindAll(TreeScope.TreeScope_Descendants, uia.CreateTrueCondition());
+        lines.Add(all.Length + " element(s)");
+        for (int i = 0; i < Math.Min(all.Length, 40); i++) {
+            IUIAutomationElement e = all.GetElement(i);
+            tagRECT r = e.CurrentBoundingRectangle;
+            bool invoke = e.GetCurrentPattern(10000) != null;   // UIA_InvokePatternId
+            bool legacy = e.GetCurrentPattern(10018) != null;   // UIA_LegacyIAccessiblePatternId
+            lines.Add("  - " + Type(e.CurrentControlType) + " '" + e.CurrentName + "' id '" + e.CurrentAutomationId + "' class '" + e.CurrentClassName
+                + "' framework '" + e.CurrentFrameworkId + "' at " + r.left + "," + r.top + " " + (r.right - r.left) + "x" + (r.bottom - r.top)
+                + (invoke ? ", invoke" : "") + (legacy ? ", legacy" : "") + (e.CurrentIsOffscreen != 0 ? ", off screen" : ""));
+        }
+        return lines.ToArray();
+    }
+    // Invokes the element called `name` under a window, and says how it went.
+    public static string Invoke(IntPtr hwnd, string name) {
+        IUIAutomationElement icon = uia.ElementFromHandle(hwnd).FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30005, name));
+        if (icon == null) return "not there";
+        object pattern = icon.GetCurrentPattern(10000);
+        if (pattern == null) return "there, with no invoke pattern";
+        ((IUIAutomationInvokePattern)pattern).Invoke();
+        return "there, and invoked";
+    }
+}
+}
+'@
 
 function Show-Tree([IntPtr]$Hwnd, [string]$What) {
     if ($Hwnd -eq [IntPtr]::Zero) { Write-Output "- ${What}: no such window"; return }
-    $root = $uia.ElementFromHandle($Hwnd)
-    $all = $root.FindAll([Uia.TreeScope]::TreeScope_Descendants, $uia.CreateTrueCondition())
-    Write-Output "- ${What}: $($all.Length) element(s), toolbar buttons by message: $([KaleoCi.TrayWin]::Buttons($Hwnd))"
-    for ($i = 0; $i -lt [Math]::Min($all.Length, 40); $i++) {
-        $e = $all.GetElement($i)
-        $type = $types[[int]$e.CurrentControlType]; if (-not $type) { $type = $e.CurrentControlType }
-        $invoke = $null -ne $e.GetCurrentPattern(10000)     # UIA_InvokePatternId
-        $legacy = $null -ne $e.GetCurrentPattern(10018)     # UIA_LegacyIAccessiblePatternId
-        $r = $e.CurrentBoundingRectangle
-        Write-Output "  - $type '$($e.CurrentName)' id '$($e.CurrentAutomationId)' class '$($e.CurrentClassName)' framework '$($e.CurrentFrameworkId)' at $($r.left),$($r.top) $($r.right - $r.left)x$($r.bottom - $r.top)$(if ($invoke) { ', invoke' })$(if ($legacy) { ', legacy' })$(if ($e.CurrentIsOffscreen) { ', off screen' })"
-    }
+    Write-Output "- ${What}: toolbar buttons by message: $([KaleoCi.TrayWin]::Buttons($Hwnd))"
+    try { [KaleoCi.TrayUia]::Tree($Hwnd) | ForEach-Object { Write-Output "  $_" } }
+    catch { Write-Output "  - not read: $($_.Exception.Message)" }
 }
 
 $taskbar = [KaleoCi.TrayWin]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
@@ -60,16 +101,8 @@ Show-Tree $system 'System Promoted Notification Area'
 Show-Tree $overflowBar "the overflow window's toolbar"
 
 # The test icon, wherever it is: invoke it once.
-$named = $uia.CreatePropertyCondition(30005, $Tip)      # UIA_NamePropertyId
 foreach ($place in @(@{ Hwnd = $user; What = 'on the taskbar' }, @{ Hwnd = $overflowBar; What = 'in the overflow window' })) {
     if ($place.Hwnd -eq [IntPtr]::Zero) { continue }
-    $icon = $uia.ElementFromHandle($place.Hwnd).FindFirst([Uia.TreeScope]::TreeScope_Descendants, $named)
-    if ($null -eq $icon) { Write-Output "- the test icon is not $($place.What)"; continue }
-    Write-Output "- the test icon is $($place.What)"
-    $pattern = $icon.GetCurrentPattern(10000)
-    if ($null -eq $pattern) { Write-Output '  - it has no invoke pattern'; continue }
-    try {
-        ([Uia.IUIAutomationInvokePattern]$pattern).Invoke()
-        Write-Output '  - invoked'
-    } catch { Write-Output "  - invoke failed: $($_.Exception.Message)" }
+    try { Write-Output "- the test icon $($place.What): $([KaleoCi.TrayUia]::Invoke($place.Hwnd, $Tip))" }
+    catch { Write-Output "- the test icon $($place.What): invoke failed: $($_.Exception.Message)" }
 }
