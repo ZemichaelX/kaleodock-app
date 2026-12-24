@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
@@ -39,6 +40,7 @@ let run: (count?: number) => void = () => undefined;
 
 function core(view: TrayView = tray(), keyboard = true) {
   let closed: (() => void) | null = null;
+  let here: (() => void) | null = null;
   mouse = sensor();
   const controls = {
     surface: vi.fn<IslandControls["surface"]>(() => Promise.resolve()),
@@ -53,6 +55,14 @@ function core(view: TrayView = tray(), keyboard = true) {
       closed = listener;
       return Promise.resolve(() => undefined);
     }),
+    keys: {
+      onHere: vi.fn((listener: () => void) => {
+        here = listener;
+        return Promise.resolve(() => undefined);
+      }),
+      on: vi.fn(() => Promise.resolve()),
+      giveBack: vi.fn(() => Promise.resolve()),
+    },
   } satisfies IslandControls;
   const island: IslandCore = {
     nowPlaying: {
@@ -80,6 +90,12 @@ function core(view: TrayView = tray(), keyboard = true) {
   return {
     island,
     controls,
+    /** F6 brought the keyboard here. */
+    keysHere: () => {
+      act(() => {
+        here?.();
+      });
+    },
     /** The core says the Island lost the keyboard: a click elsewhere. */
     clickElsewhere: () => {
       act(() => {
@@ -367,5 +383,41 @@ describe("the panel's shadow", () => {
     expect(shadowShares(384, heights)).toEqual({ 44: 0, 64: 0, 108: 0, 384: 1 });
     expect(shadowShares(246, heights)).toEqual({ 44: 0, 64: 0, 108: 0.5, 384: 0.5 });
     expect(shadowShares(44, heights)).toEqual({ 44: 1, 64: 0, 108: 0, 384: 0 });
+  });
+});
+
+describe("F6 on the Island", () => {
+  it("puts the keyboard on the whole Island, with the ring at once, and goes on from there", async () => {
+    const fake = core();
+    render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await settle();
+    fake.keysHere();
+    expect(document.activeElement).toBe(group());
+    expect(group().dataset.keys).toBe("");
+    expect(level()).toBe("compact");
+    fireEvent.keyDown(group(), { key: "F6" });
+    fireEvent.keyDown(group(), { key: "F6", shiftKey: true });
+    expect(fake.controls.keys.on.mock.calls).toEqual([[false], [true]]);
+    fireEvent.keyDown(group(), { key: "Escape" });
+    expect(fake.controls.keys.giveBack).toHaveBeenCalledTimes(1);
+    expect(readFileSync("src/island/Island.css", "utf8")).toMatch(/\.island\[data-keys\]:focus \.island-ring \{\s+display: block;/);
+  });
+
+  it("opens the panel with Enter, and F6 goes on from the panel too", async () => {
+    const fake = core();
+    render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await settle();
+    fake.keysHere();
+    fireEvent.keyDown(group(), { key: "Enter" });
+    await settle();
+    expect(level()).toBe("panel");
+    fireEvent.keyDown(document.activeElement ?? group(), { key: "F6" });
+    expect(fake.controls.keys.on).toHaveBeenLastCalledWith(false);
+    // Esc closes the panel, and closing it gives the keyboard back.
+    fireEvent.keyDown(document.activeElement ?? group(), { key: "Escape" });
+    await settle();
+    expect(level()).toBe("compact");
+    expect(fake.controls.keys.giveBack).not.toHaveBeenCalled();
+    expect(fake.controls.panel).toHaveBeenLastCalledWith(false);
   });
 });
