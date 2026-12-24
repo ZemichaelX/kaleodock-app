@@ -30,6 +30,7 @@ import {
   tauriZone,
 } from "./ipc/core";
 import { matchSaved, sendSaved } from "./widgets/local/saved";
+import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
@@ -59,6 +60,9 @@ const ToastWindow = lazy(async () => ({
 document.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
+
+// Enter in the middle of a Japanese word takes the word, and nothing else.
+keepComposing(window);
 
 const query = new URLSearchParams(window.location.search);
 // The measurement build loads index.html?probe to time hover (see Dock).

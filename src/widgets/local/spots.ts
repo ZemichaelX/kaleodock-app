@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { CityView } from "../../ipc/bindings";
+import { fold } from "../../language/fold";
 
 /** Where a city is, for its sunrise and sunset. */
 export interface Spot {
@@ -16,7 +17,7 @@ export async function spotOf(name: string, search: CitySearch): Promise<Spot | n
   const had = found.get(name);
   if (had !== undefined) return had;
   const cities = await search(name);
-  const city = cities.find((one) => one.name.toLowerCase() === name.toLowerCase()) ?? cities[0];
+  const city = cities.find((one) => fold(one.name) === fold(name)) ?? cities[0];
   const spot =
     city?.latitude != null && city.longitude != null ? { latitude: city.latitude, longitude: city.longitude } : null;
   found.set(name, spot);

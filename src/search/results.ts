@@ -9,6 +9,7 @@ import type {
   SearchWindowHit,
 } from "../ipc/core";
 import type { IconName } from "../design/icons";
+import { fold } from "../language/fold";
 import type { Command, CommandKey, CommandState } from "../widgets/local/commands";
 
 /** One of Kaleo's commands (the Commands widget's list) and how it stands. */
@@ -98,10 +99,9 @@ export function viewOf(
     ? [{ kind: "calc", id: "calc", calc: results.calc }]
     : [];
   const commands = found.slice(0, MAX_COMMANDS).map(commandItem);
+  const asked = fold(results.query.trim());
   const starts = (name: string | undefined) =>
-    name
-      ?.toLocaleLowerCase()
-      .startsWith(results.query.trim().toLocaleLowerCase()) === true;
+    name !== undefined && fold(name).startsWith(asked);
   const named =
     starts(found[0]?.command.name) && !starts(results.apps[0]?.name);
   const best =

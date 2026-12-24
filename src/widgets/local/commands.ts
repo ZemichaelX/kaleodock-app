@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { isFocusKey, running, load as loadFocus, save as saveFocus, start as startFocus } from "../focus";
 import type { LocalCore } from "./core";
 import type { IconName } from "../../design/icons";
+import { fold } from "../../language/fold";
 import { useQuiet } from "./quiet";
 import { useReading } from "../useReading";
 import { useAsked } from "./useAsked";
@@ -47,7 +48,7 @@ export const ALL_COMMANDS: readonly Command[] = (Object.keys(COMMANDS) as Comman
  * with it come first.
  */
 export function findCommands(query: string): readonly Command[] {
-  const words = (text: string) => text.toLocaleLowerCase().split(/\s+/).filter((word) => word !== "");
+  const words = (text: string) => fold(text).split(/\s+/).filter((word) => word !== "");
   const asked = words(query);
   if (asked.length === 0) return [];
   const has = (text: string) => {
