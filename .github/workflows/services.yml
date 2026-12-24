@@ -12,9 +12,6 @@ on:
   schedule:
     - cron: "43 4 * * *"
   workflow_dispatch:
-  # TEMPORARY: one run to see it work.
-  push:
-    branches: [lane-3/services-daily]
 
 concurrency:
   group: services
