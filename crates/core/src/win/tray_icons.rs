@@ -740,6 +740,15 @@ fn send_keys(keys: &[VIRTUAL_KEY]) -> bool {
     usize::try_from(sent).is_ok_and(|sent| sent == inputs.len())
 }
 
+/// Whether an icon's name is its tooltip and nothing else. So it is in
+/// Windows 10's toolbars. Windows 11 puts the tooltip an icon came with
+/// before a new one (`tray_pictures::tooltip` takes that off again); done
+/// to a Windows 10 name, that cut "Kaleo test icon renamed" down to
+/// "renamed" (CI run 51533982477).
+pub fn names_whole() -> bool {
+    TOOLBARS.load(Ordering::Relaxed)
+}
+
 /// Whether [`records`] is every icon as it is at this moment, pictures
 /// included (Windows 10, from Explorer itself): then a picture can change
 /// while its icon stays, and is worth reading again.

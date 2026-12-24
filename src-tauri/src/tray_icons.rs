@@ -32,7 +32,9 @@ use std::time::{Duration, Instant};
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::tray_places::{self, List, TrayPlaces};
-use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, pictures_live, program_icon, records};
+use kaleo_core::win::tray_icons::{
+    TrayIcon, TrayIcons, names_whole, pictures_live, program_icon, records,
+};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -620,11 +622,17 @@ impl Pictures {
             })
             .collect();
         let keys = tray_places::keys(&named);
+        // Windows 10 names an icon by its tooltip alone: nothing to take off.
+        let whole = names_whole();
         let view = icons
             .iter()
             .map(|icon| MirroredIcon {
                 id: icon.id,
-                name: tooltip(&icon.name, first(icon)).to_owned(),
+                name: if whole {
+                    icon.name.clone()
+                } else {
+                    tooltip(&icon.name, first(icon)).to_owned()
+                },
                 picture: self.by_icon.get(&icon.id).cloned(),
                 hidden: false,
                 behind: false,
