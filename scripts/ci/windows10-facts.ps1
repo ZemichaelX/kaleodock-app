@@ -50,6 +50,24 @@ function Show-Buttons([IntPtr]$Hwnd, [int]$Most = 40) {
     $buttons = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
     $found = @($Uia::FromHandle($Hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $buttons))
     Say "- $($found.Count) button(s) for UI Automation"
+    if ($found.Count -eq 0) {
+        # No buttons: what it does see, of any kind, in both views.
+        $all = @($Uia::FromHandle($Hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition))
+        Say "- $($all.Count) element(s) of any kind in the control view"
+        foreach ($one in ($all | Select-Object -First $Most)) {
+            $c = $one.Current
+            Say "  - $($c.ControlType.ProgrammaticName) '$($c.Name)' id '$($c.AutomationId)' class '$($c.ClassName)'"
+        }
+        $walker = [Windows.Automation.TreeWalker]::RawViewWalker
+        $raw = 0
+        $queue = New-Object System.Collections.Queue
+        $queue.Enqueue($Uia::FromHandle($Hwnd))
+        while ($queue.Count -and $raw -lt 400) {
+            $at = $queue.Dequeue()
+            for ($child = $walker.GetFirstChild($at); $null -ne $child; $child = $walker.GetNextSibling($child)) { $raw++; $queue.Enqueue($child) }
+        }
+        Say "- $raw element(s) in the raw view (counted up to 400), this thread is $([Threading.Thread]::CurrentThread.GetApartmentState())"
+    }
     foreach ($button in ($found | Select-Object -First $Most)) {
         $c = $button.Current
         $invoke = $null
@@ -117,7 +135,9 @@ foreach ($what in 'microphone', 'webcam', 'location') {
 }
 
 Section 'Input languages'
-Say "- $((Get-WinUserLanguageList | ForEach-Object { "$($_.LanguageTag) ($($_.InputMethodTips -join ' '))" }) -join '; ')"
+$preload = Get-ItemProperty 'HKCU:\Keyboard Layout\Preload' -ErrorAction SilentlyContinue
+$layouts = if ($preload) { ($preload.PSObject.Properties | Where-Object { $_.Name -match '^\d+$' } | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ', ' } else { 'no record' }
+Say "- keyboard layouts loaded at sign-in: $layouts"
 
 if ($env:GITHUB_STEP_SUMMARY) { "### Windows 10 kind of shell: what it has`n" + ($script:lines -join "`n") + "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 $script:lines | Set-Content (Join-Path $OutDir 'facts.txt')
