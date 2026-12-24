@@ -182,7 +182,7 @@ describe("InUse", () => {
       await Promise.resolve();
     });
     await act(async () => {
-      listener?.({ seq: 3, content: { kind: "inUse", rows: MEET.rows }, look: { dark: true, guard: false } });
+      listener?.({ seq: 3, content: { kind: "inUse", rows: MEET.rows }, look: { dark: true, guard: 0 } });
       await Promise.resolve();
     });
     expect(container.querySelector(".flyout > .in-use")).not.toBeNull();
