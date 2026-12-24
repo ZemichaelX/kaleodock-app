@@ -78,19 +78,49 @@ namespace KaleoCi {
             return "";
         }
 
-        // The slideshow's folder, or nothing with none on.
+        // The slideshow's folder, or nothing with none on. For a moment after
+        // one has ended Windows still says that it is on, and refuses to say
+        // which: that is "changing", with its answer.
         public static string Slides() {
             var walls = Make();
             int status;
             walls.GetStatus(out status);
             if ((status & SlideshowOn) == 0) return "";
-            IWallItems items;
-            walls.GetSlideshow(out items);
-            IWallItem first;
-            items.GetItemAt(0, out first);
-            string path;
-            first.GetDisplayName(FileSystemPath, out path);
-            return path;
+            try {
+                IWallItems items;
+                walls.GetSlideshow(out items);
+                IWallItem first;
+                items.GetItemAt(0, out first);
+                string path;
+                first.GetDisplayName(FileSystemPath, out path);
+                return path;
+            } catch (Exception refused) {
+                return "changing (0x" + refused.HResult.ToString("X8") + ")";
+            }
+        }
+
+        // How often it changes the picture, in ms.
+        public static uint SlidesEvery() {
+            int options;
+            uint every;
+            Make().GetSlideshowOptions(out options, out every);
+            return every;
+        }
+
+        // Has Windows show the slideshow's next picture.
+        public static void NextSlide() {
+            Make().AdvanceSlideshow(null, 0);
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern bool SystemParametersInfoW(uint what, uint room, System.Text.StringBuilder found, uint flags);
+
+        // The last picture Windows was given, which it still names once the
+        // file is gone.
+        public static string LastGiven() {
+            var found = new System.Text.StringBuilder(1024);
+            if (!SystemParametersInfoW(0x73, 1024, found, 0)) return "error " + Marshal.GetLastWin32Error();
+            return found.ToString();
         }
 
         public static int Position() {

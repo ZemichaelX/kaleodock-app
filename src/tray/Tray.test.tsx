@@ -648,6 +648,18 @@ describe("clock tile A3b (Figma 425:22900)", () => {
     expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
   });
 
+  it("on a side edge writes a date too wide for the tile shorter", () => {
+    const wide = vi.spyOn(Range.prototype, "getBoundingClientRect").mockImplementation(function (this: Range) {
+      return new DOMRect(0, 0, this.toString().length * 9, 14);
+    });
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, 41, 14));
+    const tile = drawn({ kind: "none" }, false, true);
+    expect(tile?.querySelector(".clock-side")?.textContent).toBe("S 5");
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+    wide.mockRestore();
+    box.mockRestore();
+  });
+
   it("on a side edge stands the time over the weekday and day, and its status under them", () => {
     const tile = drawn({ kind: "none" }, false, true);
     expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");

@@ -35,6 +35,7 @@ import type { WallpapersCore } from "../wallpapers/core";
 import type {
   ScenesView as BoundScenes,
   AlarmAnswer_Serialize,
+  HiddenWidgetChoice,
   WidgetsView,
   FileList,
   ExportView_Serialize,
@@ -60,15 +61,18 @@ import type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   MirroredIcon_Serialize as MirroredIcon,
   PreviewTile,
   TrayTile,
@@ -124,9 +128,11 @@ export type {
   FlyoutView,
   SwitcherView,
   GlassLook,
+  HiddenWidget,
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MirroredIcon,
   MenuApp,
@@ -134,6 +140,7 @@ export type {
   MenuItem,
   MenuSection,
   MenuView,
+  MenuWidget,
   PreviewTile,
   TrayTile,
   TrayView,
@@ -167,6 +174,8 @@ export interface DockCore extends IconSource {
   dockPressed: (onIcon: boolean, opener: PanelOpener | null) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
+  /** F6 (Shift+F6: `back`) with the keyboard at `from`: on to the next of the dock, the Island and the widgets. */
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   /**
    * What the dock draws beyond its glass: a drag's lift (`lifted`) and the
@@ -400,6 +409,7 @@ export const tauriCore: DockCore = {
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
   dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
+  keysOn: (from, back) => commands.keysOn(from, back),
   setActive: (active) => commands.setDockActive(active),
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
@@ -722,6 +732,11 @@ export interface WidgetsCore {
   move: (id: number, x: number, y: number) => Promise<void>;
   /** A widget's menu, at the pointer. */
   openMenu: (id: number, keyboard: boolean) => Promise<void>;
+  /** F6 brought the keyboard to this widget. */
+  onKeysToWidget: (listener: (id: number) => void) => Promise<() => void>;
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
+  /** Esc: the keyboard goes back to the window that had it. */
+  returnKeyboard: () => Promise<void>;
   /** The PC's memory now, with up to `apps` apps holding the most. */
   readMemory: (apps: number) => Promise<MemoryView | null>;
   /** The processor now; `apps` asks for the busiest app too. */
@@ -747,6 +762,10 @@ export interface DockWidgetsCore {
   onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
   /** A tile's menu ("Unpin from dock") beside it. */
   openMenu: (id: number, anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** The list of the widgets without room, beside the "+3" tile, or closes it; what was chosen in it. */
+  openMoreWidgets: (widgets: HiddenWidget[], anchor: PxRect, keyboard: boolean) => Promise<HiddenWidgetChoice | null>;
+  /** That list follows while it is open. */
+  reportMoreWidgets: (widgets: HiddenWidget[]) => Promise<void>;
   readMemory: (apps: number) => Promise<MemoryView | null>;
   readCpu: (apps: boolean) => Promise<CpuView | null>;
   readBattery: WidgetsCore["readBattery"];
@@ -783,6 +802,12 @@ export const tauriWidgetsCore: WidgetsCore = {
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
+  onKeysToWidget: (listener) =>
+    events.keysToWidget.listen((event) => {
+      listener(event.payload);
+    }),
+  keysOn: (from, back) => commands.keysOn(from, back),
+  returnKeyboard: () => commands.returnKeyboard(),
   readMemory: (apps) => commands.readMemory(apps),
   readCpu: (apps) => commands.readCpu(apps),
   readBattery: () => commands.readBattery(),
@@ -1248,6 +1273,8 @@ export const tauriDockWidgetsCore: DockWidgetsCore = {
   getWidgets: tauriWidgetsCore.getWidgets,
   onWidgets: tauriWidgetsCore.onWidgets,
   openMenu: (id, anchor, keyboard) => commands.openDockWidgetMenu(id, anchor, keyboard),
+  openMoreWidgets: (widgets, anchor, keyboard) => commands.openMoreWidgets(widgets, anchor, keyboard),
+  reportMoreWidgets: (widgets) => commands.reportMoreWidgets(widgets),
   readMemory: tauriWidgetsCore.readMemory,
   readCpu: tauriWidgetsCore.readCpu,
   readBattery: tauriWidgetsCore.readBattery,
@@ -1386,6 +1413,14 @@ export const tauriIslandCore: IslandCore = {
       events.islandPanelClosed.listen(() => {
         listener();
       }),
+    keys: {
+      onHere: (listener) =>
+        events.keysToIsland.listen(() => {
+          listener();
+        }),
+      on: (back) => commands.keysOn("island", back),
+      giveBack: () => commands.returnKeyboard(),
+    },
     open: (link) => commands.islandOpenLink(link),
     scene: {
       read: async () => sceneTile(await tauriScenes.read()),

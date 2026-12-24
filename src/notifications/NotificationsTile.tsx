@@ -1,4 +1,5 @@
 import { Icon } from "../design/Icon";
+import { Small } from "../dock/Small";
 import type { Frame } from "../widgets/local/tiles";
 import type { WidgetView } from "./types";
 import { useNotifications } from "./widgetCore";
@@ -37,12 +38,16 @@ export function NotificationsTile({
       <>
         <Icon name="bell" size={20} />
         {view === null ? null : off ? (
-          <span className="dock-w-label">Access off</span>
+          <>
+            <span className="dock-w-label">Access off</span>
+            <Small forms={["Access off", "Off"]} />
+          </>
         ) : (
           <>
             {/* The count is in the label's size here (332:37033), not the dock's large figure. */}
             <span className="dock-w-track">{count}</span>
             <span className="dock-w-label">new</span>
+            <Small forms={[String(count)]} />
           </>
         )}
       </>

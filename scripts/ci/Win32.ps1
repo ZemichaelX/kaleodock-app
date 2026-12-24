@@ -124,8 +124,10 @@ function Get-WorkArea {
 # The part of the dock window on screen, in physical pixels, or $null if
 # it isn't open. The window always keeps room above the glass for
 # magnified icons, clipped away (its region) but for the icons magnified
-# now: with none magnified this is the glass's band, and its top is the
-# glass's top. With icons magnified its top is the tallest one's; during
+# now: with none magnified this is the glass and the gap between it and
+# the screen's edge, which belong to the window too (Get-DockGlassRect is
+# the glass alone), and a bottom dock's top is the glass's top. With icons
+# magnified its top is the tallest one's; during
 # a drag, or while the dock moves, it is the whole window.
 function Get-DockWindowRect {
     $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
