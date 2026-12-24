@@ -775,7 +775,7 @@ fn upkeep(now: i64) -> bool {
 /// Not Disturb is on: a toast nobody sees doesn't count, so it tries again.
 fn remind(day: u32, days_left: u32) {
     let quiet = crate::tray::current().is_some_and(|tray| tray.quiet.on);
-    if quiet || cover::shell_sees_fullscreen() {
+    if quiet || cover::fullscreen_in_front() {
         if let Some(mut state) = state() {
             state.remind = (Instant::now(), REMIND_AGAIN);
         }
