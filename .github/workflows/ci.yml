@@ -1162,6 +1162,37 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  starting:
+    # The measurement build holds the dock back 4 s (`start-slow`), as
+    # Windows' own web view does on its first start on a PC.
+    name: Starting card (a slow start by hand says so, the start with Windows never)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Start it slowly, by hand and with Windows, on every edge
+        shell: pwsh
+        run: ./scripts/ci/starting.ps1 -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/starting"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: starting
+          path: ${{ runner.temp }}/starting/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+
   update-path:
     # One whole update, as a user has it: a build from 23 Dec 2026 (settings
     # version 12) finds this one, installs it and keeps every setting; then
