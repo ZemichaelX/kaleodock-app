@@ -161,15 +161,15 @@
   cursor: default;
 }
 
-.kl-plain:hover:not(:disabled) {
+.kl-plain:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.12);
 }
 
-.kl-plain:active:not(:disabled) {
+.kl-plain:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.88);
 }
 
-.kl-plain:disabled {
+.kl-plain:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
@@ -2982,7 +2982,7 @@ button.kl-swatch:focus-visible {
   padding: 10px 12px;
 }
 
-.kl-chip-button:disabled {
+.kl-chip-button:is(:disabled, [aria-disabled="true"]) {
   filter: none;
   opacity: 0.4;
 }
@@ -3354,7 +3354,7 @@ button.kl-swatch:focus-visible {
 }
 
 /* Do not disturb. */
-.kl .kd-toggle:disabled {
+.kl .kd-toggle:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.45;
 }
 
@@ -3375,9 +3375,9 @@ button.kl-swatch:focus-visible {
 }
 
 /* A game that can't be pressed says why, so it stays easy to read. */
-.kl-game:disabled,
-.kl-games > .kl-plain:disabled,
-.kl-game-rows > .kl-plain:disabled {
+.kl-game:is(:disabled, [aria-disabled="true"]),
+.kl-games > .kl-plain:is(:disabled, [aria-disabled="true"]),
+.kl-game-rows > .kl-plain:is(:disabled, [aria-disabled="true"]) {
   opacity: 1;
 }
 

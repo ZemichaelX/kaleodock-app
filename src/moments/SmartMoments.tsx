@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import type { IconMark, IconName } from "../design/icons";
 import { MOMENT_ICONS, type MomentIconName } from "./icons";
@@ -79,16 +79,20 @@ function Row({
   title,
   words,
   tag,
+  note,
   end,
 }: {
   icon: Name;
   title: string;
   words: string;
-  /** A small note under the words: where it reads from, or its hours. */
+  /** A small note under the words, read with them: where it reads from. */
+  note?: string;
+  /** What stands there in its place: quiet hours' times. */
   tag?: ReactNode;
-  /** The switch, or "Coming soon". */
-  end: ReactNode;
+  /** The switch, which the words describe, or "Coming soon". */
+  end: (describedby: string) => ReactNode;
 }) {
+  const id = useId();
   return (
     <li className="moment-row">
       <span className="moment-icon">
@@ -96,21 +100,30 @@ function Row({
       </span>
       <span className="moment-words">
         <span className="moment-title">{title}</span>
-        <span className="moment-detail">{words}</span>
+        <span className="moment-detail" id={`${id}-words`}>
+          {words}
+        </span>
+        {note !== undefined && (
+          <span className="moment-tag" id={`${id}-note`}>
+            {note}
+          </span>
+        )}
         {tag}
       </span>
-      {end}
+      {end(note === undefined ? `${id}-words` : `${id}-words ${id}-note`)}
     </li>
   );
 }
 
 function Switch({
   label,
+  describedby,
   on,
   disabled = false,
   onChange,
 }: {
   label: string;
+  describedby: string;
   on: boolean;
   disabled?: boolean;
   onChange: (on: boolean) => void;
@@ -122,6 +135,7 @@ function Switch({
       role="switch"
       aria-checked={on}
       aria-label={label}
+      aria-describedby={describedby}
       disabled={disabled}
       onClick={() => {
         onChange(!on);
@@ -154,14 +168,21 @@ function Hours({
   onChange: (from: number, to: number) => void;
 }) {
   const [editing, setEditing] = useState(false);
+  // The keyboard goes with the press: to the first field, and back.
+  const edited = useRef(false);
+  const focusTag = useCallback((button: HTMLButtonElement | null) => {
+    if (button && edited.current) button.focus();
+  }, []);
   if (!editing) {
     const words = `${clockWords(from, hour12)} to ${clockWords(to, hour12)}`;
     return (
       <button
+        ref={focusTag}
         type="button"
         className="moment-tag moment-tag-button"
         aria-label={`Quiet hours, ${words}. Change`}
         onClick={() => {
+          edited.current = true;
           setEditing(true);
         }}
       >
@@ -171,7 +192,7 @@ function Hours({
   }
   // A time is kept when the field is left or Enter is pressed, not at
   // every key: typing "11 PM" passes through 1 PM on its way (KD-107).
-  const field = (label: string, value: number, set: (minutes: number) => void) => {
+  const field = (label: string, value: number, set: (minutes: number) => void, first = false) => {
     const keep = (input: HTMLInputElement) => {
       const minutes = minutesOf(input.value);
       if (minutes !== null && minutes !== value) set(minutes);
@@ -181,6 +202,7 @@ function Hours({
         className="moment-time"
         type="time"
         aria-label={label}
+        autoFocus={first}
         defaultValue={clockOf(value)}
         onBlur={(event) => {
           keep(event.currentTarget);
@@ -195,7 +217,7 @@ function Hours({
     <span className="moment-hours">
       {field("Quiet hours start", from, (minutes) => {
         onChange(minutes, to);
-      })}
+      }, true)}
       <span className="moment-detail">to</span>
       {field("Quiet hours end", to, (minutes) => {
         onChange(from, minutes);
@@ -233,48 +255,46 @@ export function SmartMoments({
           icon="calendar"
           title="Focus when a meeting starts"
           words="Turns on Do not disturb for the length of the event, then turns it off."
-          tag={
-            <span className="moment-tag">
-              {calendar ? "From your calendar" : "Needs a calendar: add one in the Next event widget"}
-            </span>
-          }
-          end={
+          note={calendar ? "From your calendar" : "Needs a calendar: add one in the Next event widget"}
+          end={(describedby) => (
             <Switch
+              describedby={describedby}
               label="Focus when a meeting starts"
               on={value.meetingFocus}
               onChange={(on) => {
                 onChange({ ...value, meetingFocus: on });
               }}
             />
-          }
+          )}
         />
         <Row
           icon="music"
           title="Pause music when a call starts"
           words="Pauses the player in the Island when the mic or camera turns on, and plays it again after."
-          end={
+          end={(describedby) => (
             <Switch
+              describedby={describedby}
               label="Pause music when a call starts"
               on={value.pauseOnCall}
               onChange={(on) => {
                 onChange({ ...value, pauseOnCall: on });
               }}
             />
-          }
+          )}
         />
         <Row
           icon="sparkle"
           title="Warn before an AI limit runs out"
           words="A notification at 80% and 95% of your Claude Code, Codex or Grok Build limit."
-          tag={<span className="moment-tag">80% and 95%</span>}
-          end={<Soon />}
+          note="80% and 95%"
+          end={() => <Soon />}
         />
         <Row
           icon="receipt"
           title="Remind before a subscription renews"
           words="Two days before, with the price and the card it will use."
-          tag={<span className="moment-tag">2 days before</span>}
-          end={<Soon />}
+          note="2 days before"
+          end={() => <Soon />}
         />
         <Row
           icon="bell-off"
@@ -290,15 +310,16 @@ export function SmartMoments({
               }}
             />
           }
-          end={
+          end={(describedby) => (
             <Switch
+              describedby={describedby}
               label="Quiet hours"
               on={value.quietHours}
               onChange={(on) => {
                 onChange({ ...value, quietHours: on });
               }}
             />
-          }
+          )}
         />
       </ul>
       <p className="moments-foot">

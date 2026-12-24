@@ -418,15 +418,15 @@ body:has(.kd-set) {
   color: var(--kd-action-on);
 }
 
-.kd-set-button:disabled {
+.kd-set-button:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
-.kd-set-button:not(:disabled):hover {
+.kd-set-button:not(:disabled, [aria-disabled="true"]):hover {
   filter: brightness(1.12);
 }
 
-.kd-set-button:not(:disabled):active {
+.kd-set-button:not(:disabled, [aria-disabled="true"]):active {
   filter: brightness(0.88);
 }
 

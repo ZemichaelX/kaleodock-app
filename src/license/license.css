@@ -101,6 +101,11 @@ body:has(.kd-lic) {
   letter-spacing: var(--kd-type-display-m-tracking);
 }
 
+/* It takes the focus only to be read; there is nothing to press. */
+.kd-lic-title:focus {
+  outline: none;
+}
+
 .kd-lic-body {
   margin: 0;
   color: var(--kd-ink-secondary);
@@ -238,20 +243,20 @@ body:has(.kd-lic) {
   border-radius: 12px;
 }
 
-.kd-lic-action:disabled,
-.kd-lic-secondary:disabled {
+.kd-lic-action:is(:disabled, [aria-disabled="true"]),
+.kd-lic-secondary:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
-.kd-lic-action:not(:disabled):hover,
+.kd-lic-action:not(:disabled, [aria-disabled="true"]):hover,
 .kd-lic-mark-button:hover,
-.kd-lic-secondary:not(:disabled):hover {
+.kd-lic-secondary:not(:disabled, [aria-disabled="true"]):hover {
   filter: brightness(1.12);
 }
 
-.kd-lic-action:not(:disabled):active,
+.kd-lic-action:not(:disabled, [aria-disabled="true"]):active,
 .kd-lic-mark-button:active,
-.kd-lic-secondary:not(:disabled):active {
+.kd-lic-secondary:not(:disabled, [aria-disabled="true"]):active {
   filter: brightness(0.88);
 }
 

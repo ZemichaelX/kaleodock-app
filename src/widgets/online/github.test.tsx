@@ -119,7 +119,8 @@ describe("before GitHub is connected", () => {
     const { core, changed } = fake({ account: { state: "asking" } });
     draw("githubStreak", "S", core);
     const button = await screen.findByRole("button", { name: "Connecting" });
-    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect((button as HTMLButtonElement).disabled).toBe(false);
     act(() => {
       changed({ state: "in" });
     });

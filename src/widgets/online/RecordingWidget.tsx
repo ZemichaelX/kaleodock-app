@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { off } from "../../focus";
 import { Icon } from "../../design/Icon";
 import type { ObsAction, ObsRecording_Serialize as ObsRecording } from "../../ipc/bindings";
 import { useTick } from "../local/ticker";
@@ -37,11 +38,10 @@ function Buttons({ core, paused }: { core: ObsCore; paused: boolean }) {
         <button
           type="button"
           className="kd-wbtn kd-w-title"
-          disabled={busy}
-          onClick={() => {
+          {...off(busy, () => {
             if (paused) press("resumeRecording", "OBS did not resume it.");
             else press("pauseRecording", "OBS can't pause a recording that shares the stream's encoder.");
-          }}
+          })}
         >
           <Icon name={paused ? "play" : "pause"} size={16} />
           {paused ? "Resume" : "Pause"}
@@ -50,10 +50,9 @@ function Buttons({ core, paused }: { core: ObsCore; paused: boolean }) {
           type="button"
           className="kd-wbtn kd-w-title"
           data-primary=""
-          disabled={busy}
-          onClick={() => {
+          {...off(busy, () => {
             press("stopRecording", "OBS did not stop it.");
-          }}
+          })}
         >
           <Icon name="record" size={16} />
           Stop

@@ -1,4 +1,4 @@
-import type { ReactNode, SyntheticEvent } from "react";
+import type { ReactNode, RefObject, SyntheticEvent } from "react";
 import {
   createContext,
   use,
@@ -9,6 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "../design/Icon";
+import { off, takeFocus } from "../focus";
 import type {
   ActivateOutcome,
   FreeOutcome,
@@ -306,6 +307,8 @@ function KeyForm({
 }) {
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const action = useRef<HTMLButtonElement>(null);
   const misread = misreadKey(key);
   const notice: Notice | null = misread ? "misread" : (problem ?? trouble);
   const saved = !misread && !problem && isGone(notice);
@@ -321,7 +324,12 @@ function KeyForm({
       .then((outcome) => {
         setBusy(false);
         if (outcome === "done") onDone();
-        else onProblem(outcome);
+        else {
+          onProblem(outcome);
+          // Back to what has to be put right, unless the user went elsewhere.
+          if (document.activeElement === action.current)
+            field.current?.focus({ preventScroll: true });
+        }
       });
   };
   return (
@@ -332,6 +340,7 @@ function KeyForm({
       <div className="kd-lic-field" data-error={invalid}>
         <Icon name="key" size={16} />
         <input
+          ref={field}
           id="kd-lic-key"
           className="kd-lic-input"
           value={key}
@@ -361,10 +370,12 @@ function KeyForm({
       )}
       <Actions>
         <button
+          ref={action}
           type="submit"
           form="kd-lic-form"
           className="kd-lic-action"
-          disabled={busy || misread || key.trim() === ""}
+          disabled={misread || key.trim() === ""}
+          {...off(busy)}
         >
           {busy ? "Activating" : "Activate"}
         </button>
@@ -387,15 +398,20 @@ function Success({
       <span className="kd-lic-mark">
         <Icon name="check-circle" size={24} />
       </span>
-      <h1 className="kd-lic-title">You’re all set</h1>
-      <p className="kd-lic-body">
+      <h1 className="kd-lic-title" id="kd-lic-set">
+        You’re all set
+      </h1>
+      <p className="kd-lic-body" id="kd-lic-set-text">
         Kaleo Dock is active on this PC. When the dock starts, your taskbar
         tucks away. Quit Kaleo Dock and it comes back.
       </p>
       <Actions>
+        {/* The keyboard goes on to it, and Narrator reads the news with it. */}
         <button
+          ref={takeFocus}
           type="button"
           className="kd-lic-mark-button"
+          aria-describedby="kd-lic-set kd-lic-set-text"
           onClick={core.startDock}
         >
           Start Kaleo Dock
@@ -451,8 +467,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
               <button
                 type="button"
                 className="kd-lic-secondary"
-                disabled={busy}
-                onClick={release}
+                {...off(busy, release)}
               >
                 Release
               </button>
@@ -460,8 +475,7 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
                 ref={focusKeep}
                 type="button"
                 className="kd-lic-secondary"
-                disabled={busy}
-                onClick={keep}
+                {...off(busy, keep)}
               >
                 Keep
               </button>
@@ -520,8 +534,7 @@ function TryAgain({ core }: { core: LicenseCore }) {
       <button
         type="button"
         className="kd-lic-secondary kd-lic-tall"
-        disabled={busy}
-        onClick={() => {
+        {...off(busy, () => {
           setBusy(true);
           void core
             .check()
@@ -529,12 +542,34 @@ function TryAgain({ core }: { core: LicenseCore }) {
             .then(() => {
               setBusy(false);
             });
-        }}
+        })}
       >
         {busy ? "Trying" : "Try again"}
       </button>
     </Actions>
   );
+}
+
+/**
+ * What the window says changed, and the button that had the focus went with
+ * it: the new title gets it, so it is read. A key field takes it by itself.
+ */
+function FocusOnNews({
+  state,
+  card,
+}: {
+  state: string;
+  card: RefObject<HTMLElement | null>;
+}) {
+  const was = useRef(state);
+  useEffect(() => {
+    if (was.current === state) return;
+    was.current = state;
+    const title = card.current?.querySelector<HTMLElement>(".kd-lic-title");
+    title?.setAttribute("tabindex", "-1");
+    takeFocus(title ?? null);
+  }, [state, card]);
+  return null;
 }
 
 function days(left: number): string {
@@ -845,6 +880,7 @@ export function LicenseWindow({
             aria-valuemin={0}
             aria-valuemax={7}
             aria-valuenow={view.day}
+            aria-valuetext={`Day ${String(view.day)} of 7`}
           >
             <span
               style={{
@@ -889,6 +925,7 @@ export function LicenseWindow({
 
   return (
     <div className="kd-lic" ref={card} data-state={state}>
+      <FocusOnNews state={state} card={card} />
       <Head onClose={core.close} />
       <div className="kd-lic-scroll">
         <div className="kd-lic-main" ref={all}>

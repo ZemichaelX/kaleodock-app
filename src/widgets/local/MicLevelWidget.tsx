@@ -101,7 +101,7 @@ function Face({ size, core, mix: fixed, openAccount }: MicLevelProps & { openAcc
     };
     return (
       <div className="kd-on kl-mic" data-size="M">
-        {heading(mic.name, <Toggle on={!mic.muted} label={`${mic.name} in OBS`} disabled={busy} onChange={set} />)}
+        {heading(mic.name, <Toggle on={!mic.muted} label={`${mic.name} in OBS`} off={busy} onChange={set} />)}
         <div className="kd-on-meter">
           <span className="kd-w-label kl-quiet" role="status">
             {failed ? "OBS did not change it." : mic.muted ? "Mic, muted" : "Mic"}

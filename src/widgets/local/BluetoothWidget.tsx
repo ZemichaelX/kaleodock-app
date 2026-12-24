@@ -35,7 +35,7 @@ function LinkButton({ device, core }: { device: Device; core: BluetoothWidgetPro
   }, [waits]);
   return (
     <TextButton
-      disabled={waits}
+      off={waits}
       onClick={() => {
         const wanted = !device.connected;
         setAsked(wanted);

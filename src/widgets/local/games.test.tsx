@@ -116,7 +116,10 @@ describe("Game library", () => {
     const row = screen.getByRole<HTMLButtonElement>("button", { name: /Play Hollow Tide/ });
     fireEvent.click(row);
     expect(start).toHaveBeenCalledWith("Hollow Tide");
-    expect(row.disabled).toBe(true);
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.disabled).toBe(false);
+    fireEvent.click(row);
+    expect(start).toHaveBeenCalledTimes(1);
     expect(row.textContent).toContain("Starting");
     // It runs: the word goes.
     await act(async () => {
@@ -132,10 +135,10 @@ describe("Game library", () => {
     render(<GamesWidget size="S" calendar={calendar} core={from} />);
     await settle();
     fireEvent.click(screen.getByRole("button"));
-    expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(true);
+    expect(screen.getByRole("button").getAttribute("aria-disabled")).toBe("true");
     await settle(20_000);
     await settle(1_000);
-    expect(screen.getByRole<HTMLButtonElement>("button").disabled).toBe(false);
+    expect(screen.getByRole("button").hasAttribute("aria-disabled")).toBe(false);
   });
 
   it("can't start a game that is still coming, and opens the store", async () => {

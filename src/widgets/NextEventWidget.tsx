@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { off } from "../focus";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type { AgendaView, CalendarView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
@@ -107,7 +108,7 @@ export function LinkForm({
       data-size={size}
       onSubmit={(event) => {
         event.preventDefault();
-        if (link.trim() !== "") connect(link);
+        if (link.trim() !== "" && state !== "reading") connect(link);
       }}
       onKeyDown={(event) => {
         if (event.key === "Escape") onDone();
@@ -162,7 +163,7 @@ export function LinkForm({
           type="submit"
           className="kd-wbtn kd-w-title"
           data-primary=""
-          disabled={state === "reading"}
+          {...off(state === "reading")}
         >
           {problem ? "Try again" : "Connect"}
         </button>

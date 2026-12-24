@@ -1,6 +1,7 @@
 // Setting OBS up, in front of the OBS widgets.
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { off } from "../../focus";
 import { Icon } from "../../design/Icon";
 import type { WidgetSize } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
@@ -138,7 +139,7 @@ function PasswordForm({
         <button type="button" className="kd-wbtn kd-w-title" onClick={onBack}>
           Back
         </button>
-        <button type="submit" className="kd-wbtn kd-w-title" data-primary="" disabled={asking || !valid}>
+        <button type="submit" className="kd-wbtn kd-w-title" data-primary="" disabled={!valid} {...off(asking)}>
           {!failed ? "Connect" : size === "S" ? "Retry" : "Try again"}
         </button>
       </div>

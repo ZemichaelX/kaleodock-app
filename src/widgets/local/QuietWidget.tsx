@@ -34,7 +34,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const on = quiet?.on ?? false;
   const kaleo = quiet?.windows === false && !quiet.pending;
   const title = kaleo ? "Kaleo Dock quiet" : "Do not disturb";
-  const toggle = <Toggle on={on && !quiet?.pending} label={title} disabled={quiet === null || quiet.pending} onChange={set} />;
+  const toggle = <Toggle on={on && !quiet?.pending} label={title} disabled={quiet === null} off={quiet?.pending ?? false} onChange={set} />;
   const left = until ? quietLeft(until, now) : null;
   const ends = event && until?.to === event.end ? `Ends with your event, ${event.title}` : null;
   const about = quiet?.pending ? "Windows hasn’t answered yet" : on ? (ends ?? left ?? "Until you turn it off") : kaleo ? "Only Kaleo Dock would be quiet" : "Notifications show as usual";
@@ -60,7 +60,8 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
       key={words}
       icon="timer"
       pressed={pressed}
-      disabled={quiet === null || quiet.pending}
+      disabled={quiet === null}
+      off={quiet?.pending ?? false}
       onClick={() => {
         setUntil(pressed && until ? until.to : to(), wall);
       }}

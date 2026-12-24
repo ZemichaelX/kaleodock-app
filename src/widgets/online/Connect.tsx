@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { off } from "../../focus";
 import { Icon } from "../../design/Icon";
 import type { WidgetSize } from "../../ipc/bindings";
 
@@ -164,8 +165,7 @@ export function Connect({
           type="button"
           className="kd-wbtn kd-w-title"
           data-primary=""
-          disabled={asking}
-          onClick={core.connect}
+          {...off(asking, core.connect)}
         >
           <Icon name="plug-connect" size={16} />
           {button}

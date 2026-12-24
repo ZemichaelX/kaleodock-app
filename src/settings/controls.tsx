@@ -1,5 +1,6 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { useId } from "react";
+import { off } from "../focus";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
 
@@ -158,6 +159,7 @@ export function Button({
   icon,
   primary = false,
   disabled = false,
+  off: still = false,
   label,
   describedby,
   onClick,
@@ -167,6 +169,8 @@ export function Button({
   icon?: KitIconName;
   primary?: boolean;
   disabled?: boolean;
+  /** It takes no press for now, and keeps the focus. */
+  off?: boolean;
   /** What Narrator reads instead of the button's own text. */
   label?: string;
   describedby?: string;
@@ -181,7 +185,7 @@ export function Button({
       disabled={disabled}
       aria-label={label}
       aria-describedby={describedby}
-      onClick={onClick}
+      {...off(still, onClick)}
     >
       {icon && <KitIcon name={icon} />}
       {children}

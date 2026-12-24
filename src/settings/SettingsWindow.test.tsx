@@ -62,6 +62,8 @@ function fakeCore(
   update = noUpdates,
 ) {
   const heard: { tell?: (view: SettingsView) => void } = {};
+  // What the core tells later of the license and of an update.
+  const later: { license?: (view: LicenseView) => void; update?: (view: UpdateView) => void } = {};
   const core = {
     read: vi.fn(() => Promise.resolve(view)),
     listen: vi.fn((next: (view: SettingsView) => void) => {
@@ -116,19 +118,30 @@ function fakeCore(
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
-      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      listen: vi.fn((next: (view: UpdateView) => void) => {
+        later.update = next;
+        return Promise.resolve(() => undefined);
+      }),
       check: vi.fn(),
       restart: vi.fn(),
     },
     license: {
       read: vi.fn(() => Promise.resolve(license)),
-      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      listen: vi.fn((next: (view: LicenseView) => void) => {
+        later.license = next;
+        return Promise.resolve(() => undefined);
+      }),
       enterKey: vi.fn(),
       free: vi.fn(() => Promise.resolve(freed)),
       open: vi.fn(),
     },
   } satisfies SettingsCore;
-  return { core, heard };
+  return {
+    core,
+    heard,
+    licensed: (view: LicenseView) => later.license?.(view),
+    updated: (view: UpdateView) => later.update?.(view),
+  };
 }
 
 async function settle() {
@@ -453,6 +466,25 @@ describe("Settings > License", () => {
     expect(core.license.free).toHaveBeenCalledTimes(1);
   });
 
+  // KD-186: the page changes under the press, and the focus was lost.
+  it("goes on to the way back once this PC is released", async () => {
+    const { core, licensed: tell } = await open("License", saved, licensed, "done");
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    const release = screen.getByRole("button", { name: "Release" });
+    release.focus();
+    fireEvent.click(release);
+    expect(document.activeElement).toBe(release);
+    await settle();
+    expect(core.license.free).toHaveBeenCalledTimes(1);
+    act(() => tell({ ...trial, trouble: "released", paid: true }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Enter license key" }));
+  });
+
+  it("says which day of the trial it is, not only its number", async () => {
+    await open("License", saved, { ...trial, day: 1 });
+    expect(screen.getByRole("meter").getAttribute("aria-valuetext")).toBe("Day 1 of 7");
+  });
+
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, "offline");
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
@@ -572,6 +604,23 @@ describe("Settings > About", () => {
     expect(core.update.check).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("switch", { name: "Check for updates" }));
     expect(core.change).toHaveBeenCalledWith({ checkForUpdates: false });
+  });
+
+  // KD-186: "Check now" switched itself off and dropped the focus, and
+  // what it found was never read out.
+  it("keeps the focus on Check now, and reads out what it found", async () => {
+    const { core, updated } = await withUpdate({ phase: "latest" });
+    const check = screen.getByRole<HTMLButtonElement>("button", { name: "Check now" });
+    check.focus();
+    act(() => updated({ phase: "looking", version: null, failed: null }));
+    expect(document.activeElement).toBe(check);
+    expect(check.getAttribute("aria-disabled")).toBe("true");
+    expect(check.disabled).toBe(false);
+    fireEvent.click(check);
+    expect(core.update.check).not.toHaveBeenCalled();
+    act(() => updated({ phase: "latest", version: null, failed: null }));
+    expect(screen.getByText("This is the latest version.").closest("[role='status']")).toBeTruthy();
+    expect(document.activeElement).toBe(check);
   });
 
   it("restarts to update only when the user presses it", async () => {

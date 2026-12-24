@@ -1461,18 +1461,18 @@
 }
 
 /* Hover lifts 12%, pressed darkens 12%, disabled 40% (Figma 59:44). */
-.kd-ibtn:hover:not(:disabled),
-.kd-wbtn:hover:not(:disabled) {
+.kd-ibtn:hover:not(:disabled, [aria-disabled="true"]),
+.kd-wbtn:hover:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(1.12);
 }
 
-.kd-ibtn:active:not(:disabled),
-.kd-wbtn:active:not(:disabled) {
+.kd-ibtn:active:not(:disabled, [aria-disabled="true"]),
+.kd-wbtn:active:not(:disabled, [aria-disabled="true"]) {
   filter: brightness(0.88);
 }
 
-.kd-ibtn:disabled,
-.kd-wbtn:disabled {
+.kd-ibtn:is(:disabled, [aria-disabled="true"]),
+.kd-wbtn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.4;
 }
 
