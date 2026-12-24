@@ -76,7 +76,7 @@
 
 /* Not the notifications list's buttons: it brings its own (it is drawn
    the same on a page by itself), and the panel's type would resize them. */
-.cc:not(.cc-notifications, .cc-shelf) button {
+.cc:where(:not(.cc-notifications, .cc-shelf)) button {
   margin: 0;
   border: 0;
   color: inherit;
