@@ -109,6 +109,26 @@ pub fn room(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     f64::from(px.max(0)) / scale
 }
 
+/// How wide a part beside the dock can be, in DIP: the screen less
+/// [`SIDE_DIP`] on both sides, or for a side dock from the flyout gap off
+/// the glass to the far side. A portrait screen at 175% has 617 DIP.
+#[must_use]
+pub fn across(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    let gap = to_px(DOCK_FLYOUT_GAP, scale);
+    let side = to_px(SIDE_DIP, scale);
+    let px = match edge {
+        Edge::Bottom | Edge::Top => monitor.width() - 2 * side,
+        Edge::Left => monitor.right - side - glass.right - gap,
+        Edge::Right => glass.left - gap - monitor.left - side,
+    };
+    f64::from(px.max(0)) / scale
+}
+
 /// Where the dragged tile and its label go, a window of `size` physical
 /// pixels with the pointer at `pointer`: the tile is centred at the top of
 /// the window (the room for the label's shadow is the same on both sides)
@@ -309,6 +329,89 @@ mod tests {
                             "{edge:?} {size:?} {at:?}"
                         );
                     }
+                }
+            }
+        }
+    }
+
+    /// KD-116: 680 DIP is more than a portrait screen has at 175%, and at
+    /// 150% beside a dock on its side.
+    #[test]
+    fn search_stays_on_a_portrait_screen() {
+        for monitor in [
+            Rect {
+                left: 0,
+                top: 0,
+                right: 1080,
+                bottom: 1920,
+            },
+            // Left of the main screen.
+            Rect {
+                left: -1080,
+                top: -300,
+                right: 0,
+                bottom: 1620,
+            },
+        ] {
+            for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+                let (gap, deep) = (to_px(8.0, scale), to_px(76.0, scale));
+                let (left, right) = (monitor.left + gap, monitor.right - gap);
+                let (top, bottom) = (monitor.top + gap, monitor.bottom - gap);
+                let all = Rect {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                };
+                let docks = [
+                    (
+                        Edge::Bottom,
+                        Rect {
+                            top: bottom - deep,
+                            ..all
+                        },
+                    ),
+                    (
+                        Edge::Top,
+                        Rect {
+                            bottom: top + deep,
+                            ..all
+                        },
+                    ),
+                    (
+                        Edge::Left,
+                        Rect {
+                            right: left + deep,
+                            ..all
+                        },
+                    ),
+                    (
+                        Edge::Right,
+                        Rect {
+                            left: right - deep,
+                            ..all
+                        },
+                    ),
+                ];
+                for (edge, glass) in docks {
+                    let size = (
+                        across(edge, glass, monitor, scale).min(680.0),
+                        room(edge, glass, monitor, scale).min(560.0),
+                    );
+                    let at = place(edge, glass, monitor, (glass.left, glass.top), size, scale);
+                    let margin = to_px(SIDE_DIP, scale);
+                    assert!(
+                        at.left >= monitor.left + margin
+                            && at.right <= monitor.right - margin
+                            && at.top >= monitor.top + margin
+                            && at.bottom <= monitor.bottom - margin,
+                        "{edge:?} at {scale}: {at:?}"
+                    );
+                    let covers = at.left < glass.right
+                        && at.right > glass.left
+                        && at.top < glass.bottom
+                        && at.bottom > glass.top;
+                    assert!(!covers, "{edge:?} at {scale}: over the dock");
                 }
             }
         }

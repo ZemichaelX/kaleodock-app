@@ -4152,6 +4152,8 @@ export type PanelView_Deserialize = {
 	 *  The core always says it; `None` is for a page drawn without one.
 	 */
 	room?: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across?: number | null,
 };
 
 /**  A tray panel on screen (`panel`). */
@@ -4177,6 +4179,8 @@ export type PanelView_Serialize = {
 	 *  The core always says it; `None` is for a page drawn without one.
 	 */
 	room: number | null,
+	/**  The most width it may take, in DIP, as `room` is for its height. */
+	across: number | null,
 };
 
 /**  A moment on a chart. */
