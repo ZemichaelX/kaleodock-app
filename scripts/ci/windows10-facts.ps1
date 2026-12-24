@@ -112,6 +112,25 @@ try {
     if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
 }
 
+Section 'An app that ends without taking its icon away'
+# Explorer keeps such an icon until something makes it look at the app
+# again; on a shown taskbar that is the pointer moving over it.
+$ghostLog = Join-Path $OutDir 'tray-ghost-app.log'
+$ghostTip = 'Kaleo test icon that is left behind'
+$ghost = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -STA -File `"$(Join-Path $PSScriptRoot 'tray-test-app.ps1')`" -Log `"$ghostLog`" -Tip `"$ghostTip`""
+try {
+    Wait-Until -TimeoutMs 30000 -What 'the second test app added its icon' -Condition { (Test-Path $ghostLog) -and ((Get-Content $ghostLog) -contains 'ready') } | Out-Null
+    Start-Sleep -Seconds 3
+    Stop-Process -Id $ghost.Id -Force
+    Start-Sleep -Seconds 2
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-uia.ps1') -OutDir $OutDir -Tip $ghostTip -Log $ghostLog -Ghost 2>&1 |
+        ForEach-Object { Say "$_" }
+} catch {
+    Say "- not read: $_"
+} finally {
+    if (-not $ghost.HasExited) { Stop-Process -Id $ghost.Id -Force -ErrorAction SilentlyContinue }
+}
+
 Section "Windows' record of tray icons"
 foreach ($key in 'HKCU:\Control Panel\NotifyIconSettings', 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify') {
     if (Test-Path $key) {

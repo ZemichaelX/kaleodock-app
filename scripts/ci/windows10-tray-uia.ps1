@@ -8,7 +8,10 @@ param(
     [Parameter(Mandatory)] [string]$OutDir,
     [Parameter(Mandatory)] [string]$Tip,
     # The test app's log: "click Left" and "click Right" as it hears them.
-    [Parameter(Mandatory)] [string]$Log
+    [Parameter(Mandatory)] [string]$Log,
+    # Only this: the test app was ended without taking its icon away. What
+    # makes Explorer drop the icon while the taskbar is hidden?
+    [switch]$Ghost
 )
 $ErrorActionPreference = 'Stop'
 $tlbimp = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows" -Recurse -Filter TlbImp.exe -ErrorAction SilentlyContinue |
@@ -48,6 +51,9 @@ public static class TrayWin {
     public static bool Key(IntPtr hwnd, int key) {
         return PostMessageW(hwnd, 0x100, (IntPtr)key, (IntPtr)1) && PostMessageW(hwnd, 0x101, (IntPtr)key, (IntPtr)unchecked((int)0xC0000001));
     }
+    // The mouse moving over a point of the window's client area, as a
+    // message in its queue (WM_MOUSEMOVE).
+    public static bool Move(IntPtr hwnd, int x, int y) { return PostMessageW(hwnd, 0x200, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF))); }
     // A point on the screen, from the window's own corner.
     public static int[] FromCorner(IntPtr hwnd, int x, int y) { RECT window; GetWindowRect(hwnd, out window); return new int[] { x - window.Left, y - window.Top }; }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
@@ -182,6 +188,59 @@ $system = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'ToolbarWind
 $overflow = [KaleoCi.TrayWin]::FindWindowW('NotifyIconOverflowWindow', [NullString]::Value)
 $overflowBar = [KaleoCi.TrayWin]::FindWindowExW($overflow, [IntPtr]::Zero, 'ToolbarWindow32', [NullString]::Value)
 Write-Output "- windows: taskbar $taskbar, TrayNotifyWnd $notify, SysPager $pager, overflow $overflow"
+if ($Ghost) {
+    $all = @(@{ Hwnd = $user; Name = 'pager' }, @{ Hwnd = $system; Name = 'tray-own' }, @{ Hwnd = $overflowBar; Name = 'overflow' })
+    $where = $null
+    foreach ($bar in $all) {
+        if ($bar.Hwnd -ne [IntPtr]::Zero -and [KaleoCi.TrayUia]::Index($bar.Hwnd, $Tip) -ge 0) { $where = $bar }
+    }
+    if ($null -eq $where) { Write-Output '- the ended app''s icon is in none of the toolbars: Explorer dropped it by itself'; exit 0 }
+    $count = { [KaleoCi.TrayWin]::Buttons($where.Hwnd) }
+    $there = { [KaleoCi.TrayUia]::Index($where.Hwnd, $Tip) -ge 0 }
+    Write-Output "- the ended app's icon is still in $($where.Name) ($(& $count) button(s))"
+    [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 0)      # SW_HIDE
+    try {
+        Start-Sleep -Seconds 3
+        Write-Output "- hidden, 3 s later: still there: $(& $there)"
+        if (& $there) {
+            $index = [KaleoCi.TrayUia]::Index($where.Hwnd, $Tip)
+            [void][KaleoCi.TrayWin]::Hot($where.Hwnd, $index)
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, made the toolbar's hot item: still there: $(& $there)"
+        }
+        if (& $there) {
+            $middle = [KaleoCi.TrayUia]::Middle($where.Hwnd, $Tip)
+            $at = [KaleoCi.TrayWin]::FromCorner($where.Hwnd, $middle[0], $middle[1])
+            [void][KaleoCi.TrayWin]::Move($where.Hwnd, $at[0], $at[1])
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, a mouse-move message at $($at[0]),$($at[1]): still there: $(& $there)"
+        }
+        if (& $there) {
+            $index = [KaleoCi.TrayUia]::Index($where.Hwnd, $Tip)
+            [void][KaleoCi.TrayWin]::Hot($where.Hwnd, $index)
+            [void][KaleoCi.TrayWin]::Context($where.Hwnd, -1, -1)
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, asked for its menu through the hot item: still there: $(& $there)"
+        }
+        if (& $there) {
+            try { $said = [KaleoCi.TrayUia]::Invoke($where.Hwnd, $Tip) } catch { $said = "failed: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, invoked ($said): still there: $(& $there)"
+        }
+    } finally {
+        [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 4)  # SW_SHOWNOACTIVATE
+    }
+    Start-Sleep -Seconds 1
+    if (& $there) {
+        $middle = [KaleoCi.TrayUia]::Middle($where.Hwnd, $Tip)
+        $at = [KaleoCi.TrayWin]::FromCorner($where.Hwnd, $middle[0], $middle[1])
+        [void][KaleoCi.TrayWin]::Move($where.Hwnd, $at[0], $at[1])
+        Start-Sleep -Seconds 2
+        Write-Output "- shown, a mouse-move message at $($at[0]),$($at[1]): still there: $(& $there)"
+    }
+    Write-Output "- at the end: still there: $(& $there), $(& $count) button(s) in $($where.Name)"
+    exit 0
+}
 Show-Tree $user "the pager's toolbar"
 Show-Tree $system "TrayNotifyWnd's own toolbar"
 Show-Tree $overflowBar "the overflow window's toolbar"
