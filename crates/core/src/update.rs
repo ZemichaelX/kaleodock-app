@@ -958,7 +958,9 @@ mod tests {
     }
 
     /// As if another program held `name`: a folder in its place can be
-    /// neither read, replaced nor deleted as a file. Returns how to let go.
+    /// neither read, replaced nor deleted as a file. Returns how to let go,
+    /// in two steps with the place empty in between: only for a test where
+    /// nobody looks meanwhile. The others have [`hold_while_read`].
     fn hold(updates: &Updates, name: &str) -> io::Result<impl FnOnce() -> io::Result<()> + use<>> {
         let (path, aside) = (updates.root().join(name), updates.root().join("aside"));
         fs::rename(&path, &aside)?;
@@ -967,6 +969,58 @@ mod tests {
             fs::remove_dir(&path)?;
             fs::rename(&aside, &path)
         })
+    }
+
+    /// As [`hold`], for a test with a reader on another thread: letting go is
+    /// one step, so the place is never empty. On Windows the file itself is
+    /// open, shared with nobody. Elsewhere a link that points at itself
+    /// stands in its place, which can't be read.
+    fn hold_while_read(
+        updates: &Updates,
+        name: &str,
+    ) -> io::Result<impl FnOnce() -> io::Result<()> + use<>> {
+        let path = updates.root().join(name);
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let open = fs::OpenOptions::new().read(true).share_mode(0).open(path)?;
+            Ok(move || {
+                drop(open);
+                Ok(())
+            })
+        }
+        #[cfg(not(windows))]
+        {
+            let aside = updates.root().join("aside");
+            fs::rename(&path, &aside)?;
+            std::os::unix::fs::symlink(&path, &path)?;
+            Ok(move || fs::rename(&aside, &path))
+        }
+    }
+
+    /// A reader that never stops looking never finds the place empty as it
+    /// is let go.
+    #[test]
+    fn a_note_that_is_let_go_is_never_missing() -> Result<(), Box<dyn std::error::Error>> {
+        let data = tempfile::tempdir()?;
+        let updates = Updates::in_dir(data.path());
+        for _ in 0..50 {
+            trying(&updates)?;
+            let path = updates.root().join(TRYING);
+            let let_go = hold_while_read(&updates, TRYING)?;
+            assert!(fs::read(&path).is_err_and(|err| err.kind() != io::ErrorKind::NotFound));
+            let reader = std::thread::spawn(move || {
+                loop {
+                    match fs::read(&path) {
+                        Err(err) if err.kind() != io::ErrorKind::NotFound => {}
+                        done => return done,
+                    }
+                }
+            });
+            let_go()?;
+            assert!(!reader.join().map_err(|_| "the reader")??.is_empty());
+        }
+        Ok(())
     }
 
     /// KD-093: a virus scanner looks at the note as the new version is on
@@ -984,7 +1038,7 @@ mod tests {
                 installed: true,
             },
         )?;
-        let let_go = hold(&updates, TRYING)?;
+        let let_go = hold_while_read(&updates, TRYING)?;
         assert!(!updates.reported("0.2.0"));
         let holder = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(300));
@@ -1300,7 +1354,7 @@ mod tests {
         #[test]
         fn a_note_held_as_the_guard_starts_is_waited_for() -> Result<(), UpdateError> {
             let pc = Pc::new("rm \"$TRYING\"; sleep 5", "exit 0")?;
-            let let_go = hold(&pc.updates, TRYING)?;
+            let let_go = hold_while_read(&pc.updates, TRYING)?;
             let holder = std::thread::spawn(move || {
                 std::thread::sleep(Duration::from_millis(300));
                 let_go()

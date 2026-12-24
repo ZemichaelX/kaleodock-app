@@ -408,7 +408,7 @@ fn luminance(colour: &Linear) -> f64 {
     0.2126 * colour.0[0] + 0.7152 * colour.0[1] + 0.0722 * colour.0[2]
 }
 
-fn to_linear(value: u8) -> f64 {
+pub(crate) fn to_linear(value: u8) -> f64 {
     srgb_to_linear(f64::from(value) / 255.0)
 }
 

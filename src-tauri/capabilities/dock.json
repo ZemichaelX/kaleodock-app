@@ -70,6 +70,8 @@
     "allow-netlify-deploys",
     "allow-icon-drop-slot",
     "allow-open-app-menu",
+    "allow-open-more-apps",
+    "allow-report-behind",
     "allow-open-clock-menu",
     "allow-open-dock-menu",
     "allow-open-dock-widget-menu",
@@ -78,6 +80,7 @@
     "allow-open-start",
     "allow-show-desktop",
     "allow-open-tray-tile",
+    "allow-open-bell",
     "allow-place-tray-icon",
     "allow-press-media-button",
     "allow-open-recycle-bin",
@@ -92,6 +95,7 @@
     "allow-read-weather",
     "allow-report-hover-frame",
     "allow-report-motion",
+    "allow-report-tray",
     "allow-return-keyboard",
     "allow-set-dock-active",
     "allow-set-dock-raised",
@@ -125,6 +129,7 @@
     "allow-read-app-icon",
     "allow-launch-app",
     "allow-read-usage",
+    "allow-list-unread",
     "allow-open-found",
     "allow-run-one-shot",
     "allow-read-mic",
@@ -168,6 +173,7 @@
     "allow-read-gpu",
     "allow-read-disks",
     "allow-read-capacity",
-    "allow-open-settings-tile"
+    "allow-open-settings-tile",
+    "allow-notifications-bell"
   ]
 }

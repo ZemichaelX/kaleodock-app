@@ -10,6 +10,7 @@ const base: DockPlacement = {
   glassPx: 62,
   reserve: true,
   hidden: false,
+  changing: false,
   movePx: 0,
   grownPx: 0,
   windowWidthPx: 1904,
