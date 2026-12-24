@@ -236,8 +236,13 @@ try {
 
     foreach ($percent in 125, 150) {
         Test-Case "At $percent%" {
-            Set-DisplayScale $percent
+            # Windows shows 150% only on a screen with room for it: the
+            # runner's own 1024 x 768 stops at 125%.
+            $was = Get-DisplayResolution
+            $changed = Set-DisplayResolution 1920 1080
+            Assert ($changed -eq 0) "the runner didn't take 1920 x 1080 ($changed)"
             try {
+                Set-DisplayScale $percent
                 Start-Sleep -Seconds 2
                 $script:scaleNow = 0
                 $seen = Watch-Start -During {
@@ -249,6 +254,7 @@ try {
                 Stop-Dock $program $seen.Process
             } finally {
                 Set-DisplayScale 100
+                [void](Set-DisplayResolution $was.Width $was.Height)
                 Start-Sleep -Seconds 2
             }
         }
