@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -361,7 +361,10 @@ describe("Panel", () => {
       await Promise.resolve();
     });
     await screen.findByText("Timer done");
-    expect(document.activeElement).toBe(screen.getByRole("switch"));
+    // The focus follows a moment after the list is drawn.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("switch"));
+    });
   });
 
   it("shows the File shelf's flyout when its dock tile opened it, as a group in the one dialog", async () => {
@@ -423,7 +426,9 @@ describe("Panel", () => {
     const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
     render(<Panel core={core} />);
     await screen.findByText("Pitch deck v3.pdf");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    });
   });
 
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {
