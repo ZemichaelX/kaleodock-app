@@ -219,6 +219,17 @@ export interface DockCore extends IconSource {
   showPreview: (key: string, anchor: PxRect) => Promise<void>;
   /** Close the previews soon, unless the pointer arrives on them. */
   hidePreview: () => Promise<void>;
+  /**
+   * A file is being dragged over the dock, at this point of the page (CSS
+   * pixels), or has left it or been dropped (`null`). Told only when the
+   * file has moved.
+   */
+  onFileOver?: (listener: (at: { x: number; y: number } | null) => void) => Promise<() => void>;
+  /**
+   * The app whose icon the dragged file is on, with its slot (physical
+   * px), or `null` for none. A rest there brings its window forward.
+   */
+  fileOnIcon?: (key: string | null, anchor: PxRect | null) => Promise<void>;
   /** The app's tooltip beside its slot (physical px); not while a menu or previews show. */
   showTooltip: (key: string, anchor: PxRect) => Promise<void>;
   /** The pointer left or pressed: the tooltip goes. */
@@ -465,6 +476,13 @@ export const tauriCore: DockCore = {
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
   showPreview: (key, anchor) => commands.showPreview(key, anchor),
   hidePreview: () => commands.hidePreview(),
+  // The core speaks in the window's physical pixels.
+  onFileOver: (listener) =>
+    events.dockDragOver.listen(({ payload }) => {
+      const ratio = window.devicePixelRatio || 1;
+      listener(payload ? { x: (payload.x ?? 0) / ratio, y: (payload.y ?? 0) / ratio } : null);
+    }),
+  fileOnIcon: (key, anchor) => commands.dockDragIcon(key, anchor),
   showTooltip: (key, anchor) => commands.showTooltip(key, anchor),
   hideTooltip: () => commands.hideTooltip(),
   getDragThreshold: () => commands.getDragThreshold(),
