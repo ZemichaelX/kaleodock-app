@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::tray_places::{self, List, TrayPlaces};
-use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
+use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, pictures_live, program_icon, records};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -546,10 +546,14 @@ impl Pictures {
                 .entry(icon.id)
                 .or_insert_with(|| icon.name.clone());
         }
+        // On Windows 10 Explorer itself tells of every icon as it is now:
+        // a picture can change while its icon stays, so each is read again.
+        let live = pictures_live();
         let missing: Vec<&TrayIcon> = icons
             .iter()
             .filter(|icon| {
-                !self.by_icon.contains_key(&icon.id) || !self.program_of.contains_key(&icon.id)
+                live || !self.by_icon.contains_key(&icon.id)
+                    || !self.program_of.contains_key(&icon.id)
             })
             .collect();
         if !missing.is_empty() {
@@ -564,7 +568,7 @@ impl Pictures {
                         .entry(icon.id)
                         .or_insert_with(|| records[index].executable.clone());
                 }
-                if self.by_icon.contains_key(&icon.id) {
+                if self.by_icon.contains_key(&icon.id) && !live {
                     continue;
                 }
                 let picture = snapshots[index]

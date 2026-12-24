@@ -51,6 +51,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BSTR, Error, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param, Result, w};
 
 use super::apps::shell::{icon_png, take_string};
+use super::tray_notify;
 use crate::tray::Wake;
 use crate::tray_pictures::{Record, icon_streams, known_folder, plain, windows_own_icon};
 
@@ -306,6 +307,9 @@ pub struct TrayIcons {
     windows: Vec<HWND>,
     /// The roots are Windows 10's toolbars.
     toolbars: bool,
+    /// For Explorer's own tray interface, which Windows 10's icons need
+    /// for their pictures (`tray_notify`).
+    wake: Wake,
     icons: Vec<Known>,
     next_id: u32,
     /// The icons were dropped (Explorer restarted): the next read reports
@@ -362,6 +366,7 @@ impl TrayIcons {
             roots: Vec::new(),
             windows: Vec::new(),
             toolbars: false,
+            wake: wake.clone(),
             icons: Vec::new(),
             next_id: 1,
             stale: false,
@@ -424,6 +429,13 @@ impl TrayIcons {
         // Before the first event can arrive from them.
         TOOLBARS.store(toolbars, Ordering::Relaxed);
         self.toolbars = toolbars;
+        // Windows 10's icons get their pictures, their programs and word
+        // of an app that ended from Explorer itself. A new Explorer needs
+        // a new registration; the same one keeps its own.
+        if toolbars && (fresh || !tray_notify::listening()) {
+            tray_notify::stop();
+            tray_notify::start(self.wake.clone());
+        }
         for window in windows {
             let root = self.element(window)?;
             // Kept first, so a failure below still removes the handlers.
@@ -503,18 +515,27 @@ impl TrayIcons {
         for (element, place) in elements {
             // Windows 10 keeps its own network, volume and battery icons
             // in the same toolbars; the dock has tiles for those.
-            if self.toolbars {
+            let own_id = if self.toolbars {
                 // SAFETY: plain getter; an icon that went away just fails.
-                let own = unsafe { element.CurrentAutomationId() }
-                    .is_ok_and(|id| windows_own_icon(&id.to_string()));
-                if own {
-                    continue;
-                }
+                unsafe { element.CurrentAutomationId() }
+                    .map(|id| id.to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            if self.toolbars && windows_own_icon(&own_id) {
+                continue;
             }
             // SAFETY: plain getter; an icon that went away just fails.
             let name = unsafe { element.CurrentName() }
                 .map(|name| plain(&name.to_string()))
                 .unwrap_or_default();
+            // An app that ended without taking its icon away: Explorer
+            // keeps the icon until the pointer is on it, which a hidden
+            // taskbar never has.
+            if self.toolbars && tray_notify::left_behind(&name, &own_id) {
+                continue;
+            }
             let id = self.id_of(&element);
             icons.push(Known {
                 id,
@@ -523,7 +544,10 @@ impl TrayIcons {
                 place,
             });
         }
+        // A picture, a program or an app's end, which no name shows.
+        let told = self.toolbars && tray_notify::changed();
         let changed = std::mem::take(&mut self.stale)
+            || told
             || icons.len() != self.icons.len()
             || icons
                 .iter()
@@ -603,6 +627,7 @@ impl TrayIcons {
 impl Drop for TrayIcons {
     fn drop(&mut self) {
         self.unbind();
+        tray_notify::stop();
     }
 }
 
@@ -715,12 +740,25 @@ fn send_keys(keys: &[VIRTUAL_KEY]) -> bool {
     usize::try_from(sent).is_ok_and(|sent| sent == inputs.len())
 }
 
+/// Whether [`records`] is every icon as it is at this moment, pictures
+/// included (Windows 10, from Explorer itself): then a picture can change
+/// while its icon stays, and is worth reading again.
+pub fn pictures_live() -> bool {
+    tray_notify::live()
+}
+
 /// Windows' records of the tray icons it has seen, each with the still
 /// picture it kept, if any. Read only. Windows 10 keeps them in one value
 /// and without pictures ([`icon_streams`]): an icon there shows its
-/// program's own.
+/// program's own, unless Explorer itself tells of its icons
+/// (`tray_notify`), which is the picture each has now.
 pub fn records() -> Vec<(Record, Option<Vec<u8>>)> {
     let Some(key) = Key::open(HKEY_CURRENT_USER, w!("Control Panel\\NotifyIconSettings")) else {
+        // Explorer's own word first: every icon as it is now, with its
+        // picture. Windows 10's saved record only where that is silent.
+        if tray_notify::live() {
+            return tray_notify::records();
+        }
         return Key::open(
             HKEY_CURRENT_USER,
             w!(

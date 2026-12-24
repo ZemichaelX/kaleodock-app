@@ -52,6 +52,7 @@ pub mod startup;
 pub mod theme;
 pub mod thumbnail;
 pub mod tray_icons;
+pub mod tray_notify;
 pub mod version;
 pub mod wallpaper;
 pub mod watch;
