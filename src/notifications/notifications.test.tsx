@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
-import { missedLines, Toast, TOAST_MS } from "./Toast";
+import { missedLines, Toast, TOAST_MS, TWO_QUESTIONS_MS } from "./Toast";
 import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
 import type { ListView, Note } from "./types";
 
@@ -524,6 +524,93 @@ describe("Kaleo's toast", () => {
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));
       expect(calls.act).toHaveBeenLastCalledWith(7, "scene-back");
       expect(calls.dismiss).not.toHaveBeenCalled();
+    });
+
+    it("stays twice as long as a toast with one question, at least 12 seconds", () => {
+      vi.useFakeTimers();
+      try {
+        const calls = told();
+        render(<Toast note={BOTH} actions={calls} />);
+        act(() => {
+          vi.advanceTimersByTime(TOAST_MS + 1);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        act(() => {
+          vi.advanceTimersByTime(TWO_QUESTIONS_MS - TOAST_MS - 2);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        act(() => {
+          vi.advanceTimersByTime(2);
+        });
+        expect(calls.done).toHaveBeenCalledWith(7);
+        expect(TWO_QUESTIONS_MS).toBeGreaterThanOrEqual(12_000);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("never goes while the keyboard is on one of its buttons, nor while the pointer is on it", () => {
+      vi.useFakeTimers();
+      try {
+        const calls = told();
+        const { container } = render(<Toast note={BOTH} actions={calls} />);
+        const toast = container.querySelector(".note-toast");
+        if (!toast) throw new Error("no toast");
+        const [first, second] = screen.getAllByRole("button");
+        if (!first || !second) throw new Error("no buttons");
+        // The keyboard comes onto a button, and moves to the next one.
+        fireEvent.focus(first);
+        act(() => {
+          vi.advanceTimersByTime(10 * TWO_QUESTIONS_MS);
+        });
+        fireEvent.blur(first, { relatedTarget: second });
+        fireEvent.focus(second);
+        act(() => {
+          vi.advanceTimersByTime(10 * TWO_QUESTIONS_MS);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        // The pointer comes onto it as the keyboard leaves: it still stays.
+        fireEvent.pointerEnter(toast);
+        fireEvent.blur(second, { relatedTarget: null });
+        act(() => {
+          vi.advanceTimersByTime(10 * TWO_QUESTIONS_MS);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        // Neither on it: its whole time starts again, and then it goes.
+        fireEvent.pointerLeave(toast);
+        act(() => {
+          vi.advanceTimersByTime(TWO_QUESTIONS_MS - 1);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        act(() => {
+          vi.advanceTimersByTime(1);
+        });
+        expect(calls.done).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a toast with one question keeps its six seconds, and the keyboard holds it too", () => {
+      vi.useFakeTimers();
+      try {
+        const calls = told();
+        render(<Toast note={NOTE} actions={calls} />);
+        const [button] = screen.getAllByRole("button");
+        if (!button) throw new Error("no button");
+        fireEvent.focus(button);
+        act(() => {
+          vi.advanceTimersByTime(10 * TOAST_MS);
+        });
+        expect(calls.done).not.toHaveBeenCalled();
+        fireEvent.blur(button, { relatedTarget: null });
+        act(() => {
+          vi.advanceTimersByTime(TOAST_MS);
+        });
+        expect(calls.done).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("a toast without one has no second part", () => {

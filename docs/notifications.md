@@ -236,3 +236,14 @@ A press on a button of the second part is told as that part's source's
 the same way here. The list shows the note under the first part's title.
 Toasts keep the monitor's scale whatever Windows' text size is (KD-144),
 so the four buttons fit the same at 100% and at 200%.
+
+It stays at least 12 seconds, twice a plain toast's time: there is twice
+as much to read (tester round 1Y). No toast goes while the pointer is on
+it or the keyboard is on one of its buttons; its whole time starts again
+once both have left.
+
+The toast only tells presses. A question whose buttons nobody pressed,
+because the other part's button closed the toast or its time ran out, has
+no answer, and nothing here marks it answered. Whoever asked it treats it
+as not asked and asks again when it is next due: for the wallpaper
+question that is the next Scene.
