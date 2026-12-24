@@ -40,31 +40,32 @@ impl WindowsWalls {
         Ok(Self(walls))
     }
 
-    /// The connected screens. Windows also keeps ones that were connected
-    /// once; those have no place on the desktop.
-    fn screens(&self) -> io::Result<Vec<Screen>> {
+    /// The connected screens, and the ones that were connected once: Windows
+    /// may keep those too, without a place on the desktop.
+    fn screens(&self) -> io::Result<(Vec<Screen>, Vec<Screen>)> {
         // SAFETY: a plain getter on a live object.
         let count = unsafe { self.0.GetMonitorDevicePathCount() }?;
-        let mut screens = Vec::new();
+        let (mut screens, mut detached) = (Vec::new(), Vec::new());
         for index in 0..count {
             // SAFETY: an index below the count the object gave.
             let id = take(unsafe { self.0.GetMonitorDevicePathAt(index) }?);
             let name = HSTRING::from(id.as_str());
             // SAFETY: `name` outlives the call.
-            let Ok(place) = (unsafe { self.0.GetMonitorRECT(&name) }) else {
-                continue;
-            };
-            if place.right <= place.left || place.bottom <= place.top {
-                continue;
-            }
+            let place = unsafe { self.0.GetMonitorRECT(&name) };
+            let here =
+                place.is_ok_and(|place| place.right > place.left && place.bottom > place.top);
             // SAFETY: as above.
-            let file = take(unsafe { self.0.GetWallpaper(&name) }?);
-            screens.push(Screen { id, file });
+            let file = unsafe { self.0.GetWallpaper(&name) }.map(take);
+            if here {
+                screens.push(Screen { id, file: file? });
+            } else if let Ok(file) = file {
+                detached.push(Screen { id, file });
+            }
         }
         if screens.is_empty() {
             return Err(io::Error::other("Windows names no screen"));
         }
-        Ok(screens)
+        Ok((screens, detached))
     }
 
     /// Whether a picture for every screen is on its way: Windows names it
@@ -76,6 +77,7 @@ impl WindowsWalls {
         Ok(!every.is_empty()
             && self
                 .screens()?
+                .0
                 .iter()
                 .any(|screen| !same(&screen.file, &every)))
     }
@@ -125,8 +127,10 @@ impl Walls for WindowsWalls {
         let position = unsafe { self.0.GetPosition() }?;
         // SAFETY: as above.
         let colour = unsafe { self.0.GetBackgroundColor() }?;
+        let (screens, detached) = self.screens()?;
         Ok(Background {
-            screens: self.screens()?,
+            screens,
+            detached,
             position: position.0,
             colour: colour.0,
             slides: self.slides()?,
@@ -329,8 +333,14 @@ mod tests {
             shuffle: true,
             every_ms: 600_000,
         };
+        // What a screen shows that isn't there is the journal's to know.
+        let read = || {
+            let mut now = WindowsWalls::new().unwrap().read().unwrap();
+            println!("not connected: {:?}", std::mem::take(&mut now.detached));
+            now
+        };
         let round = |what: &str| {
-            let before = WindowsWalls::new().unwrap().read().unwrap();
+            let before = read();
             println!("{what}: {before:?}");
             let keeper = Keeper::new(WindowsWalls::new().unwrap(), dir.path().join("data"));
             for scene in ["focus", "game"] {
@@ -341,7 +351,7 @@ mod tests {
                 );
             }
             let back = keeper.put_back().unwrap();
-            let after = WindowsWalls::new().unwrap().read().unwrap();
+            let after = read();
             println!("{what}, after ({back:?}): {after:?}");
             (before, after, back)
         };

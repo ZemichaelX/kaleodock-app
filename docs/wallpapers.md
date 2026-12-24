@@ -39,15 +39,29 @@ for the user's.
   it to a dock that started meanwhile. Each change holds a named turn
   (`Local\KaleoDock.WallpaperTurn`), so an old put-back never meets a new
   dock's change.
+- **A screen that isn't connected** when the others get theirs back holds up
+  nothing: its own entry stays in the journal, and only that. When it is
+  back (two seconds after Windows' last display change, or at the next
+  start) and shows a Scene's picture, or another screen's that Windows gave
+  it, it gets its own. Another picture on it is the user's and stays. A new
+  Scene shows its wallpaper on it as on the others, and the first own
+  picture stays the one remembered. Windows still names the picture of a
+  screen that was connected once, so one that was away when the Scene came
+  is remembered too. A wallpaper picked for the desktop in Kaleo is for
+  every screen, also for one that is away. A screen that never comes back
+  leaves a few lines in the journal; every put-back, the uninstaller's too,
+  does what it can and ends. One case can't be told apart: with Kaleo closed,
+  a picture picked on one screen that Windows also gives to a screen coming
+  back looks like one picked for both. It stays.
 - **When the journal can't be read**: a second file beside it,
   `wallpaper-before.json`, says the same and is written before it. A journal
   that another program holds is tried for a second. After that, and with one
   that is damaged or from a newer Kaleo, a Scene changes everything but the
   wallpaper; what goes back comes from the second file. A damaged or newer
   journal is kept as `wallpaper-journal.aside.json`. Both files are deleted
-  only after Windows was seen to show the user's own again. If neither can
-  be read, what is up stays. An unreadable journal never counts as "nothing
-  was changed".
+  only after Windows was seen to show the user's own again on every screen.
+  If neither can be read, what is up stays. An unreadable journal never
+  counts as "nothing was changed".
 - **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
   by screen, and is what the next put-back returns to. A folder on the
   desktop stops turning once another wallpaper is picked in Windows.

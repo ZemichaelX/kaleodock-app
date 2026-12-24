@@ -4,9 +4,9 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Sender, SyncSender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::notifications::{Action, Source};
 use kaleo_core::wallpapers::back::windows::WindowsWalls;
@@ -29,9 +29,17 @@ pub(super) enum Do {
     Turned,
     /// The page opened: has the user picked another in Windows since?
     Check,
+    /// A screen came or went. Answered once Windows has settled
+    /// ([`SETTLES`]).
+    Screens,
     /// The app ends.
     Back(SyncSender<()>),
 }
+
+/// How long after the last display change Windows has given a screen its
+/// picture. It says that a screen came before it draws the desktop there,
+/// and says it several times.
+const SETTLES: Duration = Duration::from_secs(2);
 
 static ASKED: Mutex<Option<Sender<Do>>> = Mutex::new(None);
 /// A [`Do::Scene`] waits already. It shows whichever Scene is on when its
@@ -62,12 +70,7 @@ pub(super) fn ask(what: Do) {
             .name("wallpaper".into())
             .spawn(move || {
                 let _com = Com::enter();
-                while let Ok(what) = from.recv() {
-                    if matches!(what, Do::Scene) {
-                        SCENE_WAITS.store(false, Ordering::SeqCst);
-                    }
-                    answer(what);
-                }
+                serve(&from);
             });
         match started {
             Ok(_) => *asked = Some(to),
@@ -79,6 +82,41 @@ pub(super) fn ask(what: Do) {
     }
     if let Some(to) = asked.as_ref() {
         let _ = to.send(what);
+    }
+}
+
+/// Answers one after the other, and the last display change once it is over.
+/// Nothing else waits for that.
+fn serve(from: &Receiver<Do>) {
+    let mut screens: Option<Instant> = None;
+    loop {
+        let asked = match screens {
+            Some(due) => from.recv_timeout(due.saturating_duration_since(Instant::now())),
+            None => from.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        match asked {
+            Ok(Do::Screens) => screens = Some(Instant::now() + SETTLES),
+            Ok(what) => {
+                if matches!(what, Do::Scene) {
+                    SCENE_WAITS.store(false, Ordering::SeqCst);
+                }
+                answer(what);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                screens = None;
+                answer(Do::Screens);
+            }
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+    }
+}
+
+/// A screen came or went. One that is back gets its own picture, if a Scene
+/// had the wallpaper when it went. Returns at once, and asks Windows
+/// nothing while no screen waits and no Scene has the wallpaper.
+pub fn screens_changed() {
+    if owes(&journal_dir()) {
+        ask(Do::Screens);
     }
 }
 
@@ -151,6 +189,7 @@ fn answer(what: Do) {
         Do::Check => {
             check(&keeper);
         }
+        Do::Screens => told(&keeper.screens_changed()),
         Do::Back(done) => {
             back(&keeper);
             let _ = done.send(());
@@ -404,7 +443,11 @@ fn check(keeper: &Walls) -> bool {
 }
 
 fn back(keeper: &Walls) {
-    match keeper.put_back() {
+    told(&keeper.put_back());
+}
+
+fn told(done: &std::io::Result<Back>) {
+    match done {
         Ok(Back::Nothing) => {}
         Ok(done) => info!(?done, "wallpapers: the Scene's is gone"),
         Err(err) => warn!(%err, "wallpapers: the user's own is not back yet"),
