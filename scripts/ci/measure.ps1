@@ -246,7 +246,8 @@ $all = @(
 # L, and Week number at S and M (its L costs nothing more and leaves room
 # for CPU L), Battery at M (the runner has none, so it reads and says
 # so), Keep awake, Recycle Bin, Now playing, Focus timer and Weather at M
-# (Weather reads MET Norway) and Stopwatch at S, 21 in all, from a saved
+# (Weather reads MET Norway for the city the PC's time zone is named after;
+# the runner's own, UTC, names none and would ask nobody) and Stopwatch at S, 21 in all, from a saved
 # layout, with Focus timer, Now playing, Weather and CPU pinned to the dock
 # too. Once in view, where the clock
 # ticks every second and Memory, CPU and Battery read every two, and once
@@ -256,7 +257,10 @@ $all = @(
 # idle CPU either way.
 $widgetsFile = Join-Path $script:DataDir 'settings.json'
 $widgetsWere = Get-Content $widgetsFile -Raw
+$zoneWas = "$(tzutil /g)".Trim()
 try {
+    tzutil /s 'Eastern Standard Time'
+    if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
     $settings = $widgetsWere | ConvertFrom-Json
     $layout = [pscustomobject]@{
         items = @(
@@ -316,6 +320,7 @@ try {
     $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
     }
 } finally {
+    tzutil /s $zoneWas
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
 $all += $widgetRows + $splitRows

@@ -90,7 +90,7 @@ export function ClipsWidget({ size, calendar, core, clips: fixed, now: fixedNow,
   }
 
   const controls = <Controls core={core} clips={clips} />;
-  const chip = clips.paused ? <Chip state="warn">Paused</Chip> : clips.kept === 0 ? <Chip>No clips</Chip> : <Chip>{countText(clips.kept, calendar.locale)}</Chip>;
+  const chip = clips.paused ? <Chip state="warn">Paused</Chip> : clips.kept === 0 ? <Chip>No clips yet</Chip> : <Chip>{countText(clips.kept, calendar.locale)}</Chip>;
   const none = clips.paused ? "Paused. Nothing you copy is kept." : size === "S" ? "Copy some text and it shows up here." : "Copy some text and it shows up here. It is never saved, and forgotten when Kaleo Dock quits.";
 
   if (size === "S") {

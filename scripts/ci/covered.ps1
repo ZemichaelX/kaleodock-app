@@ -123,8 +123,10 @@ function Send-Keys([byte[]]$Keys) {
     # The Windows key is an extended one (1); 2 is up.
     $kind = { param($key) if ($key -eq 0x5B) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, (& $kind $key), [UIntPtr]::Zero) }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Keys]::keybd_event($key, 0, ((& $kind $key) -bor 2), [UIntPtr]::Zero) }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Keys]::keybd_event($key, 0, ((& $kind $key) -bor 2), [UIntPtr]::Zero) }
 }
 
 # Presses $Keys, then waits until $Hwnd has the keyboard, and in it what is
@@ -158,6 +160,7 @@ function Assert-F6([IntPtr]$Window) {
     [void][KaleoCi.Keys]::SetForegroundWindow($Window)
     Wait-Until -What 'the app in front' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq $Window } | Out-Null
 
+    $before = Get-LogLength
     Wait-KeysAt 'Win+T: the dock has the keyboard' $winT $theDock
     Wait-KeysAt 'F6: the first widget' $f6 $widgets '^Analog clock widget'
     # The point is in the Memory widget and under the app.
@@ -169,6 +172,9 @@ function Assert-F6([IntPtr]$Window) {
     Wait-KeysAt 'F6: round to the dock' $f6 $theDock
     Wait-KeysAt 'Shift+F6: the last widget' $back $widgets '^Date widget'
     Wait-KeysAt 'Shift+F6: the one before' $back $widgets '^Analog clock widget'
+    # Said, not failed: the way is the keyboard hook's, and right all the same.
+    $wrong = [regex]::Matches((Read-LogSince $before), 'the page had Shift wrong at F6').Count
+    Write-Host "  the page had Shift wrong at F6: $wrong time(s) in 5"
     Wait-KeysAt 'Esc: the app has the keyboard again' $esc $Window
 }
 

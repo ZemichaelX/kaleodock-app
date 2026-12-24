@@ -43,7 +43,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
-use kaleo_core::flyout::{across, place, room, start_aligned};
+use kaleo_core::flyout::{across, early_click, early_click_stands, place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager};
@@ -225,6 +225,10 @@ struct Panels {
 
 thread_local! {
     static PANELS: RefCell<Option<Panels>> = const { RefCell::new(None) };
+    /// The last click on a tile from before the popups' window was there,
+    /// and when it was made: it opens its panel once the popups' page has
+    /// loaded (`page_loaded`).
+    static EARLY: RefCell<Option<(Request, Instant)>> = const { RefCell::new(None) };
 }
 
 fn with_panels(f: impl FnOnce(&mut Panels)) {
@@ -303,20 +307,29 @@ fn set_shown(view: Option<PanelView>) {
 /// opens, or closes if it is the one open. `anchor` is the tile in the dock
 /// window. `focus`: it takes the keyboard (not in the middle of a drag).
 pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
+    let request = Request {
+        tile,
+        anchor,
+        keyboard,
+        focus,
+    };
     if !ready() {
-        // The popups' window comes a moment after the dock: a click
-        // before then does nothing, as on a menu.
-        debug!(?tile, "panels: not ready yet");
+        // The popups' window comes a moment after the dock. A click
+        // before then used to do nothing: in the dock's first second a
+        // tile looked dead. The last one is kept and opens its panel once
+        // the popups' page has loaded.
+        EARLY.with(|early| {
+            let mut early = early.borrow_mut();
+            let kept = early.take().map(|(kept, _)| kept.tile);
+            *early = early_click(kept, tile).map(|_| (request, Instant::now()));
+            debug!(?tile, kept = early.is_some(), "panels: not ready yet");
+        });
         return;
     }
+    // A click now is the newer wish: nothing from before opens over it.
+    EARLY.with(|early| early.borrow_mut().take());
     on_main(move |panels| {
         debug!(?tile, open = panels.open.is_some(), "panels: tile clicked");
-        let request = Request {
-            tile,
-            anchor,
-            keyboard,
-            focus,
-        };
         let shown = panels.open.as_ref().map(|open| (open.tile, open.stage));
         // A press on the tile takes the keyboard from its panel, which
         // closes it, before the click arrives: that click closed it. Only
@@ -341,6 +354,47 @@ pub fn toggle(tile: Opener, anchor: PxRect, keyboard: bool, focus: bool) {
                 panels.open(request);
             }
         }
+    });
+}
+
+/// The popups' page has loaded (it asked what is open): a click on a tile
+/// from before the popups' window was there opens its panel now, so the
+/// page can draw it. Only while whoever clicked is still at the dock: the
+/// pointer is on it, or it has the keyboard for a click made with Enter.
+/// Otherwise the panel would open behind their back. Main thread.
+pub fn page_loaded() {
+    let Some((request, at)) = EARLY.with(|early| early.borrow_mut().take()) else {
+        return;
+    };
+    let still_there = if request.keyboard {
+        // SAFETY: no arguments; it only reads which window is in front.
+        let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+        crate::dock::hwnd().is_some_and(|dock| dock == front)
+    } else {
+        let (x, y) = popup::pointer();
+        crate::dock::geometry().is_some_and(|dock| {
+            let on = dock.window;
+            x >= on.left && x < on.right && y >= on.top && y < on.bottom
+        })
+    };
+    let tile = request.tile;
+    if !early_click_stands(at.elapsed(), still_there) {
+        debug!(
+            ?tile,
+            still_there, "panels: the click from before they were ready is dropped"
+        );
+        return;
+    }
+    // After this call returns: the page that asked is listening by then.
+    on_main(move |panels| {
+        if panels.open.is_some() {
+            return;
+        }
+        info!(
+            ?tile,
+            "panels: the click from before they were ready opens it"
+        );
+        panels.open(request);
     });
 }
 

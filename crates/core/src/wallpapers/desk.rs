@@ -159,10 +159,24 @@ impl Desk {
             ..
         } = self;
         picks.pick(library, scene, pick, |id| {
-            library
-                .find(id)
-                .is_some_and(|one| one.on_disk(installed, downloaded, *shape).is_some())
+            on_pc(library, id, installed, downloaded, *shape)
         });
+    }
+
+    /// `scene` is on: its pick is queued if it is no longer on the PC
+    /// ([`Picks::again`]). Whether there is something to download now.
+    pub fn again(&mut self, scene: Scene) -> bool {
+        let Self {
+            library,
+            picks,
+            installed,
+            downloaded,
+            shape,
+            ..
+        } = self;
+        picks.again(library, scene, |id| {
+            on_pc(library, id, installed, downloaded, *shape)
+        })
     }
 
     /// The user chose a folder: `scene` shows it from now on. Another
@@ -243,6 +257,12 @@ impl Desk {
     pub fn ended(&mut self, id: &str, how: Result<(), Failure>) {
         self.picks.ended(&self.library, id, how);
     }
+}
+
+fn on_pc(library: &Library, id: &str, installed: &Path, downloaded: &Path, shape: Shape) -> bool {
+    library
+        .find(id)
+        .is_some_and(|one| one.on_disk(installed, downloaded, shape).is_some())
 }
 
 /// A file in the downloads' folder under a name from the list.
@@ -366,6 +386,30 @@ mod tests {
             let own = bench.desk.library.own(scene).unwrap();
             assert_eq!(bench.up(scene), own.file(Shape::Wide).file);
         }
+    }
+
+    /// The set "Windows classics" was in test builds only. Whoever saved one
+    /// of it gets the desktop's or the Scene's own, and nothing downloads.
+    #[test]
+    fn a_saved_wallpaper_that_left_the_library_gives_way_without_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved: WallpaperSettings = serde_json::from_str(
+            r#"{"picks":{"desktop":{"library":"classics/01"},"focus":{"library":"classics/02"},
+                "night":{"library":"classics/03"}},"folder":null,"every":"day","shuffle":false}"#,
+        )
+        .unwrap();
+        let mut desk = open(&dir, saved);
+        for scene in [Scene::Desktop, Scene::Focus, Scene::Night] {
+            let own = desk.library.own(scene).unwrap();
+            assert_eq!(desk.up(scene), desk.file(own), "{scene:?}");
+            assert!(desk.up(scene).unwrap().is_file(), "{scene:?}");
+            assert_eq!(desk.picks.waits_for(scene), None);
+            assert!(desk.downloads(scene).is_empty());
+        }
+        assert!(desk.next_job().is_none());
+        // Picked again all the same, by an old page say: nothing happens.
+        desk.pick(Scene::Focus, Pick::Library("classics/02".into()));
+        assert!(desk.next_job().is_none());
     }
 
     #[test]

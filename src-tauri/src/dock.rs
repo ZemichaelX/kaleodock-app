@@ -26,13 +26,13 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::{Arc, TryLockError};
+use std::sync::{Arc, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
 use kaleo_core::recycle::Change;
-use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
+use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
@@ -156,6 +156,15 @@ const WEB_VIEW_RETRY: Duration = Duration::from_secs(1);
 
 pub fn webview_data_dir() -> PathBuf {
     taskbar_guard::paths::data_dir().join("WebView2")
+}
+
+/// Whether a web view of ours has run on this PC since the install: the
+/// browser's own state is in its profile.
+pub fn webview_ran_before() -> bool {
+    webview_data_dir()
+        .join("EBWebView")
+        .join("Local State")
+        .exists()
 }
 
 /// `KALEO_BLUR=off`: for screenshots on a PC without a graphics card,
@@ -641,25 +650,36 @@ fn create_shadow() -> Option<ShadowWindow> {
 /// parse is ignored until it does.
 fn watch_settings(app: AppHandle) -> std::io::Result<()> {
     let dir = taskbar_guard::paths::data_dir();
+    // Called once, by the start.
+    let _ = FOLLOWS.set(app);
     std::thread::Builder::new()
         .name("settings".into())
         .spawn(move || {
-            let store = SettingsStore::in_dir(&dir);
-            let watched = watch::watch(&dir, || match store.read() {
-                Ok(settings) => {
-                    crate::scenes::pins_changed();
-                    crate::tray_icons::set_places(settings.tray_icons);
-                    let _ = app.run_on_main_thread(move || {
-                        with_dock(|dock| dock.apply_settings(settings.dock));
-                    });
-                }
-                Err(err) => debug!(%err, "settings file not applied"),
-            });
-            if let Err(err) = watched {
+            if let Err(err) = watch::watch(&dir, follow_settings) {
                 warn!(%err, "settings changes apply at the next start");
             }
         })
         .map(drop)
+}
+
+/// The app, once the dock follows the settings.
+static FOLLOWS: OnceLock<AppHandle> = OnceLock::new();
+
+/// Applies the settings as they are now. Off the main thread.
+pub fn follow_settings() {
+    let Some(app) = FOLLOWS.get() else {
+        return;
+    };
+    match crate::settings_write::read() {
+        Ok(settings) => {
+            crate::scenes::pins_changed();
+            crate::tray_icons::set_places(settings.tray_icons);
+            let _ = app.run_on_main_thread(move || {
+                with_dock(|dock| dock.apply_settings(settings.dock));
+            });
+        }
+        Err(err) => debug!(%err, "settings file not applied"),
+    }
 }
 
 /// Takes the dock down: gives the taskbar's shortcuts back to Windows,
@@ -865,6 +885,17 @@ impl DockController {
         }
     }
 
+    /// The fault put back, for CI (`fullscreen-ignored`): the dock takes
+    /// no notice of a full-screen app and stays over it.
+    #[cfg(all(windows, feature = "bench"))]
+    fn fullscreen_ignored(&mut self, open: bool) {
+        warn!(
+            open,
+            "dock: a full-screen app opened or closed, and the test build takes no notice"
+        );
+        self.keep_on_top();
+    }
+
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
@@ -892,6 +923,10 @@ impl DockController {
                     info!("dock: Windows brought its own taskbar forward; the dock stays on top");
                     self.keep_on_top();
                 }
+            }
+            #[cfg(all(windows, feature = "bench"))]
+            ShellEvent::FullscreenApp(open) if crate::bench::fullscreen_ignored() => {
+                self.fullscreen_ignored(open);
             }
             ShellEvent::FullscreenApp(open) => {
                 info!(open, "dock: a full-screen app opened or closed");

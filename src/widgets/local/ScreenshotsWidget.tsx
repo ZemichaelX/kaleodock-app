@@ -4,13 +4,14 @@ import { FolderFoot } from "./DownloadedWidget";
 import { FileRow } from "./FileRows";
 import { agoText, allToday, countToday, fileWords, shotName, sizeText, useFileCopied, useFiles } from "./files";
 import { Glyph } from "./Glyph";
+import { OpenApp } from "./OpenAppButton";
 import { Chip, GlyphButton, Head, Well } from "./parts";
 import { useTick } from "./ticker";
 
 interface ScreenshotsWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "files">;
+  core: Pick<LocalCore, "files" | "apps">;
   /** For tests and the design shots. */
   files?: Files;
   now?: number;
@@ -27,7 +28,14 @@ export function ScreenshotsWidget({ size, calendar, core, files: fixed, now: fix
     return (
       <div className="kl" data-size={size}>
         <Head icon="scan" title="Screenshots" />
-        {files ? <span className="kd-w-label kl-say">{size === "S" ? "None yet. Win + PrtScn takes one." : "No screenshots yet. Win + PrtScn takes one and saves it in your Screenshots folder."}</span> : null}
+        {files ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win + PrtScn takes one." : "No screenshots yet. Win + PrtScn takes one and saves it in your Screenshots folder."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="snip" />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }

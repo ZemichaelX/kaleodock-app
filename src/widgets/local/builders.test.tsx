@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
 import { countText, sumsOf } from "./claude";
@@ -173,6 +173,7 @@ describe("git branch", () => {
     await settle();
     const button = screen.getByRole("button", { name: "Git branch, feat/search, 2 ahead. Copy its name" });
     expect(button.textContent).toBe("feat/search+2");
+    expect(button.querySelector("[data-ahead]")?.textContent).toBe("+2");
     fireEvent.click(button);
     await settle();
     expect(copied).toHaveBeenCalledWith("feat/search");
@@ -297,6 +298,19 @@ describe("claude code usage", () => {
     unmount();
     render(<ClaudeWidget size="S" calendar={calendar} core={{}} use={used({ block: null })} now={NOW} />);
     expect(screen.getByText("No block going on")).toBeTruthy();
+  });
+
+  it("has the five hours as a bar in the dock, and none between two blocks", async () => {
+    vi.setSystemTime(NOW);
+    tile("claudeCode", { readClaude: () => Promise.resolve(used()) });
+    await settle();
+    const { from, to } = used().block ?? { from: 0, to: 1 };
+    const bar = document.querySelector<HTMLElement>(".kl-tile-bar > span");
+    expect(parseFloat(bar?.style.width ?? "")).toBeCloseTo(((NOW - from) / (to - from)) * 100, 1);
+    cleanup();
+    tile("claudeCode", { readClaude: () => Promise.resolve(used({ block: null })) });
+    await settle();
+    expect(document.querySelector(".kl-tile-bar")).toBeNull();
   });
 
   it("has the block's tokens in the dock", async () => {

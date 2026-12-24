@@ -23,6 +23,7 @@ import { load, save } from "./keep";
 import { quietOnlineCore } from "./quiet";
 import { OnlineFace } from "./registry";
 import { OnlineTile } from "./tiles";
+import { forgetSpots } from "../local/spots";
 
 const HOUR = 3_600_000;
 const calendar = { locale: "en-GB", hour12: false } as CalendarView;
@@ -62,6 +63,8 @@ const draw = (kind: Kind, size: WidgetSize, core = fake(), now = FORECAST_NOW, i
 
 beforeEach(() => {
   window.localStorage.clear();
+  // Another widget's city, picked last.
+  savePlace(30, NEW_YORK);
 });
 
 afterEach(cleanup);
@@ -105,7 +108,7 @@ describe("the widgets", () => {
 
   it.each(EVERY)("%s at %s says when the weather isn't reached", async (kind, size) => {
     draw(kind, size, fake(null, { updatedMs: 0, health: "offline" }));
-    expect(await screen.findByText("MET Norway not reached. Trying again soon.")).toBeTruthy();
+    expect(await screen.findByText("Can’t reach MET Norway. Trying again soon.")).toBeTruthy();
   });
 
   it.each(EVERY)("%s at %s says how old an old forecast is", async (kind, size) => {
@@ -113,7 +116,7 @@ describe("the widgets", () => {
     expect(await screen.findByText("2 h old")).toBeTruthy();
     cleanup();
     draw(kind, size, fake(forecast, { health: "offline" }), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("Offline, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No answer, 2 h old")).toBeTruthy();
   });
 
   it("does without gusts, which MET seldom gives outside the Nordics", async () => {
@@ -174,6 +177,79 @@ describe("the city", () => {
     save(2, { owner: "fieldnote" });
     savePlace(4, AMSTERDAM);
     expect(sharedPlace()).toEqual(AMSTERDAM);
+  });
+});
+
+describe("before a city is picked", () => {
+  const zone = (timeZone: string) => {
+    const options = { ...new Intl.DateTimeFormat("en-GB").resolvedOptions(), timeZone };
+    vi.spyOn(Intl.DateTimeFormat.prototype, "resolvedOptions").mockReturnValue(options);
+  };
+  const tile = (core: ReturnType<typeof fake>) =>
+    render(<OnlineTile kind="wind" id={7} calendar={calendar} core={core} now={FORECAST_NOW} frame={({ label, children }) => <div role="group" aria-label={label}>{children}</div>} />);
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    forgetSpots();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("shows the weather in the city the PC's time zone is named after", async () => {
+    zone("Africa/Nairobi");
+    const core = fake();
+    draw("wind", "M", core);
+    expect(await screen.findByRole("button", { name: "Wind, Nairobi. Choose another city" })).toBeTruthy();
+    expect(core.weather.search).toHaveBeenCalledWith("Nairobi");
+    expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    expect(core.weather.read).toHaveBeenCalledTimes(1);
+    cleanup();
+    tile(core);
+    expect(await screen.findByLabelText(/^Wind in Nairobi, /)).toBeTruthy();
+  });
+
+  it.each(EVERY)("%s at %s asks for one where the time zone names none, and asks nobody for weather", async (kind, size) => {
+    zone("Etc/UTC");
+    const core = fake();
+    draw(kind, size, core);
+    expect(await screen.findByText("Set your city to see the weather.")).toBeTruthy();
+    expect(core.weather.read).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Set city" }));
+    fireEvent.change(screen.getByLabelText("Search for a city"), { target: { value: "nai" } });
+    fireEvent.click(await screen.findByText("Nairobi"));
+    await vi.waitFor(() => {
+      expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    });
+  });
+
+  it("asks for one where the city list doesn't have the time zone's", async () => {
+    zone("Africa/Nairobi");
+    const core = fake();
+    core.weather.search.mockResolvedValue([]);
+    draw("wind", "M", core);
+    expect(await screen.findByRole("button", { name: "Set city" })).toBeTruthy();
+  });
+
+  it("says so on the tile", async () => {
+    zone("Etc/UTC");
+    tile(fake());
+    expect((await screen.findByLabelText("Wind, set your city on the desktop widget")).textContent).toBe("No city yet");
+  });
+
+  it("keeps the picked one while what is kept can't be read", async () => {
+    zone("Africa/Nairobi");
+    save(7, AMSTERDAM);
+    draw("wind", "M");
+    const amsterdam = { name: "Wind, Amsterdam. Choose another city" };
+    expect(await screen.findByRole("button", amsterdam)).toBeTruthy();
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("busy");
+    });
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage"));
+    });
+    expect(screen.getByRole("button", amsterdam)).toBeTruthy();
   });
 });
 

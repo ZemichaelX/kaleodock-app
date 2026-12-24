@@ -29,6 +29,7 @@ function tray(quiet = false, pending = false): TrayView {
     wifi: null,
     sound: { volume: 64, muted: false, headphones: false },
     clock: { locale: "en-GB", hour12: false, seconds: false },
+    week: { firstDay: 0, firstWeek: 2 },
     quiet: { on: quiet, windows: true, pending },
     order: [],
   };

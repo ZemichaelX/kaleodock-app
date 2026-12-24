@@ -5,7 +5,7 @@ import type { AgendaView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { onClockMoved } from "../useMinute";
 import type { Reading } from "./core";
-import { stale, told } from "./words";
+import { missing, stale, told } from "./words";
 import type { Told } from "./words";
 
 const HALF_HOUR = 30 * 60_000;
@@ -52,7 +52,7 @@ export function calendarWait(view: AgendaView): string {
   const { health, clockWrong } = readingOf(view);
   switch (health) {
     case "offline":
-      return clockWrong ? "Set this PC’s clock right to reach your calendar." : "Calendar not reached. Trying again soon.";
+      return clockWrong ? "Set this PC’s clock right to reach your calendar." : missing("Your calendar", readingOf(view));
     case "missing":
     case "signedOut":
       return "This calendar link stopped working. Paste it again.";
