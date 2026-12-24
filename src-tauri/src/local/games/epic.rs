@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use kaleo_core::outside;
 use serde::Deserialize;
 
 use super::{Game, Install, Start, Store};
@@ -10,6 +11,7 @@ use super::{Game, Install, Start, Store};
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Item {
+    #[serde(deserialize_with = "outside::read")]
     display_name: String,
     app_name: String,
     #[serde(default)]
@@ -120,6 +122,18 @@ mod tests {
         format!(
             r#"{{"FormatVersion":0,"bIsIncompleteInstall":{incomplete},"DisplayName":"Hollow Tide","AppName":"{app}","MainGameAppName":"{main}","CatalogNamespace":"ns","CatalogItemId":"c1","InstallLocation":"D:\\Epic\\HollowTide","LaunchExecutable":"Bin/Tide.exe"}}"#
         )
+    }
+
+    #[test]
+    fn a_name_no_row_has_room_for_is_cut() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = item("Tide", "Tide", false).replace("Hollow Tide", &"a".repeat(10_000));
+        std::fs::write(dir.path().join("a.item"), text).unwrap();
+        let games = games(dir.path());
+        assert_eq!(
+            games.first().unwrap().name.chars().count(),
+            outside::MOST + 1
+        );
     }
 
     #[test]

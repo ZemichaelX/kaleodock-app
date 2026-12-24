@@ -44,6 +44,7 @@ pub mod moments;
 pub mod notes;
 pub mod notifications;
 pub mod online;
+pub mod outside;
 pub mod page_crash;
 pub mod patient;
 pub mod peek;
