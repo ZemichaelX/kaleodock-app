@@ -386,10 +386,24 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// such as alarms-only), else Windows' own priority-only. Who made the
     /// change is journaled before it; a switch Windows refuses leaves the
     /// journal as it was.
+    ///
+    /// When Windows already shows what is asked there is nothing to
+    /// switch, but asked by hand it still changes whose it is: "Keep it
+    /// on" after Kaleo's own on makes it the user's, and the exit then
+    /// leaves it (KD-108). Asked by Kaleo, nothing changes: what the user
+    /// set stays the user's.
     pub fn set(&self, on: bool, origin: Origin) -> Result<(), QuietError> {
         let current = self.profile()?;
         let journal = self.notice(&current)?;
         if is_quiet(&current) == on {
+            if origin == Origin::Manual
+                && journal
+                    .as_ref()
+                    .is_some_and(|journal| journal.last == Origin::Auto)
+            {
+                let kept = QuietJournal::after_change(journal.as_ref(), &current, origin, &current);
+                self.journal.write(&kept).map_err(QuietError::Journal)?;
+            }
             return Ok(());
         }
         let target = if on {
@@ -798,6 +812,63 @@ mod tests {
             assert_eq!(hours.now(), if last { PRIORITY_ONLY } else { UNRESTRICTED });
             assert_eq!(journal.read(), QuietRead::Missing);
         }
+        Ok(())
+    }
+
+    /// KD-108: "Keep it on" in a moment's toast asks for on while Kaleo's
+    /// own on already shows. Windows has nothing to switch, but the change
+    /// is the user's from then on, and Quit must leave it.
+    #[test]
+    fn kaleos_own_on_kept_by_hand_stays_on_at_exit() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        let sets = hours.sets.get();
+        guard.set(true, Manual)?;
+        assert_eq!(
+            hours.sets.get(),
+            sets,
+            "Windows already shows it: nothing is switched"
+        );
+        assert_eq!(journal.read(), QuietRead::Valid(manual(PRIORITY_ONLY)));
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
+        assert_eq!(hours.now(), PRIORITY_ONLY);
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    /// The same for off: Kaleo's own off (a Scene ending early) that the
+    /// user then asks for by hand is the user's.
+    #[test]
+    fn kaleos_own_off_kept_by_hand_is_not_put_back() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(PRIORITY_ONLY);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(false, Auto)?;
+        guard.set(false, Manual)?;
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: false });
+        assert_eq!(hours.now(), UNRESTRICTED);
+        Ok(())
+    }
+
+    /// Kaleo asking for what the user already set changes nothing: it
+    /// stays the user's, and no journal is made for it.
+    #[test]
+    fn kaleo_asking_for_what_already_shows_takes_nothing_over() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(UNRESTRICTED);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Manual)?;
+        guard.set(true, Auto)?;
+        assert_eq!(journal.read(), QuietRead::Valid(manual(PRIORITY_ONLY)));
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
+        // With no journal at all, a by-hand ask for what shows makes none.
+        let (_dir, journal) = store()?;
+        let hours = FakeHours::new(PRIORITY_ONLY);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Manual)?;
+        assert_eq!(journal.read(), QuietRead::Missing);
         Ok(())
     }
 
