@@ -118,7 +118,7 @@ pub struct Hour {
     pub time_ms: i64,
     /// °C.
     pub temperature: f64,
-    /// °C, from temperature, humidity and wind, when MET gives all three.
+    /// °C, as MET says it feels.
     pub feels: Option<f64>,
     /// MET's symbol code for the hour, like `partlycloudy_night`.
     pub symbol: String,
@@ -179,9 +179,9 @@ const UNITS: [(&str, &str); 10] = [
     ("air_temperature", "celsius"),
     ("air_temperature_max", "celsius"),
     ("air_temperature_min", "celsius"),
+    ("apparent_air_temperature", "celsius"),
     ("precipitation_amount", "mm"),
     ("probability_of_precipitation", "%"),
-    ("relative_humidity", "%"),
     ("ultraviolet_index_clear_sky", "1"),
     ("wind_from_direction", "degrees"),
     ("wind_speed", "m/s"),
@@ -226,7 +226,7 @@ struct Instant {
 #[derive(Deserialize)]
 struct InstantDetails {
     air_temperature: Option<f64>,
-    relative_humidity: Option<f64>,
+    apparent_air_temperature: Option<f64>,
     wind_speed: Option<f64>,
     wind_speed_of_gust: Option<f64>,
     wind_from_direction: Option<f64>,
@@ -278,15 +278,10 @@ pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
                 continue;
             };
             let details = hour.details.unwrap_or_default();
-            // Fog can be a little over 100.
-            let humidity = meta.sane("relative_humidity", instant.relative_humidity, 0.0, 110.0);
-            let wind = meta.sane("wind_speed", instant.wind_speed, 0.0, 120.0);
             forecast.hours.push(Hour {
                 time_ms,
                 temperature,
-                feels: humidity
-                    .zip(wind)
-                    .map(|(humidity, wind)| feels(temperature, humidity, wind)),
+                feels: meta.celsius("apparent_air_temperature", instant.apparent_air_temperature),
                 symbol,
                 rain_mm: meta.sane(
                     "precipitation_amount",
@@ -295,7 +290,7 @@ pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
                     500.0,
                 ),
                 chance: meta.chance(details.probability_of_precipitation),
-                wind,
+                wind: meta.sane("wind_speed", instant.wind_speed, 0.0, 120.0),
                 gust: meta.sane("wind_speed_of_gust", instant.wind_speed_of_gust, 0.0, 150.0),
                 wind_from: meta.sane(
                     "wind_from_direction",
@@ -337,14 +332,6 @@ pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
         ));
     }
     Ok(forecast)
-}
-
-/// Feels-like temperature, °C: the Australian apparent temperature
-/// (Steadman), from the air, the humidity (%) and the wind (m/s).
-#[must_use]
-pub fn feels(temperature: f64, humidity: f64, wind: f64) -> f64 {
-    let vapour = humidity / 100.0 * 6.105 * (17.27 * temperature / (237.7 + temperature)).exp();
-    temperature + 0.33 * vapour - 0.70 * wind - 4.00
 }
 
 const MONTHS: [&str; 12] = [
@@ -456,17 +443,9 @@ mod tests {
     }
 
     #[test]
-    fn feels_colder_in_wind_and_warmer_when_humid() {
-        let still = feels(20.0, 50.0, 0.0);
-        assert!(feels(20.0, 50.0, 8.0) < still);
-        assert!(feels(20.0, 90.0, 0.0) > still);
-        assert!((still - 19.85).abs() < 0.05, "{still}");
-    }
-
-    #[test]
     fn reads_met_hours_then_blocks() {
         let json = r#"{"type":"Feature","properties":{"meta":{},"timeseries":[
-          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"relative_humidity":70.0,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
+          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"apparent_air_temperature":16.9,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
             "next_1_hours":{"summary":{"symbol_code":"partlycloudy_night"},"details":{"precipitation_amount":0.0,"probability_of_precipitation":3.0}},
             "next_6_hours":{"summary":{"symbol_code":"lightrain"},"details":{}}}},
           {"time":"2026-12-24T00:00:00Z","data":{"instant":{"details":{"air_temperature":11.0}},
@@ -506,8 +485,8 @@ mod tests {
     }
 
     /// One hour of MET's, whole, and a block after it.
-    const WHOLE: &str = r#"{"properties":{"meta":{"updated_at":"2026-12-21T20:12:45Z","units":{"air_temperature":"celsius","air_temperature_max":"celsius","air_temperature_min":"celsius","precipitation_amount":"mm","relative_humidity":"%","ultraviolet_index_clear_sky":"1","wind_from_direction":"degrees","wind_speed":"m/s"}},"timeseries":[
-      {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"relative_humidity":70.0,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
+    const WHOLE: &str = r#"{"properties":{"meta":{"updated_at":"2026-12-21T20:12:45Z","units":{"air_temperature":"celsius","air_temperature_max":"celsius","air_temperature_min":"celsius","precipitation_amount":"mm","apparent_air_temperature":"celsius","ultraviolet_index_clear_sky":"1","wind_from_direction":"degrees","wind_speed":"m/s"}},"timeseries":[
+      {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"apparent_air_temperature":16.9,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
         "next_1_hours":{"summary":{"symbol_code":"lightrain"},"details":{"precipitation_amount":0.4}}}},
       {"time":"2026-12-24T00:00:00Z","data":{"instant":{"details":{"air_temperature":11.0}},
         "next_6_hours":{"summary":{"symbol_code":"cloudy"},"details":{"air_temperature_max":14.0,"air_temperature_min":10.5}}}}
@@ -529,8 +508,8 @@ mod tests {
         assert_eq!(broken("lightrain", "lightrain").rain_mm, Some(0.4));
         assert_eq!(broken("\"precipitation_amount\":0.4", "").rain_mm, None);
         assert_eq!(broken("\"wind_speed\":2.0", "\"wind\":2.0").wind, None);
-        assert_eq!(broken("\"wind_speed\":2.0", "\"wind\":2.0").feels, None);
-        assert_eq!(broken("relative_humidity\":7", "humidity\":7").feels, None);
+        assert_eq!(broken("lightrain", "lightrain").feels, Some(16.9));
+        assert_eq!(broken("apparent_air", "feels_like").feels, None);
         assert_eq!(broken("index_clear_sky\":0", "index\":0").uv, None);
         // A block that doesn't say its lowest has no low.
         let blocks = |from: &str, to: &str| {
@@ -563,6 +542,58 @@ mod tests {
             ("timeseries", "series"),
         ] {
             assert!(parse(&WHOLE.replace(from, to)).is_err(), "{from} {to}");
+        }
+    }
+
+    /// MET Norway's answer for New York, as it came on 24 December 2026
+    /// (CC BY 4.0, MET Norway).
+    const REAL: &str = include_str!("online/fixtures/met-new-york.json");
+
+    #[test]
+    fn reads_all_of_a_real_answer() {
+        let read = parse(REAL).unwrap_or_default();
+        assert_eq!(read.made_ms, http_or_iso_ms("2026-12-24T08:22:55Z"));
+        assert_eq!(read.hours.len(), 64);
+        assert_eq!(read.blocks.len(), 26);
+        for hour in &read.hours {
+            assert!(hour.feels.is_some() && hour.rain_mm.is_some(), "{hour:?}");
+            assert!(hour.wind.is_some() && hour.wind_from.is_some(), "{hour:?}");
+            assert_eq!(hour.chance, None, "MET has none outside the Nordics");
+        }
+        let first = read.hours.first();
+        assert_eq!(first.and_then(|hour| hour.rain_mm), Some(2.5));
+        assert_eq!(first.map(|hour| hour.symbol.as_str()), Some("heavyrain"));
+        assert_eq!(first.and_then(|hour| hour.feels), Some(11.9));
+    }
+
+    #[test]
+    fn a_broken_copy_of_a_real_answer_has_no_number_met_didnt_give() {
+        let hours = |from: &str, to: &str| {
+            assert!(REAL.contains(from), "{from}");
+            parse(&REAL.replace(from, to)).map(|read| read.hours)
+        };
+        let none = |from: &str, to: &str, part: fn(&Hour) -> Option<f64>| {
+            let read = hours(from, to).unwrap_or_default();
+            assert_eq!(read.len(), 64, "{from}");
+            assert!(read.iter().all(|hour| part(hour).is_none()), "{from}");
+        };
+        none("\"wind_speed\"", "\"wind\"", |hour| hour.wind);
+        none("\"m/s\"", "\"km/h\"", |hour| hour.wind);
+        none("apparent_air_temperature", "feels_like", |hour| hour.feels);
+        none("\"precipitation_amount\"", "\"rain\"", |hour| hour.rain_mm);
+        none("\"mm\"", "\"inches\"", |hour| hour.rain_mm);
+        none("index_clear_sky", "index", |hour| hour.uv);
+        for (from, to) in [
+            ("\"celsius\"", "\"fahrenheit\""),
+            ("\"air_temperature\"", "\"temperature\""),
+            ("symbol_code", "symbol"),
+            ("timeseries", "series"),
+        ] {
+            assert!(hours(from, to).is_err(), "{from}");
+        }
+        // Broken off anywhere, it is no answer.
+        for part in 1..10 {
+            assert!(parse(&REAL[..REAL.len() * part / 10]).is_err(), "{part}");
         }
     }
 }
