@@ -4,7 +4,7 @@
 - **The trial ends in the middle of whatever you do.** The day 5 reminder waits for a full-screen game or a slide show. The end itself doesn't, and the app never says at what time it comes (KD-282, KD-288).
 - **#326 is better than what it replaces, but an update still stops at a box nobody expects** when a file is in use, for up to ten minutes without a dock (KD-283).
 - **Buyers meet two walls the site doesn't mention:** the browser may hold the download back, and Smart App Control on a new Windows 11 PC has no "Run anyway" (KD-286).
-- **The owner's run:** Do not disturb and Warm screen have ended, 21 of 22 passed. Performance was still running at 16:00 UTC, so there are no figures for memory and idle use.
+- **The owner's build is light:** Performance PASSED. 28.6 MB after the start, 75.8 MB at most with 21 widgets and a panel open (limit 150 MB), idle CPU 0.05 to 0.65 % (limit 1 %).
 
 ## PART A: RECHECKS
 
@@ -26,7 +26,7 @@
 | Dock behaviour | **PASSED** | Every scenario 20 of 20, no crash |
 | Do not disturb and Warm screen | **21 passed, 1 not judged** | It is red for "switched in Windows, is kept on Quit". Windows' own quiet-hours service didn't start on that machine (0x80080005), so the switch never happened. Not the app |
 | Design shots | **Red, 3 lines** | Two are KD-265: 8 px from the right edge at 125 %, where 10 are asked. The third is the More apps menu at 150 % text, which didn't come within 5 s. The log doesn't say why. [#325](https://github.com/ZemichaelX/kaleodock-app/pull/325) makes it say so |
-| Performance | **Still running** | Not read |
+| Performance | **PASSED** | Starts in 0.7 s, 1.8 s the very first time. Memory 30.7 MB after ten minutes, 52.8 MB with 21 widgets, 75.8 MB with a panel open as well. Idle CPU 0.05 to 0.17 %, with 21 widgets in sight 0.65 %. A test machine without a graphics chip, so real PCs differ |
 
 **Also read:** the red [full-screen run on #326](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51607390706). Four red lines, all four because Windows took over 60 s to switch Do not disturb. The half with the old fault put back was caught, as it should be.
 
@@ -69,7 +69,7 @@
 - **Expected (source: the card on the download, install and thanks pages, "Two clicks and you're through."):** After More info and Run anyway the installer opens.
 - **Actual:**
   - Edge can hold a file it doesn't know yet: "isn't commonly downloaded". The way on is [three dots, Keep, Show more, Keep anyway](https://www.ghacks.net/2022/07/02/how-to-deal-with-microsoft-edges-isnt-commonly-downloaded-warning). Until then there is nothing to open.
-  - Smart App Control, which Windows 11 can have on after a clean install, stops an unknown unsigned app. Microsoft says there is [no way round it for a single app](https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003).
+  - Smart App Control, which Windows 11 can have on after a clean install, stops an unknown unsigned app. Microsoft says there is [no way round it for a single app](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003).
 - **Proof:** The download page, the thanks page and every guide: 0 mentions of either. The app's own `docs/code-signing.md` names Smart App Control. Not tried on a real PC.
 - **Cause (a guess):** The page was drawn from SmartScreen alone.
 - **Test that would have caught it:** One download on a clean Windows 11 PC with Edge, by somebody who follows only the page.
@@ -145,7 +145,7 @@ From rendered pages and code, not from a real PC.
 | 4 | Settings says "6 days left" an hour after the start | KD-288 |
 
 - **Looks broken but isn't:** the "+3" tile and "More apps", where things go when there is no room. The guide is good, the dock itself doesn't explain it.
-- **Money back:** "It didn't even install", or a shorter battery life. I have no figures for battery use.
+- **Money back:** "It didn't even install", or a shorter battery life. The idle figures are good, but nobody has measured a battery.
 - **The one change:** put the browser's box and Smart App Control on the download page.
 
 **2. The office worker: two screens, VPN, network drives, Teams and Outlook**
@@ -220,7 +220,7 @@ From rendered pages and code, not from a real PC.
 ## WHAT I COULD NOT TEST
 - **Nothing here ran on real Windows by my hand.** The installer ran in Wine, pages ran in Chromium, the rest is code and job logs.
 - **Not judged on Windows yet:** KD-274, KD-281, #329's drag, #330's recycle. All four need one run each.
-- **Memory, idle use and battery life:** Performance was still running.
+- **Battery life, a real graphics chip, and 8 GB with much open.**
 - **A real purchase, mail, VPN, anti-cheat, OBS, Teams or Outlook.**
 - **The browser's box and Smart App Control** are from Microsoft's and others' pages, not seen with our installer.
 
