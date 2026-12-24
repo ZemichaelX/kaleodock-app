@@ -904,8 +904,11 @@ input.kl-amount[class*="kd-w-display"] {
   padding: 10px 12px;
 }
 
-.kl-trio[data-above][data-look="display-s"] > .kl-well {
+.kl-trio[data-above][data-look^="display"] > .kl-well {
   gap: 4px;
+}
+
+.kl-trio[data-above][data-look="display-s"] > .kl-well {
   padding: 12px;
 }
 
@@ -1820,6 +1823,11 @@ button.kl-sticky:focus-visible {
   white-space: pre;
 }
 
+/* A word in Arabic or Hebrew keeps its place in the line. */
+.kl-code-line > span {
+  unicode-bidi: isolate;
+}
+
 .kl-code-line > [data-colour="key"] {
   color: var(--kd-accent-text);
 }
@@ -1943,9 +1951,9 @@ button.kl-sticky:focus-visible {
   outline-offset: -2px;
 }
 
-/* 32 px buttons in a 16 px header don't push the body down. */
+/* 32 px buttons beside a chip don't push the body down. */
 .kl-head-more {
-  margin-block: -8px;
+  margin-block: -5px;
 }
 
 .kl-uuid-buttons {
@@ -2119,7 +2127,8 @@ button.kl-swatch:focus-visible {
   height: 56px;
 }
 
-.kl-swatch-strip {
+/* Two classes, as the sheet with .kl-swatch itself may come after this one. */
+.kl-palette-strip > .kl-swatch-strip {
   flex: 1 0 0;
   border-radius: 6px;
 }
@@ -2186,7 +2195,7 @@ button.kl-swatch:focus-visible {
   padding-block: 6px;
 }
 
-.kl-sample-wide {
+.kl-swatch.kl-sample-wide {
   overflow: hidden;
   width: auto;
   padding-inline: 12px;
@@ -4102,6 +4111,10 @@ button.kl-swatch:focus-visible {
   max-width: 100%;
 }
 
+.kl-head > .kl-plain > .kl-title {
+  display: flex;
+}
+
 .kl-git-foot {
   display: flex;
 }
@@ -4114,14 +4127,29 @@ button.kl-swatch:focus-visible {
   flex: none;
 }
 
+/* The smaller figures, for a date that is too wide, take no more height. */
+.kl-git-m > .kl-trio > .kl-well {
+  gap: 4px;
+  white-space: nowrap;
+}
+
 .kl-git-m > .kl-trio {
-  margin-top: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(98px, max-content);
 }
 
 .kl-git-chips {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+}
+
+/* The files and the last commit stand 12 apart, as parts of one body. */
+.kl.kl-git-l {
+  gap: 12px;
+}
+
+.kl-git-l > .kl-head {
+  margin-block-end: 4px;
 }
 
 .kl-git-l > .kl-stack {
@@ -4206,6 +4234,10 @@ button.kl-swatch:focus-visible {
   background: var(--kd-ink-tertiary);
 }
 
+.kl-server[data-off] .kl-mono {
+  color: var(--kd-ink-secondary);
+}
+
 .kl-server-words {
   display: flex;
   flex: 1 1 0;
@@ -4223,7 +4255,6 @@ button.kl-swatch:focus-visible {
 
 .kl-server-one {
   align-self: stretch;
-  gap: 8px;
 }
 
 .kl-server-more {
@@ -4235,6 +4266,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex-wrap: wrap;
   column-gap: 12px;
+  color: var(--kd-ink-secondary);
 }
 
 .kl-ports {
@@ -4265,7 +4297,7 @@ button.kl-swatch:focus-visible {
 
 .kl-ports-l > .kl-ports > span > .kl-mono {
   flex: none;
-  width: 68px;
+  width: 64px;
 }
 
 .kl-ports-l > .kl-ports > span > .kl-stack {
@@ -4282,6 +4314,10 @@ button.kl-swatch:focus-visible {
   gap: 8px;
 }
 
+.kl-claude[data-size="S"] > .kl-say {
+  margin-block-start: 4px;
+}
+
 .kl-claude-ring {
   display: flex;
   flex: 1 1 0;
@@ -4295,7 +4331,11 @@ button.kl-swatch:focus-visible {
 
 .kl.kl-claude-m {
   flex-direction: row;
-  gap: 24px;
+  gap: 16px;
+}
+
+.kl-claude-m > .kl-times-left {
+  width: 112px;
 }
 
 .kl-claude-parts,
@@ -4352,7 +4392,11 @@ button.kl-swatch:focus-visible {
 .kl-claude-days > span > span:first-child {
   align-self: stretch;
   border-radius: 6px;
-  background: var(--kd-fill-track);
+  background: var(--kd-fill-well-strong);
+}
+
+.kl-claude-days > span[data-now] > .kd-w-caption {
+  color: var(--kd-ink-primary);
 }
 
 .kl-claude-days > span[data-now] > span:first-child {
@@ -4464,21 +4508,15 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex: 1 1 0;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 8px;
   min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.kl-containers[data-few] {
-  gap: 16px;
-  justify-content: flex-start;
-}
-
 .kl-containers.kl-scroll {
   gap: 4px;
-  justify-content: flex-start;
 }
 
 .kl-container {
@@ -4560,13 +4598,15 @@ button.kl-swatch:focus-visible {
   margin-block-end: -8px;
 }
 
-/* Over the bar, and over the end of the last column. */
+/* Over the names, and over the ends of the two columns. */
 .kl-container-heads > :first-child {
   flex: 1 1 0;
+  padding-inline-start: 16px;
 }
 
 .kl-container-heads > :nth-child(2) {
   width: 98px;
+  text-align: end;
 }
 
 .kl-container-heads > :last-child {
@@ -4625,8 +4665,9 @@ button.kl-swatch:focus-visible {
 
 .kl-measured > span {
   box-sizing: border-box;
-  border: 1px dashed var(--kd-accent-mark);
-  border-radius: 2px;
+  border: 2px dashed var(--kd-accent-mark);
+  border-radius: 12px;
+  background: var(--kd-fill-well);
 }
 
 .kl-between > .kl-shortcut {
@@ -4771,10 +4812,6 @@ button.kl-swatch:focus-visible {
   gap: 8px;
 }
 
-.kl-export-side > .kd-chip {
-  margin-block: -3px;
-}
-
 .kl-export-folders > .kl-between {
   min-height: 28px;
 }
@@ -4836,6 +4873,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-source > :first-child {
+  color: var(--kd-ink-primary);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;

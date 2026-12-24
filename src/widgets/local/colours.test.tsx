@@ -126,6 +126,9 @@ describe("contrast", () => {
   it("finds a palette's best two", () => {
     expect(bestPairs(paletteStore.fresh().colours).map(pairLine)).toEqual(["Ink on Paper 10.0:1, AAA", "Rust on Paper 3.9:1, large text only"]);
     expect(bestPairs([{ hex: "#111111", name: "Only" }])).toEqual([]);
+    // A name in Arabic keeps its place, before the "on".
+    const rust = { text: { hex: "#B5532F", name: "صدأ" }, back: { hex: "#F4EFE6", name: "Paper" } };
+    expect(pairLine(rust)).toMatch(/^\u2068صدأ\u2069 on Paper /);
   });
 
   it("puts what is checked first and swaps it", () => {
