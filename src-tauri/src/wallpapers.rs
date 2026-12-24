@@ -2,10 +2,12 @@
 //! library, the picks, the downloads and the folder are
 //! `kaleo_core::wallpapers`; [`win`] runs them.
 //!
-//! Nothing here changes Windows' own wallpaper. That waits for the owner's
-//! ruling (docs/wallpapers.md); `Desk::up` says which picture it would be.
+//! Windows' own wallpaper changes in one place, [`show`], by the owner's
+//! ruling (docs/wallpapers.md): what the user picks for the desktop stays;
+//! what a Scene shows is put back.
 
 use kaleo_core::wallpapers::Scene;
+use kaleo_core::wallpapers::back::Trouble;
 use kaleo_core::wallpapers::fetch::Failure;
 use kaleo_core::wallpapers::folder::Every;
 use serde::{Deserialize, Serialize};
@@ -13,7 +15,12 @@ use specta::Type;
 use tauri_specta::Event;
 
 #[cfg(windows)]
+mod show;
+#[cfg(windows)]
 mod win;
+#[cfg(windows)]
+#[allow(unused_imports, reason = "lane 5 calls `scene` from the Scenes")]
+pub use show::{put_back, scene};
 #[cfg(windows)]
 pub use win::{configure, start, woke};
 
@@ -50,6 +57,11 @@ named!(
 named!(
     /// Why a wallpaper didn't download.
     WallpaperFailure = Failure { Offline, Busy, Wrong, Disk }
+);
+
+named!(
+    /// Why the wallpaper a Scene would replace can't be put back as it was.
+    WallpaperTrouble = Trouble { Spotlight, FileGone }
 );
 
 /// Where a wallpaper is.
@@ -90,8 +102,9 @@ pub struct WallpaperSet {
 #[serde(rename_all = "camelCase")]
 pub struct ScenePick {
     pub scene: WallpaperScene,
-    /// The library's wallpaper; none for the user's folder, or in a build
-    /// that came without wallpapers.
+    /// The library's wallpaper; none for the user's folder, for a desktop
+    /// with what the user chose in Windows, and in a build that came without
+    /// wallpapers.
     pub id: Option<String>,
     /// It shows the user's folder.
     pub folder: bool,
@@ -132,6 +145,14 @@ pub struct WallpapersView {
     pub folder: Option<WallpaperFolder>,
     pub every: FolderEvery,
     pub shuffle: bool,
+    /// Scenes change the wallpaper.
+    pub in_scenes: bool,
+    /// A Scene waits for the user's word: what is there now can't be put
+    /// back as it was.
+    pub asks: Option<WallpaperTrouble>,
+    /// Windows didn't take the last one, as on a PC whose organisation
+    /// chooses the wallpaper.
+    pub refused: bool,
 }
 
 /// Something about the wallpapers changed.
@@ -150,6 +171,9 @@ pub enum WallpaperChange {
     Folder(WallpaperScene),
     Every(FolderEvery),
     Shuffle(bool),
+    /// Whether Scenes change the wallpaper. Yes is also the answer to
+    /// `asks`.
+    InScenes(bool),
 }
 
 /// Runs what may wait for the disk away from the UI thread.

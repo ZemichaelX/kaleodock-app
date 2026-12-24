@@ -1,10 +1,54 @@
 # Wallpapers: what ships and what downloads
 
 Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
-wallpaper downloads and where a build gets them. The library, the user's own
-folder and the page are built; the pack is not in the release yet. Until it
-is, a build has no library: the page says so and offers the user's own
-folder.
+wallpaper downloads, where a build gets them and how one reaches Windows.
+The library, the user's own folder and the page are built; the pack is not
+in the release yet. Until it is, a build has no library: the page says so and
+offers the user's own folder. No Scene changes the wallpaper until the
+watchdog can put it back.
+
+## What Kaleo changes in Windows, and what goes back
+
+Through Windows' documented `IDesktopWallpaper` only
+(`crates/taskbar-guard/src/wallpaper.rs`, tested on every OS;
+`wallpaper/windows.rs` makes the calls).
+
+Windows takes a picture over about 300 ms after it accepted it, and until
+then names the old one for each screen. Kaleo waits for that, up to two
+seconds, before it reads or goes on, so a Scene's picture is never mistaken
+for the user's.
+
+- **Picked for the desktop**, from the library or the user's own folder: the
+  user's change. It stays after quit, and Kaleo never sets one by itself. A
+  library wallpaper is copied to `Pictures\Kaleo Dock` first, so Windows
+  never points at a file the uninstaller deletes; the next pick deletes the
+  copy before it.
+- **Shown by a Scene**: Kaleo's change. Before the first one, a journal
+  (`%LOCALAPPDATA%\KaleoDock\wallpapers\wallpaper-journal.json`) keeps each
+  connected screen's file, the position, the background colour and the
+  slideshow. It goes back at Alt+0, at quit and at the next start; after a
+  crash and at uninstall by the watchdog. Kaleo never changes the
+  background colour, so that is kept but never written back.
+- **When the journal can't be read**: a second file beside it,
+  `wallpaper-before.json`, says the same and is written before it. A journal
+  that another program holds is tried for a second. After that, and with one
+  that is damaged or from a newer Kaleo, a Scene changes everything but the
+  wallpaper; what goes back comes from the second file. A damaged or newer
+  journal is kept as `wallpaper-journal.aside.json`. Both files are deleted
+  only after Windows was seen to show the user's own again. If neither can
+  be read, what is up stays. An unreadable journal never counts as "nothing
+  was changed".
+- **Changed by the user meanwhile**, in Windows or in Kaleo: it stays, screen
+  by screen, and is what the next put-back returns to. A folder on the
+  desktop stops turning once another wallpaper is picked in Windows.
+- **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
+  call for (the slideshow has one), and a picture whose file is gone. Kaleo
+  asks before the first Scene; "Keep mine" leaves the wallpaper out of all
+  Scenes. If the user goes on, the last Spotlight picture comes back, or for
+  a file that is gone another screen's picture or the background colour.
+  Windows documents no way to ask whether Spotlight is on, so Kaleo reads
+  the choice Settings keeps (`BackgroundType` 3, in the user's
+  `Explorer\Wallpapers` key) and writes nothing there.
 
 ## What the installer carries
 
@@ -21,11 +65,12 @@ The eight are the 16:9 JPEGs, 10.7 MB.
 ## Where a build gets them
 
 This repository is public, so it has none: its list is empty, and its tests
-have made-up pictures of their own (`scripts/gen-test-wallpapers.py`). `scripts/release/wallpapers.mjs` replaces
-them, and the app's list with them, from the release below: the eight and
-`wallpapers-small.zip`. Each is kept only if its size and SHA-256 fit the
-owner's lists in `scripts/release/wallpapers/`. Until the owner has uploaded
-them, a CI build has no library, and a release build fails.
+have made-up pictures of their own (`scripts/gen-test-wallpapers.py`).
+`scripts/release/wallpapers.mjs` fills the build, and the app's list, from
+the release below: the eight and `wallpapers-small.zip`. Each is kept only if
+its size and SHA-256 fit the owner's lists in `scripts/release/wallpapers/`.
+Until the owner has uploaded them, a CI build has no library, and a release
+build fails.
 
 ## Where the rest come from
 
@@ -55,7 +100,10 @@ one release of their own, separate from the installer's releases:
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
-- A file whose size or SHA-256 doesn't match is deleted and not shown.
+- A file whose size or SHA-256 doesn't match is deleted and not shown: it
+  is checked as it lands, and again each time before it is set. The page
+  then has it as not downloaded, and a click downloads it again. Kaleo
+  checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 

@@ -1,4 +1,4 @@
-//! Runs the wallpapers: a thread that sleeps until the folder's next
+//! Runs the library and the folder: a thread that sleeps until the folder's next
 //! picture is due (none until a folder is used), and one per run of
 //! downloads. Neither asks Windows anything while it waits.
 
@@ -8,31 +8,40 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::online::windows::WindowsNet;
+use kaleo_core::wallpapers::back::{Trouble, journal_dir};
 use kaleo_core::wallpapers::desk::{Contents, Desk, Job};
 use kaleo_core::wallpapers::folder;
 use kaleo_core::wallpapers::library::{File, Library, Shape, Wallpaper};
 use kaleo_core::wallpapers::picks::Coming;
-use kaleo_core::wallpapers::{Pick, Scene, Shown, WallpaperSettings};
+use kaleo_core::wallpapers::{InScenes, Pick, Scene, Shown, WallpaperSettings};
 use tauri::{AppHandle, Manager as _};
 use tauri_specta::Event as _;
 use tracing::{debug, info, warn};
 
 use super::{
     FolderState, LibraryWallpaper, ScenePick, WallpaperChange, WallpaperFolder, WallpaperSet,
-    WallpaperState, WallpapersChanged, WallpapersView,
+    WallpaperState, WallpapersChanged, WallpapersView, show,
 };
 use crate::apps::base64;
 use crate::local::com::Com;
 use crate::local::{cover, files};
 
-/// The folder of the installer's wallpapers, and of the downloads.
-const DIR: &str = "wallpapers";
+/// The folder of the installer's wallpapers, next to the app.
+const INSTALLED: &str = "wallpapers";
 /// The shorter side of the folder's small picture: 100 px at 200%.
 const SMALL: u32 = 200;
 
-struct Run {
-    desk: Desk,
+pub(super) struct Run {
+    pub desk: Desk,
     downloading: bool,
+    /// The Scene that is on; the desktop with none.
+    pub on: Scene,
+    /// The user's pick for the desktop is still to come up.
+    pub due: bool,
+    /// What the user has to say yes to before a Scene changes it.
+    pub asks: Option<Trouble>,
+    /// Windows didn't take the last one.
+    pub refused: bool,
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -40,7 +49,7 @@ static RUN: Mutex<Option<Run>> = Mutex::new(None);
 /// Wakes the folder's thread, once it runs.
 static LOOK: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
-fn run() -> MutexGuard<'static, Option<Run>> {
+pub(super) fn run() -> MutexGuard<'static, Option<Run>> {
     RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -70,27 +79,28 @@ pub fn configure(settings: WallpaperSettings) {
     };
     let Some(installed) = std::env::current_exe()
         .ok()
-        .and_then(|exe| Some(exe.parent()?.join(DIR)))
+        .and_then(|exe| Some(exe.parent()?.join(INSTALLED)))
     else {
         warn!("wallpapers: the app's own folder is not known");
         return;
     };
-    let mut desk = Desk::open(
-        library,
-        settings,
-        installed,
-        taskbar_guard::paths::data_dir().join(DIR),
-    );
+    let mut desk = Desk::open(library, settings, installed, journal_dir());
     desk.shape = shape();
     *run() = Some(Run {
         desk,
         downloading: false,
+        on: Scene::Desktop,
+        due: false,
+        asks: None,
+        refused: false,
     });
 }
 
-/// Starts with the app: the folder turns on, if a Scene shows it.
+/// Starts with the app: what an ended run left of a Scene's goes, and the
+/// folder turns on, if a Scene shows it.
 pub fn start(app: &AppHandle) {
     let _ = APP.set(app.clone());
+    show::left_over();
     let turns = run()
         .as_ref()
         .is_some_and(|run| run.desk.left_ms(now_ms()).is_some());
@@ -156,15 +166,18 @@ fn read_folder() {
     if let Some(run) = run().as_mut() {
         run.desk.read(&path, found, now_ms());
     }
+    show::ask(show::Do::Turned);
     tell();
 }
 
 pub fn read() -> Option<WallpapersView> {
     let (seen, used) = {
         let guard = run();
-        let desk = &guard.as_ref()?.desk;
-        (view(desk), desk.settings().folder.is_some())
+        let run = guard.as_ref()?;
+        let desk = &run.desk;
+        (view(run), desk.settings().folder.is_some())
     };
+    show::ask(show::Do::Check);
     if used {
         look();
     }
@@ -172,7 +185,7 @@ pub fn read() -> Option<WallpapersView> {
 }
 
 /// Tells the page, if it is open.
-fn tell() {
+pub(super) fn tell() {
     let Some(app) = APP.get() else {
         return;
     };
@@ -182,7 +195,7 @@ fn tell() {
     {
         return;
     }
-    let Some(view) = run().as_ref().map(|run| view(&run.desk)) else {
+    let Some(view) = run().as_ref().map(view) else {
         return;
     };
     if let Err(err) = WallpapersChanged(view).emit_to(app, crate::settings_window::LABEL) {
@@ -193,13 +206,17 @@ fn tell() {
 /// Changes the desk, saves its settings if they are others now, and tells
 /// the page.
 fn with(change: impl FnOnce(&mut Desk)) {
+    with_run(|run| change(&mut run.desk));
+}
+
+pub(super) fn with_run(change: impl FnOnce(&mut Run)) {
     let saved = {
         let mut guard = run();
         let Some(run) = guard.as_mut() else {
             return;
         };
         let before = run.desk.settings().clone();
-        change(&mut run.desk);
+        change(run);
         let now = run.desk.settings();
         (*now != before).then(|| now.clone())
     };
@@ -213,14 +230,18 @@ pub fn change(change: WallpaperChange) {
     match change {
         WallpaperChange::Pick { scene, id } => {
             let shape = shape();
+            let scene = scene.into();
             with(|desk| {
                 desk.shape = shape;
-                desk.pick(scene.into(), Pick::Library(id));
+                desk.pick(scene, Pick::Library(id));
             });
+            show::picked(&[scene]);
             download();
         }
         WallpaperChange::Folder(scene) => {
-            with(|desk| desk.pick(scene.into(), Pick::Folder));
+            let scene = scene.into();
+            with(|desk| desk.pick(scene, Pick::Folder));
+            show::picked(&[scene]);
             look();
         }
         WallpaperChange::Every(every) => {
@@ -228,6 +249,17 @@ pub fn change(change: WallpaperChange) {
             look();
         }
         WallpaperChange::Shuffle(on) => with(|desk| desk.picks.settings.shuffle = on),
+        WallpaperChange::InScenes(yes) => {
+            with_run(|run| {
+                let answers = run.asks.take().is_some();
+                run.desk.picks.settings.in_scenes = match (yes, answers) {
+                    (false, _) => InScenes::No,
+                    (true, true) => InScenes::Yes,
+                    (true, false) => InScenes::Ask,
+                };
+            });
+            show::ask(show::Do::Scene);
+        }
     }
 }
 
@@ -237,6 +269,7 @@ pub fn choose_folder(scene: Scene) {
         Ok(Some(path)) => {
             if let Ok(path) = path.into_os_string().into_string() {
                 with(|desk| desk.choose_folder(scene, path));
+                show::picked(&[scene]);
                 look();
             }
         }
@@ -300,7 +333,19 @@ fn fetch(job: &Job) {
     if let Err(why) = &how {
         warn!(id, %why, "wallpapers: not downloaded");
     }
-    with(|desk| desk.ended(id, how));
+    let landed = how.is_ok();
+    let mut scenes = Vec::new();
+    with(|desk| {
+        scenes.extend(
+            Scene::ALL
+                .into_iter()
+                .filter(|scene| desk.picks.waits_for(*scene) == Some(id)),
+        );
+        desk.ended(id, how);
+    });
+    if landed {
+        show::picked(&scenes);
+    }
 }
 
 fn percent(bytes: u64, file: &File) -> u8 {
@@ -322,7 +367,8 @@ fn listed(desk: &Desk, one: &Wallpaper) -> LibraryWallpaper {
     }
 }
 
-fn view(desk: &Desk) -> WallpapersView {
+fn view(run: &Run) -> WallpapersView {
+    let desk = &run.desk;
     let settings = desk.settings();
     let count = |number: usize| u32::try_from(number).unwrap_or(u32::MAX);
     WallpapersView {
@@ -369,6 +415,9 @@ fn view(desk: &Desk) -> WallpapersView {
         }),
         every: settings.every.into(),
         shuffle: settings.shuffle,
+        in_scenes: settings.in_scenes != InScenes::No,
+        asks: run.asks.map(Into::into),
+        refused: run.refused,
     }
 }
 

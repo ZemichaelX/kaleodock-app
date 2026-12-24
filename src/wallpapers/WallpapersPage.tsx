@@ -8,6 +8,7 @@ import type {
   WallpaperFailure,
   WallpaperFolder_Serialize as WallpaperFolder,
   WallpaperScene,
+  WallpaperTrouble,
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import {
@@ -64,6 +65,13 @@ function nameOf(scene: WallpaperScene): string {
   if (scene === "desktop") return "Your desktop";
   return SCENES.find((one) => one.value === scene)?.label ?? "";
 }
+
+const ASKS: Record<WallpaperTrouble, string> = {
+  spotlight:
+    "Windows Spotlight changes your wallpaper now, and only you can turn it on again. After a Scene, Kaleo puts the last Spotlight picture back.",
+  fileGone:
+    "The file of your wallpaper isn’t on this PC any more, so Kaleo can’t put it back after a Scene.",
+};
 
 /** 4.2 MB, as the PC writes numbers. */
 function size(bytes: number): string {
@@ -182,15 +190,19 @@ function Library({
 
 function folderText({ state }: WallpaperFolder, scene: WallpaperScene): string {
   if (state === "reading") return "Reading the folder.";
+  const until =
+    scene === "desktop"
+      ? "The picture that’s up stays"
+      : `${nameOf(scene)} shows its own wallpaper`;
   if (state === "gone")
-    return `This folder isn’t there now. ${nameOf(scene)} shows its own wallpaper until it’s back.`;
+    return `This folder isn’t there now. ${until} until it’s back.`;
   const { count, online } = state.pictures;
   const cloud =
     online > 0
       ? ` ${String(online)} more ${online === 1 ? "is" : "are"} only in the cloud, so left out.`
       : "";
   if (count === 0)
-    return `No JPG, PNG or BMP pictures here. ${nameOf(scene)} shows its own wallpaper.${cloud}`;
+    return `No JPG, PNG or BMP pictures here. ${until}.${cloud}`;
   return `${count === 1 ? "1 picture" : `${String(count)} pictures`}.${cloud}`;
 }
 
@@ -261,6 +273,60 @@ function Folder({
 }
 
 /**
+ * What the user is asked once, before the first Scene that changes a
+ * wallpaper Kaleo can't put back as it was. Nothing without a question, so
+ * the Scenes' own page can have it too.
+ */
+export function WallpaperQuestion({
+  asks,
+  core,
+}: {
+  asks: WallpaperTrouble | null;
+  core: Pick<WallpapersCore, "change">;
+}) {
+  if (!asks) return null;
+  return (
+    <section className="kd-wall-asks" aria-labelledby="kd-wall-asks">
+      <h2 className="kd-set-row-title" id="kd-wall-asks">
+        Let Scenes change your wallpaper?
+      </h2>
+      <p className="kd-set-caption">{ASKS[asks]}</p>
+      <div>
+        <Button
+          primary
+          onClick={() => {
+            core.change({ inScenes: false });
+          }}
+        >
+          Keep mine
+        </Button>
+        <Button
+          onClick={() => {
+            core.change({ inScenes: true });
+          }}
+        >
+          Let Scenes change it
+        </Button>
+      </div>
+    </section>
+  );
+}
+
+function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
+  const now = view.scenes.find((one) => one.scene === scene);
+  if (scene !== "desktop") {
+    // A build without wallpapers, and no folder picked.
+    if (now?.id == null && !now?.folder) return "Your own wallpaper stays up.";
+    return view.inScenes
+      ? "Yours comes back when the Scene ends or Kaleo quits."
+      : "Your own wallpaper stays up in every Scene.";
+  }
+  if (now?.folder) return "It changes Windows’ wallpaper, and stays after Kaleo quits.";
+  if (now?.id == null) return "Your desktop has what you chose in Windows.";
+  return "Kaleo keeps a copy in Pictures\\Kaleo Dock, so it stays if you remove Kaleo.";
+}
+
+/**
  * The Wallpapers page of the Settings window: what each Scene shows, from
  * the library or the user's own folder. Figma has only its place in the
  * sidebar; the parts are the other pages'.
@@ -304,6 +370,24 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
           />
         )}
       </div>
+      <WallpaperQuestion asks={view.asks} core={core} />
+      <p className="kd-set-caption">{aboutPick(scene, view)}</p>
+      <p className="kd-set-caption" role="alert">
+        {view.refused &&
+          "Windows didn’t take the last wallpaper. If this is a work PC, your organisation may choose it."}
+      </p>
+      {scene !== "desktop" && (
+        <Rows>
+          <ToggleRow
+            title="Scenes change the wallpaper"
+            text="Off, your own stays up in all of them."
+            on={view.inScenes}
+            onChange={(inScenes) => {
+              core.change({ inScenes });
+            }}
+          />
+        </Rows>
+      )}
       <p className="kd-set-private">
         <Icon name="lock" size={16} />
         <span>
