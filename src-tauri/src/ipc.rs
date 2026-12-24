@@ -1006,6 +1006,9 @@ pub enum PanelKind {
     Notifications,
     /// The File shelf's flyout (Figma 932:41930), from its tile in the dock.
     Shelf,
+    /// The keyboard layouts (Figma "Language flyout" 462:27482), from the
+    /// tray's language tile.
+    Language,
 }
 
 /// A tray panel on screen (`panel`).
@@ -1234,6 +1237,179 @@ pub enum FlyoutContent {
     /// An app dragged off the dock: its icon (a data URL, when Windows gave
     /// one) in a faded tile, with "Let go to cancel" under it.
     Ghost { name: String, icon: Option<String> },
+    /// "In use now" (Figma "Privacy flyout" 462:27415): which app uses the
+    /// camera, the microphone or location, over the tray's dots.
+    InUse { rows: Vec<PrivacyRow> },
+}
+
+/// What an app can be using: the tray shows a dot for each.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PrivacySensor {
+    Camera,
+    Microphone,
+    Location,
+}
+
+/// One sensor in use and the apps that use it ("Google Meet, Zoom").
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyRow {
+    pub sensor: PrivacySensor,
+    pub apps: String,
+}
+
+/// The tray's "in use" dots (`kaleo_core::privacy::View`): one per row.
+/// No rows: the tile is not there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PrivacyView {
+    pub rows: Vec<PrivacyRow>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::privacy::View> for PrivacyView {
+    fn from(view: kaleo_core::privacy::View) -> Self {
+        use kaleo_core::privacy::Sensor;
+        Self {
+            rows: view
+                .rows
+                .into_iter()
+                .map(|row| PrivacyRow {
+                    sensor: match row.sensor {
+                        Sensor::Camera => PrivacySensor::Camera,
+                        Sensor::Microphone => PrivacySensor::Microphone,
+                        Sensor::Location => PrivacySensor::Location,
+                    },
+                    apps: row.apps,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// A sensor came into use, or the last app let go of one 3 s ago.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct PrivacyChanged(pub PrivacyView);
+
+/// The dots now, for the dock's page when it loads.
+#[tauri::command]
+#[specta::specta]
+fn privacy_view() -> PrivacyView {
+    #[cfg(windows)]
+    return crate::privacy::view().into();
+    #[cfg(not(windows))]
+    PrivacyView::default()
+}
+
+/// The pointer rested on the dots: "In use now" beside `anchor`, the tile
+/// in the dock window. `hide_tooltip` takes it away.
+#[tauri::command]
+#[specta::specta]
+fn show_privacy_flyout(anchor: PxRect) {
+    #[cfg(windows)]
+    crate::flyout::show_in_use(PrivacyView::from(crate::privacy::view()).rows, anchor);
+    #[cfg(not(windows))]
+    let _ = anchor;
+}
+
+/// A click on the dots: Windows' own privacy settings.
+#[tauri::command]
+#[specta::specta]
+fn privacy_open_settings() {
+    #[cfg(windows)]
+    crate::privacy::open_settings();
+}
+
+/// One installed keyboard layout (`kaleo_core::language::Layout`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageLayout {
+    pub id: u32,
+    /// "ENG".
+    pub short: String,
+    /// "US", or empty.
+    pub region: String,
+    /// "EN".
+    pub badge: String,
+    /// "English (United States)".
+    pub name: String,
+    /// "US keyboard".
+    pub keyboard: String,
+}
+
+/// The installed layouts, in Windows' order, and the one the app in front
+/// types in. With one layout the tray has no language tile.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct LanguageView {
+    pub layouts: Vec<LanguageLayout>,
+    pub active: Option<u32>,
+}
+
+#[cfg(windows)]
+impl From<kaleo_core::language::View> for LanguageView {
+    fn from(view: kaleo_core::language::View) -> Self {
+        Self {
+            layouts: view
+                .layouts
+                .into_iter()
+                .map(|layout| LanguageLayout {
+                    id: layout.id,
+                    short: layout.short,
+                    region: layout.region,
+                    badge: layout.badge,
+                    name: layout.name,
+                    keyboard: layout.keyboard,
+                })
+                .collect(),
+            active: view.active,
+        }
+    }
+}
+
+/// The input language or the installed layouts changed.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct LanguageChanged(pub LanguageView);
+
+/// The layouts now, for a page that loads.
+#[tauri::command]
+#[specta::specta]
+fn language_view() -> LanguageView {
+    #[cfg(windows)]
+    return crate::language::view().into();
+    #[cfg(not(windows))]
+    LanguageView::default()
+}
+
+/// A layout was picked in the list: the app in front is asked to type in
+/// it, as Win + Space does. Only a layout Windows lists is asked for.
+#[tauri::command]
+#[specta::specta]
+fn language_switch(id: u32) {
+    #[cfg(windows)]
+    crate::language::switch(id);
+    #[cfg(not(windows))]
+    let _ = id;
+}
+
+/// "Language settings" in the list: Windows' own page.
+#[tauri::command]
+#[specta::specta]
+fn language_open_settings() {
+    #[cfg(windows)]
+    crate::language::open_settings();
+}
+
+/// A click on the language tile (or Enter on it): the list of layouts
+/// opens above it (`anchor`, in the dock window), or closes if it is open.
+#[tauri::command]
+#[specta::specta]
+fn open_language(anchor: PxRect, keyboard: bool) {
+    #[cfg(windows)]
+    crate::panel::toggle(crate::panel::Opener::Language, anchor, keyboard, true);
+    #[cfg(not(windows))]
+    let _ = (anchor, keyboard);
 }
 
 /// How a popup draws its glass: the tone picked from what is behind it, and
@@ -6857,6 +7033,8 @@ pub enum PanelOpener {
     Bell,
     /// The File shelf's tile in the dock.
     Shelf,
+    /// The tray's language tile.
+    Language,
     /// The "More apps" button, which opens a menu.
     MoreApps,
 }
@@ -7416,6 +7594,13 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_bell,
         open_shelf,
         shelf_take_dropped,
+        privacy_view,
+        show_privacy_flyout,
+        privacy_open_settings,
+        language_view,
+        language_switch,
+        language_open_settings,
+        open_language,
         preview_drawn,
         return_keyboard,
         scroll_preview,
@@ -7727,6 +7912,8 @@ fn events() -> tauri_specta::Events {
         KeepAwakeChanged,
         ShelfChanged,
         ShelfDropped,
+        PrivacyChanged,
+        LanguageChanged,
         KeysToDock,
         NowPlayingChanged,
         MenuChanged,

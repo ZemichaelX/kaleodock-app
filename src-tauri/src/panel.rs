@@ -66,6 +66,8 @@ pub const SEARCH_WIDTH_DIP: f64 = 680.0;
 pub const NOTIFICATIONS_WIDTH_DIP: f64 = 380.0;
 /// The File shelf's flyout (Figma 932:41930): its glass card's width.
 pub const SHELF_WIDTH_DIP: f64 = 340.0;
+/// The keyboard layouts (Figma 462:27482): the card's width.
+pub const LANGUAGE_WIDTH_DIP: f64 = 296.0;
 /// Each panel's height before the UI has measured one, in DIP: about its
 /// main view.
 const FIRST_CONTROL_HEIGHT_DIP: f64 = 340.0;
@@ -76,6 +78,8 @@ const FIRST_SEARCH_HEIGHT_DIP: f64 = 560.0;
 const FIRST_NOTIFICATIONS_HEIGHT_DIP: f64 = 200.0;
 /// The flyout with nothing parked: its head, one line and its foot.
 const FIRST_SHELF_HEIGHT_DIP: f64 = 180.0;
+/// The list with two layouts: its head, two rows and its link.
+const FIRST_LANGUAGE_HEIGHT_DIP: f64 = 188.0;
 /// A big panel's corner radius (Figma 882:43423), in DIP.
 pub const RADIUS_DIP: f64 = 20.0;
 /// The longest the panel waits for the UI to draw it. Past it, the page
@@ -118,6 +122,8 @@ pub enum Opener {
     Bell,
     /// The File shelf's tile in the dock: its flyout.
     Shelf,
+    /// The tray's language tile: the keyboard layouts.
+    Language,
 }
 
 impl Opener {
@@ -134,6 +140,7 @@ impl Opener {
             Pressed::Search => Self::Search,
             Pressed::Bell => Self::Bell,
             Pressed::Shelf => Self::Shelf,
+            Pressed::Language => Self::Language,
             Pressed::MoreApps => return None,
         })
     }
@@ -203,7 +210,7 @@ struct Panels {
     open: Option<Open>,
     /// The heights the UI last measured (Control Center, clock, Hidden
     /// icons, search), so the next panel of that kind opens close to it.
-    last_height_dip: [f64; 6],
+    last_height_dip: [f64; 7],
     /// The tile whose panel closed when it lost the keyboard, and when:
     /// its tile's click, landing just after, must not open it again.
     lost_keyboard: Option<(Opener, Instant)>,
@@ -254,6 +261,7 @@ pub fn init(hwnd: HWND) {
                     FIRST_SEARCH_HEIGHT_DIP,
                     FIRST_NOTIFICATIONS_HEIGHT_DIP,
                     FIRST_SHELF_HEIGHT_DIP,
+                    FIRST_LANGUAGE_HEIGHT_DIP,
                 ],
                 lost_keyboard: None,
                 painted: false,
@@ -562,6 +570,7 @@ fn kind_of(tile: Opener) -> PanelKind {
         Opener::Search => PanelKind::Search,
         Opener::Bell => PanelKind::Notifications,
         Opener::Shelf => PanelKind::Shelf,
+        Opener::Language => PanelKind::Language,
     }
 }
 
@@ -584,6 +593,7 @@ fn width_dip(kind: PanelKind) -> f64 {
         PanelKind::Search => SEARCH_WIDTH_DIP,
         PanelKind::Notifications => NOTIFICATIONS_WIDTH_DIP,
         PanelKind::Shelf => SHELF_WIDTH_DIP,
+        PanelKind::Language => LANGUAGE_WIDTH_DIP,
     }
 }
 
@@ -595,6 +605,7 @@ fn window_name(kind: PanelKind) -> &'static str {
         PanelKind::Search => "Kaleo Dock search",
         PanelKind::Notifications => "Kaleo Dock notifications",
         PanelKind::Shelf => "Kaleo Dock file shelf",
+        PanelKind::Language => "Kaleo Dock keyboard",
     }
 }
 
@@ -613,7 +624,15 @@ fn center_of(kind: PanelKind, anchor: Rect, size_dip: (f64, f64), scale: f64) ->
 
 impl Panels {
     fn last_height(&mut self, kind: PanelKind) -> &mut f64 {
-        let [control, clock, hidden, search, notifications, file_shelf] = &mut self.last_height_dip;
+        let [
+            control,
+            clock,
+            hidden,
+            search,
+            notifications,
+            file_shelf,
+            language,
+        ] = &mut self.last_height_dip;
         match kind {
             PanelKind::Control => control,
             PanelKind::Clock => clock,
@@ -621,6 +640,7 @@ impl Panels {
             PanelKind::Search => search,
             PanelKind::Notifications => notifications,
             PanelKind::Shelf => file_shelf,
+            PanelKind::Language => language,
         }
     }
 
@@ -735,7 +755,11 @@ impl Panels {
             kind: open.kind,
             tile: match open.tile {
                 Opener::Tile(tile) => Some(tile),
-                Opener::Overflow | Opener::Search | Opener::Bell | Opener::Shelf => None,
+                Opener::Overflow
+                | Opener::Search
+                | Opener::Bell
+                | Opener::Shelf
+                | Opener::Language => None,
             },
             keyboard: open.keyboard,
             look: open.look,

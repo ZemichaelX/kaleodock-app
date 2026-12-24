@@ -491,6 +491,25 @@ fn start_shelf(app: &tauri::AppHandle) {
     });
 }
 
+/// Starts what the hidden taskbar was the only place to show: the dots for
+/// a camera, microphone or location in use, and the input language. Both
+/// follow Windows' own notices; nothing is polled.
+#[cfg(windows)]
+fn start_tray_extras(app: &tauri::AppHandle) {
+    crate::privacy::start(app, |app, view| {
+        let told = crate::ipc::PrivacyChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "privacy: the dock was not told");
+        }
+    });
+    crate::language::start(app, |app, view| {
+        let told = crate::ipc::LanguageChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "language: the pages were not told");
+        }
+    });
+}
+
 /// Starts Kaleo's own notifications, the bell's list and the toast. The
 /// toast's window never takes the pointer: a sensor of its own takes it
 /// on the toast only, and the toast's page is told what the pointer did.
@@ -758,6 +777,7 @@ fn build_and_run(
             start_island(app.handle());
             start_notifications(app.handle());
             start_shelf(app.handle());
+            start_tray_extras(app.handle());
             crate::calendar::start(app.handle());
             start_moments(app.handle());
             // The dock's web view waits for the early environment
