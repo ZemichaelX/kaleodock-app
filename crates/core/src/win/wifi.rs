@@ -96,12 +96,13 @@ impl WifiWatch {
         let count = unsafe { (*list).dwNumberOfItems };
         // SAFETY: a raw pointer to the list's entries, no reference made.
         let first = unsafe { (&raw const (*list).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>() };
-        let adapters: Vec<_> = (0..usize::try_from(count).unwrap_or(0))
-            .map(|at| {
-                // SAFETY: the service filled `count` entries from `first` on.
-                let info = unsafe { &*first.add(at) };
-                (info.InterfaceGuid, info.isState.0)
-            })
+        // SAFETY: the service filled `count` entries from `first` on; they
+        // stay until the list is freed below, after the copy.
+        let entries =
+            unsafe { std::slice::from_raw_parts(first, usize::try_from(count).unwrap_or(0)) };
+        let adapters: Vec<_> = entries
+            .iter()
+            .map(|info| (info.InterfaceGuid, info.isState.0))
             .collect();
         // SAFETY: allocated by WlanEnumInterfaces, freed once here.
         unsafe { WlanFreeMemory(list.cast()) };
