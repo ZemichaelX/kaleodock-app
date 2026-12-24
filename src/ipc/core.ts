@@ -882,6 +882,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     setMuted: (muted) => {
       void commands.setMuted(muted);
     },
+    apps: startApps,
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
