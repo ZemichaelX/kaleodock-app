@@ -13,6 +13,7 @@ pub mod adapters;
 pub mod alt_tab;
 pub mod appbar;
 pub mod apps;
+pub mod aside;
 pub mod attempt;
 pub mod autohide;
 pub mod battery;

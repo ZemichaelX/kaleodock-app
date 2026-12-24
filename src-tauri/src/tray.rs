@@ -1,40 +1,44 @@
 //! The tray tiles' service: battery, Wi-Fi, sound and the clock's format.
 //!
-//! One thread owns the readers (`kaleo_core::win::{power, wifi, audio,
-//! clock}`) and sleeps on a channel. Windows' callbacks only post to it:
+//! One thread owns the readers (`kaleo_core::win::{power, clock}`) and
+//! sleeps on a channel. Windows' callbacks only post to it:
 //! the charge or the power source changed, the Wi-Fi adapter or the
 //! network list changed, the volume or the default device changed. The
 //! thread re-reads that part and tells the dock only when what a tile
 //! shows changed. Nothing polls; with nothing changing it never wakes.
 //!
-//! Setting the volume or mute goes through the same thread, which owns the
-//! audio objects (COM, MTA).
+//! Sound ([`sound`]) and the network ([`connection`]) have a thread of
+//! their own each: Windows' services for them may be late, restart or keep
+//! a call for good, and the battery, the clock and Do Not Disturb go on
+//! without them (KD-219). This thread asks them and hears what they say.
 //!
-//! The Control Center's readers (radios, brightness, battery saver, the
-//! playback devices) live on the same thread too, but only while the
+//! The Control Center's readers (radios, brightness, battery saver) live on
+//! this thread too, but only while the
 //! Control Center watches (`watch_control`): closed, none is loaded and
 //! none wakes the thread.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
-use kaleo_core::control::{OutputDevice, OutputSwitch, RadioKind, RadioState, SettingsPage};
+use kaleo_core::aside::{Answer, Aside, Due};
+use kaleo_core::control::{OutputDevice, RadioKind, RadioState, SettingsPage};
 use kaleo_core::notes::{self, BatteryTime};
 use kaleo_core::settings::{DockSettings, TrayOrder};
-use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Sound, Wake, Wifi, network};
-use kaleo_core::win::audio::{Audio, Microphone};
+use kaleo_core::tray::{Battery, ClockFormat, Link, Output, Sound, Wake, Wifi};
 use kaleo_core::win::brightness::Brightness;
-use kaleo_core::win::network::{self as networks, NetworkWatch};
 use kaleo_core::win::power::{self, PowerWatch};
 use kaleo_core::win::radios::Radios;
-use kaleo_core::win::wifi::WifiWatch;
 use kaleo_core::win::{apps::shell, clock, desktop_layer};
 use taskbar_guard::Origin;
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
+
+mod connection;
+mod sound;
 
 use crate::ipc::{
     BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, QuietView, RadioTile,
@@ -51,6 +55,12 @@ enum Message {
     Wifi,
     Devices,
     Volume,
+    /// What sound's thread says, and the network's.
+    Sound(Answer, sound::Now),
+    Network(Answer, Wifi),
+    /// Windows' service for it started or stopped.
+    SoundService,
+    WifiService,
     /// Windows broadcast a settings change: the clock's format may differ.
     Settings,
     Seconds(bool),
@@ -218,8 +228,8 @@ pub fn set_mic_muted(muted: bool) {
     send(Message::SetMicMuted(muted));
 }
 
-/// The battery or sound tile's tooltip, read on the tray thread (it owns
-/// the audio objects) and shown by the flyout.
+/// The battery or sound tile's tooltip, read on its thread and shown by the
+/// flyout.
 pub fn tooltip(tile: TrayTile, anchor: PxRect) {
     send(Message::Tooltip(tile, anchor));
 }
@@ -273,7 +283,6 @@ fn wake(sender: &Sender<Message>, message: Message) -> Wake {
 /// The Control Center's readers, while it watches.
 struct Control {
     radios: Option<Radios>,
-    mic: Option<Microphone>,
     brightness: Option<Brightness>,
     _brightness_watch: Option<PowerWatch>,
     _saver_watch: PowerWatch,
@@ -290,14 +299,13 @@ impl Control {
             .map(|_| PowerWatch::brightness(wake(wakes, Message::Brightness)));
         Self {
             radios,
-            mic: Microphone::open(wake(wakes, Message::Mic)),
             brightness,
             _brightness_watch: brightness_watch,
             _saver_watch: PowerWatch::battery_saver(wake(wakes, Message::BatterySaver)),
         }
     }
 
-    fn view(&self, audio: Option<&Audio>, warm: &Warm) -> ControlView {
+    fn view(&self, sound: &sound::Now, warm: &Warm) -> ControlView {
         let radio = |kind| {
             self.radios
                 .as_ref()
@@ -315,13 +323,8 @@ impl Control {
             minutes_to_full: power::battery()
                 .filter(|battery| battery.charging)
                 .and(power::minutes_to_full()),
-            mic_muted: self.mic.as_ref().and_then(Microphone::muted),
-            outputs: audio
-                .map(Audio::outputs)
-                .unwrap_or_default()
-                .into_iter()
-                .map(output_view)
-                .collect(),
+            mic_muted: sound.mic_muted,
+            outputs: sound.outputs.iter().cloned().map(output_view).collect(),
             warm_screen: warm.is_on(),
         }
     }
@@ -338,12 +341,13 @@ impl Control {
     }
 }
 
-/// The battery or sound tile's two lines, read now and shown beside it.
-/// With the bench build's sample tray, the sample's (`bench::tray_note`).
+/// The battery or sound tile's two lines, read now and shown beside it:
+/// the sound's by its own thread. With the bench build's sample tray, the
+/// sample's (`bench::tray_note`).
 fn show_note(
     tile: TrayTile,
     anchor: PxRect,
-    audio: Option<&Audio>,
+    asides: &mut Asides,
     hour12: bool,
     sampled: Option<&TrayView>,
 ) {
@@ -356,8 +360,11 @@ fn show_note(
     }
     #[cfg(not(feature = "bench"))]
     let _ = sampled;
-    let lines = match tile {
-        TrayTile::Battery => power::battery().map(|battery| {
+    match tile {
+        TrayTile::Battery => {
+            let Some(battery) = power::battery() else {
+                return;
+            };
             let estimates = BatteryTime {
                 left: power::minutes_left(),
                 to_full: if battery.charging {
@@ -370,17 +377,14 @@ fn show_note(
                 mode: power::mode(),
                 saver: power::battery_saver(),
             };
-            (notes::battery(battery, estimates), "battery")
-        }),
-        TrayTile::Sound => audio.and_then(|audio| {
-            let sound = audio.sound()?;
-            let (device, interface) = audio.names().unwrap_or_default();
-            Some((notes::sound(sound, &device, &interface), "sound"))
-        }),
-        TrayTile::Wifi | TrayTile::Clock => None,
-    };
-    if let Some(((title, detail), name)) = lines {
-        crate::flyout::show_note(name, title, detail, anchor);
+            let (heading, detail) = notes::battery(battery, estimates);
+            crate::flyout::show_note("battery", heading, detail, anchor);
+        }
+        TrayTile::Sound => {
+            let now = Instant::now();
+            asides.sound.ask(sound::Ask::Note(anchor, now), now);
+        }
+        TrayTile::Wifi | TrayTile::Clock => {}
     }
 }
 
@@ -403,23 +407,24 @@ fn switch_radio(radios: Option<&Radios>, kind: RadioKind, on: bool) {
 struct ControlCenter {
     readers: Option<Control>,
     shown: Option<ControlView>,
+    /// It is to be read again.
+    wanted: bool,
+    /// Just opened: until then it waits for what sound's thread reads for
+    /// it, to be drawn once with all of it.
+    holds_until: Option<Instant>,
     /// The bench build's sample, shown in place of this PC's.
     #[cfg(feature = "bench")]
     sample: Option<ControlView>,
 }
 
 impl ControlCenter {
-    /// Acts on a message; true when what it shows should be read again.
-    fn handle(
-        &mut self,
-        message: &Message,
-        wakes: &Sender<Message>,
-        audio: Option<&Audio>,
-    ) -> bool {
-        match message {
+    /// Acts on a message.
+    fn handle(&mut self, message: &Message, wakes: &Sender<Message>, now: Instant) {
+        self.wanted |= match message {
             Message::WatchControl(true) => {
                 if self.readers.is_none() {
                     self.readers = Some(Control::start(wakes));
+                    self.holds_until = Some(now + SOUND_FOR_CONTROL);
                     info!("control: watching");
                 }
                 true
@@ -445,46 +450,30 @@ impl ControlCenter {
                 }
                 false
             }
-            Message::SetOutput(id) => {
-                switch_output(audio, id);
-                true
-            }
-            Message::SetMicMuted(muted) => {
-                if let Some(mic) = self
-                    .readers
-                    .as_ref()
-                    .and_then(|readers| readers.mic.as_ref())
-                {
-                    mic.set_muted(*muted);
-                }
-                false
-            }
-            Message::Devices => {
-                // The default microphone may be another one now.
-                if let Some(readers) = &mut self.readers {
-                    readers.mic = Microphone::open(wake(wakes, Message::Mic));
-                }
+            Message::SetWarm(_) => true,
+            Message::Radios | Message::Brightness | Message::BatterySaver | Message::Power => {
                 self.readers.is_some()
             }
-            Message::SetWarm(_) => true,
-            Message::Radios
-            | Message::Brightness
-            | Message::BatterySaver
-            | Message::Mic
-            | Message::Power => self.readers.is_some(),
             _ => false,
-        }
+        };
     }
 
-    /// Reads it all again and tells the Control Center if it changed.
+    /// Reads it all again if that is wanted, and tells the Control Center if it changed.
     /// While it is closed nothing is read and the last reading stays: the
     /// next open is drawn with it at once (docs/windows.md, Panels) and
     /// corrected in place when the fresh one comes.
-    fn read(&mut self, app: &AppHandle, audio: Option<&Audio>, warm: &Warm) {
+    fn read(&mut self, app: &AppHandle, sound: &sound::Now, warm: &Warm, now: Instant) {
+        if sound.watched || self.holds_until.is_some_and(|until| now >= until) {
+            self.holds_until = None;
+        }
+        if !self.wanted || self.holds_until.is_some() {
+            return;
+        }
+        self.wanted = false;
         let Some(fresh) = self
             .readers
             .as_ref()
-            .map(|readers| readers.view(audio, warm))
+            .map(|readers| readers.view(sound, warm))
         else {
             return;
         };
@@ -500,14 +489,182 @@ impl ControlCenter {
     }
 }
 
-/// Makes a playback device the default; Windows' sound settings when that
-/// doesn't take.
-fn switch_output(audio: Option<&Audio>, id: &str) {
-    let switched = audio.map_or(OutputSwitch::OpenSettings, |audio| audio.set_output(id));
-    info!(?switched, "control: playback device chosen");
-    if switched == OutputSwitch::OpenSettings {
-        open_page(SettingsPage::Sound);
+/// How long the first drawing waits for sound and the network.
+const FIRST: Duration = Duration::from_secs(2);
+/// How long the Control Center, just opened, waits for the playback devices
+/// and the microphone.
+const SOUND_FOR_CONTROL: Duration = Duration::from_millis(250);
+
+/// Sound's thread and the network's, and what sound's said last.
+struct Asides {
+    sound: Aside<sound::Ask>,
+    network: Aside<connection::Ask>,
+    heard: sound::Now,
+}
+
+impl Asides {
+    /// Starts both.
+    fn start(wakes: &Sender<Message>) -> Self {
+        let tell = Mutex::new(wakes.clone());
+        let sound = sound::aside(
+            sound::Wakes {
+                devices: wake(wakes, Message::Devices),
+                volume: wake(wakes, Message::Volume),
+                mic: wake(wakes, Message::Mic),
+                service: wake(wakes, Message::SoundService),
+            },
+            move |answer, now| {
+                if let Ok(tell) = tell.lock() {
+                    let _ = tell.send(Message::Sound(answer, now));
+                }
+            },
+        );
+        let tell = Mutex::new(wakes.clone());
+        let network = connection::aside(
+            wake(wakes, Message::Wifi),
+            wake(wakes, Message::WifiService),
+            move |answer, now| {
+                if let Ok(tell) = tell.lock() {
+                    let _ = tell.send(Message::Network(answer, now));
+                }
+            },
+        );
+        let mut asides = Self {
+            sound,
+            network,
+            heard: sound::Now::default(),
+        };
+        let now = Instant::now();
+        asides.sound.begin([sound::Ask::Open], now);
+        asides.network.begin([connection::Ask::Open], now);
+        asides
     }
+
+    /// Waits for the first word of both, so the tiles come at once. Not
+    /// longer than [`FIRST`]: what is late is added when it comes. Returns
+    /// what else was said meanwhile.
+    fn first(&mut self, messages: &Receiver<Message>, view: &mut TrayView) -> Vec<Message> {
+        let until = Instant::now() + FIRST;
+        let (mut sound, mut network, mut others) = (false, false, Vec::new());
+        while !(sound && network) {
+            let left = until.saturating_duration_since(Instant::now());
+            let Ok(message) = messages.recv_timeout(left) else {
+                warn!(sound, network, "tray: ready without all of it");
+                break;
+            };
+            match message {
+                Message::Sound(..) => sound = true,
+                Message::Network(..) => network = true,
+                other => {
+                    others.push(other);
+                    continue;
+                }
+            }
+            self.hear(&message, view, Instant::now());
+        }
+        others
+    }
+
+    /// Passes on what is theirs to do.
+    fn ask(&mut self, message: &Message, watching: bool, now: Instant) {
+        use sound::Ask;
+        let ask = match message {
+            Message::Devices => Ask::Devices,
+            Message::Volume => Ask::Volume,
+            Message::Mic => Ask::Mic,
+            Message::SetVolume(percent) => Ask::SetVolume(*percent),
+            Message::SetMuted(muted) => Ask::SetMuted(*muted),
+            Message::SetOutput(id) => Ask::SetOutput(id.clone()),
+            Message::SetMicMuted(muted) => Ask::SetMicMuted(*muted),
+            Message::WatchControl(on) => Ask::Watch(*on),
+            Message::SoundService => {
+                info!("tray: Windows' sound service started or stopped");
+                self.sound.service_came();
+                return self.open_sound(watching, now);
+            }
+            Message::WifiService => {
+                info!("tray: Windows' Wi-Fi service started or stopped");
+                self.network.service_came();
+                return self.network.begin([connection::Ask::Open], now);
+            }
+            Message::Wifi => return self.network.ask(connection::Ask::Read, now),
+            _ => return,
+        };
+        self.sound.ask(ask, now);
+    }
+
+    fn open_sound(&mut self, watching: bool, now: Instant) {
+        // A new thread doesn't know that the Control Center is open.
+        let watch = watching.then_some(sound::Ask::Watch(true));
+        self.sound
+            .begin(watch.into_iter().chain([sound::Ask::Open]), now);
+    }
+
+    /// Takes what one of them says into `next`. Returns whether the Control
+    /// Center shows some of it.
+    fn hear(&mut self, message: &Message, next: &mut TrayView, now: Instant) -> bool {
+        match message {
+            Message::Sound(answer, said) if self.sound.heard(*answer, now) => {
+                next.sound = said.sound.map(sound_view);
+                let before = std::mem::replace(&mut self.heard, said.clone());
+                before.outputs != said.outputs || before.mic_muted != said.mic_muted
+            }
+            Message::Network(answer, said) if self.network.heard(*answer, now) => {
+                next.wifi = Some(wifi_view(said.clone()));
+                false
+            }
+            _ => false,
+        }
+    }
+
+    fn next(&self) -> Option<Instant> {
+        self.sound
+            .next()
+            .into_iter()
+            .chain(self.network.next())
+            .min()
+    }
+
+    /// Gives up on one that doesn't answer, and tries again one that wasn't
+    /// there. Returns whether the Control Center shows some of it.
+    fn due(&mut self, next: &mut TrayView, watching: bool, now: Instant) -> bool {
+        match self.network.due(now) {
+            Due::Nothing => {}
+            // What it said last stays: there is nothing better to say.
+            Due::GaveUp => warn!("tray: the network doesn't answer, tried again later"),
+            Due::TryAgain => self.network.begin([connection::Ask::Open], now),
+        }
+        match self.sound.due(now) {
+            Due::Nothing => {}
+            Due::GaveUp => {
+                warn!("tray: sound doesn't answer, so no sound tile; tried again later");
+                next.sound = None;
+                self.heard = sound::Now::default();
+                return true;
+            }
+            Due::TryAgain => self.open_sound(watching, now),
+        }
+        false
+    }
+}
+
+/// The next messages: a burst (a slider drag, a dozen WLAN notifications)
+/// is one turn. None by `until` is an empty one. `None` when nobody can send
+/// any more.
+fn wait(messages: &Receiver<Message>, until: Option<Instant>) -> Option<Vec<Message>> {
+    let first = match until {
+        None => messages.recv().ok()?,
+        Some(until) => {
+            match messages.recv_timeout(until.saturating_duration_since(Instant::now())) {
+                Ok(first) => first,
+                Err(RecvTimeoutError::Timeout) => return Some(Vec::new()),
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    };
+    let mut batch = vec![first];
+    batch.extend(messages.try_iter());
+    Some(batch)
 }
 
 fn run(
@@ -518,21 +675,18 @@ fn run(
 ) {
     let seconds = saved.clock_seconds;
     // SAFETY: this thread's first COM call; it stays initialised for the
-    // thread's life. The audio objects live and die on this thread.
+    // thread's life.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
     let _power = PowerWatch::new(wake(wakes, Message::Power));
-    let wifi = WifiWatch::new(wake(wakes, Message::Wifi));
-    let _network = NetworkWatch::new(wake(wakes, Message::Wifi));
-    let mut audio = Audio::new(wake(wakes, Message::Devices), wake(wakes, Message::Volume))
-        .inspect_err(|err| warn!(%err, "tray: no sound service, so no sound tile"))
-        .ok();
+    let mut asides = Asides::start(wakes);
     let quiet = Quiet::start(wake(wakes, Message::Quiet));
     let mut warm = Warm::default();
     let mut view = TrayView {
         quiet: quiet.view(),
         order: order_view(saved.tray_order),
-        ..read_all(wifi.as_ref(), audio.as_ref(), seconds)
+        ..read_all(seconds)
     };
+    let mut batch = asides.first(messages, &mut view);
     #[cfg(feature = "bench")]
     let sample = crate::bench::tray_sample();
     #[cfg(feature = "bench")]
@@ -563,44 +717,28 @@ fn run(
     #[cfg(not(feature = "bench"))]
     let sampled: Option<&TrayView> = None;
 
-    while let Ok(first) = messages.recv() {
-        // A burst (a slider drag, a dozen WLAN notifications): each part is
-        // read once.
-        let mut batch = vec![first];
-        batch.extend(messages.try_iter());
+    loop {
+        let now = Instant::now();
         let mut next = view.clone();
-        let mut control_read = false;
         for message in &batch {
+            let watching = control.readers.is_some();
+            asides.ask(message, watching, now);
+            control.wanted |= asides.hear(message, &mut next, now) && watching;
             match message {
-                Message::SetVolume(percent) => {
-                    if let Some(audio) = &audio {
-                        audio.set_volume(*percent);
-                    }
-                }
-                Message::SetMuted(muted) => {
-                    if let Some(audio) = &audio {
-                        audio.set_muted(*muted);
-                    }
-                }
-                Message::Devices => {
-                    if let Some(audio) = &mut audio {
-                        audio.refresh();
-                    }
-                }
                 Message::Seconds(on) => next.clock.seconds = *on,
                 Message::Order(order) => next.order = order_view(*order),
                 Message::Tooltip(tile, anchor) => {
-                    show_note(*tile, *anchor, audio.as_ref(), view.clock.hour12, sampled);
+                    show_note(*tile, *anchor, &mut asides, view.clock.hour12, sampled);
                 }
                 _ => switch_own(message, &quiet, &mut warm),
             }
-            control_read |= control.handle(message, wakes, audio.as_ref());
+            control.handle(message, wakes, now);
         }
-        if control_read {
-            control.read(app, audio.as_ref(), &warm);
-        }
+        let watching = control.readers.is_some();
+        control.wanted |= asides.due(&mut next, watching, now) && watching;
+        control.read(app, &asides.heard, &warm, now);
         next.quiet = quiet.view();
-        reread(&mut next, &batch, wifi.as_ref(), audio.as_ref());
+        reread(&mut next, &batch);
         #[cfg(feature = "bench")]
         if let Some(sample) = &sample {
             let (seconds, quiet, order) = (next.clock.seconds, next.quiet, next.order.clone());
@@ -614,12 +752,17 @@ fn run(
             // Windows shows was still handed on: the moments hear that it
             // was, or they would wait for its answer (KD-106).
             crate::moments::quiet_changed(view.quiet);
-            continue;
+        } else {
+            debug!(?next, "tray: changed");
+            log_change(&view, &next);
+            view = next;
+            publish(app, &view);
         }
-        debug!(?next, "tray: changed");
-        log_change(&view, &next);
-        view = next;
-        publish(app, &view);
+        let until = asides.next().into_iter().chain(control.holds_until).min();
+        match wait(messages, until) {
+            Some(messages) => batch = messages,
+            None => return,
+        }
     }
 }
 
@@ -643,12 +786,12 @@ fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
     }
 }
 
-/// Everything Windows says, for the start.
-fn read_all(wifi: Option<&WifiWatch>, audio: Option<&Audio>, seconds: bool) -> TrayView {
+/// Everything this thread reads itself, for the start.
+fn read_all(seconds: bool) -> TrayView {
     TrayView {
         battery: battery_now(),
-        wifi: Some(network_view(wifi)),
-        sound: audio.and_then(Audio::sound).map(sound_view),
+        wifi: None,
+        sound: None,
         clock: clock_view(&clock::format(), seconds),
         week: week_now(),
         quiet: QuietView::default(),
@@ -657,21 +800,11 @@ fn read_all(wifi: Option<&WifiWatch>, audio: Option<&Audio>, seconds: bool) -> T
 }
 
 /// Reads again each part a message in `batch` says changed.
-fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audio: Option<&Audio>) {
+fn reread(next: &mut TrayView, batch: &[Message]) {
     let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
     if has(&[Message::Power]) {
         next.battery = battery_now();
         crate::keep_awake::power_changed();
-    }
-    if has(&[Message::Wifi]) {
-        next.wifi = Some(network_view(wifi));
-    }
-    if has(&[Message::Volume, Message::Devices])
-        || batch
-            .iter()
-            .any(|message| matches!(message, Message::SetVolume(_) | Message::SetMuted(_)))
-    {
-        next.sound = audio.and_then(Audio::sound).map(sound_view);
     }
     if has(&[Message::Settings]) {
         next.clock = clock_view(&clock::format(), next.clock.seconds);
@@ -782,14 +915,6 @@ fn battery_view(battery: Battery) -> BatteryView {
 }
 
 /// The network tile: what the PC is online with, as Windows shows it.
-fn network_view(wifi: Option<&WifiWatch>) -> WifiView {
-    wifi_view(network(
-        wifi.and_then(WifiWatch::wifi),
-        networks::wired(),
-        networks::internet(),
-    ))
-}
-
 fn wifi_view(wifi: Wifi) -> WifiView {
     match wifi {
         Wifi::Wired { link } => WifiView::Wired {
