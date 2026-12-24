@@ -1478,6 +1478,31 @@
   color: var(--kd-ink-primary);
 }
 
+/* Something in the widget isn't on the disk yet (NotSaved.tsx): one line
+   over its foot, closed by hand or gone once it is saved. */
+.kd-unsaved {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--kd-fill-track);
+  border-radius: 12px;
+  background: var(--kd-glass-solid);
+  color: var(--kd-ink-primary);
+}
+
+.kd-unsaved > .kd-w-caption {
+  flex: 1 0 0;
+  min-width: 0;
+  color: inherit;
+  white-space: normal;
+}
+
 /* The accent chip (Figma 59:118, Accent): the Scene's tile under the glass. */
 .kd-chip[data-accent] {
   background:
