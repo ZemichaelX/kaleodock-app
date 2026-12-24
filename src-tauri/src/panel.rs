@@ -42,7 +42,7 @@ use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{Rect, to_px};
+use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::flyout::{place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -149,6 +149,7 @@ struct Open {
     size_dip: (f64, f64),
     scale: f64,
     look: GlassLook,
+    edge: Edge,
     keyboard: bool,
     /// It takes the keyboard when revealed; not while an icon is dragged.
     focus: bool,
@@ -683,6 +684,7 @@ impl Panels {
             size_dip,
             scale: dock.scale,
             look,
+            edge: dock.edge,
             keyboard,
             focus,
             revealed: false,
@@ -737,6 +739,7 @@ impl Panels {
             },
             keyboard: open.keyboard,
             look: open.look,
+            edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
         }));

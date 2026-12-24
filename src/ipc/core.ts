@@ -1018,6 +1018,7 @@ export const tauriWidgetsCore: WidgetsCore = {
       const { apps, slots } = await commands.readUsage();
       return { apps, slots: slots.map((slot) => ({ ...slot, at: slot.at ?? 0 })) };
     },
+    unread: (list) => commands.listUnread(list),
     find: {
       quick: (query) => commands.findQuick(query),
       files: (query) => commands.findFiles(query),

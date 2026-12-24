@@ -578,6 +578,7 @@ export function Panel({ core }: PanelProps) {
       className={className}
       role="dialog"
       aria-label={label}
+      data-edge={panel.edge}
       data-stage={panel.stage}
       // The room beside the dock: a list with more to show scrolls inside it.
       {...lookAttributes(panel.look, panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : {})}
