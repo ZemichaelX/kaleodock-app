@@ -63,11 +63,11 @@ namespace KaleoCi {
                 var name = new StringBuilder(128);
                 GetClassNameW(hwnd, name, 128);
                 uint process;
-                GetWindowThreadProcessId(hwnd, out process);
+                uint thread = GetWindowThreadProcessId(hwnd, out process);
                 var takes = GetPropW(hwnd, "OleDropTargetInterface") != IntPtr.Zero;
                 lines.Add(string.Format(
-                    "{0} class={1} process={2} shown={3} enabled={4} ex=0x{5:x8} takes drops={6}",
-                    depth, name, process, IsWindowVisible(hwnd), IsWindowEnabled(hwnd),
+                    "{0} class={1} process={2} thread={3} shown={4} enabled={5} ex=0x{6:x8} takes drops={7}",
+                    depth, name, process, thread, IsWindowVisible(hwnd), IsWindowEnabled(hwnd),
                     GetWindowLongW(hwnd, -20), takes ? "yes" : "no"));
                 hwnd = GetAncestor(hwnd, 1); // GA_PARENT
             }
@@ -160,9 +160,9 @@ function Wait-Said([string]$Pattern, [int]$TimeoutMs = 4000) {
         return $true
     } catch { return $false }
 }
-function Start-DragWindows {
+function Start-DragWindows([string]$Kind = 'list') {
     Remove-Item $script:said -ErrorAction SilentlyContinue
-    $process = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'DragSource.ps1')`"", '-Carried', "`"$carried`"", '-Out', "`"$script:said`""
+    $process = Start-Process (Get-Process -Id $PID).Path -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'DragSource.ps1')`"", '-Carried', "`"$carried`"", '-Out', "`"$script:said`"", '-Kind', $Kind
     if (-not (Wait-Said '^ready$' 30000)) { throw "the drag's windows did not come up" }
     return $process
 }
@@ -320,8 +320,15 @@ function Write-DropChain([int]$X, [int]$Y, [string]$Where) {
     $ours = @(Get-Process -Name 'kaleo-dock', 'msedgewebview2' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName)=$($_.Id)" })
     Note "under the file $Where ($X,$Y), from the window at the point up; processes: $($ours -join ' ')"
     foreach ($line in [KaleoCi.DropProbe]::At($X, $Y)) { Write-Host "    window | $line" }
-    $answers = @(Get-Said | Where-Object { $_ -match '^answer=' })
-    Note "the drag was answered: $(if ($answers.Count) { ($answers -replace '^answer=', '') -join ', ' } else { 'nothing was said' })"
+    # One answer per window the file crossed, in order; the last is the
+    # answer where it rests now.
+    $answers = @(Get-Said | Where-Object { $_ -match '^answer=' } | ForEach-Object { $_ -replace '^answer=', '' })
+    if ($answers.Count) {
+        Note "the drag was answered on its way: $($answers -join ' | ')"
+        Note "the answer where the file rests: $($answers[-1])"
+    } else {
+        Note 'the drag was answered: nothing was said'
+    }
 }
 
 $dock = $null
@@ -382,6 +389,36 @@ try {
         Write-HoldLog $from
         Save-Screen 'one-window'
     }
+
+    # The same rest once more, with the file carried as File Explorer
+    # carries it (the shell's own data object), not as a program's own list
+    # of files. A dock that acts for one and not for the other is refusing
+    # the data, not the drag: the two rounds side by side say which.
+    Write-Host '== The same rest, with the file as File Explorer hands it over'
+    $shell = 'a rest on the icon with the file as File Explorer hands it'
+    if ($windows -and -not $windows.HasExited) { Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue }
+    $windows = $null
+    try { $windows = Start-DragWindows 'shell' } catch { Skip-Case $shell "the drag's windows did not come up for it: $($_.Exception.Message)" }
+    if ($null -ne $windows) {
+        $from = Get-LogLength
+        if (-not (Start-Drag)) {
+            Skip-Case $shell "the drag did not begin: $((Get-Said) -join ', ')"
+            Send-Button $false
+        } elseif ((Get-Front) -eq $notepad) {
+            Skip-Case $shell 'Notepad was in front before the file reached the dock'
+            [void](Complete-Drag)
+        } else {
+            Move-To $icon.X $icon.Y
+            $took = Wait-Front $notepad 1500
+            Check ($took -ge 0) "with Explorer's kind of file, Notepad's window is in front within 1.5 s of the rest on its icon$(if ($took -ge 0) { " (after $took ms)" })"
+            Write-DropChain $icon.X $icon.Y "on Notepad's icon, Explorer's kind of file"
+            Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
+            Write-HoldLog $from
+        }
+        Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue
+    }
+    # The rest of the check drags a program's own list again.
+    $windows = Start-DragWindows
 
     Write-Host '== A file rested on the icon of an app with two windows opens the previews, and a rest on one picks it'
     Set-NotepadWindows 2

@@ -6,9 +6,42 @@
 # button, so the dock shows no app for them.
 param(
     [Parameter(Mandatory)] [string]$Carried,
-    [Parameter(Mandatory)] [string]$Out
+    [Parameter(Mandatory)] [string]$Out,
+    # How the file is carried: 'list' is a program's own list of files (what
+    # Windows Forms hands over), 'shell' is the shell's own data object for
+    # the file, which is what a drag out of File Explorer carries.
+    [ValidateSet('list', 'shell')] [string]$Kind = 'list'
 )
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+namespace KaleoCi {
+    public static class ShellData {
+        [ComImport, Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IShellItem {
+            // The first of its methods, and the only one asked.
+            void BindToHandler(IntPtr bindContext, ref Guid handler, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out object result);
+        }
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = false)]
+        static extern void SHCreateItemFromParsingName(string path, IntPtr bindContext, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItem item);
+        // The shell's own data object for one file (BHID_DataObject): the
+        // file's place in the shell with its path beside it, as File
+        // Explorer hands a file to a drag.
+        public static IDataObject For(string path) {
+            Guid item = new Guid("43826d1e-e718-42ee-bc55-a1e261c37bfe");
+            IShellItem found;
+            SHCreateItemFromParsingName(path, IntPtr.Zero, ref item, out found);
+            Guid handler = new Guid("b8c0bd9f-ed24-455c-83e6-d5390c4fe8c4");
+            Guid data = new Guid("0000010e-0000-0000-c000-000000000046");
+            object result;
+            found.BindToHandler(IntPtr.Zero, ref handler, ref data, out result);
+            return (IDataObject)result;
+        }
+    }
+}
+'@
 
 function Say([string]$Line) { Add-Content -Path $Out -Value $Line }
 
@@ -33,10 +66,14 @@ $target.AllowDrop = $true
 $source.add_MouseDown({
         param($from, $press)
         if ($press.Button -ne [Windows.Forms.MouseButtons]::Left) { return }
-        $files = New-Object Collections.Specialized.StringCollection
-        [void]$files.Add($Carried)
-        $data = New-Object Windows.Forms.DataObject
-        $data.SetFileDropList($files)
+        if ($Kind -eq 'shell') {
+            try { $data = [KaleoCi.ShellData]::For($Carried) } catch { Say "no shell data: $($_.Exception.Message)"; return }
+        } else {
+            $files = New-Object Collections.Specialized.StringCollection
+            [void]$files.Add($Carried)
+            $data = New-Object Windows.Forms.DataObject
+            $data.SetFileDropList($files)
+        }
         $script:answer = $null
         Say 'started'
         # Returns when the button is let go or the drag is cancelled.
@@ -49,9 +86,10 @@ $source.add_MouseDown({
 $script:answer = $null
 $source.add_GiveFeedback({
         param($from, $feedback)
-        if ("$($feedback.Effect)" -ne $script:answer) {
-            $script:answer = "$($feedback.Effect)"
-            Say "answer=$($script:answer)"
+        $now = "$($feedback.Effect)" -replace ', ', '+'
+        if ($now -ne $script:answer) {
+            $script:answer = $now
+            Say "answer=$now"
         }
     })
 $target.add_DragEnter({
