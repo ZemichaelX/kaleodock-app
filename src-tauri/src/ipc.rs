@@ -1394,14 +1394,14 @@ fn open_language(anchor: PxRect, keyboard: bool) {
     let _ = (anchor, keyboard);
 }
 
-/// How a popup draws its glass: the tone picked from what is behind it,
-/// and whether that patch is mixed enough to need the guard fill (the
-/// Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+/// How a popup draws its glass: the tone picked from what is behind it, and
+/// the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GlassLook {
     pub dark: bool,
-    pub guard: bool,
+    /// As [`WidgetLook`] has it.
+    pub guard: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -1828,6 +1828,20 @@ pub struct WidgetView {
     pub size: WidgetSize,
     pub x: i32,
     pub y: i32,
+    /// Where it can't be read as the desk is. Without one it is as the desk.
+    #[specta(optional)]
+    pub look: Option<WidgetLook>,
+}
+
+/// How a widget is drawn where the wallpaper behind it calls for more than
+/// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetLook {
+    pub dark: bool,
+    /// How much of glass/guard's colour lies over the wallpaper, in percent;
+    /// 0 is the style's own fill.
+    pub guard: u8,
 }
 
 /// How the user's regional format counts the calendar.
@@ -1869,7 +1883,7 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
-    /// Desktop or another Scene. `all_known` is whether it is all the
+    /// Desktop or another Scene, each widget as the desk is. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
@@ -1889,6 +1903,7 @@ impl WidgetsView {
                     size: item.size.into(),
                     x: item.x,
                     y: item.y,
+                    look: None,
                 })
                 .collect(),
             calendar,
@@ -7339,6 +7354,21 @@ fn report_motion(reduced: bool) {
     }
 }
 
+/// How far from the dock's end its tray begins, in physical pixels: what the
+/// wallpaper is judged under. Sent at start and when the tray's length
+/// changes.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_tray(app: AppHandle, px: i32) {
+    #[cfg(windows)]
+    if crate::glass::tray_begins(px) {
+        crate::tone::settle_dock(&app, None);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, px);
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -7493,6 +7523,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
+        report_tray,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,

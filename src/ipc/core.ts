@@ -176,6 +176,8 @@ export interface DockCore extends IconSource {
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
+  /** How far from the dock's end the tray begins, in physical px. */
+  reportTray: (px: number) => Promise<void>;
   /** The dock was launched again while running. */
   onPulse: (listener: () => void) => Promise<() => void>;
   /** The dock shortcut was pressed: focus goes to the apps. */
@@ -401,6 +403,7 @@ export const tauriCore: DockCore = {
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
+  reportTray: (px) => commands.reportTray(px),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
       listener();
