@@ -48,7 +48,7 @@ const scenes: ScenesView = {
   on: null,
   byItself: false,
   games: true,
-  scenes: [{ id: "focus", quiet: false, when: null }],
+  scenes: [{ id: "focus", quiet: false, when: null, starts: ["Focus timer", "Next event"] }],
   keys: true,
   taken: [],
   unsaved: null,
