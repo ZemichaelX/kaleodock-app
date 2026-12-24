@@ -1,13 +1,16 @@
+import type { CSSProperties } from "react";
 import type { GlassLook } from "../ipc/core";
 
 /**
- * The attributes that give a popup its look: the tone the core picked
- * from what is behind it (tokens.css `[data-tone]`), and glass/guard on a
- * mixed patch (glass.css `[data-guard]`). Set on the popup's root.
+ * The attributes that give a popup its look: the tone the core picked from
+ * what is behind it (tokens.css `[data-tone]`), and as much of glass/guard
+ * as its texts need there (glass.css `[data-guarded]`). Set on the popup's
+ * root, with any `style` of its own.
  */
-export function lookAttributes(look: GlassLook) {
+export function lookAttributes({ dark, guard }: GlassLook, style: CSSProperties = {}) {
   return {
-    "data-tone": look.dark ? "dark" : "light",
-    "data-guard": look.guard || undefined,
+    "data-tone": dark ? "dark" : "light",
+    "data-guarded": guard > 0 ? "" : undefined,
+    style: { ...style, ...(guard > 0 && ({ "--kd-guard": `${String(guard)}%` } as CSSProperties)) },
   } as const;
 }

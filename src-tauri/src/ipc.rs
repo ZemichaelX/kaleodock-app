@@ -41,6 +41,17 @@ impl From<Edge> for DockEdge {
     }
 }
 
+impl From<DockEdge> for Edge {
+    fn from(edge: DockEdge) -> Self {
+        match edge {
+            DockEdge::Bottom => Self::Bottom,
+            DockEdge::Top => Self::Top,
+            DockEdge::Left => Self::Left,
+            DockEdge::Right => Self::Right,
+        }
+    }
+}
+
 /// Dock size, as the UI sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -92,6 +103,10 @@ pub struct DockPlacement {
     /// the screen edge (or fades it), then calls `dockSlid`; it slides it
     /// back when this turns false and calls `dockSlid` again.
     pub hidden: bool,
+    /// The slide is a change of place, not auto-hide: true from the slide
+    /// off the old edge until the one in from the new edge has said
+    /// `dockSlid`.
+    pub changing: bool,
 }
 
 impl Default for DockPlacement {
@@ -107,6 +122,7 @@ impl Default for DockPlacement {
             window_width_px: 0,
             window_height_px: 0,
             hidden: false,
+            changing: false,
         }
     }
 }
@@ -1003,6 +1019,8 @@ pub struct PanelView {
     /// Opened from the keyboard: its first control takes the focus.
     pub keyboard: bool,
     pub look: GlassLook,
+    /// The edge the dock is on: the panel comes in from there.
+    pub edge: DockEdge,
     /// Where it is in its opening or closing (docs/windows.md, Panels).
     pub stage: PanelStage,
     /// The most height it may take, in DIP: the room beside the dock on
@@ -1181,14 +1199,14 @@ pub enum FlyoutContent {
     Ghost { name: String, icon: Option<String> },
 }
 
-/// How a popup draws its glass: the tone picked from what is behind it,
-/// and whether that patch is mixed enough to need the guard fill (the
-/// Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+/// How a popup draws its glass: the tone picked from what is behind it, and
+/// the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GlassLook {
     pub dark: bool,
-    pub guard: bool,
+    /// As [`WidgetLook`] has it.
+    pub guard: u8,
 }
 
 /// `seq` changes with everything shown; the UI answers `flyout_drawn` with
@@ -1614,6 +1632,20 @@ pub struct WidgetView {
     pub size: WidgetSize,
     pub x: i32,
     pub y: i32,
+    /// Where it can't be read as the desk is. Without one it is as the desk.
+    #[specta(optional)]
+    pub look: Option<WidgetLook>,
+}
+
+/// How a widget is drawn where the wallpaper behind it calls for more than
+/// the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetLook {
+    pub dark: bool,
+    /// How much of glass/guard's colour lies over the wallpaper, in percent;
+    /// 0 is the style's own fill.
+    pub guard: u8,
 }
 
 /// How the user's regional format counts the calendar.
@@ -1655,7 +1687,7 @@ pub struct WidgetsView {
 
 impl WidgetsView {
     /// What `layout` has on screen, with what is `away`, put away with the
-    /// Desktop or another Scene. `all_known` is whether it is all the
+    /// Desktop or another Scene, each widget as the desk is. `all_known` is whether it is all the
     /// user has ([`kaleo_core::settings::LoadOutcome::unseen`] is 0).
     #[cfg_attr(not(windows), allow(dead_code))]
     pub fn new(
@@ -1675,6 +1707,7 @@ impl WidgetsView {
                     size: item.size.into(),
                     x: item.x,
                     y: item.y,
+                    look: None,
                 })
                 .collect(),
             calendar,
@@ -6292,6 +6325,39 @@ async fn set_reference(app: AppHandle, to: ReferenceChange) {
     let _ = (app, to);
 }
 
+/// A list of the user's that a local widget keeps in a file on this PC.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeptList {
+    Pins,
+    Usage,
+    Games,
+    Played,
+    Exports,
+    Reference,
+}
+
+/// Whether another program held the list's file for so long that this run
+/// goes without it, and the widget has to say so. Answers once that is
+/// known, after three seconds at most.
+#[tauri::command]
+#[specta::specta]
+async fn list_unread(list: KeptList) -> bool {
+    use crate::local::List;
+
+    let list = match list {
+        KeptList::Pins => List::Pins,
+        KeptList::Usage => List::Usage,
+        KeptList::Games => List::Games,
+        KeptList::Played => List::Played,
+        KeptList::Exports => List::Exports,
+        KeptList::Reference => List::Reference,
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::local::unread(list))
+        .await
+        .unwrap_or_default()
+}
+
 /// How far a file is that an app writes.
 #[derive(Debug, Clone, Copy, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -6962,6 +7028,21 @@ fn report_motion(reduced: bool) {
     }
 }
 
+/// How far from the dock's end its tray begins, in physical pixels: what the
+/// wallpaper is judged under. Sent at start and when the tray's length
+/// changes.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_tray(app: AppHandle, px: i32) {
+    #[cfg(windows)]
+    if crate::glass::tray_begins(px) {
+        crate::tone::settle_dock(&app, None);
+    }
+    #[cfg(not(windows))]
+    let _ = (app, px);
+}
+
 /// The glass finished its move (see `DockPlacement::move_px`) and is now
 /// anchored to the side of the window that stays put.
 #[tauri::command]
@@ -7107,6 +7188,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
+        report_tray,
         set_brightness,
         set_dock_active::<tauri::Wry>,
         set_dock_raised::<tauri::Wry>,
@@ -7258,6 +7340,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         pick_reference,
         drop_reference,
         set_reference,
+        list_unread,
         read_exports,
         read_export_folders,
         add_export_folder,

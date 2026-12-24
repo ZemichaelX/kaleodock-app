@@ -205,6 +205,12 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**
+	 *  How far from the dock's end its tray begins, in physical pixels: what the
+	 *  wallpaper is judged under. Sent at start and when the tray's length
+	 *  changes.
+	 */
+	reportTray: (px: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_tray", { px }, options),
 	/**  The brightness slider: 0 to 100, snapped to what the screen supports. */
 	setBrightness: (percent: number, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_brightness", { percent }, options),
 	/**  The pointer entered (`true`) or left (`false`) the dock. */
@@ -292,7 +298,7 @@ export const commands = {
 	 *  either.
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
-	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView | null>("get_widgets", undefined, options),
+	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView_Serialize | null>("get_widgets", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -688,6 +694,12 @@ export const commands = {
 	dropReference: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("drop_reference", undefined, options),
 	/**  Changes how the picture is shown. */
 	setReference: (to: ReferenceChange_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_reference", { to }, options),
+	/**
+	 *  Whether another program held the list's file for so long that this run
+	 *  goes without it, and the widget has to say so. Answers once that is
+	 *  known, after three seconds at most.
+	 */
+	listUnread: (list: KeptList, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("list_unread", { list }, options),
 	/**  The files being written, the newest first, and then those done today. */
 	readExports: (options?: InvokeOptions) => __TAURI_INVOKE<ExportView_Serialize[]>("read_exports", undefined, options),
 	/**  The folders Export progress watches. */
@@ -937,7 +949,7 @@ export const commands = {
 	/**  The Settings window at its Scenes page, for the Island's Scene tile. */
 	openScenes: (options?: InvokeOptions) => __TAURI_INVOKE<void>("open_scenes", undefined, options),
 	/**  Runs on the main thread, where the widgets' state lives. */
-	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView | null>("read_library", undefined, options),
+	readLibrary: (options?: InvokeOptions) => __TAURI_INVOKE<LibraryView_Serialize | null>("read_library", undefined, options),
 	/**  Puts a widget on the desktop, or in the dock. Main thread, as above. */
 	addFromLibrary: (kind: WidgetKind, place: LibraryPlace, options?: InvokeOptions) => __TAURI_INVOKE<LibraryAdded>("add_from_library", { kind, place }, options),
 	/**
@@ -1007,7 +1019,7 @@ export const events = {
 	updateChanged: makeEvent<UpdateChanged_Serialize, UpdateChanged_Deserialize>("update-changed"),
 	vercelAccountChanged: makeEvent<VercelAccountChanged_Serialize, VercelAccountChanged_Deserialize>("vercel-account-changed"),
 	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
-	widgetsChanged: makeEvent<WidgetsChanged, WidgetsChanged>("widgets-changed"),
+	widgetsChanged: makeEvent<WidgetsChanged_Serialize, WidgetsChanged_Deserialize>("widgets-changed"),
 };
 
 /* Types */
@@ -1806,6 +1818,12 @@ export type DockPlacement = {
 	 *  back when this turns false and calls `dockSlid` again.
 	 */
 	hidden: boolean,
+	/**
+	 *  The slide is a change of place, not auto-hide: true from the slide
+	 *  off the old edge until the one in from the new edge has said
+	 *  `dockSlid`.
+	 */
+	changing: boolean,
 };
 
 /**  Sent whenever the placement changes (display change, Explorer restart). */
@@ -2630,13 +2648,13 @@ export type GithubStreakReading_Serialize = {
 export type GlassChanged = GlassView;
 
 /**
- *  How a popup draws its glass: the tone picked from what is behind it,
- *  and whether that patch is mixed enough to need the guard fill (the
- *  Clear base at 62% Light or 55% Dark) to keep its ink at 4.5:1.
+ *  How a popup draws its glass: the tone picked from what is behind it, and
+ *  the guard its texts need there to keep 4.5:1 (`kaleo_core::glass::popup_look`).
  */
 export type GlassLook = {
 	dark: boolean,
-	guard: boolean,
+	/**  As [`WidgetLook`] has it. */
+	guard: number,
 };
 
 /**  A glass style, as the pages name it. */
@@ -2646,16 +2664,18 @@ export type GlassName = "clear" | "prism" | "frost" | "solid";
 export type GlassView = {
 	style: GlassName,
 	/**
-	 *  The user picked the tone: where it needs glass/guard, the guard lies
-	 *  over the style's own fill (`Fills::guarded`).
+	 *  The user picked the tone: where a popup, the Island or the toast needs
+	 *  glass/guard, the guard lies over the style's own fill
+	 *  (`Fills::guarded`).
 	 */
 	asked: boolean,
 	/**
-	 *  The dock needs glass/guard. The popups say for themselves
-	 *  (`GlassLook`).
+	 *  How much of glass/guard's colour the dock needs, in percent; 0 is the
+	 *  style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
+	 *  says for itself.
 	 */
-	guardDock: boolean,
-	/**  The widgets, the Island and the toast do. */
+	guardDock: number,
+	/**  The Island and the toast need glass/guard. */
 	guardDesk: boolean,
 	/**  Counts Frost's pictures: a new one is there to be read. 0 is none. */
 	frost: number,
@@ -2938,6 +2958,9 @@ export type KeepAwakeView_Serialize = {
 	paused: boolean,
 };
 
+/**  A list of the user's that a local widget keeps in a file on this PC. */
+export type KeptList = "pins" | "usage" | "games" | "played" | "exports" | "reference";
+
 /**  Where the account stands: the widgets' Connect states. */
 export type KeyAccount = KeyAccount_Serialize | KeyAccount_Deserialize;
 
@@ -3068,11 +3091,20 @@ export type LibraryAdded =
 /**  Where a widget goes: the desktop at a size, or the dock. */
 export type LibraryPlace = "s" | "m" | "l" | "dock";
 
-export type LibraryView = {
+export type LibraryView = LibraryView_Serialize | LibraryView_Deserialize;
+
+export type LibraryView_Deserialize = {
 	/**  Every kind on offer, in the registry's order. */
 	widgets: LibraryWidget[],
 	/**  The widgets that are out now. */
-	out: WidgetsView,
+	out: WidgetsView_Deserialize,
+};
+
+export type LibraryView_Serialize = {
+	/**  Every kind on offer, in the registry's order. */
+	widgets: LibraryWidget[],
+	/**  The widgets that are out now. */
+	out: WidgetsView_Serialize,
 };
 
 /**  A kind the app can draw. */
@@ -3978,8 +4010,11 @@ export type ObsStatus_Deserialize = {
 	format?: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk?: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
-	longestMs: number | null,
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
+	longestMs?: number | null,
 };
 
 /**  OBS now. */
@@ -3998,7 +4033,10 @@ export type ObsStatus_Serialize = {
 	format: string | null,
 	/**  The letter of the disk recordings go to. */
 	disk: string | null,
-	/**  The longest stream so far, this one included; 0 before the first. */
+	/**
+	 *  The longest stream so far, this one included; 0 before the first,
+	 *  none when its file can't be read.
+	 */
 	longestMs: number | null,
 };
 
@@ -4123,6 +4161,8 @@ export type PanelView_Deserialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 	/**
@@ -4146,6 +4186,8 @@ export type PanelView_Serialize = {
 	/**  Opened from the keyboard: its first control takes the focus. */
 	keyboard: boolean,
 	look: GlassLook,
+	/**  The edge the dock is on: the panel comes in from there. */
+	edge: DockEdge,
 	/**  Where it is in its opening or closing (docs/windows.md, Panels). */
 	stage: PanelStage,
 	/**
@@ -4744,7 +4786,7 @@ export type SearchWindowHit = {
 export type SessionKind = "timer" | "focus" | "break";
 
 /**  One setting and its new value. */
-export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
+export type SettingChange = ({ hide: HideChoice }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ edge: DockEdge }) & { altTab?: never; checkForUpdates?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ size: DockSizeName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; startWithWindows?: never; tone?: never } | ({ reserve: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ seconds: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; size?: never; startWithWindows?: never; tone?: never } | ({ altTab: boolean }) & { checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ startWithWindows: boolean }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; tone?: never } | ({ checkForUpdates: boolean }) & { altTab?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ glass: GlassName }) & { altTab?: never; checkForUpdates?: never; edge?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never; tone?: never } | ({ tone: ToneName }) & { altTab?: never; checkForUpdates?: never; edge?: never; glass?: never; hide?: never; reserve?: never; seconds?: never; size?: never; startWithWindows?: never };
 
 /**  A setting was saved, by this window or anywhere else. */
 export type SettingsChanged = SettingsView;
@@ -4789,6 +4831,8 @@ export type SettingsView = {
 	 */
 	dark: boolean,
 	hide: HideChoice,
+	/**  "Position": the screen edge the dock is on. */
+	edge: DockEdge,
 	size: DockSizeName,
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,
@@ -5452,27 +5496,97 @@ export type WebSearch = "google" | "bing" | "duckDuckGo";
 /**  A widget kind, as the UI sees it. */
 export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications";
 
+/**
+ *  How a widget is drawn where the wallpaper behind it calls for more than
+ *  the desk's tone on plain glass (`kaleo_core::glass::TextLook`).
+ */
+export type WidgetLook = {
+	dark: boolean,
+	/**
+	 *  How much of glass/guard's colour lies over the wallpaper, in percent;
+	 *  0 is the style's own fill.
+	 */
+	guard: number,
+};
+
 /**  A widget size: S 164 x 164, M 344 x 164, L 344 x 344 (DIP). */
 export type WidgetSize = "S" | "M" | "L";
 
 /**  One widget on the desktop, at DIP from the work area's top-left. */
-export type WidgetView = {
+export type WidgetView = WidgetView_Serialize | WidgetView_Deserialize;
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Deserialize = {
 	id: number,
 	kind: WidgetKind,
 	size: WidgetSize,
 	x: number,
 	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
+};
+
+/**  One widget on the desktop, at DIP from the work area's top-left. */
+export type WidgetView_Serialize = {
+	id: number,
+	kind: WidgetKind,
+	size: WidgetSize,
+	x: number,
+	y: number,
+	/**  Where it can't be read as the desk is. Without one it is as the desk. */
+	look?: WidgetLook | null,
 };
 
 /**
  *  The desktop's widgets changed (one added, moved, resized or removed),
  *  or the regional format did.
  */
-export type WidgetsChanged = WidgetsView;
+export type WidgetsChanged = WidgetsChanged_Serialize | WidgetsChanged_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Deserialize = WidgetsView_Deserialize;
+
+/**
+ *  The desktop's widgets changed (one added, moved, resized or removed),
+ *  or the regional format did.
+ */
+export type WidgetsChanged_Serialize = WidgetsView_Serialize;
 
 /**  The desktop's widgets, back to front, and the calendar they count with. */
-export type WidgetsView = {
-	items: WidgetView[],
+export type WidgetsView = WidgetsView_Serialize | WidgetsView_Deserialize;
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Deserialize = {
+	items: WidgetView_Deserialize[],
+	calendar: CalendarView,
+	/**  Widgets pinned to the dock, by id, left to right. */
+	dock: number[],
+	/**  Saved widgets this build doesn't draw, by id: what they keep stays. */
+	held: number[],
+	/**
+	 *  Widgets waiting for room on the desktop, the longest waiting first:
+	 *  not in `items`. They keep their dock tile, what they do and what they
+	 *  chose.
+	 */
+	waiting: WaitingWidget[],
+	/**
+	 *  Widgets put away with the Desktop or another Scene: what they keep
+	 *  stays, and those that ring or remind still do.
+	 */
+	away: WaitingWidget[],
+	/**
+	 *  What a widget that isn't here kept can go. `false` when the user may
+	 *  have widgets this run doesn't know of: their settings couldn't be read.
+	 */
+	forget: boolean,
+};
+
+/**  The desktop's widgets, back to front, and the calendar they count with. */
+export type WidgetsView_Serialize = {
+	items: WidgetView_Serialize[],
 	calendar: CalendarView,
 	/**  Widgets pinned to the dock, by id, left to right. */
 	dock: number[],

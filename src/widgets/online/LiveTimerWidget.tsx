@@ -60,7 +60,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
   const stream = status?.stream;
   const now = useTick(stream ? "second" : null, fixed);
   // The core keeps it, also of streams nobody sees here.
-  const longest = status?.longestMs ?? 0;
+  const longest = status?.longestMs;
   const started = stream?.startedMs ?? now;
   const going = now - started;
 
@@ -134,7 +134,11 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
           <Icon name="history" size={16} />
           <span className="kd-w-caption kd-on-clip">
             {`Started ${since}.`}
-            {longest > going ? ` Longest stream ${took(Math.floor(longest / 1000))}` : ""}
+            {longest === null
+              ? " Longest one can't be read."
+              : longest !== undefined && longest > going
+                ? ` Longest stream ${took(Math.floor(longest / 1000))}`
+                : ""}
           </span>
         </div>
       </div>

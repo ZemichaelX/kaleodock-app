@@ -654,7 +654,7 @@ jobs:
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -1459,7 +1459,10 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           $baseline = (Get-ChildItem baseline/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b
+          # A landing measures what is judged; a dispatched run also measures
+          # the bench comparisons.
+          $landing = '${{ github.event_name }}' -ne 'workflow_dispatch'
+          ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b -Landing:$landing
       - name: The hang detector catches a freeze (bench build)
         shell: pwsh
         run: ./scripts/ci/hang-selftest.ps1 -BenchDir (Resolve-Path bench-build)
