@@ -166,10 +166,7 @@
   .kd-set-button,
   .kd-set-round,
   .kd-set-segments,
-  .kd-set-track,
-  .moment-switch,
   .moment-tag-button,
-  .note-switch,
   .note-action,
   .note-clear,
   .note-toast-button,
@@ -198,21 +195,16 @@
   }
 
   /* A switch: hollow and off, full and on. Its knob stands out from both. */
-  :is(.kd-toggle, .moment-switch, .note-switch)[aria-checked="false"],
-  .kd-set-toggle:not([aria-checked="true"]) .kd-set-track {
+  .kd-toggle[aria-checked="false"] {
     background: var(--hc-ground) !important;
   }
 
-  .kd-toggle-knob,
-  .moment-switch-knob,
-  .note-switch-knob,
-  .kd-set-knob {
+  .kd-toggle-knob {
     background: var(--hc-ink) !important;
     box-shadow: none !important;
   }
 
-  [aria-checked="true"] > :is(.kd-toggle-knob, .moment-switch-knob, .note-switch-knob),
-  .kd-set-toggle[aria-checked="true"] .kd-set-knob {
+  [aria-checked="true"] > .kd-toggle-knob {
     background: var(--hc-on-pick) !important;
   }
 

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { off } from "../../focus";
 import type { LinkAnswer, LinkLeft, WidgetSize } from "../../ipc/bindings";
 import { isProblem, leftText, linkProblem } from "../agenda";
 import type { LinkProblem } from "../agenda";
@@ -107,7 +108,7 @@ export function MonthLink({
           <button type="button" className="kd-wbtn kd-w-title" onClick={onDone}>
             Back
           </button>
-          <button type="submit" className="kd-wbtn kd-w-title" data-primary="" disabled={state === "reading"}>
+          <button type="submit" className="kd-wbtn kd-w-title" data-primary="" {...off(state === "reading")}>
             {problem ? "Try again" : "Connect"}
           </button>
         </div>

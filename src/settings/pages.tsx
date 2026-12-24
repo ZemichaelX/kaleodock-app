@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Icon } from "../design/Icon";
+import { takeFocus } from "../focus";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { useRelease } from "../license/useRelease";
@@ -254,7 +255,23 @@ function Private({ children }: { children: string }) {
   );
 }
 
-function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) {
+function Trial({
+  core,
+  license,
+  released,
+}: {
+  core: SettingsCore;
+  license: LicenseView;
+  /** This PC was released on this page a moment ago. */
+  released: boolean;
+}) {
+  // The button that did it is gone; the keyboard goes on to the way back.
+  const focusKey = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (released) takeFocus(button);
+    },
+    [released],
+  );
   const over = license.standing === "ended";
   return (
     <>
@@ -281,6 +298,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             aria-valuemin={0}
             aria-valuemax={7}
             aria-valuenow={license.day}
+            aria-valuetext={`Day ${String(license.day)} of 7`}
           >
             <span
               style={{
@@ -308,6 +326,7 @@ function Trial({ core, license }: { core: SettingsCore; license: LicenseView }) 
             </Button>
           )}
           <Button
+            ref={focusKey}
             primary={license.paid}
             icon="key"
             onClick={core.license.enterKey}
@@ -352,12 +371,14 @@ const FAILED = {
 function Licensed({
   core,
   license,
+  onReleased,
 }: {
   core: SettingsCore;
   license: LicenseView;
+  onReleased: () => void;
 }) {
   const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
-    useRelease(core.license.free);
+    useRelease(core.license.free, onReleased);
   return (
     <>
       <PageHead
@@ -384,13 +405,13 @@ function Licensed({
               {RELEASE.text}
             </p>
             <div className="kd-set-actions">
-              <Button disabled={busy} onClick={release}>
+              <Button off={busy} onClick={release}>
                 Release
               </Button>
               <Button
                 ref={focusKeep}
                 primary
-                disabled={busy}
+                off={busy}
                 onClick={keep}
               >
                 Keep
@@ -423,13 +444,20 @@ function Licensed({
 /** Settings > License (Figma 687:63765). */
 export function LicensePage({ core }: PageProps) {
   const license = useCoreValue(core.license.read, core.license.listen);
+  const [released, setReleased] = useState(false);
   if (!license) return null;
   if (license.trouble === "unreadable") return <Unreadable core={core} />;
   // A saved key being checked is the user's license, never a trial.
   return license.standing === "licensed" || license.standing === "check" ? (
-    <Licensed core={core} license={license} />
+    <Licensed
+      core={core}
+      license={license}
+      onReleased={() => {
+        setReleased(true);
+      }}
+    />
   ) : (
-    <Trial core={core} license={license} />
+    <Trial core={core} license={license} released={released} />
   );
 }
 
@@ -472,6 +500,7 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
       <Row
         title="Updates"
         text={updateRowText(update, view.version)}
+        live
         control={({ describedby }) =>
           update.version ? (
             <Button
@@ -483,7 +512,7 @@ function UpdateRows({ core, view, update }: PageProps & { update: UpdateView }) 
             </Button>
           ) : (
             <Button
-              disabled={update.phase === "looking"}
+              off={update.phase === "looking"}
               describedby={describedby}
               onClick={core.update.check}
             >

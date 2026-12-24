@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { off } from "../../focus";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { Link, LocalCore, Nearby, NearbyNetworks, Radios } from "./core";
 import { Glyph } from "./Glyph";
 import { percentIcon, signalIcon, signalWord, speedNow, speedText, useLinks, useRadios, useRouter, wifiWords } from "./network";
-import { Chip, GlyphButton, Head, TextButton, Toggle, Trio, Well } from "./parts";
+import { Chip, GlyphButton, Head, TextButton, Trio, Well } from "./parts";
 import { MINUTE } from "./when";
 
 interface WifiWidgetProps {
@@ -90,10 +92,9 @@ function Networks({ list, link, core }: { list: readonly Nearby[]; link: Link | 
       key={network.name}
       type="button"
       className="kl-plain kl-well kl-net"
-      disabled={joining === network.name}
-      onClick={() => {
+      {...off(joining === network.name, () => {
         join(network);
-      }}
+      })}
     >
       <Glyph name={percentIcon(network.signal)} size={20} />
       <span className="kl-stack kl-gap-0">
@@ -124,7 +125,7 @@ export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRo
   const head = (
     <Head icon={on ? "wifi" : "wifi-off"} title="Wi-Fi" big>
       {radios?.wifi ? (
-        <Toggle
+        <Switch
           on={on}
           label="Wi-Fi"
           onChange={(wanted) => {

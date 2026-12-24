@@ -226,8 +226,12 @@ describe("Do not disturb", () => {
     const asked = core(quiet(false));
     render(<QuietWidget size="M" calendar={calendar} core={asked} state={{ quiet: quiet(true, { pending: true }), until: null }} agenda={null} now={NOW} />);
     expect(text()).toContain("Waiting");
-    expect(screen.getByRole("switch").hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "Until morning" }).hasAttribute("disabled")).toBe(true);
+    for (const one of [screen.getByRole("switch"), screen.getByRole("button", { name: "Until morning" })]) {
+      expect(one.getAttribute("aria-disabled")).toBe("true");
+      expect(one.hasAttribute("disabled")).toBe(false);
+      fireEvent.click(one);
+    }
+    expect(asked.quiet.set).not.toHaveBeenCalled();
   });
 
   it("says when only Kaleo Dock can be quiet, and leads to Windows' switch", () => {

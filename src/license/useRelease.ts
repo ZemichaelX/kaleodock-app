@@ -6,7 +6,11 @@ import type { FreeOutcome } from "../ipc/bindings";
  * "Release this PC" asks once before it does it, where the button is: a slip
  * there can stop the dock (owner, 2026-12-24).
  */
-export function useRelease(free: () => Promise<FreeOutcome>) {
+export function useRelease(
+  free: () => Promise<FreeOutcome>,
+  /** It is released: what shows it takes this away. */
+  onReleased?: () => void,
+) {
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<Exclude<
@@ -50,6 +54,7 @@ export function useRelease(free: () => Promise<FreeOutcome>) {
           setKept(true);
           setAsking(false);
           setFailed(outcome === "done" ? null : outcome);
+          if (outcome === "done") onReleased?.();
         });
     },
   };

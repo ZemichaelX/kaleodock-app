@@ -1,3 +1,4 @@
+import { off } from "../../focus";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Game, Games, LocalCore } from "./core";
 import { Art } from "./GameArt";
@@ -49,10 +50,10 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
   const words = (game: Game) => gameWords(calendar.locale, games, game, now, starting === game.id, unread);
   const press = (game: Game) => ({
     "aria-label": `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words(game)}`,
-    disabled: game.installing || starting === game.id,
-    onClick: () => {
+    disabled: game.installing,
+    ...off(starting === game.id, () => {
       start(game.id);
-    },
+    }),
   });
 
   if (size === "S") {
@@ -119,7 +120,8 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
             icon="play"
             accent
             label={`${games.playing === first.id ? "Go to" : "Play"} ${first.name}`}
-            disabled={first.installing || starting === first.id}
+            disabled={first.installing}
+            off={starting === first.id}
             onClick={() => {
               start(first.id);
             }}

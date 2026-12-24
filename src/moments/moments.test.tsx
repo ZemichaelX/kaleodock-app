@@ -83,6 +83,39 @@ describe("the Smart moments card", () => {
     ).toBeTruthy();
   });
 
+  // KD-187: Narrator said the switch's name and nothing of what it does.
+  it("each switch is read with its sentence, and with what it needs", () => {
+    const said = () =>
+      screen.getAllByRole("switch").map((one) =>
+        (one.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.getElementById(id)?.textContent ?? "?")
+          .join(" | "),
+      );
+    const { rerender } = render(<SmartMoments value={DEFAULT_SWITCHES} calendar={false} onChange={vi.fn()} />);
+    expect(said()[0]).toBe(
+      "Turns on Do not disturb for the length of the event, then turns it off. | Needs a calendar: add one in the Next event widget",
+    );
+    expect(said()[1]).toContain("Pauses the player in the Island");
+    expect(said()[2]?.length).toBeGreaterThan(20);
+    rerender(<SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />);
+    expect(said()[0]).toContain("| From your calendar");
+  });
+
+  // KD-186: opening the times and Done each took away the focused button.
+  it("the keyboard goes to the first time when they open, and back on Done", () => {
+    render(<SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />);
+    expect(document.activeElement).toBe(document.body);
+    const hours = screen.getByRole("button", { name: /^Quiet hours, / });
+    hours.focus();
+    fireEvent.click(hours);
+    expect(document.activeElement).toBe(screen.getByLabelText("Quiet hours start"));
+    const done = screen.getByRole("button", { name: "Done" });
+    done.focus();
+    fireEvent.click(done);
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Quiet hours, / }));
+  });
+
   it("the two that are not built yet say so and have no switch", () => {
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />,

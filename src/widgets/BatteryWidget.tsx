@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { Switch } from "../design/Switch";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
 
 /** The battery as the dock sends it: every field present. */
@@ -352,16 +353,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
         <span className="kd-batt-panel">
           <span className="kd-batt-saver">
             <span className="kd-w-title kd-batt-primary">Battery saver</span>
-            <button
-              type="button"
-              role="switch"
-              className="kd-toggle"
-              aria-checked={view?.saver ?? false}
-              aria-label="Battery saver, in Windows Settings"
-              onClick={openSaver}
-            >
-              <span className="kd-toggle-knob" />
-            </button>
+            <Switch on={view?.saver ?? false} label="Battery saver, in Windows Settings" onChange={openSaver} />
           </span>
           <span className="kd-batt-health kd-w-label">
             <span>Health</span>
