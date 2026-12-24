@@ -3568,11 +3568,11 @@ button.kl-swatch:focus-visible {
   min-width: 0;
 }
 
-.kl-file:not([data-tile]) {
+.kl-file.kl-file-bare {
   height: 30px;
 }
 
-.kl-file:not([data-tile]) > .kl-plain > .kd-icon {
+.kl-file.kl-file-bare > .kl-plain > .kd-icon {
   color: var(--kd-ink-secondary);
 }
 
