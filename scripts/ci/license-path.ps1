@@ -266,7 +266,11 @@ Invoke-Case '3c. The same with every spot taken: the window says so, the key sta
     Assert-WindowSays 'Try again'
     Assert-WindowSaysNot 'Buy a license'
     Assert-TaskbarSeen 'with no spot left'
-    Assert-NeverEnded
+    # The copy that ran says one thing for both ("the trial is over, or the
+    # key couldn't be checked") as it goes. The new copy says which: with the
+    # key still here it waits for the site, without it the trial is over.
+    Wait-Log "the saved key's token can't be used; the site checks the key" 30 'the key still here in the new copy'
+    if ((Get-Since) -match 'the trial is over with no key') { throw "the saved key was taken for the trial's end" }
     $script:offset = Get-LogLength
     Start-Site 'reactivate'
     Wait-Dock 60 'the dock back once a spot was free'
