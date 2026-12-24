@@ -1130,7 +1130,9 @@ export const events = {
 /* Types */
 /**  How an activation went (Figma 640:46671's states). */
 export type ActivateOutcome = "done" | "wrongKey" | 
-/**  The key was refunded. */
+/**  The key was turned off. */
+"revoked" | 
+/**  The same, and the site says that it was a refund. */
 "refunded" | "deviceLimit" | "offline" | 
 /**
  *  The site was reached and couldn't say: too many tries, or its own
@@ -3477,8 +3479,10 @@ export type LicenseTrouble =
 "unconfirmed" | 
 /**  The site took this PC off the key, and the key is forgotten here. */
 "takenOff" | 
-/**  The key was refunded or blocked, and is forgotten here. */
+/**  The site turned the key off. It is kept, and asked about again. */
 "revoked" | 
+/**  The same, and the site says that it was a refund. */
+"refunded" | 
 /**  The user released this PC, and the key is forgotten here. */
 "released" | 
 /**

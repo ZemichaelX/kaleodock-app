@@ -9,7 +9,8 @@
 //! site, then checked offline against the signed token it sent, and again
 //! with the site at least daily while the PC is online. What each answer
 //! does to the license is [`kaleo_core::license::held`]'s: only `revoked`,
-//! or this PC taken off its key, ends one.
+//! or this PC taken off its key, ends one. A key that was turned off is kept
+//! and asked about again, so the dock comes back when it is on again.
 //!
 //! What goes online, and only to the site's license API: the key and an
 //! anonymous device ID, when the user activates or frees a key, and for
@@ -292,12 +293,8 @@ pub fn load() -> bool {
         save(&mut state);
     }
     let mut standing = state.held.gate(now);
-    let back = state
-        .held
-        .stored
-        .key
-        .clone()
-        .filter(|_| state.held.gated && state.held.stored.uninstalled);
+    let back = state.held.key_to_take_back(now);
+    let off = state.held.off_key().is_some();
     let _ = STATE.set(Mutex::new(state));
     if let Some(key) = back {
         standing = taken_back(key).unwrap_or(standing);
@@ -305,6 +302,11 @@ pub fn load() -> bool {
     match standing {
         Standing::Licensed => info!("license: active on this PC"),
         Standing::Trial { day, .. } => info!(day, "license: free trial"),
+        Standing::TrialEnded if off => {
+            info!(
+                "license: the site turned the key off; the taskbar stays and the license window opens"
+            );
+        }
         Standing::TrialEnded => {
             info!(
                 "license: the trial is over with no key; the taskbar stays and the license window opens"
@@ -403,7 +405,8 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
         Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
-    let shown_key = claims.is_some() || standing == LicenseStanding::Check;
+    let shown_key =
+        claims.is_some() || standing == LicenseStanding::Check || state.held.off_key().is_some();
     LicenseView {
         standing,
         day,
@@ -431,9 +434,11 @@ fn trouble(state: &State) -> Option<LicenseTrouble> {
     if state.unread.is_some() {
         return Some(LicenseTrouble::Unreadable);
     }
-    if state.held.stored.key.is_none() {
-        return state.held.stored.gone.map(|gone| match gone {
+    let stored = &state.held.stored;
+    if stored.key.is_none() || stored.gone.is_some() {
+        return stored.gone.map(|gone| match gone {
             Gone::TakenOff => LicenseTrouble::TakenOff,
+            Gone::Revoked if stored.refunded => LicenseTrouble::Refunded,
             Gone::Revoked => LicenseTrouble::Revoked,
             Gone::Released => LicenseTrouble::Released,
         });
@@ -482,10 +487,11 @@ fn ask(action: &str, key: &str) -> Option<Reply> {
     }
 }
 
-fn refused(refusal: Refusal) -> ActivateOutcome {
+fn refused(refusal: Refusal, refunded: bool) -> ActivateOutcome {
     match refusal {
         Refusal::DeviceLimit => ActivateOutcome::DeviceLimit,
-        Refusal::Revoked => ActivateOutcome::Refunded,
+        Refusal::Revoked if refunded => ActivateOutcome::Refunded,
+        Refusal::Revoked => ActivateOutcome::Revoked,
         Refusal::InvalidRequest | Refusal::InvalidKey | Refusal::NotActivated => {
             ActivateOutcome::WrongKey
         }
@@ -528,7 +534,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
                 drop(state);
                 tell();
             }
-            return refused(refusal);
+            return refused(refusal, reply.refunded);
         }
     };
     let outcome = match state() {
@@ -660,7 +666,7 @@ pub fn free() -> FreeOutcome {
 }
 
 /// The daily check of a held key, and the check of a saved key whose
-/// token can't be used. The key goes only when the site revoked it or took
+/// token can't be used or that is off. The key goes only when the site took
 /// this PC off it; then the user types a key to come back.
 /// Only a key our own uninstaller marked is activated again by itself: that
 /// takes back the spot the uninstall freed. After any other answer, or
@@ -1010,7 +1016,7 @@ mod tests {
     fn a_refused_key_gets_the_true_reason() {
         for (refusal, outcome) in [
             (Refusal::InvalidKey, ActivateOutcome::WrongKey),
-            (Refusal::Revoked, ActivateOutcome::Refunded),
+            (Refusal::Revoked, ActivateOutcome::Revoked),
             (Refusal::DeviceLimit, ActivateOutcome::DeviceLimit),
             (Refusal::RateLimited, ActivateOutcome::Busy),
             (Refusal::Unavailable, ActivateOutcome::Busy),
@@ -1018,8 +1024,9 @@ mod tests {
             // A Wi-Fi login page answered in the site's place.
             (Refusal::Other(200), ActivateOutcome::Offline),
         ] {
-            assert_eq!(refused(refusal), outcome, "{refusal:?}");
+            assert_eq!(refused(refusal, false), outcome, "{refusal:?}");
         }
+        assert_eq!(refused(Refusal::Revoked, true), ActivateOutcome::Refunded);
     }
 
     #[test]

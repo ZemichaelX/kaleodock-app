@@ -3456,8 +3456,10 @@ pub enum LicenseTrouble {
     Unconfirmed,
     /// The site took this PC off the key, and the key is forgotten here.
     TakenOff,
-    /// The key was refunded or blocked, and is forgotten here.
+    /// The site turned the key off. It is kept, and asked about again.
     Revoked,
+    /// The same, and the site says that it was a refund.
+    Refunded,
     /// The user released this PC, and the key is forgotten here.
     Released,
     /// Neither license file can be read (a Windows password reset by an
@@ -3483,7 +3485,9 @@ pub struct LicenseChanged(pub LicenseView);
 pub enum ActivateOutcome {
     Done,
     WrongKey,
-    /// The key was refunded.
+    /// The key was turned off.
+    Revoked,
+    /// The same, and the site says that it was a refund.
     Refunded,
     DeviceLimit,
     Offline,
