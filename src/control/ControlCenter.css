@@ -62,6 +62,13 @@
   border-radius: 24px;
 }
 
+/* The File shelf's flyout (Figma 932:41930), likewise: 340 wide with
+   20 px corners. */
+.cc-shelf {
+  width: 340px;
+  padding: 0;
+}
+
 .cc[data-stage="show"] {
   opacity: 1;
   transform: none;
@@ -88,7 +95,7 @@
 
 /* Not the notifications list's buttons: it brings its own (it is drawn
    the same on a page by itself), and the panel's type would resize them. */
-.cc:where(:not(.cc-notifications)) button {
+.cc:where(:not(.cc-notifications, .cc-shelf)) button {
   margin: 0;
   border: 0;
   color: inherit;

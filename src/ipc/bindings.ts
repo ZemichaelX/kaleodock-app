@@ -178,6 +178,18 @@ export const commands = {
 	 */
 	openBell: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_bell", { anchor, keyboard }, options),
 	/**
+	 *  A press on the File shelf's tile in the dock (or Enter on it): its
+	 *  flyout opens above it (`anchor`, in the dock window), or closes if it
+	 *  is open.
+	 */
+	openShelf: (anchor: PxRect, keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_shelf", { anchor, keyboard }, options),
+	/**
+	 *  The File shelf under a drop takes what was dropped: its links are
+	 *  kept. Nothing passes through the page: the core holds the paths for a
+	 *  moment and the page only says "mine". Gives how many are new.
+	 */
+	shelfTakeDropped: (options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_take_dropped", undefined, options),
+	/**
 	 *  The previews' UI painted layout `seq`: time to show the window and
 	 *  its thumbnails.
 	 */
@@ -299,6 +311,30 @@ export const commands = {
 	 */
 	dragTrayIcon: (id: number, from: IconWindow, x: number, y: number, options?: InvokeOptions) => __TAURI_INVOKE<IconWindow | null>("drag_tray_icon", { id, from, x, y }, options),
 	getWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<WidgetsView_Serialize | null>("get_widgets", undefined, options),
+	/**
+	 *  The File shelf, with what the disk says now. Off the UI thread: a link
+	 *  to a drive that sleeps or a share that is away can take a moment.
+	 */
+	shelfRead: (options?: InvokeOptions) => __TAURI_INVOKE<ShelfContents_Serialize | null>("shelf_read", undefined, options),
+	/**
+	 *  Files were dropped on the shelf's tile or its widget: their full paths
+	 *  are parked. Only links are kept; the files are not copied or moved.
+	 *  Returns how many are new. Off the UI thread, as the read is.
+	 */
+	shelfAdd: (paths: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_add", { paths }, options),
+	/**  Takes one link off the File shelf. The file itself is never touched. */
+	shelfRemove: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_remove", { path }, options),
+	/**  Clear all on the File shelf: every link goes, no file is touched. */
+	shelfClear: (options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_clear", undefined, options),
+	/**
+	 *  A row of the File shelf was dragged: the file is carried to whatever
+	 *  it is dropped on, as a copy or a link, never a move. Only a file that
+	 *  is on the shelf is carried: the path is checked against the shelf, so
+	 *  a page can't make the dock hand out any other file. It returns at
+	 *  once: the drag runs on a thread of its own until the button is let
+	 *  go, so the UI thread goes on answering. One drag at a time.
+	 */
+	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -1031,6 +1067,8 @@ export const events = {
 	searchIconsAdded: makeEvent<SearchIconsAdded, SearchIconsAdded>("search-icons-added"),
 	searchIndexChanged: makeEvent<SearchIndexChanged, SearchIndexChanged>("search-index-changed"),
 	settingsChanged: makeEvent<SettingsChanged, SettingsChanged>("settings-changed"),
+	shelfChanged: makeEvent<ShelfChanged, ShelfChanged>("shelf-changed"),
+	shelfDropped: makeEvent<ShelfDropped, ShelfDropped>("shelf-dropped"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
@@ -4201,7 +4239,9 @@ export type PanelKind =
 /**  Start search (Figma 689:64611), from the dock's Search button. */
 "search" | 
 /**  The notifications list (Figma 463:27308), from the tray's bell. */
-"notifications";
+"notifications" | 
+/**  The File shelf's flyout (Figma 932:41930), from its tile in the dock. */
+"shelf";
 
 /**
  *  What in the dock opens a panel: one of our tiles or the chevron before
@@ -4212,6 +4252,8 @@ export type PanelOpener = "battery" | "wifi" | "sound" | "clock" | "overflow" |
 "search" | 
 /**  The tray's bell. */
 "bell" | 
+/**  The File shelf's tile in the dock. */
+"shelf" | 
 /**  The "More apps" button, which opens a menu. */
 "moreApps";
 
@@ -4967,6 +5009,113 @@ export type SettingsView = {
 	version: string,
 };
 
+/**
+ *  The File shelf changed: a file was parked or taken off, or it was
+ *  cleared. A page that shows it reads it again.
+ */
+export type ShelfChanged = null;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents = ShelfContents_Serialize | ShelfContents_Deserialize;
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Deserialize = {
+	/**  Newest first. */
+	items: ShelfItem_Deserialize[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
+};
+
+/**
+ *  The File shelf as its widget, its dock tile and its flyout draw it
+ *  (`kaleo_core::shelf::ShelfView`).
+ */
+export type ShelfContents_Serialize = {
+	/**  Newest first. */
+	items: ShelfItem_Serialize[],
+	/**  "4 files", "1 file", "No files". */
+	count: string,
+	/**  "24.9 MB in 4 files", or empty with none there. */
+	total: string,
+	/**  "3 files here, 1 missing", or empty with none. */
+	summary: string,
+	/**
+	 *  The shelf's file could be neither read nor set aside: what is
+	 *  parked now is not kept after a restart, and the shelf says so.
+	 */
+	notKept: boolean,
+};
+
+/**
+ *  Files were dropped on this window, at this place on its page in
+ *  physical pixels. A File shelf there (its tile in the dock, or its
+ *  widget) takes them with `shelf_take_dropped`. Only that window is told.
+ */
+export type ShelfDropped = {
+	x: number | null,
+	y: number | null,
+};
+
+/**
+ *  Which picture stands for a file on the File shelf where it has no
+ *  thumbnail (`kaleo_core::shelf::Glyph`).
+ */
+export type ShelfGlyph = "file" | "text" | "zip" | "image" | "folder" | "missing";
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem = ShelfItem_Serialize | ShelfItem_Deserialize;
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Deserialize = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb?: string | null,
+};
+
+/**  One file as the File shelf draws it (`kaleo_core::shelf::Item`). */
+export type ShelfItem_Serialize = {
+	/**  The link: sent back to remove it. */
+	path: string,
+	name: string,
+	/**  "4.8 MB", or empty for a folder or a missing file. */
+	size: string,
+	/**  "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+	detail: string,
+	glyph: ShelfGlyph,
+	missing: boolean,
+	/**
+	 *  The shell's small picture of an image, a `data:image/png` URL;
+	 *  none for other files and where the shell has no thumbnail.
+	 */
+	thumb: string | null,
+};
+
 /**  A smaller copy of a screenshot, and the size of the real one. */
 export type ShotView = {
 	/**  A `data:` URL. */
@@ -5690,7 +5839,7 @@ export type WeatherView_Serialize = {
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /**  A widget kind, as the UI sees it. */
-export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications";
+export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications" | "fileShelf";
 
 /**
  *  How a widget is drawn where the wallpaper behind it calls for more than

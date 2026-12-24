@@ -1,4 +1,5 @@
 import type { WeatherHour, WidgetKind, WidgetsView } from "../ipc/bindings";
+import type { ShelfView } from "../shelf/types";
 import type { DockWidgetsCore, WidgetsCore } from "../ipc/core";
 import type { WidgetView } from "../notifications/types";
 import type {
@@ -24,6 +25,30 @@ export const PREVIEW_ID = 0;
 const HOUR = 3_600_000;
 const GB = 1024 ** 3;
 const nothing = () => undefined;
+
+/** A few files parked on the shelf, newest first. */
+function parked(): ShelfView {
+  const file = (name: string, size: string, kind: string, from: string, glyph: ShelfView["items"][number]["glyph"]) => ({
+    path: `C:\\Users\\You\\${from}\\${name}`,
+    name,
+    size,
+    detail: `${kind}, ${size}, ${from}`,
+    glyph,
+    missing: false,
+  });
+  return {
+    items: [
+      file("Pitch deck v3.pdf", "4.8 MB", "PDF", "Downloads", "text"),
+      file("hero-shot.png", "1.2 MB", "PNG", "Desktop", "image"),
+      file("Lease draft.pdf", "312 KB", "PDF", "Documents", "text"),
+      file("Q4 invoices.zip", "18.6 MB", "ZIP", "Downloads", "zip"),
+    ],
+    count: "4 files",
+    total: "24.9 MB in 4 files",
+    summary: "4 files here",
+  };
+}
+
 const unheard = () => Promise.resolve(nothing);
 
 function weather() {
@@ -774,6 +799,12 @@ const parts: Partial<WidgetsCore> = {
     },
     ports: { read: () => Promise.resolve(ports()), open: nothing },
     readClaude: () => Promise.resolve(claude()),
+    shelf: {
+      read: () => Promise.resolve(parked()),
+      listen: () => Promise.resolve(nothing),
+      remove: nothing,
+      clearAll: nothing,
+    },
     clips: {
       read: () =>
         Promise.resolve({

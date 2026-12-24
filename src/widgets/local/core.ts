@@ -1,5 +1,6 @@
 import type { AgendaView, LinkAnswer, MixView } from "../../ipc/bindings";
 import type { NotificationsCore } from "../../notifications/widgetCore";
+import type { ShelfCore } from "../../shelf/shelfCore";
 import type { NowPlayingCore } from "../NowPlayingWidget";
 import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
@@ -825,6 +826,8 @@ export interface LocalCore {
   oneShot?: (act: OneShot) => Promise<boolean>;
   emptyBin?: () => void;
   clips?: ClipsCore;
+  /** The File shelf (src/shelf): links to files parked for later. */
+  shelf?: ShelfCore;
   /** Whether the microphone is off for every app; null inside without one. */
   mic?: {
     read: () => Promise<{ muted: boolean | null }>;

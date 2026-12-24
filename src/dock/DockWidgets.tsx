@@ -2,7 +2,7 @@ import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, 
 import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
-import type { DockWidgetsCore } from "../ipc/core";
+import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
 import { useListened } from "../widgets/NowPlayingWidget";
@@ -211,6 +211,8 @@ interface TileProps {
   label: string;
   /** A press on the tile; left out, the tile only shows. */
   onPress?: () => void;
+  /** The tile opens a panel above itself (`data-opener`, dock/opener.ts). */
+  opener?: PanelOpener;
   children: ReactNode;
 }
 
@@ -219,7 +221,7 @@ interface TileProps {
  * a side edge it folds to a 44 px wide tile, its glyph over its figure
  * (DockWidgets.css), and what that leaves out is its tooltip.
  */
-function Tile({ id, core, label, onPress, children }: TileProps) {
+function Tile({ id, core, label, onPress, opener, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
   const openMenu = (
@@ -233,6 +235,7 @@ function Tile({ id, core, label, onPress, children }: TileProps) {
   const common = {
     className: "tile dock-w",
     "data-widget-id": id,
+    "data-opener": opener,
     "aria-label": label,
     title: side ? label : undefined,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
