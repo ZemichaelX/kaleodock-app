@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
-import type { WeatherCore } from "../WeatherWidget";
+import type { WeatherCore } from "../useWeather";
 import type { Reading } from "./core";
 import { NEW_YORK, hourFormatter, savePlace } from "../weather";
 import { FORECAST_NOW, forecast } from "./fixtures/forecast";

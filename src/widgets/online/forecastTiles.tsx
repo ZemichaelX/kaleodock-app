@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { useWeather } from "../WeatherWidget";
+import { useWeather } from "../useWeather";
 import { current, degrees, hourFormatter, sky, today, upcoming } from "../weather";
 import { compass, level, pace, paceUnit } from "./forecast";
 import { Figure, TileIcon, labelled } from "./tile";

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import type { NowPlayingView, WidgetSize } from "../../ipc/bindings";
-import { clock, positionAt } from "../NowPlayingWidget";
+import { clock, positionAt } from "../nowPlaying";
 import type { Level, LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import { OpenApp } from "./OpenAppButton";
