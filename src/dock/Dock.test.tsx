@@ -38,6 +38,7 @@ function fakeCore() {
     setRaised: vi.fn<(lifted: boolean, icons: PxRect[]) => Promise<void>>(() => Promise.resolve()),
     reportHoverFrame: vi.fn<(latencyUs: number) => Promise<void>>(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
+    reportTray: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn((next: () => void) => {
       pulseListener = next;
       return Promise.resolve(stopPulse);
@@ -52,6 +53,8 @@ function fakeCore() {
     returnKeyboard: vi.fn(() => Promise.resolve()),
     clickApp: vi.fn(() => Promise.resolve()),
     openAppMenu: vi.fn(() => Promise.resolve()),
+    openMoreApps: vi.fn(() => Promise.resolve()),
+    reportBehind: vi.fn(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
     showDesktop: vi.fn(() => Promise.resolve()),
     openSearch: vi.fn(() => Promise.resolve()),

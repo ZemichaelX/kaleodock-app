@@ -193,7 +193,6 @@
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--kd-fill-well-strong);
-  color: var(--kd-accent-on);
 }
 
 /* Not `.search-icon`: that is the dock's Search button (dock/Apps.css). */

@@ -5,6 +5,8 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import { Icon } from "../design/Icon";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
+import { BellIcon, bellLabel } from "../notifications/BellIcon";
+import { useBell, type BellCore } from "../notifications/bellCore";
 import { clockFormatter, shortTimeFormatter } from "./clock";
 import { MirroredIcons } from "./MirroredIcons";
 import { useNow } from "./useNow";
@@ -126,6 +128,40 @@ function openPanel(core: TrayCore, tile: TrayTile, event: MouseEvent<HTMLElement
 /** `data-panel="open"` on the tile whose panel is on screen (Figma Panel = Open). */
 function panelState(open: boolean) {
   return open ? "open" : undefined;
+}
+
+/**
+ * The bell (Figma "Tray notifications" 463:27308), after the clock: a
+ * badge with how many Kaleo posted since the list was last open, or the
+ * struck bell while Do Not Disturb is on. A click opens the notifications
+ * list above it; open, a click closes it. It is not one of the four tiles
+ * the user orders: it keeps its place at the tray's end.
+ */
+function BellTile({
+  bell: core,
+  open,
+  onOpen,
+}: {
+  bell: BellCore;
+  open: boolean;
+  onOpen: (anchor: PxRect, keyboard: boolean) => Promise<void>;
+}) {
+  const bell = useBell(core);
+  return (
+    <button
+      type="button"
+      className="tile tile-bell"
+      data-panel={panelState(open)}
+      data-opener="bell"
+      aria-expanded={open}
+      aria-label={bellLabel(bell)}
+      onClick={(event) => {
+        void onOpen(anchorOf(event.currentTarget), event.detail === 0);
+      }}
+    >
+      <BellIcon bell={bell} />
+    </button>
+  );
 }
 
 /**
@@ -513,6 +549,13 @@ export function Tray({ core }: TrayProps) {
     >
       <MirroredIcons core={core} hiddenOpen={panel?.kind === "hidden" && panel.stage !== "leave"} />
       {order.shown.map(tile)}
+      {core.bell && core.openBell ? (
+        <BellTile
+          bell={core.bell}
+          open={panel?.kind === "notifications" && panel.stage !== "leave"}
+          onOpen={core.openBell}
+        />
+      ) : null}
       <span className="tray-status" role="status" aria-live="polite">
         {order.announcement}
       </span>

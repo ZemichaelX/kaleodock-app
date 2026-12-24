@@ -65,6 +65,46 @@ desktop.
   menu (Win+X). The dock's empty glass and Start button open the dock's own
   menu; Win+X still works.
 
+## More apps than fit
+
+The Hidden icons arrow, the tray's tiles and the clock always stay whole,
+on every edge. The labels go first, then pinned widgets from the end. What
+gives way after that, in this order:
+
+1. The app slots shrink to half their size, but never under 24 px (the
+   least a pointer target may be).
+2. Other apps' tray icons over four go behind the **Hidden icons** arrow,
+   last first.
+3. Apps go behind **More apps**, the last button of the list, last first,
+   until three are left.
+4. The last four tray icons go behind the arrow, last first.
+5. Only then do the last three apps go too.
+
+A new app's place counts from the moment it is there, before its icon
+shows, so the clock never leaves the glass while it comes.
+
+| Input | More apps |
+|---|---|
+| Click, Enter or Space | A list of the apps without a slot, in the dock's order |
+| Again, Esc, or a click elsewhere | Closes the list |
+| A row: click or Enter | What a click on the app does: a pinned app that isn't running starts |
+| A row: right-click or the menu key | The app's own menu |
+
+- The button carries what is behind it: the running dot, the wider dot
+  when one is in front, the accent while one wants attention. Narrator
+  hears the count and the same.
+- The list follows the dock while it is open: a row comes, goes or changes
+  its dot with its app, and the keyboard stays on its row. With no app
+  left behind the button, the list closes.
+- Hidden icons shows the tray icons without room first, then the ones the
+  user hid. They keep their place in the dock's order and come back with
+  the room; nothing is saved.
+- An app keeps its place in the order, so making room (closing an app,
+  a smaller dock) brings the first ones back. An app can't be dragged to
+  the button.
+- Differs: the taskbar's own overflow is a grid of icons; this is a list
+  with names, in the menu the dock already has.
+
 ## Show desktop
 
 Figma "Show desktop" (464:27682): the strip at the dock's far end, after
@@ -292,7 +332,10 @@ Notes, row by row:
   taskbar; each Win+T after moves to the next app, round to the first.
   Win+B puts focus on the tray: the Hidden icons chevron when it shows,
   else the first tile. Esc gives the keyboard back from either. A hidden
-  dock comes back for these and for Win+number. Scenario `win-t`.
+  dock comes back for these and for Win+number, and, as the taskbar does,
+  when the Windows key alone opens Start (the hook sees it come up with no
+  other key pressed since it went down; it takes nothing). Scenario
+  `win-t`; the Windows key alone in `in-the-way.ps1`.
 - How: while the dock stands in for the taskbar, a low-level keyboard hook
   on a thread of its own takes only Win+0 to Win+9, Win+T and Win+B (with
   the keys above) and lets every other key straight through. So that
@@ -510,10 +553,11 @@ menus, tooltip, the dragged tile and its label) uses one style,
   its own tone from what is behind it, the way the dock does from the
   wallpaper: just before it shows, the screen where it goes is read in
   16 px cells (Windows' blur mixes about that much into one), and the tone
-  that keeps its ink at 4.5:1 over every cell wins, the dock's rule first.
-  Where neither does (light and dark both behind it), the fill is
-  glass/guard: the Clear base at 62% Light, 55% Dark (`--kd-glass-guard`,
-  the same rule as the site and Figma). The pixels are averaged and
+  that keeps every text of that popup at 4.5:1 over every cell wins, the
+  dock's rule first. Where neither does (light and dark both behind it, or
+  mid grey under small text), the fill is glass/guard (`--kd-glass-guard`,
+  the site's and Figma's): the Clear base from 62% Light or 55% Dark up, as
+  much as the faintest text needs. The pixels are averaged and
   dropped at once; nothing is kept. Previews and the dragged tile keep the
   look read when they first show (read again while on screen, they would
   read themselves).

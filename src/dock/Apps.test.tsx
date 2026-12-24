@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AppClick,
   AppDragEnd,
@@ -10,10 +10,10 @@ import type {
   DockPlacement,
   KeysTo,
 } from "../ipc/core";
-import { Apps, ENTER_WAIT_MS, appLabel } from "./Apps";
+import { Apps, ENTER_WAIT_MS, appLabel, moreLabel } from "./Apps";
 import { SLIDE_MS } from "./magnify";
 import type { Box } from "./raised";
-import { PREVIEW_DWELL_MS, START_TOOLTIP_KEY, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
+import { MORE_TOOLTIP_KEY, PREVIEW_DWELL_MS, START_TOOLTIP_KEY, TOOLTIP_DWELL_MS } from "./usePreviewTrigger";
 import { readFileSync } from "node:fs";
 
 const notepad: DockAppInfo = {
@@ -55,6 +55,7 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     setRaised: vi.fn(() => Promise.resolve()),
     reportHoverFrame: vi.fn(() => Promise.resolve()),
     reportMotion: vi.fn(() => Promise.resolve()),
+    reportTray: vi.fn(() => Promise.resolve()),
     onPulse: vi.fn(() => Promise.resolve(() => undefined)),
     onFocusApps: vi.fn((next: () => void) => {
       focusListener = next;
@@ -88,6 +89,8 @@ function fakeCore(initial: DockAppInfo[], icons: AppIcon[] = []) {
     openAppMenu: vi.fn<(key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>>(() =>
       Promise.resolve(),
     ),
+    openMoreApps: vi.fn<DockCore["openMoreApps"]>(() => Promise.resolve()),
+    reportBehind: vi.fn<DockCore["reportBehind"]>(() => Promise.resolve()),
     openStart: vi.fn(() => Promise.resolve()),
     showDesktop: vi.fn(() => Promise.resolve()),
     openSearch: vi.fn(() => Promise.resolve()),
@@ -933,5 +936,293 @@ describe("Apps drag to reorder", () => {
     // Without both modifiers, arrows keep moving the focus only.
     fireEvent.keyDown(button("B"), { key: "ArrowLeft", shiftKey: true });
     expect(order()).toEqual(["A", "C", "B"]);
+  });
+});
+
+describe("more apps than the dock has room for (KD-072)", () => {
+  const open = [{ id: "1", title: "a", minimized: false }];
+  const many = Array.from({ length: 16 }, (_, at) => ({ ...notepad, key: `app${String(at)}`, name: `App ${String(at)}` }));
+
+  /** jsdom lays nothing out: slots of 44 px on a glass `long` px long. */
+  function glassOf(long: number) {
+    for (const side of ["clientWidth", "clientHeight"] as const) {
+      vi.spyOn(HTMLElement.prototype, side, "get").mockReturnValue(long);
+    }
+    for (const side of ["offsetWidth", "offsetHeight"] as const) {
+      vi.spyOn(HTMLElement.prototype, side, "get").mockReturnValue(44);
+    }
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const slots = () => [...document.querySelectorAll<HTMLElement>("li[data-slot]")].map((slot) => slot.dataset.slot);
+
+  it.each(["bottom", "top", "left", "right"] as const)("puts the last ones behind a button, on the %s edge", async (edge) => {
+    glassOf(400);
+    const { core } = fakeCore(many);
+    render(<Apps core={core} edge={edge} />);
+    await settle();
+    const shown = slots();
+    expect(shown.slice(0, 3)).toEqual(["start", "search", "app0"]);
+    expect(shown.at(-1)).toBe("more");
+    const apps = shown.length - 3;
+    // 24 px a slot at least, and nothing past the room there is.
+    const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+    expect(scale * 44).toBeGreaterThanOrEqual(24);
+    expect(scale * 44 * shown.length).toBeLessThanOrEqual(400.001);
+    const button = screen.getByRole("button", { name: `More apps, ${String(16 - apps)}` });
+    fireEvent.click(button, { detail: 1 });
+    expect(core.openMoreApps).toHaveBeenCalledTimes(1);
+    const [keys, , keyboard] = core.openMoreApps.mock.calls[0] ?? [];
+    expect(keys).toEqual(many.slice(apps).map((app) => app.key));
+    expect(keyboard).toBe(false);
+  });
+
+  it.each(["bottom", "left"] as const)("counts a slot's part of a pixel, or 60 apps end past the glass, on the %s edge", async (edge) => {
+    glassOf(1450);
+    // offsetWidth says 34 for the slot of a small dock.
+    for (const side of ["offsetWidth", "offsetHeight"] as const) vi.spyOn(HTMLElement.prototype, side, "get").mockReturnValue(34);
+    const sheet = document.head.appendChild(document.createElement("style"));
+    sheet.textContent = "li[data-slot] { width: 34.45px; height: 34.45px }";
+    const { core } = fakeCore(Array.from({ length: 60 }, (_, at) => ({ ...notepad, key: `app${String(at)}`, name: `App ${String(at)}` })));
+    render(<Apps core={core} edge={edge} />);
+    await settle();
+    sheet.remove();
+    const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+    expect(slots().length).toBeGreaterThan(50);
+    expect(scale * 34.45 * slots().length).toBeLessThanOrEqual(1450.001);
+  });
+
+  it("has no button while all of them fit", async () => {
+    glassOf(1600);
+    const { core } = fakeCore(many);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    expect(slots()).toHaveLength(18);
+    expect(screen.queryByRole("button", { name: /^More apps/ })).toBeNull();
+  });
+
+  it("tells the core which apps it holds, whenever that changes (KD-085)", async () => {
+    glassOf(400);
+    const { core, emitApps } = fakeCore(many);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const apps = slots().length - 3;
+    const keys = (from: DockAppInfo[]) => from.map((app) => app.key);
+    expect(core.reportBehind).toHaveBeenLastCalledWith(keys(many.slice(apps)), []);
+    const calls = core.reportBehind.mock.calls.length;
+    // An app in the dock closed: the first one behind the button comes back.
+    const left = many.slice(1);
+    act(() => {
+      emitApps(left);
+    });
+    expect(core.reportBehind).toHaveBeenLastCalledWith(keys(left.slice(apps)), []);
+    // The same apps again: nothing to tell.
+    act(() => {
+      emitApps(left.map((app) => ({ ...app, active: app.key === "app3" })));
+    });
+    expect(core.reportBehind).toHaveBeenCalledTimes(calls + 1);
+  });
+
+  it("makes room for a new app at once, before its icon shows (KD-087)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Room for 18 slots at full size and no more.
+      glassOf(18 * 44);
+      const { core, emitApps } = fakeCore(many);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      const scale = () => Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+      expect(scale()).toBe(1);
+      act(() => {
+        emitApps([...many, { ...notepad, key: "new", name: "New" }]);
+      });
+      const slot = document.querySelector<HTMLElement>('li[data-slot="new"]');
+      expect(slot?.dataset.entering).toBe("true");
+      expect(scale() * 19).toBeLessThanOrEqual(18.001);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["bottom", 1216],
+    ["left", 656],
+  ] as const)("puts tray icons without room behind the arrow, last first, on the %s edge (KD-084)", async (edge, long) => {
+    glassOf(long);
+    const side = edge === "left";
+    const { core } = fakeCore(many);
+    const Glass = ({ icons }: { icons: number[] }) => (
+      <nav>
+        <Apps core={core} edge={edge} />
+        <div className="tray">
+          <div className="mirrors">
+            <button className="overflow" />
+            {icons.map((id) => (
+              <button key={id} data-icon-id={id} />
+            ))}
+          </div>
+        </div>
+      </nav>
+    );
+    // The arrow and the icons 48 px apart, then 208 px of tiles.
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const seen = [...document.querySelectorAll(".overflow, [data-icon-id]:not([data-dropped])")];
+      const at = seen.indexOf(this) * 48;
+      const size = this.classList.contains("tray") ? seen.length * 48 + 208 : 40;
+      return side ? new DOMRect(0, at, 40, size) : new DOMRect(at, 0, size, 40);
+    });
+    const ids = Array.from({ length: 24 }, (_, at) => at + 1);
+    const { rerender } = render(<Glass icons={ids} />);
+    await settle();
+    const shown = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-icon-id]:not([data-dropped])")].map((icon) => Number(icon.dataset.iconId));
+    expect(shown()).toEqual(ids.slice(0, shown().length));
+    expect(shown().length).toBeGreaterThanOrEqual(4);
+    expect(shown().length).toBeLessThan(24);
+    const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+    expect(slots().length * 44 * scale + (shown().length + 1) * 48 + 208).toBeLessThanOrEqual(long + 0.001);
+    expect(core.reportBehind.mock.lastCall?.[1]).toEqual(ids.slice(shown().length));
+    // One that is behind the arrow goes: Hidden icons has to know.
+    rerender(<Glass icons={ids.slice(0, -1)} />);
+    await settle();
+    expect(core.reportBehind.mock.lastCall?.[1]).toEqual(ids.slice(shown().length, -1));
+  });
+
+  // KD-098: the dots of a sensor in use, the input language and the bell are
+  // whole tiles of the tray that aren't the user's to order.
+  it.each([
+    ["bottom", 900, false],
+    ["left", 656, false],
+    ["left", 508, true],
+  ] as const)("keeps the clock on the %s edge (%i px) when a video call's dots come", async (edge, long, shrinks) => {
+    let changed: () => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(told: () => void) {
+          changed = told;
+        }
+        observe = vi.fn();
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    glassOf(long);
+    const side = edge === "left";
+    const { core } = fakeCore(many);
+    const Glass = ({ call }: { call: boolean }) => (
+      <nav>
+        <Apps core={core} edge={edge} />
+        <div className="tray">
+          {call ? <button className="tile tile-privacy" /> : null}
+          <button className="tile tile-language" />
+          <button className="tile tile-clock" />
+          <button className="tile tile-bell" />
+        </div>
+      </nav>
+    );
+    // The dots 150 px long, the rest of the tray 340.
+    const whole = () => (document.querySelector(".tile-privacy") ? 490 : 340);
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const size = this.classList.contains("tray") ? whole() : this.classList.contains("tile-privacy") ? 142 : 40;
+      return side ? new DOMRect(0, 0, 40, size) : new DOMRect(0, 0, size, 40);
+    });
+    const taken = () => {
+      const scale = Number(screen.getByRole("list").style.getPropertyValue("--app-fit"));
+      const own = document.querySelector<HTMLElement>(".tray")?.style.getPropertyValue("--tray-fit");
+      const tray = own ? Number(own) : 1;
+      return { all: slots().length * 44 * scale + whole() * tray, tray };
+    };
+    const { rerender } = render(<Glass call={false} />);
+    await settle();
+    const before = slots().length;
+    expect(taken()).toMatchObject({ tray: 1 });
+    rerender(<Glass call />);
+    act(() => {
+      changed();
+    });
+    expect(taken().all).toBeLessThanOrEqual(long + 0.001);
+    expect(taken().tray < 1).toBe(shrinks);
+    expect(slots().length).toBeLessThan(before);
+    // The call ends: the apps are back, and the tray is its own size.
+    rerender(<Glass call={false} />);
+    act(() => {
+      changed();
+    });
+    expect(slots()).toHaveLength(before);
+    expect(taken().tray).toBe(1);
+    vi.unstubAllGlobals();
+  });
+
+  it("shows what the apps behind it want", async () => {
+    glassOf(400);
+    const { core, emitApps } = fakeCore(many);
+    render(<Apps core={core} edge="left" />);
+    await settle();
+    const more = () => screen.getByRole("button", { name: /^More apps/ });
+    expect(more().dataset.running).toBeUndefined();
+    act(() => {
+      emitApps(many.map((app, at) => (at === 15 ? { ...app, windows: open, attention: true } : app)));
+    });
+    expect(more().dataset.running).toBe("true");
+    expect(more().dataset.attention).toBe("true");
+    expect(more().dataset.active).toBeUndefined();
+    expect(moreLabel([{ ...notepad, active: true }, { ...notepad, attention: true }])).toBe(
+      "More apps, 2, one is in front, one wants attention",
+    );
+  });
+
+  it("isn't an app: it can't be dragged, and an app can't be moved behind it", async () => {
+    glassOf(400);
+    const { core } = fakeCore(many);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const apps = slots().length - 3;
+    const more = screen.getByRole("button", { name: /^More apps/ });
+    fireEvent.pointerDown(more, { button: 0, buttons: 1, pointerId: 1, clientX: 0, clientY: 0 });
+    fireEvent.pointerMove(more, { buttons: 1, pointerId: 1, clientX: 60, clientY: 0 });
+    expect(core.dragStarted).not.toHaveBeenCalled();
+    const last = screen.getByRole("button", { name: `App ${String(apps - 1)}, not running` });
+    last.focus();
+    fireEvent.keyDown(last, { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(core.dragApp).toHaveBeenLastCalledWith(`app${String(apps - 1)}`, { kind: "keyboard", to: apps - 1 });
+    expect(document.activeElement).toBe(last);
+  });
+
+  it("is reached by the arrow keys, and holds the menu of an app behind it", async () => {
+    glassOf(400);
+    const { core, emitKeys } = fakeCore(many);
+    render(<Apps core={core} edge="bottom" />);
+    await settle();
+    const more = screen.getByRole("button", { name: /^More apps/ });
+    screen.getByRole("button", { name: "Start" }).focus();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "End" });
+    expect(document.activeElement).toBe(more);
+    fireEvent.click(more, { detail: 0 });
+    expect(core.openMoreApps.mock.calls[0]?.[2]).toBe(true);
+    act(() => {
+      emitKeys({ appMenu: "app15" });
+    });
+    expect(core.openAppMenu.mock.calls[0]?.[0]).toBe("app15");
+  });
+
+  it("says its name after a rest", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      glassOf(400);
+      const { core } = fakeCore(many);
+      render(<Apps core={core} edge="bottom" />);
+      await settle();
+      fireEvent.pointerEnter(screen.getByRole("button", { name: /^More apps/ }));
+      act(() => {
+        vi.advanceTimersByTime(TOOLTIP_DWELL_MS);
+      });
+      expect(core.showTooltip.mock.calls.map(([key]) => key)).toEqual([MORE_TOOLTIP_KEY]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

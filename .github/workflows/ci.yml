@@ -9,7 +9,8 @@ name: CI
 # runners are the limit): the hour-long soaks and the probes go by hand
 # with memory, and the 5.5-hour runs with long_memory (docs/lanes.md), in
 # a queue of their own, so a landing never cancels them and never waits
-# behind them.
+# behind them. The update from an older build goes by hand too, with
+# update.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -27,6 +28,10 @@ on:
         default: false
       long_memory:
         description: "Also run every memory run, the 5.5-hour ones too (a build close to final)"
+        type: boolean
+        default: false
+      update:
+        description: "Also run a whole update from an older build (settings version steps, a release)"
         type: boolean
         default: false
 
@@ -681,6 +686,43 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  in-the-way:
+    name: The dock hides when a window is in the way (each case 20 times)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: Windows over the dock, off it, maximised and minimised
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   drag-soak:
     # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
     # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs
@@ -1066,6 +1108,75 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  update-path:
+    # One whole update, as a user has it: a build from 23 Dec 2026 (settings
+    # version 12) finds this one, installs it and keeps every setting; then
+    # an update that doesn't start, undone (update-path.ps1). The key is made
+    # for this run and the host is the runner itself: nothing of the owner's.
+    # By hand only, with `update`: it builds the app twice, about 90 minutes.
+    name: Update (an older build to this one with its settings, and back from one that doesn't start)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.update }}
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      OLDER: 41b6ace6ddc5d3d97317ccc666b91e5dbb38bf8f
+      KALEO_UPDATE_URL: https://localhost:8443/latest.json
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: A key for this run
+        shell: pwsh
+        run: |
+          $dir = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/update-build"
+          pnpm tauri signer generate --ci -p ci -w "$dir/ci.key" | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'no key' }
+          "KALEO_UPDATE_PUBLIC_KEY=$((Get-Content "$dir/ci.key.pub" -Raw).Trim())" >> $env:GITHUB_ENV
+      - name: The older build
+        shell: pwsh
+        run: |
+          git fetch --depth 1 origin $env:OLDER
+          git checkout --quiet $env:OLDER
+          pnpm install --frozen-lockfile
+          pnpm tauri build
+          if ($LASTEXITCODE -ne 0) { throw 'the older build failed' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/update-build/older" | Out-Null
+          Move-Item target/release/bundle/nsis/*-setup.exe "$env:RUNNER_TEMP/update-build/older/"
+          git checkout --quiet --force $env:GITHUB_SHA
+      - name: This build, numbered 98.0.0 so it is always the newer one
+        shell: pwsh
+        run: |
+          pnpm install --frozen-lockfile
+          node scripts/ci/set-version.mjs 98.0.0
+          pnpm tauri build
+          if ($LASTEXITCODE -ne 0) { throw 'this build failed' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/update-build/newer" | Out-Null
+          Move-Item target/release/bundle/nsis/*-setup.exe "$env:RUNNER_TEMP/update-build/newer/"
+          $newer = (Get-ChildItem "$env:RUNNER_TEMP/update-build/newer/*-setup.exe").FullName
+          pnpm tauri signer sign -f "$env:RUNNER_TEMP/update-build/ci.key" -p ci $newer | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'not signed' }
+      - name: Update, and go back from one that doesn't start
+        shell: pwsh
+        run: |
+          $built = "$env:RUNNER_TEMP/update-build"
+          ./scripts/ci/update-path.ps1 -Older (Get-ChildItem "$built/older/*-setup.exe").FullName -Newer (Get-ChildItem "$built/newer/*-setup.exe").FullName -Key "$built/ci.key" -KeyPassword ci -OutDir "$env:RUNNER_TEMP/update-path"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-path
+          path: ${{ runner.temp }}/update-path/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
 
   island-scope:
     # Whether the Island pointer job below has to run: always on `next` and
