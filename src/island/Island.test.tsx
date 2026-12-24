@@ -95,7 +95,7 @@ describe("Island", () => {
     render(<Island core={core()} fixedNow={NOW} fixedMusic={odd} />);
     const content = document.querySelector('.island-content[data-level="compact"][data-kind="music"]');
     expect(content?.textContent).toBe("Couldn’t be shown");
-    expect(document.querySelector('.island-content[data-level="compact"][data-kind="quiet"]')?.textContent).toMatch(/^Do Not Disturb/);
+    expect(document.querySelector('.island-content[data-level="compact"][data-kind="quiet"]')?.textContent).toMatch(/^Do not disturb/);
     error.mockRestore();
   });
 
@@ -347,7 +347,7 @@ describe("Island transients and Do Not Disturb", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
-    expect(shown().getByText("Do Not Disturb")).toBeTruthy();
+    expect(shown().getByText("Do not disturb")).toBeTruthy();
     expect(shown().getByText("Until you turn it off")).toBeTruthy();
   });
 

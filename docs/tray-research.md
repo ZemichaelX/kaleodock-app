@@ -168,3 +168,18 @@ as a step of its own with full exit-path tests.
 
 > Icons Windows keeps in its own overflow show here once you turn them on
 > in Windows Settings > Taskbar > Other system tray icons.
+
+## Windows 10: the "Windows taskbar" tile (stopgap)
+
+Windows 10 has no tray the dock can mirror yet, so with the taskbar hidden
+an app that lives only in the tray couldn't be reached (S1 on Windows 10).
+Until the mirror works there (lane 4, group 8), the dock shows one tile in
+place of other apps' icons wherever the Windows build is below 22000. The
+pointer on the tile brings the Windows taskbar up in front of the dock;
+it stays while the pointer is on the tile, on the taskbar or on its hidden
+icons, or while a menu is open, and goes 700 ms after the pointer is on
+none of them. Nothing runs while the taskbar is hidden; while it is held
+up the dock looks five times a second. Quit, crash and every other way out
+give the taskbar back as before. CI tries it on Windows 11 with the bench
+switch `windows-tray` (scripts/ci/windows-tray.ps1). The site says nothing
+about Windows 10 tray icons until the mirror is in.

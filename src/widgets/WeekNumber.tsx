@@ -5,6 +5,7 @@ import { localesOf } from "../tray/clock";
 import { asDate, dayOfYear, daysInYear, weekNumber, weekOf, weekYear, weeksInYear } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
 import { useToday } from "./useToday";
+import { dates } from "../zone/dates";
 
 interface WeekNumberProps {
   size: WidgetSize;
@@ -65,8 +66,8 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
   const [short, long] = useMemo(() => {
     const locales = localesOf(locale);
     return [
-      new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" }),
-      new Intl.DateTimeFormat(locales, { day: "numeric", month: "long" }),
+      dates(locales, { day: "numeric", month: "short" }),
+      dates(locales, { day: "numeric", month: "long" }),
     ];
   }, [locale]);
   const days = weekOf(day, rule);

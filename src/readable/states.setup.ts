@@ -10,7 +10,8 @@ import { afterEach, beforeEach, expect, vi } from "vitest";
 export interface State {
   kind: string | null;
   component: string | null;
-  place: "S" | "M" | "L" | "dock" | "popup";
+  /** A "page" is a whole window of the app: only scripts/forced.mjs draws those. */
+  place: "S" | "M" | "L" | "dock" | "popup" | "page";
   html: string;
   /** A popup's own classes. */
   root?: string;
@@ -36,6 +37,12 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "shelf/shelf": ["panel", "shelf-flyout", "and more"],
   "tray/HiddenIcons": ["panel", "cc cc-hidden"],
 };
+
+/** The windows with no popup or widget of their own: the dock, the Island, the toast, the license window and the rest of Settings. */
+const PAGES = /src\/(?:(?:dock|island|license|moments|privacy|scenes|switcher|wallpapers)\/(?!DockWidgets)\w+|notifications\/notifications)(?:\.core)?\.test/;
+
+/** These are drawn in a page of Settings. */
+const IN_SETTINGS = /src\/(?:moments|scenes|wallpapers)\//;
 
 interface Fiber {
   return: Fiber | null;
@@ -88,8 +95,17 @@ function lookAtPopups() {
   for (const { innerHTML: html } of document.querySelectorAll("body > div")) if (html) add({ kind, component: null, place: "popup", html, root });
 }
 
+function lookAtPages(): boolean {
+  const path = expect.getState().testPath?.replaceAll("\\", "/") ?? "";
+  if (!PAGES.test(path)) return false;
+  const component = /src\/(.+?)(?:\.core)?\.test/.exec(path)?.[1] ?? null;
+  for (const { innerHTML: html } of document.querySelectorAll("body > div")) if (html) add({ kind: null, component, place: "page", html, ...(IN_SETTINGS.test(path) && { root: "kd-set" }) });
+  return !path.includes("/notifications/");
+}
+
 function look() {
   lookAtPopups();
+  if (lookAtPages()) return;
   for (const element of document.querySelectorAll<HTMLElement>("[data-size]")) {
     const place = element.dataset.size;
     if ((place !== "S" && place !== "M" && place !== "L") || element.parentElement?.closest("[data-size]")) continue;

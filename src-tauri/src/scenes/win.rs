@@ -527,6 +527,12 @@ pub fn heard_quiet(quiet: QuietView) {
     ask(heard.ask);
 }
 
+/// Windows' Do Not Disturb is there for the first time, on or off: until
+/// now it was Kaleo's own quiet (KD-200).
+pub fn quiet_reached(windows_on: bool) {
+    with(|now| now.quiet.reached(windows_on));
+}
+
 /// The Smart moment that turned Do Not Disturb on is over. Whether the
 /// Scene that is on wants it too: then it stays on, and is the Scene's.
 pub fn take_over_quiet() -> bool {

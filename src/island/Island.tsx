@@ -683,7 +683,7 @@ export function islandLabel(
   }
   if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
   if (kind === "done") return `Timer done, ${String(more.done ?? 0)} min`;
-  if (kind === "quiet") return "Do Not Disturb, on until you turn it off";
+  if (kind === "quiet") return "Do not disturb, on until you turn it off";
   if (kind === "event" && more.event) return `Next event, ${more.event.title}, ${(more.caption ?? "").toLowerCase()}`;
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";

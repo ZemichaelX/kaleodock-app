@@ -7,11 +7,12 @@ import { AppIcon } from "../widgets/local/AppIcon";
 import { Glyph } from "../widgets/local/Glyph";
 import { Chip, Head, TextButton } from "../widgets/local/parts";
 import { useToday } from "../widgets/useToday";
+import { dates } from "../zone/dates";
 import { SOURCE_ICON } from "./types";
 import type { WidgetRow, WidgetView } from "./types";
 import { useNotifications } from "./widgetCore";
 import type { NotificationsCore } from "./widgetCore";
-import "./widget.css";
+import "../widgets/styles.css";
 
 // The Notifications widget (Figma "Notifications" 332:37556): the
 // notifications that wait, in one calm list. S is the count and which
@@ -46,7 +47,7 @@ const NAMED = 3;
 /** "21:24" for one of today's, "12 Dec" for an older one, the user's way. */
 export function timeWords(calendar: Clock): (atMs: number, today: Day) => string {
   const time = shortTimeFormatter({ locale: calendar.locale, hour12: calendar.hour12, seconds: false });
-  const day = new Intl.DateTimeFormat(localesOf(calendar.locale), { day: "numeric", month: "short" });
+  const day = dates(localesOf(calendar.locale), { day: "numeric", month: "short" });
   return (atMs, today) => {
     const at = new Date(atMs);
     const same = at.getFullYear() === today.year && at.getMonth() === today.month && at.getDate() === today.date;

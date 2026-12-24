@@ -9,6 +9,8 @@ import type { CitySearch } from "./spots";
 export interface Ring {
   /** Date.now() milliseconds. */
   at: number;
+  /** What the clock on the wall shows then (zone/moments.ts), for one that goes by that: the core follows the PC into another zone. */
+  wall?: number | null;
   /** Which of the widget's alarms, so each is missed once; none for a timer. */
   id?: number;
   alarm: boolean;
@@ -726,8 +728,8 @@ export interface LocalCore {
   };
   /** When Do not disturb began and ends; null inside when it has no end. */
   readQuietUntil?: () => Promise<{ until: Stretch | null } | null>;
-  /** Do not disturb until `to`. */
-  setQuietUntil?: (to: number) => void;
+  /** Do not disturb until `to`; `wall` is what the clock shows then, for an end that goes by the clock, like the morning. */
+  setQuietUntil?: (to: number, wall?: number) => void;
   /** The calendar Next event reads. */
   agenda?: {
     read: () => Promise<AgendaView | null>;

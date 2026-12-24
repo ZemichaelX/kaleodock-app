@@ -101,7 +101,7 @@ export function BreathWidget({ size, breath: fixed, session: fixedSession, now: 
       </Head>
       <span className="kl-body kl-breath-l">
         {circle(120)}
-        <span className="kl-stack kl-gap-8">
+        <span className="kl-stack">
           {word("kd-w-display-s", COUNT[minutes])}
           <span className="kd-w-label">{session ? left : `${String(IN)} seconds in, ${String(OUT)} out`}</span>
         </span>

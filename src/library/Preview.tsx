@@ -4,7 +4,7 @@ import { DockWidgets } from "../dock/DockWidgets";
 import { put } from "../widgets/local/saved";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import "../tray/Tray.css";
-import "../widgets/widgets.css";
+import "../widgets/styles.css";
 import type { LibraryCore, LibraryWidget, Place } from "./core";
 import { PREVIEW_ID, sampleCore, sampleDock } from "./sample";
 

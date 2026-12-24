@@ -13,9 +13,9 @@ import {
   settle,
 } from "../widgets/focus";
 import {
-  alarmStore,
   comingRings,
   ringingNow,
+  useAlarms,
 } from "../widgets/local/alarms";
 import { STAND_EVERY, breakStore } from "../widgets/local/breaks";
 import { eveningStore, nightsOf } from "../widgets/local/evening";
@@ -99,10 +99,10 @@ function FocusLive({ id, children }: LiveProps) {
 }
 
 function AlarmLive({ id, calendar, doing, children }: LiveProps) {
-  const [alarms] = useStore(alarmStore, id, undefined);
   // The widgets' page may be let go, so this one keeps the answer as well.
   useAnswers(id, doing.alarm);
   const now = useTick("minute", undefined);
+  const [alarms] = useAlarms(id, now);
   if (ringingNow(alarms, now)) return children({ text: "ringing", rings: true });
   const next = comingRings(alarms, now)[0];
   return children({ text: next ? `next at ${timeText(calendar, next.at)}` : null });

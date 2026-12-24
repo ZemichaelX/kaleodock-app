@@ -27,6 +27,7 @@ import {
   tauriSolid,
   tauriTray,
   tauriWidgetsCore,
+  tauriZone,
 } from "./ipc/core";
 import { matchSaved, sendSaved } from "./widgets/local/saved";
 import { Menu } from "./menu/Menu";
@@ -35,9 +36,11 @@ import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
+import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so
 // the dock's page doesn't carry it: Settings, the license window and the
@@ -144,15 +147,20 @@ if (dock) void matchSaved(tauriSaved).catch(() => undefined);
 
 function render() {
   const root = document.getElementById("root");
-  if (root) {
-    createRoot(root).render(
+  if (!root) return;
+  const page = createRoot(root);
+  const draw = () => {
+    page.render(
       <StrictMode>
         <PageGuard what="page">
           <Suspense fallback={null}>{surface()}</Suspense>
         </PageGuard>
       </StrictMode>,
     );
-  }
+  };
+  draw();
+  // Every time on it is written anew once the PC's clock or zone is set.
+  void followZone(tauriZone, draw);
 }
 
 // Solid or glass, which glass, and which Scene is on, are known before the

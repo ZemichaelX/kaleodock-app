@@ -651,7 +651,7 @@ fn quiet(command: &mut Command) -> &mut Command {
 fn start(program: &Path, patience: Patience) -> io::Result<Child> {
     let until = Instant::now() + patience.files;
     loop {
-        match quiet(&mut Command::new(program)).spawn() {
+        match quiet(Command::new(program).arg(crate::starting::AFTER_UPDATE_ARG)).spawn() {
             Err(_) if Instant::now() < until => std::thread::sleep(patience.look),
             done => return done,
         }

@@ -191,7 +191,7 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
           {name("from", from, `From, ${from.label}`)}
           <span className="kl-typed">
             {field(`kd-w-display-${fitted(now.text, 220, "xl") ?? "s"}`)}
-            <span className="kd-w-title">{from.symbol}</span>
+            <span className="kd-w-title kl-quiet">{from.symbol}</span>
           </span>
         </span>
         <span className="kl-centre">{swapButton}</span>
@@ -201,7 +201,7 @@ export function UnitConverterWidget({ id, size, calendar, takeKeyboard, converte
             <span className={`kl-result kd-w-display-${fitted(shown, 220, "xl") ?? "s"}`} aria-live="polite">
               {shown}
             </span>
-            <span className="kd-w-title">{to.symbol}</span>
+            <span className="kd-w-title kl-quiet">{to.symbol}</span>
           </span>
         </span>
       </span>

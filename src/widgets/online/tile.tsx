@@ -89,8 +89,9 @@ export function useGithub(core: GithubCore): { on: boolean; instead: Parameters<
         <>
           <GithubLogo size={20} />
           <span className="dock-w-label">{account === null ? "" : (code ?? "Connect")}</span>
-          {/* "WDJB-MJHT" breaks after its hyphen, to be read whole. */}
-          {account && <Small forms={code ? [code.replace("-", "-\u200b")] : ["Connect", "Sign in"]} />}
+          {/* "WDJB-MJHT" breaks after its hyphen, to be read whole; one with wide
+              letters does without it. */}
+          {account && <Small forms={code ? [code.replace("-", "-\u200b"), code.replace("-", "\u200b"), "Code"] : ["Connect", "Sign in"]} />}
         </>
       ),
     },

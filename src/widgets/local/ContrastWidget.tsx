@@ -176,7 +176,7 @@ export function ContrastWidget({ id, size, core, pairs: fixed }: ContrastWidgetP
             >
               <span className="kl-graded">
                 <span className="kl-swatch kl-swatch-pair" style={{ background: `linear-gradient(135deg, ${pair.text.hex} 50%, ${pair.back.hex} 50%)` }} />
-                <span className="kd-w-label kl-one">{pairName(pair)}</span>
+                <span className="kd-w-label kl-ink kl-one">{pairName(pair)}</span>
               </span>
               <span className="kl-graded">
                 <span className="kd-w-title">{`${ratioText(each)}:1`}</span>
