@@ -559,6 +559,30 @@ if (-not $Stall) {
         }
     }
 
+    # The same garbage at Quit: taskbar first, then this, within two seconds.
+    Record 'Do Not Disturb: Quit while Windows says garbage puts Kaleo''s own on back in time' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says Kaleo''s own' 5000 { (Get-QuietOrigin) -eq 'auto' }
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $at = Get-LogLength
+            Stop-Dock $script:BenchDock $run.Process
+            $said = Read-LogSince $at
+            Assert ($said -match 'quiet: the user''s Do Not Disturb setting is back') 'Quit itself should have put it back, within its two seconds'
+            Assert ([KaleoCi.Quiet]::Get() -eq $Off) "Windows should have the user's off (has $([KaleoCi.Quiet]::Get()))"
+            Assert (Test-TaskbarVisible) 'the taskbar should be back'
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
+    }
+
     Record 'Do Not Disturb: when the watchdog dies too, the next start keeps a switch by hand' {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock

@@ -71,6 +71,10 @@ const PROFILES: [&str; 3] = [
 const GARBLED_TRIES: u32 = 3;
 pub const GARBLED_WAIT: Duration = Duration::from_secs(1);
 
+/// The same for a put-back. It reads twice, and Quit waits two seconds for
+/// all of it, so both reads together have to stay well under that.
+const GARBLED_WAIT_LEAVING: Duration = Duration::from_millis(150);
+
 /// The profile as Windows says it (`ask`), or as it saved it (`saved`)
 /// while it only says garbage. Windows' object can keep answering with a
 /// few stray characters until the setting is switched in Windows again (CI
@@ -670,6 +674,17 @@ impl QuietCall {
     #[must_use]
     pub fn is_restore(self) -> bool {
         matches!(self, Self::Restore | Self::RestoreAfterEnd)
+    }
+
+    /// How long this call waits before it asks a garbling Windows again
+    /// ([`ask_or_saved`]).
+    #[must_use]
+    pub fn garbled_wait(self) -> Duration {
+        if self.is_restore() {
+            GARBLED_WAIT_LEAVING
+        } else {
+            GARBLED_WAIT
+        }
     }
 
     /// The call a command line names, if any.
@@ -1322,6 +1337,50 @@ mod tests {
             |_| (),
         );
         assert!(matches!(away, Err(QuietError::Unavailable(_))));
+        Ok(())
+    }
+
+    /// Windows takes a switch, saves it, and says garbage for it.
+    struct Garbling {
+        saved: FakeHours,
+        wait: Duration,
+        waited: Cell<Duration>,
+    }
+
+    impl QuietHours for Garbling {
+        fn profile(&self) -> Result<String, QuietError> {
+            ask_or_saved(
+                || Ok(vec![0x3f2d, 0x36db]),
+                || Some(self.saved.now()),
+                || self.waited.set(self.waited.get() + self.wait),
+                |_| (),
+            )
+        }
+        fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+            self.saved.set_profile(profile)
+        }
+    }
+
+    #[test]
+    fn a_put_back_while_windows_garbles_stays_under_quit_s_two_seconds() -> TestResult {
+        for call in [QuietCall::Restore, QuietCall::RestoreAfterEnd] {
+            let (_dir, journal) = store()?;
+            journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+            let hours = Garbling {
+                saved: FakeHours::new(PRIORITY_ONLY),
+                wait: call.garbled_wait(),
+                waited: Cell::new(Duration::ZERO),
+            };
+            let answer = QuietAnswer::of(&QuietGuard::new(&hours, journal.clone()), call);
+            assert_eq!(answer.restored, Some(QuietRestore::Restored { on: false }));
+            assert_eq!(hours.saved.now(), UNRESTRICTED);
+            assert_eq!(journal.read(), QuietRead::Missing);
+            // The rest of the two seconds is for Windows' own answers.
+            let waited = hours.waited.get();
+            assert!(waited <= Duration::from_secs(1), "{call:?}: {waited:?}");
+        }
+        // With no exit waiting, Windows gets its time.
+        assert_eq!(QuietCall::Read.garbled_wait(), GARBLED_WAIT);
         Ok(())
     }
 

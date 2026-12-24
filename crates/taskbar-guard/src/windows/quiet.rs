@@ -15,7 +15,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, PCWSTR, PWSTR, interface, w};
 
-use crate::quiet::{GARBLED_WAIT, QuietError, QuietHours, ask_or_saved, saved_profile};
+use crate::quiet::{QuietError, QuietHours, ask_or_saved, saved_profile};
 
 /// The shell's quiet-hours settings class.
 const CLSID_QUIET_HOURS_SETTINGS: GUID = GUID::from_u128(0xf533_21fa_34f8_4b7f_b9a3_3618_77cb_94cf);
@@ -114,16 +114,14 @@ fn settings() -> Result<IQuietHoursSettings, QuietError> {
 pub struct ShellQuietHours {
     /// Hears what Windows said when it wasn't a profile's name.
     pub garbled: fn(&QuietError),
+    /// How long it waits before it asks Windows again after that
+    /// ([`crate::quiet::QuietCall::garbled_wait`]).
+    pub wait: Duration,
 }
 
 impl QuietHours for ShellQuietHours {
     fn profile(&self) -> Result<String, QuietError> {
-        ask_or_saved(
-            ask,
-            saved,
-            || std::thread::sleep(GARBLED_WAIT),
-            self.garbled,
-        )
+        ask_or_saved(ask, saved, || std::thread::sleep(self.wait), self.garbled)
     }
 
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
