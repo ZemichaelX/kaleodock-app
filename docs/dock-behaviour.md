@@ -357,7 +357,9 @@ Notes, row by row:
   opens its menu. On the Island Enter opens the panel. Esc gives the
   keyboard back to the window that had it, from everything on the dock,
   the Island and a widget. F6 is Kaleo's only while the keyboard is on the
-  dock, the Island or a widget: no other app loses the key.
+  dock, the Island or a widget: no other app loses the key. Whether Shift is
+  down is read from the keyboard as F6 goes down, not from the page, which
+  can miss it while the keyboard is moving.
 - Tab goes through the controls of the part that has the keyboard and
   stays at the last one (at the first with Shift+Tab); F6 is the way on.
   The keyboard is never on nothing: when what had it goes, it moves to

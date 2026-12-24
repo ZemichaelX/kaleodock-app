@@ -26,9 +26,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
-    LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
-    SetTimer, SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, KillTimer, LLKHF_EXTENDED, LLKHF_INJECTED, LLKHF_UP, MSG,
+    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_QUIT,
 };
 
 use crate::alt_tab::{ANSWER_WITHIN, AltKeys, AltVerdict, SwitchKey};
@@ -39,18 +40,26 @@ const OURS: usize = 0x4B44_4B59; // "KDKY"
 /// How long installing may take before the dock goes on without it.
 const INSTALL_WAIT: Duration = Duration::from_secs(2);
 const VK_TAB: u16 = 0x09;
+const VK_F6: u32 = 0x75;
 /// Asked this long after a key went in, the hook has likely been passed
 /// over: Windows waits a few hundred milliseconds for a low-level hook,
 /// then hands the key on as if the hook had let it by.
 const LATE_MS: u32 = 200;
 
 /// What the hook hands on: a taskbar shortcut, a key for Kaleo's Alt+Tab
-/// switcher, or that the Windows key was pressed alone (Start opens).
+/// switcher, that the Windows key was pressed alone (Start opens), or that
+/// F6 is on its way to the window in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pressed {
     Shortcut(Shortcut),
     Switch(SwitchKey),
     WindowsKey,
+    /// F6 went down with Shift (`back`) or without, `front` being the window
+    /// in front, one of the app's own. Told before the window has the key.
+    F6 {
+        back: bool,
+        front: isize,
+    },
 }
 
 type OnPress = Box<dyn Fn(Pressed)>;
@@ -346,17 +355,26 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             // Behind a swapped release still on its way: sent again so it
             // lands after it (never for more than HANDOVER_LIMIT).
             let mut handover = HANDOVER.with(Cell::get);
-            let hold = handover.key(Instant::now());
-            if hold == Hold::SendAgain {
+            let now = Instant::now();
+            if handover.key(now) == Hold::SendAgain {
                 if send_again(event) {
+                    handover.sent_again(event.vkCode, up, now);
                     HANDOVER.with(|cell| cell.set(handover));
                     return LRESULT(1);
                 }
                 handover.give_up();
             }
+            handover.passed(event.vkCode);
             HANDOVER.with(|cell| cell.set(handover));
             if let Some(result) = alt_tab(event.vkCode, up) {
                 return result;
+            }
+            if event.vkCode == VK_F6
+                && !up
+                && let Some(front) = own_in_front()
+            {
+                let back = handover.shift(now, held().shift);
+                press(Pressed::F6 { back, front });
             }
             let mut keys = KEYS.with(Cell::get);
             let verdict = keys.key(event.vkCode, up, held);
@@ -387,6 +405,16 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
     }
     // SAFETY: hands the event on unchanged.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// The window in front, if it is one of the app's own.
+fn own_in_front() -> Option<isize> {
+    let mut process = 0;
+    // SAFETY: plain query; a null or stale window leaves `process` at 0.
+    let front = unsafe { GetForegroundWindow() };
+    // SAFETY: `process` is a valid out-pointer.
+    unsafe { GetWindowThreadProcessId(front, Some(&raw mut process)) };
+    (process == std::process::id()).then_some(front.0 as isize)
 }
 
 /// Hands `pressed` on (it posts it elsewhere and returns at once).

@@ -20,6 +20,9 @@ pub const MASK_KEY: u16 = 0xE8;
 
 const VK_LWIN: u32 = 0x5B;
 const VK_RWIN: u32 = 0x5C;
+const VK_SHIFT: u32 = 0x10;
+const VK_LSHIFT: u32 = 0xA0;
+const VK_RSHIFT: u32 = 0xA1;
 const VK_0: u32 = 0x30;
 const VK_9: u32 = 0x39;
 const VK_B: u32 = 0x42;
@@ -257,6 +260,10 @@ fn shortcut(vk: u32, held: Held) -> Option<Shortcut> {
     }
 }
 
+const fn is_shift(vk: u32) -> bool {
+    matches!(vk, VK_SHIFT | VK_LSHIFT | VK_RSHIFT)
+}
+
 /// The longest the hook ever holds back the user's keys while the Windows
 /// key's release it swapped for its own (the mask, then the release) is on
 /// its way.
@@ -272,6 +279,9 @@ pub const HANDOVER_LIMIT: Duration = Duration::from_millis(50);
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Handover {
     since: Option<Instant>,
+    /// Shift was sent again, pressed or let go, and hasn't come back yet:
+    /// when, and whether it is down once it has.
+    shift: Option<(Instant, bool)>,
 }
 
 /// What to do with a key while a release is on its way.
@@ -303,6 +313,31 @@ impl Handover {
                 Hold::Pass
             }
             None => Hold::Pass,
+        }
+    }
+
+    /// Key `vk` was sent again at `now`.
+    pub fn sent_again(&mut self, vk: u32, up: bool, now: Instant) {
+        if is_shift(vk) {
+            self.shift = Some((now, !up));
+        }
+    }
+
+    /// Key `vk` went on to Windows.
+    pub fn passed(&mut self, vk: u32) {
+        if is_shift(vk) {
+            self.shift = None;
+        }
+    }
+
+    /// Whether the user has Shift down at `now`, which `windows` answers
+    /// but for a Shift that is still on its way: a key the user pressed
+    /// after it can get here first.
+    #[must_use]
+    pub fn shift(self, now: Instant, windows: bool) -> bool {
+        match self.shift {
+            Some((at, down)) if now.saturating_duration_since(at) < HANDOVER_LIMIT => down,
+            _ => windows,
         }
     }
 
@@ -340,6 +375,32 @@ mod tests {
         assert_eq!(handover.key(start + HANDOVER_LIMIT), Hold::Pass);
         // And it stays let go, even if the release never arrives.
         assert_eq!(handover.key(start + HANDOVER_LIMIT / 2), Hold::Pass);
+    }
+
+    #[test]
+    fn a_shift_sent_again_counts_from_when_the_user_pressed_it() {
+        const F6: u32 = 0x75;
+        let start = Instant::now();
+        let ms = |ms| start + Duration::from_millis(ms);
+        let mut handover = Handover::default();
+        handover.sent(start);
+        assert_eq!(handover.key(ms(1)), Hold::SendAgain);
+        handover.sent_again(0xA0, false, ms(1));
+        // The release came back, then F6, and Shift is still behind it.
+        handover.arrived();
+        assert_eq!(handover.key(ms(2)), Hold::Pass);
+        assert!(handover.shift(ms(2), false));
+        handover.passed(F6);
+        assert!(handover.shift(ms(3), false));
+        // It came back: from now on Windows knows.
+        handover.passed(0xA0);
+        assert!(!handover.shift(ms(4), false));
+        assert!(handover.shift(ms(4), true));
+        // Let go, and that is on its way.
+        handover.sent_again(0xA0, true, ms(5));
+        assert!(!handover.shift(ms(6), true));
+        // Lost: Windows' word again.
+        assert!(handover.shift(ms(5) + HANDOVER_LIMIT, true));
     }
 
     #[test]

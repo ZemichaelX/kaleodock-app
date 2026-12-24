@@ -23,9 +23,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use kaleo_core::keys_route::{self, Out, Place};
+use kaleo_core::keys_route::{self, Out, Place, Presses};
 use kaleo_core::shortcuts::{AppKeys, Shortcut};
 use kaleo_core::win::shortcut_keys::{self, KeyHook, Pressed};
 use tauri::{AppHandle, Manager};
@@ -180,6 +180,7 @@ pub fn take_keys(app: &AppHandle) {
             // Start opens: a hidden dock comes in, as the taskbar does
             // (Figma, "Auto-hide - motion and rules": Reveal).
             Pressed::WindowsKey => dock::shortcut(),
+            Pressed::F6 { back, front } => f6_pressed(&app, back, front),
         });
     });
     if keys.is_some() {
@@ -302,10 +303,37 @@ fn dock_in_front(app: &AppHandle) -> bool {
     unsafe { GetForegroundWindow() == hwnd }
 }
 
-/// F6 at `from` (Shift+F6: `back`): the keyboard goes on to the next of the
-/// dock, the Island and the widgets. Nothing comes to the front for it.
-/// Main thread.
-pub fn keys_on(app: &AppHandle, from: Place, back: bool) {
+/// The F6 presses on their way to a page, for [`keys_on`].
+static F6: Mutex<Option<Presses>> = Mutex::new(None);
+
+/// The hook saw F6 go down with `front` in front. Noted if that is one of
+/// the windows whose pages answer it ([`keys_on`]); Settings has none of it.
+fn f6_pressed(app: &AppHandle, back: bool, front: isize) {
+    let answers = [dock::LABEL, crate::island::LABEL, crate::widgets::LABEL];
+    let window = |label: &&str| app.get_webview_window(label)?.hwnd().ok();
+    if answers
+        .iter()
+        .filter_map(window)
+        .any(|hwnd| hwnd.0 as isize == front)
+    {
+        presses(|presses| presses.pressed(Instant::now(), back));
+    }
+}
+
+fn presses<T>(ask: impl FnOnce(&mut Presses) -> T) -> T {
+    let mut presses = F6.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    ask(presses.get_or_insert_default())
+}
+
+/// F6 at `from`: the keyboard goes on to the next of the dock, the Island
+/// and the widgets, or back with Shift. The hook says whether Shift was
+/// down when F6 was pressed; `page` is what the page took it for. Nothing
+/// comes to the front for it. Main thread.
+pub fn keys_on(app: &AppHandle, from: Place, page: bool) {
+    let back = presses(|presses| presses.answered(Instant::now(), page));
+    if back != page {
+        info!(back, page, "shortcuts: the page had Shift wrong at F6");
+    }
     let mut out = Out {
         island: crate::island::in_sight(),
         widgets: crate::widgets::in_reading_order(),
