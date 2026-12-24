@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../design/Icon";
-import { loadRepo } from "./builds";
+import { Fit } from "../../dock/Small";
+import { brief } from "../../dock/brief";
+import { CHECK_SHORT, loadRepo } from "./builds";
 import { useOnline } from "./core";
 import { CHECK_WORDS, CheckMark, useChecks } from "./github";
 import { GithubLogo } from "./logos";
@@ -75,7 +77,7 @@ export function ChecksTile({ id, core: { github }, frame }: TileProps) {
         {run && (
           <>
             <CheckMark check={run.check} label={false} />
-            <span className="dock-w-figure kd-on-dock-word">{CHECK_WORDS[run.check]}</span>
+            <Fit className="kd-on-dock-word" figure={CHECK_WORDS[run.check]} short={[CHECK_SHORT[run.check]]} />
           </>
         )}
       </>
@@ -92,7 +94,7 @@ export function StarsTile({ core: { github }, frame }: TileProps) {
     children: (
       <>
         <Icon name="star" size={20} />
-        {first && <Figure value={number(first.count)} />}
+        {first && <Figure value={number(first.count)} short={brief(first.count, [])} />}
       </>
     ),
   });

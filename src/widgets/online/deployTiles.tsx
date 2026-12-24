@@ -1,10 +1,21 @@
 import type { ReactNode } from "react";
+import { Fit, Small } from "../../dock/Small";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { Account } from "./Connect";
 import { busy, netlifyWords, settled, stageTone, stageWords, useDeploys } from "./deploys";
 import type { Deploy, DeploysCore } from "./deploys";
 import { NetlifyLogo, VercelLogo } from "./logos";
 import type { Frame, TileProps } from "./tile";
+
+/** A deploy's stage on a small tile, for the words that have no room there. */
+const SHORT: Record<Deploy["stage"], string> = {
+  waiting: "Wait",
+  building: "Build",
+  deploying: "Deploy",
+  ready: "Live",
+  failed: "Fail",
+  stopped: "Ended",
+};
 
 /** How the site stands. The dot goes amber while a new deploy is on its way; a press opens the site. */
 function DeployTile({
@@ -43,6 +54,7 @@ function DeployTile({
           <span className="dock-w-label">
             {account === null ? "" : waiting ? "In your browser" : connect ? "Connect" : "Add token"}
           </span>
+          {account && <Small forms={waiting ? ["Browser", "Open"] : connect ? ["Connect", "Sign in"] : ["Add token"]} />}
         </>
       ),
     });
@@ -66,11 +78,14 @@ function DeployTile({
         {logo}
         {about && dot ? (
           <>
-            <span className="dock-w-figure">{wordOf(about)}</span>
+            <Fit figure={wordOf(about)} short={[SHORT[about.stage]]} />
             <span className="kd-on-stage" data-tone={stageTone(dot)} />
           </>
         ) : (
-          <span className="dock-w-label">{reading?.health === "missing" ? "No access" : reading?.value ? "No deploys" : "Deploys"}</span>
+          <>
+            <span className="dock-w-label">{reading?.health === "missing" ? "No access" : reading?.value ? "No deploys" : "Deploys"}</span>
+            <Small forms={reading?.health === "missing" ? ["No access"] : reading?.value ? ["No deploys", "None"] : ["Deploys", "Site"]} />
+          </>
         )}
       </>
     ),

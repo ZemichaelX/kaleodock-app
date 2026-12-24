@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
+import { Small } from "../../dock/Small";
 import { localesOf } from "../../tray/clock";
 import { NOTHING_SAVED, isSaved, since, useFeeds } from "./feeds";
 import { useKept } from "./keep";
@@ -27,7 +28,13 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
   const now = useMinute(fixed);
   const locales = useMemo(() => localesOf(calendar.locale), [calendar.locale]);
   const [first] = stories;
-  if (!first) return frame({ label: "Headlines", children: <Icon name="news" size={20} /> });
+  if (!first) return frame({ label: "Headlines", children: (
+      <>
+        <Icon name="news" size={20} />
+        <Small forms={["News"]} />
+      </>
+    ),
+  });
   return frame({
     label: `Top story: ${first.title}, ${first.source}`,
     onPress: () => {
@@ -38,6 +45,7 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
         <Icon name="news" size={20} />
         <span className="dock-w-label kd-on-ink kd-on-dock-story">{first.title}</span>
         {first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
+        <Small forms={[first.source, "News"]} />
       </>
     ),
   });

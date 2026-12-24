@@ -1,6 +1,6 @@
 // What every online tile in the dock is given, and draws with.
 import type { ReactNode } from "react";
-import { useFigure } from "../../dock/side";
+import { Fit, Small } from "../../dock/Small";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
@@ -20,11 +20,11 @@ export interface TileProps {
   now?: number | undefined;
 }
 
-export function Figure({ value, unit }: { value: string; unit?: string }) {
-  const text = useFigure(value);
+/** A tile's figure and its unit. A small tile leaves the unit out, and writes the first of `short` that fits when the figure doesn't. */
+export function Figure({ value, unit, short }: { value: string; unit?: string; short?: readonly string[] }) {
   return (
     <>
-      <span className="dock-w-figure">{text}</span>
+      <Fit figure={value} short={short} />
       {unit && <span className="dock-w-label">{unit}</span>}
     </>
   );
@@ -46,6 +46,8 @@ export function useGithub(core: GithubCore): { on: boolean; instead: Parameters<
         <>
           <GithubLogo size={20} />
           <span className="dock-w-label">{account === null ? "" : (code ?? "Connect")}</span>
+          {/* "WDJB-MJHT" breaks after its hyphen, to be read whole. */}
+          {account && <Small forms={code ? [code.replace("-", "-\u200b")] : ["Connect", "Sign in"]} />}
         </>
       ),
     },
