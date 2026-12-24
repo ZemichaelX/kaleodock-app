@@ -19,10 +19,13 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
 namespace KaleoCi {
+// The two texts stay pointers: they are Explorer's (or the proxy's) to
+// free. Taken as strings by reference, .NET frees them a second time on
+// the way back, and the process dies without a word (run 51523714079).
 [StructLayout(LayoutKind.Sequential)]
 public struct NOTIFYITEM {
-    [MarshalAs(UnmanagedType.LPWStr)] public string Exe;
-    [MarshalAs(UnmanagedType.LPWStr)] public string Tip;
+    public IntPtr Exe;
+    public IntPtr Tip;
     public IntPtr Icon;
     public IntPtr Window;
     public uint Preference;
@@ -31,14 +34,14 @@ public struct NOTIFYITEM {
 }
 [ComImport, Guid("D782CCBA-AFB0-43F1-94DB-FDA3779EACCB"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface INotificationCB {
-    [PreserveSig] int Notify(uint what, ref NOTIFYITEM item);
+    [PreserveSig] int Notify(uint what, IntPtr item);
 }
 // As Windows 8 and later have it.
 [ComImport, Guid("D133CE13-3537-48BA-93A7-AFCD5D2053B4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface ITrayNotify {
     [PreserveSig] int RegisterCallback([MarshalAs(UnmanagedType.Interface)] INotificationCB callback, out uint handle);
     [PreserveSig] int UnregisterCallback(ref uint handle);
-    [PreserveSig] int SetPreference(ref NOTIFYITEM item);
+    [PreserveSig] int SetPreference(IntPtr item);
     [PreserveSig] int EnableAutoTray(int enabled);
     [PreserveSig] int DoAction(int enabled);
 }
@@ -49,12 +52,16 @@ public class TrayListener : INotificationCB {
     public IntPtr IconOf = IntPtr.Zero;
     readonly string tip;
     public TrayListener(string tip) { this.tip = tip; }
-    public int Notify(uint what, ref NOTIFYITEM item) {
+    public int Notify(uint what, IntPtr given) {
+        if (given == IntPtr.Zero) { lock (Lines) Lines.Add("    event " + what + ": no icon given"); return 0; }
+        var item = (NOTIFYITEM)Marshal.PtrToStructure(given, typeof(NOTIFYITEM));
+        string tip = item.Tip != IntPtr.Zero ? Marshal.PtrToStringUni(item.Tip) : "";
+        string exe = item.Exe != IntPtr.Zero ? Marshal.PtrToStringUni(item.Exe) : "";
         uint pid = 0;
         if (item.Window != IntPtr.Zero) GetWindowThreadProcessId(item.Window, out pid);
-        bool mine = item.Tip != null && item.Tip.StartsWith("Kaleo test", StringComparison.Ordinal);
+        bool mine = tip.StartsWith("Kaleo test", StringComparison.Ordinal);
         if (mine) IconOf = item.Icon;
-        lock (Lines) Lines.Add((mine ? "  * " : "    ") + "event " + what + ": '" + (item.Tip ?? "").Replace("\n", " / ") + "' program '" + item.Exe + "' picture "
+        lock (Lines) Lines.Add((mine ? "  * " : "    ") + "event " + what + ": '" + tip.Replace("\n", " / ") + "' program '" + exe + "' picture "
             + (item.Icon != IntPtr.Zero ? "yes" : "no") + ", window " + (item.Window != IntPtr.Zero ? (IsWindow(item.Window) ? "alive, process " + pid : "gone") : "none")
             + ", preference " + item.Preference + ", id " + item.Id + ", item " + item.Item);
         return 0;

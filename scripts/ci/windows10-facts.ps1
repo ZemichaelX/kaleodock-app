@@ -109,6 +109,7 @@ try {
     try {
         & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $tip -Log $log 2>&1 |
             ForEach-Object { Say "$_" }
+        if ($LASTEXITCODE) { Say ("- Explorer's tray interface: the script ended with 0x{0:X8}" -f $LASTEXITCODE) }
     } catch { Say "- Explorer's tray interface not read: $_" }
 } catch {
     Say "- not read: $_"
@@ -134,6 +135,7 @@ try {
     # And what Explorer's own interface says of that icon.
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $ghostTip -ListenMs 1500 2>&1 |
         Where-Object { "$_" -notmatch '^    event' } | ForEach-Object { Say "$_" }
+    if ($LASTEXITCODE) { Say ("- Explorer's tray interface: the script ended with 0x{0:X8}" -f $LASTEXITCODE) }
 } catch {
     Say "- not read: $_"
 } finally {
@@ -216,3 +218,5 @@ Say "- keyboard layouts loaded at sign-in: $layouts"
 
 if ($env:GITHUB_STEP_SUMMARY) { "### Windows 10 kind of shell: what it has`n" + ($script:lines -join "`n") + "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
 $script:lines | Set-Content (Join-Path $OutDir 'facts.txt')
+# A look that failed is said above; the job itself has nothing to fail on.
+exit 0
