@@ -310,10 +310,6 @@ pub fn quiet_changed(view: QuietView) {
 /// the asks handed on by now can be more than this state includes.
 /// `more_waiting` says that a later switch of Kaleo's is kept or waiting
 /// on Windows' thread: the news is then from before Kaleo's last ask.
-#[allow(
-    dead_code,
-    reason = "called by quiet.rs once lane 5's switched-back answer is on next"
-)]
 pub fn quiet_landed(on: bool, more_waiting: bool) {
     let handed = crate::tray::quiet_asks_handed();
     tell(Told::Quiet(

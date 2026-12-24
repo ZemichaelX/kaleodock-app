@@ -245,7 +245,7 @@ fn work(
             && answer.switched_back
         {
             // Before the state says otherwise, so nobody hears that first.
-            switched_back(on);
+            switched_back(on, kaleo_waits(wanted));
         }
         let shows = shown(&request, &answer, answered);
         known = shows.is_some();
@@ -293,18 +293,25 @@ fn settle(state: &Mutex<QuietView>, shows: Option<bool>, over: bool) {
 /// Do Not Disturb was switched to `on` by Kaleo and switched back by hand
 /// before Windows had confirmed it: whoever asked for it hears first that it
 /// was so. The state after it then reads as what it is, the user's own.
-fn switched_back(on: bool) {
+/// `more_waiting`: Kaleo has asked for another switch since.
+fn switched_back(on: bool, more_waiting: bool) {
     info!(
         on,
         "quiet: switched, and switched back by hand before Windows confirmed it"
     );
-    let was = QuietView {
+    crate::scenes::heard_quiet(QuietView {
         on,
         windows: true,
         pending: false,
-    };
-    crate::scenes::heard_quiet(was);
-    crate::moments::quiet_changed(was);
+    });
+    crate::moments::quiet_landed(on, more_waiting);
+}
+
+/// Whether a switch Kaleo makes on its own waits for the one under way:
+/// while that one waits for Windows, every later one is kept in `wanted`.
+fn kaleo_waits(wanted: &Mutex<Option<(bool, Origin)>>) -> bool {
+    let wanted = wanted.lock().unwrap_or_else(PoisonError::into_inner);
+    matches!(*wanted, Some((_, Origin::Auto)))
 }
 
 /// Logs how a call went. A switch by hand that Windows refuses opens its own
@@ -528,6 +535,14 @@ mod tests {
 
     fn wanted(quiet: &Quiet) -> Option<(bool, Origin)> {
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[test]
+    fn only_a_later_switch_of_kaleos_own_makes_the_news_old() {
+        let wanted = |kept| Mutex::new(kept);
+        assert!(!kaleo_waits(&wanted(None)));
+        assert!(!kaleo_waits(&wanted(Some((false, Origin::Manual)))));
+        assert!(kaleo_waits(&wanted(Some((false, Origin::Auto)))));
     }
 
     #[test]
