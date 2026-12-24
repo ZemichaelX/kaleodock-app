@@ -12,7 +12,7 @@ export interface ShelfItem {
   name: string;
   /** "4.8 MB", or empty for a folder or a missing file. */
   size: string;
-  /** "PDF, 4.8 MB, Downloads", or "Moved or deleted". */
+  /** "PDF, 4.8 MB, Downloads", "Moved or deleted" or "Drive not connected". */
   detail: string;
   glyph: ShelfGlyph;
   missing: boolean;
