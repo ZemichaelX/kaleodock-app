@@ -338,7 +338,11 @@ export const commands = {
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
-	/**  The panel open now, for a page that (re)loads. */
+	/**
+	 *  The panel open now, for a page that (re)loads. When it is the popups'
+	 *  page that asks, it can draw a panel from now on: a click on a tile from
+	 *  before then opens its panel (`panel::page_loaded`).
+	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
 	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
