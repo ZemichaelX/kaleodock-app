@@ -6,7 +6,8 @@
    per tone; the accent and level colours are tokens, so they follow the
    Scene. */
 .tray {
-  zoom: var(--app-k, 1);
+  /* --tray-fit: longer than the dock by itself (Apps.tsx, fit.ts). */
+  zoom: calc(var(--app-k, 1) * var(--tray-fit, 1));
   display: flex;
   flex: none;
   align-items: center;
@@ -18,6 +19,7 @@
 .dock-band[data-edge="left"] .tray,
 .dock-band[data-edge="right"] .tray {
   flex-direction: column;
+  gap: 6px;
   margin-inline-start: 0;
   margin-block-start: auto;
   padding-inline-start: 0;
@@ -110,6 +112,11 @@ button.tile,
   font-size: var(--kd-type-text-label-size);
   font-weight: var(--kd-type-text-label-weight);
   cursor: default;
+}
+
+/* No room: behind the arrow, in Hidden icons (src/dock/fit.ts). */
+.mirror[data-dropped] {
+  display: none;
 }
 
 .mirror:hover {
@@ -463,8 +470,8 @@ button.tile,
    Wi-Fi and sound are bare 40 px glyphs with a page/raised backing on
    hover; the clock keeps its time and drops the day. */
 .tray[data-layout="icon"] .tile:not(.tile-clock),
-.dock-band[data-edge="left"] .tile:not(.tile-clock),
-.dock-band[data-edge="right"] .tile:not(.tile-clock) {
+.dock-band[data-edge="left"] .tile:not(.tile-clock, .dock-w),
+.dock-band[data-edge="right"] .tile:not(.tile-clock, .dock-w) {
   justify-content: center;
   width: 40px;
   padding: 0;
@@ -474,8 +481,8 @@ button.tile,
 
 /* An open tile keeps its ring while the pointer is on it. */
 .tray[data-layout="icon"] .tile:not(.tile-clock, [data-panel="open"]):hover,
-.dock-band[data-edge="left"] .tile:not(.tile-clock, [data-panel="open"]):hover,
-.dock-band[data-edge="right"] .tile:not(.tile-clock, [data-panel="open"]):hover {
+.dock-band[data-edge="left"] .tile:not(.tile-clock, .dock-w, [data-panel="open"]):hover,
+.dock-band[data-edge="right"] .tile:not(.tile-clock, .dock-w, [data-panel="open"]):hover {
   background: var(--kd-page-raised);
 }
 
@@ -494,25 +501,110 @@ button.tile,
   margin: 0;
 }
 
-.dock-band:is([data-edge="left"], [data-edge="right"]) .tile-clock {
+/* The bell's own 40 px square (notifications/bell.css) fills its tile here
+   (Figma 475:28662), rim and all, so its badge sits where it is drawn, and
+   the round tile doesn't cut the badge's corner. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile > .bell-icon {
+  flex: none;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tile:has(> .bell-icon) {
+  overflow: visible;
+}
+
+/* The clock on a side edge (Figma 475:28721): a glass tile 44 by 52 with
+   16 px corners, the time in 12/16 over the weekday and day in 11/14, and
+   its status, when it has one, under them. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock {
   flex-direction: column;
+  gap: 0;
   align-items: center;
   justify-content: center;
-  width: 40px;
+  width: 44px;
   height: auto;
-  padding: 6px 0;
+  min-height: 52px;
+  padding: 2px 0;
+  overflow: visible;
+  border: 1px solid var(--kd-rim-edge);
+  border-radius: 16px;
+}
+
+/* In the glass the user picked, as the widgets' tiles beside it; the hover
+   lays the well over it. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock:not([data-panel="open"]) {
+  --clock-glass: var(--kd-glass-clear);
+  background: var(--clock-glass);
+}
+
+[data-glass="prism"] .dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock:not([data-panel="open"]) {
+  --clock-glass: var(--kd-glass-prism);
+}
+
+[data-glass="frost"] .dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock:not([data-panel="open"]) {
+  --clock-glass: var(--kd-glass-frost);
+}
+
+[data-surface="solid"] .dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock:not([data-panel="open"]) {
+  --clock-glass: var(--kd-surface-cover);
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile-clock:not([data-panel="open"]):hover {
+  background:
+    linear-gradient(color-mix(in srgb, var(--kd-fill-well) 42%, transparent) 0 0),
+    var(--clock-glass);
+}
+
+/* At the end of the tray, as it starts, it stands apart from the glyphs:
+   a 28 by 1 px line, 6 px from both. */
+.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.tile, .mirrors) + .tile-clock:has(+ .tray-status) {
+  margin-block-start: 7px;
+}
+
+.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.tile, .mirrors) + .tile-clock:has(+ .tray-status)::before {
+  content: "";
+  position: absolute;
+  inset: -8px auto auto 7px;
+  width: 28px;
+  height: 1px;
+  background: var(--kd-line-divider);
 }
 
 /* Compact (Figma Layout=Compact): the time alone. */
-.tray[data-layout="icon"] :is(.clock-divider, .clock-date),
-.dock-band:is([data-edge="left"], [data-edge="right"]) :is(.clock-divider, .clock-date) {
+.tray[data-layout="icon"] :is(.clock-divider, .clock-date) {
   display: none;
 }
 
 .dock-band:is([data-edge="left"], [data-edge="right"]) .clock-time {
-  font-size: 13px;
-  line-height: 16px;
+  font-family: var(--kd-type-text-label-family);
+  font-size: var(--kd-type-text-label-size);
+  font-weight: var(--kd-type-text-label-weight);
+  line-height: var(--kd-type-text-label-line);
+  letter-spacing: var(--kd-type-text-label-tracking);
   text-align: center;
+  text-box: normal;
+  white-space: normal;
+}
+
+.clock-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  color: var(--kd-ink-secondary);
+  font-family: var(--kd-type-text-caption-family);
+  font-size: var(--kd-type-text-caption-size);
+  font-weight: var(--kd-type-text-caption-weight);
+  line-height: var(--kd-type-text-caption-line);
+  letter-spacing: var(--kd-type-text-caption-tracking);
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-side > :is(.clock-moon, .clock-dot) {
+  margin: 1px 0 0;
+}
+
+.clock-side > .clock-event {
+  display: flex;
+  color: var(--kd-ink-primary);
 }
 
 /* Seconds get a line of their own under the time. */
@@ -585,7 +677,16 @@ button.tile,
   background: var(--kd-glass-clear);
 }
 
-[data-surface="solid"] .tray .tile[data-dragging] {
+/* In the glass the user picked, as every other tile has it (below). */
+[data-glass="prism"] .tray .tile.tile[data-dragging] {
+  background: var(--kd-glass-prism);
+}
+
+[data-glass="frost"] .tray .tile.tile[data-dragging] {
+  background: var(--kd-glass-frost);
+}
+
+[data-surface="solid"] .tray .tile.tile[data-dragging] {
   background: var(--kd-surface-cover);
 }
 

@@ -52,10 +52,13 @@ export interface Drag {
   announcement: string;
 }
 
-/** The app slots (Start and Search excluded) at rest, along the dock. */
+/** The dock's own slots: no app, so nothing to drag, nor a place to drop one. */
+const OWN = new Set(["start", "search", "more"]);
+
+/** The app slots at rest, along the dock. */
 function readSlots(list: HTMLElement, vertical: boolean): Slot[] {
   return [...list.querySelectorAll<HTMLElement>("li[data-slot]")]
-    .filter((slot) => slot.dataset.slot !== "start" && slot.dataset.slot !== "search")
+    .filter((slot) => !OWN.has(slot.dataset.slot ?? ""))
     .map((slot) => ({
       key: slot.dataset.slot ?? "",
       start: vertical ? slot.offsetTop : slot.offsetLeft,
@@ -228,7 +231,7 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
     press.current = null;
     if (event.button !== 0 || !(event.target instanceof Element)) return;
     const key = event.target.closest<HTMLElement>("li[data-slot]")?.dataset.slot;
-    if (!key || key === "start" || key === "search") return;
+    if (!key || OWN.has(key)) return;
     press.current = {
       key,
       pointerId: event.pointerId,
@@ -328,7 +331,9 @@ export function useDrag({ core, list: listRef, vertical, apps, move, setDrag, ca
       const from = apps.findIndex((app) => app.key === key);
       const app = apps[from];
       if (!key || !app) return true;
-      const to = Math.min(apps.length - 1, Math.max(0, from + (event.key === ahead ? 1 : -1)));
+      // Not behind "More apps", where its focus would be lost.
+      const last = readSlots(element, vertical).length - 1;
+      const to = Math.min(last, Math.max(0, from + (event.key === ahead ? 1 : -1)));
       if (to !== from) {
         pending.current = drawnAt(element, vertical);
         refocus.current = key;
