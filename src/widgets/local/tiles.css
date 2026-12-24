@@ -3,11 +3,10 @@
 
 /* A tile's icon: the second ink, as Figma's; the accent where it has it. */
 .kl-tile-icon {
-  display: contents;
   color: var(--kd-ink-secondary);
 }
 
-.kl-tile-icon[data-accent] {
+.kl-tile-accent {
   color: var(--kd-accent-text);
 }
 

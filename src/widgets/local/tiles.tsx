@@ -5,6 +5,7 @@ import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
+import { useFigure } from "../../dock/side";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
@@ -99,20 +100,17 @@ export interface TileProps {
 
 /** A tile's icon; a few have it in the accent. */
 function Face({ name, accent }: { name: GlyphName; accent?: boolean | undefined }) {
-  return (
-    <span className="kl-tile-icon" data-accent={accent ? "" : undefined}>
-      <Glyph name={name} size={20} />
-    </span>
-  );
+  return <Glyph name={name} size={20} className={accent ? "kl-tile-icon kl-tile-accent" : "kl-tile-icon"} />;
 }
 
 /** A tile's icon, figure and words, in the dock sheet's styles (dock/DockWidgets.css). */
 function Shown({ icon, accent, figure, words }: { icon?: GlyphName; accent?: boolean; figure: string; words?: string | undefined }) {
+  const text = useFigure(figure);
   return (
     <>
       {icon ? <Face name={icon} accent={accent} /> : null}
       <span className="dock-w-figure kl-tile-figure" dir="auto">
-        {figure}
+        {text}
       </span>
       {words ? (
         <span className="dock-w-label kl-tile-rest" dir="auto">

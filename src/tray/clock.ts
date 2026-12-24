@@ -18,6 +18,8 @@ export interface ClockText {
   weekday: string;
   /** The date line on its own: "5 Dec" ("Dec 5" in en-US). */
   date: string;
+  /** The weekday and the day of the month, for a dock on a side: "Sat 5". */
+  short: string;
 }
 
 /** The locale as Intl takes it, or none when Windows gave a name it can't parse. */
@@ -46,6 +48,7 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
   const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
   const weekday = new Intl.DateTimeFormat(locales, { weekday: "short" });
   const dayMonth = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
+  const dayNumber = new Intl.DateTimeFormat(locales, { day: "numeric" });
   return (date) => {
     const parts = time.formatToParts(date);
     const at = parts.findIndex((part) => part.type === "second");
@@ -64,6 +67,7 @@ export function clockFormatter(view: ClockView): (date: Date) => ClockText {
       day: day.format(date),
       weekday: weekday.format(date),
       date: dayMonth.format(date),
+      short: `${weekday.format(date)} ${dayNumber.format(date)}`,
     };
   };
 }

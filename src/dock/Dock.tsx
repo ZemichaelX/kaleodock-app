@@ -8,7 +8,7 @@ import { Apps } from "./Apps";
 import { DockWidgets } from "./DockWidgets";
 import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
-import { atScreenEdge, glassStyle, hiddenStyle } from "./glassLayout";
+import { atScreenEdge, glassStyle, hiddenStyle, onSide } from "./glassLayout";
 import { openerOf } from "./opener";
 import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
@@ -111,8 +111,8 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
         <span ref={glow} className="dock-glow" aria-hidden="true" />
         {probe && <span className="dock-probe" aria-hidden="true" />}
         <Apps core={core} edge={placement.edge} onRaised={onRaised} />
-        {widgets && <DockWidgets core={widgets} />}
-        {tray && <Tray core={tray} />}
+        {widgets && <DockWidgets core={widgets} side={onSide(placement.edge)} />}
+        {tray && <Tray core={tray} side={onSide(placement.edge)} />}
         <ShowDesktop core={core} />
       </nav>
     </div>

@@ -12,8 +12,9 @@ param(
     [string]$BaselineName = 'earlier build',
     # For a landing: leave out what only compares bench settings that don't
     # ship and nothing judges (the bench runs, the widget split, the
-    # start-up rounds, the idle comparison with an earlier build). Every
-    # check that can fail the job still runs, on the same cases.
+    # start-up rounds, the idle comparison with an earlier build), and the
+    # hover cases of settings that don't ship. A dispatched run measures
+    # and judges them all; run one on the build that is to ship.
     [switch]$Landing
 )
 . "$PSScriptRoot\Kaleo.ps1"
@@ -455,11 +456,13 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
     Measure-Hover 'After 3 min idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 180 4
+    if (-not $Landing) {
     Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
+    }
 )
 
 # Warm hover, one renderer against the renderer limit alone. One pass of 12
@@ -474,9 +477,10 @@ $warmCases = @(
     @{ Name = 'shipped, without tooltips'; Scenario = 'hover-probe,renderer-limit,no-flyout' }
     @{ Name = 'renderer limit alone, without tooltips'; Scenario = 'hover-probe,renderer-limit,limit-only,no-flyout' }
 )
+if ($Landing) { $warmCases = @($warmCases[0]) }
 $warmRows = @()
 for ($round = 1; $round -le 3; $round++) {
-    $order = if ($round % 2) { $warmCases } else { $warmCases[3, 2, 1, 0] }
+    $order = if ($round % 2) { $warmCases } else { $warmCases[($warmCases.Count - 1)..0] }
     foreach ($case in $order) {
         $row = Measure-Hover "Warm, $($case.Name), round $round" $case.Scenario 1 12
         $row | Add-Member -NotePropertyName Case -NotePropertyValue $case.Name
