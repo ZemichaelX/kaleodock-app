@@ -1,7 +1,7 @@
 import type { AgendaView, LinkAnswer, MixView } from "../../ipc/bindings";
 import type { NotificationsCore } from "../../notifications/widgetCore";
 import type { ShelfCore } from "../../shelf/shelfCore";
-import type { NowPlayingCore } from "../NowPlayingWidget";
+import type { NowPlayingCore } from "../nowPlaying";
 import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
 

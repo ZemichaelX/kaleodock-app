@@ -32,6 +32,51 @@ function Write-ScreenShot([string]$Name) {
 
 function Get-TranslucentTB { @(Get-Process -Name 'TranslucentTB' -ErrorAction SilentlyContinue) }
 
+# The Windows packages TranslucentTB runs on (VCLibs, WinUI), as its own
+# .appinstaller lists them, for x64. Its portable build doesn't bring them
+# and won't start without them ("cannot start in portable mode because
+# Microsoft.VCLibs.140.00 ... is not installed"): runner images stopped
+# carrying one between group 7's run and group 8's. Each that is missing,
+# or older than listed, is installed from the address the list gives.
+function Install-TranslucentTBDependencies($Release) {
+    $asset = $Release.assets | Where-Object { $_.name -match '\.appinstaller$' } | Select-Object -First 1
+    if (-not $asset) { throw 'TranslucentTB: no .appinstaller in the latest release to say what it runs on' }
+    $headers = @{ 'User-Agent' = 'kaleo-dock-ci' }
+    [xml]$list = (Invoke-WebRequest -Headers $headers -Uri $asset.browser_download_url).Content
+    $wanted = @($list.AppInstaller.Dependencies.Package | Where-Object { $_.ProcessorArchitecture -eq 'x64' })
+    if (-not $wanted) { throw "TranslucentTB: its .appinstaller lists no x64 package it runs on" }
+    foreach ($package in $wanted) {
+        $have = @(Get-AppxPackage -Name $package.Name -ErrorAction SilentlyContinue |
+            Where-Object { $_.Architecture -eq 'X64' -and [version]$_.Version -ge [version]$package.Version })
+        if ($have) {
+            Write-Host "TranslucentTB runs on $($package.Name) $($package.Version): here ($($have[0].Version))"
+            continue
+        }
+        $file = Join-Path $script:TtbDir ([IO.Path]::GetFileName(([uri]$package.Uri).AbsolutePath))
+        Invoke-WebRequest -Headers $headers -Uri $package.Uri -OutFile $file
+        Add-AppxPackage -Path $file
+        $now = @(Get-AppxPackage -Name $package.Name | Where-Object { [version]$_.Version -ge [version]$package.Version })
+        if (-not $now) { throw "TranslucentTB: $($package.Name) $($package.Version) did not install" }
+        Write-Host "TranslucentTB runs on $($package.Name) $($package.Version): installed ($($now[0].Version))"
+    }
+}
+
+# What a message box of TranslucentTB says, if one is open: the text of its
+# dialog windows (class #32770), for a start that failed.
+function Get-TranslucentTBMessages {
+    $ids = @(Get-TranslucentTB | ForEach-Object Id)
+    if (-not $ids) { return @() }
+    $uia = [Windows.Automation.AutomationElement]
+    $isDialog = New-Object Windows.Automation.PropertyCondition($uia::ClassNameProperty, '#32770')
+    $texts = foreach ($window in $uia::RootElement.FindAll([Windows.Automation.TreeScope]::Children, $isDialog)) {
+        if ($ids -notcontains $window.Current.ProcessId) { continue }
+        foreach ($e in $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)) {
+            if ($e.Current.ClassName -eq 'Static' -and $e.Current.Name) { $e.Current.Name }
+        }
+    }
+    return @($texts)
+}
+
 # Downloads the latest release once: the portable build if there is one,
 # else the package. Returns how to start it.
 function Install-TranslucentTB {
@@ -42,6 +87,7 @@ function Install-TranslucentTB {
     New-Item -ItemType Directory -Force $script:TtbDir | Out-Null
     $portable = $release.assets | Where-Object { $_.name -match 'portable' -and $_.name -match 'x64' -and $_.name -match '\.zip$' } | Select-Object -First 1
     if ($portable) {
+        Install-TranslucentTBDependencies $release
         $zip = Join-Path $script:TtbDir $portable.name
         Invoke-WebRequest -Headers @{ 'User-Agent' = 'kaleo-dock-ci' } -Uri $portable.browser_download_url -OutFile $zip
         Expand-Archive -Path $zip -DestinationPath (Join-Path $script:TtbDir 'portable') -Force
@@ -135,9 +181,13 @@ function Start-TranslucentTB($Install) {
         } catch {
             # The tests still run with it running; it just doesn't style the
             # taskbar until its welcome is accepted. Say so, and show why.
-            Write-Host "::warning::TranslucentTB's welcome was not accepted ($_); it runs but does not style the taskbar"
             Write-TranslucentTBWindows
             Write-ScreenShot 'translucenttb-welcome-not-found'
+            # A message box instead of the welcome is TranslucentTB saying it
+            # can't run: nothing after this would be alongside it.
+            $said = @(Get-TranslucentTBMessages)
+            if ($said) { throw "TranslucentTB could not start, so nothing here runs alongside it: $($said -join ' ')" }
+            Write-Host "::warning::TranslucentTB's welcome was not accepted ($_); it runs but does not style the taskbar"
         }
     }
     Start-Sleep -Seconds 5

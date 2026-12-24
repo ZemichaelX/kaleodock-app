@@ -954,9 +954,9 @@ impl DockController {
         note_shell_answers();
         let seen = self.fullscreen_seen();
         info!(
-            shell = seen.shell,
+            state = cover::shell_state(),
             window = seen.window,
-            "dock: Windows said a full-screen app opened"
+            "dock: Windows said a full-screen app opened; its own word and the dock's look"
         );
         self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() });
     }
@@ -964,7 +964,13 @@ impl DockController {
     /// Windows said the full-screen app closed. A window that still fills
     /// the screen keeps the dock back until it goes.
     fn fullscreen_closed(&mut self) {
-        let filled = self.fullscreen && self.fullscreen_seen().window;
+        let seen = self.fullscreen_seen();
+        info!(
+            state = cover::shell_state(),
+            window = seen.window,
+            "dock: Windows said the full-screen app closed; its own word and the dock's look"
+        );
+        let filled = self.fullscreen && seen.window;
         if filled {
             info!(
                 "dock: Windows said the full-screen app closed, but an app still fills the screen"
