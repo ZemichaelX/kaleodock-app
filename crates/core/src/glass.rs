@@ -44,6 +44,35 @@ pub enum GlassStyle {
     Solid,
 }
 
+/// Why every surface is solid.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SolidFor {
+    /// No graphics adapter here draws the blur (KD-071).
+    NoBlur,
+    /// Windows' transparency effects are off, or the user's glass is Solid.
+    Chosen,
+    /// Energy saver is on: Windows takes its own see-through surfaces away
+    /// then, and the blur behind ours may come out black (KD-214).
+    EnergySaver,
+}
+
+/// Why every surface is to be solid now, if it is.
+#[must_use]
+pub fn solid_for(
+    style: GlassStyle,
+    transparency: bool,
+    energy_saver: bool,
+    blur_drawn: bool,
+) -> Option<SolidFor> {
+    if !blur_drawn {
+        Some(SolidFor::NoBlur)
+    } else if !transparency || style == GlassStyle::Solid {
+        Some(SolidFor::Chosen)
+    } else {
+        energy_saver.then_some(SolidFor::EnergySaver)
+    }
+}
+
 /// Who decides between light and dark.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -628,5 +657,24 @@ mod tests {
         // The bottom row first, blue first, padded to four bytes.
         assert_eq!(bmp[54..], [6, 5, 4, 0, 3, 2, 1, 0]);
         Ok(())
+    }
+
+    #[test]
+    fn energy_saver_makes_every_glass_solid_and_only_while_it_is_on() {
+        use GlassStyle::{Clear, Frost, Prism, Solid};
+        for style in [Clear, Prism, Frost] {
+            assert_eq!(solid_for(style, true, false, true), None);
+            assert_eq!(
+                solid_for(style, true, true, true),
+                Some(SolidFor::EnergySaver)
+            );
+            assert_eq!(solid_for(style, true, false, true), None);
+        }
+        // What is solid anyway stays so when it goes off.
+        for on in [true, false] {
+            assert_eq!(solid_for(Solid, true, on, true), Some(SolidFor::Chosen));
+            assert_eq!(solid_for(Clear, false, on, true), Some(SolidFor::Chosen));
+            assert_eq!(solid_for(Clear, true, on, false), Some(SolidFor::NoBlur));
+        }
     }
 }

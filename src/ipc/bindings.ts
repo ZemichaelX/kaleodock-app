@@ -5388,6 +5388,8 @@ export type SettingsView = {
 	tone: ToneName,
 	/**  Windows' transparency effects are on. Off, every glass is solid. */
 	transparency: boolean,
+	/**  Energy saver is on, and every glass is solid until it goes off. */
+	energySaver: boolean,
 	version: string,
 };
 

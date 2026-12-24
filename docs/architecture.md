@@ -943,6 +943,12 @@ Clear glass fill, and keep their rim,
 highlight, shade and shadow. The popups' window drops Windows' blur behind
 it, which the solid fill would cover anyway.
 
+- Energy saver on (battery saver before Windows 11 24H2) counts the same,
+  whatever the user's glass, and off again brings their glass back (KD-214).
+  Windows takes its own acrylic away then, and the blur behind ours may come
+  out black, where dark text on Clear glass is 1.02:1. Nobody has to have
+  seen it first. Settings, Glass says why. Windows calls the app when it
+  goes on or off (`PowerWatch::battery_saver`, `solid::saver_changed`).
 - The setting is read once at start (`solid::start`), then again only on
   `WM_SETTINGCHANGE`, which Settings broadcasts when the switch moves. No
   thread, no timer: at idle it costs nothing, and one byte of state.
@@ -1037,7 +1043,7 @@ loads none of them, and closed, none of them wakes the thread.
 |---|---|---|---|
 | Wi-Fi and Bluetooth | WinRT `Windows.Devices.Radios` (the API Windows' own quick settings use; no admin) | `Radio.StateChanged` | Off by a hardware switch or airplane mode shows as `disabled`; a refused switch (Privacy, "Let apps control device radios" off) opens Windows' page for that radio |
 | Brightness | The display driver's brightness controls on `\\.\LCD`, snapped to the levels the screen supports | `GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS` power notification | No built-in screen: no slider. A refused set opens Windows' display page. External monitors are not covered |
-| Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
+| Battery saver (energy saver since Windows 11 24H2) | `GetSystemPowerStatus`, and the level 24H2 sends with its notification: on in "standard" as well as "high savings" | `GUID_ENERGY_SAVER_STATUS` and `GUID_POWER_SAVING_STATUS` power notifications | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
 | Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only). A switch made here before Windows is there is sent to it then, as whoever switched it, and the tile waits meanwhile (KD-200: it was read as "off, as Windows has it", and the user's on was lost). With nothing switched, or a Scene that came and went, Windows' own state counts; on in Windows already, it is the user's and no Scene or Smart moment takes it back | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
@@ -1090,6 +1096,7 @@ Nothing polls. Every reaction starts from a Windows event:
 | `PBT_APMRESUMEAUTOMATIC` | dock window subclass | Re-asserts the hide and the band after sleep |
 | `WM_ENDSESSION` | dock window subclass | Restores the taskbar before sign-out or shutdown |
 | `WM_SETTINGCHANGE`, `WM_SYSCOLORCHANGE` | dock window subclass | Transparency effects and the clock's format are read again; if they changed, every surface turns solid or back to glass. The tone looks at the wallpaper again (a new wallpaper, a slideshow step and a new app theme all arrive this way); the shadow is redrawn if its look changed and hidden in high contrast. A new work area arrives this way too: 0.5 s after the last change (and after each claim of the band) the widgets and the Island move to it |
+| Energy saver's power notifications | Windows' thread, `solid.rs` | On, every surface turns solid; off, back to the user's glass. An open Settings window is told |
 | Battery level or power source changes | power callback, to the tray thread | The battery tile is read again |
 | WLAN notification, `NetworkStatusChanged` | the tray thread | The Wi-Fi tile is read again |
 | Default playback device changes, volume or mute changes | Core Audio callbacks, to the tray thread | The sound tile is read again |
