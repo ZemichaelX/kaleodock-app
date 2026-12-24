@@ -1653,6 +1653,44 @@ jobs:
           name: windows10-facts
           path: ${{ runner.temp }}/windows10/facts/
 
+  windows11-tray-facts:
+    # With windows10=facts: does Explorer's own tray interface answer on
+    # Windows 11's shell too? Then both Windows can take an icon's picture,
+    # its program and word of its app's end from one place.
+    name: Windows 11's shell, Explorer's tray interface (facts)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows10 == 'facts' }}
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: What Explorer's tray interface says here
+        shell: pwsh
+        run: |
+          . ./scripts/ci/Kaleo.ps1
+          $out = "$env:RUNNER_TEMP/windows11-facts"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          Write-Host "this is $($v.ProductName), build $($v.CurrentBuildNumber).$($v.UBR)"
+          $pwsh = (Get-Process -Id $PID).Path
+          foreach ($case in @(@{ Tip = 'Kaleo test icon for the facts'; Kill = $false }, @{ Tip = 'Kaleo test icon that is left behind'; Kill = $true })) {
+            $log = Join-Path $out "app-$($case.Kill).log"
+            $app = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -STA -File `"$PWD/scripts/ci/tray-test-app.ps1`" -Log `"$log`" -Tip `"$($case.Tip)`""
+            Wait-Until -TimeoutMs 30000 -What 'the test app added its icon' -Condition { (Test-Path $log) -and ((Get-Content $log) -contains 'ready') } | Out-Null
+            Start-Sleep -Seconds 3
+            if ($case.Kill) {
+              Stop-Process -Id $app.Id -Force
+              Start-Sleep -Seconds 2
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/ci/windows10-tray-notify.ps1 -Tip $case.Tip -ListenMs 1500 2>&1 | ForEach-Object { Write-Host "$_" }
+            } else {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/ci/windows10-tray-notify.ps1 -Tip $case.Tip -Log $log -ListenMs 9000 2>&1 | ForEach-Object { Write-Host "$_" }
+              Set-Content "$log.stop" 'stop'
+              Start-Sleep -Seconds 1
+              if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+            if ($LASTEXITCODE) { Write-Host ("the script ended with 0x{0:X8}" -f $LASTEXITCODE) }
+          }
+          exit 0
+
   windows10:
     name: Windows 10 kind of shell, ${{ matrix.part }}
     needs: windows10-image
