@@ -1175,6 +1175,8 @@ mod tests {
             unsaved: None,
             unread: None,
             remind: (Instant::now(), REMIND_AFTER_START),
+            hold: super::Hold::default(),
+            seen_ms: 0,
         };
         leave(&first);
         assert!(STATE.set(Mutex::new(first)).is_ok());
