@@ -22,6 +22,13 @@ export async function within(seconds, what, waited) {
   }
 }
 
+/**
+ * `text` on stderr, and no going on before all of it is there. Node doesn't
+ * wait for that when it ends, with an error or by process.exit: of a longer
+ * one, CI's log got the first 64 KB and not the name after them (KD-206).
+ */
+export const say = (text) => new Promise((done) => process.stderr.write(`${text}\n`, done));
+
 /** The tests take a minute or two, a page's answer a few seconds at most. */
 const TESTS = 600;
 const ANSWER = 120;
@@ -60,7 +67,8 @@ export async function drawn(folder) {
     // A process that is killed, as for want of memory, leaves no report.
     const how = `(code ${String(code)}, signal ${String(signal)})`;
     const why = existsSync(told) ? failed(told) || `no test failed, but their run did ${how}:\n${said}` : `the tests ended without a report ${how}:\n${said}`;
-    throw new Error(`the widgets' tests didn't all pass, so their faces aren't all here:\n${why}`);
+    await say(why);
+    throw new Error("the widgets' tests didn't all pass, so their faces aren't all here: which and why is above");
   }
   return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
 }

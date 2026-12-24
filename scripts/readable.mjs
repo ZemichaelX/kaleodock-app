@@ -23,7 +23,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
-import { browser, drawn } from "./faces.mjs";
+import { browser, drawn, say } from "./faces.mjs";
 import { hidden } from "./forced.mjs";
 import { unalike } from "./orders.mjs";
 
@@ -328,5 +328,5 @@ try {
 } catch (error) {
   console.log(`could not remove ${folder}: ${String(error)}`);
 }
-for (const line of wrong) console.error(`::error::${line}`);
+if (wrong.length > 0) await say(wrong.map((line) => `::error::${line}`).join("\n"));
 process.exit(wrong.length > 0 ? 1 : 0);
