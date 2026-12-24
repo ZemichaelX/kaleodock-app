@@ -39,7 +39,8 @@ body:has(.kd-lic) {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 0 28px;
+  /* What scrolls is cut at its edge: room for the ring around the field. */
+  padding: 4px 28px;
 }
 
 .kd-lic-head {
@@ -47,7 +48,7 @@ body:has(.kd-lic) {
   flex: none;
   align-items: center;
   gap: 10px;
-  padding: 20px 28px;
+  padding: 20px 28px 16px;
 }
 
 .kd-lic-actions {
@@ -55,11 +56,11 @@ body:has(.kd-lic) {
   flex: none;
   flex-direction: column;
   gap: 20px;
-  padding: 20px 28px 24px;
+  padding: 16px 28px 24px;
 }
 
 .kd-lic-actions:empty {
-  padding: 24px 0 0;
+  padding: 20px 0 0;
 }
 
 .kd-lic[data-state="success"] .kd-lic-actions {
@@ -147,6 +148,11 @@ body:has(.kd-lic) {
 .kd-lic-field[data-error="true"] {
   border: 1.5px solid var(--kd-state-down);
   padding: 0 13.5px;
+}
+
+.kd-lic-field,
+.kd-lic-note {
+  scroll-margin: 4px;
 }
 
 .kd-lic-field:focus-within {

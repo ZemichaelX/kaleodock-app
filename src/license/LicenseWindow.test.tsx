@@ -633,6 +633,15 @@ describe("a license that can't be read", () => {
   });
 });
 
+it("keeps the key field in view where the middle scrolls", () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<LicenseWindow core={fakeCore(trial)} view={trial} />);
+  const field = screen.getByLabelText("License key");
+  expect(document.activeElement).toBe(field);
+  expect(seen.mock.contexts).toContain(field.parentElement);
+  seen.mockRestore();
+});
+
 it("names no price anywhere in the app", () => {
   const sources = import.meta.glob<string>(
     ["../**/*.tsx", "!../**/*.test.tsx"],
