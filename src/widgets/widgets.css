@@ -23,6 +23,8 @@
   overflow: clip;
   overflow-clip-margin: 1px;
   color: var(--kd-ink-primary);
+  /* No word alone on a last line (KD-245). */
+  text-wrap: pretty;
   border-radius: var(--kd-radius-widget);
   touch-action: none;
   user-select: none;
@@ -31,7 +33,13 @@
 .kd-widget[data-size="S"] {
   width: 164px;
   height: 164px;
+  text-wrap: balance;
   border-radius: var(--kd-radius-widget-s);
+}
+
+/* What is typed breaks where it is typed. */
+.kd-widget textarea {
+  text-wrap: wrap;
 }
 
 .kd-widget[data-size="M"] {
@@ -197,6 +205,13 @@
   text-box: trim-both cap alphabetic;
   white-space: nowrap;
   color: var(--kd-ink-primary);
+}
+
+/* A chip under a big number keeps 8 off the foot of its line, where a comma
+   reaches to, and not only off the figures. */
+.kd-w-display-l + .kd-chip,
+.kd-w-display-xl + .kd-chip {
+  margin-block-start: 8px;
 }
 
 /* Chip (Figma 59:118): 22 tall glass pill, hairline rim, a 12 px icon and
@@ -403,6 +418,12 @@
   min-height: 0;
 }
 
+/* Without a place it stands in the middle of the card. */
+.kd-clock-s .kd-clock-dial-room:only-child {
+  flex: none;
+  margin-block: auto;
+}
+
 /* M: the dial beside the place, the time and the date (169:103). */
 .kd-clock-m {
   display: flex;
@@ -529,16 +550,19 @@
 .kd-week-row {
   display: flex;
   flex: 1 0 0;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: 16px;
   min-height: 0;
 }
 
+.kd-week-s,
+.kd-week-m {
+  gap: 12px;
+}
+
 .kd-week-m .kd-week-this {
   flex: none;
-  justify-content: flex-end;
   width: 112px;
-  height: 100%;
 }
 
 .kd-week-year {
@@ -903,7 +927,7 @@
   display: flex;
   flex: none;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 4px;
   width: 136px;
   height: 100%;
@@ -1050,7 +1074,7 @@
 }
 
 .kd-batt-l {
-  gap: 16px;
+  gap: 12px;
 }
 
 .kd-batt-head {
@@ -1064,13 +1088,16 @@
   color: var(--kd-ink-primary);
 }
 
+.kd-batt-s {
+  gap: 12px;
+}
+
 .kd-batt-s-body {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-height: 0;
-  padding-top: 1px;
   overflow: clip;
 }
 
@@ -1091,7 +1118,7 @@
 .kd-batt-m-body {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   min-height: 0;
@@ -1167,7 +1194,7 @@
 .kd-batt-l-top {
   display: flex;
   flex: none;
-  align-items: flex-end;
+  align-items: flex-start;
   justify-content: space-between;
   white-space: nowrap;
 }
@@ -1298,7 +1325,7 @@
 }
 
 .kd-awake-m {
-  gap: 8px;
+  gap: 12px;
 }
 
 .kd-awake-l {
@@ -1335,7 +1362,7 @@
 .kd-awake-m-body {
   display: flex;
   flex: 1 0 0;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
   gap: 8px;
   min-height: 0;
@@ -1553,14 +1580,16 @@
    over its foot, closed by hand or gone once it is saved. */
 .kd-unsaved {
   position: absolute;
-  right: 8px;
-  bottom: 8px;
-  left: 8px;
+  right: 16px;
+  bottom: 16px;
+  left: 16px;
   z-index: 1;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 4px 4px 4px 12px;
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 3px 3px 3px 11px;
   border: 1px solid var(--kd-fill-track);
   border-radius: 12px;
   background: var(--kd-glass-solid);
@@ -1572,6 +1601,26 @@
   min-width: 0;
   color: inherit;
   white-space: normal;
+}
+
+.kd-unsaved > .kd-ibtn {
+  width: 24px;
+  height: 24px;
+}
+
+/* S has a line for what is wrong; Narrator hears the rest too. */
+.kd-widget[data-size="S"] > .kd-unsaved [data-rest] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+/* What has a text or a list that gives way makes room for it: nothing of the
+   widget's own is under it (KD-240). */
+.kd-widget:has(> .kd-unsaved) > .kl:has(textarea, .kl-scroll) {
+  padding-block-end: 40px;
 }
 
 /* The accent chip (Figma 59:118, Accent): the Scene's tile under the glass. */
@@ -1596,7 +1645,7 @@
 }
 
 .kd-watch-m {
-  gap: 8px;
+  gap: 12px;
 }
 
 .kd-watch-head {
@@ -1636,7 +1685,7 @@
 .kd-watch-m-body {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   min-height: 0;
 }
@@ -1926,6 +1975,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.kd-np-s .kd-np-progress {
+  margin-block-start: 8px;
 }
 
 .kd-np-m .kd-np-progress {
@@ -2287,7 +2340,6 @@
 }
 
 .kd-weather[data-size="M"] .kd-weather-now {
-  justify-content: flex-end;
   align-self: stretch;
 }
 
@@ -2804,6 +2856,11 @@
   gap: 8px;
   height: 100%;
   min-height: 0;
+}
+
+/* At S a reason takes two lines between the field and the buttons. */
+.kd-agenda-form[data-size="S"] {
+  gap: 4px;
 }
 
 /* At M the reason a link failed needs two lines under the field. */

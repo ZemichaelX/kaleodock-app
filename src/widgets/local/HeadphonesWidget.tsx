@@ -77,10 +77,12 @@ export function HeadphonesWidget({ size, calendar, core, devices: fixed, now: fi
   }
 
   const chip = <Chip {...(connected ? { state: low ? ("low" as const) : ("ok" as const) } : {})}>{connected ? (low ? "Low battery" : "Connected") : "Not connected"}</Chip>;
-  const ring = (px: number, stroke: number, look: string) => (
-    <span className="kl-beside kl-ears" data-away={connected ? undefined : ""}>
+  const ring = (px: number, stroke: number) => (
+    <span className="kl-beside" data-away={connected ? undefined : ""}>
       <Ring px={px} stroke={stroke} share={(battery ?? 0) / 100}>
-        <span className={`${look} kl-digits`}>{figure}</span>
+        <span className="kl-ring-value" data-big={px > 100 ? "" : undefined}>
+          {figure}
+        </span>
       </Ring>
       <span className="kl-stack kl-gap-2">
         <span className="kd-w-label">Battery</span>
@@ -95,7 +97,7 @@ export function HeadphonesWidget({ size, calendar, core, devices: fixed, now: fi
         <Head icon="headphones" title={name}>
           {chip}
         </Head>
-        <span className="kl-body kl-middle">{ring(64, 6, "kd-w-title")}</span>
+        <span className="kl-body kl-middle">{ring(88, 8)}</span>
       </div>
     );
   }
@@ -106,7 +108,7 @@ export function HeadphonesWidget({ size, calendar, core, devices: fixed, now: fi
         {chip}
       </Head>
       <span className="kd-w-display-s kl-cut">{name}</span>
-      <span className="kl-body kl-middle">{ring(80, 7, "kd-w-display-s")}</span>
+      <span className="kl-body">{ring(120, 10)}</span>
       {others.slice(0, 1).map((other) => (
         <Well key={other.id} className="kl-net kl-ears-other">
           <Glyph name="headphones" />

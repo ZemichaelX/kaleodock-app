@@ -157,7 +157,7 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
           </span>
         </button>
         <button type="button" className="kl-plain kl-centre" aria-label={`${verb} ${nameOf(main)}, ${clockOf(rest)} left`} onClick={toggle}>
-          <Ring px={88} stroke={6} share={rest / main.length}>
+          <Ring px={88} stroke={8} share={rest / main.length}>
             <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{over ? "Done" : on || ready(main) ? of : "Paused"}</span>
           </Ring>
@@ -189,7 +189,7 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
       <div className="kl kl-timer" data-size="M">
         <Head icon="timer" title="Timer" />
         <span className="kl-beside">
-          <Ring px={88} stroke={7} share={rest / main.length}>
+          <Ring px={88} stroke={8} share={rest / main.length}>
             <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{of}</span>
           </Ring>

@@ -99,7 +99,7 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
       <div className="kl" data-size="M">
         <Head icon="gamepad" title={title} />
         <span className="kl-beside kl-session-m">
-          <Ring px={88} stroke={9} share={session.on ? played / after : 0}>
+          <Ring px={88} stroke={8} share={session.on ? played / after : 0}>
             <span className="kl-session-dial">
               <span className={played >= 10 * HOUR ? "kd-w-display-s kl-digits" : "kd-w-display-m kl-digits"}>{clockOf(played)}</span>
               {session.on ? <span className="kd-w-caption">{`of ${lengthOf(after)}`}</span> : null}

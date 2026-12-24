@@ -79,14 +79,16 @@ export function DockerWidget({ size, calendar, core, docker: fixed }: DockerWidg
         <Head icon="package" title="Docker">
           <Status up={running > 0}>{running > 0 ? "Up" : "Off"}</Status>
         </Head>
-        <span className="kl-foot kl-container-count">
+        <span className="kl-container-count">
           <span className="kd-w-display-l kl-digits">{running}</span>
           <span className="kd-w-label">of {all.length} running</span>
         </span>
         {all.length > PIECES ? (
-          <Bar share={running / all.length} />
+          <span className="kl-foot kl-stack kl-fill">
+            <Bar share={running / all.length} />
+          </span>
         ) : (
-          <span className="kl-pieces" aria-hidden="true">
+          <span className="kl-foot kl-pieces" aria-hidden="true">
             {all.map((one) => (
               <span key={one.id} data-on={one.running ? "" : undefined} />
             ))}

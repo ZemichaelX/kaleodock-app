@@ -1060,7 +1060,7 @@ input.kl-amount[class*="kd-w-display"] {
 .kl-alarm-m {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 0;
 }
@@ -1764,7 +1764,7 @@ button.kl-sticky:focus-visible {
 }
 
 .kl-breath-press {
-  align-self: flex-start;
+  align-self: center;
   border-radius: 50%;
 }
 
@@ -2631,14 +2631,6 @@ button.kl-swatch:focus-visible {
   gap: 2px;
 }
 
-.kl-ears {
-  padding-inline: 8px;
-}
-
-.kl[data-size="M"] .kl-ears {
-  padding-inline: 12px;
-}
-
 /* Grey, and still easy to see: 3 to 1 or more. */
 [data-away] .kl-ring-part {
   opacity: 0.8;
@@ -2791,13 +2783,12 @@ button.kl-swatch:focus-visible {
 
 .kl > .kl-body.kl-health {
   flex-direction: row;
-  align-items: center;
+  align-items: flex-start;
   gap: 16px;
 }
 
 .kl-health > .kl-stack:first-child {
   flex: none;
-  align-self: flex-end;
   width: 132px;
 }
 
@@ -3964,7 +3955,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex: none;
   flex-direction: column;
-  justify-content: space-between;
+  gap: 12px;
   width: 124px;
 }
 
@@ -3984,7 +3975,7 @@ button.kl-swatch:focus-visible {
 /* 12 under the line of the header beside them. */
 .kl-times-m > .kl-times {
   gap: 8px;
-  margin-block-start: 28px;
+  margin-block-start: 31px;
 }
 
 .kl-times-m > .kl-say {
@@ -4833,10 +4824,6 @@ button.kl-swatch:focus-visible {
 
 .kl-gauge[data-clips] > span {
   background: var(--kd-state-down);
-}
-
-.kd-on.kl-mic[data-size="S"] {
-  gap: 8px;
 }
 
 .kd-on.kl-mic[data-size="M"] {

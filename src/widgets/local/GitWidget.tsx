@@ -149,7 +149,9 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
           {branch}
         </span>
         <span className="kd-w-label kl-ago" title={from}>
-          <span className="kl-cut">{from.slice(0, comma)}</span>
+          <span className="kl-cut" title={from.slice(0, comma)}>
+            {from.slice(0, comma)}
+          </span>
           <span>{from.slice(comma)}</span>
         </span>
       </span>

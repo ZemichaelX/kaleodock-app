@@ -293,7 +293,7 @@ export function BatteryWidget({ size, calendar, read, openSaver, reading: fixed,
             <span className="kd-w-label kd-batt-primary">{view ? timeLine(view) : ""}</span>
           </span>
           {/* "100%" is wide: the gauge keeps its distance. */}
-          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={100} radius={10} /> : null}
+          {view ? <Gauge view={view} width={view.percent >= 100 ? 28 : 36} height={99} radius={10} /> : null}
         </span>
       </div>
     );
