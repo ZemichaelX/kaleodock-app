@@ -411,6 +411,33 @@ Against the budgets:
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
 
+### The card of a slow start
+
+A start by the user's own hand that takes more than 2 s says so (owner,
+2026-12-24): a small card where the dock will be, "Starting Kaleo Dock. The
+first start takes a few seconds."; on later starts only the first sentence.
+
+- `crates/core/src/starting.rs` holds the rules, the layout and the pixels;
+  `win/starting.rs` the window: layered, no web view, on a thread of its own.
+  It takes no click and no keyboard, and stays away from a full-screen app.
+- The 2 s count from the click, that is from the process's start. By hand
+  means the Start menu, a double click or the installer's last page. Not by
+  hand: Windows' start at sign-in (`--at-sign-in` in the `Run` entry), the
+  copy the license starts (`--after`) and the one an update starts
+  (`--after-update`). A second click while any of them starts makes it due 2 s
+  after that click.
+- It goes (`starting::over`) once the dock's first frame is on screen, just
+  before the taskbar is hidden; when the license window comes instead; before
+  the message that the dock couldn't start; on every way out; and with the
+  process, however that ends. It never touches the taskbar.
+- Its words are Funnel Sans, drawn by GDI from a small static cut of the font
+  (`crates/core/src/starting/funnel-sans.ttf`, weight 500, basic Latin, 12 KB,
+  licence beside it), else Segoe UI. Made from the web font with fontTools:
+  the pages' own copy lives inside the web views, which is what this can't
+  wait for.
+- `scripts/ci/starting.ps1` checks it with the measurement build's
+  `start-slow`.
+
 ### WebView2 preload
 
 The dock's first web view stalled the UI thread for 709 to 2,512 ms on CI

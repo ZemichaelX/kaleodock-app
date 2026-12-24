@@ -48,6 +48,7 @@ pub mod shell_calls;
 pub mod shell_window;
 pub mod shortcut_keys;
 pub mod start;
+pub mod starting;
 pub mod startup;
 pub mod theme;
 pub mod thumbnail;

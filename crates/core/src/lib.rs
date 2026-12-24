@@ -57,6 +57,7 @@ pub mod settings;
 pub mod shadow;
 pub mod shelf;
 pub mod shortcuts;
+pub mod starting;
 pub mod taskband;
 pub mod taskbar;
 pub mod tokens;
