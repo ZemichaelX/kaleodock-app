@@ -373,6 +373,7 @@ describe("an answer with something missing", () => {
       search: () => Promise.resolve([]),
       takeKeyboard: () => undefined,
     };
+    savePlace(3, NEW_YORK);
     const { container } = render(<WeatherWidget id={3} size="L" calendar={gb} core={core} now={at} />);
     await act(async () => {
       await Promise.resolve();
