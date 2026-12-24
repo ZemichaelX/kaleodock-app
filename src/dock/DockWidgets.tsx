@@ -1,13 +1,16 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
-import type { DockWidgetsCore } from "../ipc/core";
+import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
 import { useFocus } from "../widgets/FocusWidget";
 import { useListened } from "../widgets/NowPlayingWidget";
 import { useWatch } from "../widgets/StopwatchWidget";
 import { useWeather } from "../widgets/WeatherWidget";
+import { labelled } from "../widgets/online/tile";
+import { told } from "../widgets/online/words";
+import { useMinute } from "../widgets/useMinute";
 import {
   length,
   left,
@@ -211,6 +214,10 @@ interface TileProps {
   label: string;
   /** A press on the tile; left out, the tile only shows. */
   onPress?: () => void;
+  /** The tile opens a panel above itself (`data-opener`, dock/opener.ts). */
+  opener?: PanelOpener;
+  /** The wheel over the tile, a step at a time. */
+  onTurn?: (up: boolean) => void;
   children: ReactNode;
 }
 
@@ -219,7 +226,7 @@ interface TileProps {
  * a side edge it folds to a 44 px wide tile, its glyph over its figure
  * (DockWidgets.css), and what that leaves out is its tooltip.
  */
-function Tile({ id, core, label, onPress, children }: TileProps) {
+function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
   const openMenu = (
@@ -233,10 +240,14 @@ function Tile({ id, core, label, onPress, children }: TileProps) {
   const common = {
     className: "tile dock-w",
     "data-widget-id": id,
+    "data-opener": opener,
     "aria-label": label,
     title: side ? label : undefined,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);
+    },
+    onWheel: ({ deltaY }: WheelEvent<HTMLElement>) => {
+      if (deltaY !== 0) onTurn?.(deltaY < 0);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (
@@ -381,10 +392,11 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
 
 function WeatherTile({ id, core, now: fixedNow }: KindProps) {
   const place = useMemo(() => loadPlace(id), [id]);
-  const reading = useWeather(core.weather, place, undefined);
-  const view = reading?.view ?? null;
-  // This hour as of the last read; reads come every 10 minutes.
-  const hour = view && reading ? current(view, fixedNow ?? reading.at) : null;
+  const reading = useWeather(core.weather, place);
+  const now = useMinute(fixedNow);
+  const say = told(reading, now);
+  const view = reading?.value ?? null;
+  const hour = view ? current(view, now) : null;
   const look = hour ? sky(hour.symbol) : null;
   const shown =
     hour && view && typeof hour.temperature === "number"
@@ -394,14 +406,16 @@ function WeatherTile({ id, core, now: fixedNow }: KindProps) {
     <Tile
       id={id}
       core={core}
-      label={
+      label={labelled(
         hour && look
           ? `${place.name} ${shown}, ${look.words}`
-          : `Weather in ${place.name}`
-      }
+          : `Weather in ${place.name}`,
+        say,
+      )}
     >
       <Icon name={look?.icon ?? "cloud"} />
       <Figure value={shown.replace("°", "")} unit={shown ? "°" : undefined} />
+      {say && <span className="dock-w-label">{say.short}</span>}
     </Tile>
   );
 }

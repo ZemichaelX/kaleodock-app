@@ -129,6 +129,7 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         code   = 'Visual Studio Code', 'Google Chrome', 'Notion', 'Spotify'
         create = 'Figma', 'Google Chrome', 'Spotify', 'Notion'
     }
+    $since = Get-LogLength
     foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock,githubPulls,githubChecks'), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
         Switch-Scene $scene[0] $scene[1]
         $kinds = @((Read-Settings).widgets.items | ForEach-Object kind) -join ','
@@ -144,6 +145,9 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         Start-Sleep -Milliseconds 1500
         Save-Screen $scene[1]
     }
+    # Focus and Create, each for its own Focus widget; no other Scene.
+    $timers = @([regex]::Matches((Read-LogSince $since), 'scenes: asks for its timer minutes=25 focus_widget=Some\(\d+\)'))
+    Assert ($timers.Count -eq 2) "Focus and Create should each ask for their timer once, it was $($timers.Count) times"
     Switch-Scene 0 $null
     Start-Sleep -Milliseconds 1500
     Save-Screen 'desktop-again'
@@ -279,10 +283,23 @@ Record '50 switches with a pin made or taken off in each: every Scene keeps its 
         $at = Get-LogLength
         $names = @($Marks.Keys)
         $missed = 0
+        # Where each pin was made or taken off, against the Scene its menu
+        # was opened in (KD-119).
+        $elsewhere = @()
+        $from = $null
+        $seen = $at
+        $check = {
+            foreach ($made in [regex]::Matches((Read-LogSince $seen), 'apps: (?:un)?pinned an app place=(?:Some\((\w+)\)|None)')) {
+                $where = if ($made.Groups[1].Success) { $made.Groups[1].Value.ToLowerInvariant() } else { 'desktop' }
+                if ($where -ne $from) { "chosen in $from, made in $where" }
+            }
+        }
         for ($i = 1; $i -le 50; $i++) {
             $to = $names[$i % $names.Count]
-            # The menu is open on the Scene before; the key and the click on
-            # its first row then land within milliseconds of each other.
+            # The menu is open on the Scene before. By turns the click on its
+            # row comes right before the key, so it is on its way while the
+            # Scenes change and has to count, or well after it, when the menu
+            # is gone.
             $point = Get-CharMapPoint
             if ($null -eq $point) { Send-SceneKey $Numbers[$to]; $missed++; Start-Sleep -Milliseconds 200; continue }
             try { [void](Open-ContextMenu $point.X $point.Y) } catch { Send-SceneKey $Numbers[$to]; $missed++; continue }
@@ -291,18 +308,24 @@ Record '50 switches with a pin made or taken off in each: every Scene keeps its 
             $r = $row.Current.BoundingRectangle
             Move-Pointer ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
             Start-Sleep -Milliseconds 100
+            # The switch before is long done, with a menu opened since.
+            $elsewhere += @(if ($null -ne $from) { & $check })
+            $seen = Get-LogLength
+            $from = $names[($i - 1) % $names.Count]
             # Before the key and after it, by turns.
             if ($i % 2) { Send-SceneKey $Numbers[$to] }
             Send-Click ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2))
             if (-not ($i % 2)) { Send-SceneKey $Numbers[$to] }
         }
         Start-Sleep -Seconds 2
+        $elsewhere += @(& $check)
         $log = Read-LogSince $at
         $pins = [regex]::Matches($log, 'apps: (un)?pinned an app').Count
         $switches = [regex]::Matches($log, 'scenes: switched').Count
         Write-Host "  $switches switches, $pins pins made or taken off, $missed without the menu"
         Assert ($switches -ge 45) "50 keys should switch, $switches did"
         Assert ($pins -ge 20) "pins should be made as the Scenes change, only $pins were"
+        Assert ($elsewhere.Count -eq 0) "a pin should be made in the Scene its menu was opened in: $($elsewhere -join '; ')"
         Assert-Marks 'after 50 switches'
         # What the dock shows is what is saved.
         Switch-Scene 0 $null
@@ -413,13 +436,81 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Wait-Scene 'code' 15000 'Code with its app'
     Stop-Process -Id $opened.Id -Force
     Wait-Scene $null 15000 'the Desktop after it'
-    # Left by hand while the app is open: it stays left.
+    # It went by itself, so for the same app it waits a minute (KD-117).
+    $gone = [Diagnostics.Stopwatch]::StartNew()
     $opened = Start-Process $chosen -PassThru
-    Wait-Scene 'code' 15000 'Code with its app again'
+    Wait-Scene 'code' 90000 'Code with its app again'
+    Write-Host "  back after $([int]$gone.Elapsed.TotalSeconds) s"
+    Assert ($gone.Elapsed.TotalSeconds -ge 55) "Code should stay off for a minute, it was back after $($gone.Elapsed.TotalSeconds) s"
+    # Left by hand while the app is open: it stays left.
     Switch-Scene 0 $null
     Start-Sleep -Seconds 5
     Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
+    # Also over a restart with the app still open (KD-109), and no longer
+    # than that: closed and opened again, it brings its Scene.
+    $down = @((Read-Settings).scenes.turnedDown)
+    Assert ($down.Count -eq 1 -and $down[0].scene -eq 'code' -and $down[0].reason.key -eq $app.key) 'what was turned down should be saved with its app'
+    Stop-Dock $script:Dock $run.Process
+    $run = Start-SceneDock
+    Start-Sleep -Seconds 6
+    Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win over a restart too'
     Stop-Process -Id $opened.Id -Force
+    Wait-Until -TimeoutMs 15000 -What 'what was turned down to be over' -Condition { $null -eq (Read-Settings).scenes.turnedDown } | Out-Null
+    $opened = Start-Process $chosen -PassThru
+    Wait-Scene 'code' 15000 'Code with its app opened again after the restart'
+    Stop-Process -Id $opened.Id -Force
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record "An app pinned on the Desktop but not in its Scene: the Scene comes once and stays (KD-117)" {
+    # The pin has an ID that Character Map's window doesn't show, as many
+    # programs' pins do.
+    $settings = Read-Settings
+    $pin = New-Pin 'charmap'
+    $pin.identity = @{ aumid = 'Kaleo.Ci.CharMap'; exe = $chosen }
+    $settings.apps.pinned = @($pin)
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{
+            code = @{ quiet = $false; when = @{ kind = 'app'; key = 'aumid:kaleo.ci.charmap'; name = 'Character Map' }
+                set = @{ pinned = @(New-Pin 'winver'); widgets = @{ items = @(); dock = @() } } } } }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    $opened = Start-Process $chosen -PassThru
+    try {
+        Wait-Scene 'code' 15000 'Code with its app'
+        Start-Sleep -Seconds 15
+        $switches = [regex]::Matches((Read-LogSince $at), 'scenes: switched').Count
+        Assert ($switches -eq 1) "Code should come once and stay, there were $switches switches"
+        Assert ((Read-Settings).scenes.on -eq 'code') 'Code should still be on'
+        # Left by hand it stays left, in the place that has the pin.
+        Switch-Scene 0 $null
+        Start-Sleep -Seconds 6
+        Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
+    } finally { Stop-Process -Id $opened.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Of two apps the one opened last has its Scene, also after a restart (KD-118)' {
+    # Create is the later one in the list of Scenes, Code the later opened.
+    $other = Join-Path $env:WINDIR 'System32\notepad.exe'
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{
+            create = @{ quiet = $false; when = @{ kind = 'app'; key = "path:$($other.ToLowerInvariant())"; name = 'Notepad' } }
+            code = @{ quiet = $false; when = $app } } }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $opened = @(Start-Process $other -PassThru)
+    try {
+        Wait-Scene 'create' 15000 'Create with the first app'
+        $opened += Start-Process $chosen -PassThru
+        Wait-Scene 'code' 15000 'Code with the second app'
+        Stop-Dock $script:Dock $run.Process
+        $run = Start-SceneDock
+        Start-Sleep -Seconds 6
+        Assert ((Read-Settings).scenes.on -eq 'code') "Code should still be on after a restart, it is $((Read-Settings).scenes.on)"
+        Stop-Process -Id $opened[1].Id -Force
+        Wait-Scene 'create' 15000 'Create once the second app is closed'
+    } finally { $opened | Stop-Process -Force -ErrorAction SilentlyContinue }
     Stop-Dock $script:Dock $run.Process
 }
 

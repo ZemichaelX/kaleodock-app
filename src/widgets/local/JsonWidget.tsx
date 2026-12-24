@@ -51,7 +51,7 @@ function Mistake({ text, json }: { text: string; json: BadJson }) {
 
 /**
  * JSON formatter (Figma 268:28820): S says whether what you copied is valid,
- * M shows its start, L all of it, formatted or on one line. It reads the
+ * M shows its start and copies it tidy, L all of it, formatted or on one line. It reads the
  * clipboard when it is pressed, not on its own.
  */
 export function JsonWidget({ size, core, text: fixed }: JsonWidgetProps) {
@@ -104,6 +104,15 @@ export function JsonWidget({ size, core, text: fixed }: JsonWidgetProps) {
           <span className="kl-actions kl-head-more">
             <Chip state={json.ok ? "ok" : "low"}>{json.ok ? "Valid" : "Not valid"}</Chip>
             {again}
+            {json.ok ? (
+              <GlyphButton
+                icon={copied ? "check" : "copy"}
+                label={copied ? "Copied" : "Copy it tidy"}
+                onClick={() => {
+                  copy(json.pretty);
+                }}
+              />
+            ) : null}
           </span>
         </Head>
         <span className="kl-well kl-code kl-code-m">

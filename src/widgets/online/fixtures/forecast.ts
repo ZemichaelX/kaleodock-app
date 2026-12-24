@@ -63,7 +63,6 @@ const LATER = [
 export const forecast: WeatherView = {
   fahrenheit: true,
   mph: true,
-  updatedMs: FORECAST_NOW,
   hours: Array.from({ length: 27 }, (_, index) => hour(index)),
   blocks: LATER.flatMap(([min, max, symbol, chance], day) =>
     [0, 6, 12, 18].map((from) => ({

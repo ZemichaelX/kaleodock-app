@@ -56,7 +56,7 @@ import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
 import { useUuids } from "./useUuids";
 import { useWarm, warmWhen } from "./warm";
-import { mainOutput, nextOutput, outputIcon, REFUSED, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { mainOutput, nextOutput, outputIcon, REFUSED, turned, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
 import { leftOf, lengthText, useSleep } from "./sleep";
 import { agoText, usePlayed } from "./played";
 import { quietText, useQuiet } from "./quiet";
@@ -84,10 +84,21 @@ import { NotificationsTile } from "../../notifications/NotificationsTile";
 import { UNREAD } from "../../notifications/widgetCore";
 import { useHeard } from "./useHeard";
 import { exportCount, exportSpeed, standing, useExports } from "./exports";
+import { ShelfDockTile } from "../../shelf/ShelfDockTile";
+import { NO_SHELF } from "../../shelf/shelfCore";
+import type { PanelOpener } from "../../ipc/core";
 import "./tiles.css";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
-export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
+export type Frame = (tile: {
+  label: string;
+  onPress?: () => void;
+  /** The tile opens a panel above itself: a press on it is its own, so its click closes the panel. */
+  opener?: PanelOpener;
+  /** The wheel over the tile, a step at a time. */
+  onTurn?: (up: boolean) => void;
+  children: ReactNode;
+}) => ReactNode;
 
 export interface TileProps {
   id: number;
@@ -372,10 +383,10 @@ function Base64Tile({ core, frame }: TileProps) {
 }
 
 function UuidTile({ id, core, frame }: TileProps) {
-  const { uuids, copy, copied } = useUuids(id, core.copyText, undefined);
+  const { uuids, copyFresh, copied } = useUuids(id, core.copyText, undefined);
   return frame({
-    label: `UUID ${uuids.id}. Copy`,
-    onPress: copy,
+    label: `UUID ${uuids.id}${uuids.copied === null ? ". Copy" : ", copied. Copy a new one"}`,
+    onPress: copyFresh,
     children: (
       <>
         <Glyph name="key" size={20} />
@@ -608,12 +619,15 @@ function PlayerTile({ core, frame }: TileProps) {
 }
 
 function VolumeTile({ core, frame }: TileProps) {
-  const { level, mute } = useVolume(core, undefined);
+  const { level, set, mute } = useVolume(core, undefined);
   if (!level) return frame({ label: "Volume, no speakers", children: <Shown icon="volume-off" figure="–" /> });
   return frame({
     label: `Volume, ${volumeText(level)}. ${level.muted ? "Unmute" : "Mute"}`,
     onPress: () => {
       mute(!level.muted);
+    },
+    onTurn: (up) => {
+      set(turned(level, up));
     },
     children: <Shown icon={volumeIcon(level)} figure={volumeText(level)} />,
   });
@@ -1116,6 +1130,11 @@ function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 }
 
 /** Each local widget's tile, by its kind (kaleo-core widgets.rs `WidgetKind`). */
+/** The File shelf's tile (src/shelf): a press opens its flyout, and files dropped on it are parked. */
+function ShelfTileEntry({ id, core, frame }: TileProps) {
+  return <ShelfDockTile core={core.shelf ?? NO_SHELF} frame={frame} tileId={id} />;
+}
+
 const TILES = {
   timer: TimerTile,
   worldClock: WorldTile,
@@ -1188,6 +1207,7 @@ const TILES = {
   exportProgress: ExportTile,
   micLevel: MicLevelTile,
   notifications: ({ core, frame }) => <NotificationsTile core={core.notifications ?? UNREAD} frame={frame} />,
+  fileShelf: ShelfTileEntry,
 } satisfies Record<string, (props: TileProps) => ReactNode>;
 
 export type LocalKind = keyof typeof TILES;

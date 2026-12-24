@@ -87,6 +87,7 @@ const NOTES: Readonly<Partial<Record<string, Note>>> = {
   pinnedFiles: { category: "Files", text: "The files and folders you want close by." },
   recentFiles: { category: "Files", text: "The files you opened last." },
   exportProgress: { category: "Files", text: "Exports from any app, as they’re written." },
+  fileShelf: { category: "Files", text: "Park files here, then drag them into any app later." },
   weather: { category: "Weather", text: "The forecast for a city you pick." },
   brightness: { category: "System", text: "Dims the screens that Windows can dim." },
   warmScreen: { category: "System", text: "A warmer screen in the evening." },

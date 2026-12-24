@@ -23,15 +23,15 @@
     reason = "called by the hooks and commands the lead adds (docs/smart-moments.md)"
 )]
 
-use std::path::PathBuf;
+use kaleo_core::kept::{Found, KeptFile};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::moments::{
-    Action, Booked, Event, Meeting, Moments, Said, Switches, clock_text, current, local_minute,
-    next_change, offset_minutes,
+    Action, Booked, Event, Kept, Meeting, Moments, Said, Switches, TurnedDown, clock_text, current,
+    local_minute, next_change, offset_minutes, same_night,
 };
 use kaleo_core::win::calls::CallWatch;
 use kaleo_core::win::clock;
@@ -74,8 +74,67 @@ static HOLDS: AtomicBool = AtomicBool::new(false);
 static CALLS: OnceLock<()> = OnceLock::new();
 
 struct Saved {
-    file: PathBuf,
+    kept: KeptFile,
     switches: Switches,
+    /// What the user turned down by hand, as the file has it (KD-110).
+    turned_down: TurnedDown,
+}
+
+impl Saved {
+    /// Keeps the switches and what was left in the file. `what` names
+    /// the change for the log.
+    fn write(&mut self, what: &'static str) {
+        let text = Kept {
+            switches: self.switches,
+            turned_down: self.turned_down,
+        }
+        .to_json();
+        match self.kept.save(&text, now_ms()) {
+            kaleo_core::kept::Saved::Written => {}
+            kaleo_core::kept::Saved::WrittenBeside(_) => {
+                info!(
+                    "moments: the damaged moments.json was kept aside as a copy; a new one is written"
+                );
+            }
+            // Held at the start: what this run shows isn't what the user
+            // had, so it never goes into their file.
+            kaleo_core::kept::Saved::LeftAlone => {
+                warn!(
+                    what,
+                    "moments: kept until the dock quits; moments.json was held at the start"
+                );
+            }
+            kaleo_core::kept::Saved::NotWritten(err) => {
+                warn!(%err, what, "moments: not saved; kept until the dock quits");
+            }
+        }
+    }
+}
+
+/// What the user turned down by hand changed (a switch by hand, "End
+/// Focus", "Keep it on", or its reason ended): kept in the file, so it
+/// holds over a restart for as long as the reason does (KD-110).
+fn keep_turned_down(turned_down: TurnedDown) {
+    let mut guard = SWITCHES.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(saved) = guard.as_mut() else {
+        return;
+    };
+    let same = saved.turned_down.meeting == turned_down.meeting
+        && match (saved.turned_down.night, turned_down.night) {
+            (Some(one), Some(other)) => same_night(one, other),
+            (None, None) => true,
+            _ => false,
+        };
+    if same {
+        return;
+    }
+    saved.turned_down = turned_down;
+    saved.write("what was turned down by hand");
+    info!(
+        meeting = turned_down.meeting.is_some(),
+        night = turned_down.night.is_some(),
+        "moments: what the user turned down by hand is kept"
+    );
 }
 
 fn tell(told: Told) {
@@ -101,17 +160,36 @@ fn minute_now() -> u16 {
 /// (the dock's toast, never the Island). Called once at start-up.
 pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     let file = taskbar_guard::paths::data_dir().join("moments.json");
-    let switches = std::fs::read_to_string(&file)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Switches>(&text).ok())
-        .unwrap_or_default();
+    // Missing, held and damaged are three answers (KD-101): only a
+    // missing file is the user having switched nothing.
+    let read = kaleo_core::patient::read_at_start(&file);
+    let (kept, read) = KeptFile::open(file, read, Kept::parse);
+    let Kept {
+        switches,
+        turned_down,
+    } = read.unwrap_or_default();
+    match kept.found() {
+        Found::Held => {
+            warn!("moments: moments.json is held by another program; left alone for this run");
+            crate::not_read::tell(crate::not_read::File::Switches);
+        }
+        Found::Damaged => {
+            warn!("moments: moments.json is damaged; kept aside when the switches are next saved");
+        }
+        Found::Missing | Found::Read => {}
+    }
     info!(
+        found = ?kept.found(),
         meeting_focus = switches.meeting_focus,
         pause_on_call = switches.pause_on_call,
         quiet_hours = switches.quiet_hours,
         "moments: loaded"
     );
-    *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved { file, switches });
+    *SWITCHES.lock().unwrap_or_else(PoisonError::into_inner) = Some(Saved {
+        kept,
+        switches,
+        turned_down,
+    });
     // The calendar is read for "Focus when a meeting starts" only while
     // that moment is on.
     crate::calendar::needed(crate::calendar::For::Moments, switches.meeting_focus);
@@ -119,7 +197,7 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     let app = app.clone();
     let spawned = std::thread::Builder::new()
         .name("moments".into())
-        .spawn(move || run(&app, say, &told, switches));
+        .spawn(move || run(&app, say, &told, switches, turned_down));
     match spawned {
         Ok(_) => {
             let _ = THREAD.set(sender);
@@ -152,16 +230,7 @@ pub fn set_switches(switches: Switches) {
             return;
         }
         saved.switches = switches;
-        // Written beside the file and swapped in, so a crash mid-way
-        // leaves the old file whole.
-        let beside = saved.file.with_extension("json.new");
-        let written = serde_json::to_string(&switches)
-            .map_err(std::io::Error::other)
-            .and_then(|text| std::fs::write(&beside, text))
-            .and_then(|()| std::fs::rename(&beside, &saved.file));
-        if let Err(err) = written {
-            warn!(%err, "moments: not saved; kept until the dock quits");
-        }
+        saved.write("the switches");
     }
     info!(
         meeting_focus = switches.meeting_focus,
@@ -306,17 +375,28 @@ fn playing() -> bool {
     crate::now_playing::read().is_some_and(|view| view.playing)
 }
 
-fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved: Switches) {
+fn run(
+    app: &AppHandle,
+    say: fn(&AppHandle, &Said),
+    told: &Receiver<Told>,
+    saved: Switches,
+    turned_down: TurnedDown,
+) {
     let mut switches = saved;
-    let mut moments = Moments::new(switches);
+    // With what the user turned down by hand before the last quit, for
+    // as long as its reason still holds (KD-110).
+    let mut moments = Moments::restored(switches, turned_down, now_ms(), minute_now());
     let mut tries = 0u8;
-    // Do Not Disturb as the tray already has it, if this started second.
+    // The clock first, then Do Not Disturb as the tray already has it (if
+    // this started second): the rules must know what time it is before
+    // they hear how Do Not Disturb stands, or they take midnight for now.
+    act(app, say, moments.on(look(&booked(switches))));
     let known = *QUIET.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(view) = known.filter(|view| !view.pending) {
         act(app, say, moments.on(Event::Quiet(view.on)));
     }
-    act(app, say, moments.on(look(&booked(switches))));
     HOLDS.store(moments.holds(), Ordering::SeqCst);
+    keep_turned_down(moments.turned_down(now_ms(), minute_now()));
     loop {
         let events = booked(switches);
         let mut wait =
@@ -369,6 +449,7 @@ fn run(app: &AppHandle, say: fn(&AppHandle, &Said), told: &Receiver<Told>, saved
             actions.extend(moments.on(Event::KeptByScene));
         }
         HOLDS.store(moments.holds(), Ordering::SeqCst);
+        keep_turned_down(moments.turned_down(now_ms(), minute_now()));
         act(app, say, actions);
         if !moments.missed() {
             tries = 0;
@@ -382,6 +463,12 @@ fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) {
             Action::SetQuiet(on) => {
                 info!(on, "moments: switching Do Not Disturb");
                 crate::tray::set_quiet_auto(on);
+            }
+            Action::KeepQuiet => {
+                // As the tile's own switch: journaled as the user's, so
+                // every exit leaves it on (KD-108).
+                info!("moments: Do Not Disturb is the user's now; written down as their switch");
+                crate::tray::set_quiet(true);
             }
             Action::PauseMusic => {
                 info!("moments: pausing the music for a call");

@@ -100,6 +100,41 @@ pub fn room_dip(edge: Edge, glass: Rect, monitor: Rect, scale: f64) -> f64 {
     f64::from(px.max(0)) / scale - ROOM_MARGIN_DIP
 }
 
+/// A menu Kaleo closed by itself, with a Scene that went or an app that is
+/// gone, while the user may have just clicked in it. The click goes through
+/// the menu's page, so it can come after the menu is off the screen. It was
+/// on a row they saw, so it still counts, once, until another menu opens.
+#[derive(Debug)]
+pub struct PutAway<T>(Option<(u32, T)>);
+
+impl<T> PutAway<T> {
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// Menu `seq` was closed; `chosen` is what its choice does.
+    pub fn keep(&mut self, seq: u32, chosen: T) {
+        self.0 = Some((seq, chosen));
+    }
+
+    /// The page answers for menu `seq`.
+    pub fn answer(&mut self, seq: u32) -> Option<T> {
+        self.0.take_if(|(of, _)| *of == seq).map(|(_, kept)| kept)
+    }
+
+    /// Another menu opens.
+    pub fn forget(&mut self) {
+        self.0 = None;
+    }
+}
+
+impl<T> Default for PutAway<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The rows of a menu that follows a list while it is open ("More apps"):
 /// a row keeps its number as others come and go, so a click on its way
 /// still means the row it was on.
@@ -145,6 +180,18 @@ mod tests {
         assert_eq!(ids.key(2), Some("c"));
         assert_eq!(ids.key(0), Some("a"));
         assert_eq!(ids.key(9), None);
+    }
+
+    #[test]
+    fn a_choice_that_comes_after_its_menu_was_put_away_counts_once() {
+        let mut away = PutAway::new();
+        away.keep(7, "pin");
+        assert_eq!(away.answer(6), None, "an older menu's");
+        assert_eq!(away.answer(7), Some("pin"));
+        assert_eq!(away.answer(7), None);
+        away.keep(8, "pin");
+        away.forget();
+        assert_eq!(away.answer(8), None);
     }
 
     #[test]
