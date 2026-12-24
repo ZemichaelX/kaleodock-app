@@ -124,6 +124,8 @@ fn begin_exit() {
     // A UI thread busy shutting down is not a hang.
     #[cfg(windows)]
     kaleo_core::win::hang::stop();
+    #[cfg(windows)]
+    kaleo_core::win::starting::over();
 }
 
 fn exiting() -> bool {
