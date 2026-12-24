@@ -612,6 +612,10 @@ fn run(
             next.order = order;
         }
         if next == view {
+            // Nothing new to show. An ask of Kaleo's that changed nothing
+            // Windows shows was still handed on: the moments hear that it
+            // was, or they would wait for its answer (KD-106).
+            crate::moments::quiet_changed(view.quiet);
             continue;
         }
         debug!(?next, "tray: changed");
