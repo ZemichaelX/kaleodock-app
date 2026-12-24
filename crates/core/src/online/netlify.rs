@@ -10,10 +10,10 @@
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::answer::{Answer, Body, Outcome, Request, encode, sort};
+use super::answer::{Answer, Body, Outcome, Request, encode, sort, unread};
 use super::deploys::{
     DEPLOYS, DEPLOYS_MS, Deploy, MINUTE, SITES_MS, Site, Stage, WATCHED, first_line, good_id,
-    of_one_site, paced, seconds,
+    known, of_one_site, paced, seconds,
 };
 use super::desk::{Desk, Reading};
 use super::key::{Account, Key, Made, Stand, Why, clean};
@@ -41,7 +41,7 @@ pub enum Standing {
 }
 
 fn read<T: DeserializeOwned>(answer: &Answer) -> Result<T, Outcome> {
-    serde_json::from_str(&answer.body).map_err(|_| Outcome::Refused)
+    serde_json::from_str(&answer.body).map_err(|_| unread(answer))
 }
 
 // ---- Signing in -------------------------------------------------------
@@ -238,9 +238,7 @@ fn deploys(key: &Key, site: &str) -> Made<Vec<Deploy>> {
     let answer = get(key, &format!("/sites/{site}/deploys?per_page={DEPLOYS}"))
         .map_err(|(outcome, status)| of_one_site(outcome, status))?;
     let all: Vec<NetlifyDeploy> = read(&answer)?;
-    Ok(paced(
-        all.into_iter().filter_map(NetlifyDeploy::deploy).collect(),
-    ))
+    Ok(paced(known(all.into_iter().map(NetlifyDeploy::deploy))?))
 }
 
 /// The user's Netlify, as the widgets use it. The commands in

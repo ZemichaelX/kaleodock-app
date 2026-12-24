@@ -4,7 +4,8 @@ import { lately, nameOf, percent, rateText } from "./money";
 import { Chip } from "./parts";
 import { fitted } from "../local/figure";
 
-function Change({ change, locales }: { change: number; locales: string[] }) {
+function Change({ change, locales }: { change: number | null; locales: string[] }) {
+  if (change === null) return null;
   const { words, tone } = percent(change, locales);
   return tone ? (
     <Chip icon={tone === "up" ? "arrow-up" : "arrow-down"} tone={tone}>
@@ -16,7 +17,7 @@ function Change({ change, locales }: { change: number; locales: string[] }) {
 }
 
 function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyboard"> & { ready: Ready }) {
-  const { money, change, choose, pair, worth, dated, credit, locales, head } = ready;
+  const { money, change, choose, pair, worth, dated, crowded, credit, locales, head } = ready;
   const first = money.to[0] ?? "";
   const main = pair(first);
   if (size === "S") {
@@ -26,18 +27,18 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         {head(`${money.from} to ${first}`)}
         <span className={`kd-w-display-${fitted(text, 130, "l") ?? "s"}`}>{text}</span>
         <span className="kd-on-foot kd-on-last" data-close="">
-          <Change change={main?.change ?? 0} locales={locales} />
+          <Change change={main?.change ?? null} locales={locales} />
           <span className="kd-w-caption kd-on-quiet kd-on-clip">{dated(true)}</span>
         </span>
       </div>
     );
   }
-  const row = (code: string, at: number, figure: string, moved: number, end: React.ReactNode) => (
+  const row = (code: string, at: number, figure: string, moved: number | null, end: React.ReactNode) => (
     <button
       key={code}
       type="button"
       className="kd-on-row kd-on-rate"
-      aria-label={`${nameOf(code)}, ${figure}, ${percent(moved, locales).words}. Choose another currency`}
+      aria-label={`${[nameOf(code), figure, moved === null ? "" : percent(moved, locales).words].filter(Boolean).join(", ")}. Choose another currency`}
       onClick={() => {
         choose(at + 1);
       }}
@@ -48,13 +49,15 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
     </button>
   );
   if (size === "M") {
+    // Beside "ECB, 18. Dez., update due" the whole name has no room.
+    const name = crowded ? "Rates" : "Exchange rates";
     return (
       <div className="kd-on" data-size="M" data-gap="12">
-        {head(money.from === "USD" ? "Exchange rates" : `Exchange rates, 1 ${money.from}`, <Chip icon="clock">{dated(false)}</Chip>)}
+        {head(money.from === "USD" ? name : `${name}, 1 ${money.from}`, <Chip icon="clock">{dated(false)}</Chip>)}
         <span className="kd-on-rows" data-gap="8">
           {money.to.slice(0, 3).map((code, at) => {
             const one = pair(code);
-            const moved = one?.change ?? 0;
+            const moved = one?.change ?? null;
             return row(code, at, one ? rateText(one.rate, locales) : "", moved, <Change change={moved} locales={locales} />);
           })}
         </span>
@@ -81,7 +84,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         </span>
         <span className="kd-on-rows">
           {money.to.map((code, at) => {
-            const moved = pair(code)?.change ?? 0;
+            const moved = pair(code)?.change ?? null;
             return row(code, at, worth(code), moved, <Moved change={moved} locales={locales} />);
           })}
         </span>

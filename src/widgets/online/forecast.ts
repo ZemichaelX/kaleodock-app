@@ -3,8 +3,9 @@
 // when it rains, the days ahead, how strong the sun gets and where the wind
 // comes from. Times are the PC's, as in the Weather widget.
 import type { WeatherHour, WeatherView } from "../../ipc/bindings";
-import { NEW_YORK, days, isPlace, today } from "../weather";
+import { NEW_YORK, allKnown, days, falls, isPlace, isWet, today } from "../weather";
 import type { DayRange, Place } from "../weather";
+import { plural } from "./words";
 
 const HOUR = 3_600_000;
 
@@ -13,30 +14,21 @@ type Time = (date: Date) => string;
 /** The hour's start, ms since 1970. */
 export const at = (hour: WeatherHour): number => hour.timeMs ?? 0;
 
-/** What falls, in one word, or null when the symbol is a dry one. */
-export function falls(symbol: string): string | null {
-  if (symbol.includes("thunder")) return "Thunder";
-  if (symbol.includes("snow")) return "Snow";
-  if (symbol.includes("sleet")) return "Sleet";
-  if (!symbol.includes("rain")) return null;
-  if (symbol.startsWith("light")) return "Drizzle";
-  return symbol.includes("showers") ? "Showers" : "Rain";
-}
-
 /** What falls in an hour or on a day whose own symbol may be a dry one. */
 const wetWord = (symbol: string, celsius: number): string => falls(symbol) ?? (celsius <= 0 ? "Snow" : "Rain");
 
 /** The next rain or snow of the coming 12 hours: "Drizzle from 02:00", "Rain until 04:00". */
 export function nextRain(view: WeatherView, now: number, time: Time): string {
   const ahead = view.hours.filter((hour) => at(hour) + HOUR > now && at(hour) < now + 12 * HOUR);
-  const wet = (hour: WeatherHour | undefined) => (hour?.rainMm ?? 0) > 0;
-  const first = ahead.findIndex(wet);
+  const first = ahead.findIndex(isWet);
   const start = ahead[first];
-  if (!start) return "No rain in 12 hours";
+  if (!start) return allKnown(ahead) ? "No rain in 12 hours" : "Rain not known";
   const word = wetWord(start.symbol, start.temperature ?? 1);
   if (at(start) > now) return `${word} from ${time(new Date(at(start)))}`;
-  const dry = ahead.slice(first).find((hour) => !wet(hour));
-  return dry ? `${word} until ${time(new Date(at(dry)))}` : `${word} for 12 hours`;
+  const dry = ahead.slice(first).find((hour) => !isWet(hour));
+  // An old forecast may end before the 12 hours do.
+  const left = Math.min(12, ahead.length);
+  return dry ? `${word} until ${time(new Date(at(dry)))}` : `${word} for ${String(left)} ${plural(left, "hour")}`;
 }
 
 export interface Rain {
@@ -57,6 +49,8 @@ export function rainBars(hours: readonly WeatherHour[], time: Time, locale: stri
   const given = hours.some((hour) => typeof hour.chance === "number");
   const values = hours.map((hour) => (given ? hour.chance : hour.rainMm) ?? 0);
   const most = Math.max(0, ...values);
+  if (!hours.some((hour) => typeof hour.chance === "number" || typeof hour.rainMm === "number"))
+    return { bars: values, peak: -1, label: "Rain", words: "MET has no figures" };
   const full = Math.max(most, given ? FULL_CHANCE : FULL_MM);
   const label = given ? "Rain chance" : "Rain";
   const bars = values.map((value) => value / full);
@@ -78,11 +72,15 @@ export function week(view: WeatherView, now: number, count: number): DayRange[] 
   return first ? [first, ...rest] : rest;
 }
 
-/** The first of `ahead` that is likelier wet than dry: "Rain Tuesday, 60%". */
+/**
+ * The first of `ahead` that is likelier wet than dry: "Rain Tuesday, 60%".
+ * Where MET gives no chance, the first with rain in it.
+ */
 export function wetDay(ahead: readonly DayRange[], now: number, weekday: Time): string {
-  const wet = ahead.find((day) => (day.chance === null ? falls(day.symbol) !== null : day.chance >= 50));
+  const wet = ahead.find((day) => (day.chance === null ? day.wet !== null : day.chance >= 50));
+  if (!wet && !ahead.every((day) => day.known || day.chance !== null)) return "Rain not known";
   if (!wet) return ahead.length > 1 ? `No rain in ${String(ahead.length)} days` : "No rain today";
-  const word = wetWord(wet.symbol, wet.max);
+  const word = wetWord(wet.chance === null && falls(wet.symbol) === null ? (wet.wet ?? "") : wet.symbol, wet.max);
   const when = wet.start <= now ? "today" : weekday(new Date(wet.start));
   return wet.chance === null ? `${word} ${when}` : `${word} ${when}, ${String(Math.round(wet.chance))}%`;
 }

@@ -185,6 +185,30 @@ describe("the widgets", () => {
   });
 });
 
+describe("an answer with something missing", () => {
+  const cut = (days: number): RatesReading => ({
+    ...reading,
+    value: {
+      days: rates.days.slice(-days),
+      currencies: rates.currencies.map((one) => ({ ...one, perEuro: one.perEuro.slice(-days) })),
+    },
+  });
+
+  it.each(EVERY)("%s at %s claims no change when there is one day only", async (kind, size) => {
+    const { container } = draw(kind, size, fake(cut(1)));
+    await screen.findAllByText(/^ECB|free at/);
+    expect(container.textContent).not.toMatch(/\d%/);
+  });
+
+  it("says that it needs an update, and dates rates that are old", () => {
+    expect(asOf({ ...reading, health: "changed" }, rates, NOW, EN, false)).toBe("ECB, Friday, update due");
+    expect(asOf({ ...reading, health: "old" }, rates, NOW + 8 * 24 * HOUR, EN, false)).toBe("ECB, Dec 18");
+    expect(asOf({ ...reading, health: "old" }, rates, NOW + 8 * 24 * HOUR, EN, true)).toBe("ECB Dec 18");
+    // "18. Dez." has no room at S.
+    expect(asOf({ ...reading, health: "old" }, rates, NOW + 8 * 24 * HOUR, ["de-DE"], true)).toBe("ECB 18.12.");
+  });
+});
+
 describe("the sums", () => {
   it("works a pair out from what a euro buys", () => {
     expect(pairOf(rates, "USD", "EUR")?.rate).toBeCloseTo(0.864, 3);
@@ -201,7 +225,7 @@ describe("the sums", () => {
     const pair = pairOf(gaps, "EUR", "USD");
     expect(pair?.change).toBeCloseTo(10);
     expect(pair?.days).toHaveLength(2);
-    expect(moved([])).toBe(0);
+    expect(moved([])).toBeNull();
   });
 
   it("goes back by days, not by rates", () => {
@@ -252,6 +276,8 @@ describe("the sums", () => {
     expect(asOf(reading, rates, NOW, EN, false)).toBe("ECB, Friday");
     expect(asOf({ ...reading, health: "refused" }, rates, NOW + 200 * HOUR, EN, false)).toBe("ECB, Dec 18, no answer");
     expect(asOf(reading, rates, NOW + 200 * HOUR, EN, true)).toBe("ECB Dec 18");
+    // "18. Dez." has no room at S.
+    expect(asOf({ ...reading, health: "old" }, rates, NOW + 8 * 24 * HOUR, ["de-DE"], true)).toBe("ECB 18.12.");
     expect(asOf({ ...reading, health: "offline" }, rates, NOW, EN, true)).toBe("ECB Fri");
   });
 });

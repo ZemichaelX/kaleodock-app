@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use super::answer::{Answer, Body, Outcome, Request, sort};
+use super::answer::{Answer, Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::{Net, account::Clock};
 use crate::weather::{Forecast, http_or_iso_ms, parse};
@@ -18,6 +18,9 @@ const LEAST: i64 = 10 * MINUTE;
 const USUAL: i64 = 30 * MINUTE;
 /// The longest an answer is taken at its word.
 const MOST: i64 = 6 * 60 * MINUTE;
+/// MET makes a new forecast several times a day. One that is older than
+/// this is an old one, however well it was sent.
+const OLD: i64 = 24 * 60 * MINUTE;
 /// Forecasts kept, one for each city.
 const PLACES: usize = 8;
 
@@ -42,6 +45,14 @@ fn wait(answer: &Answer, now_ms: i64) -> i64 {
         .and_then(http_or_iso_ms)
         .map_or(USUAL, |at| answer.until(at, now_ms))
         .clamp(LEAST, MOST)
+}
+
+/// How long ago MET made the forecast. One that doesn't say was made by
+/// its first hour.
+fn age(forecast: &Forecast, answer: &Answer, now_ms: i64) -> i64 {
+    let first = forecast.hours.first().map(|hour| hour.time_ms);
+    let made = forecast.made_ms.or(first);
+    made.map_or(0, |at| answer.until(at, now_ms).saturating_neg())
 }
 
 impl Met {
@@ -83,22 +94,25 @@ impl Met {
                 return Got::none(outcome);
             };
             let every_ms = Some(wait(&answer, now()));
-            if outcome == Outcome::Same {
-                return Got {
-                    every_ms,
-                    ..Got::none(outcome)
-                };
-            }
-            let Ok(forecast) = parse(&answer.body) else {
-                return Got::none(Outcome::Refused);
+            let kept = match last {
+                Some(kept) if outcome == Outcome::Same => kept.clone(),
+                _ => {
+                    let Ok(forecast) = parse(&answer.body) else {
+                        return Got::none(unread(&answer));
+                    };
+                    Kept {
+                        forecast: Arc::new(forecast),
+                        modified: answer.header("last-modified").map(str::to_owned),
+                    }
+                }
             };
-            Got {
-                every_ms,
-                ..Got::fresh(Kept {
-                    forecast: Arc::new(forecast),
-                    modified: answer.header("last-modified").map(str::to_owned),
-                })
-            }
+            let age = age(&kept.forecast, &answer, now());
+            let got = if age > OLD {
+                Got::old(kept, now() - age)
+            } else {
+                Got::fresh(kept)
+            };
+            Got { every_ms, ..got }
         });
         Reading {
             value: read.value.map(|kept| kept.forecast),
@@ -128,7 +142,8 @@ mod tests {
     /// says.
     struct Fake {
         now: AtomicI64,
-        /// 0 is no network, 1 an answer that is no forecast.
+        /// 0 is no network, 1 a web page, 2 a forecast in another form,
+        /// 3 one that was made three days before.
         status: AtomicU16,
         sent: Mutex<Vec<Request>>,
     }
@@ -167,7 +182,7 @@ mod tests {
             let status = self.status.load(Ordering::SeqCst);
             let header = |name: &str, value: &str| (name.to_owned(), value.to_owned());
             (status != 0).then(|| Answer {
-                status: if status == 1 { 200 } else { status },
+                status: if status < 4 { 200 } else { status },
                 headers: vec![
                     header("Date", "Mon, 21 Dec 2026 21:00:00 GMT"),
                     header("Expires", "Mon, 21 Dec 2026 21:32:00 GMT"),
@@ -175,6 +190,11 @@ mod tests {
                 ],
                 body: match status {
                     200 => ONE_HOUR.into(),
+                    2 => ONE_HOUR.replace("timeseries", "series"),
+                    3 => ONE_HOUR.replace(
+                        "\"timeseries\"",
+                        "\"meta\":{\"updated_at\":\"2026-12-18T21:00:00Z\"},\"timeseries\"",
+                    ),
                     _ => "<html>Maintenance</html>".into(),
                 },
             })
@@ -266,5 +286,42 @@ mod tests {
         FAKE.later(-YEAR);
         met.forecast(1.0, 2.0);
         assert_eq!(FAKE.sent().len(), 3, "asked at once when it was put right");
+    }
+
+    #[test]
+    fn a_new_form_keeps_the_last_forecast_and_says_so_once_it_stays() {
+        static FAKE: Fake = Fake::new();
+        let met = FAKE.met();
+        let first = met.forecast(1.0, 2.0);
+        FAKE.says(2);
+        for health in [Health::Refused, Health::Refused, Health::Changed] {
+            FAKE.later(60 * MINUTE);
+            let read = met.forecast(1.0, 2.0);
+            assert_eq!(read.health, health);
+            assert_eq!(read.value, first.value);
+            assert_eq!(read.updated_ms, first.updated_ms);
+        }
+        FAKE.says(200);
+        FAKE.later(60 * MINUTE);
+        assert_eq!(met.forecast(1.0, 2.0).health, Health::Good);
+    }
+
+    #[test]
+    fn a_forecast_made_days_ago_is_as_old_as_it_is_however_wrong_the_clock() {
+        const DAY: i64 = 24 * 60 * MINUTE;
+        static FAKE: Fake = Fake::new();
+        let met = FAKE.met();
+        FAKE.later(-300 * DAY);
+        FAKE.says(3);
+        let read = met.forecast(1.0, 2.0);
+        assert_eq!(read.health, Health::Old);
+        assert_eq!(read.updated_ms, FAKE.now_ms() - 3 * DAY);
+        // MET's own pace, not that of a fault.
+        assert_eq!(read.next_ms, FAKE.now_ms() + 32 * MINUTE);
+        // Nothing new since is no fresher.
+        FAKE.says(304);
+        FAKE.later(32 * MINUTE);
+        let same = met.forecast(1.0, 2.0);
+        assert_eq!((same.health, same.value), (Health::Old, read.value));
     }
 }

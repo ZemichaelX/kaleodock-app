@@ -17,7 +17,11 @@ impl From<Fault> for Outcome {
     fn from(fault: Fault) -> Self {
         match fault {
             Fault::Limited => Self::Limited(None),
-            Fault::Unread => {
+            Fault::Changed => {
+                tracing::warn!("online: GitHub's answer has another form");
+                Self::Unreadable
+            }
+            Fault::Broken => {
                 tracing::warn!("online: GitHub's answer didn't read");
                 Self::Refused
             }

@@ -146,6 +146,16 @@ fn met(forecast: Option<&Forecast>, answer: Option<&Answer>, now: i64) -> Vec<Mi
     // No chance of rain is no miss: MET gives one for few places, and the
     // widgets then tell how much falls.
     need(
+        day.iter().all(|hour| hour.rain_mm.is_some()),
+        &[K::Weather, K::HourlyForecast],
+        "no amount of rain",
+    );
+    need(
+        day.iter().all(|hour| hour.feels.is_some()),
+        &[K::Weather],
+        "no humidity",
+    );
+    need(
         day.iter()
             .all(|hour| hour.wind.is_some_and(|wind| (0.0..=75.0).contains(&wind))),
         &[K::Weather, K::Wind],

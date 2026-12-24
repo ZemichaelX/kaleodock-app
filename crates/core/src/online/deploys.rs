@@ -97,6 +97,16 @@ pub(super) fn paced(deploys: Vec<Deploy>) -> (Vec<Deploy>, Option<i64>) {
     (deploys, Some(every))
 }
 
+/// The deploys in a form we know. When the newest isn't in one, the one
+/// before it would pass for the latest: no reading, then.
+pub(super) fn known(all: impl Iterator<Item = Option<Deploy>>) -> Result<Vec<Deploy>, Outcome> {
+    let mut all = all.peekable();
+    if matches!(all.peek(), Some(None)) {
+        return Err(Outcome::Unreadable);
+    }
+    Ok(all.flatten().collect())
+}
+
 /// A 403 or a 404 about one site: gone, or not this account's to see.
 #[must_use]
 pub(super) fn of_one_site(outcome: Outcome, status: Option<u16>) -> Outcome {

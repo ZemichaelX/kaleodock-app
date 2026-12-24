@@ -12,6 +12,17 @@ The app has no telemetry, so nobody tells us. `.github/workflows/services.yml` a
 - The answers are kept with the run for 14 days, to see what changed.
 - GitHub runs a schedule from the default branch only, and stops it after 60 days without a commit in a public repository.
 
+What the user sees meanwhile. The last good numbers stay, with their age; nothing is shown that the service didn't say.
+
+| The answer | The widget |
+| --- | --- |
+| Whole data in a form we don't know, three times in a row | "Update due, 2 h old". Without numbers to keep: "MET Norway changed its answers. Kaleo Dock needs an update." |
+| The same, once or twice; nothing; a web page; data that breaks off | "No answer, 2 h old", or "MET Norway had a problem. Trying again soon." |
+| Data that was made long ago (a forecast over a day, rates over six days) | Its own age, "3 d old", or the rates' date, however new the answer is |
+| One value missing, in another unit, or one that can't be | That value is left out: no 0% for a chance of rain MET doesn't give, no clear sky for a word we don't know |
+
+An old answer never replaces a newer one. Readings are kept in memory only, so after a restart there are words and no old numbers.
+
 ## MET Norway weather (Weather, Hourly forecast, 5-day forecast, UV index, Wind)
 
 - Locationforecast 2.0, `complete`, from api.met.no. Asked only while one of these widgets is on. Widgets that show the same city share one request.

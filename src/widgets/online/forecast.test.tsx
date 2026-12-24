@@ -224,6 +224,10 @@ describe("rain", () => {
   it("says when it stops, and when there is none", () => {
     expect(nextRain(forecast, FORECAST_NOW + 5 * HOUR, time)).toBe("Drizzle until 05:00");
     expect(nextRain(changed({ rainMm: 0 }), FORECAST_NOW, time)).toBe("No rain in 12 hours");
+    // The last hours of an old forecast say nothing about the ones after them.
+    const end = (change: Partial<WeatherHour>) => ({ ...forecast, hours: changed(change).hours.slice(0, 4) });
+    expect(nextRain(end({ rainMm: 0 }), FORECAST_NOW, time)).toBe("Rain not known");
+    expect(nextRain(end({ rainMm: 1, symbol: "rain" }), FORECAST_NOW, time)).toBe("Rain for 4 hours");
     expect(nextRain(changed({ rainMm: 1, symbol: "heavyrain" }), FORECAST_NOW, time)).toBe("Rain for 12 hours");
     expect(nextRain(changed({ rainMm: 1, symbol: "cloudy", temperature: -4 }), FORECAST_NOW, time)).toBe(
       "Snow for 12 hours",
@@ -298,5 +302,21 @@ describe("the wind", () => {
   it("finds a day's strongest", () => {
     expect(strongest(forecast, FORECAST_NOW, 1)).toBe(5.4);
     expect(strongest(forecast, FORECAST_NOW, 9)).toBeNull();
+  });
+});
+
+describe("an answer with something missing", () => {
+  it.each(EVERY)("%s at %s makes up nothing", async (kind, size) => {
+    const bare = { chance: null, rainMm: null, wind: null, gust: null, windFrom: null, uv: null, feels: null };
+    const view = { ...changed({ ...bare, symbol: "duststorm" }), blocks: [] };
+    const { container } = draw(kind, size, fake(view));
+    await screen.findByRole("button", { name: /Choose another city/ });
+    await screen.findAllByText(/./);
+    expect(container.textContent).not.toMatch(/\d+%| 0 (?:mm|mph)|None expected|No rain|NaN|undefined|null/);
+  });
+
+  it("names the first wet day where MET gives no chance", () => {
+    const none = { ...changed({ chance: null, rainMm: null }), blocks: [] };
+    expect(wetDay(week(none, FORECAST_NOW, 2), FORECAST_NOW, weekday)).toMatch(/^(?:Drizzle|Rain) Sunday$/);
   });
 });

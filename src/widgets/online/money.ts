@@ -90,8 +90,8 @@ function perEuro(rates: Rates, code: string): readonly (number | null)[] {
 export interface Pair {
   /** How many of the second one of the first buys, on the last day. */
   rate: number;
-  /** Against the working day before, in percent. */
-  change: number;
+  /** Against the working day before, in percent; null when there is none. */
+  change: number | null;
   /** Each day there is a rate for, oldest first. */
   days: readonly { ms: number; rate: number }[];
 }
@@ -111,11 +111,11 @@ export function pairOf(rates: Rates, from: string, to: string): Pair | null {
   return { rate: last.rate, change: moved(days.slice(-2)), days };
 }
 
-/** From the first to the last, in percent. */
-export function moved(days: Pair["days"]): number {
+/** From the first to the last, in percent; null for less than two. */
+export function moved(days: Pair["days"]): number | null {
   const first = days[0];
   const last = days.at(-1);
-  return first && last ? (last.rate / first.rate - 1) * 100 : 0;
+  return first && last && days.length > 1 ? (last.rate / first.rate - 1) * 100 : null;
 }
 
 /** The last `count` days of a pair. */
@@ -172,15 +172,16 @@ const names = new Intl.DisplayNames(["en"], { type: "currency" });
 /** "US Dollar". */
 export const nameOf = (code: string): string => names.of(code) ?? code;
 
-/** The day the rates are of: "Friday" this week, "18 Dec" after that. */
+/** The day the rates are of: "Friday", or "18 Dec" once they are older than the ECB's ever are. */
 export function dayText(rates: Rates, now: number, locales: string[], short: boolean): string {
   const ms = dayMs(rates.days.at(-1) ?? "");
   // A day still to come is another clock's: its date says more.
-  const lately = now >= ms && now - ms < 7 * DAY;
-  return dates(locales, {
-    timeZone: "UTC",
-    ...(lately ? { weekday: short ? "short" : "long" } : { day: "numeric", month: "short" }),
-  }).format(ms);
+  const lately = now >= ms && now - ms < 6 * DAY;
+  const say = (options: Intl.DateTimeFormatOptions) => dates(locales, { timeZone: "UTC", ...options }).format(ms);
+  if (lately) return say({ weekday: short ? "short" : "long" });
+  const day = say({ day: "numeric", month: "short" });
+  // S has room for "18 Dec", not for "18. Dez.".
+  return short && !/^[ -\u024f]{1,6}$/u.test(day) ? say({ day: "numeric", month: "numeric" }) : day;
 }
 
 /**
@@ -191,7 +192,7 @@ export function dayText(rates: Rates, now: number, locales: string[], short: boo
 export function asOf(reading: RatesReading, rates: Rates, now: number, locales: string[], short: boolean): string {
   const why = reading.clockWrong
     ? "check clock"
-    : { offline: "offline", limited: "on hold", refused: "no answer" }[reading.health as string];
+    : { offline: "offline", limited: "on hold", refused: "no answer", changed: "update due" }[reading.health as string];
   const day = dayText(rates, now, locales, short);
   if (short) return `ECB ${day}`;
   return ["ECB", day, why].filter(Boolean).join(", ");
