@@ -74,6 +74,8 @@ try {
         Assert ($right -and $ms -le $WithinMs) "$zone`: the dock's clock says '$($script:tile.Current.Name)' $(if ($right) { "after $ms ms" } else { 'and is wrong' }) (at most $WithinMs ms)"
         try { Wait-Until -TimeoutMs 2000 -What 'its log line' -Condition { (Read-LogSince $since) -match 'time zone was set' } | Out-Null } catch { }
         Assert ((Read-LogSince $since) -match 'time zone was set zone=true') "$zone`: the core heard of it"
+        # Said, not failed: the browser tells its pages, but for a change that comes while it starts.
+        foreach ($line in ((Read-LogSince $since) -split "`n") -match 'in another zone') { Write-Host "  $($line.Trim())" }
     }
 } catch {
     Assert $false $_.Exception.Message
