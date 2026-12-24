@@ -41,12 +41,21 @@ icacls $shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
 $setup = Join-Path $shared 'setup.exe'
 Copy-Item $Installer $setup
 
-# The second account's Kaleo programs: id and name, in the order they started.
+# The second account's Kaleo programs, each watchdog with what it was started
+# to do. The one that guards the taskbar runs with --watch. The dock also
+# runs kaleo-watchdog.exe for one question at a time (Do Not Disturb, a
+# stack): those end by themselves, at any moment, and aren't the ones to
+# compare (run 51652971292 took one for the guard).
 function Get-Seconds {
+    $does = @{}
+    Get-CimInstance Win32_Process -Filter "Name = 'kaleo-watchdog.exe'" -ErrorAction SilentlyContinue | ForEach-Object {
+        $does[[int]$_.ProcessId] = if ("$($_.CommandLine)" -match '\s(--[a-z-]+)') { $Matches[1] } else { 'unknown' }
+    }
     @(Get-Process -Name 'kaleo-dock', 'kaleo-watchdog' -IncludeUserName -ErrorAction SilentlyContinue |
-        Where-Object UserName -eq $account | Sort-Object Id)
+        Where-Object UserName -eq $account | Sort-Object Id |
+        ForEach-Object { $_ | Add-Member -NotePropertyName Does -NotePropertyValue "$($does[[int]$_.Id])" -PassThru })
 }
-function Format-Seconds($Processes) { (@($Processes) | ForEach-Object { "$($_.ProcessName) $($_.Id)" }) -join ', ' }
+function Format-Seconds($Processes) { (@($Processes) | ForEach-Object { "$($_.ProcessName) $($_.Id) $($_.Does)".Trim() }) -join ', ' }
 
 # Runs one command line in the second account's own session, and waits.
 function Invoke-AsSecond([string]$What, [string]$Command, [int]$TimeoutMs = 120000, [switch]$NoWait) {
@@ -171,10 +180,9 @@ try {
                 $script:theirs = Get-SecondsTaskbar
                 $script:theirs.appRunning -and $script:theirs.primaryTaskbarVisible -eq $false
             } | Out-Null
-            # Its helpers (Do Not Disturb, the wallpaper) end by themselves.
-            Start-Sleep -Seconds 5
-            $before = Get-Seconds
-            Assert (@($before | Where-Object ProcessName -eq 'kaleo-dock').Count -eq 1 -and @($before | Where-Object ProcessName -eq 'kaleo-watchdog').Count -ge 1) "the second account's dock and watchdog run ($(Format-Seconds $before))"
+            $all = Get-Seconds
+            $before = @($all | Where-Object { $_.ProcessName -eq 'kaleo-dock' -or $_.Does -eq '--watch' })
+            Assert (@($before | Where-Object ProcessName -eq 'kaleo-dock').Count -eq 1 -and @($before | Where-Object ProcessName -eq 'kaleo-watchdog').Count -eq 1) "the second account's dock and the watchdog that guards it run ($(Format-Seconds $all))"
 
             foreach ($step in 'installs over its copy', 'uninstalls') {
                 if ($step -eq 'uninstalls') {
