@@ -12,6 +12,8 @@ body:has(.kd-lic) {
   display: flex;
   flex-direction: column;
   width: 440px;
+  max-width: 100vw;
+  max-height: 100vh;
   overflow: hidden;
   border-radius: 24px;
   background:
@@ -24,21 +26,44 @@ body:has(.kd-lic) {
   color: var(--kd-ink-primary);
 }
 
+/* The middle: it scrolls where the screen is too small for the whole card.
+   The head, what there is to press and the links stay. */
+.kd-lic-scroll {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .kd-lic-main {
   display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 0 28px;
+}
+
+.kd-lic-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 20px 28px;
+}
+
+.kd-lic-actions {
+  display: flex;
+  flex: none;
   flex-direction: column;
   gap: 20px;
   padding: 20px 28px 24px;
 }
 
-.kd-lic-main[data-success="true"] {
-  padding-bottom: 28px;
+.kd-lic-actions:empty {
+  padding: 24px 0 0;
 }
 
-.kd-lic-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.kd-lic[data-state="success"] .kd-lic-actions {
+  padding-bottom: 28px;
 }
 
 .kd-lic-logo {
@@ -98,10 +123,6 @@ body:has(.kd-lic) {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-
-.kd-lic-form > .kd-lic-action {
-  margin-top: 12px;
 }
 
 .kd-lic-field-label {
@@ -335,6 +356,7 @@ body:has(.kd-lic) {
 
 .kd-lic-foot {
   display: flex;
+  flex: none;
   align-items: center;
   justify-content: space-between;
   padding: 14px 28px;

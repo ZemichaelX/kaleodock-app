@@ -164,7 +164,7 @@ body:has(.kd-set) {
 .kd-set-content > * {
   flex: none;
   box-sizing: border-box;
-  max-width: 680px;
+  max-width: min(680px, 100%);
 }
 
 .kd-set-head {
@@ -558,6 +558,37 @@ body:has(.kd-set) {
   color: var(--kd-ink-secondary);
   font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) /
     var(--kd-type-text-label-line) var(--kd-type-text-label-family);
+}
+
+/* A window narrower than it is drawn: a small screen, or a large text size in
+   Windows, which grows everything in here. What a row sets goes under its
+   words when it no longer fits beside them. */
+@media (max-width: 880px) {
+  .kd-set-nav {
+    padding-inline: 8px;
+  }
+
+  .kd-set-nav-item {
+    width: 164px;
+  }
+
+  .kd-set-content {
+    padding-inline: 20px;
+  }
+
+  .kd-set-row {
+    flex-wrap: wrap;
+    gap: 12px 24px;
+  }
+
+  .kd-set-row-text {
+    flex-basis: 240px;
+  }
+
+  .kd-set-segments {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
