@@ -44,8 +44,18 @@ function Record([string]$Name, [scriptblock]$Body) {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         Write-Host "PASS $Name"
     } catch {
-        $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
-        Write-Host "::error::FAIL $Name : $_"
+        # This script's own question to Windows went unanswered after every
+        # try (Quiet.cs): nothing Kaleo did was judged. Not a failure of the
+        # app, and never a pass: it is counted and named at the end.
+        $own = $null
+        for ($e = $_.Exception; $null -ne $e -and $null -eq $own; $e = $e.InnerException) { if ($e -is [KaleoCi.QuietUnreadable]) { $own = $e } }
+        if ($null -ne $own) {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'NOT JUDGED'; Detail = $own.Message })
+            Write-Host "::error::NOT JUDGED $Name : $($own.Message)"
+        } else {
+            $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
+            Write-Host "::error::FAIL $Name : $_"
+        }
         if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 30 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         Get-Process kaleo-dock, kaleo-dock-bench -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -1034,4 +1044,8 @@ $results | Format-Table -AutoSize | Out-String | Write-Host
 $table = ($results | ForEach-Object { "| $($_.Test) | $($_.Result) | $($_.Detail) |" }) -join "`n"
 "### Do Not Disturb $(if ($Stall) { "while Windows stalls ($Stall)" } else { 'and Warm screen' })`n`n| Test | Result | Detail |`n|---|---|---|`n$table`n" | Out-File -Append -FilePath $env:GITHUB_STEP_SUMMARY
 $results | ConvertTo-Json | Out-File (Join-Path $OutDir 'quiet.json')
+$unjudged = @($results | Where-Object Result -eq 'NOT JUDGED')
+$failed = @($results | Where-Object Result -eq 'FAIL')
+Write-Host "Do Not Disturb: $(@($results | Where-Object Result -eq 'pass').Count) case(s) passed, $($failed.Count) failed, $($unjudged.Count) judged nothing$(if ($unjudged.Count) { ": $(($unjudged | ForEach-Object Test) -join '; ')" })"
+# A case that judged nothing is not a pass.
 if ($results | Where-Object Result -ne 'pass') { exit 1 }
