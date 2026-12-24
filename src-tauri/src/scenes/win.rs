@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
-use kaleo_core::notifications::{Action, Source};
+use kaleo_core::notifications::{Action, Part, Source};
 use kaleo_core::scenes::auto::{Auto, Move, Playing, Reason, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
@@ -49,7 +49,7 @@ pub(super) struct Now {
 }
 
 /// What the first Scene by key says, and what its two buttons send back.
-pub const HINT: &str = "Alt+0 goes back to your desktop.";
+const HINT: &str = "Alt+0 goes back to your desktop.";
 const GO_BACK: &str = "scene-back";
 const KEYS_OFF: &str = "scene-keys-off";
 
@@ -143,14 +143,21 @@ pub fn take_hint() -> bool {
     with(|now| std::mem::take(&mut now.hint))
 }
 
-/// The two buttons of that toast.
-pub fn hint_buttons() -> Vec<Action> {
-    [("Go back", GO_BACK), ("Turn these keys off", KEYS_OFF)]
+/// That toast: how to go back, and `more`, a question that is due at the
+/// same moment, in the same toast.
+pub fn say_hint(more: Option<Part>) {
+    let buttons = [("Go back", GO_BACK), ("Turn these keys off", KEYS_OFF)]
         .map(|(label, id)| Action {
             label: label.to_owned(),
             id: id.to_owned(),
         })
-        .into()
+        .into();
+    match more {
+        Some(more) => {
+            crate::notifications::ask_both(Source::Trial, HINT, "", buttons, more);
+        }
+        None => crate::notifications::ask(Source::Trial, HINT, "", buttons),
+    }
 }
 
 /// A button of one of Kaleo's toasts: whether it was that toast's.

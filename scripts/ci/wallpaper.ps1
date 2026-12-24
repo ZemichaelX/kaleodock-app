@@ -478,6 +478,7 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
     Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=true') 'the way back should be in the same toast'
+    Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
     $toasts = ([regex]::Matches((Read-LogSince $at), 'toast: shown(?! without)')).Count
     Assert ($toasts -eq 1) "one toast for both, there were $toasts"
     Stop-Dock $script:Dock $run.Process

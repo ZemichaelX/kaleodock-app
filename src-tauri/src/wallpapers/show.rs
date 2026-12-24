@@ -8,7 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::notifications::{Action, Source};
+use kaleo_core::notifications::{Action, Part, Source};
 use kaleo_core::wallpapers::back::windows::WindowsWalls;
 use kaleo_core::wallpapers::back::{Back, Keeper, Shown, Trouble, journal_dir, owes};
 use kaleo_core::wallpapers::desk::Contents;
@@ -221,12 +221,7 @@ fn say(trouble: Option<Trouble>) {
     match (hint, trouble) {
         (true, None) => {
             info!("scenes: the first by its key; says how to go back");
-            crate::notifications::ask(
-                Source::Trial,
-                crate::scenes::HINT,
-                "",
-                crate::scenes::hint_buttons(),
-            );
+            crate::scenes::say_hint(None);
         }
         (hint, Some(trouble)) => ask_user(trouble, hint),
         (false, None) => {}
@@ -410,11 +405,15 @@ fn ask_user(trouble: Trouble, hint: bool) {
         button("Let Scenes change it", CHANGE_IT),
     ];
     if hint {
-        // STAND-IN until lane 4's toast with a second part is here.
-        let mut buttons = crate::scenes::hint_buttons();
-        buttons.extend(answers);
-        let body = format!("{title} {body}");
-        crate::notifications::ask(Source::Trial, crate::scenes::HINT, &body, buttons);
+        // Both at one moment are one toast: how to go back, and under it
+        // the question.
+        let question = Part {
+            source: Source::Trial,
+            title: title.to_owned(),
+            body: body.to_owned(),
+            actions: answers,
+        };
+        crate::scenes::say_hint(Some(question));
     } else {
         crate::notifications::ask(Source::Trial, title, body, answers);
     }
