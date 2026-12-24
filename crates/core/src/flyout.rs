@@ -4,6 +4,8 @@
 //! screen edge, centred on its icon, and slid along the dock just enough to
 //! stay 8 px inside the screen. It never covers the dock. Pure logic.
 
+use std::time::Duration;
+
 use crate::appbar::{Edge, Rect, to_px};
 use crate::tokens::DOCK_FLYOUT_GAP;
 
@@ -145,6 +147,32 @@ pub fn ghost_at(pointer: (i32, i32), size: (i32, i32), scale: f64) -> Rect {
         right: left + size.0,
         bottom: top + size.1,
     }
+}
+
+/// How long a click made before its panel could open is kept at most.
+/// The popups' window comes about a second after the dock, a little later
+/// on a slow start; past this, a panel that opened would come out of
+/// nowhere.
+pub const EARLY_CLICK_KEPT: Duration = Duration::from_secs(10);
+
+/// A click on a tile while no panel can open yet: the last one is kept.
+/// A second click on the same tile takes the first back, as it would have
+/// closed the panel the first had opened. `kept` is what was kept so far.
+#[must_use]
+pub fn early_click<T: PartialEq>(kept: Option<T>, clicked: T) -> Option<T> {
+    match kept {
+        Some(kept) if kept == clicked => None,
+        _ => Some(clicked),
+    }
+}
+
+/// Whether a kept click still opens its panel now that it can: only while
+/// whoever clicked is still at the dock (`still_there`: the pointer is on
+/// the dock, or the dock has the keyboard for a click made with Enter),
+/// and not long after.
+#[must_use]
+pub fn early_click_stands(age: Duration, still_there: bool) -> bool {
+    still_there && age <= EARLY_CLICK_KEPT
 }
 
 #[cfg(test)]
@@ -494,5 +522,34 @@ mod tests {
         // 125%: 220 x 168 px, the tile 60 px, held 38 px in.
         let at = ghost_at((500, 400), (220, 168), 1.25);
         assert_eq!((at.left, at.top), (500 - 80 - 38, 362));
+    }
+
+    #[test]
+    fn the_last_click_before_a_panel_can_open_is_kept() {
+        // Nothing kept yet: the click is.
+        assert_eq!(early_click(None, "wifi"), Some("wifi"));
+        // Another tile after it: the later one is what the user wants.
+        assert_eq!(early_click(Some("wifi"), "clock"), Some("clock"));
+        // The same tile twice: open and closed again, so nothing opens.
+        assert_eq!(early_click(Some("wifi"), "wifi"), None);
+        // And a third click on it opens it after all.
+        assert_eq!(
+            early_click(early_click(Some("wifi"), "wifi"), "wifi"),
+            Some("wifi")
+        );
+    }
+
+    #[test]
+    fn a_kept_click_opens_only_while_the_user_is_still_at_the_dock() {
+        let soon = Duration::from_millis(900);
+        assert!(early_click_stands(soon, true));
+        // The pointer left the dock meanwhile: nothing opens behind it.
+        assert!(!early_click_stands(soon, false));
+        // Still there, but so long after that it would come out of nowhere.
+        assert!(early_click_stands(EARLY_CLICK_KEPT, true));
+        assert!(!early_click_stands(
+            EARLY_CLICK_KEPT + Duration::from_millis(1),
+            true
+        ));
     }
 }

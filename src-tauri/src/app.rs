@@ -216,9 +216,15 @@ fn watch_for_stalls() {
 fn watch_for_a_slow_start() {
     let data = paths::data_dir();
     // Never started here before, or Windows' web view never has for us.
-    let first = !data.join("settings.json").exists() || !dock::webview_data_dir().exists();
+    // (An uninstall leaves only what widgets hold of its profile.)
+    let first = !data.join("settings.json").exists() || !dock::webview_ran_before();
     let by_hand = kaleo_core::starting::by_hand(std::env::args());
     starting::watch(by_hand, first);
+    match autostart::after_reinstall(&data) {
+        Ok(true) => info!("starts with Windows again, as before the uninstall"),
+        Ok(false) => {}
+        Err(err) => warn!(%err, "the start with Windows wasn't put back after the uninstall"),
+    }
     if let Err(err) = autostart::bring_up_to_date() {
         warn!(%err, "the start with Windows is left as it was");
     }
@@ -388,6 +394,9 @@ fn installer_errand() -> Option<ExitCode> {
         return Some(warm_up());
     }
     if std::env::args().any(|arg| arg == kaleo_core::license::RELEASE_ARG) {
+        if let Err(err) = autostart::note_for_reinstall(&paths::data_dir()) {
+            warn!(%err, "uninstalling: the start with Windows wasn't noted");
+        }
         let code = crate::license::release_for_uninstall();
         crate::logging::flush(LAST_LINES_WITHIN);
         return Some(code);

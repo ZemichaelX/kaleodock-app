@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
+import { apart } from "../apart";
 import { localesOf } from "../../tray/clock";
 import { FeedEditor, Start, troubles } from "./FeedParts";
 import type { FeedProps } from "./FeedParts";
@@ -98,7 +99,7 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
   };
   const shown = size === "L" ? stories : (fresh.length > 0 ? fresh : stories).slice(0, 2);
   const said = (story: FeedStory) => {
-    const from = story.at === null ? story.source : `${story.source}, ${since(story.at, now, locales, true)}`;
+    const from = story.at === null ? apart(story.source) : `${apart(story.source)}, ${since(story.at, now, locales, true)}`;
     return `${fresh.includes(story) ? "New. " : ""}${story.title}. ${from}`;
   };
   const row = (story: FeedStory) => (

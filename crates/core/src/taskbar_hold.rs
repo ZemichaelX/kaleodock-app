@@ -1,4 +1,5 @@
-//! Where the dock can't show other apps' tray icons (Windows 10), its tile
+//! Where the dock can't show other apps' tray icons (no tray it can
+//! mirror on this Windows), its tile
 //! holds the Windows taskbar up: from the moment the pointer is on the
 //! tile, for as long as it is on the tile or on the taskbar or a menu is
 //! open there (a tray icon's), and a moment after, so a pointer that

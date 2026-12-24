@@ -9,6 +9,10 @@
 # (while it waits for its page it is clipped to one pixel) and what a click
 # in its middle reaches.
 #
+# Then a change that can't be saved (KD-163): the user is told once, the page
+# keeps showing it, and it is in the file once that can be written. The build
+# before only wrote a log line, and the change was gone.
+#
 # Then Quit in Settings, General ends the dock as the menu's Quit does: exit
 # code 0 and the taskbar back.
 param(
@@ -116,6 +120,57 @@ foreach ($case in @(
         Stop-Dock $dock $run.Process
     }
     Assert (Test-TaskbarVisible) "$entry`: the taskbar is back after Quit"
+}
+
+# A button of the Settings window by its name, once it is there.
+function Get-SettingsButton([string]$Name) {
+    $named = New-Object Windows.Automation.AndCondition(
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)),
+        (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+    $script:button = $null
+    Wait-Until -TimeoutMs 10000 -What "the button '$Name'" -Condition {
+        $script:button = [Windows.Automation.AutomationElement]::FromHandle((Get-SettingsHwnd)).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+        $null -ne $script:button
+    } | Out-Null
+    return $script:button
+}
+
+Write-Host "== A change that can't be saved is said once, stays, and is saved later"
+$settings = Join-Path $script:DataDir 'settings.json'
+$seconds = 'Show seconds on the clock'
+$toggle = [Windows.Automation.TogglePattern]::Pattern
+$told = "the user was told that they aren't saved yet"
+$since = Get-LogLength
+$run = Start-Dock $dock
+$held = $null
+try {
+    Wait-Until -What 'menus ready' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+    Select-FromDockMenu 'Settings'
+    Wait-Until -TimeoutMs 10000 -What 'Settings at General' -Condition { (Test-SettingsShown) -and (Test-InSettings $general) } | Out-Null
+    (Get-SettingsButton 'Dock').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+    $was = (Get-SettingsButton $seconds).GetCurrentPattern($toggle).Current.ToggleState
+    $hash = (Get-FileHash $settings).Hash
+    # Held open like this, the file can be read but not replaced: to the
+    # writer it is as a full disk.
+    $held = [IO.File]::Open($settings, 'Open', 'Read', 'Read')
+    (Get-SettingsButton $seconds).GetCurrentPattern($toggle).Toggle()
+    Wait-Until -TimeoutMs 40000 -What 'the toast' -Condition { (Read-LogSince $since) -match $told } | Out-Null
+    Start-Sleep -Milliseconds 700
+    Assert ((Get-SettingsButton $seconds).GetCurrentPattern($toggle).Current.ToggleState -ne $was) 'Not saved: the page still shows the change'
+    Assert ((Get-FileHash $settings).Hash -eq $hash) 'Not saved: the file is as it was'
+    $held.Dispose()
+    $held = $null
+    Wait-Until -TimeoutMs 45000 -What 'the change saved' -Condition { (Read-LogSince $since) -match 'settings: what waited is saved' } | Out-Null
+    $now = [bool](Get-Content $settings -Raw | ConvertFrom-Json).dock.clockSeconds
+    Assert ($now -eq ($was -eq [Windows.Automation.ToggleState]::Off)) 'Not saved: once the file is free, the change is in it'
+    $times = [regex]::Matches((Read-LogSince $since), $told).Count
+    Assert ($times -eq 1) "Not saved: it is said once (was: $times)"
+} catch {
+    Assert $false "Not saved: $($_.Exception.Message)"
+    (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'settings|saved' } | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+} finally {
+    if ($held) { $held.Dispose() }
+    Stop-Dock $dock $run.Process
 }
 
 Write-Host '== Quit in Settings, General'

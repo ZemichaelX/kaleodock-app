@@ -120,7 +120,7 @@ describe("the first widgets' dock tiles", () => {
     expect((await show("battery", { battery: battery({ charging: true, plugged: true }) })).icon()).toBe("battery-charging");
     cleanup();
     const none = await show("battery", { battery: null });
-    expect([none.figure(), none.label()]).toEqual(["–", "No battery in this PC"]);
+    expect([none.figure(), none.label()]).toEqual(["No battery", "This PC has no battery"]);
   });
 
   it("Keep awake: the time left, and a press starts or stops it", async () => {

@@ -237,6 +237,35 @@ Record 'Switching fast ends on the last Scene, and on the Desktop' {
     Stop-Dock $script:Dock $run.Process
 }
 
+# Three wallpapers left the library before launch; test builds may have saved
+# one. What is on the screen stays, a Scene shows its own, nothing downloads.
+Record 'A saved wallpaper that left the library: nothing changes by itself, a Scene shows its own' {
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $s = Get-Content $SettingsFile -Raw | ConvertFrom-Json
+    $before = $s.wallpapers | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+    $s.scenes.on = $null
+    $s.wallpapers.picks = [pscustomobject]@{ desktop = @{ library = 'classics/01' }; chill = @{ library = 'classics/02' } }
+    $s | ConvertTo-Json -Depth 20 | Set-Content $SettingsFile -Encoding utf8NoBOM
+    $at = Get-LogLength
+    $run = Start-SceneDock
+    try {
+        Start-Sleep -Seconds 3
+        Assert ((Get-Up) -eq $Own) "what was on the screen should stay, there is $(Get-Up)"
+        Send-SceneKey $Numbers.chill
+        Wait-Up 'chill' | Out-Null
+        Send-SceneKey 0
+        Assert-Mine
+        Assert ((Read-LogSince $at) -notmatch 'wallpapers: (downloading|not downloaded)') 'nothing should be downloaded'
+        Assert ((Read-Settings).wallpapers.picks.desktop.library -eq 'classics/01') 'the settings should be the saved ones still, not started over'
+    } finally {
+        Stop-Dock $script:Dock $run.Process
+        $s = Get-Content $SettingsFile -Raw | ConvertFrom-Json
+        $s.wallpapers = $before
+        $s | ConvertTo-Json -Depth 20 | Set-Content $SettingsFile -Encoding utf8NoBOM
+    }
+}
+
 Record 'One the user picks in Windows during a Scene stays' {
     $run = Start-InScene 'chill'
     [KaleoCi.Walls]::Set($Other, $Fit)

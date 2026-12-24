@@ -11,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
 use kaleo_core::page_scale;
-use kaleo_core::settings::SettingsStore;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{autostart, monitor, popup, theme, watch};
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow, WindowEvent};
@@ -69,11 +68,9 @@ fn window() -> Option<(WebviewWindow, HWND)> {
     Some((window, hwnd))
 }
 
-/// The settings as they are in the file now.
+/// The settings as they are now.
 pub fn view() -> Option<SettingsView> {
-    let store = SettingsStore::in_dir(&taskbar_guard::paths::data_dir());
-    let settings = store
-        .read()
+    let settings = crate::settings_write::read()
         .inspect_err(|err| warn!(%err, "settings window: the file can't be read"))
         .ok()?;
     let clock = kaleo_core::win::clock::format();
@@ -98,7 +95,7 @@ pub fn view() -> Option<SettingsView> {
 
 /// Tells the open window what is saved now. Reads the file: off the main
 /// thread.
-fn tell() {
+pub fn tell() {
     let Some(app) = APP.get() else {
         return;
     };

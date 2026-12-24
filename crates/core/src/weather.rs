@@ -4,6 +4,8 @@
 
 use serde::Deserialize;
 
+use crate::search::fold;
+
 /// Cities of 15,000 people or more, biggest first (from `GeoNames`, CC BY 4.0).
 const CITIES: &str = include_str!("../data/cities.tsv");
 const COUNTRIES: &str = include_str!("../data/countries.tsv");
@@ -16,30 +18,6 @@ pub struct City {
     pub country: String,
     pub latitude: f64,
     pub longitude: f64,
-}
-
-/// Folds text for search: lower case, and the commonest accented Latin
-/// letters without their accents. The list's own folded names cover the
-/// rest.
-fn fold(text: &str) -> String {
-    text.chars()
-        .flat_map(char::to_lowercase)
-        .map(|ch| match ch {
-            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' => 'a',
-            'ç' | 'č' | 'ć' => 'c',
-            'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ę' | 'ě' => 'e',
-            'ì' | 'í' | 'î' | 'ï' | 'ī' => 'i',
-            'ñ' | 'ń' | 'ň' => 'n',
-            'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ø' | 'ō' => 'o',
-            'ù' | 'ú' | 'û' | 'ü' | 'ū' | 'ů' => 'u',
-            'ý' | 'ÿ' => 'y',
-            'š' | 'ś' | 'ş' => 's',
-            'ž' | 'ź' | 'ż' => 'z',
-            'ł' => 'l',
-            'ř' => 'r',
-            other => other,
-        })
-        .collect()
 }
 
 fn country(code: &str) -> String {
@@ -324,6 +302,26 @@ pub fn http_or_iso_ms(text: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list has the names as [`fold`] writes them.
+    #[test]
+    fn every_city_is_found_by_its_own_name() {
+        for line in CITIES.lines().filter(|line| !line.starts_with('#')) {
+            let mut fields = line.split('\t');
+            let name = fields.next().unwrap_or_default();
+            let folded = fields.next().unwrap_or_default();
+            let key = if folded.is_empty() {
+                name.to_lowercase()
+            } else {
+                folded.to_owned()
+            };
+            assert_eq!(key, fold(name), "{name}");
+        }
+        for query in ["lodz", "Łódź", "LODZ"] {
+            assert_eq!(search(query, 1)[0].name, "Łódź", "{query}");
+        }
+        assert_eq!(search("diyarbakir", 1)[0].name, "Diyarbakır");
+    }
 
     #[test]
     fn finds_cities_by_the_start_of_their_name_biggest_first() {

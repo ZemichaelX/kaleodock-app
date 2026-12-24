@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-page-fault",
     "allow-click-tray-icon",
     "allow-close-panel",
     "allow-close-window",
@@ -23,6 +24,7 @@
     "allow-get-panel",
     "allow-get-preview",
     "allow-get-solid",
+    "allow-page-zone",
     "allow-read-glass",
     "allow-read-scenes",
     "allow-get-switcher",

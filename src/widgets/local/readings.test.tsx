@@ -158,7 +158,7 @@ describe("GPU temperature", () => {
   });
 
   it.each([
-    [{ card: null }, "Windows finds no graphics card in this PC."],
+    [{ card: null }, "This PC has no graphics card."],
     [{ card: { ...CARD, heat: null, resting: true } }, "The graphics card is off to save power."],
     [{ card: { ...CARD, heat: null } }, "This graphics card doesn’t tell Windows its temperature."],
   ])("says why there is none", (gpu, words) => {
@@ -277,7 +277,7 @@ describe("Battery health", () => {
 
   it("says so in a PC without a battery", () => {
     render(<BatteryHealthWidget id={1} size="S" calendar={calendar} core={coreWith()} capacity={{ battery: null }} />);
-    expect(screen.getByText("Windows finds no battery in this PC.")).toBeTruthy();
+    expect(screen.getByText("This PC has no battery.")).toBeTruthy();
   });
 });
 

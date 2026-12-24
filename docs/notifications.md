@@ -219,3 +219,20 @@ For a toast from Rust with one button (the trial's reminder): `notifications::po
 - **Other apps' text is made one plain line** and cut at 80 (title) and 200 (body) characters before it is shown.
 - **The Do not disturb line reads "Quiet for now."** Figma's "Quiet until 08:00" needs an end time, which only quiet hours has (Smart moments).
 - **A toast's button dismisses its notification.** It has been answered.
+
+
+## Two questions in one toast
+
+Two things to ask at one moment are one toast, never two (tester round
+1W: the first Scene started by its key says how to get back, and the
+wallpaper question may be due at the same moment). `notifications::ask_both`
+takes the first question as `ask` does and a `Part` for the second: whose
+it is (`source`), its title, its line and up to two buttons. The toast
+shows the first part as any toast, then a hairline, then the second
+part's title, line and buttons. It shows through Do Not Disturb, as every
+question does. Any button closes the whole toast and dismisses the note.
+A press on a button of the second part is told as that part's source's
+(`Store::asked_by`), so whoever asks that question alone hears the answer
+the same way here. The list shows the note under the first part's title.
+Toasts keep the monitor's scale whatever Windows' text size is (KD-144),
+so the four buttons fit the same at 100% and at 200%.

@@ -129,7 +129,7 @@ describe("before GitHub is connected", () => {
   it.each([
     ["denied", "Cancelled in the browser. Nothing was connected."],
     ["expired", "The sign-in ran out of time. Try again."],
-    ["offline", "GitHub not reached. Check your connection."],
+    ["offline", "Can’t reach GitHub. Check your connection."],
     ["refused", "GitHub did not finish the sign-in."],
   ] as [Failure, string][])("says why a try failed: %s", async (failure, words) => {
     const { core } = fake({ account: { state: "out", failure } });
@@ -299,7 +299,7 @@ describe("when GitHub doesn't answer", () => {
 
   it.each(KINDS)("%s keeps the last reading and says how old it is", async (kind) => {
     for (const [health, words] of [
-      ["offline", "Offline, 2 h old"],
+      ["offline", "No answer, 2 h old"],
       ["limited", "On hold, 2 h old"],
       ["refused", "No answer, 2 h old"],
     ] as const) {
@@ -315,7 +315,7 @@ describe("when GitHub doesn't answer", () => {
   it.each(KINDS)("%s without a reading says what is wrong", async (kind) => {
     for (const [health, words] of [
       ["waiting", "Reading GitHub"],
-      ["offline", "GitHub not reached. Trying again soon."],
+      ["offline", "Can’t reach GitHub. Trying again soon."],
       ["limited", "GitHub asked us to slow down. Trying again later."],
       ["refused", "GitHub had a problem. Trying again soon."],
     ] as const) {

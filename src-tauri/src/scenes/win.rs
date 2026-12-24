@@ -283,7 +283,9 @@ fn change(
             warn!("scenes: not switched, the dock isn't placed yet");
             return;
         };
-        crate::settings_write::change_then(
+        // Now or not at all: a Scene that comes on by itself once the disk
+        // has room is nobody's wish any more.
+        crate::settings_write::change_now(
             "scene",
             move |settings| work(settings, area),
             move |saved| match saved {
