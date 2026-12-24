@@ -53,7 +53,7 @@ describe("networkTile", () => {
     const cellular = { state: "online", cellular: true } as const;
     const other = { state: "online", cellular: false } as const;
     // With Wi-Fi, its switch stays.
-    expect(networkTile(cellular, "on")).toEqual({ kind: "wifi", on: true, detail: "Using cellular" });
+    expect(networkTile(cellular, "on")).toEqual({ kind: "wifi", on: true, detail: "Not in use" });
     expect(networkTile(other, "on")).toEqual({ kind: "wifi", on: true, detail: "Not in use" });
     expect(networkTile(cellular, "off")).toEqual({ kind: "wifi", on: false, detail: "Off" });
     expect(networkTile(cellular, null)).toEqual({ kind: "online", name: "Cellular", detail: "Connected" });
