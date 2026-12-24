@@ -444,6 +444,16 @@
   white-space: nowrap;
 }
 
+/* A second question in the same toast: under a hairline, 12 below it as
+   between the toast's other parts, its title, line and buttons. */
+.note-toast-more {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--kd-line-divider);
+}
+
 /* The time it has left: a 2 px line that runs out. Only a transform moves. */
 .note-toast-time {
   height: 2px;

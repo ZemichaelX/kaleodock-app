@@ -21,6 +21,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 Add-Type -AssemblyName System.Drawing, System.Security
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
@@ -234,6 +235,24 @@ try {
     Set-Mode 'ok'
     Assert (-not (Test-StartsWithWindows)) 'a start with Windows that was turned off stays off after a reinstall'
     Write-State @{ trialStartedMs = (Get-Started 4.5) }
+
+    # KD-211: a game has the screen when it is due. It neither shows over it
+    # nor counts as shown, so the day's reminder still comes below.
+    $since = Get-LogLength
+    $run = Start-Dock $script:dock
+    $full = Start-FullWindow
+    try {
+        Wait-Until -TimeoutMs 90000 -What "the trial's reminder, due" -Condition { (Read-LogSince $since) -match "the trial's reminder" } | Out-Null
+        Start-Sleep -Seconds 1
+        Assert (Test-FullWindowInFront $full) 'over a game: the full-screen window still has the screen'
+        Assert ((Read-LogSince $since) -match "the trial's reminder waits for a better time day=5") 'over a game: the reminder waits'
+        $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
+        Assert ($toast -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($toast)) 'over a game: no toast is on screen'
+        Assert ((Read-State).remindedDay -ne 5) 'over a game: the day does not count as reminded'
+    } finally { Stop-FullWindow $full }
+    Stop-Dock $script:dock $run.Process
+    $run = $null
+
     $since = Get-LogLength
     $run = Start-Dock $script:dock
     Wait-Until -TimeoutMs 90000 -What "the trial's reminder" -Condition { (Read-LogSince $since) -match "the trial's reminder shows day=5 days_left=2" } | Out-Null
