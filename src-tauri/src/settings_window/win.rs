@@ -76,6 +76,7 @@ pub fn view() -> Option<SettingsView> {
         .read()
         .inspect_err(|err| warn!(%err, "settings window: the file can't be read"))
         .ok()?;
+    let clock = kaleo_core::win::clock::format();
     Some(SettingsView {
         dark: crate::glass::ask_dark().unwrap_or_else(|| DARK.load(Ordering::SeqCst)),
         hide: settings.dock.hide.into(),
@@ -83,6 +84,8 @@ pub fn view() -> Option<SettingsView> {
         size: settings.dock.size.into(),
         reserve: settings.dock.reserve_space,
         seconds: settings.dock.clock_seconds,
+        locale: clock.locale,
+        hour12: clock.hour12,
         alt_tab: settings.shortcuts.alt_tab,
         start_with_windows: autostart::is_on(),
         check_for_updates: settings.updates.check,

@@ -487,8 +487,11 @@ fn ask(action: &str, key: &str) -> Option<Reply> {
     }
 }
 
-fn refused(refusal: Refusal, refunded: bool) -> ActivateOutcome {
+/// Why a typed key wasn't taken. `saved`: it is the one this PC has, so
+/// it worked here once.
+fn refused(refusal: Refusal, refunded: bool, saved: bool) -> ActivateOutcome {
     match refusal {
+        Refusal::InvalidKey if saved => ActivateOutcome::Unconfirmed,
         Refusal::DeviceLimit => ActivateOutcome::DeviceLimit,
         Refusal::Revoked if refunded => ActivateOutcome::Refunded,
         Refusal::Revoked => ActivateOutcome::Revoked,
@@ -515,6 +518,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
         warn!("license: this build can't check a key");
         return ActivateOutcome::Offline;
     }
+    let saved = state().is_some_and(|state| state.held.stored.key.as_ref() == Some(&key));
     let Some(reply) = ask("activate", &key) else {
         return ActivateOutcome::Offline;
     };
@@ -534,7 +538,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
                 drop(state);
                 tell();
             }
-            return refused(refusal, reply.refunded);
+            return refused(refusal, reply.refunded, saved);
         }
     };
     let outcome = match state() {
@@ -1024,9 +1028,17 @@ mod tests {
             // A Wi-Fi login page answered in the site's place.
             (Refusal::Other(200), ActivateOutcome::Offline),
         ] {
-            assert_eq!(refused(refusal, false), outcome, "{refusal:?}");
+            assert_eq!(refused(refusal, false, false), outcome, "{refusal:?}");
         }
-        assert_eq!(refused(Refusal::Revoked, true), ActivateOutcome::Refunded);
+        assert_eq!(
+            refused(Refusal::Revoked, true, true),
+            ActivateOutcome::Refunded
+        );
+        // The key that is saved here worked once.
+        assert_eq!(
+            refused(Refusal::InvalidKey, false, true),
+            ActivateOutcome::Unconfirmed
+        );
     }
 
     #[test]

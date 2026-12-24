@@ -233,7 +233,7 @@ describe("Do not disturb", () => {
   it("says when only Kaleo Dock can be quiet, and leads to Windows' switch", () => {
     const asked = core(quiet(false));
     render(<QuietWidget size="L" calendar={calendar} core={asked} state={{ quiet: quiet(false, { windows: false }), until: null }} agenda={null} now={NOW} />);
-    expect(text()).toContain("Kaleo quiet");
+    expect(text()).toContain("Kaleo Dock quiet");
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(asked.openSettings).toHaveBeenCalledWith("doNotDisturb");
   });

@@ -33,7 +33,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const [picked, setPicked] = useState<{ minutes: number; to: number } | null>(null);
   const on = quiet?.on ?? false;
   const kaleo = quiet?.windows === false && !quiet.pending;
-  const title = kaleo ? "Kaleo quiet" : "Do not disturb";
+  const title = kaleo ? "Kaleo Dock quiet" : "Do not disturb";
   const toggle = <Toggle on={on && !quiet?.pending} label={title} disabled={quiet === null || quiet.pending} onChange={set} />;
   const left = until ? quietLeft(until, now) : null;
   const ends = event && until?.to === event.end ? `Ends with your event, ${event.title}` : null;

@@ -10,7 +10,7 @@
 //! apps, Win+T and Win+B give the dock the keyboard. Given back to Windows
 //! before the taskbar comes back.
 //!
-//! And, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu), Alt+Tab opens
+//! And, opt-in ("Use Kaleo Dock’s Alt+Tab" in the dock's menu), Alt+Tab opens
 //! the dock's switcher (`switcher`) through the same hook. Given back with
 //! the rest: off, any open switcher closed, Alt's release masked.
 //!
@@ -48,20 +48,20 @@ use crate::ipc::{APPS, FocusApps, KeysTo, KeysToDock};
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The keyboard hook, while the dock has the taskbar's shortcuts.
 static KEYS: Mutex<Option<KeyHook>> = Mutex::new(None);
-/// "Use Kaleo's Alt+Tab", as saved.
+/// "Use Kaleo Dock’s Alt+Tab", as saved.
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 
-/// The saved "Use Kaleo's Alt+Tab", read at start.
+/// The saved "Use Kaleo Dock’s Alt+Tab", read at start.
 pub fn configure_alt_tab(on: bool) {
     ALT_TAB.store(on, Ordering::SeqCst);
 }
 
-/// Whether "Use Kaleo's Alt+Tab" is on.
+/// Whether "Use Kaleo Dock’s Alt+Tab" is on.
 pub fn alt_tab_on() -> bool {
     ALT_TAB.load(Ordering::SeqCst)
 }
 
-/// "Use Kaleo's Alt+Tab" from the dock's menu: applied at once and saved
+/// "Use Kaleo Dock’s Alt+Tab" from the dock's menu: applied at once and saved
 /// to settings.json, keeping everything else in it. Main thread.
 pub fn save_alt_tab(on: bool) {
     ALT_TAB.store(on, Ordering::SeqCst);

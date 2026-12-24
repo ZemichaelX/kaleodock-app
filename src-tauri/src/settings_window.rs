@@ -72,7 +72,11 @@ pub struct SettingsView {
     /// "Keep windows clear of the dock".
     pub reserve: bool,
     pub seconds: bool,
-    /// "Use Kaleo's Alt+Tab".
+    /// Windows' regional format, and whether its clock is a 12 hour one: the
+    /// page writes an example of the clock as the tile does.
+    pub locale: String,
+    pub hour12: bool,
+    /// "Use Kaleo Dock's Alt+Tab".
     pub alt_tab: bool,
     pub start_with_windows: bool,
     pub check_for_updates: bool,

@@ -88,6 +88,9 @@ const REFUNDED = {
   title: "Your license was refunded",
   text: "Its key no longer works. Enter another key to use Kaleo Dock here.",
 };
+/** Every spot of the key is taken. */
+const RELEASE_ONE = "Release a PC in its Kaleo Dock Settings";
+const PC_GONE = "If you don’t have that PC any more, write to us:";
 const RELEASED = {
   title: "You released this PC",
   text: "Its spot on your key is free. Enter a license key to use Kaleo Dock here again.",
@@ -118,7 +121,7 @@ const PROBLEMS: Record<
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${String(devices?.max ?? 3)} PCs. Release a PC in its Kaleo Dock Settings, then try again.`,
+      `This key is already active on ${String(devices?.max ?? 3)} PCs. ${RELEASE_ONE}, then try again. ${PC_GONE} ${SUPPORT}`,
   },
   offline: {
     icon: "alert-triangle",
@@ -387,7 +390,7 @@ function Success({
       <h1 className="kd-lic-title">You’re all set</h1>
       <p className="kd-lic-body">
         Kaleo Dock is active on this PC. When the dock starts, your taskbar
-        tucks away. Close Kaleo Dock and it comes back.
+        tucks away. Quit Kaleo Dock and it comes back.
       </p>
       <Actions>
         <button
@@ -680,8 +683,10 @@ export function LicenseWindow({
           Your key is on {view.devices?.used ?? 3} other PCs
         </h1>
         <p className="kd-lic-body">
-          Release a PC in its Kaleo Dock Settings, then try again. Or enter
-          another key.
+          {RELEASE_ONE}, then try again. Or enter another key.
+        </p>
+        <p className="kd-lic-body">
+          {PC_GONE} <span className="kd-lic-address">{SUPPORT}</span>
         </p>
         <KeyForm
           core={core}

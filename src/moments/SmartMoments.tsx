@@ -227,16 +227,7 @@ export function SmartMoments({
   onChange: (next: MomentSwitches) => void;
 }) {
   return (
-    <section className="moments" aria-labelledby="moments-title">
-      <header className="moments-head">
-        <h2 className="moments-title" id="moments-title">
-          Smart moments
-        </h2>
-        <p className="moments-lead">
-          Small things Kaleo Dock does for you. Each one speaks through a toast, never the Island,
-          and each has its own switch.
-        </p>
-      </header>
+    <section className="moments" aria-label="Smart moments">
       <ul className="moments-list">
         <Row
           icon="calendar"
@@ -274,7 +265,7 @@ export function SmartMoments({
         <Row
           icon="sparkle"
           title="Warn before an AI limit runs out"
-          words="A toast at 80% and 95% of your Claude Code, Codex or Grok Build limit."
+          words="A notification at 80% and 95% of your Claude Code, Codex or Grok Build limit."
           tag={<span className="moment-tag">80% and 95%</span>}
           end={<Soon />}
         />
@@ -288,7 +279,7 @@ export function SmartMoments({
         <Row
           icon="bell-off"
           title="Quiet hours"
-          words="No toasts at night. Everything waits in the list."
+          words="No notifications at night. Everything waits in the list."
           tag={
             <Hours
               from={value.quietFrom}
@@ -311,8 +302,8 @@ export function SmartMoments({
         />
       </ul>
       <p className="moments-foot">
-        All of it runs on this PC. Nothing is sent anywhere. What Kaleo turns on by itself, it
-        turns off again, unless you have switched it since.
+        All of it runs on this PC. Nothing is sent anywhere. What Kaleo Dock turns on by
+        itself, it turns off again, unless you have switched it since.
       </p>
     </section>
   );

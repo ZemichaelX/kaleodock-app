@@ -190,7 +190,12 @@ describe("LicenseWindow", () => {
     ],
     [
       "deviceLimit",
-      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
+      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again. If you don’t have that PC any more, write to us: support@kaleodock.com",
+    ],
+    [
+      // The key that is saved here: it worked once.
+      "unconfirmed",
+      "We couldn’t confirm your key. It’s still saved on this PC, and Kaleo Dock asks again by itself.",
     ],
     [
       "offline",
@@ -342,7 +347,7 @@ describe("LicenseWindow", () => {
     render(<LicenseWindow core={core} view={full} />);
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("alert").textContent).toBe(
-      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
+      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again. If you don’t have that PC any more, write to us: support@kaleodock.com",
     );
   });
 
