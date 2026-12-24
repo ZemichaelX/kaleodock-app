@@ -1198,16 +1198,23 @@ async fn shelf_take_dropped() -> u32 {
     0
 }
 
-/// The panel open now, for a page that (re)loads.
+/// The panel open now, for a page that (re)loads. When it is the popups'
+/// page that asks, it can draw a panel from now on: a click on a tile from
+/// before then opens its panel (`panel::page_loaded`).
 #[tauri::command]
 #[specta::specta]
-fn get_panel() -> Option<PanelView> {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     #[cfg(windows)]
     {
+        if window.label() == crate::popups::LABEL {
+            crate::panel::page_loaded();
+        }
         crate::panel::current()
     }
     #[cfg(not(windows))]
     {
+        let _ = window;
         None
     }
 }
