@@ -96,11 +96,16 @@ const SIZES: readonly { value: SizeChoice; label: string }[] = [
   { value: "l", label: "L" },
 ];
 
-const SIZE_TEXT: Record<SizeChoice, string> = {
-  s: "Small: 48 px tall, for a laptop screen.",
-  m: "Medium: 62 px tall.",
-  l: "Large: 76 px tall, for a big or distant screen.",
-};
+/** On the left and right the size is how wide the dock is (KD-134). */
+function sizeText({ size, edge }: SettingsView): string {
+  const across = edge === "left" || edge === "right" ? "wide" : "tall";
+  const text: Record<SizeChoice, string> = {
+    s: `Small: 48 px ${across}, for a laptop screen.`,
+    m: `Medium: 62 px ${across}.`,
+    l: `Large: 76 px ${across}, for a big or distant screen.`,
+  };
+  return text[size];
+}
 
 /** What "Keep windows clear" does now; a dock that hides keeps no space. */
 function reserveText({ hide, reserve }: SettingsView): string {
@@ -130,7 +135,7 @@ export function DockPage({ core, view }: PageProps) {
         />
         <ChoiceRow
           title="Size"
-          text={SIZE_TEXT[view.size]}
+          text={sizeText(view)}
           options={SIZES}
           value={view.size}
           onChange={(size) => {

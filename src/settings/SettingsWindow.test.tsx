@@ -262,6 +262,27 @@ describe("Settings window", () => {
     ]);
   });
 
+  it("says how tall the dock is, and on the left and right how wide", async () => {
+    const { heard } = await open("Dock");
+    for (const [edge, across] of [
+      ["bottom", "tall"],
+      ["top", "tall"],
+      ["left", "wide"],
+      ["right", "wide"],
+    ] as const) {
+      for (const [size, text] of [
+        ["s", `Small: 48 px ${across}, for a laptop screen.`],
+        ["m", `Medium: 62 px ${across}.`],
+        ["l", `Large: 76 px ${across}, for a big or distant screen.`],
+      ] as const) {
+        act(() => {
+          heard.tell?.({ ...saved, edge, size });
+        });
+        expect(screen.getByText(text)).toBeTruthy();
+      }
+    }
+  });
+
   it("puts the dock on another edge, and says what that changes", async () => {
     const { core, heard } = await open("Dock");
     const place = screen.getByRole("radiogroup", { name: "Position" });
