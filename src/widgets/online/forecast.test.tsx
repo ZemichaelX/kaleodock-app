@@ -202,7 +202,10 @@ describe("before a city is picked", () => {
     draw("wind", "M", core);
     expect(await screen.findByRole("button", { name: "Wind, Nairobi. Choose another city" })).toBeTruthy();
     expect(core.weather.search).toHaveBeenCalledWith("Nairobi");
-    expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    // Asked for once the city's name is drawn, on a busy PC a moment later.
+    await vi.waitFor(() => {
+      expect(core.weather.read).toHaveBeenCalledWith(NAIROBI.latitude, NAIROBI.longitude);
+    });
     expect(core.weather.read).toHaveBeenCalledTimes(1);
     cleanup();
     tile(core);
