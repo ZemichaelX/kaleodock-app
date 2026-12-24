@@ -131,7 +131,7 @@ jobs:
         # The landing checks that it is current.
         run: node scripts/readable.mjs --contrast-only
       - name: The release scripts, with stand-ins for the tools
-        run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
+        run: node --test scripts/release/*.test.mjs
 
   windows:
     if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 }}

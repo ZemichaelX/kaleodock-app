@@ -11,6 +11,10 @@
 //
 // Until the owner has uploaded them, any build has no library and
 // says so, and a release stops. Anything else that is wrong stops both.
+//
+// A release also asks for every file the app downloads later, without
+// downloading it: one that wasn't uploaded, or only in part, is named here
+// and not found by a buyer.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -19,9 +23,20 @@ import { inflateRawSync } from "node:zlib";
 
 const RELEASE =
   "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1";
+const NAMED = "the release wallpapers-v1 in ZemichaelX/kaleodock-releases";
 
-/** The release doesn't have the file. */
-export class NotThere extends Error {}
+/** The release doesn't have these files. */
+export class NotThere extends Error {
+  constructor(files) {
+    const [first, ...more] = files;
+    super(
+      more.length > 4
+        ? `${NAMED} is missing ${files.length} files, ${first} among them`
+        : `${NAMED} has no ${files.join(", ")}`,
+    );
+    this.files = files;
+  }
+}
 
 const json = (path) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -67,18 +82,56 @@ export function unzip(zip) {
   return files;
 }
 
-async function download(file) {
+async function ask(file, method, take) {
   for (let left = 2; ; left -= 1) {
     try {
-      const answer = await fetch(`${RELEASE}/${file}`);
-      if (answer.status === 404) throw new NotThere(`the release has no ${file}`);
+      const answer = await fetch(`${RELEASE}/${file}`, { method });
+      if (answer.status === 404) throw new NotThere([file]);
       if (!answer.ok) throw new Error(`${file}: GitHub says ${answer.status}`);
-      return Buffer.from(await answer.arrayBuffer());
+      return await take(answer);
     } catch (err) {
       if (err instanceof NotThere || left === 0) throw err;
       await new Promise((again) => setTimeout(again, 5000));
     }
   }
+}
+
+const download = (file) =>
+  ask(file, "GET", async (answer) => Buffer.from(await answer.arrayBuffer()));
+const size = (file) =>
+  ask(file, "HEAD", (answer) => Number(answer.headers.get("content-length")));
+
+/** Every one of `files` through `get`; if any aren't there, all of them named. */
+async function all(files, get) {
+  const got = new Map();
+  const missing = [];
+  const waiting = [...files];
+  const work = async () => {
+    for (let file = waiting.shift(); file !== undefined; file = waiting.shift()) {
+      try {
+        got.set(file, await get(file));
+      } catch (err) {
+        if (!(err instanceof NotThere)) throw err;
+        missing.push(...err.files);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  if (missing.length > 0) throw new NotThere(missing.sort());
+  return got;
+}
+
+/** Whether the release has every picture the app downloads later, whole. */
+export async function uploaded(root, get = size) {
+  const { wallpapers } = json(join(root, "scripts/release/wallpapers/manifest.json"));
+  const later = wallpapers.flatMap((one) => Object.values(one.variants).map(({ jpg }) => jpg));
+  const sizes = await all(later.map(({ file }) => file), get);
+  for (const { file, bytes } of later) {
+    if (sizes.get(file) !== bytes) {
+      throw new Error(`${file} in ${NAMED} has ${sizes.get(file)} bytes, not ${bytes}: upload it again`);
+    }
+  }
+  return later.length;
 }
 
 /**
@@ -90,8 +143,10 @@ export async function fill(root, get = download) {
   const manifest = json(join(lists, "manifest.json"));
   const small = json(join(lists, "small.json"));
   const pictures = new Map();
-  for (const jpg of carried(manifest)) pictures.set(jpg.file, fits(await get(jpg.file), jpg));
-  const unpacked = unzip(fits(await get(small.zip.file), small.zip));
+  const eight = carried(manifest);
+  const got = await all([...eight.map(({ file }) => file), small.zip.file], get);
+  for (const jpg of eight) pictures.set(jpg.file, fits(got.get(jpg.file), jpg));
+  const unpacked = unzip(fits(got.get(small.zip.file), small.zip));
   for (const one of small.files) {
     const bytes = unpacked.get(one.file);
     if (!bytes) throw new Error(`the zip has no ${one.file}`);
@@ -115,12 +170,13 @@ export async function fill(root, get = download) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const must = process.argv.includes("--must");
+  const root = resolve(import.meta.dirname, "../..");
   try {
-    const count = await fill(resolve(import.meta.dirname, "../.."));
-    console.log(`wallpapers: the owner's, ${count} pictures`);
+    if (must) console.log(`wallpapers: ${await uploaded(root)} are there for the app to download`);
+    console.log(`wallpapers: the owner's, ${await fill(root)} pictures`);
   } catch (err) {
     if (must || !(err instanceof NotThere)) {
-      console.error(`wallpapers: ${err.message}`);
+      console.error(`${must ? "::error title=Wallpapers::" : ""}wallpapers: ${err.message} (docs/wallpapers.md)`);
       process.exit(1);
     }
     console.log(`wallpapers: none in this build, as ${err.message}`);

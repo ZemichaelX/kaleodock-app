@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { deflateRawSync } from "node:zlib";
-import { NotThere, fill, unzip } from "./wallpapers.mjs";
+import { NotThere, fill, unzip, uploaded } from "./wallpapers.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "wallpapers-"));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,7 +92,7 @@ function bench() {
   writeFileSync(join(folder, "small/focus-test.jpg"), "left over");
   const get = (file) => {
     const bytes = release.get(file);
-    return bytes ? Promise.resolve(bytes) : Promise.reject(new NotThere(file));
+    return bytes ? Promise.resolve(bytes) : Promise.reject(new NotThere([file]));
   };
   const has = () => ({
     pictures: readdirSync(folder, { recursive: true }).sort(),
@@ -124,6 +124,19 @@ for (const [what, spoil, error] of [
     assert.deepEqual(has(), before);
   });
 }
+
+test("a release names every wallpaper that wasn't uploaded, or not whole", async () => {
+  const { root, release, get } = bench();
+  const size = async (file) => (await get(file)).length;
+  assert.equal(await uploaded(root, size), 8);
+  release.set("night-01.jpg", Buffer.from("the"));
+  await assert.rejects(uploaded(root, size), /night-01\.jpg .*3 bytes/);
+  release.delete("night-01.jpg");
+  release.delete("code-01.jpg");
+  await assert.rejects(uploaded(root, size), /wallpapers-v1 .*has no code-01\.jpg, night-01\.jpg/);
+  release.clear();
+  await assert.rejects(uploaded(root, size), /missing 8 files/);
+});
 
 test("what isn't a zip is not read", () => {
   assert.throws(() => unzip(Buffer.from("<html>no zip here, only a page</html>")), /not a zip/);

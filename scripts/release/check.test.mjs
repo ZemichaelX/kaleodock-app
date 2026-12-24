@@ -1,0 +1,113 @@
+// What stops a release before it is built, with keys made here.
+// Run: node --test scripts/release/check.test.mjs
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, randomBytes, sign } from "node:crypto";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, test } from "node:test";
+import { licenseKey, look, notInside, signedWith, updateKey } from "./check.mjs";
+
+const at = mkdtempSync(join(tmpdir(), "kaleo-check-test-"));
+after(() => rmSync(at, { recursive: true, force: true }));
+mkdirSync(join(at, "src-tauri"));
+writeFileSync(join(at, "src-tauri/tauri.conf.json"), JSON.stringify({ version: "1.0.0" }));
+writeFileSync(join(at, "Cargo.toml"), '[workspace.package]\nedition = "2024"\nversion = "1.0.0"\n');
+
+const pair = generateKeyPairSync("ed25519");
+const spki = pair.publicKey.export({ type: "spki", format: "der" });
+const raw = spki.subarray(12);
+const base64 = (text) => Buffer.from(text).toString("base64");
+
+/** A minisign pair as `tauri signer` writes it. */
+function minisignPair() {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const id = randomBytes(8);
+  const key = Buffer.concat([Buffer.from("Ed"), id, publicKey.export({ type: "spki", format: "der" }).subarray(12)]);
+  return {
+    text: base64(`untrusted comment: minisign public key: 1\n${key.toString("base64")}\n`),
+    sign(file) {
+      const mine = sign(null, createHash("blake2b512").update(file).digest(), privateKey);
+      const line = Buffer.concat([Buffer.from("ED"), id, mine]).toString("base64");
+      return base64(`untrusted comment: x\n${line}\ntrusted comment: file:x\nabc\n`);
+    },
+  };
+}
+const update = minisignPair();
+
+const all = {
+  RELEASE_TAG: "v1.0.0",
+  KALEO_LICENSE_PUBLIC_KEY: raw.toString("base64url"),
+  KALEO_UPDATE_URL: "https://example.com/releases/latest/download/latest.json",
+  KALEO_UPDATE_PUBLIC_KEY: update.text,
+  KALEO_GITHUB_CLIENT_ID: "github-id",
+  KALEO_NETLIFY_CLIENT_ID: "netlify-id",
+  TAURI_SIGNING_PRIVATE_KEY: "key-SECRET",
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "pass-SECRET",
+};
+const live = { env: "live", publicKey: raw.toString("base64url") };
+const looked = (more = {}, answer = live, why = null) =>
+  look({ ...all, ...more }, { at, site: () => Promise.resolve(answer), sign: () => why });
+
+test("with everything set nothing stops it, and unsigned is said", async () => {
+  const { version, wrong, said } = await looked();
+  assert.equal(version, "1.0.0");
+  assert.deepEqual(wrong, []);
+  assert.match(said.join("\n"), /unsigned/);
+});
+
+test("with nothing set every name is there at once", async () => {
+  const { wrong } = await look({}, { at, site: () => Promise.resolve(live), sign: () => null });
+  const names = Object.keys(all).filter((name) => name !== "RELEASE_TAG");
+  assert.equal(wrong.length, names.length);
+  for (const name of names) assert.ok(wrong.some((line) => line.startsWith(`${name} is not set`)), name);
+});
+
+for (const [what, more, answer, why, says] of [
+  ["a tag for another version", { RELEASE_TAG: "v1.0.1" }, live, null, /tag is v1\.0\.1, but the app is 1\.0\.0/],
+  ["the test key", { KALEO_LICENSE_PUBLIC_KEY: randomKey() }, live, null, /not the key kaleodock\.com signs with/],
+  ["a site on test purchases", {}, { ...live, env: "sandbox" }, null, /sandbox key/],
+  ["half a license key", { KALEO_LICENSE_PUBLIC_KEY: "abcd" }, live, null, /KALEO_LICENSE_PUBLIC_KEY can't be read/],
+  ["an address without https", { KALEO_UPDATE_URL: "http://example.com/latest.json" }, live, null, /KALEO_UPDATE_URL has to be/],
+  ["an address of a folder", { KALEO_UPDATE_URL: "https://example.com/updates" }, live, null, /KALEO_UPDATE_URL has to be/],
+  ["a damaged update key", { KALEO_UPDATE_PUBLIC_KEY: "x" }, live, null, /KALEO_UPDATE_PUBLIC_KEY can't be read/],
+  ["another key's private half", {}, live, "is not the other half", /TAURI_SIGNING_PRIVATE_KEY is not the other half/],
+  ["part of the certificate", { ES_USERNAME: "user-SECRET" }, live, null, /not set: ES_PASSWORD, ES_CREDENTIAL_ID, ES_TOTP_SECRET/],
+]) {
+  test(`${what} stops it by name`, async () => {
+    const { wrong } = await looked(more, answer, why);
+    assert.equal(wrong.length, 1, wrong.join("\n"));
+    assert.match(wrong[0], says);
+    assert.doesNotMatch(wrong[0], /-SECRET/);
+  });
+}
+
+function randomKey() {
+  return generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" }).toString("base64");
+}
+
+test("a site that doesn't answer is said, and stops nothing", async () => {
+  const { wrong, said } = await looked({}, { why: "it answered 503" });
+  assert.deepEqual(wrong, []);
+  assert.match(said.join("\n"), /not compared with the site's: it answered 503/);
+});
+
+test("the license key is read in both forms the site gives", () => {
+  assert.deepEqual(licenseKey(raw.toString("base64url")), raw);
+  assert.deepEqual(licenseKey(` ${spki.toString("base64")}\n`), raw);
+  assert.equal(licenseKey(randomBytes(44).toString("base64")), null);
+});
+
+test("a signature is only good for its key and its file", () => {
+  const key = updateKey(update.text);
+  const file = Buffer.from("Kaleo Dock");
+  assert.ok(signedWith(key, file, update.sign(file)));
+  assert.ok(!signedWith(key, Buffer.from("other"), update.sign(file)));
+  assert.ok(!signedWith(updateKey(minisignPair().text), file, update.sign(file)));
+});
+
+test("what the finished app doesn't hold is named", () => {
+  const { KALEO_GITHUB_CLIENT_ID: _, ...others } = all;
+  const program = Buffer.from(Object.values(others).join("\0"));
+  assert.deepEqual(notInside(program, all), ["KALEO_GITHUB_CLIENT_ID"]);
+});
