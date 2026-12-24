@@ -359,13 +359,22 @@ export function LaunchedHover({ launch }: { launch: Launch }) {
 }
 
 /** Level=Hover, State=Do Not Disturb (728:113306). */
-export function QuietHover({ shown, actions }: { shown: boolean; actions: HoverActions }) {
+export function QuietHover({
+  shown,
+  actions,
+  caption,
+}: {
+  shown: boolean;
+  actions: HoverActions;
+  /** "Until 21:49", or that it has no end (`quietCaption`). */
+  caption: string;
+}) {
   return (
     <>
       <Badge>
         <Icon name="bell-off" size={20} />
       </Badge>
-      <Text title="Do not disturb" caption="Until you turn it off" />
+      <Text title="Do not disturb" caption={caption} />
       <Pill label="Turn off" shown={shown} onPress={actions.quietOff} />
     </>
   );

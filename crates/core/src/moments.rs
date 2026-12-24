@@ -241,6 +241,27 @@ pub fn in_hours(minute: u16, from: u16, to: u16) -> bool {
     }
 }
 
+/// When the clock next shows minute `to` of the day, in ms since 1970,
+/// seen from `now_ms` at minute `minute` of the day: the end of quiet
+/// hours. A whole day ahead when it shows `to` right now.
+#[must_use]
+pub fn hours_end(now_ms: u64, minute: u16, to: u16) -> u64 {
+    let ahead = (u64::from(to % 1440) + 1440 - u64::from(minute % 1440)) % 1440;
+    let ahead = if ahead == 0 { 1440 } else { ahead };
+    (now_ms / 60_000 + ahead) * 60_000
+}
+
+/// The earlier of two ends of Do Not Disturb: the one set by hand for a
+/// while (the widget's "30 min") and the one of a moment. Either may be
+/// missing.
+#[must_use]
+pub fn earlier_end(timed: Option<u64>, moment: Option<u64>) -> Option<u64> {
+    match (timed, moment) {
+        (Some(timed), Some(moment)) => Some(timed.min(moment)),
+        (one, other) => one.or(other),
+    }
+}
+
 /// The calendar event that is on now.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Meeting {
@@ -559,6 +580,19 @@ impl Moments {
         }
         self.holds_hours()
             .then_some(Until::Hours(self.switches.quiet_to))
+    }
+
+    /// When Do Not Disturb ends by Kaleo's doing, in ms since 1970: the
+    /// meeting's end, or the next time the clock shows the end of quiet
+    /// hours. `None` when it isn't Kaleo's. For the Island and the
+    /// Notifications widget, which name the time (KD-262: the Island
+    /// said "Until you turn it off" through a meeting and quiet hours).
+    #[must_use]
+    pub fn until_ms(&self, now_ms: u64, minute: u16) -> Option<u64> {
+        match self.until()? {
+            Until::Meeting(_) => self.meeting.as_ref().map(|meeting| meeting.end_ms),
+            Until::Hours(to) => Some(hours_end(now_ms, minute, to)),
+        }
     }
 
     /// A moment that is on wants Do Not Disturb, whoever turned it on.
@@ -920,12 +954,71 @@ mod tests {
         // Windows confirms. Nothing more to do, and it says until when.
         assert!(moments.on(Event::Quiet(true)).is_empty());
         assert_eq!(moments.until(), Some(Until::Meeting("15:00".to_owned())));
+        // KD-262: and in ms, for the Island, which names the time.
+        assert_eq!(
+            moments.until_ms(START + 60_000, 14 * 60 + 1),
+            Some(START + HOUR)
+        );
         // The clock moves on inside the meeting: no second toast.
         assert!(moments.on(clock(14 * 60 + 30, Some(review()))).is_empty());
         // The meeting ends: Focus goes off.
         assert_eq!(quiet(&moments.on(clock(15 * 60, None))), [false]);
         assert!(moments.on(Event::Quiet(false)).is_empty());
         assert_eq!(moments.until(), None);
+    }
+
+    #[test]
+    fn quiet_hours_end_the_next_time_the_clock_shows_their_end() {
+        // 23:10 and 20 s, quiet until 07:00: 7 h 50 min on from the minute.
+        let now = 1_000 * 60_000 + 20_000;
+        assert_eq!(
+            hours_end(now, 23 * 60 + 10, 7 * 60),
+            1_000 * 60_000 + (7 * 60 + 50) * 60_000
+        );
+        // 03:00, the same night: four hours.
+        assert_eq!(
+            hours_end(now, 3 * 60, 7 * 60) - 1_000 * 60_000,
+            4 * 60 * 60_000
+        );
+        // An end later the same day.
+        assert_eq!(
+            hours_end(now, 12 * 60, 14 * 60) - 1_000 * 60_000,
+            2 * 60 * 60_000
+        );
+        // Never "now": at the end's own minute it is a day ahead.
+        assert_eq!(
+            hours_end(now, 7 * 60, 7 * 60) - 1_000 * 60_000,
+            1440 * 60_000
+        );
+    }
+
+    #[test]
+    fn the_island_names_the_end_of_kaleos_own_do_not_disturb_and_none_of_the_users() {
+        // KD-262. Quiet hours, on by Kaleo: the time they end.
+        let mut moments = Moments::new(all_on());
+        moments.on(Event::Quiet(false));
+        moments.on(clock(23 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        assert_eq!(
+            moments.until_ms(5_000 * 60_000, 23 * 60),
+            Some(5_000 * 60_000 + 8 * 60 * 60_000)
+        );
+        // The user's own: no end to name.
+        let mut moments = Moments::new(all_on());
+        moments.on(clock(12 * 60, None));
+        moments.on(Event::Quiet(true));
+        assert_eq!(moments.until_ms(5_000 * 60_000, 12 * 60), None);
+    }
+
+    #[test]
+    fn the_earlier_of_two_ends_is_named() {
+        // The widget's "30 min" inside quiet hours ends first.
+        assert_eq!(earlier_end(Some(10), Some(50)), Some(10));
+        assert_eq!(earlier_end(Some(90), Some(50)), Some(50));
+        assert_eq!(earlier_end(None, Some(50)), Some(50));
+        assert_eq!(earlier_end(Some(10), None), Some(10));
+        assert_eq!(earlier_end(None, None), None);
     }
 
     #[test]

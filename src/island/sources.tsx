@@ -44,6 +44,15 @@ export interface IslandSourcesCore {
   };
   minutesToFull: () => Promise<number | null>;
   agenda: IslandAgendaCore;
+  /**
+   * When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+   * set until a time, a meeting's end, the end of quiet hours. Null when
+   * the user or Windows switched it. Heard whenever it changes.
+   */
+  quietUntil?: {
+    read: () => Promise<number | null>;
+    listen: (listener: (until: number | null) => void) => Promise<() => void>;
+  };
 }
 
 /**
@@ -188,7 +197,49 @@ export function useSources(core: IslandSourcesCore) {
   useFeed(core.apps.read, core.apps.listen, onApps);
 
   const quiet = tray?.quiet?.on === true && !tray.quiet.pending;
-  return { tray, charge, launch, quiet };
+  const quietUntil = useQuietUntil(core.quietUntil, quiet);
+  return { tray, charge, launch, quiet, quietUntil };
+}
+
+const nothing = () => Promise.resolve(null);
+const unheard = () => Promise.resolve(() => undefined);
+
+/**
+ * The end of Do Not Disturb, while it is on and has one that is still
+ * ahead (KD-262: the Island said "Until you turn it off" through a
+ * timed half hour, a meeting and quiet hours). Asked when it goes on,
+ * heard when the end changes, and dropped by one timer at the end itself:
+ * nothing ticks.
+ */
+function useQuietUntil(source: IslandSourcesCore["quietUntil"], quiet: boolean): number | null {
+  const [until, setUntil] = useState<number | null>(null);
+  const read = quiet && source ? source.read : nothing;
+  const listen = quiet && source ? source.listen : unheard;
+  // An end that has passed is no end: Windows may be slow to switch off.
+  const take = useCallback((value: number | null) => {
+    setUntil(value !== null && value > Date.now() ? value : null);
+  }, []);
+  useFeed(read, listen, take);
+  const ahead = quiet ? until : null;
+  useEffect(() => {
+    if (ahead === null) return undefined;
+    const timer = window.setTimeout(
+      () => {
+        setUntil((now) => (now === ahead ? null : now));
+      },
+      Math.max(0, ahead - Date.now()),
+    );
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [ahead]);
+  return ahead;
+}
+
+/** "Until 21:49" in the user's clock format, or that it has no end. */
+export function quietCaption(until: number | null, tray: TrayView | null): string {
+  if (until === null || !tray) return "Until you turn it off";
+  return `Until ${shortTimeFormatter(tray.clock)(new Date(until))}`;
 }
 
 /** "Full at 23:10" in the user's clock format, or "Charging" while Windows doesn't know. */
@@ -241,7 +292,7 @@ export function LaunchedContent({ launch }: { launch: Launch }) {
   );
 }
 
-export function QuietContent() {
+export function QuietContent({ until, tray }: { until: number | null; tray: TrayView | null }) {
   return (
     <>
       <span className="island-badge">
@@ -249,7 +300,7 @@ export function QuietContent() {
       </span>
       <span className="island-text">
         <span className="island-title">Do not disturb</span>
-        <span className="island-caption">Until you turn it off</span>
+        <span className="island-caption">{quietCaption(until, tray)}</span>
       </span>
     </>
   );
