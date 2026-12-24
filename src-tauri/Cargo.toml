@@ -37,7 +37,10 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "std", "smallvec"] }
-tauri = { version = "2.13.0", features = [] }
+# Tauri's own defaults (2.13.0) but for dynamic-acl: that keeps every
+# permission's description in memory, to add permissions while the app runs,
+# which Kaleo never does. What each window may call is still checked.
+tauri = { version = "2.13.0", default-features = false, features = ["wry", "compression", "common-controls-v6", "x11", "dbus"] }
 tauri-specta = { version = "=2.0.0-rc.29", features = ["derive", "typescript"] }
 specta = "=2.0.0-rc.28"
 specta-typescript = "=0.0.15"
@@ -97,7 +100,7 @@ tempfile.workspace = true
 
 # The update requests are read off a local server (src/update/request.rs).
 [target.'cfg(windows)'.dev-dependencies]
-tauri = { version = "2.13.0", features = ["test"] }
+tauri = { version = "2.13.0", default-features = false, features = ["test"] }
 
 [lints]
 workspace = true

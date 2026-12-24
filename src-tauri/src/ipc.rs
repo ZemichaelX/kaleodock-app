@@ -7716,6 +7716,22 @@ mod tests {
         Ok(())
     }
 
+    /// Tauri's `dynamic-acl` keeps every permission's description in memory
+    /// for as long as the app runs, and is one of Tauri's defaults.
+    #[test]
+    fn tauri_keeps_no_permission_descriptions() {
+        let cargo = include_str!("../Cargo.toml");
+        let ours: Vec<&str> = cargo
+            .lines()
+            .filter(|line| line.starts_with("tauri = "))
+            .collect();
+        assert!(!ours.is_empty());
+        for line in ours {
+            assert!(line.contains("default-features = false"), "{line}");
+            assert!(!line.contains("dynamic-acl"), "{line}");
+        }
+    }
+
     /// Hands over what the bindings are made from, in place of a file.
     struct Named<'a>(&'a mut Vec<String>);
 
