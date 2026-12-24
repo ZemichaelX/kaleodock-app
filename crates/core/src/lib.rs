@@ -67,6 +67,7 @@ pub mod tray;
 pub mod tray_pictures;
 pub mod tray_places;
 pub mod update;
+pub mod wall;
 pub mod wallpapers;
 pub mod weather;
 pub mod widgets;

@@ -15,7 +15,7 @@ mod auto;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use auto::apps_changed;
+pub use auto::{apps_changed, look as time_set};
 #[cfg(windows)]
 pub use win::{
     away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, pins_saved, set_games,

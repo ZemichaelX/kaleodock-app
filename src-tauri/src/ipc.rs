@@ -137,6 +137,18 @@ pub struct DockPlacementChanged(pub DockPlacement);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct DockPulse;
 
+/// The PC's clock or its time zone was set: every page works its times out
+/// again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct TimeSet;
+
+#[cfg(windows)]
+pub fn time_set(app: &AppHandle) {
+    if let Err(err) = TimeSet.emit(app) {
+        tracing::warn!(%err, "the pages were not told of the time");
+    }
+}
+
 /// The dock shortcut was pressed and the dock is in front: the UI puts
 /// keyboard focus on the app in front, else the first app.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
@@ -3829,6 +3841,9 @@ pub struct RingView {
     pub alarm: bool,
     /// What an alarm is called, for the screen; may be empty.
     pub name: String,
+    /// What the clock shows at `at`, for an alarm that goes by the clock: it
+    /// moves with the PC into another time zone (`kaleo_core::wall`).
+    pub wall: Option<f64>,
 }
 
 /// An alarm that rings now, or was missed.
@@ -4010,6 +4025,7 @@ fn set_rings(app: AppHandle, widget: u32, rings: Vec<RingView>) {
             id: ring.id,
             alarm: ring.alarm,
             name: ring.name,
+            wall: ring.wall.and_then(wall),
         })
         .collect();
     crate::local::ring::set(&app, widget, rings);
@@ -5140,12 +5156,20 @@ fn read_quiet_until() -> Option<TimesView> {
     })
 }
 
-/// Do not disturb until `to`, ms since 1970.
+/// Do not disturb until `to`, ms since 1970; `until` is what the clock shows
+/// then, for an end that goes by the clock (`kaleo_core::wall`).
 #[tauri::command]
 #[specta::specta]
-fn set_quiet_until(to: f64) {
+fn set_quiet_until(to: f64, until: Option<f64>) {
     #[allow(clippy::cast_possible_truncation, reason = "a date")]
-    crate::local::quiet_until::start(to as i64);
+    crate::local::quiet_until::start(to as i64, until.and_then(wall));
+}
+
+/// A local day and time a page sent (`kaleo_core::wall`); none for one past
+/// what milliseconds hold exactly.
+fn wall(ms: f64) -> Option<i64> {
+    #[allow(clippy::cast_possible_truncation, reason = "checked")]
+    (0.0..9e15).contains(&ms).then_some(ms as i64)
 }
 
 /// Which picture stands for a file on the File shelf where it has no
@@ -7988,6 +8012,7 @@ fn events() -> tauri_specta::Events {
         IslandShown,
         IslandLook,
         ToastLook,
+        TimeSet,
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
