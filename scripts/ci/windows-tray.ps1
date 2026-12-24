@@ -49,6 +49,13 @@ public static class TileInput {
         System.Threading.Thread.Sleep(30);
         keybd_event(key, 0, 2, UIntPtr.Zero); // KEYEVENTF_KEYUP
     }
+    /// Keys held together (Win+T), down in order and up in reverse.
+    public static void Keys(byte[] keys) {
+        // The Windows key is an extended one (1); 2 is up.
+        foreach (byte key in keys) keybd_event(key, 0, key == 0x5B ? 1u : 0u, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(30);
+        for (int i = keys.Length - 1; i >= 0; i--) keybd_event(keys[i], 0, (keys[i] == 0x5B ? 1u : 0u) | 2u, UIntPtr.Zero);
+    }
 
     const uint INRANGE = 0x2, INCONTACT = 0x4, DOWN = 0x10000, UP = 0x40000;
     static bool touchReady;
@@ -237,6 +244,30 @@ function Start-TileDock {
     return $run
 }
 
+# The keyboard on the tile, as a person gets it there: Win+T gives the dock
+# the keyboard (its page, not only its window), and from there the tile is
+# a Tab stop like every other. The check moves on to it in one step. False
+# where that could not be done from here; the case then judges nothing.
+function Set-KeyboardOnTile {
+    $focused = { try { [Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
+    [KaleoCi.TileInput]::Keys(@(0x5B, 0x54)) # Win+T
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'the dock with the keyboard after Win+T' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
+        $script:tile.SetFocus()
+        Wait-Until -TimeoutMs 3000 -What 'the keyboard on the tile' -Condition { (& $focused) -like "$TileName*" } | Out-Null
+    } catch {
+        Write-Host "  NOT JUDGED: the check could not put the keyboard on the tile ($($_.Exception.Message); focus is on '$(& $focused)')"
+        return $false
+    }
+    Write-Host "  the keyboard is on '$(& $focused)'"
+    return $true
+}
+
+# What the dock logged of the tile since $Since, for a case that failed.
+function Write-TileLog([long]$Since) {
+    (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'windows taskbar tile|Esc|WARN|ERROR' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+}
+
 Record 'The way from the tile to the taskbar may take longer than the grace' {
     $run = Start-TileDock
     try {
@@ -307,12 +338,7 @@ Record 'Enter on the tile brings the taskbar up and hands it the keyboard' {
     $at = Get-LogLength
     $run = Start-TileDock
     try {
-        # The keyboard on the tile, as Tab would put it there.
-        $script:tile.SetFocus()
-        Start-Sleep -Milliseconds 500
-        if ([KaleoCi.Native]::GetForegroundWindow() -ne (Get-DockHwnd)) {
-            Write-Host '  NOT JUDGED: the dock could not be given the keyboard from the check, so Enter would go elsewhere'
-        } else {
+        if (Set-KeyboardOnTile) {
             [KaleoCi.TileInput]::Key(0x0D) # Enter
             Wait-Until -TimeoutMs 2000 -What 'the taskbar up after Enter' -Condition { Test-TaskbarUp } | Out-Null
             Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
@@ -338,18 +364,18 @@ Record 'Enter on the tile brings the taskbar up and hands it the keyboard' {
             # Esc is given back with the hold: a press now is not ours.
             Assert ((Read-LogSince $at) -notmatch 'Esc could not be held') 'Esc should have been held each time'
         }
+    } catch {
+        Write-TileLog $at
+        throw
     } finally { Stop-Dock $bench $run.Process }
 }
 
 Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard where it was' {
+    $at = Get-LogLength
     $run = Start-TileDock
     $quit = $false
     try {
-        $script:tile.SetFocus()
-        Start-Sleep -Milliseconds 500
-        if ([KaleoCi.Native]::GetForegroundWindow() -ne (Get-DockHwnd)) {
-            Write-Host '  NOT JUDGED: the dock could not be given the keyboard from the check, so Enter would go elsewhere'
-        } else {
+        if (Set-KeyboardOnTile) {
             [KaleoCi.TileInput]::Key(0x0D)
             Wait-Until -TimeoutMs 2000 -What 'the taskbar up after Enter' -Condition { Test-TaskbarUp } | Out-Null
             Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
@@ -366,6 +392,9 @@ Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard
             Start-Sleep -Milliseconds 500
             Assert (Test-TaskbarUp) 'Esc after Quit should hide nothing: the taskbar is Windows'' own again'
         }
+    } catch {
+        Write-TileLog $at
+        throw
     } finally { if (-not $quit) { Stop-Dock $bench $run.Process } }
 }
 
