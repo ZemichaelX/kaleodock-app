@@ -13,7 +13,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
-use kaleo_core::notifications::Source;
+use kaleo_core::notifications::{Action, Part, Source};
 use kaleo_core::scenes::auto::{Auto, Move, Playing, Reason, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
@@ -43,7 +43,15 @@ pub(super) struct Now {
     unsaved: Option<&'static str>,
     /// A full-screen app is in front: the keys are its own meanwhile.
     pub fullscreen: bool,
+    /// The first Scene by key has come and its toast hasn't
+    /// ([`take_hint`]).
+    hint: bool,
 }
+
+/// What the first Scene by key says, and what its two buttons send back.
+const HINT: &str = "Alt+0 goes back to your desktop.";
+const GO_BACK: &str = "scene-back";
+const KEYS_OFF: &str = "scene-keys-off";
 
 /// Listing the Start menu takes milliseconds. After this long the shell
 /// hangs, and the next switch may ask it again.
@@ -108,14 +116,66 @@ pub fn start(app: &AppHandle) {
 /// when what turned a Scene on by itself ends. `why` is for the log. Any
 /// thread.
 pub fn switch(to: Option<SceneId>, why: &'static str) {
+    switched(to, why, false);
+}
+
+fn switched(to: Option<SceneId>, why: &'static str, by_key: bool) {
     change(why, Who::User(to), move |settings, area| {
         settings.scenes.back = None;
         // In the same write: a Scene left by hand is left after a restart.
         let (mut auto, playing) = with(|now| (now.auto.clone(), now.playing.clone()));
         auto.by_hand(&super::auto::now(settings, playing.as_ref()));
         auto.note(&mut settings.scenes);
-        go(settings, to, area)
+        let made = go(settings, to, area);
+        if made && by_key {
+            // In the same write, so it never comes twice.
+            let goes_back = with(|now| !now.taken.contains(&0));
+            settings.scenes.came_by_key(goes_back);
+        }
+        made
     });
+}
+
+/// Whether the toast of the first Scene by key is still to come, once. The
+/// wallpaper's thread asks, when it knows whether its own question goes
+/// with it: never two toasts for one switch.
+pub fn take_hint() -> bool {
+    with(|now| std::mem::take(&mut now.hint))
+}
+
+/// That toast: how to go back, and `more`, a question that is due at the
+/// same moment, in the same toast.
+pub fn say_hint(more: Option<Part>) {
+    let buttons = [("Go back", GO_BACK), ("Turn these keys off", KEYS_OFF)]
+        .map(|(label, id)| Action {
+            label: label.to_owned(),
+            id: id.to_owned(),
+        })
+        .into();
+    match more {
+        Some(more) => {
+            crate::notifications::ask_both(Source::Trial, HINT, "", buttons, more);
+        }
+        None => crate::notifications::ask(Source::Trial, HINT, "", buttons),
+    }
+}
+
+/// A button of one of Kaleo's toasts: whether it was that toast's.
+pub fn answered(button: &str) -> bool {
+    match button {
+        GO_BACK => {
+            switch(None, "the toast's Go back");
+        }
+        // Alt+0 goes with the other keys: left in the Scene, they would have
+        // no key out of it, and most likely pressed one by accident.
+        KEYS_OFF => {
+            info!("scenes: their keys are turned off from the toast");
+            switch(None, "the toast's Turn these keys off");
+            set_keys(false);
+        }
+        _ => return false,
+    }
+    true
 }
 
 /// A reason for a Scene began or ended: the file has them in their order.
@@ -243,6 +303,7 @@ fn change(
                         with(|now| now.auto.by_hand(&settings.scenes.turned_down));
                     }
                     if made {
+                        with(|now| now.hint |= settings.scenes.key_hint && !now.scenes.key_hint);
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
                         show(settings);
                         start_timer(settings);
@@ -605,7 +666,7 @@ fn hold_keys() {
             for number in 0..=7 {
                 let press = move || {
                     if let Some(to) = SceneId::of_key(number) {
-                        switch(to, "its key");
+                        switched(to, "its key", true);
                     }
                 };
                 let works = crate::shortcut::scene_key(number, hold.then(|| Box::new(press) as _));
