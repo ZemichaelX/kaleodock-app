@@ -48,6 +48,10 @@ public interface ITrayNotify {
 public class TrayListener : INotificationCB {
     [DllImport("user32.dll")] static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+    [DllImport("user32.dll")] static extern IntPtr CopyIcon(IntPtr icon);
+    // Every picture of the test icon, copied while Explorer's call is
+    // still open: afterwards its handle was no picture any more.
+    public readonly List<IntPtr> Copies = new List<IntPtr>();
     public readonly List<string> Lines = new List<string>();
     public IntPtr IconOf = IntPtr.Zero;
     readonly string tip;
@@ -60,7 +64,11 @@ public class TrayListener : INotificationCB {
         uint pid = 0;
         if (item.Window != IntPtr.Zero) GetWindowThreadProcessId(item.Window, out pid);
         bool mine = tip.StartsWith("Kaleo test", StringComparison.Ordinal);
-        if (mine) IconOf = item.Icon;
+        if (mine) {
+            IconOf = item.Icon;
+            IntPtr copy = item.Icon != IntPtr.Zero ? CopyIcon(item.Icon) : IntPtr.Zero;
+            lock (Lines) { if (copy != IntPtr.Zero) Copies.Add(copy); else Lines.Add("    (no copy of that picture could be made: error " + Marshal.GetLastWin32Error() + ")"); }
+        }
         lock (Lines) Lines.Add((mine ? "  * " : "    ") + "event " + what + ": '" + tip.Replace("\n", " / ") + "' program '" + exe + "' picture "
             + (item.Icon != IntPtr.Zero ? "yes" : "no") + ", window " + (item.Window != IntPtr.Zero ? (IsWindow(item.Window) ? "alive, process " + pid : "gone") : "none")
             + ", preference " + item.Preference + ", id " + item.Id + ", item " + item.Item);
@@ -95,23 +103,35 @@ public class TrayListener : INotificationCB {
 }
 '@
 $listener = New-Object KaleoCi.TrayListener $Tip
-# Half way through the listening, the test app gives its icon a new tooltip.
+# A third of the way through the listening the test app gives its icon a
+# new tooltip, and at two thirds another picture.
 if ($Log) {
-    $rename = [PowerShell]::Create().AddScript({ param($file, $ms) Start-Sleep -Milliseconds $ms; Set-Content "$file.rename" 'Kaleo test icon, renamed' }).AddArgument($Log).AddArgument([int]($ListenMs / 2))
+    $rename = [PowerShell]::Create().AddScript({
+            param($file, $ms)
+            Start-Sleep -Milliseconds $ms; Set-Content "$file.rename" 'Kaleo test icon, renamed'
+            Start-Sleep -Milliseconds $ms; Set-Content "$file.picture" 'another'
+        }).AddArgument($Log).AddArgument([int]($ListenMs / 3))
     [void]$rename.BeginInvoke()
 }
 $said = $listener.Listen($ListenMs)
 Write-Output "- Explorer's tray interface: $said"
 $listener.Lines | ForEach-Object { Write-Output $_ }
-if ($listener.IconOf -ne [IntPtr]::Zero) {
-    # The picture it handed over, drawn here: 1 colour would be a blank.
+# The pictures it handed over for the test icon, each copied during the
+# call and drawn here afterwards: 1 colour would be a blank.
+Add-Type -AssemblyName System.Drawing
+$n = 0
+foreach ($copy in $listener.Copies) {
+    $n++
     try {
-        Add-Type -AssemblyName System.Drawing
-        $icon = [Drawing.Icon]::FromHandle($listener.IconOf)
+        $icon = [Drawing.Icon]::FromHandle($copy)
         $bitmap = $icon.ToBitmap()
         $colours = @{}
         for ($y = 0; $y -lt $bitmap.Height; $y++) { for ($x = 0; $x -lt $bitmap.Width; $x++) { $colours[$bitmap.GetPixel($x, $y).ToArgb()] = 1 } }
-        Write-Output "- the test icon's picture, drawn in this process: $($bitmap.Width)x$($bitmap.Height), $($colours.Count) colour(s)"
+        $stream = New-Object IO.MemoryStream
+        $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png)
+        Write-Output "- the test icon's picture $n, copied during the call and drawn in this process: $($bitmap.Width)x$($bitmap.Height), $($colours.Count) colour(s)"
+        Write-Output "KALEO_SHOT tray-picture-$n 1/1 $([Convert]::ToBase64String($stream.ToArray()))"
         $bitmap.Dispose()
-    } catch { Write-Output "- the test icon's picture could not be drawn here: $($_.Exception.Message)" }
+    } catch { Write-Output "- the test icon's picture $n could not be drawn here: $($_.Exception.Message)" }
 }
+if ($listener.Copies.Count -eq 0) { Write-Output '- no picture of the test icon was copied' }

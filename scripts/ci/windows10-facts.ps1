@@ -107,8 +107,8 @@ try {
     # Explorer's own interface for the tray, with the test icon alive: its
     # picture, its program, and a new tooltip half way through.
     try {
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $tip -Log $log 2>&1 |
-            ForEach-Object { Say "$_" }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-notify.ps1') -Tip $tip -Log $log -ListenMs 9000 2>&1 |
+            ForEach-Object { if ("$_" -like 'KALEO_SHOT *') { Write-Host "$_" } else { Say "$_" } }
         if ($LASTEXITCODE) { Say ("- Explorer's tray interface: the script ended with 0x{0:X8}" -f $LASTEXITCODE) }
     } catch { Say "- Explorer's tray interface not read: $_" }
 } catch {
