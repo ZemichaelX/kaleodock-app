@@ -127,10 +127,17 @@ export function ShelfFace({
         <Head />
         <span className="shelf-s">
           <Stack items={view.items} />
-          <span className="shelf-count">
-            <span className="shelf-figure">{figure}</span>
-            <span className="shelf-label">{word}</span>
-          </span>
+          {empty ? (
+            // Nothing parked yet: what to do, as M and L say it, not "0 files".
+            <span className="shelf-count">
+              <span className="shelf-label">Drop files here</span>
+            </span>
+          ) : (
+            <span className="shelf-count">
+              <span className="shelf-figure">{figure}</span>
+              <span className="shelf-label">{word}</span>
+            </span>
+          )}
         </span>
       </div>
     );
@@ -172,9 +179,12 @@ export function ShelfFace({
         <span className="shelf-label shelf-total">
           {empty ? "Files you park for later" : view.total || view.summary}
         </span>
-        <button type="button" className="shelf-button" disabled={empty} onClick={actions.clearAll}>
-          Clear all
-        </button>
+        {/* Nothing to clear on an empty shelf: the button comes with the first file. */}
+        {empty ? null : (
+          <button type="button" className="shelf-button" onClick={actions.clearAll}>
+            Clear all
+          </button>
+        )}
       </span>
     </div>
   );
