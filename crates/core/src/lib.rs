@@ -23,7 +23,6 @@ pub mod control;
 pub mod cover;
 pub mod cpu;
 pub mod diagnostics;
-pub mod drag_hold;
 pub mod end_task;
 pub mod fault;
 pub mod feedback;
