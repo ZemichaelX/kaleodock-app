@@ -80,6 +80,35 @@ function Measure-Path([string]$Path) {
 $Share = 'kaleojump'
 $Near = '10.123.45.67'   # the Recent entry goes through this address
 $Twin = '10.123.45.68'   # the same share, never asked by the dock
+
+# An address of this PC's own, on the loopback interface, until it is taken
+# away again. Windows counts that interface as one that gets its addresses
+# by DHCP and refuses to keep one for it ("Inconsistent parameters
+# PolicyStore PersistentStore and Dhcp Enabled", the first run), so the
+# address goes into the active store only: it is gone with a restart at the
+# latest. netsh is the second way, for a Windows whose cmdlet still refuses.
+$Loopback = 'Loopback Pseudo-Interface 1'
+function Test-OwnAddress([string]$Address) {
+    $null -ne (Get-NetIPAddress -IPAddress $Address -ErrorAction SilentlyContinue)
+}
+function Add-OwnAddress([string]$Address) {
+    if (Test-OwnAddress $Address) { return }
+    $said = ''
+    try {
+        New-NetIPAddress -InterfaceAlias $Loopback -IPAddress $Address -PrefixLength 32 -PolicyStore ActiveStore -SkipAsSource $true -ErrorAction Stop | Out-Null
+    } catch {
+        $said = $_.Exception.Message
+        $netsh = (& netsh interface ipv4 add address $Loopback "$Address/32" store=active skipassource=true 2>&1 | Out-String).Trim()
+        $said = "$said; netsh: $netsh"
+    }
+    if (-not (Test-OwnAddress $Address)) { throw "the address $Address could not be added ($said)" }
+}
+function Remove-OwnAddress([string]$Address) {
+    Remove-NetIPAddress -IPAddress $Address -Confirm:$false -ErrorAction SilentlyContinue
+    if (Test-OwnAddress $Address) {
+        $null = & netsh interface ipv4 delete address $Loopback $Address store=active 2>&1
+    }
+}
 $folder = Join-Path ([IO.Path]::GetTempPath()) 'kaleo-jump-share'
 $file = 'Far note.txt'
 $dock = $null
@@ -102,9 +131,7 @@ try {
             New-SmbShare -Name $Share -Path $folder -FullAccess 'Everyone' -ErrorAction Stop | Out-Null
         }
         foreach ($address in $Near, $Twin) {
-            if (-not (Get-NetIPAddress -IPAddress $address -ErrorAction SilentlyContinue)) {
-                New-NetIPAddress -InterfaceAlias 'Loopback Pseudo-Interface 1' -IPAddress $address -PrefixLength 32 -ErrorAction Stop | Out-Null
-            }
+            Add-OwnAddress $address
         }
         Wait-Until -TimeoutMs 20000 -What 'the share by its own address' -Condition { Test-Path "\\$Near\$Share\$file" } | Out-Null
         Wait-Until -TimeoutMs 20000 -What 'the share by its twin address' -Condition { Test-Path "\\$Twin\$Share" } | Out-Null
@@ -148,7 +175,7 @@ try {
         Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Process notepad
         $notepad = Wait-AppButton '^Notepad, 1 window'
-        foreach ($address in $Near, $Twin) { Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue }
+        foreach ($address in $Near, $Twin) { Remove-OwnAddress $address }
         Start-Sleep -Seconds 2
         if ($null -eq $notepad -or $null -eq $other) {
             Skip-Case 'the whole check' 'Notepad or Character Map is not in the dock'
@@ -210,7 +237,7 @@ try {
     Fail $_.Exception.Message
 } finally {
     Get-Process notepad, charmap -ErrorAction SilentlyContinue | Stop-Process -Force
-    foreach ($address in $Near, $Twin) { Remove-NetIPAddress -IPAddress $address -Confirm:$false -ErrorAction SilentlyContinue }
+    foreach ($address in $Near, $Twin) { Remove-OwnAddress $address }
     Remove-SmbShare -Name $Share -Force -ErrorAction SilentlyContinue
     Remove-Item $folder -Recurse -Force -ErrorAction SilentlyContinue
     # The Recent entry this made is not left behind.
