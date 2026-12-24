@@ -101,14 +101,15 @@ fn quiet_call(call: QuietCall) -> ExitCode {
         if matches!(call, QuietCall::Set(..)) {
             // A slow Windows makes this first call wait. Whether the switch
             // still stands is decided once it has answered, not before.
-            let _ = ShellQuietHours.profile();
+            let _ = shell_quiet().profile();
         }
     }
     let dropped = matches!(call, QuietCall::Set(..)) && !app_is_running();
+    let shell = shell_quiet();
     let hours: &dyn QuietHours = if ci_word("KALEO_CI_QUIET_STALL", "garbled") {
         &Garbled
     } else {
-        &ShellQuietHours
+        &shell
     };
     let quiet = QuietGuard::new(hours, store);
     let answer = if dropped {
@@ -155,6 +156,18 @@ const SLOW_CALL_MS: u128 = 1000;
 /// How long a call that may change the setting waits for its turn.
 const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
 
+/// Windows' setting. Garbage it says goes to the log as it was, also when
+/// the name it saved stands in for it.
+fn shell_quiet() -> ShellQuietHours {
+    ShellQuietHours {
+        garbled: log_garbled,
+    }
+}
+
+fn log_garbled(err: &QuietError) {
+    log(&format!("Do Not Disturb: {err}"));
+}
+
 /// CI's "Windows stalls" cases (scripts/ci/quiet.ps1, wallpaper.ps1): while
 /// the file named by `variable` holds a time (Unix ms) still to come, every
 /// call waits for it before it reaches Windows, as calls do while Windows'
@@ -192,16 +205,17 @@ struct Garbled;
 impl QuietHours for Garbled {
     fn profile(&self) -> Result<String, QuietError> {
         ask_or_saved(
-            || Ok("stray".to_owned()),
+            || Ok("stray".encode_utf16().collect()),
             saved,
             || {
                 std::thread::sleep(GARBLED_WAIT);
             },
+            log_garbled,
         )
     }
 
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
-        ShellQuietHours.set_profile(profile)
+        shell_quiet().set_profile(profile)
     }
 }
 
@@ -802,7 +816,7 @@ fn print_status() -> ExitCode {
         taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
-        quiet_profile: ShellQuietHours.profile().ok(),
+        quiet_profile: shell_quiet().profile().ok(),
         quiet_journal,
         wallpaper_owed: wallpaper::owes(&wallpaper::journal_dir()),
     };

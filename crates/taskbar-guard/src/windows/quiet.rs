@@ -110,12 +110,20 @@ fn settings() -> Result<IQuietHoursSettings, QuietError> {
 }
 
 /// Windows' quiet-hours setting through the shell's own object.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ShellQuietHours;
+#[derive(Debug, Clone, Copy)]
+pub struct ShellQuietHours {
+    /// Hears what Windows said when it wasn't a profile's name.
+    pub garbled: fn(&QuietError),
+}
 
 impl QuietHours for ShellQuietHours {
     fn profile(&self) -> Result<String, QuietError> {
-        ask_or_saved(ask, saved, || std::thread::sleep(GARBLED_WAIT))
+        ask_or_saved(
+            ask,
+            saved,
+            || std::thread::sleep(GARBLED_WAIT),
+            self.garbled,
+        )
     }
 
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
@@ -128,8 +136,9 @@ impl QuietHours for ShellQuietHours {
     }
 }
 
-/// What Windows' object says the profile is, garbage included.
-fn ask() -> Result<String, QuietError> {
+/// What Windows' object says the profile is, as it gives it: UTF-16,
+/// garbage included.
+fn ask() -> Result<Vec<u16>, QuietError> {
     let mut name = PWSTR::null();
     let mut tried = 1;
     loop {
@@ -152,12 +161,10 @@ fn ask() -> Result<String, QuietError> {
         return Err(QuietError::Unavailable("no profile".to_owned()));
     }
     // SAFETY: a non-null, NUL-terminated string from the call above.
-    let text = unsafe { name.to_string() };
+    let units = unsafe { name.as_wide() }.to_vec();
     // SAFETY: freed once, with the allocator that made it.
     unsafe { CoTaskMemFree(Some(name.as_ptr().cast())) };
-    // A name that isn't even text is garbage too, not an object out of
-    // reach.
-    Ok(text.unwrap_or_default())
+    Ok(units)
 }
 
 /// Where Windows saves the setting, in the user's `CloudStore`. A change to
