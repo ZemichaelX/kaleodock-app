@@ -52,16 +52,22 @@ function lines(face: Element): Line[] {
 const px = (value: number) => `${String(Math.round(value * 10) / 10)} px`;
 
 /** The title beside its icon at the top, if there is one. */
-function titleOf(face: Element, all: readonly Line[]): { title: Line; icon: DOMRect } | null {
+function titleOf(face: Element, all: readonly Line[]): { title: Line; icon: DOMRect; sign: string | null } | null {
   const corner = face.getBoundingClientRect();
   for (const mark of face.querySelectorAll("svg, img")) {
     const icon = mark.getBoundingClientRect();
     if (icon.width < 10 || icon.width > 24 || icon.left - corner.left > 24 || icon.top - corner.top > 40 || !shown(mark, face)) continue;
     const middle = (icon.top + icon.bottom) / 2 - corner.top;
     const title = all.find((line) => mark.parentElement?.contains(line.holder) && line.left - (icon.right - corner.left) < 10 && line.left > icon.left - corner.left && Math.abs((line.top + line.bottom) / 2 - middle) < 4);
-    if (title) return { title, icon };
+    if (title) return { title, icon, sign: mark.getAttribute("data-icon") };
   }
   return null;
+}
+
+/** A widget's title and the name of the sign beside it. A picture of the user's, as an app's icon, has no name. */
+export function signOf(face: Element): readonly [title: string, sign: string] | null {
+  const header = titleOf(face, lines(face));
+  return header?.sign ? [header.title.words, header.sign] : null;
 }
 
 /** What a widget at S, M or L breaks. */

@@ -286,7 +286,7 @@ function Until({
 }) {
   return (
     <span className="kd-chip kd-w-label" data-accent="">
-      <Icon name="timer" size={12} />
+      <Icon name="hourglass" size={12} />
       {untilWord(words, event, now)}
     </span>
   );

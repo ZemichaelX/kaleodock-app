@@ -204,7 +204,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
           ) : evening.mode === "sun" && !home.spot ? (
             <>
               <span className="kd-w-label kl-say">Set your city to know when the sun sets.</span>
-              <TextButton onClick={pick}>Set city</TextButton>
+              <TextButton primary onClick={pick}>Set city</TextButton>
             </>
           ) : (
             <span className="kl-warm-hours kl-fill">

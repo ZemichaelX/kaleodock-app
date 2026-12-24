@@ -129,7 +129,7 @@ export function StandWidget({ id, size, calendar, core, stands: fixed, use: fixe
       </span>
       <span className="kl-foot kl-halves">
         <TextButton
-          icon="timer"
+          icon="hourglass"
           onClick={() => {
             set((was, at) => ({ ...was, snoozed: later(due, at, SNOOZE) }));
           }}

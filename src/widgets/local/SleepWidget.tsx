@@ -49,7 +49,7 @@ export function SleepWidget({ size, calendar, core, sleep: fixed, playing: fixed
   const pick = (one: number) => (
     <ChipButton
       key={one}
-      icon="timer"
+      icon="hourglass"
       pressed={on !== null && sleep.minutes === one}
       onClick={() => {
         if (on && sleep.minutes === one) stop();
@@ -119,7 +119,7 @@ export function SleepWidget({ size, calendar, core, sleep: fixed, playing: fixed
           {pick(30)}
           {pick(60)}
           <ChipButton
-            icon="timer"
+            icon="hourglass"
             pressed={on !== null && sleep.minutes === null}
             disabled={ends === null && !(on !== null && sleep.minutes === null)}
             onClick={() => {

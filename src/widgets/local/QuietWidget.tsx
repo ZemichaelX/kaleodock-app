@@ -58,7 +58,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const chip = (words: string, to: () => number, pressed: boolean, wall?: number) => (
     <ChipButton
       key={words}
-      icon="timer"
+      icon="hourglass"
       pressed={pressed}
       disabled={quiet === null || quiet.pending}
       onClick={() => {

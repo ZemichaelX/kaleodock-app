@@ -94,7 +94,7 @@ export function SunWidget({ size, calendar, search, takeKeyboard, home: fixedHom
         <Head icon="sunrise" title={size === "S" ? "Sunrise" : "Sunrise and sunset"} />
         <span className="kd-w-label kl-say">Set your city to see the sun&rsquo;s times.</span>
         <span className="kl-foot">
-          <TextButton onClick={open}>Set city</TextButton>
+          <TextButton primary onClick={open}>Set city</TextButton>
         </span>
       </div>
     );
