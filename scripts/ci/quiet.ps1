@@ -90,6 +90,17 @@ function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
 # The bench build, which makes Kaleo's own change on cue.
 $script:BenchDock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $script:AutoCue = 'renderer-limit,quiet-auto'
+# "Keep it on" in a Smart moment's toast, by the bench cue: Do Not Disturb
+# on as the user's own wish.
+function Send-QuietKeep {
+    $name = 'Local\KaleoBench.QuietKeep'
+    $script:cue = $null
+    Wait-Until -TimeoutMs 5000 -What "the bench cue $name" -Condition {
+        try { $script:cue = [Threading.EventWaitHandle]::OpenExisting($name); $true } catch { $false }
+    } | Out-Null
+    try { [void]$script:cue.Set() } finally { $script:cue.Dispose() }
+    Write-Host '  the user keeps Do Not Disturb on (bench cue)'
+}
 function Send-QuietCue([bool]$On) {
     $name = if ($On) { 'Local\KaleoBench.QuietAuto.On' } else { 'Local\KaleoBench.QuietAuto.Off' }
     $script:cue = $null
@@ -407,6 +418,26 @@ if (-not $Stall) {
         Wait-Quiet 'the journal gone after Quit' 20000 { (Get-QuietJournal) -eq 'missing' }
         Start-Sleep -Seconds 2
         Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "the user's own on should stay; a put-back would have turned it off (has $([KaleoCi.Quiet]::Get()))"
+        [KaleoCi.Quiet]::Set($Off)
+    }
+
+    # KD-108: "Keep it on" in a Smart moment's toast. Kaleo's own on is
+    # already what Windows shows, so there is nothing to switch, but it is
+    # the user's from then on: the journal says so and Quit leaves it on.
+    # The cue makes the call the toast's button makes.
+    Record 'Do Not Disturb: Kaleo''s own on, then Keep it on, stays on after Quit' {
+        [KaleoCi.Quiet]::Set($Off)
+        $run = Start-QuietDock $script:BenchDock $script:AutoCue
+        Send-QuietCue $true
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Assert ((Get-QuietOrigin) -eq 'auto') "the journal should say auto (says $(Get-QuietOrigin))"
+        Send-QuietKeep
+        Wait-Quiet 'the journal says it is the user''s' 10000 { (Get-QuietOrigin) -eq 'manual' }
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "Keep it on switches nothing (has $([KaleoCi.Quiet]::Get()))"
+        & $script:Quit $run
+        Wait-Quiet 'the journal gone after Quit' 20000 { (Get-QuietJournal) -eq 'missing' }
+        Start-Sleep -Seconds 2
+        Assert ([KaleoCi.Quiet]::Get() -eq $Priority) "what the user kept should stay on; a put-back would have turned it off (has $([KaleoCi.Quiet]::Get()))"
         [KaleoCi.Quiet]::Set($Off)
     }
 
