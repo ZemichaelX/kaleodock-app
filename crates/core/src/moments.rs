@@ -1156,6 +1156,37 @@ mod tests {
     }
 
     #[test]
+    fn an_off_by_hand_right_after_kaleos_on_landed_is_the_users_and_is_not_asked_again() {
+        // Night: Kaleo asks for on. It lands, and the user switches it off
+        // at once. The app says both, in that order.
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        // It is the user's: not put down as a switch that did not land,
+        // not asked again later that night, and kept as turned down.
+        assert!(!moments.missed());
+        assert!(moments.on(clock(23 * 60, None)).is_empty());
+        assert_eq!(moments.until(), None);
+        assert!(moments.turned_down(at(0, 23 * 60), 23 * 60).night.is_some());
+        // The next night Kaleo acts again.
+        assert!(moments.on(clock(7 * 60, None)).is_empty());
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    #[test]
+    fn an_off_with_no_word_of_kaleos_on_having_landed_reads_as_a_switch_that_did_not_land() {
+        // The same, but the app only says the off: by the state alone
+        // that is Windows not having switched. It is tried again, which
+        // is why the app says the on first when it knows it landed.
+        let mut moments = afternoon();
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        assert!(moments.missed());
+        assert_eq!(quiet(&moments.on(clock(22 * 60 + 1, None))), [true]);
+    }
+
+    #[test]
     fn news_from_before_kaleos_last_ask_is_on_the_way_and_not_the_answer() {
         // Two asks made, one handed on when the tray spoke.
         assert_eq!(Event::news(true, 1, 2), Event::QuietOnTheWay(true));

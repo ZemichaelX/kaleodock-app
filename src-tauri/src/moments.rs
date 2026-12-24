@@ -288,6 +288,27 @@ pub fn quiet_changed(view: QuietView) {
     }
 }
 
+/// Windows' thread says that a switch of Kaleo's landed (`on`) and that
+/// Windows showed something else a moment later: the user's hand, which
+/// follows as its own news through the tray. Said first, the rules take
+/// the off for the user's and do not ask again.
+///
+/// Unlike [`quiet_changed`] this is not called on the tray's thread, so
+/// the asks handed on by now can be more than this state includes.
+/// `more_waiting` says that a later switch of Kaleo's is kept or waiting
+/// on Windows' thread: the news is then from before Kaleo's last ask.
+#[allow(
+    dead_code,
+    reason = "called by quiet.rs once lane 5's switched-back answer is on next"
+)]
+pub fn quiet_landed(on: bool, more_waiting: bool) {
+    let handed = crate::tray::quiet_asks_handed();
+    tell(Told::Quiet(
+        on,
+        handed.saturating_sub(u64::from(more_waiting)),
+    ));
+}
+
 /// Whether a moment that is on wants Do Not Disturb. A Scene that is left
 /// then leaves it on and says so ([`left_by_scene`]).
 pub fn holds_quiet() -> bool {
