@@ -12,6 +12,7 @@ param(
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+Add-Type -AssemblyName System.Windows.Forms
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
 $TileName = "Other apps' icons:"
@@ -168,6 +169,10 @@ Record 'The installed dock has the tile only where other apps'' icons cannot sho
 # way it does there, by the page asking again when the icons are told.
 Record 'A dock whose mirror finds no tray shows the tile by itself' {
     $at = Get-LogLength
+    # Nobody points at the tile: the pointer is put away from the dock
+    # first. The case took it as it was left, and on build 26100 (run
+    # 51580033475) the taskbar was up in the one instant it was read.
+    Send-PointerTo ($screenW / 2) ($screenH / 3)
     $run = Start-Dock $bench 'renderer-limit,no-tray-found'
     try {
         Wait-Until -TimeoutMs 10000 -What 'the taskbar hidden' -Condition { -not (Test-TaskbarUp) } | Out-Null
@@ -178,7 +183,22 @@ Record 'A dock whose mirror finds no tray shows the tile by itself' {
             Wait-Until -TimeoutMs 10000 -What 'the tile' -Condition { $script:tile = Find-Tile; $null -ne $script:tile } | Out-Null
         } catch { $came = $false }
         Assert $came 'the tile should come once the mirror has given up finding a tray'
-        Assert (-not (Test-TaskbarUp)) 'the taskbar stays hidden while nobody points at the tile'
+        # Looked at for two seconds, not once: a taskbar that comes up for
+        # a moment as the tile appears is what a person would see.
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $upAt = -1; $upFor = 0; $looks = 0
+        while ($clock.ElapsedMilliseconds -lt 2000) {
+            $looks++
+            if (Test-TaskbarUp) { if ($upAt -lt 0) { $upAt = [int]$clock.ElapsedMilliseconds }; $upFor++ }
+            Start-Sleep -Milliseconds 20
+        }
+        if ($upAt -ge 0) {
+            $pointer = [System.Windows.Forms.Cursor]::Position
+            $box = if ($script:tile) { "$($script:tile.Current.BoundingRectangle)" } else { 'no tile' }
+            Write-Host "  the taskbar was up in $upFor of $looks looks over 2 s, first $upAt ms after the tile came; the pointer is at $($pointer.X),$($pointer.Y), the tile at $box"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'windows taskbar tile|taskbar|tray icons|WARN|ERROR' } | Select-Object -Last 25 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+        }
+        Assert ($upAt -lt 0) 'the taskbar stays hidden while nobody points at the tile, for two seconds after it came'
     } finally {
         Stop-Dock $bench $run.Process
     }
