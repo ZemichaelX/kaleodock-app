@@ -654,7 +654,15 @@ try {
             } else {
                 Skip-Check "the white icon in Hidden icons. The list is dark here ($($edge.R),$($edge.G),$($edge.B)), where a white icon is seen as it is."
             }
-            # Out again: the cases after this one want it on the dock.
+            # Out again: the cases after this one want it on the dock. The
+            # list may have closed while its pixels were counted (it was
+            # opened by the drag, and run 51575391689 then pressed where it
+            # had been), so it is opened by its chevron first, as a person
+            # would.
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Start-Sleep -Milliseconds 400
+            $inList = Find-HiddenButton $name
+            if ($null -eq $inList) { Write-Host "  the list shows no '$name' to drag out; the dock shows: $(Get-MirrorNames)" }
             $chevron = Find-Chevron
             $c = Get-Centre $chevron
             $held = $false
