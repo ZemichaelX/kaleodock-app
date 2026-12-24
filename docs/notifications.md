@@ -246,6 +246,11 @@ once both have left.
 
 The toast only tells presses. A question whose buttons nobody pressed,
 because the other part's button closed the toast or its time ran out, has
-no answer, and nothing here marks it answered. Whoever asked it treats it
-as not asked and asks again when it is next due: for the wallpaper
-question that is the next Scene.
+no answer, and nothing here marks it answered. Whoever asked it decides
+when it comes again. The wallpaper question comes once more, at the next
+Scene, whatever the reason (the orchestrator's ruling on KD-225): Go back,
+Turn these keys off, Alt+0, its time ran out, or a game hid it. After that
+second time it only waits in Settings, never in a third toast. Two things
+don't use the second time up: a toast that a full-screen app would hide,
+and a Scene that comes while the first toast is still up
+(`WallpaperSettings::asks_now`).
