@@ -1,4 +1,5 @@
 import type { TrayView } from "../ipc/core";
+import { dates } from "../zone/dates";
 
 type ClockView = TrayView["clock"];
 
@@ -42,17 +43,17 @@ export function localesOf(locale: string): string[] {
 /** Formats the clock reads with: made once per format, not per tick. */
 export function clockFormatter(view: ClockView): (date: Date) => ClockText {
   const locales = localesOf(view.locale);
-  const time = new Intl.DateTimeFormat(locales, {
+  const time = dates(locales, {
     hour: view.hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
     second: view.seconds ? "2-digit" : undefined,
     hour12: view.hour12,
   });
-  const day = new Intl.DateTimeFormat(locales, { weekday: "short", day: "numeric", month: "short" });
-  const weekday = new Intl.DateTimeFormat(locales, { weekday: "short" });
-  const dayMonth = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
-  const narrow = new Intl.DateTimeFormat(locales, { weekday: "narrow" });
-  const dayNumber = new Intl.DateTimeFormat(locales, { day: "numeric" });
+  const day = dates(locales, { weekday: "short", day: "numeric", month: "short" });
+  const weekday = dates(locales, { weekday: "short" });
+  const dayMonth = dates(locales, { day: "numeric", month: "short" });
+  const narrow = dates(locales, { weekday: "narrow" });
+  const dayNumber = dates(locales, { day: "numeric" });
   return (date) => {
     const parts = time.formatToParts(date);
     const at = parts.findIndex((part) => part.type === "second");
@@ -98,7 +99,7 @@ export function untilNextTick(now: Date, seconds: boolean): number {
 
 /** A time of day without seconds in the user's format ("21:40", "9:40 PM"), for the next event. */
 export function shortTimeFormatter(view: ClockView): (date: Date) => string {
-  const format = new Intl.DateTimeFormat(localesOf(view.locale), {
+  const format = dates(localesOf(view.locale), {
     hour: view.hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
     hour12: view.hour12,

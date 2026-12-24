@@ -3,6 +3,8 @@ import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import { asDate, dayOfYear, weekday, daysInYear, monthGrid, sameDay, weekNumber, weekOf } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
 import { useToday } from "./useToday";
+import { dates } from "../zone/dates";
+import type { Dates } from "../zone/dates";
 
 interface DateWidgetProps {
   size: WidgetSize;
@@ -11,11 +13,11 @@ interface DateWidgetProps {
   day?: Day;
 }
 
-function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Dates {
   try {
-    return new Intl.DateTimeFormat(locale, options);
+    return dates(locale, options);
   } catch {
-    return new Intl.DateTimeFormat(undefined, options);
+    return dates(undefined, options);
   }
 }
 

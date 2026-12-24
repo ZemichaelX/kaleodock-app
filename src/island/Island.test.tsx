@@ -336,7 +336,7 @@ describe("Island transients and Do Not Disturb", () => {
       await Promise.resolve();
     });
     expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
-    expect(shown().getByText("Do Not Disturb")).toBeTruthy();
+    expect(shown().getByText("Do not disturb")).toBeTruthy();
     expect(shown().getByText("Until you turn it off")).toBeTruthy();
   });
 

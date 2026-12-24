@@ -25,7 +25,7 @@ export function sinceText(calendar: CalendarView, since: number, now: number): s
   const days = daysBetween(since, now);
   if (days === 0) return `Since ${timeText(calendar, since)}`;
   if (days < 7) return `Since ${weekday(calendar.locale, since, "short")} ${timeText(calendar, since)}`;
-  return `Since ${dayMonth(calendar.locale, since)}`;
+  return `Since ${dayMonth(calendar.locale, since, now)}`;
 }
 
 export interface DayOn {

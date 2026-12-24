@@ -42,6 +42,8 @@ const plain = (
     ),
   });
 
+const dayCount = (days: number) => `${String(days)} ${plural(days, "day")}`;
+
 export function TodayTile({ calendar, core, frame, now: fixed }: TileProps) {
   const { view, now, events, time } = useAgenda(core.meetings, calendar, fixed);
   const say = calendarTold(view, now);
@@ -103,7 +105,7 @@ export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TilePr
       <>
         <TileIcon name="calendar-clock" />
         {/* A small tile has no room for the title, but says which day the time is on. */}
-        <Fit figure={when} small={apart <= 0 || event.allDay ? [when] : [`${days.short(event.startMs)} ${when}`, days.short(event.startMs)]} />
+        <Fit figure={when} small={apart <= 0 ? [when] : [...(event.allDay ? [when] : [`${days.short(event.startMs)} ${when}`, days.short(event.startMs)]), dayCount(apart)]} />
         <span className="dock-w-label kd-on-dock-event" dir="auto">
           {before !== "" && <bdi>{before}</bdi>}
           {event.title}
@@ -116,12 +118,15 @@ export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TilePr
 
 /** The call that is on or next; a press joins it. */
 export function JoinTile({ calendar, core, frame, now: fixed }: TileProps) {
-  const { view, now, events } = useAgenda(core.meetings, calendar, fixed);
+  const { view, now, events, days } = useAgenda(core.meetings, calendar, fixed);
   const say = calendarTold(view, now);
   if (!view?.connected || !view.updatedMs) return plain(frame, "video", "Join meeting", "", "", say);
   const call = callOf(events, now);
   const link = call?.link ?? null;
   if (!call || link === null) return plain(frame, "video", "Join meeting, no calls this week", "No calls", "None", say);
+  const apart = daysApart(now, call.startMs);
+  // "Tomorrow" is wider than a small tile, and so are most weekdays.
+  const short = apart > 0 ? [...(apart > 1 ? [days.short(call.startMs)] : []), dayCount(apart)] : [];
   const words = isOn(call, now) ? "Join" : untilWord(wordsFor(calendar.locale, calendar.hour12), call, now);
   return frame({
     label: labelled(`Join ${call.title}, ${isOn(call, now) ? "on now" : words}`, say),
@@ -131,7 +136,7 @@ export function JoinTile({ calendar, core, frame, now: fixed }: TileProps) {
     children: (
       <>
         <TileIcon name="video" accent />
-        <Fit className={words === "Join" ? "kd-on-dock-word" : ""} figure={words} />
+        <Fit className={words === "Join" ? "kd-on-dock-word" : ""} figure={words} short={short} />
         <span className="dock-w-label kd-on-dock-story" dir="auto">{call.guests[0]?.name ?? call.title}</span>
         <Beside say={say} />
       </>

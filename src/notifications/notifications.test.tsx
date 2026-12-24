@@ -58,12 +58,12 @@ describe("the notification list", () => {
     );
     const toggle = screen.getByRole("switch", { name: "Do not disturb" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.queryByText(/wait here without a toast/)).toBeNull();
+    expect(screen.queryByText(/wait here and don’t pop up/)).toBeNull();
     fireEvent.click(toggle);
     expect(off.setQuiet).toHaveBeenCalledWith(true);
     rerender(<NotificationList view={{ access: "allowed", quiet: true, groups: GROUPS }} actions={off} />);
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Quiet for now. New ones wait here without a toast.")).toBeTruthy();
+    expect(screen.getByText("Quiet for now. New ones wait here and don’t pop up.")).toBeTruthy();
     fireEvent.click(screen.getByRole("switch"));
     expect(off.setQuiet).toHaveBeenLastCalledWith(false);
   });

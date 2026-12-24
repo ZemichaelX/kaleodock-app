@@ -11,6 +11,7 @@ import { useOnline } from "./core";
 import type { Reading } from "./core";
 import { useKept } from "./keep";
 import { plural } from "./words";
+import { dates } from "../../zone/dates";
 
 export type { FeedStories, FeedStory };
 
@@ -199,5 +200,5 @@ export function since(at: number, now: number, locales: string[], ago = false): 
   if (days === 0 || minutes < 12 * 60) return past(`${String(Math.floor(minutes / 60))}h`);
   if (days === 1) return ago ? "yesterday" : "Yesterday";
   if (days < 7) return past(`${String(days)} days`);
-  return new Intl.DateTimeFormat(locales, { month: "short", day: "numeric" }).format(at);
+  return dates(locales, { month: "short", day: "numeric" }).format(at);
 }

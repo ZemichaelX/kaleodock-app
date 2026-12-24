@@ -10,6 +10,8 @@ const saved: SettingsView = {
   size: "m",
   reserve: true,
   seconds: false,
+  locale: "en-GB",
+  hour12: false,
   altTab: false,
   startWithWindows: false,
   checkForUpdates: true,

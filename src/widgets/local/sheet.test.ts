@@ -28,4 +28,9 @@ describe("tiles.css and local.css", () => {
     expect(all.length).toBeGreaterThan(100);
     expect(all.filter((selector, at) => all.indexOf(selector) !== at)).toEqual([]);
   });
+
+  it("leaves a well its own room when it scrolls", () => {
+    const lists = selectors().find((selector) => selector.includes(".kl .kl-scroll"));
+    expect(lists).toContain(".kl-scroll:not(.kl-well)");
+  });
 });

@@ -5,24 +5,39 @@ import "@fontsource-variable/funnel-sans";
 import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
-import { texts } from "./measure";
+import "../styles/forced.css";
+import { heldStates, hold } from "./held";
+import { over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
+import { nameOf, parts, states } from "./parts";
+import type { Part } from "./parts";
 
 // Every other stylesheet of the app, so a new one can't be forgotten. The
-// bench's belong to a page of its own.
-import.meta.glob(["../**/*.css", "!../bench/**"], { eager: true });
+// widgets' own come with widgets/styles.css, in its order. The bench's belong
+// to a page of its own.
+import.meta.glob(["../**/*.css", "!../bench/**", "!../widgets/widgets.css", "!../widgets/local/local.css", "!../widgets/online/online.css", "!../notifications/widget.css"], { eager: true });
 
 interface Face {
-  place: "S" | "M" | "L" | "dock" | "popup";
+  place: "S" | "M" | "L" | "dock" | "popup" | "page";
   html: string;
   root?: string;
 }
 
 type Both = Pick<Text, "words" | "pictured" | "at"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
 
+/** A face's texts and marks in one tone, and each of its states with the other way round. */
+interface Standing {
+  texts: Pick<Text, "words" | "ink" | "ground">[];
+  parts: Part[];
+  /** `off`: it can't be used now. */
+  states: { off: boolean; held: boolean; texts: Standing["texts"]; nth: number; name: string; attribute: string; is: Part[]; other: Part[]; words: [string, string]; inks: [Rgba[], Rgba[]] }[];
+  /** Texts the browser lays a plate behind. */
+  plates: number;
+}
+
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[] };
   }
 }
 
@@ -31,6 +46,8 @@ still.textContent = `
   html, body { overflow: auto; }
   * { pointer-events: auto !important; animation: none !important; transition: none !important; }
   .face { position: relative !important; float: left; margin: 8px; color: var(--kd-ink-primary); }
+  /* A window: what is fixed in it stays in it. */
+  .face.page { width: 1000px; height: 700px; transform: translateZ(0); }
   .face.menu { width: 280px; }
   .face.previews { width: 900px; height: 300px; }
   /* All of a page of Settings, and not only what fits its window. */
@@ -45,9 +62,9 @@ function draw(faces: readonly Face[], scene: string) {
   document.documentElement.dataset.scene = scene;
   drawn = faces.map(({ place, html, root = "" }) => {
     const face = document.createElement("div");
-    face.className = `face ${place === "dock" ? "tray" : place === "popup" ? root : "kd-widget kd-glass"}`;
+    face.className = `face ${place === "dock" ? "tray" : place === "page" ? `page ${root}` : place === "popup" ? root : "kd-widget kd-glass"}`;
     if (place === "popup") face.dataset.stage = "show";
-    else if (place !== "dock") face.dataset.size = place;
+    else if (place !== "dock" && place !== "page") face.dataset.size = place;
     face.innerHTML = html;
     return face;
   });
@@ -70,4 +87,57 @@ function read(): Both[][] {
   });
 }
 
-window.readable = { draw, read };
+const held = heldStates();
+
+/** What can be hovered, pressed or have the keyboard, where that has a look. */
+const holds = (face: Element) =>
+  [...held].flatMap(([state, those]) =>
+    [...face.querySelectorAll(those)].filter((element) => !element.matches(":disabled, [aria-disabled='true']")).map((element) => ({ element, attribute: state, turn: () => hold(element, state, face) })),
+  );
+
+/** The states already turned over, by all that says how they look: most faces share theirs. */
+const turned = new Set<string>();
+
+/** What a rule can ask of an element, without its words. */
+const asked = (element: Element) => [element.tagName, ...[...element.attributes].filter(({ name }) => /^(?:class|role|disabled|type|data-(?!is|icon)|aria-(?!label|describedby|controls|activedescendant|value))/.test(name)).map(({ name, value }) => `${name}=${/^[\d.]+$/.test(value) ? "" : value}`)].join(" ");
+
+function first(element: Element, attribute: string, face: Element): boolean {
+  let around = "";
+  for (let at = element.parentElement; at && at !== face.parentElement; at = at.parentElement) around += ` ${asked(at)} >`;
+  const key = `${attribute} ${around} ${held.has(attribute) ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
+  return !turned.has(key) && turned.add(key).has(key);
+}
+
+const inks = (element: Element) => [element, ...element.querySelectorAll("*")].filter((one) => [...one.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())).map((one) => parse(getComputedStyle(one).color));
+
+const said = (face: Element, ground: Rgba, within = face) => texts(face, within).map(({ words, ink, ground: own }) => ({ words, ink: over(ink, ground), ground: over(own, ground) }));
+
+/** Every face over `ground`, with the colours of one of Windows' contrast themes if there is one. */
+function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Standing[] {
+  for (const [name, value] of Object.entries(theme)) document.documentElement.style.setProperty(name, value);
+  return drawn.map((face) => {
+    face.scrollIntoView({ block: "center" });
+    face.dataset.tone = "light";
+    // On its way in or out: as it is once it is there.
+    for (const one of face.querySelectorAll<HTMLElement>("[style*='opacity']")) if (Number(one.style.opacity) > 0) one.style.opacity = "1";
+    for (const one of face.querySelectorAll<HTMLElement>(":is(.island-content, .island-panel)[data-live='true']")) one.style.opacity = "1";
+    return {
+      texts: said(face, ground),
+      parts: parts(face, ground),
+      states: [...states(face), ...holds(face)].filter(({ element, attribute }) => first(element, attribute, face)).map(({ element, attribute, turn }) => {
+        const nth = [...face.querySelectorAll("*")].indexOf(element);
+        const words = element.textContent;
+        const is = parts(face, ground, element);
+        const before = inks(element);
+        const back = turn();
+        const isHeld = held.has(attribute);
+        const one = { held: isHeld, texts: isHeld ? said(face, ground, element) : [], off: element.matches(":disabled, [aria-disabled='true']"), nth, name: nameOf(element), attribute, is, other: parts(face, ground, element), words: [words, element.textContent] as [string, string], inks: [before, inks(element)] as [Rgba[], Rgba[]] };
+        back();
+        return one;
+      }),
+      plates: [...face.querySelectorAll("*")].filter((one) => getComputedStyle(one).forcedColorAdjust === "auto").length,
+    };
+  });
+}
+
+window.readable = { draw, read, stand };
