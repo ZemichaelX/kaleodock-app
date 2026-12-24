@@ -282,3 +282,71 @@ describe.each(SCENES)("marks over a light wallpaper in %s", (scene) => {
     expect(ratio(get("--kd-control-knob"), mark)).toBeGreaterThanOrEqual(3);
   });
 });
+
+/** A colour in CIELAB, under daylight (D65). */
+function lab([r, g, b]: Rgba): [number, number, number] {
+  const [lr, lg, lb] = [r, g, b].map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  }) as [number, number, number];
+  const f = (t: number) =>
+    t > 216 / 24389 ? Math.cbrt(t) : ((24389 / 27) * t + 16) / 116;
+  const x = f((0.4124564 * lr + 0.3575761 * lg + 0.1804375 * lb) / 0.95047);
+  const y = f(0.2126729 * lr + 0.7151522 * lg + 0.072175 * lb);
+  const z = f((0.0193339 * lr + 0.119192 * lg + 0.9503041 * lb) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+
+/** How far apart two colours look (CIEDE2000): about 2 is the least most
+ * eyes tell. */
+function apart(
+  [l1, a1, b1]: [number, number, number],
+  [l2, a2, b2]: [number, number, number],
+): number {
+  const rad = Math.PI / 180;
+  const grey = (c: number) => Math.sqrt(c ** 7 / (c ** 7 + 25 ** 7));
+  const stretch = 1.5 - grey((Math.hypot(a1, b1) + Math.hypot(a2, b2)) / 2) / 2;
+  const [c1, c2] = [Math.hypot(a1 * stretch, b1), Math.hypot(a2 * stretch, b2)];
+  const hue = (a: number, b: number) =>
+    (Math.atan2(b, a * stretch) / rad + 360) % 360;
+  const [h1, h2] = [hue(a1, b1), hue(a2, b2)];
+  const turn = ((h2 - h1 + 540) % 360) - 180;
+  const h = (h1 + turn / 2 + 360) % 360;
+  const [l, c] = [(l1 + l2) / 2, (c1 + c2) / 2];
+  const t =
+    1 -
+    0.17 * Math.cos((h - 30) * rad) +
+    0.24 * Math.cos(2 * h * rad) +
+    0.32 * Math.cos((3 * h + 6) * rad) -
+    0.2 * Math.cos((4 * h - 63) * rad);
+  const dl = (l2 - l1) / (1 + (0.015 * (l - 50) ** 2) / Math.sqrt(20 + (l - 50) ** 2));
+  const dc = (c2 - c1) / (1 + 0.045 * c);
+  const dh = (2 * Math.sqrt(c1 * c2) * Math.sin((turn / 2) * rad)) / (1 + 0.015 * c * t);
+  const bend = -2 * grey(c) * Math.sin(60 * Math.exp(-(((h - 275) / 25) ** 2)) * rad);
+  return Math.sqrt(dl ** 2 + dc ** 2 + dh ** 2 + bend * dc * dh);
+}
+
+describe("the Scenes in the light look", () => {
+  // Each mark was made dark enough by itself, and Game and Chill came out
+  // the same red (KD-275).
+  it("have marks at least 10 apart, any two of them", () => {
+    const marks = SCENES.map((scene): [Scene, [number, number, number]] => [
+      scene,
+      lab(resolve(tokens("light", scene), "var(--kd-accent-mark)")),
+    ]);
+    const close = marks.flatMap(([one, a], i) =>
+      marks
+        .slice(i + 1)
+        .map(([other, b]) => ({ pair: `${one} and ${other}`, by: apart(a, b) }))
+        .filter(({ by }) => by < 10),
+    );
+    expect(close).toEqual([]);
+  });
+
+  it("are measured as the CIEDE2000 paper does", () => {
+    // Pairs 1, 7 and 25 of Sharma, Wu and Dalal's test data.
+    expect(apart([50, 2.6772, -79.7751], [50, 0, -82.7485])).toBeCloseTo(2.0425, 4);
+    expect(apart([50, 0, 0], [50, -1, 2])).toBeCloseTo(2.3669, 4);
+    expect(apart([60.2574, -34.0099, 36.2677], [60.4626, -34.1751, 39.4387])).toBeCloseTo(1.2644, 4);
+  });
+});

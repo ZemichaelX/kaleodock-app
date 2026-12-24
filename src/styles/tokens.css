@@ -426,7 +426,7 @@
   --kd-rim-prism-side: #ff9b824d;
   --kd-rim-prism-bottom: #ff9b820f;
   --kd-accent-on-chip: #f4f1ea;
-  --kd-accent-mark-on-light: #b03214;
+  --kd-accent-mark-on-light: #bc1424;
 }
 
 [data-scene="stream"] {
@@ -456,7 +456,7 @@
   --kd-rim-prism-side: #f5b39a4d;
   --kd-rim-prism-bottom: #f5b39a0f;
   --kd-accent-on-chip: #1c1210;
-  --kd-accent-mark-on-light: #a93819;
+  --kd-accent-mark-on-light: #97431a;
 }
 
 [data-scene="night"] {
