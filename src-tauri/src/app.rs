@@ -348,6 +348,7 @@ pub fn run() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             error!(%err, "Kaleo Dock could not start");
+            starting::over();
             let _ = lock(&taskbar).restore();
             ExitCode::FAILURE
         }
