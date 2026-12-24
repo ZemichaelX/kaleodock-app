@@ -1,4 +1,5 @@
 import { renderHook } from "@testing-library/react";
+import { useEffect } from "react";
 import { describe, expect, it } from "vitest";
 import { halfRowCut, useHalfRow } from "./halfRow";
 
@@ -65,13 +66,14 @@ describe("a list kept at half a row (KD-115)", () => {
   /** A list `room` px tall as its panel lays it out, with `count` rows of 40 px, 8 px apart. jsdom lays nothing out. */
   function laidOut(count: number, room: number, drawnScale = 1) {
     const list = document.createElement("div");
-    Object.defineProperty(list, "clientHeight", { get: () => room });
-    Object.defineProperty(list, "offsetHeight", { get: () => room });
+    Object.defineProperty(list, "clientHeight", { configurable: true, get: () => room });
+    Object.defineProperty(list, "offsetHeight", { configurable: true, get: () => room });
     list.getBoundingClientRect = () => box(100, room * drawnScale);
     for (let at = 0; at < count; at += 1) {
       const row = document.createElement("button");
       row.className = "row";
-      row.getBoundingClientRect = () => box(100 + at * 48 * drawnScale, 40 * drawnScale);
+      // Where it is on screen: it moves up as the list is scrolled.
+      row.getBoundingClientRect = () => box(100 + (at * 48 - list.scrollTop) * drawnScale, 40 * drawnScale);
       list.append(row);
     }
     document.body.append(list);
@@ -104,6 +106,68 @@ describe("a list kept at half a row (KD-115)", () => {
       useHalfRow({ current: list }, ".row");
     });
     expect(list.style.maxHeight).toBe("260px");
+    list.remove();
+  });
+
+  it("measures again in the same commit when the rows come, before the caller's own effects", () => {
+    // The language list: its layouts come after it is drawn, and an effect
+    // of its own then brings the active one into view.
+    const list = laidOut(0, 300);
+    const seen: string[] = [];
+    const { rerender } = renderHook(
+      ({ count }: { count: number }) => {
+        useHalfRow({ current: list }, ".row", count);
+        useEffect(() => {
+          seen.push(list.style.maxHeight);
+        }, [count]);
+      },
+      { initialProps: { count: 0 } },
+    );
+    expect(list.style.maxHeight).toBe("");
+    for (let at = 0; at < 30; at += 1) {
+      const row = document.createElement("button");
+      row.className = "row";
+      row.getBoundingClientRect = () => box(100 + at * 48, 40);
+      list.append(row);
+    }
+    rerender({ count: 30 });
+    // The caller's effect for 30 rows saw the list already cut.
+    expect(seen).toEqual(["", "260px"]);
+    list.remove();
+  });
+
+  it("leaves a list scrolled to its end where it is when it measures again", () => {
+    // As a browser does it: a list can't be scrolled past its end, and its
+    // end moves up while the cut is off and the list is taller.
+    const list = laidOut(30, 300);
+    const content = 29 * 48 + 40;
+    let at = 0;
+    const tall = () => (list.style.maxHeight ? Number.parseInt(list.style.maxHeight, 10) : 300);
+    Object.defineProperty(list, "clientHeight", {
+      get: () => {
+        at = Math.min(at, content - tall());
+        return tall();
+      },
+    });
+    Object.defineProperty(list, "scrollTop", {
+      get: () => at,
+      set: (next: number) => {
+        at = Math.min(next, content - tall());
+      },
+    });
+    const { rerender } = renderHook(
+      ({ count }: { count: number }) => {
+        useHalfRow({ current: list }, ".row", count);
+      },
+      { initialProps: { count: 30 } },
+    );
+    expect(list.style.maxHeight).toBe("260px");
+    list.scrollTop = content;
+    expect(list.scrollTop).toBe(content - 260);
+    // Measured again, as when the panel's size or the rows change.
+    rerender({ count: 31 });
+    expect(list.style.maxHeight).toBe("260px");
+    expect(list.scrollTop).toBe(content - 260);
     list.remove();
   });
 

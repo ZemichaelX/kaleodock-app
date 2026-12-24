@@ -35,6 +35,9 @@ export function halfRowCut(rows: readonly RowBox[], room: number): number | null
 
 /** Measures `list` without its last cut and cuts it again where half a row shows. */
 function fit(list: HTMLElement, rows: string) {
+  // Where it is scrolled to: without the cut the list is taller for a
+  // moment, and one scrolled to its end would be moved up for good.
+  const scrolled = list.scrollTop;
   // The room it gets by itself, without the last cut.
   list.style.maxHeight = "";
   const room = list.clientHeight;
@@ -48,6 +51,7 @@ function fit(list: HTMLElement, rows: string) {
   });
   const cut = halfRowCut(boxes, room);
   if (cut !== null) list.style.maxHeight = `${String(cut)}px`;
+  if (list.scrollTop !== scrolled) list.scrollTop = scrolled;
 }
 
 function uncut(list: HTMLElement) {
@@ -60,13 +64,17 @@ function uncut(list: HTMLElement) {
  * shrink where it sits (its panel's height limit decides its room) and
  * carry the `half-row-list` class, which makes it scroll. Measured again
  * when the list or its panel changes size and when rows come or go.
- * `there` says whether the list is drawn at all, for one that comes and
- * goes with its content.
+ *
+ * `drawn` is how many rows the list has, or just whether it is drawn at
+ * all, for one that comes and goes with its content. Nothing is measured
+ * while it is 0 or `false`. When it changes the list is measured in that
+ * same commit, before any effect of the caller's: one that brings a row
+ * into view finds the list at the height it keeps.
  */
-export function useHalfRow(list: RefObject<HTMLElement | null>, rows: string, there = true) {
+export function useHalfRow(list: RefObject<HTMLElement | null>, rows: string, drawn: number | boolean = true) {
   useLayoutEffect(() => {
     const element = list.current;
-    if (!element || !there) return undefined;
+    if (!element || !drawn) return undefined;
     let frame = 0;
     const soon = () => {
       cancelAnimationFrame(frame);
@@ -86,5 +94,5 @@ export function useHalfRow(list: RefObject<HTMLElement | null>, rows: string, th
       changes.disconnect();
       uncut(element);
     };
-  }, [list, rows, there]);
+  }, [list, rows, drawn]);
 }
