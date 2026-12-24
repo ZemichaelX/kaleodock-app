@@ -25,11 +25,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
     EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE,
-    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW,
-    GetWindowThreadProcessId, IsZoomed, KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
-    LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowThreadProcessId, IsZoomed, KillTimer,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SM_CMONITORS, SetTimer, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::apps;
@@ -404,9 +405,24 @@ impl Fullscreen {
 #[must_use]
 pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
     Fullscreen {
-        shell: shell_sees_fullscreen(),
+        shell: shell_counts(),
         window: app_fills(monitor),
     }
+}
+
+/// Windows' word, where it can say anything of one screen: it is for the
+/// whole PC, so with several screens a film on another one would keep the
+/// dock, the Island and the toasts away from this one. There, the look at
+/// the windows of that screen decides (KD-211, round 2B).
+fn shell_counts() -> bool {
+    screens() <= 1 && shell_sees_fullscreen()
+}
+
+/// How many screens Windows shows the desktop on.
+#[must_use]
+pub fn screens() -> u32 {
+    // SAFETY: a plain read of a system value.
+    u32::try_from(unsafe { GetSystemMetrics(SM_CMONITORS) }).unwrap_or(0)
 }
 
 /// Whether the dock has stepped back for a full-screen app: the one place
@@ -427,7 +443,7 @@ pub fn dock_stepped_back(back: bool) {
 /// up before the dock has heard anything.
 #[must_use]
 pub fn fullscreen_in_front() -> bool {
-    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) || shell_sees_fullscreen() {
+    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) || shell_counts() {
         return true;
     }
     // SAFETY: takes no arguments.
