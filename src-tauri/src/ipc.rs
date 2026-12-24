@@ -574,6 +574,28 @@ pub struct ClockView {
     pub seconds: bool,
 }
 
+/// How Windows' region counts weeks, as in [`CalendarView`]: one rule
+/// wherever a week has a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekView {
+    /// 0 is Monday, 6 is Sunday.
+    pub first_day: u8,
+    /// Week 1 holds 1 January (0), is the first full week (1) or the first
+    /// with four days (2).
+    pub first_week: u8,
+}
+
+/// The weeks of ISO 8601.
+impl Default for WeekView {
+    fn default() -> Self {
+        Self {
+            first_day: 0,
+            first_week: 2,
+        }
+    }
+}
+
 /// Do Not Disturb, for the clock tile's moon and the Control Center tile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -598,6 +620,9 @@ pub struct TrayView {
     pub wifi: Option<WifiView>,
     pub sound: Option<SoundView>,
     pub clock: ClockView,
+    /// How the clock's flyout counts weeks.
+    #[serde(default)]
+    pub week: WeekView,
     #[serde(default)]
     pub quiet: QuietView,
     /// All four tiles in the user's order; one that is `null` above is

@@ -5843,6 +5843,8 @@ export type TrayView_Deserialize = {
 	wifi?: WifiView | null,
 	sound?: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week?: WeekView,
 	quiet?: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
@@ -5860,6 +5862,8 @@ export type TrayView_Serialize = {
 	wifi: WifiView | null,
 	sound: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week: WeekView,
 	quiet: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
@@ -6289,6 +6293,20 @@ export type WeatherView_Serialize = {
 };
 
 export type WebSearch = "google" | "bing" | "duckDuckGo";
+
+/**
+ *  How Windows' region counts weeks, as in [`CalendarView`]: one rule
+ *  wherever a week has a number.
+ */
+export type WeekView = {
+	/**  0 is Monday, 6 is Sunday. */
+	firstDay: number,
+	/**
+	 *  Week 1 holds 1 January (0), is the first full week (1) or the first
+	 *  with four days (2).
+	 */
+	firstWeek: number,
+};
 
 /**  A widget kind, as the UI sees it. */
 export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications" | "fileShelf";

@@ -230,6 +230,7 @@ function tray(plugged: boolean, quiet = false): TrayView {
     wifi: null,
     sound: null,
     clock: { locale: "en-GB", hour12: false, seconds: false },
+    week: { firstDay: 0, firstWeek: 2 },
     quiet: { on: quiet, windows: true, pending: false },
     order: [],
   };
