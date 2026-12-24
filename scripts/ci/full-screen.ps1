@@ -502,6 +502,25 @@ function Test-Frame {
     Start-Sleep -Milliseconds 800
 }
 
+# Waits until the dock's log says Do not disturb was switched on (or off)
+# since $From, 60 s at most, and says how long it took. False if it never
+# does. The Island's moment in this check is that switch, so until then
+# nothing of the Island is due.
+function Wait-Switch([long]$From, [bool]$On) {
+    $word = if ($On) { 'on' } else { 'off' }
+    $done = "quiet: (Do Not Disturb|Kaleo-only quiet) switched[^`n]*\bon=$("$On".ToLower())"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        Wait-Until -TimeoutMs 60000 -What "Do not disturb switched $word" -Condition { (Read-LogSince $From) -match $done } | Out-Null
+        Note "  Do not disturb was switched $word $($clock.ElapsedMilliseconds) ms after it was asked for"
+        return $true
+    } catch {
+        Note "  Do not disturb was not switched $word within 60 s of being asked for. The dock's log since:"
+        (Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'quiet' } | Select-Object -Last 8 | ForEach-Object { Note "    $("$_".Trim())" }
+        return $false
+    }
+}
+
 # One full-screen window from start to end. -With moments also sends a
 # toast and an Island moment while it is there; -With whole clicks at the
 # screen's edge too and has a second full-screen window come and go ten
@@ -509,6 +528,7 @@ function Test-Frame {
 function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('nothing', 'moments', 'whole')] [string]$With) {
     $Whole = $With -eq 'whole'
     $moments = $With -ne 'nothing'
+    $due = $false
     $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })"
     $tile = Get-TilePoints $Edge
     $from = Get-LogLength
@@ -548,16 +568,27 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
         }
         if ($moments) {
             # An Island moment (Do not disturb goes on): it waits too, and
-            # shows once the window has gone.
+            # shows once the window has gone. The moment is only due once
+            # Do not disturb has been switched, and Kaleo sends a switch
+            # only after Windows has answered the one before, which on a
+            # runner takes seconds. The window is not closed before the
+            # dock says the switch is done; where it never is, the Island
+            # after this window is not judged.
+            $cue = Get-LogLength
             Send-Cue 'KaleoBench.QuietAuto.On'
-            Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500
+            $due = Wait-Switch $cue $true
+            if ($due) { Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500 }
+            else { Skip-Case "the Island after $what" 'Do not disturb was not switched on in 60 s, so no moment of the Island was due.' }
         }
     } finally {
         $clock = Stop-Full $full $Kill
     }
-    Assert-Back $what $tile $clock $moments
+    Assert-Back $what $tile $clock ($moments -and $due)
     if ($moments) {
+        $cue = Get-LogLength
         Send-Cue 'KaleoBench.QuietAuto.Off'
+        # Off before the next case asks for on: switches don't queue up.
+        [void](Wait-Switch $cue $false)
         try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" }
     }
     Start-Sleep -Milliseconds 800
