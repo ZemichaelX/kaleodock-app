@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import { Icon } from "../design/Icon";
 import type {
   FolderEvery,
@@ -11,6 +11,7 @@ import type {
   WallpaperTrouble,
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { localesOf } from "../tray/clock";
 import {
   Button,
   ChoiceRow,
@@ -73,10 +74,13 @@ const ASKS: Record<WallpaperTrouble, string> = {
     "The file of your wallpaper isn’t on this PC any more, so Kaleo Dock can’t put it back after a Scene.",
 };
 
-/** 4.2 MB, as the PC writes numbers. */
-function size(bytes: number): string {
+/** The format Windows is set to, for the sizes on the cards. */
+const Format = createContext<string | undefined>(undefined);
+
+/** 4.2 MB, as Windows is set to write numbers, whatever language it is in. */
+function size(bytes: number, locale: string | undefined): string {
   const mb = Math.max(bytes / 1_000_000, 0.1);
-  return `${mb.toLocaleString(undefined, { maximumFractionDigits: 1 })} MB`;
+  return `${mb.toLocaleString(locale === undefined ? undefined : localesOf(locale), { maximumFractionDigits: 1 })} MB`;
 }
 
 /** A small picture, asked for again when `up` is another one. */
@@ -108,13 +112,14 @@ function Picture({
 
 /** What a wallpaper that isn't on the PC says over its picture. */
 function Badge({ one }: { one: LibraryWallpaper }) {
+  const locale = useContext(Format);
   const { state } = one;
   if (state === "onPc") return null;
   if (state === "away")
     return (
       <span className="kd-set-chip kd-wall-badge">
         <Icon name="download" size={12} />
-        {size(one.bytes)}
+        {size(one.bytes, locale)}
       </span>
     );
   if (state.failed !== undefined)
@@ -331,7 +336,7 @@ function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
  * the library or the user's own folder. Figma has only its place in the
  * sidebar; the parts are the other pages'.
  */
-export function WallpapersPage({ core }: { core: WallpapersCore }) {
+export function WallpapersPage({ core, locale }: { core: WallpapersCore; locale?: string }) {
   const view = useCoreValue(core.read, core.listen);
   const [scene, setScene] = useState<WallpaperScene>("desktop");
   const now = view?.scenes.find((one) => one.scene === scene);
@@ -416,7 +421,9 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
           />
         </Rows>
       ) : (
-        <Library core={core} view={view} now={now} />
+        <Format value={locale}>
+          <Library core={core} view={view} now={now} />
+        </Format>
       )}
     </>
   );
