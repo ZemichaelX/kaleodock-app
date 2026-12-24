@@ -163,6 +163,15 @@ $form.FormBorderStyle = 'None'
 $form.ShowInTaskbar = $false
 $form.StartPosition = 'Manual'
 $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+# A live scale change must not move it. Windows Forms follows the change
+# and makes the form larger: at 125% it became 0,0-1049,793 on a 1024 x 768
+# screen, over the dock and past the screen's edges. Windows takes a
+# borderless window that covers the screen for a full-screen app, so the
+# dock stepped aside for it, as it does for a game, and the right-click
+# meant for a dock tile landed here: no menu (KD-136, CI run 51506665877).
+# The screen has as many pixels as before, so the place it had is still
+# the work area.
+$form.Add_DpiChanged({ param($source, $change) $change.Cancel = $true })
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 if ($SplitX -ge 0 -and $Right) {
     $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))
