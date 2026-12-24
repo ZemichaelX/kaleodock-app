@@ -142,9 +142,17 @@ impl QuietHours for ShellQuietHours {
 
 /// Where Windows saves the setting, in the user's `CloudStore`. A change to
 /// any value under it, by Windows' own button or by us, wakes a watcher.
-const STORE_KEY: PCWSTR = w!(
-    "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.donotdisturb.quiethourssettings"
-);
+/// Windows 11's key first, then the one Windows 10 keeps Focus assist
+/// under (seen on build 20348, CI run 51511914716: no `Store\DefaultAccount\Current`
+/// there at all, so a switch made in Windows was never seen).
+const STORE_KEYS: [PCWSTR; 2] = [
+    w!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.donotdisturb.quiethourssettings"
+    ),
+    w!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\Cache\\DefaultAccount\\$$windows.data.notifications.quiethourssettings"
+    ),
+];
 
 /// An open handle to Windows' saved quiet-hours setting, to be told when it
 /// changes. Closed on drop.
@@ -152,16 +160,19 @@ const STORE_KEY: PCWSTR = w!(
 pub struct QuietKey(HKEY);
 
 impl QuietKey {
-    /// Opens the key for notifications. `None` when Windows has no such key
-    /// (Windows 10, or a Windows that never saved the setting).
+    /// Opens the key for notifications: the first of [`STORE_KEYS`] this
+    /// Windows has. `None` when it has neither (a Windows that never saved
+    /// the setting).
     #[must_use]
     pub fn open() -> Option<Self> {
-        let mut key = HKEY::default();
-        // SAFETY: valid root, NUL-terminated path, and an out pointer that
-        // outlives the call.
-        let opened =
-            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, STORE_KEY, None, KEY_NOTIFY, &raw mut key) };
-        opened.is_ok().then_some(Self(key))
+        STORE_KEYS.into_iter().find_map(|path| {
+            let mut key = HKEY::default();
+            // SAFETY: valid root, NUL-terminated path, and an out pointer
+            // that outlives the call.
+            let opened =
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY, &raw mut key) };
+            opened.is_ok().then_some(Self(key))
+        })
     }
 
     /// Asks Windows to set `event` at the next change under the key. One
