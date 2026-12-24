@@ -49,8 +49,10 @@ const RETRIES: u8 = 3;
 
 /// What the thread is told.
 enum Told {
-    /// Do Not Disturb as Windows has it, once Windows has answered.
-    Quiet(bool),
+    /// Do Not Disturb as Windows has it, once Windows has answered, and
+    /// how many of Kaleo's own asks the tray's thread had handed on when
+    /// it said so (`tray::quiet_asks_handed`).
+    Quiet(bool, u64),
     Music(bool),
     Call(bool),
     /// The calendar was read again, or the PC woke: look at the time.
@@ -68,6 +70,9 @@ static THREAD: OnceLock<Sender<Told>> = OnceLock::new();
 static SWITCHES: Mutex<Option<Saved>> = Mutex::new(None);
 /// Do Not Disturb as the tray last showed it.
 static QUIET: Mutex<Option<QuietView>> = Mutex::new(None);
+/// How many of Kaleo's asks the tray had handed on at the last news of Do
+/// Not Disturb.
+static QUIET_NEWS_HANDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// A moment that is on wants Do Not Disturb.
 static HOLDS: AtomicBool = AtomicBool::new(false);
 /// The microphone and camera watch runs.
@@ -163,7 +168,9 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
     // Missing, held and damaged are three answers (KD-101): only a
     // missing file is the user having switched nothing.
     let read = kaleo_core::patient::read_at_start(&file);
-    let (kept, read) = KeptFile::open(file, read, Kept::parse);
+    // Value by value: one that is not understood costs only itself
+    // (KD-130).
+    let (kept, read) = KeptFile::open_each(file, read, Kept::parse_each);
     let Kept {
         switches,
         turned_down,
@@ -175,6 +182,11 @@ pub fn start(app: &AppHandle, say: fn(&AppHandle, &Said)) {
         }
         Found::Damaged => {
             warn!("moments: moments.json is damaged; kept aside when the switches are next saved");
+        }
+        Found::Partly => {
+            warn!(
+                "moments: a value in moments.json was not understood and took its default; the file is kept aside when the switches are next saved"
+            );
         }
         Found::Missing | Found::Read => {}
     }
@@ -245,10 +257,35 @@ pub fn set_switches(switches: Switches) {
     tell(Told::Switches(switches));
 }
 
-/// The tray's Do Not Disturb, each time the tray tells the dock. Only a
+/// What a piece of news about Do Not Disturb is to the moments
+/// ([`Event::news`]): said while an ask of Kaleo's was still on its way to
+/// Windows, it is not the answer.
+fn quiet_news(on: bool, handed: u64, made: u64) -> Event {
+    let event = Event::news(on, handed, made);
+    if event != Event::Quiet(on) {
+        info!(
+            on,
+            handed,
+            made,
+            "moments: Do Not Disturb as it was before Kaleo's last ask; waiting for its answer"
+        );
+    }
+    event
+}
+
+/// The tray's Do Not Disturb, each time the tray tells the dock, and at
+/// the end of each of its batches that changed nothing to show. Only a
 /// state Windows has confirmed is passed on, and only when it is news: a
-/// change, or Windows' answer to a switch.
+/// change, Windows' answer to a switch, or an ask of Kaleo's handed on
+/// since the last news. That last one matters when the ask changed
+/// nothing Windows shows (on asked for while it is on, with Windows out
+/// of reach): no change follows it, and without this the rules would
+/// wait for an answer that never comes.
+///
+/// Called on the tray's thread: the asks handed on so far are the ones
+/// this state includes.
 pub fn quiet_changed(view: QuietView) {
+    use std::sync::atomic::Ordering;
     let was = QUIET
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -256,9 +293,33 @@ pub fn quiet_changed(view: QuietView) {
     if view.pending {
         return;
     }
-    if was.is_none_or(|was| was.pending || was.on != view.on) {
-        tell(Told::Quiet(view.on));
+    let handed = crate::tray::quiet_asks_handed();
+    let moved = QUIET_NEWS_HANDED.load(Ordering::SeqCst) != handed;
+    if moved || was.is_none_or(|was| was.pending || was.on != view.on) {
+        QUIET_NEWS_HANDED.store(handed, Ordering::SeqCst);
+        tell(Told::Quiet(view.on, handed));
     }
+}
+
+/// Windows' thread says that a switch of Kaleo's landed (`on`) and that
+/// Windows showed something else a moment later: the user's hand, which
+/// follows as its own news through the tray. Said first, the rules take
+/// the off for the user's and do not ask again.
+///
+/// Unlike [`quiet_changed`] this is not called on the tray's thread, so
+/// the asks handed on by now can be more than this state includes.
+/// `more_waiting` says that a later switch of Kaleo's is kept or waiting
+/// on Windows' thread: the news is then from before Kaleo's last ask.
+#[allow(
+    dead_code,
+    reason = "called by quiet.rs once lane 5's switched-back answer is on next"
+)]
+pub fn quiet_landed(on: bool, more_waiting: bool) {
+    let handed = crate::tray::quiet_asks_handed();
+    tell(Told::Quiet(
+        on,
+        handed.saturating_sub(u64::from(more_waiting)),
+    ));
 }
 
 /// Whether a moment that is on wants Do Not Disturb. A Scene that is left
@@ -413,7 +474,7 @@ fn run(
             return;
         }
         let event = match heard {
-            Ok(Told::Quiet(on)) => Event::Quiet(on),
+            Ok(Told::Quiet(on, handed)) => quiet_news(on, handed, crate::tray::quiet_asks_made()),
             Ok(Told::Music(on)) => Event::Music(on),
             Ok(Told::Call(on)) => {
                 if switches.pause_on_call {

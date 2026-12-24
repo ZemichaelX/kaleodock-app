@@ -1088,9 +1088,19 @@ yet) is simply placed on the new edge; one hidden by auto-hide comes back
 there. Auto-hide waits for the change to end. On a side edge the docked
 widgets are small tiles after the apps: the glyph over its figure, on up to
 two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
-the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
-one short value show there (`SIDE_KINDS` in `DockWidgets.tsx`); the others
-stay in `widgets.dock` and are back on the bottom or top edge.
+the rest in the tile's tooltip. Every pinned widget has one, so a dock moved
+to a side leaves none out (`sideTiles.test.tsx`). A tile that is words on a
+wide dock gives a short value for it (`Small` and `Fit` in `Small.tsx`), as
+several forms, longest first: the first that fits is written, measured in the
+tile, and none is ever cut. Buttons stand in a column. A new kind that says
+nothing of the small tile still gets its glyph, with its figure if it has one.
+On every edge the last pinned widgets go behind the "+3" tile
+(`MoreWidgets.tsx`) when the dock is too short. They stay in the page, not
+drawn, and the tile sends the core what each says for a menu (`Owner::MoreWidgets`),
+again whenever that changes while the menu is open, and only then. The core
+answers with the row that was chosen, and the page clicks the hidden tile, so
+a row can't do anything its tile doesn't. What opens from it is placed by the
++3 tile (`anchor.ts`).
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
 
