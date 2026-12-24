@@ -108,6 +108,7 @@ unsafe extern "system" fn changed(what: u32, context: *const c_void) {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::process::Command;
     use std::sync::mpsc::channel;
     use std::sync::{Arc, Mutex};
@@ -135,7 +136,11 @@ mod tests {
     #[test]
     fn a_restarted_service_is_heard() -> Result<()> {
         if std::env::var_os("GITHUB_ACTIONS").is_none() {
-            println!("NOT JUDGED a_restarted_service_is_heard: only on a CI machine");
+            // Straight to stderr: the test's own output isn't shown when it passes.
+            let _ = writeln!(
+                std::io::stderr(),
+                "NOT JUDGED a_restarted_service_is_heard: only on a CI machine"
+            );
             return Ok(());
         }
         let (heard, news) = channel();
