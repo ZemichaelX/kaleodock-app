@@ -211,7 +211,7 @@ fn work(
             }
             continue;
         }
-        if let (Request::Set(on, origin), true) = (request, crate::exiting()) {
+        if let (Request::Set(on, origin), true) = (&request, crate::exiting()) {
             // Waiting in the backlog as the dock began to exit: the exit's
             // own put-back is the last word.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;

@@ -314,10 +314,11 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    // Before the wallpapers take their part of the settings.
+    crate::scenes::configure(&settings);
     crate::wallpapers::configure(settings.wallpapers);
     crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
-    crate::scenes::configure(&settings);
     match build_and_run(
         &taskbar,
         settings.dock,
