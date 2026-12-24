@@ -223,7 +223,7 @@ describe("Ruler", () => {
     tile("ruler", { ruler: core });
     await settle();
     const button = screen.getByLabelText("Ruler, 344 x 164 pixels. Measure again");
-    expect(button.textContent).toBe("344px");
+    expect(button.querySelector(".dock-w-figure")?.textContent).toBe("344 px");
     fireEvent.click(button);
     expect(core.measure).toHaveBeenCalledOnce();
   });

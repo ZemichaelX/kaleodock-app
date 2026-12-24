@@ -1014,8 +1014,8 @@ function GitTile({ id, core, frame }: TileProps) {
     children: (
       <>
         <Face name={copied ? "check" : "branch"} />
-        <span className="kl-tile-song">{copied ? "Copied" : repo.branch}</span>
-        {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
+        <span className="dock-w-label kl-tile-name kl-tile-device">{copied ? "Copied" : repo.branch}</span>
+        {words === null || copied ? null : <span className="dock-w-label kl-tile-apart" data-ahead={ahead > 0 ? "" : undefined}>{words}</span>}
         <Small forms={copied ? ["Copied", "Done"] : [repo.branch, words ?? "Git"]} />
       </>
     ),
@@ -1039,7 +1039,7 @@ function DevServersTile({ core, frame }: TileProps) {
       <>
         <Small icon="server" />
         <span className="kl-server-dot" />
-        <Fit figure={`:${port}`} short={[port]} />
+        <Fit className="kl-tile-port" figure={`:${port}`} short={[port]} />
         {running.length > 1 ? <span className="dock-w-label">{`+${String(running.length - 1)}`}</span> : null}
       </>
     ),
@@ -1055,12 +1055,23 @@ function PortsTile({ core, frame }: TileProps) {
   });
 }
 
-function ClaudeTile({ calendar, core, frame }: TileProps) {
+function ClaudeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const use = useClaude(core, undefined);
+  const now = useTick(use?.block ? "minute" : null, fixedNow);
   const tokens = tokenText(calendar.locale, use?.block?.tokens ?? 0);
   return frame({
     label: use?.block ? `Claude Code, ${tokens} tokens in this 5-hour block, resets about ${timeText(calendar, use.block.to)}` : "Claude Code, no 5-hour block going on",
-    children: <Shown icon="claude-code" figure={tokens} />,
+    children: (
+      <>
+        <Shown icon="claude-code" figure={tokens} />
+        {/* How much of the five hours is over, as on the widget: the logs don't say how much of a plan is left. */}
+        {use?.block ? (
+          <span className="kl-tile-bar" aria-hidden="true">
+            <span style={{ width: `${String(Math.min(1, Math.max(0, (now - use.block.from) / (use.block.to - use.block.from))) * 100)}%` }} />
+          </span>
+        ) : null}
+      </>
+    ),
   });
 }
 
@@ -1108,7 +1119,7 @@ function RulerTile({ core, frame }: TileProps) {
     onPress: () => {
       core.ruler?.measure();
     },
-    children: <Shown icon="arrow-left-right" figure={last ? String(last.width) : "Measure"} short={["Ruler"]} words={last ? "px" : undefined} />,
+    children: <Shown icon="arrow-left-right" figure={last ? `${String(last.width)} px` : "Measure"} short={[last ? String(last.width) : "Ruler"]} />,
   });
 }
 
@@ -1126,7 +1137,7 @@ function ReferenceTile({ core, frame }: TileProps) {
     children: (
       <>
         <Face name={reference.shown ? "image" : "eye-off"} />
-        <span className="kl-tile-song">{name}</span>
+        <span className="dock-w-label kl-tile-name kl-tile-device">{name}</span>
         <Small forms={[name, reference.shown ? "Shown" : "Hidden"]} />
       </>
     ),
