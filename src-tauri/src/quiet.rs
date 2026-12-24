@@ -33,7 +33,12 @@
 //! Windows' own setting. Windows' object can also fail to answer for a
 //! while (its server restarts after a switch); the quiet thread then tries
 //! again by itself after 2 s, 15 s and 2 min, and each Control Center open
-//! tries again after that.
+//! tries again after that. That goes for every read: one that failed after
+//! the user's own switch would leave Kaleo believing the state before it.
+//!
+//! Windows can take two minutes to confirm a switch. Switched back by hand
+//! in that time, Do Not Disturb was on and is the user's off, and both are
+//! told in that order (`switched_back`): not a switch that failed.
 //!
 //! The helpers run from a thread of their own ("quiet"), never the tray
 //! thread, so a slow answer never stalls the tiles or the Control Center.
@@ -69,8 +74,8 @@ const RESTORE_WAIT: Duration = Duration::from_secs(2);
 /// up on while Windows may still answer it.
 const CALL_WAIT: Duration = Duration::from_secs(150);
 
-/// When the quiet thread tries again by itself after Windows didn't answer
-/// at start-up, counted from the last try: its server can be restarting
+/// When the quiet thread tries again by itself after Windows didn't answer,
+/// at start-up or later, counted from the last try: its server can be restarting
 /// (it does after a switch) or slow to start. After these, each Control
 /// Center open tries again, so nothing polls for long.
 const TRY_AGAIN: [Duration; 3] = [
@@ -92,6 +97,8 @@ enum Request {
     /// Windows' setting changed, or the Control Center opened (Windows may
     /// only now have saved it for the first time).
     Read,
+    /// A read the quiet thread asks for itself, after one that failed.
+    Again,
     Set(bool, Origin),
 }
 
@@ -193,9 +200,13 @@ fn work(
     let mut backlog = VecDeque::new();
     // A switch asked for while the start-up read waited.
     send_wanted(state, wanted, &mut backlog, crate::exiting());
+    // The tries left while Windows' state isn't known.
     let mut later = TRY_AGAIN.iter();
+    let mut known = reached;
+    // How the last switch ended isn't known, so the tile waits.
+    let mut unsure = false;
     loop {
-        let wait = if reached { None } else { later.next().copied() };
+        let wait = if known { None } else { later.next().copied() };
         let Some(request) = next_within(&mut backlog, requests, wait) else {
             break;
         };
@@ -206,58 +217,122 @@ fn work(
             reached = reach(state, "a later try");
             if reached {
                 info!("quiet: Windows' Do Not Disturb reached");
+                known = true;
+                later = TRY_AGAIN.iter();
                 watching = watch(watcher);
                 changed();
             }
             continue;
         }
-        if let (Request::Set(on, origin), true) = (&request, crate::exiting()) {
-            // Waiting in the backlog as the dock began to exit: the exit's
-            // own put-back is the last word.
+        if crate::exiting() && !matches!(request, Request::Read) {
+            // Waiting as the dock began to exit: the exit's own put-back is
+            // the last word.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
-            info!(on, %origin, "quiet: the dock is exiting; a switch is not sent");
+            if let Request::Set(on, origin) = request {
+                info!(on, %origin, "quiet: the dock is exiting; a switch is not sent");
+            }
             continue;
         }
         let call = match request {
-            Request::Read => QuietCall::Read,
+            Request::Read | Request::Again => QuietCall::Read,
             Request::Set(on, origin) => QuietCall::Set(on, origin),
         };
         let answer = ask_windows(call, CALL_WAIT);
-        if let Request::Set(..) = request {
-            // Answered or given up on: the tile shows Windows' state
-            // again, unless another switch was asked for meanwhile. That
-            // one goes next, and the tile keeps waiting, so nobody is
-            // told a state that is already on its way out.
-            state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+        report(&request, &answer);
+        let answered = answer.is_ok();
+        let answer = answer.unwrap_or_default();
+        if let Request::Set(on, _) = request
+            && answer.switched_back
+        {
+            // Before the state says otherwise, so nobody hears that first.
+            switched_back(on);
+        }
+        let shows = shown(&request, &answer, answered);
+        known = shows.is_some();
+        if known || !matches!(request, Request::Again) {
+            later = TRY_AGAIN.iter();
+        }
+        unsure |= matches!(request, Request::Set(..));
+        let over = unsure && (known || later.as_slice().is_empty());
+        settle(state, shows, over);
+        if over || matches!(request, Request::Set(..)) {
+            // Another switch asked for meanwhile goes next, and the tile
+            // keeps waiting, so nobody is told a state that is already on
+            // its way out.
             send_wanted(state, wanted, &mut backlog, crate::exiting());
         }
-        match answer {
-            Ok(answer) => {
-                if let Request::Set(on, origin) = request {
-                    match &answer.set_error {
-                        None => info!(on, %origin, "quiet: Do Not Disturb switched"),
-                        Some(err) => {
-                            warn!(on, %origin, %err, "quiet: Do Not Disturb not switched");
-                            crate::tray::open_page(SettingsPage::DoNotDisturb);
-                        }
-                    }
-                }
-                if let Some(err) = &answer.journal_error {
-                    warn!(%err, "quiet: a switch made in Windows was not journaled");
-                }
-                match (&answer.profile, &answer.read_error) {
-                    (Some(profile), _) => {
-                        state.lock().unwrap_or_else(PoisonError::into_inner).on = is_quiet(profile);
-                    }
-                    (None, err) => {
-                        warn!(?err, "quiet: could not read Windows' Do Not Disturb");
-                    }
-                }
-            }
-            Err(err) => warn!(%err, "quiet: Windows' Do Not Disturb didn't answer"),
-        }
+        unsure &= !over;
         watching = watching || watch(watcher);
         changed();
+    }
+}
+
+/// Whether Do Not Disturb is on after a call, if that is known: as Windows
+/// shows it, or as a switch it confirmed left it.
+fn shown(request: &Request, answer: &QuietAnswer, answered: bool) -> Option<bool> {
+    match (&answer.profile, request) {
+        (Some(profile), _) => Some(is_quiet(profile)),
+        (None, Request::Set(on, _))
+            if answered && answer.set_error.is_none() && !answer.switched_back =>
+        {
+            Some(*on)
+        }
+        (None, _) => None,
+    }
+}
+
+/// What the tile shows after a call: what is known, and whether it still
+/// waits, both at once. How a switch ended can be unknown for a while; said
+/// to be what it was before, one that landed would count as one that didn't.
+fn settle(state: &Mutex<QuietView>, shows: Option<bool>, over: bool) {
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    state.on = shows.unwrap_or(state.on);
+    state.pending &= !over;
+}
+
+/// Do Not Disturb was switched to `on` by Kaleo and switched back by hand
+/// before Windows had confirmed it: whoever asked for it hears first that it
+/// was so. The state after it then reads as what it is, the user's own.
+fn switched_back(on: bool) {
+    info!(
+        on,
+        "quiet: switched, and switched back by hand before Windows confirmed it"
+    );
+    let was = QuietView {
+        on,
+        windows: true,
+        pending: false,
+    };
+    crate::scenes::heard_quiet(was);
+    crate::moments::quiet_changed(was);
+}
+
+/// Logs how a call went. A switch by hand that Windows refuses opens its own
+/// page; one Kaleo makes on its own never opens a window.
+fn report(request: &Request, answer: &Result<QuietAnswer, String>) {
+    let answer = match answer {
+        Ok(answer) => answer,
+        Err(err) => {
+            warn!(%err, "quiet: Windows' Do Not Disturb didn't answer");
+            return;
+        }
+    };
+    if let Request::Set(on, origin) = request {
+        match &answer.set_error {
+            None => info!(on, %origin, "quiet: Do Not Disturb switched"),
+            Some(err) => {
+                warn!(on, %origin, %err, "quiet: Do Not Disturb not switched");
+                if *origin == Origin::Manual {
+                    crate::tray::open_page(SettingsPage::DoNotDisturb);
+                }
+            }
+        }
+    }
+    if let Some(err) = &answer.journal_error {
+        warn!(%err, "quiet: a switch made in Windows was not journaled");
+    }
+    if let Some(err) = &answer.read_error {
+        warn!(%err, "quiet: could not read Windows' Do Not Disturb");
     }
 }
 
@@ -290,7 +365,7 @@ fn send_wanted(
     }
 }
 
-/// The next request, or, if `wait` passes with none, a read: how the quiet
+/// The next request, or, if `wait` passes with none, another try: how the quiet
 /// thread tries Windows again by itself while it hasn't answered.
 fn next_within(
     backlog: &mut VecDeque<Request>,
@@ -305,7 +380,7 @@ fn next_within(
             backlog.push_back(request);
             next(backlog, requests)
         }
-        Err(RecvTimeoutError::Timeout) => Some(Request::Read),
+        Err(RecvTimeoutError::Timeout) => Some(Request::Again),
         Err(RecvTimeoutError::Disconnected) => None,
     }
 }
@@ -541,6 +616,42 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_read_says_nothing_and_a_switch_waits_until_it_is_known() {
+        let set = Request::Set(true, Origin::Auto);
+        let nothing = QuietAnswer::default();
+        assert_eq!(shown(&Request::Read, &nothing, true), None);
+        assert_eq!(shown(&set, &nothing, false), None, "no answer at all");
+        assert_eq!(shown(&set, &nothing, true), Some(true), "it was confirmed");
+        let refused = QuietAnswer {
+            set_error: Some("no".to_owned()),
+            ..QuietAnswer::default()
+        };
+        assert_eq!(shown(&set, &refused, true), None);
+        let off = QuietAnswer {
+            switched_back: true,
+            profile: Some(taskbar_guard::quiet::UNRESTRICTED.to_owned()),
+            ..QuietAnswer::default()
+        };
+        assert_eq!(shown(&set, &off, true), Some(false));
+
+        let waiting = QuietView {
+            on: true,
+            windows: true,
+            pending: true,
+        };
+        let state = Mutex::new(waiting);
+        let now = || *state.lock().unwrap_or_else(PoisonError::into_inner);
+        // Not known: what was, and still waiting.
+        settle(&state, None, false);
+        assert_eq!(now(), waiting);
+        // A read while a switch waits its turn doesn't end the waiting.
+        settle(&state, Some(false), false);
+        assert!(!now().on && now().pending);
+        settle(&state, None, true);
+        assert!(!now().on && !now().pending);
+    }
+
+    #[test]
     fn a_switch_waits_for_windows_and_shows_it() {
         let (quiet, requests) = quiet(QuietView {
             on: false,
@@ -571,7 +682,7 @@ mod tests {
         let short = Some(Duration::from_millis(10));
         assert!(matches!(
             next_within(&mut backlog, &requests, short),
-            Some(Request::Read)
+            Some(Request::Again)
         ));
         sender.send(Request::Set(true, Origin::Manual)).ok();
         assert!(matches!(

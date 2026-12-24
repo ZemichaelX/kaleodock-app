@@ -45,6 +45,12 @@ fn unavailable(err: &windows::core::Error) -> QuietError {
 /// `RPC_S_SERVER_UNAVAILABLE`: the object's server is gone for a moment.
 const SERVER_UNAVAILABLE: HRESULT = WIN32_ERROR(1722).to_hresult();
 
+/// `RPC_S_CALL_FAILED` and `RPC_S_CALL_FAILED_DNE`: its server went away
+/// with the call under way (CI job 159097823844: a read right after the
+/// setting was switched in Windows).
+const CALL_FAILED: HRESULT = WIN32_ERROR(1726).to_hresult();
+const CALL_FAILED_DNE: HRESULT = WIN32_ERROR(1727).to_hresult();
+
 /// How many times a call asks Windows for the object before it gives up
 /// when its server didn't start in Windows' own two minutes.
 const TRIES: u32 = 2;
@@ -63,13 +69,19 @@ const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// asking again is safe: its server didn't start in Windows' own two
 /// minutes (`CO_E_SERVER_EXEC_FAILURE`), or was gone for a moment.
 fn not_reached(err: &windows::core::Error) -> bool {
-    err.code() == CO_E_SERVER_EXEC_FAILURE || err.code() == SERVER_UNAVAILABLE
+    err.code() == CO_E_SERVER_EXEC_FAILURE || restarting(err)
+}
+
+/// Whether the object's server went away for a moment, before the call or
+/// during it.
+fn restarting(err: &windows::core::Error) -> bool {
+    [SERVER_UNAVAILABLE, CALL_FAILED, CALL_FAILED_DNE].contains(&err.code())
 }
 
 /// How many tries an error allows: a server that is restarting answers in
 /// a second or two, one that didn't start has already cost two minutes.
 fn tries_for(err: &windows::core::Error) -> u32 {
-    if err.code() == SERVER_UNAVAILABLE {
+    if restarting(err) {
         TRIES_WHILE_RESTARTING
     } else {
         TRIES
@@ -113,7 +125,7 @@ impl QuietHours for ShellQuietHours {
                 // The server went away between handing the object over and
                 // the read. A read changes nothing, so asking again is safe;
                 // a switch is never repeated this way.
-                Err(err) if err.code() == SERVER_UNAVAILABLE && tried < TRIES_WHILE_RESTARTING => {
+                Err(err) if restarting(&err) && tried < TRIES_WHILE_RESTARTING => {
                     tried += 1;
                     std::thread::sleep(TRY_AGAIN_AFTER);
                 }
