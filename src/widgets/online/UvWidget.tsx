@@ -3,6 +3,7 @@ import type { ForecastProps, Ready } from "./ForecastFrame";
 import { level, onGauge, uvDay } from "./forecast";
 import type { UvDay } from "./forecast";
 import { Chip } from "./parts";
+import { letters } from "../local/figure";
 
 const TONES = ["up", "warn", "down"] as const;
 
@@ -70,7 +71,7 @@ function Face({ size, ready }: { size: "S" | "M" | "L"; ready: Ready }) {
         <span className="kd-on-meter">
           <Gauge uv={hour.uv} />
           <span className="kd-w-label kd-on-quiet kd-on-clip">
-            {old ?? (peaks.length > (/\p{Nd}$/u.test(peakAt) ? 23 : 22) ? `Peak ${String(day.peak)} at ${peakAt}` : peaks)}
+            {old ?? (letters(peaks) > (/\p{Nd}$/u.test(peakAt) ? 23 : 22) ? `Peak ${String(day.peak)} at ${peakAt}` : peaks)}
           </span>
         </span>
       </div>

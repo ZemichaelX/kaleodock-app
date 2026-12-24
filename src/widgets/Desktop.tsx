@@ -1,6 +1,7 @@
 import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { Guard, Later } from "../fault/Guard";
 import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -23,6 +24,7 @@ import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
 import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
+import { NotSaved } from "./NotSaved";
 import { nameOf } from "./names";
 import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
@@ -64,6 +66,21 @@ export function Widget({ item, calendar, core }: { item: WidgetView; calendar: C
   }
 }
 
+/** What stands on a widget's glass when its face can't be drawn. The others go on. */
+function CouldNotShow({ name, onRetry }: { name: string; onRetry: () => void }) {
+  return (
+    <div className="kd-fault">
+      <span className="kd-w-label">{name}</span>
+      <span className="kd-w-body kd-fault-words" role="status">
+        This widget couldn’t be shown.
+      </span>
+      <button type="button" className="kd-wbtn kd-w-title" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
 /** How far a press moves before it is a drag, DIP. */
 const DRAG_AFTER = 4;
 
@@ -95,6 +112,7 @@ function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
  */
 export function Desktop({ core }: { core: WidgetsCore }) {
   const view = useCoreValue(core.getWidgets, core.onWidgets);
+  const unsaved = useCoreValue(core.getUnsaved, core.onUnsaved);
   const [drag, setDrag] = useState<Drag | null>(null);
   // Where a dropped widget is drawn until the core's new layout arrives
   // (any view after the one it was dropped on), so it never jumps back for
@@ -230,7 +248,15 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               keys.onKeyDown(item.id, event);
             }}
           >
-            <Widget item={item} calendar={view.calendar} core={core} />
+            <NotSaved id={item.id} unsaved={unsaved}>
+              <Guard
+                what={`${item.kind} widget ${item.size}`}
+                again={view}
+                instead={(retry) => <CouldNotShow name={nameOf(item.kind)} onRetry={retry} />}
+              >
+                <Widget item={item} calendar={view.calendar} core={core} />
+              </Guard>
+            </NotSaved>
           </div>
         );
       })}
@@ -239,7 +265,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
         // but its alarms still ring.
         isLocal(item.kind) && worksUnseen(item.kind) ? (
           <div key={item.id} hidden>
-            <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+            <Guard what={`${item.kind} unseen`} again={view} instead={(retry, times) => <Later retry={retry} times={times} />}>
+              <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+            </Guard>
           </div>
         ) : null,
       )}

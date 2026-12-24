@@ -134,6 +134,25 @@ describe("quick launcher", () => {
   });
 });
 
+describe("finding an app in a list", () => {
+  // KD-174: on a Turkish PC the I of Instagram became ı.
+  it("doesn't depend on the PC's language", async () => {
+    const small = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (this: string) {
+      return this.replaceAll("I", "ı").replaceAll("İ", "i").toLowerCase();
+    });
+    const list = ["Instagram", "İstanbul Kart", "Ölçer"].map((name) => app(name));
+    const core = { takeKeyboard: vi.fn(), apps: { list: () => Promise.resolve(list), icon: () => Promise.resolve(null), open: vi.fn() }, readUsage: () => Promise.resolve(null) };
+    render(<LauncherWidget id={4} size="M" core={core} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Choose apps" }));
+    for (const [words, name] of [["inst", "Instagram"], ["istanbul", "İstanbul Kart"], ["olcer", "Ölçer"]] as const) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Find an app" }), { target: { value: words } });
+      expect(screen.getAllByRole("checkbox"), words).toEqual([screen.getByRole("checkbox", { name })]);
+    }
+    small.mockRestore();
+  });
+});
+
 describe("search", () => {
   const hits = [found("app", "Notes"), found("app", "Notion"), found("file", "Release notes.docx", "Documents"), found("folder", "Notes", "Desktop"), found("setting", "Notifications")];
 

@@ -1331,7 +1331,7 @@ idempotent `restore`:
 | Both killed, power loss | Sign-in safety net: a per-user `RunOnce` value that runs `kaleo-watchdog --restore` at the next sign-in. It exists only while the taskbar is hidden |
 | Sign-out, shutdown | `WM_ENDSESSION` restores before the session ends |
 | Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
-| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
+| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps They end only programs of this account in this Windows session, also when the installer runs as administrator (KD-176), and never a watchdog before the taskbar was seen back or while a dock may still run. |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
 | The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
@@ -1408,6 +1408,18 @@ What we change in Windows, all undone on every path above: taskbar auto-hide
 `RunOnce` value. Secondary-monitor taskbars are never hidden (they follow the
 global auto-hide setting); per-screen docks come later.
 
+## A part that can't be drawn
+
+React empties a whole window when one component throws. So each desktop
+widget, each widget tile, each tray tile, each state of the Island and each
+popup stands in a `Guard` of its own (`src/fault`), and so does every page. A
+widget's card or tile then says it couldn't be shown and has Try again; the
+Island, the tray and a page try again by themselves, after a second and then
+ever longer, up to a minute. A new view from the core tries again too. The log
+gets one line, which part it was and why, at most three times for the same
+fault. What an error quotes is left out of it (`kaleo_core::fault`), as that
+can be a note or an event's title.
+
 ## IPC contract
 
 - Declared once in `src-tauri/src/ipc.rs`: commands and events with typed
@@ -1461,8 +1473,13 @@ while one is on is that Scene's. A switch puts both away under the Scene
 that was on (or as the user's Desktop) and takes out the next one's, in one
 write of settings.json by its one writer. Only once that is saved is it
 given to the apps service, the widgets, Do Not Disturb and the pages
-(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
-and a toast and the Scenes page say so.
+(`SettingsWriter::change_now`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so. Every other change that can't be
+written (a full disk) is kept by the writer and tried again after 1 s, then
+ever longer up to every 30 s, and once more at the quit. It counts meanwhile:
+the dock and the Settings window read the settings through
+`settings_write::read`, which has it. After 5 s the user is told, once, in a
+toast (KD-163).
 
 - **A change carries its Scene.** Pins are changed on the apps thread and
   widgets on the main thread, and both hear of a switch a moment after it is
@@ -1525,18 +1542,35 @@ and a toast and the Scenes page say so.
 
 ## Files on disk
 
-Everything lives in `%LOCALAPPDATA%\KaleoDock`. Uninstalling removes the
-WebView2 profile and the logs and keeps the rest, so a reinstall remembers the
-settings; the uninstaller's "Also remove my settings" checkbox (or
-`/DELETEAPPDATA`) removes the whole folder. An update keeps everything.
+Everything lives in `%LOCALAPPDATA%\KaleoDock`. An update keeps everything.
+An uninstall keeps what the user made and removes what comes back by itself;
+its first page says so. The "Also remove my settings" checkbox there (or
+`/DELETEAPPDATA`) removes the whole folder.
+
+| | Uninstalled and installed again |
+|---|---|
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
+| The license key | Kept, and the start after a reinstall takes the PC's spot back |
+| Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
+| Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
+| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+
+What widgets hold has to be read by every later version. One entry of each
+kind, as written in December 2026, is in
+`src/widgets/fixtures/kept-2026-12.json` and never changes
+(`src/widgets/kept.test.ts`), as the files of old settings versions are in
+`crates/core/src/settings/`. The storage belongs to the pages' address: a
+change of it (`useHttpsScheme`) would empty every widget.
 
 | File | Written how |
 |---|---|
 | `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start or clean Quit that read all of it (at a Quit after the last write, and never by a run that couldn't read it). Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). Such a run saves as ever: only `LoadOutcome::not_kept` says that one doesn't, for the toast (KD-090). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `alarms.json` | The alarms to come and the ones missed. The same atomic write as the settings, flushed to the disk; no file when there are none. A damaged file (cut short, empty, zeros, a value this build doesn't know) keeps every alarm that can be read, is copied to `alarms.corrupt-<ms>.json` before anything is written over it, and says so in one toast; a file with more in it from a newer version is copied without one (KD-127, `src-tauri/src/local/ring/file.rs`) |
+| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
-| `WebView2\` | The shared WebView2 profile |
+| `WebView2\` | The shared WebView2 profile, with what the user put into widgets in its web storage |
 
 ## Quality gates (CI)
 

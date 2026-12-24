@@ -44,13 +44,16 @@ const DEVICE_HASH_PREFIX: &str = "device:";
 ///
 /// Trims, drops spaces, upper-cases and puts the dashes back: 16 key
 /// characters ([`KEY_ALPHABET`]), with or without the "KD" prefix and the
-/// dashes. Dashes from word processors count as dashes. None when it can't
+/// dashes. Dashes from word processors count as dashes, invisible marks that
+/// a mail or a web page copies along are left out, and full-width letters
+/// (as a Japanese or Chinese keyboard types them) count as the plain ones
+/// (KD-169). None when it can't
 /// be a key, which includes any 0, 1, I, L, O or U: the site has no such
 /// key.
 pub fn normalise_key(text: &str) -> Option<String> {
     let mut chars = String::with_capacity(KEY_CHARS + 2);
-    for c in text.chars() {
-        if c.is_whitespace() || is_dash(c) {
+    for c in text.chars().map(plain) {
+        if c.is_whitespace() || is_dash(c) || is_invisible(c) {
             continue;
         }
         if !c.is_ascii_alphanumeric() {
@@ -74,6 +77,33 @@ pub fn normalise_key(text: &str) -> Option<String> {
         key.push(c);
     }
     Some(key)
+}
+
+/// A full-width character (U+FF01 to U+FF5E) as its ASCII one.
+fn plain(c: char) -> char {
+    match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+        _ => c,
+    }
+}
+
+/// Characters that show nothing: control characters, the soft hyphen, the
+/// marks for writing direction and joining, the byte order mark and the
+/// variation selectors.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{61c}'
+                | '\u{180b}'..='\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+        )
 }
 
 /// ASCII hyphen-minus and the Unicode hyphens and dashes (U+2010 to U+2015,
@@ -758,6 +788,34 @@ mod tests {
             want
         );
         assert_eq!(normalise_key("\tKD-7Q4M-2XRT-9HCP-MW3B\r\n"), want);
+    }
+
+    /// What a mail, a web page or an East Asian keyboard puts in it (KD-169).
+    #[test]
+    fn a_key_with_marks_nobody_sees_or_full_width_letters_is_the_key() {
+        const KEY: &str = "KD-7Q4M-2XRT-9HCP-MW3B";
+        for mark in [
+            '\u{200e}', '\u{200f}', '\u{200b}', '\u{200d}', '\u{feff}', '\u{ad}', '\u{2060}',
+            '\u{202a}', '\u{202c}', '\u{2066}', '\u{2069}', '\u{fe0f}', '\0',
+        ] {
+            let around = format!("{mark}{KEY}{mark}");
+            let within: String = KEY.chars().flat_map(|c| [c, mark]).collect();
+            for text in [around, within] {
+                assert_eq!(normalise_key(&text).as_deref(), Some(KEY), "{mark:?}");
+            }
+        }
+        let wide = |text: &str| -> String {
+            text.chars()
+                .map(|c| char::from_u32(u32::from(c) + 0xfee0).unwrap_or(c))
+                .collect()
+        };
+        for text in [KEY.to_owned(), KEY.to_lowercase(), KEY.replace('-', "")] {
+            assert_eq!(normalise_key(&wide(&text)).as_deref(), Some(KEY), "{text}");
+        }
+        // One no key has is refused in that width too.
+        assert_eq!(normalise_key(&wide("KD-7Q4M-2XRT-9HCP-MW3O")), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3\u{e9}"), None);
+        assert_eq!(normalise_key("\u{200b}"), None);
     }
 
     #[test]

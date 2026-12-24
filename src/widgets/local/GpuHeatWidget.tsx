@@ -19,7 +19,7 @@ const COOL = 30;
 const HOT = 90;
 
 function why(gpu: { card: Gpu | null }): string {
-  if (!gpu.card) return "Windows finds no graphics card in this PC.";
+  if (!gpu.card) return "This PC has no graphics card.";
   if (gpu.card.resting) return "The graphics card is off to save power.";
   return "This graphics card doesn’t tell Windows its temperature.";
 }

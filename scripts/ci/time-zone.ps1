@@ -62,8 +62,11 @@ $run = Start-Dock $dock
 try {
     $script:tile = $null
     Wait-Until -What 'the clock tile' -Condition { $script:tile = Find-ClockTile; $null -ne $script:tile } | Out-Null
-    # None of the three shows another's time at any time of the year.
-    foreach ($zone in 'Tokyo Standard Time', 'Hawaiian Standard Time', 'India Standard Time') {
+    # None of the first three shows another's time at any time of the year. The
+    # first comes while the browser still starts, as when Windows finds the zone
+    # by itself just after sign-in. The last comes to a dock at rest.
+    foreach ($zone in 'Tokyo Standard Time', 'Hawaiian Standard Time', 'India Standard Time', 'at rest', 'Pacific Standard Time') {
+        if ($zone -eq 'at rest') { Start-Sleep -Seconds 12; continue }
         $since = Get-LogLength
         tzutil /s $zone
         if ($LASTEXITCODE) { throw "tzutil could not set $zone" }
@@ -74,6 +77,8 @@ try {
         Assert ($right -and $ms -le $WithinMs) "$zone`: the dock's clock says '$($script:tile.Current.Name)' $(if ($right) { "after $ms ms" } else { 'and is wrong' }) (at most $WithinMs ms)"
         try { Wait-Until -TimeoutMs 2000 -What 'its log line' -Condition { (Read-LogSince $since) -match 'time zone was set' } | Out-Null } catch { }
         Assert ((Read-LogSince $since) -match 'time zone was set zone=true') "$zone`: the core heard of it"
+        # Said, not failed: the browser tells its pages, but for a change that comes while it starts.
+        foreach ($line in ((Read-LogSince $since) -split "`n") -match 'in another zone') { Write-Host "  $($line.Trim())" }
     }
 } catch {
     Assert $false $_.Exception.Message

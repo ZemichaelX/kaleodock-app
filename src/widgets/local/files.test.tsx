@@ -156,7 +156,7 @@ describe("Downloads", () => {
     render(<DownloadedWidget size="S" calendar={calendar} core={{ files: from }} />);
     expect(text()).toBe("Downloads");
     await settle();
-    expect(text()).toContain("Nothing in your Downloads folder.");
+    expect(text()).toContain("No downloads yet.");
   });
 });
 

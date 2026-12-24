@@ -49,7 +49,7 @@ function failed(name: string, failure: Failure): string {
     case "expired":
       return "The sign-in ran out of time. Try again.";
     case "offline":
-      return `${name} not reached. Check your connection.`;
+      return `Can’t reach ${name}. Check your connection.`;
     case "refused":
     case "key":
       return `${name} did not finish the sign-in.`;

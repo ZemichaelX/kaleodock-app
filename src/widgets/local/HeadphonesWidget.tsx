@@ -2,13 +2,14 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Device, Devices, LocalCore } from "./core";
 import { LOW, headphonesOf, lastWords, leftWords, useDevices } from "./devices";
 import { Glyph } from "./Glyph";
+import { useRadios } from "./network";
 import { Chip, Head, Ring, TextButton, Well } from "./parts";
 import { useTick } from "./ticker";
 
 interface HeadphonesWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "readDevices" | "openSettings">;
+  core: Pick<LocalCore, "readDevices" | "readRadios" | "openSettings">;
   /** For tests and the design shots. */
   devices?: Devices;
   now?: number;
@@ -31,12 +32,16 @@ export function HeadphonesWidget({ size, calendar, core, devices: fixed, now: fi
   const list = headphonesOf(useDevices(core, fixed));
   const now = useTick("minute", fixedNow);
   const [main, ...others] = list ?? [];
+  // Asked for only while there are none: without Bluetooth, pairing some is no advice.
+  const [radios] = useRadios(main || fixed ? {} : core, undefined);
 
   if (!main) {
     return (
       <div className="kl" data-size={size}>
         <Head icon="headphones" title="Headphones" />
-        {list ? (
+        {list && radios?.bluetooth === null ? (
+          <span className="kd-w-label kl-say">{size === "S" ? "This PC has no Bluetooth." : "This PC has no Bluetooth. Headphones on a cable don’t tell their battery."}</span>
+        ) : list ? (
           <>
             <span className="kd-w-label kl-say">{size === "S" ? "Pair Bluetooth headphones to see their battery." : "Pair Bluetooth headphones with this PC to see their battery."}</span>
             <span className="kl-foot">

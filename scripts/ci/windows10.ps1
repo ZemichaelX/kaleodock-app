@@ -18,6 +18,14 @@ param(
 $ErrorActionPreference = 'Stop'
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 
+# On this runner the app goes solid by its own rule (only Microsoft's basic
+# graphics adapters) although this Windows draws the blur, so the design
+# shots run on the test build asked for glass anyway, once design.ps1 can
+# (an installer older than that switch has no such word, and then the app
+# is solid and says so).
+$glass = @()
+if ((Get-Command (Join-Path $PSScriptRoot 'design.ps1')).Parameters.ContainsKey('GlassAnyway')) { $glass = @('-GlassAnyway') }
+
 # What a landing's job of that name runs (.github/workflows/ci.yml), in its
 # order. A script's own -OutDir lies under this part's.
 $steps = switch ($Part) {
@@ -41,6 +49,10 @@ $steps = switch ($Part) {
     }
     'tray' {
         @{ Name = "Other apps' tray icons, mirrored and hidden"; Script = 'tray-icons.ps1'; With = @('-Installer', $Installer, '-OutDir', (Join-Path $OutDir 'tray-icons')) }
+        # The net under the mirror: no tile from the installed dock, the
+        # tile by itself where the test build finds no tray, and the
+        # pointer on it bringing this shell's taskbar up.
+        @{ Name = 'The Windows taskbar tile, where no tray can be mirrored'; Script = 'windows-tray.ps1'; With = @('-Installer', $Installer, '-BenchDir', $BenchDir) }
     }
     'corners' {
         @{ Name = 'Which window setting lets the blur fill the corners (probe)'; Script = 'corner-probe.ps1'; With = @() }
@@ -55,7 +67,7 @@ $steps = switch ($Part) {
         @{ Name = 'Do not disturb and Warm screen: switch them, then end the dock every way'; Script = 'quiet.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir) }
     }
     'design' {
-        @{ Name = 'Shoot every dock part at 100% and 150%'; Script = 'design.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir, '-Zoom', '150') }
+        @{ Name = 'Shoot every dock part at 100% and 150%'; Script = 'design.ps1'; With = @('-Installer', $Installer, '-OutDir', $OutDir, '-BenchDir', $BenchDir, '-Zoom', '150') + $glass }
     }
 }
 

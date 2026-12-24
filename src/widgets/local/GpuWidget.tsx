@@ -27,7 +27,7 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     return (
       <div className="kl" data-size={size}>
         <Head icon="cpu" title="GPU" />
-        {gpu ? <span className="kd-w-label kl-say">Windows finds no graphics card in this PC.</span> : null}
+        {gpu ? <span className="kd-w-label kl-say">This PC has no graphics card.</span> : null}
       </div>
     );
   }
@@ -61,9 +61,10 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
             </Ring>
             <span className="kl-stack kl-gap-8 kl-grow">
               {card.name === "" ? null : <span className="kd-w-label kl-cut kl-most">{card.name}</span>}
-              <Row word="Temperature" value={card.resting ? "Resting" : heatText(card.heat)} />
+              {/* What the card doesn't tell Windows is left out: a dash says nothing. */}
+              {card.resting || card.heat !== null ? <Row word="Temperature" value={card.resting ? "Resting" : heatText(card.heat)} /> : null}
               <Row word={memory} value={memoryText(locale, card)} />
-              <Row word="Clock" value={card.resting ? "Resting" : clockText(locale, card.mhz)} />
+              {card.resting || card.mhz !== null ? <Row word="Clock" value={card.resting ? "Resting" : clockText(locale, card.mhz)} /> : null}
             </span>
           </span>
         </span>
@@ -71,11 +72,13 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     );
   }
 
-  const figures = [
-    { word: "Temp", figure: heatText(card.heat) },
+  // Only what the card tells: temperature, memory and power, or its clock for one that is missing.
+  const figures: { word: string; figure: string; hint?: string }[] = [
+    ...(card.heat === null ? [] : [{ word: "Temp", figure: heatText(card.heat) }]),
     { word: memory, figure: megaText(locale, card.usedMb) },
-    { word: "Power", figure: card.power === null ? "–" : `${String(card.power)}%`, hint: POWER_HINT },
-  ];
+    ...(card.power === null ? [] : [{ word: "Power", figure: `${String(card.power)}%`, hint: POWER_HINT }]),
+    ...(card.mhz === null ? [] : [{ word: "Clock", figure: clockText(locale, card.mhz) }]),
+  ].slice(0, 3);
   return (
     <div className="kl" data-size="L">
       <Head icon="cpu" title={card.name || "GPU"}>

@@ -44,7 +44,7 @@ export function LatencyTile({ id, core: { latency }, frame }: TileProps) {
   const known = reading?.value && reading.health === "good" ? lineOf(reading.value.samples).now : null;
   const words = known === null ? null : `${figure(known)} ms`;
   return frame({
-    label: host === "" ? "Latency" : `Latency, ${host}, ${words ?? "no answer"}`,
+    label: host === "" ? "Latency, no server yet" : `Latency, ${host}, ${words ?? "no answer"}`,
     children: (
       <>
         <TileIcon name="globe" />
@@ -52,9 +52,10 @@ export function LatencyTile({ id, core: { latency }, frame }: TileProps) {
           <Figure value={known === null ? null : figure(known)} tail=" ms" />
         ) : (
           <span className="dock-w-label">
-            {host === "" ? "" : reading?.health === "offline" ? "Offline" : reading?.health === "refused" ? "Not found" : reading ? "No answer" : ""}
+            {host === "" ? "No server yet" : reading?.health === "offline" ? "Offline" : reading?.health === "refused" ? "Not found" : reading ? "No answer" : ""}
           </span>
         )}
+        {host === "" && <Small forms={["No server", "None"]} />}
         {words === null && host !== "" && reading && <Small forms={[reading.health === "offline" ? "Offline" : reading.health === "refused" ? "Not found" : "No answer"]} />}
       </>
     ),

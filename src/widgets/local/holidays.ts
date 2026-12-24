@@ -1,6 +1,7 @@
 // Public holidays by region (Figma 199:1050), from a list in the app
 // (scripts/gen-holidays.py). It is loaded when a Holidays widget first needs it.
 import { useEffect, useState } from "react";
+import { fold } from "../../language/fold";
 import type { Choice } from "./Picker";
 import type { Store } from "./store";
 import { midnight } from "./when";
@@ -70,14 +71,14 @@ export function comingHolidays(table: HolidayTable, region: string, now: number,
 
 /** Regions with a list, for Picker. */
 export function regionChoices(table: HolidayTable | null, query: string): Choice<string>[] {
-  const asked = query.toLowerCase();
+  const asked = fold(query);
   const all = Object.keys(table?.regions ?? {}).map((region) => ({ key: region, name: regionName(region), detail: region, value: region }));
   return all
-    .filter(({ name, key }) => name.toLowerCase().includes(asked) || key.toLowerCase() === asked)
+    .filter(({ name, key }) => fold(name).includes(asked) || key.toLowerCase() === asked)
     .sort((one, other) => rank(one.name, asked) - rank(other.name, asked) || one.name.localeCompare(other.name));
 }
 
-const rank = (name: string, asked: string) => (name.toLowerCase().startsWith(asked) ? 0 : 1);
+const rank = (name: string, asked: string) => (fold(name).startsWith(asked) ? 0 : 1);
 
 let loading: Promise<HolidayTable> | undefined;
 

@@ -7,10 +7,10 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use kaleo_core::settings::{
-    LoadOutcome, NotKept, Settings, SettingsStore, SettingsWriter, WriteError,
+    LoadOutcome, NotKept, Settings, SettingsError, SettingsStore, SettingsWriter, WriteError,
 };
 use kaleo_core::widgets::FAR_ABOVE;
-use tracing::warn;
+use tracing::{info, warn};
 
 /// Why this run keeps no changes, if it doesn't.
 static NOT_KEPT: OnceLock<Option<NotKept>> = OnceLock::new();
@@ -74,22 +74,78 @@ pub fn say_if_not_kept() {
 /// Queues a change to settings.json; `what` names it in the log. The
 /// writer's thread starts with the first change.
 pub fn change(what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
-    if let Some(writer) = writer(what) {
-        writer.change(what, change);
-    }
+    change_then(what, change, |_| {});
 }
 
-/// As [`change`]; `then` runs after the save, on the writer's thread, and
-/// hears whether it was written ([`SettingsWriter::change_then`]).
+/// As [`change`]; `then` runs once the change counts, on the writer's
+/// thread, or hears why it was refused ([`SettingsWriter::change_then`]).
 pub fn change_then<T: 'static>(
     what: &'static str,
     change: impl FnOnce(&mut Settings) -> T + Send + 'static,
     then: impl FnOnce(Result<(T, &Settings), &WriteError>) + Send + 'static,
 ) {
     if let Some(writer) = writer(what) {
-        writer.change_then(what, change, then);
+        writer.change_then(what, change, move |made| {
+            then(made);
+            if waits() {
+                // The dock and the Settings window follow the file, and it
+                // hasn't changed.
+                crate::dock::follow_settings();
+                crate::settings_window::tell();
+            }
+        });
     }
 }
+
+/// Whether changes wait to be written.
+fn waits() -> bool {
+    matches!(WRITER.get(), Some(Some(writer)) if writer.waits())
+}
+
+/// As [`change_then`], for a change that is made now or not at all
+/// ([`SettingsWriter::change_now`]).
+pub fn change_now<T: 'static>(
+    what: &'static str,
+    change: impl FnOnce(&mut Settings) -> T + Send + 'static,
+    then: impl FnOnce(Result<(T, &Settings), &WriteError>) + Send + 'static,
+) {
+    if let Some(writer) = writer(what) {
+        writer.change_now(what, change, then);
+    }
+}
+
+/// The settings as they are now, with what still waits to be written. Reads
+/// the file: off the main thread.
+pub fn read() -> Result<Settings, SettingsError> {
+    match WRITER.get() {
+        Some(Some(writer)) => writer.read(),
+        _ => store().read(),
+    }
+}
+
+/// The disk took no change for some seconds (KD-163): the user reads it
+/// once. They stay on screen, and are written once there is room.
+fn not_saved() {
+    crate::not_read::when_seen("settings-not-saved", move || {
+        if !waits() {
+            return;
+        }
+        // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
+        crate::notifications::post(
+            kaleo_core::notifications::Source::Trial,
+            NOT_SAVED.0,
+            NOT_SAVED.1,
+            Vec::new(),
+        );
+        info!("settings: the user was told that they aren't saved yet");
+    });
+}
+
+/// One line of 282 px, then the text.
+const NOT_SAVED: (&str, &str) = (
+    "Can\u{2019}t save your settings right now",
+    "Check that the disk isn\u{2019}t full. Your changes stay, and are saved once there is room.",
+);
 
 /// The file as it is in the writer's own order, on its thread
 /// ([`SettingsWriter::look`]).
@@ -101,7 +157,7 @@ pub fn look(what: &'static str, look: impl FnOnce(&Settings) + Send + 'static) {
 
 fn writer(what: &'static str) -> Option<&'static SettingsWriter> {
     let writer = WRITER.get_or_init(|| {
-        SettingsWriter::new(store())
+        SettingsWriter::new(store(), not_saved)
             .inspect_err(|err| warn!(%err, "settings: no writer, so changes are not saved"))
             .ok()
     });
