@@ -131,6 +131,12 @@ pub struct Scenario {
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
     pub start_hang: bool,
+    /// `glass-anyway`: the surfaces are glass, with Windows' blur behind
+    /// the popups, even where only Microsoft's basic graphics adapters are
+    /// listed and the app itself goes solid (KD-071). For CI on Windows
+    /// 10's kind of shell, which draws that blur on such a machine, so the
+    /// design shots still measure the glass there.
+    pub glass_anyway: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -206,6 +212,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
+            None if part == "glass-anyway" => scenario.glass_anyway = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -311,6 +318,10 @@ pub fn no_tray_icons() -> bool {
 
 pub fn no_clip() -> bool {
     scenario().no_clip
+}
+
+pub fn glass_anyway() -> bool {
+    scenario().glass_anyway
 }
 
 /// The dock page, with the hover probe and the storms when asked.
@@ -1144,7 +1155,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1174,6 +1185,7 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 start_hang: true,
+                glass_anyway: true,
             }
         );
         assert_eq!(
