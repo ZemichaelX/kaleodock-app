@@ -9,7 +9,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use kaleo_core::media::{Playing, Track, source_label};
-use kaleo_core::moments::{Heard, Press};
+use kaleo_core::moments::{Heard, Press, Pressed};
 use kaleo_core::win::apps::shell;
 use kaleo_core::win::media::Media;
 use tauri::AppHandle;
@@ -39,9 +39,9 @@ enum Command {
     Read(SyncSender<Option<NowPlayingView>>),
     /// Which player is current and whether it plays, for a call's pause.
     Heard(SyncSender<Heard>),
-    /// A pause or a play for one player, by its app's id, and whether it
-    /// was sent.
-    Press(String, Press, SyncSender<bool>),
+    /// A pause or a play for one player, by its app's id, and what came
+    /// of it.
+    Press(String, Press, SyncSender<Pressed>),
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -88,11 +88,15 @@ pub fn heard() -> Heard {
 }
 
 /// Pauses the player `source` or plays it again, for a call: only if that
-/// would change something (KD-223). Returns whether it was sent.
-pub fn press(source: &str, press: Press) -> bool {
+/// would change something (KD-223). Says what came of it; where the
+/// thread is still busy with it after [`FIRST_READ`], that no answer came
+/// in time, since the press may still go out.
+pub fn press(source: &str, press: Press) -> Pressed {
     let (reply, answer) = mpsc::sync_channel(1);
-    send(Command::Press(source.to_owned(), press, reply))
-        && answer.recv_timeout(FIRST_READ).unwrap_or(false)
+    if !send(Command::Press(source.to_owned(), press, reply)) {
+        return Pressed::NotSent;
+    }
+    answer.recv_timeout(FIRST_READ).unwrap_or(Pressed::NoAnswer)
 }
 
 pub fn toggle() {
@@ -168,8 +172,8 @@ impl Reader {
                 let _ = reply.send(self.heard.clone());
             }
             (Command::Press(source, press, reply), media) => {
-                let sent = media.is_some_and(|media| media.press(&source, press));
-                let _ = reply.send(sent);
+                let pressed = media.map_or(Pressed::NotSent, |media| media.press(&source, press));
+                let _ = reply.send(pressed);
             }
             (Command::Toggle, Some(media)) => media.toggle(),
             (Command::Next, Some(media)) => media.next(),

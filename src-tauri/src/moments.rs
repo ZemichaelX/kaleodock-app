@@ -548,16 +548,17 @@ fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) -> Vec
             // A pause and a play, never the toggle, and to the player that
             // was playing, not to whichever is current now (KD-223).
             Action::PauseMusic(source) => {
-                let sent = crate::now_playing::press(&source, Press::Pause);
-                info!(sent, "moments: pausing the music for a call");
-                if !sent {
-                    // It had stopped by itself: nothing to play again.
+                let pressed = crate::now_playing::press(&source, Press::Pause);
+                info!(?pressed, "moments: pausing the music for a call");
+                if !pressed.pause_is_ours() {
+                    // It had stopped by itself: nothing to play again. A
+                    // pause without an answer in time is still ours.
                     heard.push(Event::PauseNotSent);
                 }
             }
             Action::PlayMusic(source) => {
-                let sent = crate::now_playing::press(&source, Press::Play);
-                info!(sent, "moments: the call ended; playing the music again");
+                let pressed = crate::now_playing::press(&source, Press::Play);
+                info!(?pressed, "moments: the call ended; playing the music again");
             }
             Action::Toast(said) => say(app, &said),
         }

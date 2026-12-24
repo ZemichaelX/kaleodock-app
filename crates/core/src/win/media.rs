@@ -23,7 +23,7 @@ use windows::Storage::Streams::DataReader;
 use windows::core::Result;
 
 use crate::media::{Controls, Playing, Track, span_ms};
-use crate::moments::{Press, Stands, sends};
+use crate::moments::{Press, Pressed, Stands, sends};
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
@@ -266,10 +266,10 @@ impl Media {
     /// Pauses the player `source`, or plays it again, for a call (KD-223).
     /// Never the toggle, and only where the press would change something:
     /// a pause to a player that plays, a play to one that is paused
-    /// ([`sends`]). Returns whether it was sent.
-    pub fn press(&self, source: &str, press: Press) -> bool {
+    /// ([`sends`]). Says what came of it.
+    pub fn press(&self, source: &str, press: Press) -> Pressed {
         let Some(session) = self.session_of(source) else {
-            return false;
+            return Pressed::NotSent;
         };
         let stands = match session
             .GetPlaybackInfo()
@@ -280,13 +280,16 @@ impl Media {
             _ => Stands::Other,
         };
         if !sends(press, stands) {
-            return false;
+            return Pressed::NotSent;
         }
         let sent = match press {
             Press::Pause => session.TryPauseAsync(),
             Press::Play => session.TryPlayAsync(),
         };
-        sent.and_then(|done| done.join()).unwrap_or(false)
+        match sent.and_then(|done| done.join()) {
+            Ok(true) => Pressed::Sent,
+            Ok(false) | Err(_) => Pressed::NotSent,
+        }
     }
 
     /// Play or pause.
