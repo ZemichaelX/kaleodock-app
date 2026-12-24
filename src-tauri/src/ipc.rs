@@ -1438,6 +1438,19 @@ fn windows_tray_pointer(app: AppHandle, on: bool) {
     let _ = (app, on);
 }
 
+/// Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+/// taskbar comes up for three seconds, or for as long as the pointer or
+/// the keyboard is there after that.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn windows_tray_open(app: AppHandle, keyboard: bool) {
+    #[cfg(windows)]
+    crate::windows_tray::open(&app, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, keyboard);
+}
+
 /// A click on the dots: Windows' own privacy settings.
 #[tauri::command]
 #[specta::specta]
@@ -7932,6 +7945,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         privacy_open_settings,
         windows_tray_needed,
         windows_tray_pointer,
+        windows_tray_open,
         language_view,
         language_switch,
         language_open_settings,

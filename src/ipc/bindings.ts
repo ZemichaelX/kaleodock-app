@@ -224,6 +224,12 @@ export const commands = {
 	windowsTrayNeeded: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("windows_tray_needed", undefined, options),
 	/**  The pointer came onto the "Windows taskbar" tile (`on`) or left it. */
 	windowsTrayPointer: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_pointer", { on }, options),
+	/**
+	 *  Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+	 *  taskbar comes up for three seconds, or for as long as the pointer or
+	 *  the keyboard is there after that.
+	 */
+	windowsTrayOpen: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_open", { keyboard }, options),
 	/**  The layouts now, for a page that loads. */
 	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
 	/**
