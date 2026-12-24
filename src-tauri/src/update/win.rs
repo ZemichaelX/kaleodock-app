@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError, mpsc};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use kaleo_core::settings::SettingsStore;
 use kaleo_core::update::{GUARD_ARG, LOOK_EVERY, Outcome, Patience, Updates, guard};
 use tauri::{AppHandle, Url};
 use tauri_specta::Event;
@@ -128,9 +127,7 @@ fn now_ms() -> i64 {
 
 /// How long until the app may look by itself; zero: now, and that is noted.
 fn wait_to_look() -> Duration {
-    let on = SettingsStore::in_dir(&taskbar_guard::paths::data_dir())
-        .read()
-        .is_ok_and(|settings| settings.updates.check);
+    let on = crate::settings_write::read().is_ok_and(|settings| settings.updates.check);
     if !on {
         return LOOK_EVERY;
     }

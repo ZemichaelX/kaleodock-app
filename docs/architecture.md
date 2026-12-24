@@ -1473,8 +1473,13 @@ while one is on is that Scene's. A switch puts both away under the Scene
 that was on (or as the user's Desktop) and takes out the next one's, in one
 write of settings.json by its one writer. Only once that is saved is it
 given to the apps service, the widgets, Do Not Disturb and the pages
-(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
-and a toast and the Scenes page say so.
+(`SettingsWriter::change_now`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so. Every other change that can't be
+written (a full disk) is kept by the writer and tried again after 1 s, then
+ever longer up to every 30 s, and once more at the quit. It counts meanwhile:
+the dock and the Settings window read the settings through
+`settings_write::read`, which has it. After 5 s the user is told, once, in a
+toast (KD-163).
 
 - **A change carries its Scene.** Pins are changed on the apps thread and
   widgets on the main thread, and both hear of a switch a moment after it is
