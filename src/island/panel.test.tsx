@@ -89,7 +89,7 @@ function core(view: TrayView = tray(), keyboard = true) {
   };
 }
 
-const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do Not Disturb|Island)/ });
+const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do not disturb|Island)/ });
 const level = () => group().getAttribute("data-level");
 const kind = () => group().getAttribute("data-kind");
 
@@ -140,7 +140,7 @@ describe("Island panel", () => {
     expect(panel().getByText("Live now")).toBeTruthy();
     expect(panel().getByText("Low Tide Study")).toBeTruthy();
     expect(panel().getByText("18:24")).toBeTruthy();
-    expect(panel().getByRole("button", { name: /^Do Not Disturb/ })).toBeTruthy();
+    expect(panel().getByRole("button", { name: /^Do not disturb/ })).toBeTruthy();
     expect(panel().getByRole("button", { name: "Timer, 5, 10 or 25 min" })).toBeTruthy();
     // No Scene tile until Scenes are in the app.
     expect(panel().queryByText("Scene")).toBeNull();
@@ -230,12 +230,12 @@ describe("Island panel", () => {
   it("the Do Not Disturb tile turns it on and off, and waits for Windows", async () => {
     const off = core();
     await opened(off.island);
-    fireEvent.click(panel().getByRole("button", { name: "Do Not Disturb, Off" }));
+    fireEvent.click(panel().getByRole("button", { name: "Do not disturb, Off" }));
     expect(off.controls.quietOn).toHaveBeenCalledTimes(1);
     document.body.innerHTML = "";
     const on = core(tray(true));
     await opened(on.island);
-    const tile = panel().getByRole("button", { name: "Do Not Disturb, On" });
+    const tile = panel().getByRole("button", { name: "Do not disturb, On" });
     expect(tile.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(tile);
     expect(on.controls.quietOff).toHaveBeenCalledTimes(1);
@@ -243,7 +243,7 @@ describe("Island panel", () => {
     const pending = core(tray(false, true));
     await opened(pending.island);
     expect(
-      panel().getByRole<HTMLButtonElement>("button", { name: "Do Not Disturb, Waiting for Windows" }).disabled,
+      panel().getByRole<HTMLButtonElement>("button", { name: "Do not disturb, Waiting for Windows" }).disabled,
     ).toBe(true);
   });
 

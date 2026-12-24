@@ -248,7 +248,7 @@ export function QuietContent() {
         <Icon name="bell-off" size={20} />
       </span>
       <span className="island-text">
-        <span className="island-title">Do Not Disturb</span>
+        <span className="island-title">Do not disturb</span>
         <span className="island-caption">Until you turn it off</span>
       </span>
     </>
