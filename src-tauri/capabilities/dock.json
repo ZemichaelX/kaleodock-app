@@ -129,6 +129,7 @@
     "allow-read-app-icon",
     "allow-launch-app",
     "allow-read-usage",
+    "allow-list-unread",
     "allow-open-found",
     "allow-run-one-shot",
     "allow-read-mic",
