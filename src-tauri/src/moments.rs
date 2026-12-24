@@ -86,7 +86,10 @@ static UNTIL_MS: AtomicU64 = AtomicU64::new(0);
 /// Keeps the moment's end and tells those who name it when it changed:
 /// the Island and the Notifications widget (KD-262).
 fn keep_until(moments: &Moments) {
-    let until = moments.until_ms(now_ms(), minute_now()).unwrap_or(0);
+    // On the wall clock, so the nights the clocks change are right (KD-271).
+    let until = moments
+        .until_ms(now_ms(), crate::local::ring::shown)
+        .unwrap_or(0);
     if UNTIL_MS.swap(until, Ordering::SeqCst) != until {
         crate::notifications::quiet_end_changed();
     }

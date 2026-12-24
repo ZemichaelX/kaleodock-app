@@ -241,14 +241,30 @@ pub fn in_hours(minute: u16, from: u16, to: u16) -> bool {
     }
 }
 
-/// When the clock next shows minute `to` of the day, in ms since 1970,
-/// seen from `now_ms` at minute `minute` of the day: the end of quiet
-/// hours. A whole day ahead when it shows `to` right now.
+/// When the clock on the wall next shows minute `to` of the day, in ms
+/// since 1970, seen from `now_ms`: the end of quiet hours. `shown` is
+/// what the PC's clock shows at a moment ([`crate::wall`]). A whole day
+/// ahead when it shows `to` right now.
+///
+/// The moment is looked up on the clock, never counted in minutes from
+/// now: on the two nights the clocks change a day has 23 or 25 hours, and
+/// counting said "Until 08:00" in March and "Until 06:00" in October for
+/// hours that end at 07:00 (KD-271).
 #[must_use]
-pub fn hours_end(now_ms: u64, minute: u16, to: u16) -> u64 {
-    let ahead = (u64::from(to % 1440) + 1440 - u64::from(minute % 1440)) % 1440;
-    let ahead = if ahead == 0 { 1440 } else { ahead };
-    (now_ms / 60_000 + ahead) * 60_000
+pub fn hours_end(now_ms: u64, to: u16, shown: impl Fn(i64) -> i64) -> u64 {
+    const MINUTE: i64 = 60_000;
+    const DAY: i64 = 1440 * MINUTE;
+    let now = i64::try_from(now_ms).unwrap_or(i64::MAX);
+    let wall = shown(now);
+    let today = wall - wall.rem_euclid(DAY) + i64::from(to % 1440) * MINUTE;
+    // Today's, or tomorrow's when today's has passed. A day after that
+    // only stands in for a clock that gives no later moment at all.
+    [today, today + DAY, today + 2 * DAY]
+        .into_iter()
+        .flat_map(|at| crate::wall::moments(at, &shown))
+        .find(|at| *at > now)
+        .and_then(|at| u64::try_from(at).ok())
+        .unwrap_or(now_ms)
 }
 
 /// The earlier of two ends of Do Not Disturb: the one set by hand for a
@@ -584,14 +600,15 @@ impl Moments {
 
     /// When Do Not Disturb ends by Kaleo's doing, in ms since 1970: the
     /// meeting's end, or the next time the clock shows the end of quiet
-    /// hours. `None` when it isn't Kaleo's. For the Island and the
-    /// Notifications widget, which name the time (KD-262: the Island
-    /// said "Until you turn it off" through a meeting and quiet hours).
+    /// hours (`shown` is what the PC's clock shows at a moment). `None`
+    /// when it isn't Kaleo's. For the Island and the Notifications widget,
+    /// which name the time (KD-262: the Island said "Until you turn it
+    /// off" through a meeting and quiet hours).
     #[must_use]
-    pub fn until_ms(&self, now_ms: u64, minute: u16) -> Option<u64> {
+    pub fn until_ms(&self, now_ms: u64, shown: impl Fn(i64) -> i64) -> Option<u64> {
         match self.until()? {
             Until::Meeting(_) => self.meeting.as_ref().map(|meeting| meeting.end_ms),
-            Until::Hours(to) => Some(hours_end(now_ms, minute, to)),
+            Until::Hours(to) => Some(hours_end(now_ms, to, shown)),
         }
     }
 
@@ -956,7 +973,7 @@ mod tests {
         assert_eq!(moments.until(), Some(Until::Meeting("15:00".to_owned())));
         // KD-262: and in ms, for the Island, which names the time.
         assert_eq!(
-            moments.until_ms(START + 60_000, 14 * 60 + 1),
+            moments.until_ms(START + 60_000, |at| at),
             Some(START + HOUR)
         );
         // The clock moves on inside the meeting: no second toast.
@@ -967,29 +984,67 @@ mod tests {
         assert_eq!(moments.until(), None);
     }
 
+    const MIN: u64 = 60_000;
+
+    /// Berlin in 2027: an hour ahead of UTC, two from 28 March to
+    /// 31 October, both at 01:00 UTC.
+    fn berlin(at: i64) -> i64 {
+        const SUMMER: std::ops::Range<i64> = 1_806_195_600_000..1_824_944_400_000;
+        at + if SUMMER.contains(&at) { 2 } else { 1 } * 3_600_000
+    }
+
     #[test]
     fn quiet_hours_end_the_next_time_the_clock_shows_their_end() {
-        // 23:10 and 20 s, quiet until 07:00: 7 h 50 min on from the minute.
-        let now = 1_000 * 60_000 + 20_000;
-        assert_eq!(
-            hours_end(now, 23 * 60 + 10, 7 * 60),
-            1_000 * 60_000 + (7 * 60 + 50) * 60_000
-        );
+        // 12 January 2027, 23:10 and 20 s in Berlin, quiet until 07:00:
+        // 13 January, 06:00 UTC.
+        let now = 1_799_791_820_000;
+        assert_eq!(hours_end(now, 7 * 60, berlin), 1_799_820_000_000);
         // 03:00, the same night: four hours.
+        let night = now + (3 * 60 + 50) * MIN - 20_000;
+        assert_eq!(hours_end(night, 7 * 60, berlin), 1_799_820_000_000);
+        // An end later the same day: 12:00, until 14:00.
+        let noon = 1_799_820_000_000 + 5 * 60 * MIN;
+        assert_eq!(hours_end(noon, 14 * 60, berlin), noon + 2 * 60 * MIN);
+        // Never "now": in the end's own minute it is a day ahead.
         assert_eq!(
-            hours_end(now, 3 * 60, 7 * 60) - 1_000 * 60_000,
-            4 * 60 * 60_000
+            hours_end(1_799_820_000_000 + 20_000, 7 * 60, berlin),
+            1_799_820_000_000 + 1440 * MIN
         );
-        // An end later the same day.
-        assert_eq!(
-            hours_end(now, 12 * 60, 14 * 60) - 1_000 * 60_000,
-            2 * 60 * 60_000
-        );
-        // Never "now": at the end's own minute it is a day ahead.
-        assert_eq!(
-            hours_end(now, 7 * 60, 7 * 60) - 1_000 * 60_000,
-            1440 * 60_000
-        );
+    }
+
+    #[test]
+    fn the_night_the_clocks_go_forward_still_ends_at_seven() {
+        // KD-271. 27 March 2027, 23:00 in Berlin (22:00 UTC). The night
+        // has seven hours, not eight: 07:00 is 05:00 UTC. Counted in
+        // minutes it said "Until 08:00".
+        let now = 1_806_184_800_000;
+        let end = hours_end(now, 7 * 60, berlin);
+        assert_eq!(end, 1_806_210_000_000);
+        assert_eq!(end - now, 7 * 60 * MIN);
+        let shown = berlin(i64::try_from(end).unwrap_or(0));
+        assert_eq!(shown.rem_euclid(1440 * 60_000), 7 * 60 * 60_000);
+    }
+
+    #[test]
+    fn the_night_the_clocks_go_back_still_ends_at_seven() {
+        // KD-271. 30 October 2027, 23:00 in Berlin (21:00 UTC). The night
+        // has nine hours: 07:00 is 06:00 UTC. Counted in minutes it said
+        // "Until 06:00".
+        let now = 1_824_930_000_000;
+        let end = hours_end(now, 7 * 60, berlin);
+        assert_eq!(end, 1_824_962_400_000);
+        assert_eq!(end - now, 9 * 60 * MIN);
+        let shown = berlin(i64::try_from(end).unwrap_or(0));
+        assert_eq!(shown.rem_euclid(1440 * 60_000), 7 * 60 * 60_000);
+    }
+
+    #[test]
+    fn an_end_the_clocks_pass_over_is_the_moment_they_do() {
+        // Quiet hours until 02:30 on the night the clocks go forward:
+        // 02:30 is never shown, the hours end as the clock turns to 03:00
+        // (01:00 UTC on 28 March 2027).
+        let now = 1_806_184_800_000;
+        assert_eq!(hours_end(now, 2 * 60 + 30, berlin), 1_806_195_600_000);
     }
 
     #[test]
@@ -1000,15 +1055,16 @@ mod tests {
         moments.on(clock(23 * 60, None));
         moments.on(Event::Quiet(true));
         assert_eq!(moments.until(), Some(Until::Hours(7 * 60)));
+        // 12 January 2027, 23:00 in Berlin: 13 January, 06:00 UTC.
         assert_eq!(
-            moments.until_ms(5_000 * 60_000, 23 * 60),
-            Some(5_000 * 60_000 + 8 * 60 * 60_000)
+            moments.until_ms(1_799_791_200_000, berlin),
+            Some(1_799_820_000_000)
         );
         // The user's own: no end to name.
         let mut moments = Moments::new(all_on());
         moments.on(clock(12 * 60, None));
         moments.on(Event::Quiet(true));
-        assert_eq!(moments.until_ms(5_000 * 60_000, 12 * 60), None);
+        assert_eq!(moments.until_ms(1_799_791_200_000, berlin), None);
     }
 
     #[test]
