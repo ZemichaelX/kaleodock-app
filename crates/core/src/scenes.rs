@@ -672,6 +672,20 @@ impl SceneQuiet {
         }
     }
 
+    /// Windows is there now and has it `windows_on`; until now it was
+    /// Kaleo's own quiet. One the Scene turned on meanwhile is on its way to
+    /// Windows and stays the Scene's (KD-200), unless Windows had it on
+    /// already: then it is the user's.
+    pub fn reached(&mut self, windows_on: bool) {
+        if self.windows.replace(windows_on).is_some() {
+            return;
+        }
+        if windows_on || !self.ours {
+            self.ours = false;
+            self.due |= self.wanted && !self.left_off;
+        }
+    }
+
     /// A Smart moment that turned it on is over. If the Scene that is on
     /// wants it on, it stays, and from here on it is the Scene's. Returns
     /// whether it does.
@@ -1135,6 +1149,65 @@ mod tests {
         let mut quiet = SceneQuiet::default();
         assert_eq!(quiet.want(NIGHT, true, own(false)), Some(QuietAsk::On));
         assert_eq!(quiet.heard(ON), Heard::default());
+        assert_eq!(quiet.want(None, false, ON), None);
+    }
+
+    /// KD-200: the Scene's switch on its way to Windows, as the tray says it.
+    #[test]
+    fn a_scene_s_switch_made_out_of_reach_stays_the_scene_s() {
+        const SENT: QuietNews = QuietNews {
+            pending: true,
+            ..ON
+        };
+        let night = || {
+            let mut quiet = SceneQuiet::default();
+            assert_eq!(quiet.want(NIGHT, true, STARTING), None);
+            assert_eq!(quiet.heard(own(false)).ask, Some(QuietAsk::On));
+            assert_eq!(quiet.heard(own(true)), Heard::default());
+            quiet
+        };
+        // Off in Windows: sent, confirmed, and taken back after Night.
+        let mut quiet = night();
+        quiet.reached(false);
+        assert_eq!(quiet.heard(SENT), Heard::default());
+        assert_eq!(quiet.heard(ON), Heard::default());
+        assert_eq!(quiet.want(None, false, ON), Some(QuietAsk::Off));
+        // Confirmed before the tray had said that it waits.
+        let mut quiet = night();
+        quiet.reached(false);
+        assert_eq!(quiet.heard(ON), Heard::default());
+        assert_eq!(quiet.want(None, false, ON), Some(QuietAsk::Off));
+        // Night left while it is on its way.
+        let mut quiet = night();
+        quiet.reached(false);
+        assert_eq!(quiet.heard(SENT), Heard::default());
+        assert_eq!(quiet.want(None, false, SENT), None);
+        assert_eq!(quiet.heard(ON).ask, Some(QuietAsk::Off));
+        // Refused by Windows: nobody switched it off.
+        let mut quiet = night();
+        quiet.reached(false);
+        assert_eq!(quiet.heard(SENT), Heard::default());
+        assert_eq!(quiet.heard(OFF), Heard::default());
+        // On in Windows already: the user's, so it stays after Night.
+        let mut quiet = night();
+        quiet.reached(true);
+        assert_eq!(quiet.heard(ON), Heard::default());
+        assert_eq!(quiet.want(None, false, ON), None);
+        // Off by hand in Night before Windows was there: it stays off.
+        let mut quiet = night();
+        assert!(quiet.by_hand(false, own(true)));
+        assert_eq!(quiet.heard(own(false)), Heard::default());
+        quiet.reached(false);
+        assert_eq!(quiet.heard(WAITING), Heard::default());
+        assert_eq!(quiet.heard(OFF), Heard::default());
+        assert!(!quiet.take_over());
+        // On by hand with no Scene: a Scene that comes and goes leaves it.
+        let mut quiet = SceneQuiet::default();
+        assert!(!quiet.by_hand(true, own(false)));
+        quiet.reached(false);
+        assert_eq!(quiet.heard(SENT), Heard::default());
+        assert_eq!(quiet.heard(ON), Heard::default());
+        assert_eq!(quiet.want(NIGHT, true, ON), None);
         assert_eq!(quiet.want(None, false, ON), None);
     }
 

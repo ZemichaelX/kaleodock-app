@@ -18,8 +18,8 @@ mod win;
 pub use auto::apps_changed;
 #[cfg(windows)]
 pub use win::{
-    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, pins_saved, set_games,
-    set_keys, set_quiet, set_when, start, switch, take_over_quiet,
+    away, by_hand, configure, fullscreen, heard_quiet, on, pins_changed, pins_saved, quiet_reached,
+    set_games, set_keys, set_quiet, set_when, start, switch, take_over_quiet,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
