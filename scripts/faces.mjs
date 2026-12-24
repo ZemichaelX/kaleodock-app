@@ -34,9 +34,9 @@ export async function drawn(folder) {
   try {
     // In one time zone, so a time is as wide on every computer.
     await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26, timeout: TESTS * 1000, killSignal: "SIGKILL" });
-  } catch ({ stdout, message, killed }) {
+  } catch ({ stdout, stderr, message, killed }) {
     if (killed) throw new Error(`the widgets' tests didn't end in ${TESTS} s, so their faces aren't here:\n${stdout}`);
-    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
+    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stderr || message}\n${stdout}`);
   }
   return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
 }
