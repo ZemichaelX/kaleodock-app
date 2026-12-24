@@ -11,6 +11,7 @@ param(
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
 Add-Type -Path (Join-Path $PSScriptRoot 'Wakes.cs')
+Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
 Add-Type -Namespace KaleoCi -Name Keys -MemberDefinition @'
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [System.Runtime.InteropServices.DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
@@ -171,6 +172,73 @@ function Assert-F6([IntPtr]$Window) {
     Wait-KeysAt 'Esc: the app has the keyboard again' $esc $Window
 }
 
+function Get-FocusName {
+    try { return [string][Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { return '' }
+}
+
+# Tab again and again: it never leaves $Hwnd, and once it stands still it
+# is at the last control, not on nothing. Returns what has the focus then.
+function Step-ToEnd([string]$What, [IntPtr]$Hwnd) {
+    $was = ''; $still = 0
+    for ($i = 0; $i -lt 80 -and $still -lt 3; $i++) {
+        Send-Keys ([byte[]](0x09))
+        Start-Sleep -Milliseconds 120
+        if ([KaleoCi.Native]::GetForegroundWindow() -ne $Hwnd) { throw "$What`: Tab took the keyboard to another window, after '$was'" }
+        $name = Get-FocusName
+        $still = if ($name -eq $was) { $still + 1 } else { 0 }
+        $was = $name
+    }
+    if ($still -lt 3) { throw "$What`: Tab came to no end in $i presses, last on '$was'" }
+    Write-Host "  $What | Tab ends at '$was'"
+    return $was
+}
+
+# Tab at either end of the dock, the Island and its panel, where WebView2
+# may have a way of its own: it stays, and the keys are still heard. Do Not
+# Disturb, on as if the user had switched it, puts the Island on screen.
+function Assert-Tab([IntPtr]$Window) {
+    $winT = [byte[]](0x5B, 0x54); $f6 = [byte[]](0x75); $back = [byte[]](0x10, 0x75); $esc = [byte[]](0x1B); $enter = [byte[]](0x0D)
+    $theDock = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    $widgets = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
+    Wait-KeysAt 'Win+T: the dock has the keyboard' $winT $theDock
+    $end = Step-ToEnd 'the dock' $theDock
+    if ($end -ne 'Show desktop') { throw "Tab in the dock ends at '$end', not at Show desktop" }
+    Wait-KeysAt 'Esc on Show desktop: the app has the keyboard' $esc $Window
+
+    $quietWas = [KaleoCi.Quiet]::Get()
+    try {
+        $offset = Get-LogLength
+        [KaleoCi.Quiet]::Set('Microsoft.QuietHoursProfile.PriorityOnly')
+        Wait-Until -TimeoutMs 120000 -What 'the Island on screen with Do Not Disturb' -Condition { (Read-LogSince $offset) -match 'island: shown' } | Out-Null
+        $island = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock Island')
+        # Its own opening is over.
+        Start-Sleep -Seconds 2
+        Wait-KeysAt 'Win+T: the dock again' $winT $theDock
+        $offset = Get-LogLength
+        Wait-KeysAt 'F6: the Island' $f6 $island '^Do Not Disturb'
+        if ((Read-LogSince $offset) -match 'island: panel opened') { throw 'the log says the panel opened when only the keyboard came' }
+        $end = Step-ToEnd 'the Island' $island
+        if ($end -notmatch '^Do Not Disturb') { throw "Tab on the Island went to '$end'" }
+        Wait-KeysAt 'F6 after Tab: on to the first widget' $f6 $widgets '^Analog clock widget'
+        Wait-KeysAt 'Shift+F6: the Island again' $back $island '^Do Not Disturb'
+
+        $offset = Get-LogLength
+        Send-Keys $enter
+        Wait-Until -TimeoutMs 5000 -What 'Enter: the Island''s panel' -Condition { (Read-LogSince $offset) -match 'island: panel opened' } | Out-Null
+        Start-Sleep -Seconds 1
+        $end = Step-ToEnd "the Island's panel" $island
+        if (-not $end) { throw "Tab in the Island's panel ends on nothing" }
+        $offset = Get-LogLength
+        Wait-KeysAt 'Esc: the panel closes and the app has the keyboard' $esc $Window
+        Wait-Until -TimeoutMs 5000 -What 'the panel closed' -Condition { (Read-LogSince $offset) -match 'island: panel closed' } | Out-Null
+    } finally {
+        $offset = Get-LogLength
+        [KaleoCi.Quiet]::Set($quietWas)
+    }
+    # The rest of this script measures without it.
+    Wait-Until -TimeoutMs 30000 -What 'the Island gone again' -Condition { (Read-LogSince $offset) -match 'island: hidden' } | Out-Null
+}
+
 function Close-OverAll {
     if ($script:overAll -and -not $script:overAll.HasExited) {
         $script:overAll | Stop-Process -Force
@@ -228,6 +296,7 @@ try {
     if ((Read-LogSince $offset) -match 'widgets: page why=.* resting=true') { throw 'the page rests under a window that leaves the desktop in view' }
 
     Assert-F6 $window
+    Assert-Tab $window
 
     [void](Wait-Page 'maximised' $true { [void][KaleoCi.Native]::ShowWindow($window, $SW_MAXIMIZE) })
     Start-Sleep -Seconds 3
