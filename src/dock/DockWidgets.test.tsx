@@ -1,5 +1,6 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NEW_YORK, savePlace } from "../widgets/weather";
 import type {
   CpuView,
   MemoryView,
@@ -154,6 +155,11 @@ async function settled() {
     await Promise.resolve();
   });
 }
+
+beforeEach(() => {
+  // The city of a weather widget on the desktop.
+  savePlace(30, NEW_YORK);
+});
 
 afterEach(() => {
   window.localStorage.clear();
