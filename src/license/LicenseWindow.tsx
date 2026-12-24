@@ -190,10 +190,14 @@ export function pcs({ used, max }: LicenseDevices): string {
 
 /**
  * Whether typed or pasted text has a character no key uses: 0, 1, I, L, O
- * or U, in either case. The "KD" prefix, dashes and spaces don't count.
+ * or U, in either case and in full width too. The "KD" prefix, dashes, spaces
+ * and marks nobody sees don't count; the core leaves those out as well.
  */
 export function misreadKey(text: string): boolean {
-  const chars = text.toUpperCase().replace(/[\s\u2010-\u2015\u2212-]/g, "");
+  const chars = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "");
   const body = chars.startsWith("KD") ? chars.slice(2) : chars;
   return /[01ILOU]/.test(body);
 }
@@ -338,7 +342,9 @@ function KeyForm({
           placeholder="KD-XXXX-XXXX-XXXX-XXXX"
           autoComplete="off"
           spellCheck={false}
-          maxLength={40}
+          // A key has 22 characters. Pasted, it can have as many invisible
+          // ones, which must not push its end out.
+          maxLength={120}
           // The box is what this window is opened for: a key typed or
           // pasted right away goes in, with no click first.
           autoFocus

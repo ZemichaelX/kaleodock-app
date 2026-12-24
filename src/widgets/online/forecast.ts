@@ -3,7 +3,7 @@
 // when it rains, the days ahead, how strong the sun gets and where the wind
 // comes from. Times are the PC's, as in the Weather widget.
 import type { WeatherHour, WeatherView } from "../../ipc/bindings";
-import { NEW_YORK, allKnown, days, falls, isPlace, isWet, today } from "../weather";
+import { allKnown, days, falls, isPlace, isWet, today } from "../weather";
 import type { DayRange, Place } from "../weather";
 import { plural } from "./words";
 
@@ -215,9 +215,10 @@ const KEPT = /^kaleo\.(?:weather|online)\.(\d+)$/;
 
 /**
  * The city of a widget that hasn't had one picked: the one the oldest of
- * the user's other weather widgets shows, so it is asked for once.
+ * the user's other weather widgets shows, so it is asked for once. Null while
+ * none has one.
  */
-export function sharedPlace(): Place {
+export function sharedPlace(): Place | null {
   try {
     let found: { id: number; place: Place } | null = null;
     for (let index = 0; index < window.localStorage.length; index += 1) {
@@ -227,8 +228,8 @@ export function sharedPlace(): Place {
       const kept: unknown = JSON.parse(window.localStorage.getItem(key) ?? "null");
       if (isPlace(kept)) found = { id, place: kept };
     }
-    return found?.place ?? NEW_YORK;
+    return found?.place ?? null;
   } catch {
-    return NEW_YORK;
+    return null;
   }
 }

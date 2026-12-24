@@ -3,12 +3,13 @@ import type { Download, LocalCore } from "./core";
 import { downloadWords, leftText, partText, percentOf, speedOf, useDownloads } from "./downloads";
 import { Art } from "./GameArt";
 import { STORES } from "./games";
+import { OpenApp } from "./OpenAppButton";
 import { Bar, Chip, Head, TextButton } from "./parts";
 
 interface DownloadsWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "openStore" | "readDownloads">;
+  core: Pick<LocalCore, "games" | "openStore" | "readDownloads" | "apps">;
   /** For tests and the design shots. */
   downloads?: readonly Download[];
 }
@@ -28,7 +29,14 @@ export function DownloadsWidget({ size, calendar, core, downloads: fixed }: Down
     return (
       <div className="kl" data-size={size}>
         <Head icon="download" title={title} />
-        {downloads ? <span className="kd-w-label kl-say">{size === "S" ? "No games are downloading." : "No games are downloading. Those from Steam show up here as they come in."}</span> : null}
+        {downloads ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No games are downloading." : "No games are downloading. Those from Steam show up here as they come in."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="steam" />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }

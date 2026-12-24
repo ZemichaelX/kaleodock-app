@@ -227,7 +227,7 @@ describe("Mic level's tile", () => {
 
   it("sends to a desktop widget to set OBS up", async () => {
     const { mixer } = await tile({ state: "out", failure: null });
-    expect(screen.getByText("Set up OBS")).toBeTruthy();
+    expect(screen.getByText("OBS not set up")).toBeTruthy();
     expect(mixer.watch).not.toHaveBeenCalled();
   });
 });

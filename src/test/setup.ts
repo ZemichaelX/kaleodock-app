@@ -26,7 +26,7 @@ vi.mock("../widgets/online/tile", async (original) => {
     ...all,
     Figure: (tile: Parameters<typeof all.Figure>[0]) => {
       if (tile.value) oneFits([`${tile.value}${tile.tail ?? ""}`, ...(tile.short ?? [])]);
-      else if (tile.say) oneFits([tile.say.short]);
+      else if (tile.say) oneFits(tile.say.small === undefined ? [tile.say.short] : [tile.say.short, tile.say.small]);
       return all.Figure(tile);
     },
   };

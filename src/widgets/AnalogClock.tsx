@@ -1,8 +1,10 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
+import { apart } from "./apart";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { listen, useTick } from "./local/ticker";
+import { halfFirst } from "./local/when";
 import { dates, homeZone } from "../zone/dates";
 import { useZone } from "../zone/zone";
 
@@ -39,10 +41,10 @@ export function handAngles(date: Date): { hour: number; minute: number; second: 
 
 /**
  * The place the clock is set for: the city of the Windows time zone
- * ("Africa/Nairobi" is Nairobi), or none for a zone with no city ("UTC").
+ * ("Africa/Nairobi" is Nairobi), or none for a zone with no city ("UTC", "Etc/UTC").
  */
 export function zoneCity(zone: string | undefined): string | null {
-  if (!zone?.includes("/")) return null;
+  if (!zone?.includes("/") || zone.startsWith("Etc/")) return null;
   const city = zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
   return city.length > 0 ? city : null;
 }
@@ -139,7 +141,7 @@ function ClockFace({ size, date, fixed }: { size: WidgetSize; date: Date; fixed:
 }
 
 /** The time's figures, and "PM" apart from them on a 12-hour clock. */
-function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: string; half: string } {
+function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: string; half: string; first: boolean } {
   const format = dates(localesOf(locale), { hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", hour12 });
   return (date) => {
     const parts = format.formatToParts(date);
@@ -149,7 +151,8 @@ function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: 
         .map((part) => part.value)
         .join("")
         .trim();
-    return { figures: text(false), half: text(true) };
+    const half = text(true);
+    return { figures: text(false), half, first: halfFirst({ half, before: parts[0]?.type === "dayPeriod" }) };
   };
 }
 
@@ -194,7 +197,8 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
   if (size === "M") {
     // "PM" stands beside the figures as a word, as on the Clock: all in the
     // figures' size it is wider than the room next to the dial.
-    const { figures, half } = split(now);
+    const { figures, half, first } = split(now);
+    const small = half && <span className="kd-w-title">{half}</span>;
     return (
       <div className="kd-clock-m">
         {face}
@@ -206,8 +210,9 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
             </span>
           )}
           <span className="kd-clock-time">
+            {first && small}
             <span className="kd-w-display-xl">{figures}</span>
-            {half && <span className="kd-w-title">{half}</span>}
+            {!first && small}
           </span>
           <span className="kd-w-label">{day.format(now)}</span>
         </div>
@@ -219,7 +224,7 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
       <div className="kd-clock-dial-room">{face}</div>
       <div className="kd-clock-under">
         <span className="kd-w-display-m">{time(now)}</span>
-        <span className="kd-w-label">{city ? `${day.format(now)}, ${city}` : day.format(now)}</span>
+        <span className="kd-w-label">{city ? `${apart(day.format(now))}, ${city}` : day.format(now)}</span>
       </div>
     </div>
   );

@@ -34,6 +34,12 @@ const LATE = 5 * MINUTE;
 /** `now` moves on once a minute, so a reading may be this much ahead of it. */
 const AHEAD = 2 * MINUTE;
 
+/**
+ * Whether Windows has a network. With one, a service that wasn't reached
+ * is what is silent, not the PC. (A dead router still counts as one.)
+ */
+const connected = () => navigator.onLine;
+
 /** "2 h old"; a reading from the future was made before the clock was put back. */
 function oldness(reading: Reading<unknown>, now: number): string {
   const since = now - (reading.updatedMs ?? 0);
@@ -54,7 +60,7 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
       return next > 0 && now > next + LATE ? `${old.charAt(0).toUpperCase()}${old.slice(1)}` : null;
     }
     case "offline":
-      return `Offline, ${old}`;
+      return `${connected() ? "No answer" : "Offline"}, ${old}`;
     case "limited":
       return `On hold, ${old}`;
     case "refused":
@@ -70,13 +76,16 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
   }
 }
 
+/** A service's name in the middle of a sentence: "the ECB", "your feeds". */
+const inside = (name: string) => name.replace(/^(?:The|Your)\b/, (word) => word.toLowerCase());
+
 /** What a widget says instead of a reading it has never had. */
 export function missing(name: string, reading: Reading<unknown> | null): string {
   // A clock that is far off makes every secure connection fail.
   if (reading?.clockWrong && reading.health === "offline") return `Set this PC's clock right to reach ${name}.`;
   switch (reading?.health) {
     case "offline":
-      return `${name} not reached. Trying again soon.`;
+      return connected() ? `Can’t reach ${inside(name)}. Trying again soon.` : "This PC is offline. It updates once you’re back online.";
     case "limited":
       return `${name} asked us to slow down. Trying again later.`;
     case "refused":
@@ -96,6 +105,8 @@ export function missing(name: string, reading: Reading<unknown> | null): string 
 export interface Told {
   short: string;
   long: string;
+  /** For a small tile without room for `short`. */
+  small?: string;
 }
 
 const SHORT: Partial<Record<Reading<unknown>["health"], string>> = {
@@ -117,7 +128,7 @@ export const whyNot = (reading: Reading<unknown> | null): string | null =>
  */
 export function told(reading: Reading<unknown> | null, now: number): Told | null {
   if (!reading) return null;
-  const why = SHORT[reading.health];
+  const why = reading.health === "offline" && connected() ? "No answer" : SHORT[reading.health];
   if (reading.clockWrong) return { short: "Check clock", long: "this PC's clock is wrong" };
   if (reading.value === null || reading.health === "missing")
     return why === undefined ? null : { short: why, long: why.toLowerCase() };

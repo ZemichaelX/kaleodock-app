@@ -4,6 +4,7 @@
 import type { CurrencyRates as Rates } from "../../ipc/bindings";
 import type { Reading } from "./core";
 import { dates } from "../../zone/dates";
+import { letters } from "../local/figure";
 
 export interface MoneyCore {
   rates: () => Promise<RatesReading>;
@@ -150,9 +151,9 @@ export function rateText(rate: number, locales: string[]): string {
 export const briefRate = (rate: number, locales: string[]): string =>
   rate < 1000 ? digits(rate, 4, locales) : decimals(rate, 0, locales);
 
-/** "1 GBP = 22,554 IDR"; a rate of many zeros is said the other way round, "1 EUR = 19,342 IDR". */
+/** "1 GBP = 22,554 IDR"; a small rate is said the other way round, "1 EUR = 19,342 IDR", "1 USD = 42.81 TRY". */
 export const quoteText = (rate: number, from: string, to: string, locales: string[]): string =>
-  rate > 0 && rate < 0.01
+  rate > 0 && rate < 0.1
     ? `1 ${to} = ${briefRate(1 / rate, locales)} ${from}`
     : `1 ${from} = ${briefRate(rate, locales)} ${to}`;
 
@@ -172,16 +173,17 @@ const names = new Intl.DisplayNames(["en"], { type: "currency" });
 /** "US Dollar". */
 export const nameOf = (code: string): string => names.of(code) ?? code;
 
-/** The day the rates are of: "Friday", or "18 Dec" once they are older than the ECB's ever are. */
+/** The day the rates are of: "Friday" this week, "18 Dec" after that, "18.12." for short where that is long ("18. Dez."). */
 export function dayText(rates: Rates, now: number, locales: string[], short: boolean): string {
   const ms = dayMs(rates.days.at(-1) ?? "");
   // A day still to come is another clock's: its date says more.
   const lately = now >= ms && now - ms < 6 * DAY;
-  const say = (options: Intl.DateTimeFormatOptions) => dates(locales, { timeZone: "UTC", ...options }).format(ms);
-  if (lately) return say({ weekday: short ? "short" : "long" });
-  const day = say({ day: "numeric", month: "short" });
-  // S has room for "18 Dec", not for "18. Dez.".
-  return short && !/^[ -\u024f]{1,6}$/u.test(day) ? say({ day: "numeric", month: "numeric" }) : day;
+  const words = dates(locales, {
+    timeZone: "UTC",
+    ...(lately ? { weekday: short ? "short" : "long" } : { day: "numeric", month: "short" }),
+  }).format(ms);
+  if (!short || lately || letters(words) <= 6) return words;
+  return dates(locales, { timeZone: "UTC", day: "numeric", month: "numeric" }).format(ms);
 }
 
 /**

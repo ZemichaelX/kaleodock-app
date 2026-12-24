@@ -8,6 +8,8 @@ import type {
   WidgetSize,
 } from "../ipc/bindings";
 import { IconButton } from "./IconButton";
+import type { AppsCore } from "./local/openApp";
+import { OpenApp } from "./local/OpenAppButton";
 
 /** What the Now playing widget asks of the core. */
 export interface NowPlayingCore {
@@ -22,6 +24,8 @@ export interface NowPlayingCore {
     listener: (sound: SoundView | null) => void,
   ) => Promise<() => void>;
   setMuted: (muted: boolean) => void;
+  /** The Start menu's apps, for the button while nothing plays. */
+  apps?: AppsCore;
 }
 
 interface NowPlayingWidgetProps {
@@ -195,16 +199,16 @@ function Transport({
   view,
   press,
 }: {
-  view: NowPlayingView | null;
+  view: NowPlayingView;
   press: (button: MediaButton) => void;
 }) {
-  const playing = view?.playing ?? false;
+  const { playing } = view;
   return (
     <span className="kd-np-transport">
       <IconButton
         icon="previous"
         label="Previous"
-        disabled={!view?.controls.previous}
+        disabled={!view.controls.previous}
         onClick={() => {
           press("previous");
         }}
@@ -214,7 +218,7 @@ function Transport({
         label={playing ? "Pause" : "Play"}
         big
         accent
-        disabled={!view?.controls.toggle}
+        disabled={!view.controls.toggle}
         onClick={() => {
           press("playPause");
         }}
@@ -222,7 +226,7 @@ function Transport({
       <IconButton
         icon="next"
         label="Next"
-        disabled={!view?.controls.next}
+        disabled={!view.controls.next}
         onClick={() => {
           press("next");
         }}
@@ -256,30 +260,37 @@ export function NowPlayingWidget({
   const title = view?.title ?? "Nothing playing";
   const artist = view ? view.artist : "Play music in any app";
   const quiet = view ? undefined : "";
+  // With nothing to skip or pause, grey buttons are no help: one that opens a player is.
+  const transport = view ? <Transport view={view} press={core.press} /> : <OpenApp core={core.apps} wanted="music" short={size === "S"} />;
 
   if (size === "S") {
     return (
       <div className="kd-np kd-np-s" data-quiet={quiet}>
         <span className="kd-np-top">
           <Art view={view} px={56} />
-          <IconButton
-            icon={view?.playing ? "pause" : "play"}
-            label={view?.playing ? "Pause" : "Play"}
-            accent
-            disabled={!view?.controls.toggle}
-            onClick={() => {
-              core.press("playPause");
-            }}
-          />
+          {view ? (
+            <IconButton
+              icon={view.playing ? "pause" : "play"}
+              label={view.playing ? "Pause" : "Play"}
+              accent
+              disabled={!view.controls.toggle}
+              onClick={() => {
+                core.press("playPause");
+              }}
+            />
+          ) : null}
         </span>
         <span className="kd-np-text">
           <span className="kd-w-title kd-np-title" dir="auto">{title}</span>
-          <span className="kd-np-by">
-            <AppIcon view={view} px={12} />
-            <span className="kd-w-label" dir="auto">{artist}</span>
-          </span>
+          {view || !core.apps ? (
+            <span className="kd-np-by">
+              <AppIcon view={view} px={12} />
+              <span className="kd-w-label" dir="auto">{artist}</span>
+            </span>
+          ) : null}
           {view ? <Progress view={view} at={at} times={false} /> : null}
         </span>
+        {view ? null : <span className="kd-np-open">{transport}</span>}
       </div>
     );
   }
@@ -301,7 +312,7 @@ export function NowPlayingWidget({
         <span className="kd-np-side">
           {heading}
           {view ? <Progress view={view} at={at} times /> : null}
-          <Transport view={view} press={core.press} />
+          {view ? transport : <span className="kd-np-open">{transport}</span>}
         </span>
       </div>
     );
@@ -326,7 +337,7 @@ export function NowPlayingWidget({
         >
           <Icon name={speaker(sound)} size={16} />
         </button>
-        <Transport view={view} press={core.press} />
+        {transport}
         <span className="kd-np-balance" />
       </span>
     </div>

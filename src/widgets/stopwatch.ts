@@ -3,6 +3,8 @@
 // stopwatch keeps counting while the page is hidden and across a restart
 // of the dock (the state is kept in the page's storage, per widget).
 
+import { pruneSaved, put } from "./local/saved";
+
 export interface Watch {
   /** When it was last started; null while stopped. */
   since: number | null;
@@ -119,28 +121,11 @@ export function load(id: number): Watch {
 }
 
 export function save(id: number, watch: Watch): void {
-  try {
-    if (watch.since === null && watch.banked === 0 && watch.laps.length === 0) {
-      window.localStorage.removeItem(keyOf(id));
-    } else {
-      window.localStorage.setItem(keyOf(id), JSON.stringify(watch));
-    }
-  } catch {
-    // Storage full or off: the stopwatch still works, unsaved.
-  }
+  const zero = watch.since === null && watch.banked === 0 && watch.laps.length === 0;
+  put(keyOf(id), zero ? null : JSON.stringify(watch));
 }
 
 /** Forgets the stopwatches of widgets that are gone, so a new widget given an old id starts at zero. */
 export function prune(ids: readonly number[]): void {
-  try {
-    const keep = new Set(ids.map((id) => KEY + String(id)));
-    const gone: string[] = [];
-    for (let at = 0; at < window.localStorage.length; at += 1) {
-      const key = window.localStorage.key(at);
-      if (key?.startsWith(KEY) && !keep.has(key)) gone.push(key);
-    }
-    for (const key of gone) window.localStorage.removeItem(key);
-  } catch {
-    // Nothing saved to forget.
-  }
+  pruneSaved(KEY, ids);
 }

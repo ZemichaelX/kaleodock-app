@@ -4,6 +4,7 @@ import type { NowPlayingView, WidgetSize } from "../../ipc/bindings";
 import { clock, positionAt } from "../NowPlayingWidget";
 import type { Level, LocalCore } from "./core";
 import { Glyph } from "./Glyph";
+import { OpenApp } from "./OpenAppButton";
 import { GlyphButton, Slider } from "./parts";
 import { useVolume, volumeIcon, volumeText } from "./sound";
 import { useTick } from "./ticker";
@@ -11,7 +12,7 @@ import { usePlaying, useSeek } from "./track";
 
 interface MiniPlayerWidgetProps {
   size: WidgetSize;
-  core: Pick<LocalCore, "playing" | "seek" | "volume">;
+  core: Pick<LocalCore, "playing" | "seek" | "volume" | "apps">;
   /** For tests and the design shots. */
   playing?: NowPlayingView | null;
   level?: Level;
@@ -107,23 +108,26 @@ export function MiniPlayerWidget({ size, core, playing: fixed, level: fixedLevel
   const length = view?.durationMs ?? 0;
   const at = view ? positionAt(view, now) : 0;
   const title = view ? view.title : "Nothing playing";
-  const by = view ? view.artist : "Open a music app";
+  const by = view ? view.artist : "Play music in any app";
 
   const press = (button: "previous" | "playPause" | "next") => () => {
     core.playing?.press(button);
   };
-  const transport = (
+  // With nothing to skip or pause, three grey buttons are no help: one that opens a player is.
+  const transport = !view ? (
+    <OpenApp core={core.apps} wanted="music" short={size !== "L"} />
+  ) : (
     <span className="kl-actions kl-transport">
-      <GlyphButton icon="previous" label="Previous" disabled={!view?.controls.previous} onClick={press("previous")} />
+      <GlyphButton icon="previous" label="Previous" disabled={!view.controls.previous} onClick={press("previous")} />
       <GlyphButton
-        icon={view?.playing ? "pause" : "play"}
-        label={view?.playing ? "Pause" : "Play"}
+        icon={view.playing ? "pause" : "play"}
+        label={view.playing ? "Pause" : "Play"}
         big
         accent
-        disabled={!view?.controls.toggle}
+        disabled={!view.controls.toggle}
         onClick={press("playPause")}
       />
-      <GlyphButton icon="next" label="Next" disabled={!view?.controls.next} onClick={press("next")} />
+      <GlyphButton icon="next" label="Next" disabled={!view.controls.next} onClick={press("next")} />
     </span>
   );
   const bar = length > 0 ? <Scrub at={at} length={length} onSeek={seek} /> : null;
@@ -146,7 +150,7 @@ export function MiniPlayerWidget({ size, core, playing: fixed, level: fixedLevel
           </span>
         </span>
         {bar}
-        <span className="kl-foot kl-centre">{transport}</span>
+        <span className={view ? "kl-foot kl-centre" : "kl-foot"}>{transport}</span>
       </div>
     );
   }
@@ -195,7 +199,7 @@ export function MiniPlayerWidget({ size, core, playing: fixed, level: fixedLevel
         {bar}
         {times}
       </span>
-      <span className="kl-centre">{transport}</span>
+      <span className={view ? "kl-centre" : undefined}>{transport}</span>
       {level ? (
         <span className="kl-foot kl-loudness">
           <Glyph name={volumeIcon(level)} />

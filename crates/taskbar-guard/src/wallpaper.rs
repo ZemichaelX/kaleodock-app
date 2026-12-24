@@ -451,6 +451,18 @@ impl Journal {
         !unnamed && !is_it(last.or(own))
     }
 
+    /// Whether the user picked `file` for every screen that was there at the
+    /// last look, be it the only one.
+    fn on_every(&self, picked: &[Screen], file: &str) -> bool {
+        let has_it = |id: &str| file_of(picked, id).is_some_and(|one| same(one, file));
+        let mut there = self
+            .before
+            .screens
+            .iter()
+            .filter(|one| !self.is_away(&one.id));
+        there.all(|one| has_it(&one.id))
+    }
+
     /// Takes in what Windows shows `now`: `before` is then what the user has
     /// chosen last, which is what goes back. To be called with everything
     /// Windows says, once.
@@ -474,13 +486,22 @@ impl Journal {
         let slides_new = now.slides.is_some() && now.slides != self.before.slides;
         let on_all = now.slides.is_some() || self.stays;
 
-        // What screens that aren't there had is over with the user's newest
-        // choice. One with a Scene's under Spotlight is as good as away.
-        let away = self.away.iter().filter(|away| self.waits() || !away.here);
-        let away: Vec<String> = away.map(|away| away.id.clone()).collect();
-        let is_away = |id: &str| away.iter().any(|away| away == id);
+        // What screens that aren't there had is over with a choice for the
+        // whole desktop, not with a picture on one screen of several. One
+        // with a Scene's under Spotlight was given that as Spotlight ended.
         let new_on_all = on_all && (turned_on || slides_new || picture.is_some());
-        let new = new_on_all || colour.is_some() || picture.is_some();
+        let whole = new_on_all
+            || colour.is_some()
+            || picture
+                .as_deref()
+                .is_some_and(|file| self.on_every(&picked, file));
+        let new = whole || picture.is_some();
+        let over = self
+            .away
+            .iter()
+            .filter(|away| if away.here { self.waits() } else { whole });
+        let over: Vec<String> = over.map(|away| away.id.clone()).collect();
+        let is_over = |id: &str| over.iter().any(|over| over == id);
         if colour.is_some() || new_on_all {
             let settled = || now.screens.iter().find(|one| self.is_settled(one));
             let file = colour
@@ -490,13 +511,21 @@ impl Journal {
             self.owe(file.as_deref(), |_| true);
         }
         if let Some(file) = picture.as_deref().filter(|_| !on_all) {
-            self.owe(Some(file), is_away);
+            self.owe(Some(file), is_over);
         }
         self.look_at_missing(now);
         if new {
-            self.seen.retain(|one| now.has(&one.id));
+            self.seen.retain(|one| now.has(&one.id) || !whole);
             self.others
-                .retain(|one| now.has(&one.id) && !is_away(&one.id));
+                .retain(|one| (now.has(&one.id) || !whole) && !is_over(&one.id));
+        }
+        if !self.away.is_empty() {
+            // Windows may have given one that is back a copy of these.
+            for one in &picked {
+                if self.is_settled(one) {
+                    self.note_other(&one.id, &one.file);
+                }
+            }
         }
         let ours: Vec<bool> = now.screens.iter().map(|one| self.is_ours(one)).collect();
         let known = now.screens.iter().zip(&ours);
@@ -878,6 +907,17 @@ impl<W: Walls> Keeper<W> {
             }
             Kept::Held(_) | Kept::Lost => Ok(Shown::Left),
         }
+    }
+
+    /// What would keep the user's own from being put back after a Scene, with
+    /// none on now. Changes nothing.
+    ///
+    /// # Errors
+    /// Windows didn't say what is up.
+    pub fn trouble(&self) -> io::Result<Option<Trouble>> {
+        let now = self.walls.read()?;
+        let unnamed = || now.unnamed().then_some(Trouble::FileGone);
+        Ok(now.trouble().or_else(unnamed))
     }
 
     /// The Scene's own picture is another one now (its folder turned). It

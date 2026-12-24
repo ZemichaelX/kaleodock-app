@@ -10,6 +10,7 @@ import { useSpots } from "./spots";
 import { useStore } from "./store";
 import { sunOn } from "./sun";
 import { useTick } from "./ticker";
+import { halfFirst } from "./when";
 import type { ZonePlace, ZoneTime } from "./zones";
 import { aheadText, homePlace, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
 import { homeZone } from "../../zone/dates";
@@ -31,11 +32,15 @@ export function lightThere(spot: Spot | undefined, there: ZoneTime, now: number)
 
 /** S's time of a city: "am" and "pm" are small, or "Los Angeles" has no room beside them. */
 function CityTime({ time }: { time: string }) {
-  const [, clock = time, half] = /^(.*\d)\s(\D+)$/u.exec(time) ?? [];
+  const [, first = "", clock = time, last = ""] = /^\u2068?(\P{Nd}*?)\s?(\p{Nd}.*\p{Nd})\s?([^\p{Nd}\u2069]*)\u2069?$/u.exec(time) ?? [];
+  const half = first !== "" ? first : last;
+  const small = half === "" ? null : <span className="kd-w-caption">{half}</span>;
+  const left = halfFirst({ half, before: first !== "" });
   return (
     <span className="kl-time">
+      {left ? small : null}
       <span className="kd-w-display-s">{clock}</span>
-      {half ? <span className="kd-w-caption">{half}</span> : null}
+      {left ? null : small}
     </span>
   );
 }

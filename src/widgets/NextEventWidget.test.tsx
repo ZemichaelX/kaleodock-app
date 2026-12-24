@@ -223,7 +223,7 @@ describe("Next event", () => {
 
   it.each([
     ["notLoaded", /^That link did not load/],
-    ["notReached", /^Calendar not reached\. Check your internet connection/],
+    ["notReached", /^Can’t reach your calendar\. Check your internet connection/],
     ["notSaved", /^Couldn’t save the link\. Try again\.$/],
   ] as const)("says why a link wasn't kept: %s", async (answer, words) => {
     const core = fakeCore(none, null, answer);

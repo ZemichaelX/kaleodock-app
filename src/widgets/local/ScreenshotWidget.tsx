@@ -3,19 +3,20 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { FileEntry, Files, LocalCore } from "./core";
 import { countToday, shotName, sizeText, useFileCopied, useFiles, useShot } from "./files";
 import { Glyph } from "./Glyph";
+import { OpenApp } from "./OpenAppButton";
 import { GlyphButton, Head } from "./parts";
 import { useTick } from "./ticker";
 
 interface ScreenshotWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "files">;
+  core: Core;
   /** For tests and the design shots. */
   files?: Files;
   now?: number;
 }
 
-type Core = Pick<LocalCore, "files">;
+type Core = Pick<LocalCore, "files" | "apps">;
 
 /** Windows' own keys for a picture of the screen, saved in Screenshots. */
 const Keys = ({ said }: { said?: string | undefined }) => (
@@ -53,8 +54,14 @@ export function ScreenshotWidget({ size, calendar, core, files: fixed, now: fixe
     return (
       <div className="kl" data-size={size}>
         <Head icon="scan" title={title} />
-        {files ? <span className="kd-w-label kl-say">{size === "S" ? "None yet. These keys take one:" : "No screenshots yet. These keys take one and save it in your Screenshots folder:"}</span> : null}
-        {files ? <Keys /> : null}
+        {files ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win + PrtScn takes one." : "No screenshots yet. Win + PrtScn takes one and saves it in your Screenshots folder."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="snip" />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }
