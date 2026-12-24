@@ -87,6 +87,7 @@ const USED = {
   file: ["line", [16, 20]],
   monitor: ["line", [16, 20]],
   pin: ["line", [16, 20]],
+  "more-horizontal": ["line", [16, 20]],
   "pin-off": ["line", [16]],
   close: ["line", [16]],
   check: ["line", [16, 20]],
