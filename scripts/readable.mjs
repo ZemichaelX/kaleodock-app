@@ -363,6 +363,12 @@ try {
   await chrome.close();
   await server.close();
 }
-rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+// Chrome's helpers can hold its profile a while after it has closed: a
+// folder left in the temp directory must not cost the verdict.
+try {
+  rmSync(folder, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
+} catch (error) {
+  console.log(`could not remove ${folder}: ${String(error)}`);
+}
 for (const line of wrong) console.error(`::error::${line}`);
 process.exit(wrong.length > 0 ? 1 : 0);
