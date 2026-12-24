@@ -9,7 +9,7 @@ How Kaleo Dock updates itself, and what the owner sets up. Code:
 A build has updates only if both of these are set when it is built. Without
 them nothing goes online and the Settings window doesn't mention updates.
 
-| Repository variable (both are public) | What it is |
+| Variable of the environment `release` (both are public) | What it is |
 |---|---|
 | `KALEO_UPDATE_URL` | The https address of `latest.json` |
 | `KALEO_UPDATE_PUBLIC_KEY` | The public half of the update key |
@@ -33,7 +33,8 @@ placeholders, such as `{{current_version}}`: a build with one has no updates.
    says how to protect it), the secrets
    `TAURI_SIGNING_PRIVATE_KEY` (the content of `kaleo-update.key`) and
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-3. The repository variables above. `KALEO_UPDATE_PUBLIC_KEY` is the content of
+3. The two variables above, in the same environment. Not as the repository's own:
+   test builds would then look for updates too. `KALEO_UPDATE_PUBLIC_KEY` is the content of
    `kaleo-update.key.pub`.
 4. A public https folder for `latest.json` and the installers: the releases of
    ZemichaelX/kaleodock-releases, whose newest is always at

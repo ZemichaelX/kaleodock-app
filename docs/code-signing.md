@@ -48,8 +48,8 @@ verified keeps that door open.
 It is ready and waits for step 5. Until then releases are unsigned, and the
 run's summary says so.
 
-- `.github/workflows/release.yml` runs for a version tag (`v0.2.0`) or by
-  hand. It compiles the programs with no secret in reach, then
+- `.github/workflows/release.yml` runs for a version tag (`v0.2.0`), or by
+  hand once it is on `main` (GitHub offers that button only then). It compiles the programs with no secret in reach, then
   `scripts/release/bundle.mjs` makes the installer.
 - With all four secrets, Tauri's `signCommand` runs
   `scripts/release/sign.mjs` on every program: `kaleo-dock.exe`,
