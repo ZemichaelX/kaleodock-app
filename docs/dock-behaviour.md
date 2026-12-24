@@ -393,7 +393,12 @@ Notes, row by row:
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one
   chosen. Tab moves on, Shift+Tab and the arrows move back and forth,
-  letters and digits filter ("No windows match" when nothing does),
+  typing filters ("No windows match" when nothing does), with what the
+  keys type on the keyboard that is on, so ü, ж and Space too, and with
+  the English letters on them as well (a Russian keyboard finds
+  "Chrome"; `search::fold` compares, as in Start search). A Chinese or
+  Japanese keyboard puts words together in a window of its own, which the
+  switcher can't have: there it filters by the Latin letters.
   Backspace widens the filter, Esc closes it with nothing changed, and
   letting go of Alt brings the chosen window forward. Alt+Tab let go
   within 150 ms shows nothing and switches straight to the previous
