@@ -842,10 +842,28 @@ from what is behind it: that tone was picked for what shows through). Popups hav
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one
-they get. Where its ink would fall under 4.5:1 it takes glass/guard over the
-style's fill: on the dock for what is behind the dock, on the widgets, the
-Island and the toast if any of 8 by 5 cells of the wallpaper needs it, on a
-popup for what is behind that popup.
+they get. Where its ink would fall under 4.5:1 the Island and the toast take
+glass/guard over the style's fill, if any of 8 by 5 cells of the wallpaper
+needs it.
+
+**What can be read decides** (`kaleo_core::glass`, `text_look`). The dock,
+each widget and each popup is judged by its own texts (`glass/texts.rs`,
+written by `scripts/readable.mjs` from the tests' own faces) over what is
+behind it: the desk's tone, then on Auto the other one, then as little
+glass/guard as it takes. Popups read the screen and lie on Windows' blur, so
+each text needs 4.5:1 on every 16 DIP average behind them. The dock and the
+widgets are judged line by line, by how bright the wallpaper in the line's box
+is on the screen, through the glass: the middle must give 4.5:1, and the 5th
+and the 95th percentile 3:1. A line that has that needs no guard. So both the
+dark and the light of fine stripes (blinds, a city's windows, big letters)
+count, and a speck doesn't. In the dock, where a tile can be anywhere, every
+48 by 16 DIP counts as a line. Frost blurs the wallpaper, so it is judged on
+the averages. For that the
+tone thread reads the picture once more at a pixel for every 2 DIP (960 by 540
+on most screens), when the wallpaper, the screen or the style changes, and
+keeps those pixels (1.5 MB). Nothing runs in between. The Settings window can
+be moved over anything, so its cover is as thick as its faintest text needs
+over any grey: Light 62%, Dark 70%.
 
 ## Transparency effects off
 
