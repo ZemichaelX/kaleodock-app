@@ -42,7 +42,8 @@ describe("a name in Arabic or Hebrew in an English app", () => {
   it("loses its end when it is too long, and stays at its side", () => {
     const base = css("src/styles/base.css");
     const runs = /:where\(([^)]+)\) \{ unicode-bidi: plaintext; \}/.exec(base)?.[1] ?? "";
-    const side = /:where\(([^)]+)\) \{ text-align: match-parent; \}/.exec(base)?.[1] ?? "";
+    const side = /:where\(([^)]+)\) \{ text-align: -webkit-match-parent; \}/.exec(base)?.[1] ?? "";
+    // Chromium drops the name without its prefix, and with it the whole rule.
     for (const list of [runs, side]) expect(list.split(", ")).toEqual(expect.arrayContaining(["span", "p", "div", "li", "label"]));
     expect(runs.split(", ")).toEqual(expect.arrayContaining(["input", "textarea"]));
   });

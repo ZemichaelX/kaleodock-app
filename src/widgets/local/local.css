@@ -1223,6 +1223,11 @@ input.kl-amount[class*="kd-w-display"] {
   grid-template-columns: 64px 1fr 60px;
 }
 
+/* "下午10:48", "10:48 ከሰዓት". */
+.kl-zones-m[data-half="wide"] .kl-zone {
+  grid-template-columns: 64px 1fr 72px;
+}
+
 .kl-zones-m .kl-zone > :last-child {
   text-align: end;
   white-space: nowrap;
@@ -1717,6 +1722,12 @@ button.kl-sticky:focus-visible {
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 4px;
   white-space: nowrap;
+}
+
+/* An hour is wider than its block. The last one ends with its block, the
+   others begin with theirs, also in Arabic, where it would grow the other way. */
+.kl-ends > * {
+  width: max-content;
 }
 
 .kl-ends > [data-end] {

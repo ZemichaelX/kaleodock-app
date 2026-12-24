@@ -31,9 +31,10 @@ export function useWords(calendar: CalendarView) {
     const locales = localesOf(calendar.locale);
     const short = dates(locales, { weekday: "short" });
     const long = dates(locales, { weekday: "long" });
+    const hour = hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 });
     return {
       locale: calendar.locale,
-      time: hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
+      time: (date: Date) => apart(hour(date)),
       weekday: (date: Date) => apart(short.format(date)),
       longDay: (date: Date) => apart(long.format(date)),
     };

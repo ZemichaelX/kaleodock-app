@@ -67,7 +67,7 @@ export function eventsOf(view: AgendaView | null): AgendaEvent[] {
       ? []
       : [
           {
-            title: event.title,
+            title: event.title.trim() === "" ? "No title" : event.title,
             startMs: event.startMs,
             endMs: event.endMs ?? event.startMs,
             allDay: event.allDay,
@@ -143,7 +143,7 @@ export function wordsFor(locale: string, hour12: boolean): Words {
   const weekday = dates(localesOf(locale), {
     weekday: "long",
   });
-  return { time, weekday: (date) => apart(weekday.format(date)) };
+  return { time: (date) => apart(time(date)), weekday: (date) => apart(weekday.format(date)) };
 }
 
 /** "Today", "Tomorrow" or the weekday. */

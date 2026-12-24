@@ -233,7 +233,7 @@ pub enum Carry {
 pub fn carry(shelf: &Shelf, path: &str, find: impl Fn(&str) -> Option<Found>) -> Carry {
     if !shelf.holds(path) {
         Carry::NotParked
-    } else if find(path).is_some() {
+    } else if find(path).is_some_and(|found| found != Found::Away) {
         Carry::Yes
     } else {
         Carry::Gone
@@ -266,6 +266,9 @@ pub fn drag_button(swapped: bool) -> MouseButton {
 pub enum Found {
     File(u64),
     Folder,
+    /// Its drive isn't there now: a network drive while the network is
+    /// away, or a stick that was pulled out. The file may well be.
+    Away,
 }
 
 /// Which picture stands for a file where it has no thumbnail.
@@ -277,7 +280,7 @@ pub enum Glyph {
     Zip,
     Image,
     Folder,
-    /// Moved or deleted.
+    /// Moved or deleted, or on a drive that isn't there.
     Missing,
 }
 
@@ -291,7 +294,8 @@ pub struct Item {
     pub name: String,
     /// "4.8 MB", or empty for a folder or a missing file.
     pub size: String,
-    /// "PDF, 4.8 MB, Downloads", or "Moved or deleted".
+    /// "PDF, 4.8 MB, Downloads", "Moved or deleted" or "Drive not
+    /// connected".
     pub detail: String,
     pub glyph: Glyph,
     pub missing: bool,
@@ -403,11 +407,16 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
             let name = name_of(&entry.path).to_owned();
             let from = from_of(&entry.path);
             match find(&entry.path) {
-                None => Item {
+                gone @ (None | Some(Found::Away)) => Item {
                     path: entry.path.clone(),
                     name,
                     size: String::new(),
-                    detail: "Moved or deleted".to_owned(),
+                    detail: if gone.is_some() {
+                        "Drive not connected"
+                    } else {
+                        "Moved or deleted"
+                    }
+                    .to_owned(),
                     glyph: Glyph::Missing,
                     missing: true,
                 },
@@ -713,6 +722,7 @@ mod tests {
         let disk = |path: &str| (path == DECK).then_some(Found::File(1));
         assert_eq!(carry(&shelf, DECK, disk), Carry::Yes);
         assert_eq!(carry(&shelf, SHOT, disk), Carry::Gone);
+        assert_eq!(carry(&shelf, DECK, |_| Some(Found::Away)), Carry::Gone);
         assert_eq!(
             carry(&shelf, ZIP, |_| Some(Found::File(1))),
             Carry::NotParked
@@ -820,6 +830,11 @@ mod tests {
         assert_eq!(empty.count, "No files");
         assert_eq!(empty.total, "");
         assert_eq!(empty.summary, "");
+        // KD-175: on a drive that is away it isn't deleted, but can't be used.
+        let away = view(&shelf(&[DECK, ZIP]), |_| Some(Found::Away));
+        assert!(away.items.iter().all(|item| item.missing));
+        assert_eq!(away.items[0].detail, "Drive not connected");
+        assert_eq!(away.summary, "2 missing");
         let one = view(&shelf(&[r"C:\Users\Ada\Projects"]), |_| Some(Found::Folder));
         assert_eq!(one.count, "1 file");
         assert_eq!(one.items[0].detail, "Folder, Ada");
