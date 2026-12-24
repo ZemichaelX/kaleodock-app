@@ -113,6 +113,20 @@ describe("setting OBS up", () => {
     expect(await screen.findByText("OBS has a new password. Set it up again.")).toBeTruthy();
   });
 
+  it("doesn't bring its form back when another widget forgets OBS", async () => {
+    const { core, takeKeyboard, changed } = fake(undefined, { state: "out", failure: null });
+    draw("bitrate", "L", core);
+    fireEvent.click(await screen.findByRole("button", { name: "Set up OBS" }));
+    expect(takeKeyboard).toHaveBeenCalledTimes(1);
+    changed({ state: "in" });
+    expect(screen.queryByLabelText("WebSocket server password")).toBeNull();
+    changed({ state: "out", failure: null });
+    expect(screen.getByRole("button", { name: "Set up OBS" })).toBeTruthy();
+    expect(screen.queryByLabelText("WebSocket server password")).toBeNull();
+    // The user may be typing in another app by now.
+    expect(takeKeyboard).toHaveBeenCalledTimes(1);
+  });
+
   it("forgets OBS from the card behind the heading", async () => {
     const { core, obs } = fake();
     draw("droppedFrames", "M", core);
@@ -182,6 +196,11 @@ describe("the widgets", () => {
     cleanup();
     draw("liveTimer", "L", fake(reading({ ...status, longestMs })).core);
     expect((await screen.findByText(/^Started/)).textContent).not.toContain("Longest");
+  });
+
+  it("says when the longest one can't be read (KD-092)", async () => {
+    draw("liveTimer", "L", fake(reading({ ...status, longestMs: null })).core);
+    expect(await screen.findByText(/Longest one can't be read\.$/)).toBeTruthy();
   });
 
   it("pauses, and says so when OBS can't", async () => {

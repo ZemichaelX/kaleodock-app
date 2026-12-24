@@ -19,10 +19,22 @@
   border-radius: var(--kd-dock-radius);
 }
 
-/* On a side edge the dock's groups (apps, then the tray) stack down the
-   screen. */
+/* On a side edge (Figma "Dock vertical" 475:28721) the dock's groups stack
+   down the screen, 10 px in from both ends, and its corners are 30 px at M,
+   in step with its depth at S and L (the core's shadow and hit parts use
+   the same). */
 .dock-band:is([data-edge="left"], [data-edge="right"]) .dock {
   flex-direction: column;
+  padding: 10px 0;
+  border-radius: 30px;
+}
+
+.dock-band[data-size="s"]:is([data-edge="left"], [data-edge="right"]) .dock {
+  border-radius: 23px;
+}
+
+.dock-band[data-size="l"]:is([data-edge="left"], [data-edge="right"]) .dock {
+  border-radius: 37px;
 }
 
 /* Lights up for a moment when the dock is launched again (usePulse). */
