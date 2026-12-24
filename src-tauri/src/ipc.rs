@@ -7126,10 +7126,25 @@ fn off_ipc_callback(work: impl FnOnce() + Send + 'static) {
     drop(tauri::async_runtime::spawn_blocking(work));
 }
 
-pub fn builder() -> Builder<tauri::Wry> {
+/// The commands and events with every type they carry, for the bindings.
+/// The app itself never makes it: the types of all commands are most of a
+/// megabyte, held through the whole start.
+#[cfg(test)]
+fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(commands())
         .events(events())
+}
+
+/// Runs the commands the UI calls: all of [`commands`], without their types.
+pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    let commands = commands().0;
+    move |invoke| commands(invoke)
+}
+
+/// The app's events, to mount as it starts.
+pub fn event_mounts() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new().events(events())
 }
 
 /// Every command the UI can call.
@@ -7698,6 +7713,61 @@ mod tests {
             committed.replace("\r\n", "\n") == fresh.replace("\r\n", "\n"),
             "src/ipc/bindings.ts is out of date: run `pnpm ipc`"
         );
+        Ok(())
+    }
+
+    /// Hands over what the bindings are made from, in place of a file.
+    struct Named<'a>(&'a mut Vec<String>);
+
+    impl tauri_specta::LanguageExt for Named<'_> {
+        type Error = std::io::Error;
+
+        fn export(
+            self,
+            known: &tauri_specta::BuilderConfiguration,
+            _: &std::path::Path,
+        ) -> Result<(), Self::Error> {
+            assert!(known.command_accessor_names.is_empty(), "a renamed command");
+            self.0.extend(
+                known
+                    .commands
+                    .iter()
+                    .map(|command| command.name().to_owned()),
+            );
+            Ok(())
+        }
+    }
+
+    /// The app runs its commands by `handler`, which never sees the types
+    /// the bindings are made from. Both come from the one list, every name
+    /// of it is in the bindings, and none is there twice (`builder` says so
+    /// by a panic, which only this test hears).
+    #[test]
+    fn the_app_runs_every_command_the_bindings_name() -> Result<(), Box<dyn std::error::Error>> {
+        let mut bound = Vec::new();
+        builder().export(Named(&mut bound), "")?;
+        let ipc = include_str!("ipc.rs").replace("\r\n", "\n");
+        let ipc = ipc.split("\nmod tests {").next().unwrap_or_default();
+        let lists: Vec<&str> = ipc.split("collect_commands![").skip(1).collect();
+        let [list] = lists.as_slice() else {
+            return Err("there is one list of commands".into());
+        };
+        let mut listed: Vec<String> = list[..list.find("\n    ]").unwrap_or(0)]
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("//"))
+            .filter_map(|line| line.trim_end_matches(',').split("::<").next())
+            .filter_map(|path| path.rsplit("::").next().map(str::to_owned))
+            .collect();
+        bound.sort();
+        listed.sort();
+        assert!(!listed.is_empty());
+        assert_eq!(listed, bound);
+        assert!(body(ipc, "pub fn handler(").contains("commands().0"));
+        assert!(!ipc.contains("generate_handler!"));
+        let app = include_str!("app.rs").replace("\r\n", "\n");
+        assert_eq!(app.matches(".invoke_handler(").count(), 1);
+        assert!(app.contains(".invoke_handler(ipc::handler())"));
         Ok(())
     }
 

@@ -666,7 +666,7 @@ fn build_and_run(
     instance: InstanceLock,
     signals: Option<Signals>,
 ) -> tauri::Result<()> {
-    let ipc = ipc::builder();
+    let events = ipc::event_mounts();
     let setup_taskbar = Arc::clone(taskbar);
     let exit_taskbar = Arc::clone(taskbar);
 
@@ -678,7 +678,7 @@ fn build_and_run(
         // Nothing here reads device events.
         .device_event_filter(tauri::DeviceEventFilter::Always)
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(ipc.invoke_handler())
+        .invoke_handler(ipc::handler())
         .manage(ipc::PlacementState::default())
         .manage(crate::memory::MemoryState::default())
         .on_window_event(|window, event| {
@@ -700,7 +700,7 @@ fn build_and_run(
             startup::mark("tauri_setup");
             #[cfg(windows)]
             log_raw_input();
-            ipc.mount_events(app);
+            events.mount_events(app);
             if crate::license::start(app.handle()) {
                 // No dock in this run, so the taskbar is never hidden: the
                 // start is over as far as the watchdog goes.
