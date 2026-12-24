@@ -209,6 +209,14 @@ export const commands = {
 	showPrivacyFlyout: (anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_privacy_flyout", { anchor }, options),
 	/**  A click on the dots: Windows' own privacy settings. */
 	privacyOpenSettings: (options?: InvokeOptions) => __TAURI_INVOKE<void>("privacy_open_settings", undefined, options),
+	/**
+	 *  Whether the tray has the "Windows taskbar" tile: where the dock can't
+	 *  show other apps' tray icons (Windows 10), the pointer on it holds the
+	 *  Windows taskbar up (`crate::windows_tray`).
+	 */
+	windowsTrayNeeded: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("windows_tray_needed", undefined, options),
+	/**  The pointer came onto the "Windows taskbar" tile (`on`) or left it. */
+	windowsTrayPointer: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_pointer", { on }, options),
 	/**  The layouts now, for a page that loads. */
 	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
 	/**

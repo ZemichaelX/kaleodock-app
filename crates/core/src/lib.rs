@@ -62,6 +62,7 @@ pub mod shortcuts;
 pub mod starting;
 pub mod taskband;
 pub mod taskbar;
+pub mod taskbar_hold;
 pub mod tokens;
 pub mod tone;
 pub mod tracker;
