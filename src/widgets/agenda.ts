@@ -38,8 +38,8 @@ export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   // Without a connection nobody can say whether the link is good.
   if (answer === "notReached")
     return size === "S"
-      ? "Not reached. Check your internet connection."
-      : "Calendar not reached. Check your internet connection and this PC’s clock.";
+      ? "Can’t reach it. Check your internet connection."
+      : "Can’t reach your calendar. Check your internet connection and this PC’s clock.";
   return size === "S"
     ? "That link did not load. Use the secret address that ends in .ics."
     : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";

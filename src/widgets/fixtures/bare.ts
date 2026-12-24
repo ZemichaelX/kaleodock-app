@@ -30,7 +30,7 @@ const online: WidgetsCore["online"] = {
   meetings: { ...quietOnlineCore.meetings, read: yes(agenda), connect: yes("notLoaded"), paste: yes(null), remove: yes(undefined) },
   history: { ...quietOnlineCore.history, day: offline, backOnline: yes(undefined) },
   latency: { trend: offline, find: yes({ result: "offline" }), backOnline: yes(undefined) },
-  weather: { ...quietOnlineCore.weather, read: offline, search: yes([]) },
+  weather: { ...quietOnlineCore.weather, read: offline, search: sampleCore.local.searchCities },
   vercel: { ...quietOnlineCore.vercel, account: out, sites: offline, deploys: offline },
   netlify: { ...quietOnlineCore.netlify, account: out, sites: offline, deploys: offline },
 };
@@ -126,7 +126,7 @@ export const bareCore: WidgetsCore = {
   },
   recycleBin: { ...sampleCore.recycleBin, read: yes({ bytes: 0, items: 0, oldestMs: null, latest: [] }) },
   nowPlaying: { ...sampleCore.nowPlaying, read: yes(null), apps: { list: yes(apps), open: nothing } },
-  weather: { ...sampleCore.weather, read: offline },
+  weather: { ...sampleCore.weather, read: offline, search: known.searchCities },
   agenda: { ...sampleCore.agenda, read: yes(agenda) },
   online,
   local,
@@ -134,5 +134,8 @@ export const bareCore: WidgetsCore = {
 
 export const bareDock = (kind: WidgetKind, calendar: WidgetsView["calendar"]): DockWidgetsCore => {
   const { readMemory, readCpu, readBattery, keepAwake, recycleBin, nowPlaying, weather } = bareCore;
-  return { ...sampleDock(kind, calendar), readMemory, readCpu, readBattery, keepAwake, recycleBin, nowPlaying, weather, local, online };
+  const dock = sampleDock(kind, calendar);
+  // Not a preview's id: those have a city and made-up picks.
+  const getWidgets = () => dock.getWidgets().then((view) => view && { ...view, items: view.items.map((item) => ({ ...item, id: 1 })), dock: [1] });
+  return { ...dock, getWidgets, readMemory, readCpu, readBattery, keepAwake, recycleBin, nowPlaying, weather, local, online };
 };

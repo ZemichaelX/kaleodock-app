@@ -6,7 +6,7 @@ import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { apart } from "../apart";
-import { Picker, noWeather, useWeather } from "../WeatherWidget";
+import { NO_CITY, Picker, SetCity, noWeather, useWeather } from "../WeatherWidget";
 import type { WeatherCore } from "../WeatherWidget";
 import { current, hourFormatter } from "../weather";
 import type { Place } from "../weather";
@@ -75,7 +75,7 @@ export function Forecast({
   iconSize?: IconSize;
   children: (ready: Ready) => ReactNode;
 }) {
-  const [place, pick] = usePlace(id);
+  const [place, pick] = usePlace(id, core.search);
   const [picking, setPicking] = useState(false);
   const reading = useWeather(core, place);
   const now = useMinute(fixed);
@@ -95,6 +95,34 @@ export function Forecast({
           }}
         />
       </div>
+    );
+  }
+  if (!place) {
+    return (
+      <Quiet
+        size={size}
+        head={
+          <Head
+            mark={<Icon name={icon} size={iconSize} />}
+            label={name}
+            opens="Set your city"
+            onOpen={() => {
+              setPicking(true);
+            }}
+          />
+        }
+        foot={
+          place === null ? (
+            <SetCity
+              onClick={() => {
+                setPicking(true);
+              }}
+            />
+          ) : null
+        }
+      >
+        {place === null ? NO_CITY : noWeather(null)}
+      </Quiet>
     );
   }
   const head = (extra?: ReactNode) => (

@@ -1793,8 +1793,8 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'focus'; size = 'L'; x = 564; y = 24 }
             )
         }
-        # Weather: New York from MET Norway, live; on light 100% L's city
-        # search finds Nairobi and M then shows it.
+        # Weather: New York (the run's time zone) from MET Norway, live; on
+        # light 100% M's city search finds Nairobi, and M then shows it.
         [pscustomobject]@{
             Shot = 'k-weather'
             Names = @('Weather widget')
@@ -3676,6 +3676,11 @@ Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
+# The weather starts in the city the PC's time zone is named after. The
+# runner is in UTC, which names none: New York's.
+$zoneWas = "$(tzutil /g)".Trim()
+tzutil /s 'Eastern Standard Time'
+if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
 $logStart = Get-LogLength
 # The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
 # rolls over more than once: the popups' looks are gathered after every
@@ -3916,6 +3921,7 @@ try {
     Set-TextSize 100
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
+    tzutil /s $zoneWas
     Set-Tone 'light'
     Start-Sleep -Seconds 2
     Assert (Test-TaskbarVisible) 'the taskbar is back'

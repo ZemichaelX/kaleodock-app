@@ -97,7 +97,7 @@ describe("the widgets", () => {
 
   it.each(EVERY)("%s at %s says what is wrong when there are no rates yet", async (kind, size) => {
     draw(kind, size, fake({ ...reading, value: null, health: "offline" }));
-    expect(await screen.findByText("The ECB not reached. Trying again soon.")).toBeTruthy();
+    expect(await screen.findByText("Can’t reach the ECB. Trying again soon.")).toBeTruthy();
     cleanup();
     draw(kind, size, fake({ ...reading, value: null, health: "limited" }));
     expect(await screen.findByText("The ECB asked us to slow down. Trying again later.")).toBeTruthy();

@@ -213,14 +213,15 @@ export function isPlace(value: unknown): value is Place {
   );
 }
 
-export function loadPlace(id: number): Place {
+/** The city picked for a Weather widget, or null. */
+export function loadPlace(id: number): Place | null {
   try {
     const parsed: unknown = JSON.parse(
       window.localStorage.getItem(KEY + String(id)) ?? "null",
     );
-    return isPlace(parsed) ? parsed : NEW_YORK;
+    return isPlace(parsed) ? parsed : null;
   } catch {
-    return NEW_YORK;
+    return null;
   }
 }
 

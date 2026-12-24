@@ -103,13 +103,14 @@ export function Tabs<T extends string>({
 }
 
 /** A widget with only words in it: its first reading is on the way, or didn't come. */
-export function Quiet({ size, head, children }: { size: WidgetSize; head: ReactNode; children: ReactNode }) {
+export function Quiet({ size, head, foot, children }: { size: WidgetSize; head: ReactNode; foot?: ReactNode; children: ReactNode }) {
   return (
     <div className="kd-on" data-size={size}>
       {head}
       <span className="kd-w-label kd-on-wrap" role="status">
         {children}
       </span>
+      {foot}
     </div>
   );
 }

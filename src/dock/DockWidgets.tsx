@@ -30,10 +30,11 @@ import { useReading } from "../widgets/useReading";
 
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
 const either = (a: boolean, b: boolean): boolean => a || b;
-import { degrees, current, loadPlace, sky } from "../widgets/weather";
+import { degrees, current, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
 import { nameOf } from "../widgets/names";
 import { isOnline } from "../widgets/online/kinds";
+import { NO_PLACE, usePlace } from "../widgets/online/usePlace";
 import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
 import { anchorOf } from "./anchor";
@@ -328,10 +329,10 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
 }
 
 function WeatherTile({ id, core, now: fixedNow }: KindProps) {
-  const place = useMemo(() => loadPlace(id), [id]);
+  const [place] = usePlace(id, core.local.searchCities);
   const reading = useWeather(core.weather, place);
   const now = useMinute(fixedNow);
-  const say = told(reading, now);
+  const say = place === null ? NO_PLACE : told(reading, now);
   const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const look = hour ? sky(hour.symbol) : null;
@@ -344,15 +345,17 @@ function WeatherTile({ id, core, now: fixedNow }: KindProps) {
       id={id}
       core={core}
       label={labelled(
-        hour && look
-          ? `${place.name} ${shown}, ${look.words}`
-          : `Weather in ${place.name}`,
+        !place
+          ? "Weather"
+          : hour && look
+            ? `${place.name} ${shown}, ${look.words}`
+            : `Weather in ${place.name}`,
         say,
       )}
     >
       <Icon name={look?.icon ?? "cloud"} />
       {shown && <Figure value={shown.replace("°", "")} unit="°" />}
-      {!shown && say && <Small forms={[say.short]} />}
+      {!shown && say && <Small forms={[say.short, say.small ?? say.short]} />}
       {say && <span className="dock-w-label">{say.short}</span>}
     </Tile>
   );
