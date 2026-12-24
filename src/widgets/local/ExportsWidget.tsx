@@ -264,8 +264,8 @@ export function ExportsWidget({ size, calendar, core, exports: fixed, folders, u
         {done ? (
           <span className="kl-foot kl-stack kl-gap-8 kl-export-s">
             <span className="kd-w-label kl-ago kl-most" title={one.name}>
-              <span className="kl-cut">{one.name}</span>
-              <span>{`, ${timeText(calendar, one.ended)}`}</span>
+              <span className="kl-cut">{`${one.name},`}</span>
+              <span>{` ${timeText(calendar, one.ended)}`}</span>
             </span>
             {open(one.id)}
           </span>

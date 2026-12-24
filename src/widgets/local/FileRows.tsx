@@ -33,8 +33,8 @@ export function FileRow({ file, name, words, rest, tile, does = "Open", onPress,
         <span className="kl-stack kl-gap-0">
           <span className={`${tile ? "kd-w-title" : "kd-w-label"} kl-ink kl-cut`}>{name}</span>
           <span className="kd-w-caption kl-ago kl-most">
-            <span className="kl-cut">{words}</span>
-            {rest === undefined ? null : <span>{`, ${rest}`}</span>}
+            <span className="kl-cut">{rest === undefined ? words : `${words},`}</span>
+            {rest === undefined ? null : <span>{` ${rest}`}</span>}
           </span>
         </span>
       </button>

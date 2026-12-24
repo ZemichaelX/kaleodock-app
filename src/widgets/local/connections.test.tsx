@@ -372,6 +372,16 @@ describe("Controller battery", () => {
     expect(text()).toContain("About 9h left");
   });
 
+  it("keeps a long word and the last minutes clear of the small ring", () => {
+    const { container } = render(<ControllerWidget size="M" core={coreWith()} devices={{ devices: [], pads: [0] }} />);
+    expect(container.querySelector(".kl-ring-value")?.textContent).toBe("Empty");
+    expect(container.querySelector(".kl-ring-value")?.hasAttribute("data-long")).toBe(true);
+    cleanup();
+    render(<ControllerWidget size="M" core={coreWith()} devices={of({ ...PAD, battery: 12, minutes: 40 })} />);
+    expect(text()).toContain("40 min");
+    expect(text()).not.toContain("about 40 min");
+  });
+
   it("warns about the one that is low", () => {
     render(<ControllerWidget size="L" core={coreWith()} devices={of(PAD, device(10, "Racing wheel", "controller", { battery: 20 }))} />);
     expect(text()).toContain("2 connected");

@@ -1753,6 +1753,12 @@ button.kl-sticky:focus-visible {
   background: var(--kd-accent-mark);
 }
 
+/* The chips stand 8 under the words, which stand 4 apart. */
+.kl-sleep-m .kl-actions,
+.kl-session-m .kl-chip-button {
+  margin-block-start: 4px;
+}
+
 .kl-breath-press {
   align-self: flex-start;
   border-radius: 50%;
@@ -2918,6 +2924,11 @@ button.kl-swatch:focus-visible {
   flex: none;
 }
 
+.kl-quote-mark.kl-accent > .kd-icon {
+  width: 28px;
+  height: 28px;
+}
+
 .kl-quote-text {
   font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)
     var(--kd-type-text-title-family);
@@ -3304,6 +3315,7 @@ button.kl-swatch:focus-visible {
 .kl-ago {
   display: flex;
   min-width: 0;
+  max-width: 100%;
 }
 
 .kl-ago > :last-child:not(:first-child) {
@@ -3388,11 +3400,7 @@ button.kl-swatch:focus-visible {
   min-height: 32px;
 }
 
-.kl.kl-library {
-  gap: 12px;
-}
-
-.kl-library > .kl-between > .kd-ibtn {
+.kl-library > .kl-body > .kl-between > .kd-ibtn {
   flex: none;
 }
 
@@ -3411,15 +3419,8 @@ button.kl-swatch:focus-visible {
   height: 30px;
 }
 
-.kl.kl-session {
-  gap: 8px;
-}
-
-.kl-session[data-size="L"] {
-  gap: 12px;
-}
-
-.kl-session-m {
+.kl-session-m,
+.kl-sleep-m > .kl-beside {
   flex: 1 0 0;
 }
 
@@ -3427,6 +3428,7 @@ button.kl-swatch:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
+  gap: 4px;
 }
 
 .kl-session-wells {

@@ -7,7 +7,7 @@ import "../styles.css";
 import "./tiles.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
-export function Head({ icon, title, big, children }: { icon: GlyphName; title: string; big?: boolean; children?: ReactNode }) {
+export function Head({ icon, title, big, children }: { icon: GlyphName; title: ReactNode; big?: boolean; children?: ReactNode }) {
   return (
     <span className="kl-head">
       <span className="kl-title kd-w-label">
@@ -325,7 +325,7 @@ export function Row({ word, value, hint }: { word: string; value: string; hint?:
 }
 
 /** A line over the time up to now, in a box 100 wide and `height` tall; `second` is a quieter one. */
-export function Chart({ line, area, second, height, from }: { line: string; area: string; second?: string; height: number; from: string }) {
+export function Chart({ line, area, second, height, from }: { line: string; area: string; second?: string; height: number; from?: string }) {
   return (
     <span className="kl-stack kl-trace">
       <svg className="kd-spark" viewBox={`0 0 100 ${String(height)}`} preserveAspectRatio="none" height={height} aria-hidden="true">
@@ -333,10 +333,12 @@ export function Chart({ line, area, second, height, from }: { line: string; area
         {second ? <path d={second} className="kl-trace-up" vectorEffect="non-scaling-stroke" /> : null}
         <path d={line} className="kd-spark-line" vectorEffect="non-scaling-stroke" />
       </svg>
-      <span className="kl-between kl-fill kd-w-caption">
-        <span>{from}</span>
-        <span>Now</span>
-      </span>
+      {from === undefined ? null : (
+        <span className="kl-between kl-fill kd-w-caption">
+          <span>{from}</span>
+          <span>Now</span>
+        </span>
+      )}
     </span>
   );
 }
@@ -427,11 +429,11 @@ export function Facts({ facts }: { facts: readonly { word: string; figure: strin
 }
 
 /** A big figure with its words beside it. */
-export function Hero({ figure, words, look = "display-l" }: { figure: string; words: string; look?: "display-l" | "display-xl" }) {
+export function Hero({ figure, words, look = "display-l", tight }: { figure: string; words: string; look?: "display-l" | "display-xl"; tight?: boolean }) {
   return (
     <span className="kl-time">
       <span className={`kd-w-${look} kl-digits`}>{figure}</span>
-      <span className="kd-w-title kl-quiet">{words}</span>
+      <span className={tight ? "kd-w-label" : "kd-w-title kl-quiet"}>{words}</span>
     </span>
   );
 }
