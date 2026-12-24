@@ -87,9 +87,12 @@ Nothing tells Kaleo when a parked file is moved or deleted, and it does not watc
 `shelf.json` is read once at start-up.
 
 - Not there: an empty shelf.
-- There, and it can't be read just now (in use, no access, a slow drive): it is tried again every half second for three seconds, off the UI thread. What is parked meanwhile is kept in memory and joined to it when it is read. Nothing is written meanwhile.
-- Read, and not a shelf this build knows (damaged, or from another version), or still unreadable after the tries: it is moved to `shelf.set-aside-<time>.json` beside it, and the shelf starts empty.
-- If it can be neither read nor set aside, nothing is saved while the dock runs, so the file stays as it is. The shelf then says so in one line, "Files you add now won't be kept after a restart.", on M, L and the flyout; S has room for the count only, so there it is the face's name for a screen reader and its tooltip. On M the line takes the room of the second row of files. The view carries it as `notKept`. During the three seconds of tries nothing is said: what is parked then is joined to the list and kept.
+- There, and it can't be read just now (in use, no access, a slow drive): it is tried again for three seconds, off the UI thread (`crates/core/src/patient.rs`). What is parked meanwhile is kept in memory and joined to it when it is read. Nothing is written meanwhile.
+- Still held after the three seconds: it is left alone for this run (KD-131). Nothing is written over it, and it keeps its name, so the next start reads it again. Before, it was renamed after three seconds and never read again, and the files parked in it were gone from the shelf for good. The shelf starts empty for this run and says so in one line, "Files you add now won't be kept after a restart.", on M, L and the flyout; S has room for the count only, so there it is the face's name for a screen reader and its tooltip. On M the line takes the room of the second row of files. The view carries it as `notKept`. During the three seconds of tries nothing is said: what is parked then is joined to the list and kept.
+- Read, and not a shelf this build knows (damaged, or from a newer version): the shelf starts empty, and the file stays as it is until something is parked. Before that save writes a new file, the old one is kept beside it as a copy, `shelf.damaged-<time>.json`. If the copy can't be made, nothing is written and the line above shows.
+- A save writes the whole shelf beside its file, flushes it to the disk and swaps it in, the same write as the settings', so a crash or a power cut leaves the old file or the new one, never half of one. A save that fails shows the same line until one works.
+
+The rule is the one the Island's and Smart moments' files follow (`crates/core/src/kept.rs`, docs/kept-choices.md); `kaleo_core::shelf::open` applies it to the shelf.
 
 ## The flyout in the dock's panel: height and keyboard
 

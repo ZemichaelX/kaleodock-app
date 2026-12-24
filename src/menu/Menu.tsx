@@ -3,7 +3,7 @@ import type { KeyboardEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import { lookAttributes } from "../design/look";
-import type { MenuApp, MenuCore, MenuIcon, MenuItem, MenuSection, MenuView } from "../ipc/core";
+import type { MenuApp, MenuCore, MenuIcon, MenuItem, MenuSection, MenuView, MenuWidget } from "../ipc/core";
 import "./Menu.css";
 
 /**
@@ -140,6 +140,7 @@ export function Menu({ core }: MenuProps) {
     void core.choose(menu.seq, id);
   };
   const apps = new Map(menu.apps.map((app) => [app.id, app]));
+  const widgets = new Map(menu.widgets.map((widget) => [widget.id, widget]));
   return (
     <div
       ref={card}
@@ -164,7 +165,7 @@ export function Menu({ core }: MenuProps) {
             return (
               <div className="menu-part" key={key}>
                 {divider}
-                <Part section={block.section} apps={apps} choose={choose} />
+                <Part section={block.section} apps={apps} widgets={widgets} choose={choose} />
               </div>
             );
           }
@@ -173,7 +174,7 @@ export function Menu({ core }: MenuProps) {
               {divider}
               <div className="menu-scroll">
                 {block.sections.map((section, at) => (
-                  <Part key={String(at)} section={section} apps={apps} choose={choose} />
+                  <Part key={String(at)} section={section} apps={apps} widgets={widgets} choose={choose} />
                 ))}
               </div>
             </div>
@@ -188,16 +189,20 @@ interface PartProps {
   section: MenuSection;
   /** The app of each row that stands for one ("More apps"). */
   apps: ReadonlyMap<number, MenuApp>;
+  /** The widget of each row that stands for one ("+3"). */
+  widgets: ReadonlyMap<number, MenuWidget>;
   choose: (id: number | null) => void;
 }
 
 /** One part of a menu: its heading, if it has one, and its rows. */
-function Part({ section, apps, choose }: PartProps) {
+function Part({ section, apps, widgets, choose }: PartProps) {
   return (
     <div role="group" aria-label={section.heading ?? undefined}>
       {section.heading && <div className="menu-heading">{section.heading}</div>}
       {section.items.map((item) => {
         const app = apps.get(item.id);
+        const widget = widgets.get(item.id);
+        if (widget) return <WidgetRow key={item.id} widget={widget} name={item.label} choose={choose} />;
         return app ? (
           <AppRow key={item.id} app={app} name={item.label} choose={choose} />
         ) : (
@@ -286,6 +291,41 @@ function AppRow({ app, name, choose }: AppRowProps) {
           aria-hidden="true"
         />
       )}
+    </button>
+  );
+}
+
+/**
+ * A widget without room in the dock: its icon, its name and what its tile
+ * says. A right-click or the menu key opens the widget's own menu.
+ */
+function WidgetRow({ widget, name, choose }: { widget: MenuWidget; name: string; choose: (id: number | null) => void }) {
+  // In the row's ink, but for a logo that has colours of its own.
+  const inked = widget.icon.includes("currentColor");
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      className="menu-row"
+      aria-label={widget.value ? `${name}, ${widget.value}` : name}
+      onClick={() => {
+        choose(widget.id);
+      }}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        choose(widget.menu);
+      }}
+      onPointerMove={(event) => {
+        if (document.activeElement !== event.currentTarget) event.currentTarget.focus();
+      }}
+    >
+      {inked ? (
+        <span className="menu-icon menu-mask" style={{ maskImage: `url("${widget.icon}")` }} aria-hidden="true" />
+      ) : (
+        <img className="menu-icon" src={widget.icon} alt="" draggable={false} />
+      )}
+      <span className="menu-label menu-name">{name}</span>
+      <span className="menu-label menu-value">{widget.value}</span>
     </button>
   );
 }

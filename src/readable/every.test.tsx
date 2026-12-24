@@ -26,8 +26,6 @@ const FIRST: Record<Exclude<WidgetKind, LocalKind | OnlineKind>, true> = {
   weather: true,
   weekNumber: true,
 };
-/** The clock, the battery and the bin are the dock's own already. */
-const NO_TILE = new Set<WidgetKind>(["analogClock", "battery", "date", "keepAwake", "nextEvent", "recycleBin", "weekNumber"]);
 const KINDS = [FIRST, LOCAL, ONLINE_NAMES].flatMap(Object.keys) as WidgetKind[];
 
 afterEach(() => {
@@ -37,7 +35,7 @@ afterEach(() => {
 
 /**
  * The faces scripts/readable.mjs needs from every widget, whatever its own
- * tests draw: all sizes, and the tile of one that has one.
+ * tests draw: all sizes, and its tile.
  */
 describe("every widget", () => {
   it.each(KINDS)("%s draws at every size and in the dock", async (kind) => {
@@ -53,7 +51,6 @@ describe("every widget", () => {
       unmount();
     }
     const { container } = render(<DockWidgets core={sampleDock(kind, calendar)} />);
-    if (NO_TILE.has(kind)) return;
     await waitFor(() => {
       const tile = container.querySelector(".tile");
       expect(tile?.childElementCount).toBeGreaterThan(0);

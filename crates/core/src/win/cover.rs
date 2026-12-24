@@ -283,10 +283,26 @@ fn follow(state: &mut State, target: Option<HWND>) -> bool {
 /// doesn't: widgets that stop in plain sight are worse than some drawing
 /// nobody sees.
 fn covers(hwnd: HWND, area: Rect) -> bool {
-    frame_bounds(hwnd).is_some_and(|frame| hides(frame, area))
-        && apps::is_open_app_window(hwnd)
+    frame_bounds(hwnd).is_some_and(|frame| hides(frame, area)) && is_solid(hwnd)
+}
+
+/// Whether nothing behind `hwnd` can be seen through it.
+fn is_solid(hwnd: HWND) -> bool {
+    apps::is_open_app_window(hwnd)
         && !seen_through(&looks(hwnd))
         && (!is_topmost(hwnd) || game_has_the_screen())
+}
+
+/// The frames of the windows on screen that hide what is behind them, in
+/// physical pixels: which widgets F6 passes over.
+#[must_use]
+pub fn solid_frames() -> Vec<Rect> {
+    apps::top_level_windows()
+        .into_iter()
+        .map(|handle| HWND(handle as *mut core::ffi::c_void))
+        .filter(|hwnd| is_solid(*hwnd))
+        .filter_map(frame_bounds)
+        .collect()
 }
 
 /// How Windows blends `hwnd` with what is under it.

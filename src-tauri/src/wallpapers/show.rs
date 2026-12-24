@@ -129,8 +129,7 @@ pub fn scene(scene: Scene) {
 /// Puts the user's own back as the app ends, and waits for it at most
 /// `within`. The watchdog looks again after the app.
 pub fn put_back(within: Duration) {
-    // A Scene that still waits for its turn no longer comes up.
-    ENDED.store(true, Ordering::SeqCst);
+    ending();
     if !owes(&journal_dir()) {
         return;
     }
@@ -139,6 +138,12 @@ pub fn put_back(within: Duration) {
     if wait.recv_timeout(within).is_err() {
         warn!("wallpapers: not back in time; the watchdog does it");
     }
+}
+
+/// The app is ending: a Scene that still waits for its turn no longer
+/// comes up. A quit says so at once; the put-back comes after the taskbar.
+pub fn ending() {
+    ENDED.store(true, Ordering::SeqCst);
 }
 
 /// An ended run may have left a Scene's, and no Scene is on.
@@ -276,7 +281,7 @@ fn in_scene(keeper: &Walls) {
         return;
     };
     let sound = sound(on);
-    let (file, ask_first, unread) = {
+    let (file, may, asked, unread) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {
             return;
@@ -297,7 +302,7 @@ fn in_scene(keeper: &Walls) {
         let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
             .then(|| run.desk.up(run.on))
             .flatten();
-        (file, may == InScenes::Ask, unread)
+        (file, may, run.desk.settings().asked, unread)
     };
     FOLDER_UNREAD.store(unread, Ordering::SeqCst);
     if unread {
@@ -312,7 +317,11 @@ fn in_scene(keeper: &Walls) {
         turned(keeper);
         return;
     };
-    let shown = keeper.scene(&file, !ask_first);
+    let shown = if may == InScenes::Ask && asked {
+        keeper.scene_unanswered(&file)
+    } else {
+        keeper.scene(&file, may != InScenes::Ask)
+    };
     match &shown {
         Ok(shown) => info!(?shown, "wallpapers: a Scene's"),
         Err(err) => warn!(%err, "wallpapers: a Scene's is not up"),

@@ -90,12 +90,14 @@ function Send-SceneKey([int]$Number) {
     [KaleoCi.WallKeys]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
 }
 
-# What Windows shows, in a word: one of the user's, a Scene's, or its path.
+# What Windows shows, in a word: a Scene's, or its path.
 function Get-Up {
     $slides = [KaleoCi.Walls]::Slides()
     if ($slides) { return "slides $slides" }
     $file = [KaleoCi.Walls]::File()
-    if ((Split-Path $file -Leaf -ErrorAction SilentlyContinue) -match '^(\w+)-01-test-1-\d+x\d+\.jpg$') { return $Matches[1] }
+    # A colour alone, or a picture whose file is gone.
+    if (-not $file) { return '(no picture)' }
+    if ((Split-Path $file -Leaf) -match '^(\w+)-01-test-1-\d+x\d+\.jpg$') { return $Matches[1] }
     return $file
 }
 function Wait-Up([string]$Wanted, [int]$TimeoutMs = 15000) {
@@ -111,6 +113,35 @@ function Wait-Up([string]$Wanted, [int]$TimeoutMs = 15000) {
         Start-Sleep -Milliseconds 20
     }
     throw "Windows should show $Wanted within $TimeoutMs ms; seen: $($seen -join ', ')"
+}
+# Whether Windows really runs the slideshow: its next picture comes up when
+# Windows is asked for it.
+function Test-SlidesRun {
+    $first = [KaleoCi.Walls]::File()
+    try { [KaleoCi.Walls]::NextSlide() } catch { Write-Host "  Windows refuses the next picture: $_"; return $false }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($clock.ElapsedMilliseconds -lt 10000) {
+        $file = [KaleoCi.Walls]::File()
+        if ($file -and $file -ne $first -and (Split-Path $file) -eq $Slides) {
+            Write-Host "  the slideshow turned from $first to $file after $($clock.ElapsedMilliseconds) ms"
+            return $true
+        }
+        Start-Sleep -Milliseconds 50
+    }
+    Write-Host "  the slideshow did not turn: $first, then $file"
+    return $false
+}
+# Says what Windows names, and what is on the screen beside the widgets,
+# each time one of them changes.
+function Watch-Named([string]$When, [int]$Ms) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $last = ''
+    while ($clock.ElapsedMilliseconds -lt $Ms) {
+        $kind = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers' -ErrorAction SilentlyContinue).BackgroundType
+        $now = "$(Get-Up), last given '$([KaleoCi.Walls]::LastGiven())', $(Format-Colour (Get-ScreenPixel 300 450)) on screen, BackgroundType '$kind'"
+        if ($now -ne $last) { Write-Host "  ${When}, $($clock.ElapsedMilliseconds) ms: $now"; $last = $now }
+        Start-Sleep -Milliseconds 50
+    }
 }
 function Get-Owed { (Get-TaskbarStatus $script:Watchdog).wallpaperOwed }
 function Assert-Mine([string]$Mine = $Own, [int]$TimeoutMs = 20000) {
@@ -134,7 +165,11 @@ function Start-SceneDock([string]$Bench = '') {
 # The user's own is up, and then a Scene's.
 function Start-InScene([string]$Scene = 'chill', [switch]$Slideshow) {
     Set-SceneOn $null
-    if ($Slideshow) { [KaleoCi.Walls]::SetSlides($Slides); Wait-Up "slides $Slides" | Out-Null }
+    if ($Slideshow) {
+        [KaleoCi.Walls]::SetSlides($Slides)
+        Wait-Up "slides $Slides" | Out-Null
+        if ($null -eq $script:SlidesRun) { $script:SlidesRun = Test-SlidesRun }
+    }
     else { [KaleoCi.Walls]::Set($Own, $Fit); Wait-Up $Own | Out-Null }
     $run = Start-SceneDock
     Send-SceneKey $Numbers[$Scene]
@@ -210,6 +245,14 @@ Record 'One the user picks in Windows during a Scene stays' {
     Assert-Mine $Other
 }
 
+# The slideshow is back, and Windows runs it as it did before Kaleo.
+function Assert-Slides {
+    Assert ([KaleoCi.Walls]::SlidesEvery() -eq 1800000) "it should turn every 30 minutes, not every $([KaleoCi.Walls]::SlidesEvery()) ms"
+    if ($script:SlidesRun) { Assert (Test-SlidesRun) 'Windows should turn the slideshow, as it did before Kaleo' }
+    else { Write-Host '  Windows did not turn it before Kaleo either, so only its folder and its time are compared' }
+}
+$script:SlidesRun = $null
+
 foreach ($slideshow in $false, $true) {
     $what = if ($slideshow) { 'the slideshow' } else { 'the user''s own picture' }
     $back = if ($slideshow) { "slides $Slides" } else { $Own }
@@ -217,12 +260,14 @@ foreach ($slideshow in $false, $true) {
         $run = Start-InScene -Slideshow:$slideshow
         Stop-Dock $script:Dock $run.Process
         Assert-Mine $back
+        if ($slideshow) { Assert-Slides }
         Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
     }
     Record "End task: $what is back" {
         $run = Start-InScene -Slideshow:$slideshow
         Stop-Process -Id $run.Process.Id -Force
         Assert-Mine $back
+        if ($slideshow) { Assert-Slides }
         Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
     }
 }
@@ -313,17 +358,21 @@ Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not 
     Assert ($said -match 'wallpaper: still being put back in a helper') 'the watchdog should have left the helper to finish'
 }
 
+# Windows stops naming the picture a moment after its file is gone, which
+# then reads as a colour alone. That is no answer to the question.
 Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
     Set-SceneOn $null
     New-Picture $Gone '#405A5A'
     [KaleoCi.Walls]::Set($Gone, $Fit)
     Wait-Up $Gone | Out-Null
     Remove-Item $Gone
+    # By then Windows may name it no more, as on a PC whose file went long ago.
+    Watch-Named 'before Kaleo' 4000
     $run = Start-SceneDock
     $at = Get-LogLength
     Send-SceneKey $Numbers.chill
     Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $at) -match 'wallpapers: asks first' } | Out-Null
-    Start-Sleep -Seconds 1
+    Watch-Named 'the question is up' 2000
     $screen = Get-MonitorRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
     $bitmap = Get-ScreenBitmap $screen.Left $screen.Top ($screen.Right - $screen.Left) ($screen.Bottom - $screen.Top)
     $bitmap.Save((Join-Path $OutDir 'question.png'), [Drawing.Imaging.ImageFormat]::Png)
@@ -331,9 +380,12 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     foreach ($scene in 'code', 'game') {
         Send-SceneKey $Numbers[$scene]
         Wait-Until -TimeoutMs 10000 -What "$scene on" -Condition { (Read-Settings).scenes.on -eq $scene } | Out-Null
-        Start-Sleep -Seconds 1
+        Watch-Named "$scene on" 1500
+        $up = Get-Up
+        Assert ($up -in $Gone, '(no picture)') "nothing should change before the answer, there is $up"
     }
-    Assert ((Get-Up) -eq $Gone) "nothing should change before the answer, there is $(Get-Up)"
+    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
+    Assert ((Read-LogSince $at) -match 'toast: shown') 'the question should have been on screen'
     Assert (-not (Get-Owed)) 'there should be no journal'
     $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
