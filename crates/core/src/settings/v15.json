@@ -96,7 +96,10 @@
   "scenes": {
     "on": "stream",
     "keys": true,
-    "games": true,
+    "games": false,
+    "back": {
+      "to": "focus"
+    },
     "desktop": {
       "pinned": [
         {
@@ -191,7 +194,12 @@
             "above": 2
           }
         },
-        "quiet": true
+        "quiet": true,
+        "when": {
+          "kind": "time",
+          "from": 540,
+          "to": 1020
+        }
       }
     }
   },

@@ -33,7 +33,7 @@ namespace KaleoCi {
                     try {
                         Guid iid = typeof(IQuietHoursSettings).GUID;
                         IntPtr asked;
-                        hr = Marshal.QueryInterface(unknown, ref iid, out asked);
+                        hr = Marshal.QueryInterface(unknown, in iid, out asked);
                         if (hr == 0) {
                             Marshal.Release(asked);
                             return (IQuietHoursSettings)made;

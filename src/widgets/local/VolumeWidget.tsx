@@ -2,7 +2,7 @@ import type { WidgetSize } from "../../ipc/bindings";
 import type { Level, LocalCore, MixerApp, Sounds } from "./core";
 import { Glyph } from "./Glyph";
 import { Chip, GlyphButton, Head, Slider, Well } from "./parts";
-import { mainOutput, outputIcon, useSounds, useVolume, volumeIcon, volumeText } from "./sound";
+import { mainOutput, outputIcon, useSounds, turned, useVolume, volumeIcon, volumeText } from "./sound";
 
 interface VolumeWidgetProps {
   size: WidgetSize;
@@ -49,7 +49,16 @@ export function VolumeWidget({ size, core, level: fixedLevel, sounds: fixedSound
     mute(!level.muted);
   };
   const figure = (type: string) => (
-    <button type="button" className="kl-plain kl-loud" data-off={level.muted ? "" : undefined} aria-label={`${volumeText(level)}. ${speaker}`} onClick={flip}>
+    <button
+      type="button"
+      className="kl-plain kl-loud"
+      data-off={level.muted ? "" : undefined}
+      aria-label={`${volumeText(level)}. ${speaker}`}
+      onClick={flip}
+      onWheel={({ deltaY }) => {
+        if (deltaY !== 0) set(turned(level, deltaY < 0));
+      }}
+    >
       <span className={`${type} kl-digits`}>{volumeText(level)}</span>
     </button>
   );

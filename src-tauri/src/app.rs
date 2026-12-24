@@ -200,6 +200,15 @@ pub fn taskbar_status() -> String {
     )
 }
 
+/// The calling thread runs the UI. From here on, any time it stops taking
+/// messages for over 250 ms, the log gets how long and where it was.
+fn watch_for_stalls() {
+    let stall_file = paths::logs_dir().join("ui-stalls.log");
+    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
+        warn!(%err, "ui: hang detector unavailable");
+    }
+}
+
 /// The settings, made on the first start and brought up to date after an
 /// update.
 fn load_settings() -> Settings {
@@ -277,12 +286,7 @@ pub fn run() -> ExitCode {
     // WebView2's browser process starts now, beside the rest of the start,
     // not on the UI thread inside the dock's first web view.
     crate::preload::start();
-    // This thread runs the UI. From here on, any time it stops taking
-    // messages for over 250 ms, the log gets how long and where it was.
-    let stall_file = paths::logs_dir().join("ui-stalls.log");
-    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
-        warn!(%err, "ui: hang detector unavailable");
-    }
+    watch_for_stalls();
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {
@@ -310,9 +314,11 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    // Before the wallpapers take their part of the settings.
+    crate::scenes::configure(&settings);
+    crate::wallpapers::configure(settings.wallpapers);
     crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
-    crate::scenes::configure(&settings.scenes);
     match build_and_run(
         &taskbar,
         settings.dock,
@@ -474,11 +480,35 @@ fn start_island(app: &tauri::AppHandle) {
     });
 }
 
-/// Loads the File shelf's links. Until the shelf has its tile, its flyout
-/// and its IPC, a change is only counted in the log.
+/// Loads the File shelf's links. Every page that shows the shelf hears
+/// when it changes, and reads it again.
 #[cfg(windows)]
 fn start_shelf(app: &tauri::AppHandle) {
-    crate::shelf::start(app, |_| tracing::debug!("shelf: changed"));
+    crate::shelf::start(app, |app| {
+        tracing::debug!("shelf: changed");
+        if let Err(err) = tauri_specta::Event::emit(&crate::ipc::ShelfChanged, app) {
+            tracing::warn!(%err, "shelf: a page was not told");
+        }
+    });
+}
+
+/// Starts what the hidden taskbar was the only place to show: the dots for
+/// a camera, microphone or location in use, and the input language. Both
+/// follow Windows' own notices; nothing is polled.
+#[cfg(windows)]
+fn start_tray_extras(app: &tauri::AppHandle) {
+    crate::privacy::start(app, |app, view| {
+        let told = crate::ipc::PrivacyChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "privacy: the dock was not told");
+        }
+    });
+    crate::language::start(app, |app, view| {
+        let told = crate::ipc::LanguageChanged(view.into());
+        if let Err(err) = tauri_specta::Event::emit(&told, app) {
+            tracing::warn!(%err, "language: the pages were not told");
+        }
+    });
 }
 
 /// Starts Kaleo's own notifications, the bell's list and the toast. The
@@ -651,6 +681,7 @@ fn start_dock(
     startup::mark("setup_done");
     crate::shortcut::start(app);
     crate::scenes::start(app);
+    crate::wallpapers::start(app);
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);
@@ -690,10 +721,26 @@ fn build_and_run(
             }
             // Files dropped on the widgets: Pinned files takes them.
             #[cfg(windows)]
-            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event
-                && window.label() == crate::widgets::LABEL
-            {
-                crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
+                if window.label() == crate::widgets::LABEL {
+                    crate::local::files::dropped(
+                        window.app_handle(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
+                // And the File shelf, on the desktop or as a tile in the
+                // dock: the one under the drop takes them.
+                if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
+                    crate::shelf::dropped(
+                        window.app_handle(),
+                        window.label(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
             }
         })
         .setup(move |app| {
@@ -731,6 +778,7 @@ fn build_and_run(
             start_island(app.handle());
             start_notifications(app.handle());
             start_shelf(app.handle());
+            start_tray_extras(app.handle());
             crate::calendar::start(app.handle());
             start_moments(app.handle());
             // The dock's web view waits for the early environment

@@ -314,8 +314,8 @@ Notes, row by row:
 
 ## Keyboard
 
-- The shortcut (Win+Alt+D, or Ctrl+Win+Alt+D where Windows keeps
-  Win+Alt+D) brings the dock to the front and puts keyboard focus on the
+- The shortcut (Ctrl+Win+Alt+D, and Win+Alt+D where Windows leaves it
+  free) brings the dock to the front and puts keyboard focus on the
   app in front, else the first app after Start and Search. The focus ring shows at
   once. Scenario `shortcut-then-mouse`.
 - Left and Right (Up and Down on a side dock) move between apps; Home and

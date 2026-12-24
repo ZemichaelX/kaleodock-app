@@ -101,7 +101,7 @@ describe("Break reminder", () => {
     expect(taken).toMatchObject({ snoozed: null, taken: from([NOW, NOW + BREAK]) });
     const back = endBreak(taken, NOW + 2 * MINUTE);
     expect(back.taken).toEqual(from([NOW, NOW + 2 * MINUTE]));
-    expect(breakNudge(back)).toEqual({ every: 50, rest: 5, lasts: 0, from: NOW + 2 * MINUTE, snoozed: null, sound: true });
+    expect(breakNudge(back)).toEqual({ every: 50, rest: 5, again: false, lasts: 0, from: NOW + 2 * MINUTE, snoozed: null, sound: true });
   });
 
   it("shows the time left, and tells the core", async () => {

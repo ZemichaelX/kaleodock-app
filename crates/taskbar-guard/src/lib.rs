@@ -19,6 +19,7 @@ pub mod paths;
 pub mod peek;
 pub mod quiet;
 pub mod settle;
+pub mod wallpaper;
 #[cfg(windows)]
 pub mod windows;
 
@@ -35,9 +36,19 @@ pub use quiet::{Origin, QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietS
 pub const COULD_NOT_START: &str = "Kaleo Dock couldn\u{2019}t start. Your Windows taskbar is back.";
 
 /// How long a start may take before the watchdog takes it as hung: no dock
-/// drawn and no license window by then (KD-065). The slowest start the
-/// performance job measures, elevated with no warm-up, is about 9 s.
-pub const START_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+/// drawn and no license window by then (KD-065). Counted from when the
+/// watchdog begins to watch, which is once this copy holds the instance
+/// lock, so a previous copy (the restart after a license key) has ended
+/// by then. The Windows taskbar is on screen the whole time, so a slow PC
+/// at sign-in loses nothing by the wait: one web view took 9 s on a CI
+/// runner (KD-122).
+pub const START_LIMIT: std::time::Duration = std::time::Duration::from_mins(1);
+
+/// The same for a start that begins with the taskbar hidden: a dock and
+/// its watchdog were both killed, and the journal still says hidden. The
+/// user has no taskbar until this start draws its dock or ends, so the
+/// limit stays short (KD-065, KD-122).
+pub const START_LIMIT_TASKBAR_HIDDEN: std::time::Duration = std::time::Duration::from_secs(20);
 
 /// Name of the mutex the running app owns. Restorers check it so they never
 /// undo the hide of a live instance. See [`windows::instance`].

@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory)] [string]$BenchDir,
     # One "Windows stalls" case, each on a fresh runner (see below); none
     # runs the exit cases and Warm screen.
-    [ValidateSet('', 'start', 'quit', 'uninstall')] [string]$Stall = ''
+    [ValidateSet('', 'start', 'quit', 'uninstall', 'switch')] [string]$Stall = ''
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -604,7 +604,9 @@ if ($Stall -eq 'start') {
         Open-ControlCenter
         Assert ((Get-QuietTileState) -eq 'waiting') "the tile should wait for Windows (says $(Get-QuietTileState))"
         Save-Screen 'dnd-waiting-for-windows'
-        # A click while waiting does nothing.
+        # A click while waiting switches nothing meanwhile: it is kept and
+        # sent after Windows' answer (KD-106). It asks for on, which
+        # Windows already has.
         Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
         Start-Sleep -Milliseconds 500
         Close-Panel
@@ -623,6 +625,42 @@ if ($Stall -eq 'start') {
         Write-Host "  log | $("$line".Trim())"
         Assert ($line -match 'windows=true') 'Windows should be reached once the stall ends'
         Stop-Dock $dock $run.Process
+    }
+}
+
+if ($Stall -eq 'switch') {
+    # KD-106: a Smart moment begins and ends before Windows has answered
+    # to its beginning. Kaleo's own on (the bench cue), then its own off
+    # while the on still waits. The off used to be dropped, and Do Not
+    # Disturb stayed on for good.
+    Record 'Do Not Disturb: Kaleo''s own on, then off before Windows answered, ends off' {
+        [KaleoCi.Quiet]::Set($Off)
+        $at = Get-LogLength
+        $run = Start-QuietDock $script:BenchDock $script:AutoCue
+        Wait-Until -TimeoutMs 30000 -What 'Do Not Disturb read at start' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+        $at = Get-LogLength
+        $until = Start-QuietStall 60
+        Send-QuietCue $true
+        Start-Sleep -Seconds 2
+        Send-QuietCue $false
+        Wait-Until -TimeoutMs 5000 -What 'the off kept for after the answer' -Condition {
+            (Read-LogSince $at) -match 'the switch is sent after its answer'
+        } | Out-Null
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) 'nothing reaches Windows during the stall'
+        Test-Responsive 'with a switch waiting and one kept'
+        Wait-Until -TimeoutMs ([int]($until - (Get-UnixMs)) + 30000) -What 'the off sent once the on had landed' -Condition {
+            $log = Read-LogSince $at
+            ($log -match 'the switch asked for meanwhile is sent') -and
+                ([regex]::Matches($log, 'quiet: Do Not Disturb switched').Count -ge 2)
+        } | Out-Null
+        Write-Host "  both switches had landed $([int]((Get-UnixMs) - $until)) ms after the stall ended"
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "Do Not Disturb should end off (has $([KaleoCi.Quiet]::Get()))"
+        # And nothing switches it on again later.
+        Start-Sleep -Seconds 5
+        Assert ([KaleoCi.Quiet]::Get() -eq $Off) "Do Not Disturb should stay off (has $([KaleoCi.Quiet]::Get()))"
+        Write-Host "  journal: $(Get-QuietJournal)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ' } | Select-Object -Last 8 | ForEach-Object { Write-Host "  log | $("$_".Trim())" }
+        Stop-Dock $run.Exe $run.Process
     }
 }
 

@@ -144,8 +144,8 @@ Var KaleoTaskbarNotSeen
   ; - "Start with Windows", and Windows' own note on it if the user turned it
   ;   off in Task Manager (crates/core/src/win/autostart.rs),
   ; - the installer's note of where the app was,
-  ; - what the next start rebuilds: the WebView2 profile, the logs and a
-  ;   downloaded update.
+  ; - what the next start rebuilds: the WebView2 profile, the logs, a
+  ;   downloaded update and the downloaded wallpapers.
   ; Settings and the license key stay for a reinstall, as files in
   ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
   ; /DELETEAPPDATA is passed): then the whole folder goes.
@@ -166,6 +166,7 @@ Var KaleoTaskbarNotSeen
       RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
+      RMDir /r "$LOCALAPPDATA\KaleoDock\wallpapers"
     ${EndIf}
   ${EndIf}
 !macroend
