@@ -95,6 +95,15 @@ try {
     Start-Sleep -Seconds 3
     if ($taskbar -ne [IntPtr]::Zero) { Say 'On the taskbar:'; Show-Buttons $taskbar }
     if ($overflow -ne [IntPtr]::Zero) { Say 'In the overflow window:'; Show-Buttons $overflow }
+    # The same with Windows' own UI Automation client, which the app uses.
+    Say "With Windows' own UI Automation client:"
+    try {
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-uia.ps1') -OutDir $OutDir -Tip $tip 2>&1 |
+            ForEach-Object { Say "$_" }
+        Start-Sleep -Seconds 2
+        $clicks = @(Get-Content $log | Where-Object { $_ -like 'click*' })
+        Say "- the test app heard: $(if ($clicks.Count) { $clicks -join ', ' } else { 'no click' })"
+    } catch { Say "- not read: $_" }
 } catch {
     Say "- not read: $_"
 } finally {
