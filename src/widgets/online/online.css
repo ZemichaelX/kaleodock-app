@@ -2066,6 +2066,12 @@ input.kd-on-amount[class*="kd-w-display"] {
   min-height: 0;
 }
 
+/* The number stands under the header, the chart in the middle of the room. */
+.kd-on-bitrate-m > :last-child:not(:first-child),
+.kd-on-latency-m > :last-child:not(:first-child) {
+  align-self: center;
+}
+
 .kd-on-latency-m > .kd-on-figure {
   flex: 0 0 auto;
 }
