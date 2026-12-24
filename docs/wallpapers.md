@@ -164,6 +164,13 @@ one release of their own, separate from the installer's releases:
 - One the user picked and that is gone from the PC, as after an uninstall
   and a new install, downloads again when its Scene is on: one try each time
   the app starts. The Scene's 01 shows until then.
+- Each wallpaper comes in 16:9 and 21:9, and the main screen's shape says
+  which. It is read again each time a Scene comes on. If the user's pick for
+  that Scene is on the PC only in the other shape, as after a wide screen was
+  plugged into a laptop, the right one downloads the same way: one try each
+  time the app starts, and the one that is there shows until then (KD-222).
+  The Scenes' own 01 stay 16:9. A wide screen plugged in while a Scene is on
+  gets its shape at the next Scene.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
