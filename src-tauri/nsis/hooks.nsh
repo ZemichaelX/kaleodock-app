@@ -6,6 +6,141 @@
 ; (kaleo-watchdog.exe), the net itself and the journal it reads.
 Var KaleoTaskbarNotSeen
 
+; PROCESSENTRY32W: its size, and where the program's name is in it.
+!if ${NSIS_PTR_SIZE} > 4
+  !define KALEO_ENTRY_SIZE 568
+  !define KALEO_ENTRY_NAME 44
+!else
+  !define KALEO_ENTRY_SIZE 556
+  !define KALEO_ENTRY_NAME 36
+!endif
+
+!macro KALEO_END_FUNCTIONS UN
+; Takes a process handle and gives the account it runs as, as text (a SID),
+; or "" if Windows doesn't say.
+Function ${UN}KaleoAccountOf
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  System::Call 'advapi32::OpenProcessToken(p r0, i 0x0008, *p .r1) i .r2' ; TOKEN_QUERY
+  StrCpy $0 ""
+  ${If} $2 <> 0
+    System::Alloc 256
+    Pop $2
+    System::Call 'advapi32::GetTokenInformation(p r1, i 1, p r2, i 256, *i) i .r3' ; TokenUser
+    ${If} $3 <> 0
+      System::Call '*$2(p .r3)'
+      System::Call 'advapi32::ConvertSidToStringSidW(p r3, *p .r3) i .s'
+      Pop $0
+      ${If} $0 <> 0
+        System::Call '*$3(&w${NSIS_MAX_STRLEN} .r0)'
+        System::Call 'kernel32::LocalFree(p r3)'
+      ${Else}
+        StrCpy $0 ""
+      ${EndIf}
+    ${EndIf}
+    System::Free $2
+    System::Call 'kernel32::CloseHandle(p r1)'
+  ${EndIf}
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+
+; Takes a program's file name and ends every process of that name that runs
+; in this Windows session as this account, and no other: an installer run as
+; administrator could end Kaleo for everyone signed in on the PC, and their
+; watchdogs with it, which leaves them without a taskbar (KD-176). Waits
+; for each to be gone. Gives how many are left: ones that couldn't be ended,
+; and ones in this session whose account Windows doesn't say.
+Function ${UN}KaleoEndOurs
+  Exch $0
+  Push $1
+  Push $2
+  Push $3
+  Push $4
+  Push $5
+  Push $6
+  Push $7
+  Push $8
+  System::Call 'kernel32::GetCurrentProcessId() i .r1'
+  System::Call 'kernel32::ProcessIdToSessionId(i r1, *i .r1)'
+  System::Call 'kernel32::GetCurrentProcess() p .s'
+  Call ${UN}KaleoAccountOf
+  Pop $2
+  StrCpy $8 0
+  System::Call 'kernel32::CreateToolhelp32Snapshot(i 2, i 0) p .r3' ; TH32CS_SNAPPROCESS
+  System::Alloc ${KALEO_ENTRY_SIZE}
+  Pop $4
+  System::Call '*$4(i ${KALEO_ENTRY_SIZE})'
+  System::Call 'kernel32::Process32FirstW(p r3, p r4) i .r5'
+  ${DoWhile} $5 <> 0
+    IntPtrOp $6 $4 + ${KALEO_ENTRY_NAME}
+    System::Call '*$6(&w260 .r6)'
+    ${If} $6 == $0
+      System::Call '*$4(i, i, i .r5)'
+      StrCpy $6 -1
+      System::Call 'kernel32::ProcessIdToSessionId(i r5, *i .r6)'
+      ${If} $6 = $1
+        ; SYNCHRONIZE, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE;
+        ; without the last, only whose it is can be asked.
+        System::Call 'kernel32::OpenProcess(i 0x101001, i 0, i r5) p .r6'
+        ${If} $6 P= 0
+          System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r5) p .r6'
+        ${EndIf}
+        Push $6
+        Call ${UN}KaleoAccountOf
+        Pop $7
+        ${If} $7 == ""
+          IntOp $8 $8 + 1
+        ${ElseIf} $7 == $2
+          System::Call 'kernel32::TerminateProcess(p r6, i 1)'
+          System::Call 'kernel32::WaitForSingleObject(p r6, i 10000) i .r7'
+          ${If} $7 <> 0
+            IntOp $8 $8 + 1
+          ${EndIf}
+        ${EndIf}
+        ${If} $6 P<> 0
+          System::Call 'kernel32::CloseHandle(p r6)'
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+    System::Call 'kernel32::Process32NextW(p r3, p r4) i .r5'
+  ${Loop}
+  System::Free $4
+  System::Call 'kernel32::CloseHandle(p r3)'
+  StrCpy $0 $8
+  Pop $8
+  Pop $7
+  Pop $6
+  Pop $5
+  Pop $4
+  Pop $3
+  Pop $2
+  Pop $1
+  Exch $0
+FunctionEnd
+!macroend
+!insertmacro KALEO_END_FUNCTIONS ""
+!insertmacro KALEO_END_FUNCTIONS "un."
+
+; $0: how many of `program` are left, for this account in this session.
+!macro KALEO_END_OURS PROGRAM
+  Push "${PROGRAM}"
+  !ifdef __UNINSTALL__
+    Call un.KaleoEndOurs
+  !else
+    Call KaleoEndOurs
+  !endif
+  Pop $0
+!macroend
+
+; 1 while a dock may still run for this account after it was asked to quit
+; and ended: its watchdog is then the one that brings the taskbar back.
+Var KaleoDockLeft
+
 !macro KALEO_STOP_AND_RESTORE_TASKBAR
   ; Ask a running dock to quit cleanly. It restores the taskbar itself.
   ; (Conditions here, not counted jumps: a plugin call is several
@@ -21,8 +156,8 @@ Var KaleoTaskbarNotSeen
   ; if Windows doesn't answer (kaleo-watchdog's REST_WAIT_REQUESTED). With
   ; nothing to put back and no switch still waiting on Windows, it returns
   ; at once.
-  nsExec::Exec 'taskkill /F /IM kaleo-dock.exe'
-  Pop $0
+  !insertmacro KALEO_END_OURS "kaleo-dock.exe"
+  StrCpy $KaleoDockLeft $0
   DetailPrint "$(kaleoPuttingBack)"
   ; It fails if the taskbar was not seen on screen within a minute or so
   ; (kaleo-watchdog's ShowRetry): then once more, and if that fails too
@@ -45,12 +180,23 @@ Var KaleoTaskbarNotSeen
     StrCpy $KaleoTaskbarNotSeen 1
     DetailPrint "$(kaleoTaskbarNotSeen)"
   ${EndIf}
-  nsExec::Exec 'taskkill /F /IM kaleo-watchdog.exe'
-  Pop $0
+  ; Never before the taskbar was seen back, nor while a dock may still run:
+  ; a watchdog left alone goes on trying, and ends by itself.
+  ${If} $KaleoTaskbarNotSeen <> 1
+  ${AndIf} $KaleoDockLeft = 0
+    !insertmacro KALEO_END_OURS "kaleo-watchdog.exe"
+  ${EndIf}
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
+  ; A watchdog that was left running keeps its file. Windows lets a running
+  ; program be renamed, so the new one can take its place.
+  Delete "$INSTDIR\kaleo-watchdog.old"
+  ${If} $KaleoTaskbarNotSeen = 1
+  ${OrIf} $KaleoDockLeft <> 0
+    Rename "$INSTDIR\kaleo-watchdog.exe" "$INSTDIR\kaleo-watchdog.old"
+  ${EndIf}
 !macroend
 
 ; Whether this installer runs elevated, from its own token (TokenElevation):
@@ -189,8 +335,7 @@ FunctionEnd
   ${If} $UpdateMode <> 1
     ; An update's guard (crates/core/src/update.rs) would put the programs
     ; back. It isn't running unless an update is.
-    nsExec::Exec 'taskkill /F /IM kaleo-update-guard.exe'
-    Pop $0
+    !insertmacro KALEO_END_OURS "kaleo-update-guard.exe"
   ${EndIf}
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
   ; A real uninstall forgets the accounts the user connected in widgets:
@@ -218,6 +363,8 @@ FunctionEnd
   ; A copy a rollback couldn't finish.
   Delete "$INSTDIR\kaleo-dock.back"
   Delete "$INSTDIR\kaleo-watchdog.back"
+  ; A watchdog an install left running.
+  Delete "$INSTDIR\kaleo-watchdog.old"
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL
