@@ -70,6 +70,9 @@ static THREAD: OnceLock<Sender<Told>> = OnceLock::new();
 static SWITCHES: Mutex<Option<Saved>> = Mutex::new(None);
 /// Do Not Disturb as the tray last showed it.
 static QUIET: Mutex<Option<QuietView>> = Mutex::new(None);
+/// How many of Kaleo's asks the tray had handed on at the last news of Do
+/// Not Disturb.
+static QUIET_NEWS_HANDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// A moment that is on wants Do Not Disturb.
 static HOLDS: AtomicBool = AtomicBool::new(false);
 /// The microphone and camera watch runs.
@@ -270,10 +273,19 @@ fn quiet_news(on: bool, handed: u64, made: u64) -> Event {
     event
 }
 
-/// The tray's Do Not Disturb, each time the tray tells the dock. Only a
+/// The tray's Do Not Disturb, each time the tray tells the dock, and at
+/// the end of each of its batches that changed nothing to show. Only a
 /// state Windows has confirmed is passed on, and only when it is news: a
-/// change, or Windows' answer to a switch.
+/// change, Windows' answer to a switch, or an ask of Kaleo's handed on
+/// since the last news. That last one matters when the ask changed
+/// nothing Windows shows (on asked for while it is on, with Windows out
+/// of reach): no change follows it, and without this the rules would
+/// wait for an answer that never comes.
+///
+/// Called on the tray's thread: the asks handed on so far are the ones
+/// this state includes.
 pub fn quiet_changed(view: QuietView) {
+    use std::sync::atomic::Ordering;
     let was = QUIET
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -281,10 +293,11 @@ pub fn quiet_changed(view: QuietView) {
     if view.pending {
         return;
     }
-    if was.is_none_or(|was| was.pending || was.on != view.on) {
-        // On the tray's thread, as it publishes: the asks handed on so far
-        // are the ones this state includes.
-        tell(Told::Quiet(view.on, crate::tray::quiet_asks_handed()));
+    let handed = crate::tray::quiet_asks_handed();
+    let moved = QUIET_NEWS_HANDED.load(Ordering::SeqCst) != handed;
+    if moved || was.is_none_or(|was| was.pending || was.on != view.on) {
+        QUIET_NEWS_HANDED.store(handed, Ordering::SeqCst);
+        tell(Told::Quiet(view.on, handed));
     }
 }
 
