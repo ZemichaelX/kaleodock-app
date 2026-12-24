@@ -3,6 +3,7 @@ import { Component, Suspense, useEffect, useMemo } from "react";
 import { DockWidgets } from "../dock/DockWidgets";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import "../tray/Tray.css";
+import { put } from "../widgets/local/saved";
 import "../widgets/widgets.css";
 import type { LibraryCore, LibraryWidget, Place } from "./core";
 import { PREVIEW_ID, sampleCore, sampleDock } from "./sample";
@@ -38,7 +39,7 @@ async function forgetPreview(kind: string) {
   if (!isLocal(kind)) return;
   const widget = LOCAL[kind];
   if (!("keeps" in widget)) return;
-  window.localStorage.removeItem(`${widget.keeps}.${String(PREVIEW_ID)}`);
+  put(`${widget.keeps}.${String(PREVIEW_ID)}`, null);
 }
 
 const SIZES: Readonly<Record<Exclude<Place, "dock">, WidgetSize>> = {

@@ -24,6 +24,7 @@ import { NowPlayingWidget } from "./NowPlayingWidget";
 import { RecycleBinWidget } from "./RecycleBinWidget";
 import { WeekNumber } from "./WeekNumber";
 import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
+import { NotSaved } from "./NotSaved";
 import { nameOf } from "./names";
 import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
@@ -111,6 +112,7 @@ function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
  */
 export function Desktop({ core }: { core: WidgetsCore }) {
   const view = useCoreValue(core.getWidgets, core.onWidgets);
+  const unsaved = useCoreValue(core.getUnsaved, core.onUnsaved);
   const [drag, setDrag] = useState<Drag | null>(null);
   // Where a dropped widget is drawn until the core's new layout arrives
   // (any view after the one it was dropped on), so it never jumps back for
@@ -246,13 +248,15 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               keys.onKeyDown(item.id, event);
             }}
           >
-            <Guard
-              what={`${item.kind} widget ${item.size}`}
-              again={view}
-              instead={(retry) => <CouldNotShow name={nameOf(item.kind)} onRetry={retry} />}
-            >
-              <Widget item={item} calendar={view.calendar} core={core} />
-            </Guard>
+            <NotSaved id={item.id} unsaved={unsaved}>
+              <Guard
+                what={`${item.kind} widget ${item.size}`}
+                again={view}
+                instead={(retry) => <CouldNotShow name={nameOf(item.kind)} onRetry={retry} />}
+              >
+                <Widget item={item} calendar={view.calendar} core={core} />
+              </Guard>
+            </NotSaved>
           </div>
         );
       })}

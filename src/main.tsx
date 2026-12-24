@@ -19,6 +19,7 @@ import {
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriSaved,
   tauriScenes,
   tauriSearchCore,
   tauriSettingsCore,
@@ -33,6 +34,7 @@ import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
+import { matchSaved, sendSaved } from "./widgets/local/saved";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
@@ -87,6 +89,9 @@ if (storm === "events") {
   }, 20);
 }
 
+// What the window lies over, for its glass.
+const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
+
 function surface() {
   if (settings) {
     return <SettingsWindow core={tauriSettingsCore} />;
@@ -132,6 +137,11 @@ function surface() {
 
 sendFaults(tauriFault);
 
+// The pages where a widget or its tile, or the Island, saves something.
+const dock = over === "dock";
+if (dock || widgets || island) sendSaved(tauriSaved);
+if (dock) void matchSaved(tauriSaved).catch(() => undefined);
+
 function render() {
   const root = document.getElementById("root");
   if (root) {
@@ -149,7 +159,6 @@ function render() {
 // first frame (calls to the core at once, about a millisecond), so a page
 // never shows the wrong look first. If the core can't say, the page starts as
 // Clear glass and as the Desktop, and still follows changes.
-const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
 void Promise.allSettled([
   followSolid(tauriSolid),
   followGlass(tauriGlass, { over }),

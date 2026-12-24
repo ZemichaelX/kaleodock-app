@@ -10,6 +10,7 @@ import newer from "./fixtures/newer-settings.json";
 import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
+import type { Unsaved } from "./local/saved";
 import { ONLINE_NAMES } from "./online/kinds";
 import { quietOnlineCore } from "./online/quiet";
 
@@ -41,10 +42,16 @@ const base: WidgetsView = {
 function fakeCore(view: WidgetsView) {
   let listener: ((next: WidgetsView | null) => void) | null = null;
   let keys: ((id: number) => void) | null = null;
+  let unsaved: ((next: Unsaved | null) => void) | null = null;
   const core = {
     getWidgets: vi.fn(() => Promise.resolve(view)),
     onWidgets: vi.fn((next: (view: WidgetsView | null) => void) => {
       listener = next;
+      return Promise.resolve(() => undefined);
+    }),
+    getUnsaved: vi.fn((): Promise<Unsaved | null> => Promise.resolve({ keys: [], full: false })),
+    onUnsaved: vi.fn((next: (view: Unsaved | null) => void) => {
+      unsaved = next;
       return Promise.resolve(() => undefined);
     }),
     drawn: vi.fn(() => Promise.resolve()),
@@ -106,6 +113,12 @@ function fakeCore(view: WidgetsView) {
     core,
     publish: (next: WidgetsView) => {
       listener?.(next);
+    },
+    /** What couldn't be written to the disk changed. */
+    unsaved: (next: Unsaved) => {
+      act(() => {
+        unsaved?.(next);
+      });
     },
     /** F6 brought the keyboard to widget `id`. */
     keysTo: (id: number) => {
@@ -205,6 +218,34 @@ describe("Desktop widgets", () => {
     const { core } = await mounted();
     fireEvent.contextMenu(screen.getByRole("group", { name: "Date widget" }));
     expect(core.openMenu).toHaveBeenCalledWith(1, false);
+  });
+
+  it("what couldn't be written is said on its own widget, once, until it is", async () => {
+    const line = "Not saved yet. The disk is full.";
+    const fake = await mounted({
+      ...base,
+      items: [
+        { id: 2, kind: "quickNote", size: "S", x: 0, y: 0 },
+        { id: 3, kind: "stickyNote", size: "S", x: 0, y: 0 },
+        { id: 13, kind: "stickyNote", size: "S", x: 0, y: 0 },
+      ],
+    });
+    const said = () => [...document.querySelectorAll(".kd-widget")].filter((card) => card.textContent.includes("Not saved yet")).map((card) => card.getAttribute("data-widget"));
+    expect(said()).toEqual([]);
+    // The notes are every Quick note's; a sticky note is its widget's alone.
+    fake.unsaved({ keys: ["kd.notes.0", "kd.sticky.3"], full: true });
+    expect(said()).toEqual(["2", "3"]);
+    expect(screen.getAllByText(line)).toHaveLength(2);
+    const [close] = screen.getAllByRole("button", { name: "Close" });
+    if (close) fireEvent.click(close);
+    expect(said()).toEqual(["3"]);
+    // Still the same trouble: not said again.
+    fake.unsaved({ keys: ["kd.notes.0"], full: true });
+    expect(said()).toEqual([]);
+    fake.unsaved({ keys: [], full: false });
+    fake.unsaved({ keys: ["kd.notes.0"], full: false });
+    expect(said()).toEqual(["2"]);
+    expect(screen.getByText("Not saved yet. Kaleo keeps trying.")).toBeTruthy();
   });
 
   it("one widget that can't be drawn says so on its card, and the others stay", async () => {
