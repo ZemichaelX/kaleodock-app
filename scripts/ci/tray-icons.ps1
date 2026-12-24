@@ -533,18 +533,23 @@ try {
     $dockTone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
     if ($live -and $shown -and $dockTone -eq 'Light') {
         Move-Pointer 0 0
+        # Windows' own Safely Remove Hardware may have a well already: the
+        # test icon's is one more.
+        $wellCount = { param($text) $all = [regex]::Matches($text, 'tray icons: [^\n]*wells=(\d+)'); if ($all.Count) { [int]$all[$all.Count - 1].Groups[1].Value } else { 0 } }
+        $wellsBefore = & $wellCount (Read-LogSince $logStart)
         $wellLog = Get-LogLength
         Set-Content -Path "$appLog.white" -Value ''
         Wait-Until -What 'the test app turned its icon white' -Condition { (Get-AppLog) -contains 'whitened' } | Out-Null
         $welled = $true
         try {
             Wait-Until -TimeoutMs 8000 -What 'a well behind the white icon' -Condition {
-                (Read-LogSince $wellLog) -match 'tray icons: changed[^\n]*wells=[1-9]|wells=[1-9][^\n]*tray icons: changed'
+                (& $wellCount (Read-LogSince $wellLog)) -gt $wellsBefore
             } | Out-Null
         } catch { $welled = $false }
         Start-Sleep -Milliseconds 800
         Save-TrayEnd 'q-white-icon'
-        Assert $welled 'a white icon on the light dock gets a well behind it (the dock logs wells=1)'
+        $wellsNow = & $wellCount (Read-LogSince $wellLog)
+        Assert $welled "a white icon on the light dock gets a well behind it (the dock logs $wellsNow well(s), $wellsBefore before)"
         # On screen: the well's dark neutral is where the icon is.
         $r = $shown.Current.BoundingRectangle
         $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
@@ -554,12 +559,13 @@ try {
             for ($x = 0; $x -lt $now.Width; $x++) {
                 $p = $now.GetPixel($x, $y)
                 if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
-                if ($p.R -gt 235 -and $p.G -gt 235 -and $p.B -gt 235) { $white++ }
+                if ($p.R -gt 250 -and $p.G -gt 250 -and $p.B -gt 250) { $white++ }
             }
         }
         $now.Dispose()
         Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
-        Assert ($white -ge 40) "the white icon itself shows on it ($white white pixel(s) in its tile)"
+        # Brighter than the dock's own glass, so only the icon counts.
+        Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
     } else {
         Write-Host "  NOT JUDGED: a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
     }
