@@ -105,6 +105,24 @@ function Invoke-WarmUpIfSkipped([string]$Dock) {
 }
 
 function Find-InstalledDock {
+    # The silent installer can hand its work to a copy of itself and end
+    # first, so the files may land a moment after Start-Process -Wait
+    # returns (run 51596017160): look for up to 30 s.
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        $found = Find-InstalledDockNow
+        if ($found -or $clock.ElapsedMilliseconds -ge 30000) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($found) {
+        if ($clock.ElapsedMilliseconds -ge 1000) { Write-Host "the installed dock was there after $($clock.ElapsedMilliseconds) ms" }
+        return $found
+    }
+    $installers = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(setup|Kaleo Dock.*setup|Un_|Au_)' } | ForEach-Object { "$($_.ProcessName) $($_.Id)" })
+    throw "Installed kaleo-dock.exe not found after 30 s (installer processes still running: $(if ($installers) { $installers -join ', ' } else { 'none' }))"
+}
+
+function Find-InstalledDockNow {
     $candidates = @(
         (Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'),
         (Join-Path $env:LOCALAPPDATA 'Programs\Kaleo Dock\kaleo-dock.exe')
@@ -112,7 +130,7 @@ function Find-InstalledDock {
     foreach ($path in $candidates) { if (Test-Path $path) { return $path } }
     $found = Get-ChildItem -Path $env:LOCALAPPDATA -Filter 'kaleo-dock.exe' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($found) { return $found.FullName }
-    throw 'Installed kaleo-dock.exe not found'
+    return $null
 }
 
 # The clean-up after a script's cases: every dock still running is asked to
