@@ -309,7 +309,13 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         return;
     }
     let sections = app_sections(&menu);
-    let AppMenu { key, jump, .. } = menu;
+    let AppMenu {
+        key,
+        place,
+        to_pin,
+        jump,
+        ..
+    } = menu;
     crate::menu::open(
         owner,
         sections,
@@ -321,8 +327,13 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
             };
             let command = match chosen {
                 LAUNCH => Command::Launch(key),
-                PIN => Command::Pin(key),
-                UNPIN => Command::Unpin(key),
+                PIN => {
+                    let Some(app) = to_pin else {
+                        return;
+                    };
+                    Command::Pin(place, app)
+                }
+                UNPIN => Command::Unpin(place, key),
                 CLOSE => Command::CloseApp(key),
                 END_TASK => Command::EndTask(key),
                 _ => {
@@ -506,7 +517,7 @@ fn app_sections(menu: &AppMenu) -> Vec<MenuSection> {
     let mut middle = vec![item(LAUNCH, start, MenuIcon::Desktop, None)];
     if menu.pinned {
         middle.push(item(UNPIN, "Unpin from dock", MenuIcon::PinOff, None));
-    } else if menu.can_pin {
+    } else if menu.to_pin.is_some() {
         middle.push(item(PIN, "Pin to dock", MenuIcon::Pin, None));
     }
     sections.push(MenuSection {
@@ -619,7 +630,8 @@ mod tests {
             key: "app".into(),
             name: "App".into(),
             pinned: true,
-            can_pin: false,
+            place: None,
+            to_pin: None,
             windows: 1,
             jump: JumpList {
                 pinned: vec![jump("a"), jump("b")],

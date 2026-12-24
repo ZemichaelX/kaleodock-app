@@ -1418,11 +1418,14 @@ and a toast and the Scenes page say so.
 - **Keys** are `RegisterHotKey` ones, held on the widget shortcuts' thread,
   which sleeps until a press. They are given back while a full-screen app
   is in front. One that another app has is shown as such in Settings.
+- **An open menu** closes with a switch. "Pin to dock" and "Unpin from dock"
+  are for the Scene the menu was opened in (`scenes::Pins::change_in`), and a
+  click still on its way when the menu goes counts (`kaleo_core::menu::PutAway`).
 - **By themselves** (`kaleo_core::scenes::auto`): with an app, at a time, and
   Game with a full-screen game, until the game closes. A game goes before an
   app and an app before a time. Of two alike the one that began last wins;
   their order is saved (`ScenesSettings::began`), so it also does after a
-  restart (KD-114), and what is new at the start began after those. What was
+  restart (KD-118), and what is new at the start began after those. What was
   on before is saved
   (`ScenesSettings::back`) and comes back after the last reason ends, also
   after a restart. A switch by hand wins until the reason has ended and
@@ -1432,7 +1435,7 @@ and a toast and the Scenes page say so.
   while that same reason still holds, and goes from the file once it has
   ended. An app is known by its program and its AUMID together, with the pins
   of every place (`scenes::open`): the dock's own key for it depends on the
-  pins that are shown, so it changes with the Scene (KD-113). And whatever a
+  pins that are shown, so it changes with the Scene (KD-117). And whatever a
   reason does, a Scene that turned itself off doesn't turn itself on again
   for the same one within a minute (`auto::REST`). One that is gone within
   ten seconds twice in a row isn't tried again until its reason has been gone
