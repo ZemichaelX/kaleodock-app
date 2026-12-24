@@ -1593,7 +1593,7 @@ mod tests {
     /// test above would see it reset.
     #[test]
     fn the_kept_files_hold_choices() -> TestResult {
-        let [_, (_, v13), (_, v14), _] = FILES;
+        let [_, (_, v13), (_, v14), ..] = FILES;
         let glass = GlassSettings {
             style: GlassStyle::Frost,
             tone: ToneChoice::Dark,
