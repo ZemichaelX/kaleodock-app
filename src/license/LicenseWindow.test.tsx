@@ -180,6 +180,7 @@ describe("LicenseWindow", () => {
       <LicenseWindow core={fakeCore(licensed, "done", "busy")} view={licensed} />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(screen.getByRole("alert").textContent).toBe(
       "The license server is busy. Try again in a minute.",
@@ -202,6 +203,7 @@ describe("LicenseWindow", () => {
       ),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(core.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toMatch(
