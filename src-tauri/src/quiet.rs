@@ -192,7 +192,7 @@ fn work(
     let mut watching = reached && watch(watcher);
     let mut backlog = VecDeque::new();
     // A switch asked for while the start-up read waited.
-    send_wanted(state, wanted, &mut backlog);
+    send_wanted(state, wanted, &mut backlog, crate::exiting());
     let mut later = TRY_AGAIN.iter();
     loop {
         let wait = if reached { None } else { later.next().copied() };
@@ -211,6 +211,13 @@ fn work(
             }
             continue;
         }
+        if let (Request::Set(on, origin), true) = (request, crate::exiting()) {
+            // Waiting in the backlog as the dock began to exit: the exit's
+            // own put-back is the last word.
+            state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+            info!(on, %origin, "quiet: the dock is exiting; a switch is not sent");
+            continue;
+        }
         let call = match request {
             Request::Read => QuietCall::Read,
             Request::Set(on, origin) => QuietCall::Set(on, origin),
@@ -222,7 +229,7 @@ fn work(
             // one goes next, and the tile keeps waiting, so nobody is
             // told a state that is already on its way out.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
-            send_wanted(state, wanted, &mut backlog);
+            send_wanted(state, wanted, &mut backlog, crate::exiting());
         }
         match answer {
             Ok(answer) => {
@@ -257,14 +264,21 @@ fn work(
 /// The switch asked for while Windows had not answered, if there is one:
 /// it is the next call, ahead of what else waits, and the tile shows it
 /// is waiting. With Windows out of reach it switches Kaleo-only quiet.
+/// Once the dock is exiting, a kept switch is dropped: the exit puts back
+/// what Kaleo changed, and a switch sent after that would undo it.
 fn send_wanted(
     state: &Mutex<QuietView>,
     wanted: &Mutex<Option<(bool, Origin)>>,
     backlog: &mut VecDeque<Request>,
+    exiting: bool,
 ) {
     let Some((on, origin)) = wanted.lock().unwrap_or_else(PoisonError::into_inner).take() else {
         return;
     };
+    if exiting {
+        info!(on, %origin, "quiet: the dock is exiting; the switch asked for meanwhile is dropped");
+        return;
+    }
     let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
     if state.windows {
         state.pending = true;
@@ -469,7 +483,7 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((false, Origin::Auto));
         let mut backlog = VecDeque::from([Request::Read]);
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog);
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
         // Ahead of what else waits.
         assert!(matches!(
             backlog.front(),
@@ -488,9 +502,28 @@ mod tests {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pending = false;
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog);
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
         assert!(backlog.is_empty());
         assert!(!quiet.view().pending);
+    }
+
+    #[test]
+    fn a_switch_kept_while_the_dock_exits_is_dropped() {
+        let (quiet, _requests) = quiet(QuietView {
+            on: false,
+            windows: true,
+            pending: false,
+        });
+        *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Auto));
+        let mut backlog = VecDeque::new();
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, true);
+        assert!(
+            backlog.is_empty(),
+            "nothing is sent after the exit's put-back"
+        );
+        assert!(!quiet.view().pending);
+        assert!(!quiet.view().on);
+        assert_eq!(wanted(&quiet), None);
     }
 
     #[test]
@@ -502,7 +535,7 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Manual));
         let mut backlog = VecDeque::new();
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog);
+        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
         assert!(backlog.is_empty());
         assert!(quiet.view().on);
     }
