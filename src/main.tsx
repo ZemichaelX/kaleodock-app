@@ -28,13 +28,13 @@ import {
   tauriTray,
   tauriWidgetsCore,
 } from "./ipc/core";
+import { matchSaved, sendSaved } from "./widgets/local/saved";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
-import { matchSaved, sendSaved } from "./widgets/local/saved";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";

@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { Component, Suspense, useEffect, useMemo } from "react";
 import { DockWidgets } from "../dock/DockWidgets";
+import { put } from "../widgets/local/saved";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
 import "../tray/Tray.css";
-import { put } from "../widgets/local/saved";
 import "../widgets/widgets.css";
 import type { LibraryCore, LibraryWidget, Place } from "./core";
 import { PREVIEW_ID, sampleCore, sampleDock } from "./sample";
