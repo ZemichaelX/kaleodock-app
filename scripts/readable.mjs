@@ -12,17 +12,19 @@
 //                                       line's box can fall one 4 px cell over.
 //
 // Without --write it also fails if a face isn't drawn alike on every page of
-// the app as it is built (orders.mjs).
+// the app as it is built (orders.mjs), or can't be made out in Windows' high
+// contrast (forced.mjs).
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
-// app's styles (src/readable/page.ts). It takes about a minute, two with --write, needs Chrome
+// app's styles (src/readable/page.ts). It takes about two minutes, needs Chrome
 // or Edge (CHROME says where, if it isn't found) and nothing online.
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { browser, drawn } from "./faces.mjs";
+import { hidden } from "./forced.mjs";
 import { unalike } from "./orders.mjs";
 
 const FILE = "crates/core/src/glass/texts.rs";
@@ -278,15 +280,16 @@ let wrong = [];
 try {
   for (let at = 0; at < 4; at += 1) pages.push(await chrome.open(url, "window.readable"));
   const write = process.argv.includes("--write");
-  const first = drawn(folder);
+  const first = await drawn(folder);
   const alike = write ? null : unalike(first, chrome, folder);
+  const plain = write ? null : hidden(first, chrome, url);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
     // A face between two others can stand for less than a frame, so that one
     // run in ten sees it. Only what two runs saw is written; and the file is
     // out of date only if neither that nor all they saw makes it.
-    const second = drawn(folder);
+    const second = await drawn(folder);
     const both = await made(first.intersection(second));
     if (write) writeFileSync(FILE, both.source);
     const all = write || both.source === old ? both : await made(first.union(second));
@@ -300,6 +303,11 @@ try {
     }
   }
   ({ wrong } = now);
+  if (plain) {
+    const { lines, said } = await plain;
+    wrong.push(...lines.map((line) => `high contrast: ${line}`));
+    console.log(said);
+  }
   if (alike) {
     const { lines, said } = await alike;
     wrong.push(...lines.map((line) => `not drawn alike ${line}`));

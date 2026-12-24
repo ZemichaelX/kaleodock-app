@@ -47,14 +47,3 @@
   height: 20px;
   object-fit: contain;
 }
-
-@media (forced-colors: active) {
-  .icon-ghost {
-    border: 1px solid CanvasText;
-  }
-
-  .mirror-place,
-  .hidden-place {
-    border-color: CanvasText;
-  }
-}

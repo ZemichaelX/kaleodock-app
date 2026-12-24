@@ -141,11 +141,11 @@ export async function unalike(lines, chrome, folder) {
   try {
     const url = server.resolvedUrls.local[0] ?? server.resolvedUrls.network[0];
     const open = async (view) => {
-      const page = await chrome.open(`${url}index.html${view}`, "window.settled()", FIRST);
+      const page = await chrome.open(`${url}index.html${view}`, "window.settled()", { first: FIRST });
       await page(`(() => {${HELP}})()`);
       return page;
     };
-    const faces = [...lines].sort().map((line) => JSON.parse(line));
+    const faces = [...lines].sort().map((line) => JSON.parse(line)).filter(({ place }) => place !== "page");
     const widgets = faces.filter(({ place }) => place !== "popup" && place !== "dock");
     const tiles = faces.filter(({ place }) => place === "dock");
     const [desktop, settings, one, other] = await Promise.all(["?view=widgets", "?view=settings", "", ""].map(open));

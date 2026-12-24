@@ -2153,20 +2153,6 @@ button.kl-swatch:focus-visible {
   flex: none;
 }
 
-@media (forced-colors: active) {
-  .kl-slider::before,
-  .kl-slider[data-warm]::before {
-    border: none;
-    background: ButtonText;
-    forced-color-adjust: none;
-  }
-
-  .kl-slider-knob {
-    background: Highlight;
-    forced-color-adjust: none;
-  }
-}
-
 .kl-screens {
   align-items: stretch;
 }

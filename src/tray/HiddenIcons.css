@@ -99,9 +99,3 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
-@media (forced-colors: active) {
-  .hidden-icon {
-    border: 1px solid CanvasText;
-  }
-}
