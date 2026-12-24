@@ -22,6 +22,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError, mpsc};
 use std::time::Duration;
 
+use kaleo_core::search::fold;
 use tracing::{info, warn};
 use zeroize::Zeroizing;
 
@@ -172,11 +173,11 @@ impl History {
 
     /// The ones with all the words of `search` in them.
     fn view(&self, search: &str) -> Clips {
-        let search = search.to_lowercase();
+        let search = fold(search);
         let words: Vec<&str> = search.split_whitespace().collect();
         let fits = |clip: &&Clip| {
             words.is_empty() || {
-                let text = Zeroizing::new(clip.text.0.to_lowercase());
+                let text = Zeroizing::new(fold(&clip.text.0));
                 words.iter().all(|word| text.contains(word))
             }
         };
