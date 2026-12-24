@@ -4463,6 +4463,10 @@ export type OnlineHealth =
 "limited" | 
 /**  It had a problem, or its answer didn't read. */
 "refused" | 
+/**  Its answers have a form this version doesn't know. */
+"changed" | 
+/**  It answers with data that was made long ago; `updated_ms` is when. */
+"old" | 
 /**  It has no such thing, or doesn't let this account see it. */
 "missing" | "signedOut";
 
@@ -6146,10 +6150,12 @@ export type WeatherHour_Deserialize = {
 	/**  Start of the hour, ms since 1970. */
 	timeMs: number | null,
 	temperature: number | null,
-	feels: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
+	feels?: number | null,
 	/**  MET's symbol code, like `partlycloudy_night`. */
 	symbol: string,
-	rainMm: number | null,
+	/**  How much falls in the hour, when MET says. */
+	rainMm?: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance?: number | null,
 	/**  m/s, the hour's mean. */
@@ -6167,9 +6173,11 @@ export type WeatherHour_Serialize = {
 	/**  Start of the hour, ms since 1970. */
 	timeMs: number | null,
 	temperature: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
 	feels: number | null,
 	/**  MET's symbol code, like `partlycloudy_night`. */
 	symbol: string,
+	/**  How much falls in the hour, when MET says. */
 	rainMm: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance: number | null,
