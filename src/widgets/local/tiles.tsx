@@ -542,7 +542,7 @@ function GpuHeatTile({ core, frame }: TileProps) {
 function DiskTile({ calendar, core, frame }: TileProps) {
   const main = useDisks(core, undefined)?.[0];
   const figure = main ? megaText(calendar.locale, main.freeMb) : "–";
-  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words="free" /> });
+  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words={main ? "free" : undefined} /> });
 }
 
 function BatteryHealthTile({ id, core, frame }: TileProps) {

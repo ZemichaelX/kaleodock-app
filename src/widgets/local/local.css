@@ -486,6 +486,15 @@
   background: var(--kd-accent-mark);
 }
 
+/* A drive that is nearly full, as its chip says (Figma 106:2730). */
+.kl-bar[data-state="warn"] > span {
+  background: var(--kd-state-warn);
+}
+
+.kl-bar[data-state="low"] > span {
+  background: var(--kd-state-down);
+}
+
 .kl-figure {
   flex: none;
   min-width: 40px;
@@ -508,8 +517,14 @@
   gap: 8px;
 }
 
-.kl.kl-world-m {
-  gap: 8px;
+/* Where the PC is: a long name gives way to its time. */
+.kl-here {
+  display: flex;
+}
+
+.kl-here > :last-child {
+  flex: none;
+  white-space: pre;
 }
 
 .kl-dial-city {
@@ -2207,6 +2222,7 @@ button.kl-swatch:focus-visible {
 
 .kl-dim > .kd-icon {
   flex: none;
+  color: var(--kd-ink-secondary);
 }
 
 @media (forced-colors: active) {
@@ -2232,6 +2248,12 @@ button.kl-swatch:focus-visible {
   overflow-y: auto;
   max-height: 238px;
   scrollbar-width: thin;
+}
+
+/* Lower rows, so the fourth shows that there is more. */
+.kl-screens-many > .kl-screen-row {
+  gap: 4px;
+  padding-block: 8px;
 }
 
 .kl-screen-row {
@@ -2344,8 +2366,9 @@ button.kl-swatch:focus-visible {
   color: var(--kd-accent-mark);
 }
 
-.kl-speed + .kl-speed > .kd-icon {
-  color: inherit;
+.kl-speed + .kl-speed > .kd-icon,
+.kl-up > .kd-icon {
+  color: var(--kd-ink-secondary);
 }
 
 .kl-speed-m {
@@ -2700,6 +2723,10 @@ button.kl-swatch:focus-visible {
 
 [data-part="free"] {
   background: var(--kd-fill-track);
+}
+
+.kl-drives .kl-title > .kd-icon {
+  color: var(--kd-ink-secondary);
 }
 
 .kl > .kl-body.kl-drives {
@@ -3117,6 +3144,11 @@ button.kl-swatch:focus-visible {
   outline-offset: -2px;
 }
 
+.kl-out > .kd-icon,
+.kl-out-level > .kd-icon {
+  color: var(--kd-ink-secondary);
+}
+
 .kl-out[aria-checked="true"] > .kd-icon {
   color: var(--kd-accent-mark);
 }
@@ -3255,6 +3287,15 @@ button.kl-swatch:focus-visible {
 /* Do not disturb. */
 .kl .kd-toggle:disabled {
   opacity: 0.45;
+}
+
+/* Do not disturb at L: 12 inside, the header's 16 stays. */
+.kl.kl-quiet-l {
+  gap: 12px;
+}
+
+.kl-quiet-l > .kl-head {
+  margin-block-end: 4px;
 }
 
 .kl-well.kl-allowed {
@@ -3469,8 +3510,8 @@ button.kl-swatch:focus-visible {
   width: 32px;
   height: 32px;
   border-radius: var(--kd-radius-inner-s);
-  background: var(--kd-fill-well);
-  color: var(--kd-accent-mark);
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-accent-text);
 }
 
 .kl-file-face,
@@ -3523,6 +3564,10 @@ button.kl-swatch:focus-visible {
 
 .kl[data-size="M"] > .kl-pins {
   grid-template-columns: repeat(2, 151px);
+}
+
+.kl-pins .kd-icon {
+  color: var(--kd-accent-text);
 }
 
 .kl-well.kl-pin {
@@ -3612,6 +3657,7 @@ button.kl-swatch:focus-visible {
   width: 32px;
   height: 32px;
   margin-inline-end: -8px;
+  color: var(--kd-ink-secondary);
 }
 
 /* Quick launcher (Figma 213:1564) and Commands (471:46440). */
@@ -3645,6 +3691,11 @@ button.kl-swatch:focus-visible {
 .kl-launch-app > .kl-cut {
   max-width: 100%;
   margin-inline: 0;
+  color: var(--kd-ink-secondary);
+}
+
+.kl-launch.kl-launch-app {
+  gap: 4px;
 }
 
 .kl-launch-tile {
@@ -3683,10 +3734,6 @@ button.kl-swatch:focus-visible {
 
 .kl-launch[data-asks] .kl-launch-tile > span {
   color: inherit;
-}
-
-.kl.kl-launcher-l {
-  gap: 12px;
 }
 
 /* A list with ticks, to pick what stands in a widget. */
@@ -3749,6 +3796,24 @@ button.kl-swatch:focus-visible {
   background: var(--kd-fill-well);
 }
 
+.kl-find-big > .kd-icon,
+.kl-found-row[data-small] > .kd-icon {
+  color: var(--kd-ink-secondary);
+}
+
+/* 8 between the field and the first line of words, whose row is taller. */
+.kl[data-size="M"] > .kl-finder {
+  gap: 4px;
+}
+
+.kl[data-size="M"] > .kl-finder > .kl-say {
+  margin-block-start: 4px;
+}
+
+.kl-search-l .kl-keycap {
+  background: var(--kd-fill-well-strong);
+}
+
 .kl-founds {
   gap: 8px;
 }
@@ -3761,7 +3826,7 @@ button.kl-swatch:focus-visible {
   min-width: 0;
 }
 
-.kl-found-part > .kd-w-label,
+.kl-found-part > .kd-w-caption,
 .kl-found-part > .kl-between {
   margin-block-end: 4px;
 }
@@ -3777,8 +3842,10 @@ button.kl-swatch:focus-visible {
   padding: 0 8px;
 }
 
+/* Its icon and its place stand on the field's edges; the look under the pointer reaches past them. */
 .kl-found-row[data-small] {
   height: 24px;
+  margin-inline: -4px;
   padding: 0 4px;
 }
 
@@ -3798,8 +3865,8 @@ button.kl-swatch:focus-visible {
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: var(--kd-fill-well);
-  color: var(--kd-accent-mark);
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-accent-text);
 }
 
 .kl-found-words {
@@ -3837,7 +3904,7 @@ button.kl-swatch:focus-visible {
   flex: none;
   flex-direction: column;
   justify-content: space-between;
-  min-width: 124px;
+  width: 124px;
 }
 
 .kl-times-left .kd-chip {
@@ -3853,8 +3920,10 @@ button.kl-swatch:focus-visible {
   min-width: 0;
 }
 
+/* 12 under the line of the header beside them. */
 .kl-times-m > .kl-times {
-  justify-content: center;
+  gap: 8px;
+  margin-block-start: 28px;
 }
 
 .kl-times-m > .kl-say {
@@ -3866,7 +3935,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-times-top {
-  margin-block-start: 6px;
+  margin-block-start: 4px;
 }
 
 .kl-times > span {
@@ -3874,11 +3943,12 @@ button.kl-swatch:focus-visible {
   align-items: center;
   gap: 8px;
   height: 16px;
-  grid-template-columns: 64px minmax(0, 1fr) 48px;
+  grid-template-columns: 64px minmax(0, 1fr) 56px;
 }
 
 .kl-times-m > .kl-times > span {
-  grid-template-columns: 58px minmax(0, 1fr) 46px;
+  height: 18px;
+  grid-template-columns: 56px minmax(0, 1fr) 54px;
 }
 
 .kl-times > span > .kl-bar {

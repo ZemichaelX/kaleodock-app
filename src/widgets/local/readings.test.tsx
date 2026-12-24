@@ -176,6 +176,8 @@ describe("Disk space", () => {
     const { rerender } = render(<DiskWidget size="M" calendar={calendar} core={coreWith()} disks={DISKS} />);
     expect(screen.getByText("C: 78% full")).toBeTruthy();
     expect(screen.getByText("D: Data")).toBeTruthy();
+    // The bar has its chip's colour (Figma 106:2730).
+    expect([...document.querySelectorAll(".kl-bar")].map((bar) => bar.getAttribute("data-state"))).toEqual(["warn", "ok"]);
     expect(screen.getByText("1.3 TB free of 1.82 TB")).toBeTruthy();
     const more = ["E:", "F:"].map((letter) => ({ letter, name: "", freeMb: 100 * GB, sizeMb: 500 * GB }));
     rerender(<DiskWidget size="M" calendar={calendar} core={coreWith()} disks={[...DISKS, ...more]} />);

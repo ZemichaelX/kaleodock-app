@@ -87,6 +87,14 @@ describe("speeds", () => {
     expect(up).toBe("");
   });
 
+  it("carry the line to the minute's edge from the reading just before it", () => {
+    const at = (seconds: number, down: number) => ({ at: NOW - seconds * 1000, down, up: 0 });
+    // Halfway between 61 s and 59 s ago, halfway between their figures.
+    expect(traced([at(61, 4_000_000), at(59, 8_000_000), at(0, 10_000_000)], 72, false).down).toMatch(/^M0\.00,30\.00L1\.67,/);
+    // After a pause the line begins where the readings do.
+    expect(traced([at(300, 4_000_000), at(30, 8_000_000), at(0, 10_000_000)], 72, false).down).toMatch(/^M50\.00,/);
+  });
+
   it("leave a quiet line quiet", () => {
     expect(traced([{ at: NOW, down: 10_000, up: 0 }], 72, false).down).toBe("M100.00,71.30");
     expect(traced([], 72, true).down).toBe("");
