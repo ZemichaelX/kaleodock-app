@@ -238,7 +238,9 @@ $Marks = [ordered]@{ desktop = 'write'; focus = 'osk'; stream = 'magnify'; night
 $Numbers = @{ desktop = 0; focus = 1; stream = 3; night = 5; code = 6 }
 function New-Pin([string]$Name) {
     $exe = Join-Path $env:WINDIR "System32\$Name.exe"
-    [pscustomobject]@{ name = $Name; identity = @{ exe = $exe }; launch = @{ kind = 'exe'; path = $exe } }
+    # In the app's own order: Get-Look compares the text, and a plain table
+    # has another order in each run of PowerShell.
+    [pscustomobject]@{ name = $Name; identity = @{ exe = $exe }; launch = [ordered]@{ kind = 'exe'; path = $exe } }
 }
 function Set-Marks {
     $settings = Read-Settings
