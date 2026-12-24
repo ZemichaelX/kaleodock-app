@@ -113,8 +113,18 @@ function painted(element: Element, y: number): { fill: Rgba; pictured: boolean }
   return { fill: over(image ?? CLEAR, parse(style.backgroundColor)), pictured };
 }
 
+/**
+ * What is painted at a point, the topmost first, each thing once: where it is
+ * itself. A ring or a shade drawn over what a thing holds is found under the
+ * thing's own name, before what it holds, and isn't its ground.
+ */
+export function piled(x: number, y: number): Element[] {
+  const all = document.elementsFromPoint(x, y);
+  return all.filter((element, at) => !all.includes(element, at + 1));
+}
+
 function look(surface: Element, holder: Element, ink: Rgba, x: number, y: number): { ink: Rgba; ground: Rgba; pictured: boolean } | null {
-  const stack = document.elementsFromPoint(x, y);
+  const stack = piled(x, y);
   const first = stack.indexOf(holder);
   if (first < 0) return null;
   let ground: Rgba = CLEAR;
