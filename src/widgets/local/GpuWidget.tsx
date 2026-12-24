@@ -39,7 +39,8 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     return (
       <div className="kl" data-size="S">
         <Head icon="cpu" title="GPU" />
-        <Hero figure={load} words={card.heat === null ? "" : heatText(card.heat)} />
+        {/* "100% 105°C" is wider than the widget at the usual size. */}
+        <Hero figure={load} words={card.heat === null ? "" : heatText(card.heat)} tight={card.load === 100 && (card.heat ?? 0) >= 100} />
         <span className="kl-foot kl-stack kl-fill">
           <Bar share={card.memoryMb === 0 ? 0 : card.usedMb / card.memoryMb} />
           <span className="kd-w-label">{card.shared ? memoryText(locale, card) : `${memory} ${memoryText(locale, card)}`}</span>
@@ -83,9 +84,9 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
       <span className="kl-body">
         <span className="kl-time kl-gap-8">
           <span className="kd-w-display-xl kl-digits">{load}</span>
-          <span className="kd-w-label">load</span>
+          <span className="kd-w-label">load, last minute</span>
         </span>
-        <Chart {...drawn(card.loads, MINUTE, 0, 100, 48)} height={48} from="1 min ago" />
+        <Chart {...drawn(card.loads, MINUTE, 0, 100, 48)} height={48} />
         <span className="kl-figures">
           {figures.map(({ word, figure, hint }) => (
             <Well key={word}>

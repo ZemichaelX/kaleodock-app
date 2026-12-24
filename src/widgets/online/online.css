@@ -100,6 +100,12 @@
   color: var(--kd-ink-primary);
 }
 
+/* Its line is cut at the end, but leaves the link its ring. */
+.kd-on-clip:has(> .kd-on-source) {
+  overflow: clip;
+  overflow-clip-margin: 5px;
+}
+
 /* Whose figures these are, in the words around it; a press opens their page. */
 .kd-on-source {
   flex: none;
@@ -663,6 +669,10 @@
   color: var(--kd-ink-primary);
   text-align: start;
   cursor: default;
+}
+
+.kd-on-list > .kd-on-pick:focus-visible {
+  outline-offset: -2px;
 }
 
 .kd-on-pick:hover {
@@ -1348,11 +1358,14 @@ input.kd-on-amount[class*="kd-w-display"] {
   margin: 0 -6px;
 }
 
-/* L shows five and scrolls to the rest. */
+/* L shows five and scrolls to the rest, with 4 around them for the ring. */
 .kd-on-stories[data-size="L"] {
   gap: 12px;
   max-height: 208px;
+  margin: -4px -10px;
+  padding: 4px;
   overflow-y: auto;
+  scroll-padding: 4px;
   scroll-snap-type: y proximity;
   scrollbar-width: none;
 }
@@ -1389,7 +1402,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-top:focus-visible,
 .kd-on-again:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
-  outline-offset: -1px;
+  outline-offset: 0;
 }
 
 .kd-on-new {
@@ -1497,6 +1510,10 @@ input.kd-on-amount[class*="kd-w-display"] {
 /* Two whole rows, and more to scroll to. */
 .kd-on-editor:not([data-size="L"]) > .kd-on-items {
   max-height: 56px;
+}
+
+.kd-on-item > .kd-on-close:focus-visible {
+  outline-offset: 0;
 }
 
 .kd-on-item {

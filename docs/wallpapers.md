@@ -40,19 +40,34 @@ for the user's.
   (`Local\KaleoDock.WallpaperTurn`), so an old put-back never meets a new
   dock's change.
 - **A screen that isn't connected** when the others get theirs back holds up
-  nothing: its own entry stays in the journal, and only that. When it is
-  back (two seconds after Windows' last display change, or at the next
-  start) and shows a Scene's picture, or another screen's that Windows gave
-  it, it gets its own. Another picture on it is the user's and stays. A new
-  Scene shows its wallpaper on it as on the others, and the first own
-  picture stays the one remembered. Windows still names the picture of a
-  screen that was connected once, so one that was away when the Scene came
-  is remembered too. A wallpaper picked for the desktop in Kaleo is for
-  every screen, also for one that is away. A screen that never comes back
-  leaves a few lines in the journal; every put-back, the uninstaller's too,
-  does what it can and ends. One case can't be told apart: with Kaleo closed,
-  a picture picked on one screen that Windows also gives to a screen coming
-  back looks like one picked for both. It stays.
+  nothing: its entry stays in the journal. When it is back (two seconds after
+  Windows' last display change, or at the next start) and shows a Scene's
+  picture, or another screen's that Windows gave it, it gets what it is owed.
+  Another picture on it is the user's and stays. Windows still names the
+  picture of a screen that was connected once, so one that was away when the
+  Scene came is remembered too. A screen that never comes back leaves a few
+  lines in the journal; every put-back, the uninstaller's too, does what it
+  can and ends.
+- **It is owed what the user chose last.** A new Scene changes nothing about
+  that. A picture the user picks on any screen while it is away, a colour, a
+  slideshow or Windows Spotlight does: what the screen had before is over
+  (KD-140). With a slideshow or Spotlight on, Kaleo writes nothing, as any
+  picture would end them. A Scene's picture that a screen brings back under
+  Spotlight therefore stays until Spotlight changes it, or until the user
+  picks something else.
+- **A Scene's picture is never the user's own.** The journal lists every file
+  a Scene has shown since it was begun (the last 200), so one that comes back
+  with a screen a Scene or two later is still known, and the slideshow from
+  before runs again (KD-141). The price: a picture from the user's own folder
+  that a Scene has shown, picked in Windows while a Scene is on, counts as the
+  Scene's and goes with it. Picked in Kaleo, or with no Scene on, it stays.
+- **What Kaleo can't tell apart.** With Kaleo closed, a picture picked on one
+  screen that Windows also gives to a screen coming back looks like one picked
+  for both; it stays. Where Windows doesn't name the picture of a screen that
+  is away, one picked on it just before it was unplugged isn't known until it
+  is back, and one that went before the first Scene isn't known at all. The
+  colour can't be put on one screen alone: beside a screen with a picture, it
+  gets that picture.
 - **When the journal can't be read**: a second file beside it,
   `wallpaper-before.json`, says the same and is written before it. A journal
   that another program holds is tried for a second. After that, and with one

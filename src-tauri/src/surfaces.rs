@@ -15,6 +15,9 @@
 //! change. A window made any other way would come back with those styles,
 //! so nothing else in the app calls `WebviewWindowBuilder` directly.
 //!
+//! Each page's scale is the monitor's, and Windows' text size on top of it
+//! only for the windows a user reads and types in (`crate::page_scale`).
+//!
 //! No window asks the window library to skip the taskbar: a tool window
 //! never has a taskbar button, and the library's way (`ITaskbarList`,
 //! again each time Explorer starts) calls into Explorer on the UI thread,
@@ -178,6 +181,7 @@ pub fn build<R: Runtime, M: Manager<R>>(
     // web view start (runner CPU, other web views starting) from a nested one.
     info!(label = window.label(), ms, "surfaces: web view built");
     crate::page_crash::watch(&window);
+    crate::page_scale::follow(&window);
     let hwnd = window.hwnd()?;
     if let Err(err) = frameless::adopt(hwnd) {
         warn!(%err, label = window.label(), "a window kept the frame Windows gave it");

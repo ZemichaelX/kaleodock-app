@@ -45,6 +45,12 @@ fn unavailable(err: &windows::core::Error) -> QuietError {
 /// `RPC_S_SERVER_UNAVAILABLE`: the object's server is gone for a moment.
 const SERVER_UNAVAILABLE: HRESULT = WIN32_ERROR(1722).to_hresult();
 
+/// `RPC_S_CALL_FAILED` and `RPC_S_CALL_FAILED_DNE`: its server went away
+/// with the call under way (CI job 159097823844: a read right after the
+/// setting was switched in Windows).
+const CALL_FAILED: HRESULT = WIN32_ERROR(1726).to_hresult();
+const CALL_FAILED_DNE: HRESULT = WIN32_ERROR(1727).to_hresult();
+
 /// How many times a call asks Windows for the object before it gives up
 /// when its server didn't start in Windows' own two minutes.
 const TRIES: u32 = 2;
@@ -63,13 +69,19 @@ const TRY_AGAIN_AFTER: Duration = Duration::from_secs(1);
 /// asking again is safe: its server didn't start in Windows' own two
 /// minutes (`CO_E_SERVER_EXEC_FAILURE`), or was gone for a moment.
 fn not_reached(err: &windows::core::Error) -> bool {
-    err.code() == CO_E_SERVER_EXEC_FAILURE || err.code() == SERVER_UNAVAILABLE
+    err.code() == CO_E_SERVER_EXEC_FAILURE || restarting(err)
+}
+
+/// Whether the object's server went away for a moment, before the call or
+/// during it.
+fn restarting(err: &windows::core::Error) -> bool {
+    [SERVER_UNAVAILABLE, CALL_FAILED, CALL_FAILED_DNE].contains(&err.code())
 }
 
 /// How many tries an error allows: a server that is restarting answers in
 /// a second or two, one that didn't start has already cost two minutes.
 fn tries_for(err: &windows::core::Error) -> u32 {
-    if err.code() == SERVER_UNAVAILABLE {
+    if restarting(err) {
         TRIES_WHILE_RESTARTING
     } else {
         TRIES
@@ -113,7 +125,7 @@ impl QuietHours for ShellQuietHours {
                 // The server went away between handing the object over and
                 // the read. A read changes nothing, so asking again is safe;
                 // a switch is never repeated this way.
-                Err(err) if err.code() == SERVER_UNAVAILABLE && tried < TRIES_WHILE_RESTARTING => {
+                Err(err) if restarting(&err) && tried < TRIES_WHILE_RESTARTING => {
                     tried += 1;
                     std::thread::sleep(TRY_AGAIN_AFTER);
                 }
@@ -142,9 +154,17 @@ impl QuietHours for ShellQuietHours {
 
 /// Where Windows saves the setting, in the user's `CloudStore`. A change to
 /// any value under it, by Windows' own button or by us, wakes a watcher.
-const STORE_KEY: PCWSTR = w!(
-    "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.donotdisturb.quiethourssettings"
-);
+/// Windows 11's key first, then the one Windows 10 keeps Focus assist
+/// under (seen on build 20348, CI run 51511914716: no `Store\DefaultAccount\Current`
+/// there at all, so a switch made in Windows was never seen).
+const STORE_KEYS: [PCWSTR; 2] = [
+    w!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\DefaultAccount\\Current\\default$windows.data.donotdisturb.quiethourssettings"
+    ),
+    w!(
+        "Software\\Microsoft\\Windows\\CurrentVersion\\CloudStore\\Store\\Cache\\DefaultAccount\\$$windows.data.notifications.quiethourssettings"
+    ),
+];
 
 /// An open handle to Windows' saved quiet-hours setting, to be told when it
 /// changes. Closed on drop.
@@ -152,16 +172,19 @@ const STORE_KEY: PCWSTR = w!(
 pub struct QuietKey(HKEY);
 
 impl QuietKey {
-    /// Opens the key for notifications. `None` when Windows has no such key
-    /// (Windows 10, or a Windows that never saved the setting).
+    /// Opens the key for notifications: the first of [`STORE_KEYS`] this
+    /// Windows has. `None` when it has neither (a Windows that never saved
+    /// the setting).
     #[must_use]
     pub fn open() -> Option<Self> {
-        let mut key = HKEY::default();
-        // SAFETY: valid root, NUL-terminated path, and an out pointer that
-        // outlives the call.
-        let opened =
-            unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, STORE_KEY, None, KEY_NOTIFY, &raw mut key) };
-        opened.is_ok().then_some(Self(key))
+        STORE_KEYS.into_iter().find_map(|path| {
+            let mut key = HKEY::default();
+            // SAFETY: valid root, NUL-terminated path, and an out pointer
+            // that outlives the call.
+            let opened =
+                unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_NOTIFY, &raw mut key) };
+            opened.is_ok().then_some(Self(key))
+        })
     }
 
     /// Asks Windows to set `event` at the next change under the key. One

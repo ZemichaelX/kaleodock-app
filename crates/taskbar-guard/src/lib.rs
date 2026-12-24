@@ -28,7 +28,7 @@ pub use guard::{
     TaskbarGuard, TaskbarShell, Verify,
 };
 pub use journal::{Journal, JournalRead, JournalStore};
-pub use quiet::{Origin, QuietAnswer, QuietCall, QuietGuard, QuietRestore, QuietStore};
+pub use quiet::{Origin, QuietAnswer, QuietCall, QuietGuard, QuietHere, QuietRestore, QuietStore};
 
 /// What the user is told when Kaleo Dock couldn't start, once the taskbar
 /// is back: by the app when its dock couldn't be made, by the watchdog

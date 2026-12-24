@@ -141,10 +141,25 @@ describe("Alarm", () => {
     const { unmount } = render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
     fireEvent.click(screen.getByRole("switch"));
-    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), id: 1, alarm: true, name: "" }]));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(7, 7), wall: Date.UTC(2026, 11, 7, 7), id: 1, alarm: true, name: "" }]));
     expect(screen.getByText("Monday, in 1d 9h")).toBeTruthy();
     unmount();
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
+  });
+
+  it("has a letter of its own for each day where the names start the same", () => {
+    for (const [locale, letters] of [["ar-EG", "ح ن ث ر خ ج س"], ["zh-CN", "日 一 二 三 四 五 六"], ["en-GB", "S M T W T F S"]] as const) {
+      const { container, unmount } = render(<AlarmWidget id={3} size="M" calendar={{ ...calendar, locale, firstDay: 6 }} core={shell()} />);
+      expect(Array.from(container.querySelectorAll(".kl-days button"), (day) => day.textContent).join(" ")).toBe(letters);
+      unmount();
+    }
+  });
+
+  it("keeps a name written the other way apart from its days", () => {
+    window.localStorage.setItem("kd.alarms.3", JSON.stringify(alarms(alarm({ days: [0, 2], name: "صلاة الفجر" }))));
+    const { container } = render(<AlarmWidget id={3} size="L" calendar={calendar} core={shell()} />);
+    expect(Array.from(container.querySelectorAll("bdi"), (part) => part.textContent)).toEqual(["Mon, Wed", "صلاة الفجر"]);
+    expect(container.textContent).toContain("Mon, Wed, صلاة الفجر");
   });
 
   it("rings on the minute, and Stop silences it", async () => {
@@ -169,14 +184,14 @@ describe("Alarm", () => {
       saturday({ name: "Early train" });
       const core = shell();
       const { unmount } = render(<AlarmWidget id={3} size="M" calendar={calendar} core={core} />);
-      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 28), id: 1, alarm: true, name: "Early train" }]));
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 28), wall: Date.UTC(2026, 11, 5, 21, 28), id: 1, alarm: true, name: "Early train" }]));
       await act(() => vi.advanceTimersByTimeAsync(MINUTE + 50));
       if (press) press("Snooze");
       else await core.alarm.snooze(3);
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(screen.queryByText("Ringing")).toBeNull();
       expect(kept().snoozed, where).toEqual({ id: 1, at: at(5, 21, 38) });
-      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "Early train" }]));
+      expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), wall: null, id: 1, alarm: true, name: "Early train" }]));
 
       await act(() => vi.advanceTimersByTimeAsync(10 * MINUTE));
       expect(screen.getByText("Ringing")).toBeTruthy();
@@ -206,7 +221,7 @@ describe("Alarm", () => {
     render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     await act(() => vi.advanceTimersByTimeAsync(1));
     expect(screen.getByText("Today, snoozed, in 5m")).toBeTruthy();
-    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), id: 1, alarm: true, name: "" }]));
+    expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), wall: null, id: 1, alarm: true, name: "" }]));
   });
 
   it("is stopped from its tile, with no widget page to hear of it", async () => {
@@ -240,7 +255,7 @@ describe("Alarm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tuesday" }));
     fireEvent.click(screen.getByText("Save"));
     expect(screen.getByText("06:15")).toBeTruthy();
-    expect(screen.getByText("Tuesday, early train")).toBeTruthy();
+    expect(document.body.textContent).toContain("Tuesday, early train");
   });
 });
 
@@ -328,6 +343,20 @@ describe("Time until", () => {
     fireEvent.click(screen.getByText("Cancel"));
     rerender(<TimeUntilWidget id={1} size="M" calendar={calendar} takeKeyboard={vi.fn()} countdowns={[release]} now={release.at} />);
     expect(screen.getByText("The wait is over")).toBeTruthy();
+  });
+
+  it("sets a wait of years smaller and says its year", () => {
+    const far = { ...release, at: NOW + 1234.8 * DAY };
+    for (const [size, look] of [
+      ["S", "kd-w-display-m"],
+      ["M", "kd-w-display-l"],
+      ["L", "kd-w-display-l"],
+    ] as const) {
+      const { container, unmount } = render(<TimeUntilWidget id={1} size={size} calendar={calendar} takeKeyboard={vi.fn()} countdowns={[far]} now={NOW} />);
+      expect(container.innerHTML).toMatch(new RegExp(`${look}[^>]*>1234`));
+      expect(container.textContent).toContain("2030");
+      unmount();
+    }
   });
 });
 

@@ -72,7 +72,7 @@ function core(quiet = false) {
   return { island, surface };
 }
 
-const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do Not Disturb)/ });
+const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do not disturb)/ });
 const level = () => group().getAttribute("data-level");
 
 function timer(running = true) {

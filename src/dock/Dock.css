@@ -60,9 +60,3 @@
 .dock-band:hover .dock-probe {
   transform: scale(1.35);
 }
-
-@media (forced-colors: active) {
-  .dock-glow {
-    display: none;
-  }
-}

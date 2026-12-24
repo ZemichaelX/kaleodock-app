@@ -33,6 +33,14 @@ pub struct Civil {
     pub second: u8,
 }
 
+impl Civil {
+    /// It as [`crate::wall`] has a local time.
+    #[must_use]
+    pub fn wall(self) -> i64 {
+        civil_secs(self) * 1000
+    }
+}
+
 /// Turns a wall-clock time in a named zone into UTC. `tzid` is None for floating times and all-day dates, which mean the PC's own zone.
 pub trait Zones {
     /// ms since 1970 UTC, or None when the zone is unknown.

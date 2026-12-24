@@ -41,7 +41,7 @@ export function DownloadsWidget({ size, calendar, core, downloads: fixed }: Down
 
   if (size === "S") {
     return (
-      <div className="kl kl-session" data-size="S">
+      <div className="kl" data-size="S">
         <Head icon="download" title={title} />
         {percent === null ? (
           <span className="kd-w-display-s kl-two-high">{downloadWords(locale, first)}</span>
@@ -54,8 +54,8 @@ export function DownloadsWidget({ size, calendar, core, downloads: fixed }: Down
         <span className="kl-foot kl-stack kl-download-foot">
           <Bar share={share(first)} />
           <span className="kl-ago kd-w-label">
-            <span className="kl-cut">{first.name}</span>
-            {state === null ? null : <span>{`, ${state}`}</span>}
+            <span className="kl-cut">{state === null ? first.name : `${first.name},`}</span>
+            {state === null ? null : <span>{` ${state}`}</span>}
           </span>
         </span>
       </div>

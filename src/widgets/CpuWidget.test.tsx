@@ -68,6 +68,25 @@ describe("CPU", () => {
     expect(labels.slice(0, 3)).toEqual(["1", "3", "5"]);
   });
 
+  it("holds 128 cores and a terabyte of memory", () => {
+    const server = { ...reading, cores: Array.from({ length: 16 }, () => 20), coresPerBar: 8, coreCount: 128, memoryInUseMb: 1_032_192, memoryInstalledMb: 1024 * 1024 };
+    const { container, getByText, rerender } = render(<CpuWidget size="L" locale="en-GB" read={never} reading={server} />);
+    // Three figures under every second bar, or they would touch.
+    const labels = [...container.querySelectorAll(".kd-cpu-core")].map((core) => core.textContent.trim());
+    expect(labels.slice(0, 5)).toEqual(["1", "", "17", "", "33"]);
+    expect(getByText("1,008 of 1,024 GB")).toBeTruthy();
+    rerender(<CpuWidget size="M" locale="en-GB" read={never} reading={server} />);
+    expect(getByText("1,008 GB")).toBeTruthy();
+    rerender(<CpuWidget size="M" locale="en-GB" read={never} reading={{ ...server, memoryInUseMb: 217_088, memoryInstalledMb: 512 * 1024 }} />);
+    expect(getByText("212 of 512 GB")).toBeTruthy();
+  });
+
+  it("says nothing of the GPU before the first reading", () => {
+    const { container, queryByText } = render(<CpuWidget size="M" locale="en-GB" read={never} />);
+    expect(container.textContent).toContain("GPU");
+    expect(queryByText("Not reported")).toBeNull();
+  });
+
   it("draws the newest reading at the right, the line growing from there", () => {
     const { line, area } = sparkline([0, 100], 36);
     const step = 100 / (HISTORY - 1);

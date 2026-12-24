@@ -11,7 +11,7 @@ Click the Island and it opens to the full panel, 400 wide:
   - Timer: time left, +1 min, pause or resume.
   - Next event: title, when, the place, Join.
 - **Quick tiles**:
-  - **Do Not Disturb**: turns it on or off. It says "On", "Off", or "Waiting for Windows" while Windows hasn't answered.
+  - **Do not disturb**: turns it on or off. It says "On", "Off", or "Waiting for Windows" while Windows hasn't answered.
   - **Timer**: press it and it offers 5, 10 or 25. Pick one and a timer starts.
   - **Scene**: shows the current Scene and its keys. Press it and Settings opens at Scenes.
 - Esc closes it. So does a click anywhere else. The arrow keys move between its controls, Space or Enter presses one.

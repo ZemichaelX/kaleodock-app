@@ -436,7 +436,18 @@ mod tests {
             assert_eq!((after.slides, back), (before.slides, Back::Done));
         }
 
+        // One that the user turns on while a Scene is on: nothing ends it.
         let keeper = Keeper::new(WindowsWalls::new().unwrap(), dir.path().join("data"));
+        walls.show(None, &file("one.jpg")).unwrap();
+        assert_eq!(keeper.scene(&picture("focus"), true).unwrap(), Shown::Yes);
+        let theirs = slides(vec![dir.path().to_str().unwrap().to_owned()]);
+        walls.start_slides(&theirs).unwrap();
+        let before = walls.read().unwrap().slides;
+        println!("a slideshow in a Scene: {before:?}");
+        assert!(before.is_some());
+        assert_eq!(keeper.put_back().unwrap(), Back::Theirs);
+        assert_eq!(walls.read().unwrap().slides, before);
+
         keeper.pick(Path::new(&file("two.jpg"))).unwrap();
         assert!(keeper.has_pick().unwrap());
         assert_eq!(walls.read().unwrap().position, FILL);

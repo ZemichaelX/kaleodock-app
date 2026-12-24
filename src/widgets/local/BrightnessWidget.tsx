@@ -73,7 +73,7 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         <span className="kl-foot kl-dim">
           {size === "M" ? <Glyph name="sun" /> : null}
           {slider(main)}
-          {size === "M" ? <Glyph name="sun" size={20} /> : null}
+          {size === "M" ? <Glyph name="sun" /> : null}
         </span>
       </div>
     );

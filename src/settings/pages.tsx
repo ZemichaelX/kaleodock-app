@@ -3,6 +3,7 @@ import { Icon } from "../design/Icon";
 import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { useRelease } from "../license/useRelease";
+import { clockFormatter } from "../tray/clock";
 import {
   BUSY,
   NOT_RELEASED,
@@ -90,12 +91,14 @@ const EDGES: readonly { value: EdgeChoice; label: string }[] = [
   { value: "right", label: "Right" },
 ];
 
+const SIDE =
+  "Every widget becomes a small tile. Panels open toward the screen.";
 /** Figma 475:30120. */
 const EDGE_TEXT: Record<EdgeChoice, string> = {
   bottom: "The default. Every tile at full size.",
   top: "Panels open downward. The Island moves under the dock.",
-  left: "Only widgets that fit a small tile show. Panels open toward the screen.",
-  right: "Only widgets that fit a small tile show. Panels open toward the screen.",
+  left: SIDE,
+  right: SIDE,
 };
 
 const SIZES: readonly { value: SizeChoice; label: string }[] = [
@@ -171,7 +174,7 @@ export function DockPage({ core, view }: PageProps) {
           title="Show seconds on the clock"
           text={
             view.seconds
-              ? "The clock tile shows 21:27:08 and gets a little wider."
+              ? `The clock tile shows ${clockWithSeconds(view)} and gets a little wider.`
               : "The clock tile shows hours and minutes."
           }
           on={view.seconds}
@@ -184,6 +187,12 @@ export function DockPage({ core, view }: PageProps) {
   );
 }
 
+/** 21:27:08 as the clock tile writes it on this PC: "9:27:08 PM" for some. */
+function clockWithSeconds({ locale, hour12 }: SettingsView): string {
+  const at = clockFormatter({ locale, hour12, seconds: true });
+  return at(new Date(2026, 0, 1, 21, 27, 8)).time;
+}
+
 const SHORTCUTS: readonly { keys: string; does: string }[] = [
   {
     keys: "Ctrl+Win+Alt+D",
@@ -193,6 +202,7 @@ const SHORTCUTS: readonly { keys: string; does: string }[] = [
   { keys: "Alt+1 to Alt+7", does: "Turn a Scene on. Alt+0 goes back to Desktop. Settings, Scenes switches them off." },
   { keys: "Win+T", does: "Go to the apps in the dock." },
   { keys: "Win+B", does: "Go to the tiles beside the clock." },
+  { keys: "F6", does: "From the dock, go on to the Island and each desktop widget. Shift+F6 goes back." },
   { keys: "Ctrl+Alt+M", does: "Measure with the Ruler widget. Off until you switch it on there." },
   { keys: "Ctrl+Alt+R", does: "Show or hide the Reference image. Off until you switch it on in its widget." },
 ];
@@ -206,7 +216,7 @@ export function KeyboardPage({ core, view }: PageProps) {
       />
       <Rows>
         <ToggleRow
-          title="Use Kaleo’s Alt+Tab"
+          title="Use Kaleo Dock’s Alt+Tab"
           text={
             view.altTab
               ? "Alt+Tab opens the dock’s switcher."

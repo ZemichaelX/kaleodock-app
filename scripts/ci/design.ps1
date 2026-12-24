@@ -21,7 +21,9 @@
 # (default, filtering, no match) likewise; more apps than fit at 150%; the
 # desktop widgets; and the dock on the top, left and right edges with what
 # opens from it, at both scales over both wallpapers, then moved round
-# every edge while it runs.
+# every edge while it runs. And Windows' text size at 150% and 200%, at a
+# start and changed while the dock runs: the dock keeps its size, the
+# license window and Settings grow with nothing cut.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -3442,6 +3444,230 @@ function Test-EdgeChange([string]$Exe) {
     Assert (Test-TaskbarVisible) "$script:prefix the taskbar is back after a quit"
 }
 
+# --- Windows' text size -----------------------------------------------------
+
+# Settings, Accessibility, Text size: the value, then WM_SETTINGCHANGE to
+# every window. 100 is no value at all, as on a PC where nobody touched it.
+$script:textKey = 'HKCU:\Software\Microsoft\Accessibility'
+function Set-TextSize([int]$Percent) {
+    if ($Percent -eq 100) {
+        Remove-ItemProperty -Path $script:textKey -Name TextScaleFactor -ErrorAction SilentlyContinue
+    } else {
+        if (-not (Test-Path $script:textKey)) { New-Item -Path $script:textKey -Force | Out-Null }
+        Set-ItemProperty -Path $script:textKey -Name TextScaleFactor -Value $Percent -Type DWord
+    }
+    $result = [UIntPtr]::Zero
+    [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Accessibility', 2, 5000, [ref]$result)
+}
+
+# Every button of a window that shows, and those of them that are not wholly
+# inside it. UI Automation gives screen pixels, so a page drawn larger than
+# its window shows here.
+function Get-ButtonsIn([IntPtr]$Hwnd) {
+    $win = Get-WindowRect $Hwnd
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($found in $Uia::FromHandle($Hwnd).FindAll($Tree::Descendants, $button)) {
+        $r = $found.Current.BoundingRectangle
+        # One that is scrolled out of view may have no place at all.
+        if ($r.IsEmpty) { [pscustomobject]@{ Name = $found.Current.Name; In = $false; Right = $true; Width = 0; Height = 0; At = 'nowhere' }; continue }
+        [pscustomobject]@{
+            Name = $found.Current.Name
+            Width = $r.Width
+            Height = $r.Height
+            # Cut at the side: no page of ours scrolls that way.
+            Right = $r.Left -ge $win.Left - 1 -and $r.Right -le $win.Right + 1
+            In = $r.Left -ge $win.Left - 1 -and $r.Right -le $win.Right + 1 -and $r.Top -ge $win.Top - 1 -and $r.Bottom -le $win.Bottom + 1
+            At = "$([int]$r.Left),$([int]$r.Top)-$([int]$r.Right),$([int]$r.Bottom)"
+        }
+    }
+}
+
+# What must not grow: the dock's window and glass, its Start tile and its menu.
+function Get-FixedSizes([string]$What) {
+    $sizes = [ordered]@{}
+    $frame = Get-DockWindowFrame
+    $sizes['dock window'] = "$($frame.Right - $frame.Left) x $($frame.Bottom - $frame.Top)"
+    $glass = Get-DockGlassRect
+    $sizes['dock glass'] = if ($glass) { "$($glass.Right - $glass.Left) x $($glass.Bottom - $glass.Top)" } else { 'not found' }
+    $start = (Wait-Button '^Start$').Current.BoundingRectangle
+    $sizes['Start tile'] = "$([math]::Round($start.Width)) x $([math]::Round($start.Height))"
+    $out = @(Get-ButtonsIn (Get-DockHwnd) | Where-Object { -not $_.In })
+    $sizes['tiles cut'] = "$($out.Count)"
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    $menu = Get-WindowRect (Get-MenuWindow)
+    $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    Send-Keys ([byte[]](0x1B))
+    Start-Sleep -Milliseconds 400
+    Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+    return $sizes
+}
+
+# A window of ours that is wide and tall as asked (at most the screen), with
+# every button this text size must leave in view inside it.
+function Assert-Reads([string]$Title, [double]$Scale, [double]$Width, [string[]]$InView, [string]$Name, [switch]$SmallScreen) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+    if ($hwnd -eq [IntPtr]::Zero) { Assert $false "$script:prefix $Name is on screen"; return }
+    $r = Get-WindowRect $hwnd
+    $screen = Get-MonitorRect $hwnd
+    $wide = [math]::Min($Width * $Scale, $screen.Right - $screen.Left)
+    $got = $r.Right - $r.Left
+    $size = "$got x $($r.Bottom - $r.Top)"
+    if ($Name -like 'license*') { Assert ([math]::Abs($got - $wide) -le 2) "$script:prefix $Name is $([int]$wide) px wide ($size)" }
+    else { Assert ($got -le $wide + 2 -and $got -ge [math]::Min($wide, $screen.Right - $screen.Left) - 26 * $Scale) "$script:prefix $Name is as wide as asked or as the screen ($size, asked $([int]$wide))" }
+    Assert ($r.Left -ge $screen.Left -and $r.Top -ge $screen.Top -and $r.Right -le $screen.Right -and $r.Bottom -le $screen.Bottom) "$script:prefix $Name is all on the screen ($($r.Left),$($r.Top)-$($r.Right),$($r.Bottom))"
+    $buttons = @(Get-ButtonsIn $hwnd)
+    $cut = @($buttons | Where-Object { -not $_.Right } | ForEach-Object { "$($_.Name) at $($_.At)" })
+    Assert ($buttons.Count -gt 0 -and $cut.Count -eq 0) "$script:prefix $Name`: none of its $($buttons.Count) buttons is cut at the side ($($cut -join '; '))"
+    foreach ($want in $InView) {
+        $one = $buttons | Where-Object { $_.Name -eq $want } | Select-Object -First 1
+        Assert ($one -and $one.In) "$script:prefix $Name`: $want is in view ($(if ($one) { $one.At } else { 'not found' }))"
+    }
+    # The page's own scale: its close button is 32 by 32 in both windows. On
+    # a small screen it grows as far as the page still fits.
+    $close = $buttons | Where-Object { $_.Name -eq 'Close' } | Select-Object -First 1
+    if ($close) {
+        $least = if ($SmallScreen) { 32 } else { 32 * $Scale - 1.5 }
+        Assert ($close.Width -ge $least -and $close.Width -le 32 * $Scale + 1.5 -and [math]::Abs($close.Width - $close.Height) -le 1.5) "$script:prefix $Name`: its close button is drawn at $([int]($Scale * 100))% ($([math]::Round($close.Width, 1)) x $([math]::Round($close.Height, 1)))"
+    }
+    Save-Region ($r.Left - 8) ($r.Top - 8) ($r.Right + 8) ($r.Bottom + 8) "$script:prefix-$Name"
+}
+
+function Open-FromDock([string]$Entry, [string]$Title) {
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem $Entry
+    Wait-Until -TimeoutMs 10000 -What "the window '$Title'" -Condition {
+        $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+        $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+    } | Out-Null
+    Move-Pointer 0 0
+    Start-Sleep -Milliseconds 800
+}
+
+# KD-144: the dock, its menus and the desktop keep the monitor's scale
+# whatever Windows' text size, as the taskbar does; the license window,
+# Settings and Kaleo's questions grow with it, are never larger than the
+# screen, and keep what there is to press in view. At a start with 150% and
+# 200%, and changed while both windows are open. On a small screen too.
+function Test-TextSize {
+    Set-Tone 'light'
+    Set-DisplayScale 100
+    $license = @('Close', 'Activate', 'Buy a license', 'Contact support')
+    $script:prefix = 'text-100'
+    Set-TextSize 100
+    $fixed = $null
+    foreach ($percent in 100, 150, 200) {
+        $script:prefix = "text-$percent"
+        Write-Host "== Text size $percent% at the start"
+        Set-TextSize $percent
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'page scale: starts' } | Select-Object -First 1
+            Assert ("$said" -match "text_size=$($percent / 100)\b") "$script:prefix`: the app read Windows' text size ($("$said".Trim()))"
+            $sizes = Get-FixedSizes "start at $percent%"
+            if ($percent -eq 100) { $fixed = $sizes }
+            else {
+                foreach ($name in $fixed.Keys) { Assert ($sizes[$name] -eq $fixed[$name]) "$script:prefix $name`: $($sizes[$name]), as at 100%: $($fixed[$name])" }
+                Save-Dock 'dock' 24
+            }
+            Open-FromDock 'Enter license key' 'Kaleo Dock license'
+            Assert-Reads 'Kaleo Dock license' ($percent / 100) 440 $license 'license'
+            Send-Keys @(0x1B)
+            Open-FromDock 'Settings' 'Kaleo Dock settings'
+            Assert-Reads 'Kaleo Dock settings' ($percent / 100) 960 @('Close', 'Minimise', 'General') 'settings'
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+
+    Write-Host '== Text size changed while the dock, Settings and the license window are open'
+    Set-TextSize 100
+    $run = Start-Dock $dock
+    try {
+        $script:prefix = 'text-live'
+        Wait-DockScale 100
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        Open-FromDock 'Enter license key' 'Kaleo Dock license'
+        foreach ($percent in 150, 200, 100) {
+            $script:prefix = "text-live-$percent"
+            $since = Get-LogLength
+            Set-TextSize $percent
+            try {
+                Wait-Until -TimeoutMs 10000 -What "the app told of $percent%" -Condition { (Read-LogSince $since) -match "page scale: the text size changed.*text_size=$($percent / 100)\b|text_size=$($percent / 100)\b.*the text size changed" } | Out-Null
+            } catch { Assert $false "$script:prefix`: $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 1200
+            Assert-Reads 'Kaleo Dock license' ($percent / 100) 440 $license 'license'
+            Assert-Reads 'Kaleo Dock settings' ($percent / 100) 960 @('Close', 'Minimise', 'General') 'settings'
+            $sizes = Get-FixedSizes "changed to $percent%"
+            foreach ($name in $fixed.Keys) { Assert ($sizes[$name] -eq $fixed[$name]) "$script:prefix $name`: $($sizes[$name]), as at 100%: $($fixed[$name])" }
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally { Stop-Dock $dock $run.Process }
+
+    # 200% on a laptop's screen: the license window is as tall as the screen
+    # lets it be and its middle scrolls.
+    $script:prefix = 'text-200-small-screen'
+    Write-Host '== Text size 200% on 1280 x 720'
+    Set-TextSize 200
+    [void](Set-DisplayResolution 1280 720)
+    $run = $null
+    try {
+        $run = Start-Dock $dock
+        Start-Sleep -Seconds 2
+        Open-FromDock 'Enter license key' 'Kaleo Dock license'
+        $r = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license'))
+        # The dock's band is taken off the screen, so the room is less than 720.
+        Assert-Reads 'Kaleo Dock license' (($r.Right - $r.Left) / 440) 440 $license 'license'
+        Assert (($r.Right - $r.Left) -gt 660) "$script:prefix license still grew past 150% ($($r.Right - $r.Left) px wide)"
+        Send-Keys @(0x1B)
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        Assert-Reads 'Kaleo Dock settings' 2 960 @('Close', 'Minimise', 'General') 'settings' -SmallScreen
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        if ($run) { Stop-Dock $dock $run.Process }
+        [void](Set-DisplayResolution 1920 1080)
+        Set-TextSize 100
+    }
+    Test-ToastTextSize
+}
+
+# Kaleo's questions show as toasts: 360 wide, times the text size.
+function Test-ToastTextSize {
+    if (-not $BenchDir) { Write-Host '== Toast at a text size: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $script:prefix = 'text-150-toast'
+    Write-Host '== A toast at text size 150%'
+    Set-TextSize 150
+    $at = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,toast-cue'
+    try {
+        Wait-Until -TimeoutMs 120000 -What 'the bench waiting for toast cues' -Condition { (Read-LogSince $at) -match 'bench: waiting for toast cues' } | Out-Null
+        $since = Get-LogLength
+        $cue = [Threading.EventWaitHandle]::OpenExisting('Local\KaleoBench.Toast')
+        try { [void]$cue.Set() } finally { $cue.Dispose() }
+        Wait-Until -TimeoutMs 30000 -What "the toast's box in the log" -Condition { (Read-LogSince $since) -match 'toast: box' } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: box' })[-1]
+        if ("$line" -match 'left=(-?\d+) top=(-?\d+) right=(-?\d+) bottom=(-?\d+)') {
+            $left = [int]$Matches[1]; $top = [int]$Matches[2]; $right = [int]$Matches[3]; $bottom = [int]$Matches[4]
+            Assert ([math]::Abs(($right - $left) - 540) -le 2) "$script:prefix is 540 px wide ($($right - $left))"
+            $win = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast'))
+            Assert ($left -ge $win.Left -and $right -le $win.Right -and $top -ge $win.Top -and $bottom -le $win.Bottom) "$script:prefix is all inside its window ($left,$top-$right,$bottom in $($win.Left),$($win.Top)-$($win.Right),$($win.Bottom))"
+            Save-Region ($left - 24) ($top - 24) ($right + 24) ($bottom + 24) $script:prefix
+        } else { Assert $false "$script:prefix`: the toast's box in the log" }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Stop-Dock $bench $run.Process
+        Set-TextSize 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -3672,6 +3898,8 @@ try {
     Save-Looks
     Test-LiveScale
     Save-Looks
+    Test-TextSize
+    Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = $script:looks
@@ -3683,6 +3911,7 @@ try {
 } finally {
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Set-AnimationEffects $animationWas
+    Set-TextSize 100
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
     Set-Tone 'light'

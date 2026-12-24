@@ -58,7 +58,7 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
     return (
       <div className="kl" data-size="S">
         <Head icon={outputIcon(main)} title={title} />
-        <span className="kl-stack kl-gap-8 kl-place">
+        <span className="kl-stack kl-place">
           <span className="kd-w-display-s kl-two-high">{main.name}</span>
           <span className="kd-w-label kl-cut" role="status">
             {refused ? REFUSED : words(main, " battery")}
@@ -139,7 +139,7 @@ export function OutputWidget({ size, core, sounds: fixed, devices: fixedDevices,
       </Head>
       {list}
       {level ? (
-        <span className="kl-foot kl-loudness">
+        <span className="kl-foot kl-loudness kl-out-level">
           <Glyph name={volumeIcon(level)} />
           <Slider value={level.muted ? 0 : level.volume} label="Volume" onSet={set} />
           <span className="kd-w-label kl-digits kl-percent">{volumeText(level)}</span>

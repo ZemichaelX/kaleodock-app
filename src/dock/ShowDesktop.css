@@ -77,9 +77,3 @@
   width: auto;
   height: 8px;
 }
-
-@media (forced-colors: active) {
-  .show-desktop::before {
-    background: CanvasText;
-  }
-}

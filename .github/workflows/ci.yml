@@ -322,6 +322,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -637,7 +643,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stall: [start, quit, uninstall, switch]
+        stall: [start, quit, uninstall, switch, away]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -697,6 +703,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Other apps' tray icons, mirrored
         if: always()
         shell: pwsh
@@ -784,6 +796,50 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  windows-tray:
+    # Where the dock can't show other apps' tray icons (Windows 10), its
+    # tile holds the Windows taskbar up while the pointer is on it or on the
+    # taskbar. The bench build shows the tile here too.
+    name: The Windows taskbar tile (where other apps' icons can't show)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: The tile holds the taskbar up and lets it go
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows-tray.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
       - name: Did the dock end with an exception
         if: always()
         shell: pwsh
@@ -953,7 +1009,7 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   design:
-    name: Design shots (100% and 125%, light and dark)
+    name: Design shots (100% and 125%, light and dark; text size 150% and 200%)
     needs: windows
     if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
     runs-on: windows-2025
@@ -1182,6 +1238,37 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  starting:
+    # The measurement build holds the dock back 4 s (`start-slow`), as
+    # Windows' own web view does on its first start on a PC.
+    name: Starting card (a slow start by hand says so, the start with Windows never)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Start it slowly, by hand and with Windows, on every edge
+        shell: pwsh
+        run: ./scripts/ci/starting.ps1 -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/starting"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: starting
+          path: ${{ runner.temp }}/starting/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
 
   update-path:
     # One whole update, as a user has it: a build from 23 Dec 2026 (settings

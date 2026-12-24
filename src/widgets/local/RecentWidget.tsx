@@ -90,7 +90,7 @@ export function RecentWidget({ size, calendar, core, files: fixed, now: fixedNow
           <FileRow key={file.id} file={file} name={file.name} words={file.app ?? "File"} rest={dayOrTime(calendar, file.at, now)} tile onPress={open(file)} />
         ))}
       </ul>
-      <span className="kd-w-caption kl-foot">Only files from your user folders</span>
+      <span className="kd-w-label kl-foot">Only files from your user folders</span>
     </div>
   );
 }

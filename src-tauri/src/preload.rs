@@ -194,6 +194,8 @@ fn run(release: &mpsc::Receiver<Release>) {
     }
     let begun = Instant::now();
     let made = environment();
+    #[cfg(feature = "bench")]
+    std::thread::sleep(crate::bench::start_slow());
     // Done, made or not: the dock's web view may be built now.
     set_making(false);
     match made {

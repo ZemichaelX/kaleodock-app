@@ -59,8 +59,8 @@ export function PlayedWidget({ size, core, played: fixed, unread: fixedUnread, n
         <span className="kl-foot kl-stack kl-gap-0 kl-played-last">
           <span className="kd-w-title kl-cut">{last.title}</span>
           <span className="kl-ago kd-w-label">
-            <span className="kl-cut">{by(last)}</span>
-            <span>{`, ${agoText(last.at, now)}`}</span>
+            <span className="kl-cut">{`${by(last)},`}</span>
+            <span>{` ${agoText(last.at, now)}`}</span>
           </span>
         </span>
       </div>

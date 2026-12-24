@@ -55,8 +55,18 @@ function Assert([bool]$Condition, [string]$Message) { if (-not $Condition) { thr
 # Null while the file is being replaced.
 function Read-Settings { try { Get-Content $SettingsFile -Raw | ConvertFrom-Json } catch { $null } }
 
+# The same values with every object's names in one order: which one the file
+# has first says nothing, and the app and this script need not agree on it.
+function Get-Ordered($Value) {
+    if ($Value -is [array]) { return , @($Value | ForEach-Object { Get-Ordered $_ }) }
+    if ($Value -isnot [pscustomobject]) { return $Value }
+    $sorted = [ordered]@{}
+    foreach ($name in @($Value.PSObject.Properties.Name | Sort-Object)) { $sorted[$name] = Get-Ordered $Value.$name }
+    return [pscustomobject]$sorted
+}
+
 # What is on screen, to compare: the pins and the widgets with their places.
-function Get-Look { $now = Read-Settings; ConvertTo-Json @($now.apps.pinned, $now.widgets.items) -Depth 8 -Compress }
+function Get-Look { $now = Read-Settings; ConvertTo-Json (Get-Ordered @($now.apps.pinned, $now.widgets.items)) -Depth 8 -Compress }
 
 # Alt and a number, as a person presses them.
 function Send-SceneKey([int]$Number) {
@@ -203,10 +213,11 @@ Record 'Night is still on at the next start, and Quit puts Do Not Disturb back' 
 Record 'Off by hand in Night it stays off, also after a restart, until Night is left' {
     [KaleoCi.Quiet]::Set($Off)
     Assert ((Read-Settings).scenes.on -eq 'night') 'the case before should have left Night on'
+    $at = Get-LogLength
     $run = Start-SceneDock
     Wait-Profile $Priority 'on with Night'
-    # Kaleo has to have heard that it is on before the user's own switch.
-    Start-Sleep -Seconds 3
+    # Once Kaleo has heard that it is on, the next switch is the user's own.
+    Wait-Until -TimeoutMs $QuietWaitMs -What 'Kaleo has heard that it is on' -Condition { (Read-LogSince $at) -match 'tray: Do Not Disturb changed on=true windows=true pending=false' } | Out-Null
     [KaleoCi.Quiet]::Set($Off)
     Wait-Until -TimeoutMs $QuietWaitMs -What 'saved as off by hand' -Condition { $true -eq (Read-Settings).scenes.quietOff } | Out-Null
     Stop-Dock $script:Dock $run.Process

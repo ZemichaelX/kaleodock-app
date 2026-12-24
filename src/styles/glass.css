@@ -156,16 +156,3 @@
   --kd-glass-fill: var(--kd-glass-solid);
   --kd-glass-edge: inset 0 1px 0.5px var(--kd-rim-highlight), inset 0 -1px 1px var(--kd-rim-shade);
 }
-
-/* Windows high contrast: system colours, no glass. */
-@media (forced-colors: active) {
-  .kd-glass {
-    border-color: CanvasText;
-    background: Canvas;
-    box-shadow: none;
-  }
-
-  .kd-glass::before {
-    display: none;
-  }
-}
