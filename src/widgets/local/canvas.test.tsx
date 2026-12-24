@@ -184,12 +184,12 @@ describe("Ruler", () => {
     await settle();
     expect(screen.getAllByText("Shortcut off")).toHaveLength(2);
     expect(core.arm).not.toHaveBeenCalledWith(true);
-    const [first] = screen.getAllByLabelText("Shortcut Ctrl + Alt + M");
+    const [first] = screen.getAllByLabelText("Shortcut Ctrl+Alt+M");
     if (first) fireEvent.click(first);
     await settle();
     await settle();
     // On in both, and the last word to Windows is on.
-    expect(screen.getAllByText("Ctrl + Alt + M")).toHaveLength(2);
+    expect(screen.getAllByText("Ctrl+Alt+M")).toHaveLength(2);
     expect(core.arm.mock.lastCall).toEqual([true]);
     unmount();
     await settle();
@@ -200,7 +200,7 @@ describe("Ruler", () => {
   it("goes off again at a second press", async () => {
     const { core } = ruler(null);
     render(<RulerWidget size="M" core={{ ruler: core }} />);
-    const cap = screen.getByLabelText("Shortcut Ctrl + Alt + M");
+    const cap = screen.getByLabelText("Shortcut Ctrl+Alt+M");
     fireEvent.click(cap);
     await settle();
     expect(cap.getAttribute("aria-pressed")).toBe("true");
@@ -214,7 +214,7 @@ describe("Ruler", () => {
   it("says when another app has the shortcut", async () => {
     const { core } = ruler(null, false);
     render(<RulerWidget size="M" core={{ ruler: core }} />);
-    fireEvent.click(screen.getByLabelText("Shortcut Ctrl + Alt + M"));
+    fireEvent.click(screen.getByLabelText("Shortcut Ctrl+Alt+M"));
     await settle();
     await settle();
     expect(screen.getByText("Shortcut in use")).toBeTruthy();

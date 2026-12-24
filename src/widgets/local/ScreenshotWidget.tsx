@@ -21,7 +21,7 @@ type Core = Pick<LocalCore, "files" | "apps">;
 /** Windows' own keys for a picture of the screen, saved in Screenshots. */
 const Keys = ({ said }: { said?: string | undefined }) => (
   <span className="kl-keycap kd-w-caption" role="status">
-    {said ?? "Win + PrtScn"}
+    {said ?? "Win+PrtScn"}
   </span>
 );
 
@@ -56,7 +56,7 @@ export function ScreenshotWidget({ size, calendar, core, files: fixed, now: fixe
         <Head icon="scan" title={title} />
         {files ? (
           <>
-            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win + PrtScn takes one." : "No screenshots yet. Win + PrtScn takes one and saves it in your Screenshots folder."}</span>
+            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win+PrtScn takes one." : "No screenshots yet. Win+PrtScn takes one and saves it in your Screenshots folder."}</span>
             <span className="kl-foot">
               <OpenApp core={core.apps} wanted="snip" />
             </span>
