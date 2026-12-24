@@ -92,6 +92,20 @@ function Get-ReadNow {
     if ($said -notmatch '^Microsoft\.QuietHoursProfile\.[A-Za-z0-9]+$') { $said = "$($said.Length) characters: $(($said.ToCharArray() | ForEach-Object { '{0:x4}' -f [int]$_ }) -join ' ')" }
     return "This script reads Windows' profile as $said ($($timer.ElapsedMilliseconds) ms)"
 }
+# What Windows saved, byte by byte: nobody documents its shape. While its
+# object says garbage this is all Kaleo has to go by, and in run 51580033475
+# there was no name in it that Kaleo could use.
+function Show-SavedQuiet([string]$When) {
+    $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
+    $keys = @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)
+    if (-not $keys) { Write-Host "  saved ${When}: nothing" }
+    foreach ($key in $keys) {
+        $data = $key.GetValue('Data')
+        $bytes = if ($data -is [byte[]]) { "$($data.Length) bytes: $([Convert]::ToHexString($data))" } else { 'no bytes' }
+        Write-Host "  saved ${When}, in $($key.PSChildName): $bytes"
+    }
+}
+
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
     $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -100,6 +114,7 @@ function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
     } catch {
         # Whether Windows says garbage to everybody, or only to Kaleo.
         Write-Host "  not in time: ${What}. $(Get-ReadNow)"
+        Show-SavedQuiet 'at that moment'
         $log = Join-Path $script:DataDir 'logs\watchdog.log'
         if (Test-Path $log) { Select-String -Path $log -SimpleMatch 'a profile name that can''t be read' | Select-Object -Last 4 | ForEach-Object { Write-Host "  watchdog: $($_.Line)" } }
         throw
@@ -505,7 +520,9 @@ if (-not $Stall) {
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
         Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+        Show-SavedQuiet 'while it is on'
         Stop-Everything $run
+        Show-SavedQuiet 'with Kaleo gone'
         Assert ([KaleoCi.Quiet]::Get() -eq $Priority) 'nothing should have restored yet'
         Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
         $at = Get-LogLength
@@ -530,12 +547,7 @@ if (-not $Stall) {
             Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
             Stop-Everything $run
             Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
-            # What Windows saved, byte by byte: nobody documents its shape.
-            $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
-            foreach ($key in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
-                $data = $key.GetValue('Data')
-                if ($data -is [byte[]]) { Write-Host "  saved in $($key.PSChildName), $($data.Length) bytes: $([Convert]::ToHexString($data))" } else { Write-Host "  no bytes in $($key.PSChildName)" }
-            }
+            Show-SavedQuiet 'while it is on'
             Set-Content -Path $words -Value 'garbled' -NoNewline
             $run = Start-QuietDock
             Wait-Quiet 'off again, the journal gone' 30000 {
