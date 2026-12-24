@@ -377,8 +377,8 @@ fn show_note(
                 mode: power::mode(),
                 saver: power::battery_saver(),
             };
-            let (title, detail) = notes::battery(battery, estimates);
-            crate::flyout::show_note("battery", title, detail, anchor);
+            let (heading, detail) = notes::battery(battery, estimates);
+            crate::flyout::show_note("battery", heading, detail, anchor);
         }
         TrayTile::Sound => {
             let now = Instant::now();

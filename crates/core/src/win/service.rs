@@ -107,7 +107,7 @@ mod tests {
             println!("NOT JUDGED a_restarted_service_is_heard: only on a CI machine");
             return Ok(());
         }
-        let (heard, hears) = channel();
+        let (heard, news) = channel();
         let heard = Mutex::new(heard);
         let watch = ServiceWatch::new(
             "Audiosrv",
@@ -120,11 +120,11 @@ mod tests {
         let net = |what: &str| Command::new("net").args([what, "Audiosrv", "/y"]).output();
         // Running to begin with, whatever this machine had.
         let _ = net("start");
-        while hears.recv_timeout(Duration::from_secs(3)).is_ok() {}
+        while news.recv_timeout(Duration::from_secs(3)).is_ok() {}
         for what in ["stop", "start"] {
             let done = net(what);
             assert!(
-                hears.recv_timeout(Duration::from_secs(30)).is_ok(),
+                news.recv_timeout(Duration::from_secs(30)).is_ok(),
                 "{what} wasn't heard: {done:?}"
             );
         }

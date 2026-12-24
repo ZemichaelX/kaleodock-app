@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 /// answer a moment after the first look.
 pub const LIMIT: Duration = Duration::from_secs(5);
 /// After giving up on a thread, before the next one.
-pub const REST: Duration = Duration::from_secs(60);
+pub const REST: Duration = Duration::from_mins(1);
 /// The waits between tries for a part that isn't there.
 pub const TRIES: [Duration; 6] = [
     Duration::from_secs(1),
@@ -25,7 +25,7 @@ pub const TRIES: [Duration; 6] = [
     Duration::from_secs(5),
     Duration::from_secs(15),
     Duration::from_secs(30),
-    Duration::from_secs(60),
+    Duration::from_mins(1),
 ];
 /// Threads that never came back, before no more are started.
 const MOST_STUCK: usize = 3;
