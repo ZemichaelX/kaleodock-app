@@ -31,7 +31,7 @@ use windows::core::{Error, Result, RuntimeType};
 use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 use crate::media::{ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Track, answered_within, span_ms};
-use crate::moments::{Press, Stands, sends};
+use crate::moments::{Press, Pressed, Stands, sends};
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
@@ -352,10 +352,10 @@ impl Media {
     /// Pauses the player `source`, or plays it again, for a call (KD-223).
     /// Never the toggle, and only where the press would change something:
     /// a pause to a player that plays, a play to one that is paused
-    /// ([`sends`]). Returns whether it was sent.
-    pub fn press(&self, source: &str, press: Press) -> bool {
+    /// ([`sends`]). Says what came of it.
+    pub fn press(&self, source: &str, press: Press) -> Pressed {
         let Some(session) = self.session_of(source) else {
-            return false;
+            return Pressed::NotSent;
         };
         let stands = match session
             .GetPlaybackInfo()
@@ -366,13 +366,19 @@ impl Media {
             _ => Stands::Other,
         };
         if !sends(press, stands) {
-            return false;
+            return Pressed::NotSent;
         }
         let sent = match press {
             Press::Pause => session.TryPauseAsync(),
             Press::Play => session.TryPlayAsync(),
         };
-        within(sent).got().unwrap_or(false)
+        // No answer in time is its own answer: the player may still act
+        // on the press a moment later (round 2B).
+        match within(sent) {
+            Answer::Got(true) => Pressed::Sent,
+            Answer::Got(false) | Answer::Failed(_) => Pressed::NotSent,
+            Answer::None => Pressed::NoAnswer,
+        }
     }
 
     /// Play or pause.

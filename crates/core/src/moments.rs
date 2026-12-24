@@ -288,6 +288,31 @@ pub fn sends(press: Press, stands: Stands) -> bool {
     )
 }
 
+/// What came of a press.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pressed {
+    /// It went out, and the player took it.
+    Sent,
+    /// Nothing went out, or the player said no: it stands as it stood.
+    NotSent,
+    /// It went out, and no answer came in time. The player may still
+    /// act on it a moment later.
+    NoAnswer,
+}
+
+impl Pressed {
+    /// Whether a pause that ended this way counts as Kaleo's, so that the
+    /// music is played again after the call. One without an answer does:
+    /// a player that takes longer than the wait to pause was still paused
+    /// by Kaleo, and left paused it would stay off for good (round 2B).
+    /// The play after the call only goes out if the player is paused by
+    /// then ([`sends`]), so a pause that never took hold starts nothing.
+    #[must_use]
+    pub const fn pause_is_ours(self) -> bool {
+        matches!(self, Self::Sent | Self::NoAnswer)
+    }
+}
+
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -1777,6 +1802,24 @@ mod tests {
         moments.on(player(false));
         moments.on(said(BROWSER, true));
         assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn a_pause_whose_answer_came_too_late_is_still_ours() {
+        // Round 2B: a player that takes longer than the wait to pause.
+        assert!(Pressed::Sent.pause_is_ours());
+        assert!(Pressed::NoAnswer.pause_is_ours());
+        assert!(!Pressed::NotSent.pause_is_ours());
+        // So the rule is not told "not sent", and the play goes to that
+        // player after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        // The player pauses a moment after the wait ran out.
+        moments.on(player(false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+        // And a play only goes out to a player that is paused by then.
+        assert!(!sends(Press::Play, Stands::Playing));
     }
 
     #[test]
