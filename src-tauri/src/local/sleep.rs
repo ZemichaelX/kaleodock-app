@@ -6,6 +6,7 @@
 //! back up once the music is paused. A volume outlives the app, so the one
 //! to go back to is also in a small file while a fade runs: quitting puts
 //! it back ([`settle`]), and after a crash the next start does ([`recover`]).
+//! That file is written in one step and goes only once its volume is back.
 //! A volume the user changes during the fade is theirs, and stays.
 
 use std::time::Duration;
@@ -185,6 +186,110 @@ impl Fade {
     }
 }
 
+/// What became of a volume that was to be put back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Back {
+    /// It is as it was before the fade, or the user has changed it since.
+    Done,
+    /// Its device isn't here, or doesn't answer.
+    NotYet,
+}
+
+/// The volumes to go back to: a file for the fade under way, and one for
+/// each earlier fade that couldn't be put back yet. A file goes only once
+/// its volume is back.
+#[cfg_attr(not(windows), allow(dead_code))]
+mod left {
+    use std::io;
+    use std::path::{Path, PathBuf};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use kaleo_core::found::{self, Found};
+    use kaleo_core::patient::patiently;
+    use tracing::{info, warn};
+
+    use super::{Back, Fade};
+
+    const FILE: &str = "sleep-volume.txt";
+    const EARLIER: &str = "sleep-volume.left-";
+
+    fn earlier(name: &str) -> bool {
+        name.starts_with(EARLIER)
+            && Path::new(name)
+                .extension()
+                .is_some_and(|ending| ending == "txt")
+    }
+
+    /// Every volume that is still to be put back, the newest first: a later
+    /// fade of the same device began where the earlier one had left it.
+    pub fn files(dir: &Path) -> Vec<PathBuf> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name == FILE || earlier(name))
+            .collect();
+        // The one without a time is the newest.
+        names.sort_by_key(|name| (name == FILE, name.clone()));
+        names.into_iter().rev().map(|name| dir.join(name)).collect()
+    }
+
+    /// Puts back what earlier fades left, with `put_back`. It can take
+    /// seconds while another program holds a file.
+    pub fn put_back(dir: &Path, put_back: impl Fn(&Fade) -> Back) {
+        for path in files(dir) {
+            let read = |bytes: &[u8]| Fade::parse(std::str::from_utf8(bytes).ok()?);
+            match found::look_at_start(&path, read) {
+                Found::Whole(fade) if put_back(&fade) == Back::Done => {
+                    info!("sleep: the volume of an earlier fade is dealt with");
+                    forget(&path);
+                }
+                // At the next timer or the next start.
+                Found::Whole(_) => info!("sleep: a volume's device isn't here yet"),
+                Found::Held(err) => warn!(%err, "sleep: a volume's file is held, left for later"),
+                // An older version could be cut off as it wrote this.
+                Found::Damaged => match found::set_aside(&path) {
+                    Ok(_) => warn!("sleep: a volume's file is damaged, kept as a copy"),
+                    Err(err) => warn!(%err, "sleep: a volume's file is damaged and held"),
+                },
+                Found::Missing => forget(&path),
+            }
+        }
+    }
+
+    /// Before a new fade: what is still in the file stays, under another
+    /// name. An error if it can't: then there is no fade.
+    pub fn make_room(dir: &Path) -> io::Result<()> {
+        let since = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let aside = dir.join(format!("{EARLIER}{:015}.txt", since.as_millis()));
+        match patiently(|| std::fs::rename(dir.join(FILE), &aside)) {
+            Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
+            _ => Ok(()),
+        }
+    }
+
+    /// The fade under way, whole or not at all.
+    pub fn keep(dir: &Path, fade: &Fade) -> io::Result<()> {
+        patiently(|| taskbar_guard::atomic::write(&dir.join(FILE), fade.line().as_bytes()))
+    }
+
+    /// The fade under way is over and its volume is back.
+    pub fn done(dir: &Path) {
+        forget(&dir.join(FILE));
+    }
+
+    fn forget(path: &Path) {
+        if let Err(err) = patiently(|| std::fs::remove_file(path))
+            && err.kind() != io::ErrorKind::NotFound
+        {
+            warn!(%err, "sleep: the volume's file stayed");
+        }
+    }
+}
+
 #[cfg(windows)]
 pub use win::{fade, read, recover, settle, start, stop};
 
@@ -203,7 +308,7 @@ mod win {
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
     use windows::core::HSTRING;
 
-    use super::{Fade, Plan, State, Track, Turn};
+    use super::{Back, Fade, Plan, State, Track, Turn, left};
     use crate::local::com::Com;
     use crate::local::ring::now;
     use crate::local::sound;
@@ -265,29 +370,29 @@ mod win {
 
     /// Puts back the volume a crash left turned down.
     pub fn recover() {
-        if !file().exists() {
+        if left::files(&dir()).is_empty() {
             return;
         }
         let started = std::thread::Builder::new()
             .name("sleep recover".into())
             .spawn(|| {
                 let _com = Com::enter();
-                let left = std::fs::read_to_string(file())
-                    .ok()
-                    .and_then(|text| Fade::parse(&text));
-                if let Some(fade) = left {
-                    match open(&fade.device) {
-                        Ok(volume) => put_back(&volume, &fade),
-                        // Its device isn't here: it is tried again at the
-                        // next start.
-                        Err(_) => return,
-                    }
-                }
-                forget();
+                put_back_left();
             });
         if let Err(err) = started {
             warn!(%err, "sleep: no thread to put the volume back");
         }
+    }
+
+    /// A fade that starts right after the app waits for the volume of the
+    /// last one.
+    static LEFT: Mutex<()> = Mutex::new(());
+
+    fn put_back_left() {
+        let _one = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
+        left::put_back(&dir(), |fade| {
+            open(&fade.device).map_or(Back::NotYet, |volume| put_back(&volume, fade))
+        });
     }
 
     /// Tells the thread, if there is one.
@@ -365,6 +470,8 @@ mod win {
             match ask {
                 Ok(Ask::Start(minutes, fade)) => {
                     fader.end();
+                    // One the start couldn't put back.
+                    put_back_left();
                     plan = Plan::new(minutes, fade, track().as_ref(), now());
                     info!(minutes, fade, on = plan.is_some(), "sleep: timer set");
                 }
@@ -427,16 +534,8 @@ mod win {
             .map(|view| view.app))
     }
 
-    fn file() -> PathBuf {
-        taskbar_guard::paths::data_dir().join("sleep-volume.txt")
-    }
-
-    fn forget() {
-        if let Err(err) = std::fs::remove_file(file())
-            && err.kind() != std::io::ErrorKind::NotFound
-        {
-            warn!(%err, "sleep: the volume's file stayed");
-        }
+    fn dir() -> PathBuf {
+        taskbar_guard::paths::data_dir()
     }
 
     fn open(device: &str) -> windows::core::Result<IAudioEndpointVolume> {
@@ -464,17 +563,19 @@ mod win {
         unsafe { volume.GetMasterVolumeLevelScalar() }.ok()
     }
 
-    fn set(volume: &IAudioEndpointVolume, level: f32) {
+    fn set(volume: &IAudioEndpointVolume, level: f32) -> bool {
         // SAFETY: a plain setter; no context.
-        if let Err(err) = unsafe { volume.SetMasterVolumeLevelScalar(level, std::ptr::null()) } {
-            warn!(%err, "sleep: volume not set");
-        }
+        unsafe { volume.SetMasterVolumeLevelScalar(level, std::ptr::null()) }
+            .inspect_err(|err| warn!(%err, "sleep: volume not set"))
+            .is_ok()
     }
 
     /// Unless the user has changed it since.
-    fn put_back(volume: &IAudioEndpointVolume, fade: &Fade) {
-        if level(volume).is_some_and(|level| fade.ours(level)) {
-            set(volume, fade.full);
+    fn put_back(volume: &IAudioEndpointVolume, fade: &Fade) -> Back {
+        match level(volume) {
+            Some(level) if !fade.ours(level) => Back::Done,
+            Some(_) if set(volume, fade.full) => Back::Done,
+            _ => Back::NotYet,
         }
     }
 
@@ -501,7 +602,7 @@ mod win {
                 info!("sleep: the volume was changed by hand, the fade ends");
                 self.on = None;
                 self.given_up = true;
-                forget();
+                left::done(&dir());
                 return;
             }
             // The file first, with the step to come: a crash between the
@@ -510,9 +611,11 @@ mod win {
                 last: fade.full * share,
                 ..fade.clone()
             };
-            if let Err(err) = std::fs::write(file(), next.line()) {
+            if let Err(err) = left::keep(&dir(), &next) {
                 warn!(%err, "sleep: no file for the volume, so no fade");
-                put_back(volume, fade);
+                if put_back(volume, fade) == Back::Done {
+                    left::done(&dir());
+                }
                 self.on = None;
                 self.given_up = true;
                 return;
@@ -523,20 +626,25 @@ mod win {
 
         /// The volume as it was before the fade.
         fn end(&mut self) {
-            if let Some((volume, fade)) = self.on.take() {
-                put_back(&volume, &fade);
-                forget();
+            if let Some((volume, fade)) = self.on.take()
+                && put_back(&volume, &fade) == Back::Done
+            {
+                left::done(&dir());
             }
             self.given_up = false;
         }
     }
 
     fn begin() -> Option<(IAudioEndpointVolume, Fade)> {
+        let _one = LEFT.lock().unwrap_or_else(PoisonError::into_inner);
         let device = main_device()?;
         let volume = open(&device)
             .inspect_err(|err| warn!(%err, "sleep: no volume to fade"))
             .ok()?;
         let full = level(&volume)?;
+        left::make_room(&dir())
+            .inspect_err(|err| warn!(%err, "sleep: an earlier volume's file is held, so no fade"))
+            .ok()?;
         Some((
             volume,
             Fade {
@@ -650,5 +758,107 @@ mod tests {
         assert_eq!(Fade::parse("2\n0\nx"), None);
         assert_eq!(Fade::parse("0.5"), None);
         assert_eq!(Fade::parse(""), None);
+    }
+
+    fn fade(device: &str, full: f32, last: f32) -> Fade {
+        Fade {
+            device: device.into(),
+            full,
+            last,
+        }
+    }
+
+    /// What `left::put_back` is asked to put back, with the devices that are
+    /// here.
+    fn asked(dir: &std::path::Path, here: &[&str]) -> Vec<Fade> {
+        let seen = std::cell::RefCell::new(Vec::new());
+        left::put_back(dir, |fade| {
+            seen.borrow_mut().push(fade.clone());
+            if here.contains(&fade.device.as_str()) {
+                Back::Done
+            } else {
+                Back::NotYet
+            }
+        });
+        seen.into_inner()
+    }
+
+    /// KD-097: a held file counted as nothing to do, and was deleted: the
+    /// volume stayed at 6%.
+    #[test]
+    fn a_held_volume_is_put_back_later_and_never_deleted_before() {
+        let dir = tempfile::tempdir().unwrap();
+        let crashed = fade("speakers", 0.64, 0.06);
+        left::keep(dir.path(), &crashed).unwrap();
+        let file = dir.path().join("sleep-volume.txt");
+        let hold = crate::local::kept::testing::Hold::new(&file);
+        assert_eq!(asked(dir.path(), &["speakers"]), []);
+        assert_eq!(left::files(dir.path()).len(), 1, "it stays");
+        drop(hold);
+        // The next timer, or the next start.
+        assert_eq!(asked(dir.path(), &["speakers"]), [crashed]);
+        assert_eq!(left::files(dir.path()).len(), 0);
+    }
+
+    #[test]
+    fn a_volume_that_was_cut_off_is_kept_as_a_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("sleep-volume.txt");
+        std::fs::write(&file, "0.64\n0.0").unwrap();
+        assert_eq!(asked(dir.path(), &["speakers"]), []);
+        let names: Vec<String> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert!(matches!(names.as_slice(), [one] if one.contains(".corrupt-")));
+        // Asked about once, not at every start.
+        assert_eq!(left::files(dir.path()).len(), 0);
+    }
+
+    #[test]
+    fn a_new_fade_never_costs_an_earlier_ones_volume() {
+        let dir = tempfile::tempdir().unwrap();
+        let headset = fade("headset", 0.5, 0.05);
+        left::keep(dir.path(), &headset).unwrap();
+        assert_eq!(
+            asked(dir.path(), &["speakers"]),
+            std::slice::from_ref(&headset)
+        );
+        // The headset isn't here: a fade on the speakers comes and goes.
+        left::make_room(dir.path()).unwrap();
+        left::keep(dir.path(), &fade("speakers", 0.8, 0.4)).unwrap();
+        left::done(dir.path());
+        assert_eq!(asked(dir.path(), &["headset"]), [headset]);
+        assert_eq!(left::files(dir.path()).len(), 0);
+        // Nothing there is no trouble.
+        left::make_room(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn the_newest_goes_back_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = fade("headset", 0.64, 0.06);
+        let second = fade("headset", 0.06, 0.01);
+        left::keep(dir.path(), &first).unwrap();
+        left::make_room(dir.path()).unwrap();
+        left::keep(dir.path(), &second).unwrap();
+        // So 1% becomes 6%, and that becomes the user's 64% again.
+        assert_eq!(asked(dir.path(), &["headset"]), [second, first]);
+    }
+
+    /// A crash in the middle of a write leaves the last step whole: the file
+    /// is replaced, not written over.
+    #[test]
+    fn a_step_is_written_whole() {
+        use std::io::Read;
+
+        let dir = tempfile::tempdir().unwrap();
+        let before = fade("speakers", 0.64, 0.32);
+        left::keep(dir.path(), &before).unwrap();
+        let mut open = std::fs::File::open(dir.path().join("sleep-volume.txt")).unwrap();
+        left::keep(dir.path(), &fade("speakers", 0.64, 0.3)).unwrap();
+        let mut text = String::new();
+        open.read_to_string(&mut text).unwrap();
+        assert_eq!(Fade::parse(&text), Some(before));
     }
 }

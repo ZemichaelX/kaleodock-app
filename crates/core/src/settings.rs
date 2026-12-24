@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use taskbar_guard::HideMode;
 
-use crate::appbar::DockSize;
+use crate::appbar::{DockSize, Edge};
 use crate::apps::AppsSettings;
 use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
@@ -100,6 +100,9 @@ pub struct TaskbarSettings {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DockSettings {
+    /// "Position" (Figma 475:30120): the screen edge the dock is on. The
+    /// bottom by default (docs/decisions.md).
+    pub edge: Edge,
     pub size: DockSize,
     /// "Keep windows clear of the dock": the dock sits 8 px from the edge
     /// and maximised windows stop at its top. Off: it floats 20 px from the
@@ -250,6 +253,7 @@ impl From<TrayOrder> for Vec<TrayTile> {
 impl Default for DockSettings {
     fn default() -> Self {
         Self {
+            edge: Edge::Bottom,
             size: DockSize::M,
             reserve_space: true,
             clock_seconds: false,
@@ -525,11 +529,16 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     let wallpapers = serde_json::to_value(WallpaperSettings::default())
         .map_err(|err| SettingsError::Invalid(err.to_string()))?;
     obj.entry("wallpapers").or_insert(wallpapers);
+    // v16 lets the dock stand on any screen edge: the bottom, where it has
+    // been until now. "In the way" (v17) landed before it, so a v17 file
+    // may not say either; whatever the version, none means the bottom.
+    if let Some(dock) = obj.get_mut("dock").and_then(Value::as_object_mut) {
+        dock.entry("edge").or_insert_with(|| "bottom".into());
+    }
     // v17 hides the dock while a window is in the way ("inTheWay", which
     // an older build can't read, hence the version) and keeps the last
     // hiding choice ("lastHide", Always until the user picks one): both
-    // come with their defaults, so no step is needed. 16 is the dock
-    // edges'.
+    // come with their defaults, so no step is needed.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
@@ -956,6 +965,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.taskbar.mode = HideMode::AutoHide;
         settings.dock = DockSettings {
+            edge: Edge::Right,
             size: DockSize::L,
             reserve_space: false,
             clock_seconds: true,
@@ -1486,14 +1496,15 @@ mod tests {
 
     /// Real files, each written by the version it is of: v12 by the first
     /// combined build, v13 by the glass (#131), v14 with Scenes in use, v15
-    /// with wallpapers picked, v17 hiding while a window is in the way, by a
-    /// build that had no wallpapers yet. Each has pins and widgets of the
-    /// user's. 16 is the dock edges', with its own file on its branch.
-    const FILES: [(u32, &str); 5] = [
+    /// with wallpapers picked, v16 with the dock on the left as well, v17
+    /// hiding while a window is in the way, by a build that had neither
+    /// wallpapers nor edges yet. Each has pins and widgets of the user's.
+    const FILES: [(u32, &str); 6] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
         (15, include_str!("settings/v15.json")),
+        (16, include_str!("settings/v16.json")),
         (17, include_str!("settings/v17.json")),
     ];
 
@@ -1595,7 +1606,7 @@ mod tests {
     /// test above would see it reset.
     #[test]
     fn the_kept_files_hold_choices() -> TestResult {
-        let [_, (_, v13), (_, v14), (_, v15), _] = FILES;
+        let [_, (_, v13), (_, v14), (_, v15), ..] = FILES;
         let glass = GlassSettings {
             style: GlassStyle::Frost,
             tone: ToneChoice::Dark,
@@ -1648,6 +1659,42 @@ mod tests {
         assert_eq!(settings.dock.size, DockSize::L);
         assert!(!settings.scenes.keys, "the Scenes stay");
         assert_eq!(settings.wallpapers, WallpaperSettings::default());
+        Ok(())
+    }
+
+    #[test]
+    fn a_dock_from_before_it_could_move_is_on_the_bottom_edge() -> TestResult {
+        let mut doc = serde_json::to_value(Settings::default())?;
+        doc["dock"]
+            .as_object_mut()
+            .ok_or("no dock")?
+            .remove("edge")
+            .ok_or("no edge")?;
+        for before in [13, 14, 15, 17] {
+            doc["version"] = before.into();
+            let (settings, from) = migrate(doc.clone())?;
+            assert_eq!(from, before);
+            assert_eq!(settings, Settings::default());
+            assert_eq!(settings.dock.edge, Edge::Bottom);
+        }
+        // The file of the last version that shipped to testers.
+        assert_eq!(
+            migrate(serde_json::from_str(V12)?)?.0.dock.edge,
+            Edge::Bottom
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_docks_edge_is_kept() -> TestResult {
+        let (_dir, store) = store()?;
+        for edge in [Edge::Top, Edge::Left, Edge::Right, Edge::Bottom] {
+            let mut settings = Settings::default();
+            settings.dock.edge = edge;
+            store.save(&settings)?;
+            assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
+        }
+        assert_eq!(serde_json::to_value(Edge::Left)?, "left");
         Ok(())
     }
 

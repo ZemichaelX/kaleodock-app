@@ -42,7 +42,7 @@ use std::cell::RefCell;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kaleo_core::appbar::{Rect, to_px};
+use kaleo_core::appbar::{Edge, Rect, to_px};
 use kaleo_core::flyout::{place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
@@ -114,10 +114,12 @@ pub enum Opener {
     Bell,
 }
 
-impl From<crate::ipc::PanelOpener> for Opener {
-    fn from(opener: crate::ipc::PanelOpener) -> Self {
+impl Opener {
+    /// What the page says was pressed; `None` for "More apps", which opens
+    /// a menu, not a panel.
+    pub fn of(opener: crate::ipc::PanelOpener) -> Option<Self> {
         use crate::ipc::PanelOpener as Pressed;
-        match opener {
+        Some(match opener {
             Pressed::Battery => Self::Tile(TrayTile::Battery),
             Pressed::Wifi => Self::Tile(TrayTile::Wifi),
             Pressed::Sound => Self::Tile(TrayTile::Sound),
@@ -125,7 +127,8 @@ impl From<crate::ipc::PanelOpener> for Opener {
             Pressed::Overflow => Self::Overflow,
             Pressed::Search => Self::Search,
             Pressed::Bell => Self::Bell,
-        }
+            Pressed::MoreApps => return None,
+        })
     }
 }
 
@@ -139,6 +142,7 @@ struct Open {
     size_dip: (f64, f64),
     scale: f64,
     look: GlassLook,
+    edge: Edge,
     keyboard: bool,
     /// It takes the keyboard when revealed; not while an icon is dragged.
     focus: bool,
@@ -668,6 +672,7 @@ impl Panels {
             size_dip,
             scale: dock.scale,
             look,
+            edge: dock.edge,
             keyboard,
             focus,
             revealed: false,
@@ -722,6 +727,7 @@ impl Panels {
             },
             keyboard: open.keyboard,
             look: open.look,
+            edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
         }));

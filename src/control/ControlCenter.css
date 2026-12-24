@@ -28,10 +28,29 @@
      shadow over the same times (panel.rs FADE_IN, FADE_OUT). */
   --panel-in: var(--kd-dur-island-new-content-in);
   --panel-out: var(--kd-dur-island-old-content-out);
-  --panel-rise: 8px;
+  /* It starts 8 px toward the dock, whichever edge that is on. */
+  --panel-from-x: 0px;
+  --panel-from-y: 8px;
   opacity: 0;
-  transform: translateY(var(--panel-rise)) scale(0.98);
+  transform: translate(var(--panel-from-x), var(--panel-from-y)) scale(0.98);
   transform-origin: 50% 100%;
+}
+
+.cc[data-edge="top"] {
+  --panel-from-y: -8px;
+  transform-origin: 50% 0;
+}
+
+.cc[data-edge="left"] {
+  --panel-from-x: -8px;
+  --panel-from-y: 0px;
+  transform-origin: 0 50%;
+}
+
+.cc[data-edge="right"] {
+  --panel-from-x: 8px;
+  --panel-from-y: 0px;
+  transform-origin: 100% 50%;
 }
 
 /* The notifications list (Figma 463:27308) draws its own glass card,
@@ -55,13 +74,13 @@
 @starting-style {
   .cc[data-stage="show"] {
     opacity: 0;
-    transform: translateY(var(--panel-rise)) scale(0.98);
+    transform: translate(var(--panel-from-x), var(--panel-from-y)) scale(0.98);
   }
 }
 
 .cc[data-stage="leave"] {
   opacity: 0;
-  transform: translateY(calc(var(--panel-rise) / 2)) scale(0.99);
+  transform: translate(calc(var(--panel-from-x) / 2), calc(var(--panel-from-y) / 2)) scale(0.99);
   transition:
     opacity var(--panel-out) var(--kd-ease-exit),
     transform var(--panel-out) var(--kd-ease-exit);
@@ -69,7 +88,7 @@
 
 /* Not the notifications list's buttons: it brings its own (it is drawn
    the same on a page by itself), and the panel's type would resize them. */
-.cc:not(.cc-notifications) button {
+.cc:where(:not(.cc-notifications)) button {
   margin: 0;
   border: 0;
   color: inherit;

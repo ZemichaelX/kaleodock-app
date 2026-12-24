@@ -20,6 +20,7 @@ pub mod find;
 pub mod games;
 pub mod git;
 pub mod gpu;
+pub mod kept;
 pub mod launch;
 pub mod mixer;
 pub mod nearby;
@@ -50,4 +51,29 @@ pub fn forget(id: u32) {
     ring::forget(id);
     activity::set(id, None);
     evening::set(id, None, |_| {});
+}
+
+/// A list a widget keeps in a file on this PC ([`kept`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum List {
+    Pins,
+    Usage,
+    Games,
+    Played,
+    Exports,
+    Reference,
+}
+
+/// Whether another program held the list's file for so long that this run
+/// goes without it: the widget says so. Waits for that, over three seconds
+/// at most: not on the dock's thread.
+pub fn unread(list: List) -> bool {
+    match list {
+        List::Pins => files::pins::unread(),
+        List::Usage => usage::unread(),
+        List::Games => games::unread(),
+        List::Played => played::unread(),
+        List::Exports => exports::unread(),
+        List::Reference => reference::unread(),
+    }
 }

@@ -1536,17 +1536,21 @@ function Drag-Pointer($From, [object[]]$Path, [int]$Steps = 8, [int]$StepMs = 16
 
 function Get-AppName($Button) { $Button.Current.Name -replace ',.*$', '' }
 
+# The axis the dock's apps are laid out along: X, or Y on a side edge.
+function Get-Along { if ((Get-DockEdge) -in 'left', 'right') { 'Y' } else { 'X' } }
+
 # The test apps in the order the dock draws them, the pointer away and the
 # icons at rest. The order Narrator reads (the UI Automation tree) must be
 # the same.
 function Get-ProbeOrder {
     Move-Pointer 0 0
     $last = $null
+    $along = Get-Along
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while ($sw.ElapsedMilliseconds -lt 3000) {
         $buttons = @(Get-DockButtons | Where-Object { $_.Current.Name -match '^Probe' })
-        $drawn = @($buttons | Sort-Object { $_.Current.BoundingRectangle.X })
-        $now = ($drawn | ForEach-Object { "$(Get-AppName $_)@$([int]$_.Current.BoundingRectangle.X)" }) -join ' '
+        $drawn = @($buttons | Sort-Object { $_.Current.BoundingRectangle.$along })
+        $now = ($drawn | ForEach-Object { "$(Get-AppName $_)@$([int]$_.Current.BoundingRectangle.$along)" }) -join ' '
         if ($now -eq $last) {
             $read = @($buttons | ForEach-Object { Get-AppName $_ }) -join ' '
             $shown = @($drawn | ForEach-Object { Get-AppName $_ })
@@ -1578,7 +1582,9 @@ function Drag-App([string]$Name, [string]$Next, [int]$Side, [int]$Steps = 8, [in
     $from = Get-RestCentre "^$Name, "
     $target = Get-RestCentre "^$Next, "
     $pitch = Get-Pitch
-    $to = [pscustomobject]@{ X = [int]($target.X + $Side * $pitch / 3); Y = $target.Y }
+    $to = [pscustomobject]@{ X = $target.X; Y = $target.Y }
+    $along = Get-Along
+    $to.$along = [int]($target.$along + $Side * $pitch / 3)
     Drag-Pointer $from @($to) -Steps $Steps -StepMs $StepMs -Hold:$Hold
     return $to
 }
@@ -1588,7 +1594,8 @@ function Get-Pitch {
     $order = Get-ProbeOrder
     $a = Get-RestCentre "^$($order[0]), "
     $b = Get-RestCentre "^$($order[1]), "
-    return [math]::Abs($b.X - $a.X)
+    $along = Get-Along
+    return [math]::Abs($b.$along - $a.$along)
 }
 
 # After a drop, every app springs from where it was drawn to its new place
@@ -2249,6 +2256,15 @@ $script:watchKeys = [KaleoCi.PassedKeys]::Start()
 if (-not $script:watchKeys) { Write-Host 'note: the test could not watch which keys get past the dock' }
 
 
+# The clicks and the drags again with the dock on a side edge and at the
+# top: the same scenarios, the dock moved there before their setup and back
+# after. The pointer's rest (the screen's corner) is off the glass on both.
+foreach ($edge in 'left', 'top') {
+    foreach ($id in 'click-toggle', 'fast-clicks', 'click-during-animation', 'several-windows', 'click-wobble', 'drag-reorder-restart', 'drag-unpinned-between-pins', 'drag-esc') {
+        $scenarios["$id-$edge"] = $scenarios[$id] + @{ Edge = $edge }
+    }
+}
+
 $run = $null
 $trayWnd = [IntPtr]::Zero
 if ($Control -eq 'dock') {
@@ -2295,11 +2311,15 @@ try {
             [void](Wait-Button "^$($storeApp.Name), ")
         }
         foreach ($name in $scenario.Apps) { [void](Start-Probe $name) }
-        if ($scenario.Setup) {
-            try { & $scenario.Setup } catch {
+        if ($scenario.Setup -or $scenario.Edge) {
+            try {
+                if ($scenario.Edge) { Set-DockEdge $scenario.Edge }
+                if ($scenario.Setup) { & $scenario.Setup }
+            } catch {
                 Write-Host "  FAIL setup of $id`: $($_.Exception.Message)"
                 Reset-Pointer
                 if ($scenario.Cleanup) { try { & $scenario.Cleanup } catch { Write-Host "  cleanup of $id`: $($_.Exception.Message)" } }
+                if ($scenario.Edge) { Set-DockEdge 'bottom' }
                 $results[$id] = 'setup failed'
                 $failed++
                 continue
@@ -2333,6 +2353,7 @@ try {
             $logFrom = $at
         }
         if ($scenario.Cleanup) { & $scenario.Cleanup }
+        if ($scenario.Edge) { Set-DockEdge 'bottom' }
         if ($id -eq 'store-app') { Get-Process $storeApp.Processes -ErrorAction SilentlyContinue | Stop-Process -Force }
         $results[$id] = "$passes/$Runs"
         if ($id -eq 'hung-app') { $results[$id] += " (acted during the hang $($script:hungNote['acted']) times; Windows ignored a direct click during the hang $($script:hungNote['windows-ignored']) times)" }
@@ -2354,7 +2375,7 @@ try {
 
 Write-Host ''
 Write-Host 'Dock behaviour matrix'
-foreach ($id in $results.Keys) { Write-Host ("  {0,-28} {1}" -f $id, $results[$id]) }
+foreach ($id in $results.Keys) { Write-Host ("  {0,-34} {1}" -f $id, $results[$id]) }
 foreach ($label in $script:keyRates.Keys) {
     $rate = $script:keyRates[$label]
     Write-Host ("  Start opened ({0}) after {1,-16} {2} of {3}" -f $Control, $label, $rate.Opened, $rate.Sent)
