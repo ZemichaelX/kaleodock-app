@@ -167,6 +167,16 @@ fn reply(
     Some(reply)
 }
 
+/// What the site itself, or the user, last made of the key here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Word {
+    Works,
+    /// The site turned it off.
+    Off,
+    /// The site took this PC off it, or the user released this PC.
+    Gone,
+}
+
 /// One PC, and everything it is told.
 struct Pc {
     held: Held,
@@ -179,9 +189,8 @@ struct Pc {
     dated: bool,
     /// Each ask of a check since the app started, by this PC's clock.
     asked: Vec<i64>,
-    /// The site itself said that the key is off here, or the user released
-    /// this PC.
-    told: bool,
+    /// The last true word about the key.
+    word: Word,
     /// The site's last good token.
     good_ms: Option<i64>,
     /// A trial's reminder that asked to buy.
@@ -208,7 +217,7 @@ impl Pc {
             fault: None,
             dated: true,
             asked: Vec::new(),
-            told: false,
+            word: Word::Works,
             good_ms: None,
             offers: 0,
         }
@@ -261,7 +270,9 @@ impl Pc {
             self.now,
         );
         // Kept with a wrong clock too, to be checked again by itself.
-        self.told &= matches!(typed, Typed::Bad(_));
+        if !matches!(typed, Typed::Bad(_)) {
+            self.word = Word::Works;
+        }
         if typed == Typed::ClockWrong {
             self.good_ms = Some(self.now.ms - 40 * DAY_MS);
         }
@@ -277,7 +288,7 @@ impl Pc {
         let reply = self.answers("deactivate");
         let freed = self.held.free(KEY, reply);
         if freed == Freed::Done {
-            self.told = true;
+            self.word = Word::Gone;
         }
         freed
     }
@@ -287,15 +298,29 @@ impl Pc {
         let back = self.held.stored.uninstalled;
         let wrong = self.wrong();
         let reply = self.answers(if back { "activate" } else { "validate" });
-        let ends = matches!(&reply, Some(reply) if matches!(
-            reply.answer,
-            Answer::Refused(Refusal::Revoked | Refusal::NotActivated)
-        ));
+        let said = |refusal: Refusal| matches!(&reply, Some(reply) if reply.answer == Answer::Refused(refusal));
+        let revoked = said(Refusal::Revoked);
+        let ends = said(Refusal::NotActivated);
+        // True or not: the site speaks of a key that works.
+        let full = back && said(Refusal::DeviceLimit);
         let good = matches!(&reply, Some(reply) if matches!(reply.answer, Answer::Token(_)));
         self.asked.push(self.now.ms);
         self.held.settle(key, back, reply, self.now);
+        if full && self.word == Word::Off {
+            self.word = Word::Works;
+        }
         if wrong.is_none() {
-            self.told |= ends;
+            if revoked {
+                self.word = Word::Off;
+            } else if ends {
+                self.word = Word::Gone;
+            } else if good {
+                self.word = Word::Works;
+            }
+            if revoked {
+                // Its token went with it.
+                self.good_ms = self.good_ms.map(|ms| ms.min(self.now.ms - 30 * DAY_MS));
+            }
             if good {
                 self.good_ms = Some(self.now.ms);
             }
@@ -361,15 +386,25 @@ impl Pc {
         let standing = self.held.standing(self.now.ms);
         let has_key = self.held.stored.key.is_some();
         if self.good_ms.is_some() {
-            assert_eq!(!has_key, self.told, "the key went without the site's word");
+            assert_eq!(
+                !has_key,
+                self.word == Word::Gone,
+                "the key went without the site's word"
+            );
             // The trial's end and "Buy a license" are never this PC's.
             assert!(self.held.paid());
         }
-        if has_key {
+        assert_eq!(self.held.off_key().is_some(), self.word == Word::Off);
+        if self.word == Word::Off {
+            assert_eq!(self.held.stored.token, None);
+            assert_ne!(standing, Standing::Licensed);
+            assert_ne!(standing, Standing::KeyToCheck);
+        } else if has_key {
             assert_ne!(standing, Standing::TrialEnded);
         }
         // The token's 30 days run, whatever the site says meanwhile.
         if has_key
+            && self.word != Word::Off
             && self
                 .good_ms
                 .is_some_and(|ms| self.now.ms - ms < 29 * DAY_MS)
@@ -490,27 +525,159 @@ fn a_wrong_answer_never_releases_this_pc() {
     }
 }
 
-/// Both ways the site does end a license, at once and with their own words.
+/// This PC taken off the key ends it at the next check: the key goes, and
+/// only typing it brings the dock back.
 #[test]
-fn a_refund_and_a_pc_taken_off_end_it_at_the_next_check() {
-    for (refund, gone) in [(true, Gone::Revoked), (false, Gone::TakenOff)] {
-        let mut pc = customer();
-        if refund {
-            pc.site.revoked = true;
-        } else {
-            pc.site.spots.clear();
-        }
-        pc.run(pc.now.ms + DAY_MS + HOUR_MS);
-        assert!(pc.held.gated && !pc.held.rechecking);
-        assert_eq!(pc.held.stored.key, None);
-        assert_eq!(pc.held.stored.gone, Some(gone));
-        assert!(pc.held.paid());
-        pc.run(pc.now.ms + 3 * DAY_MS);
-        assert!(pc.asked.is_empty(), "asked with no key");
-        // Typing the key brings a PC that was taken off back, and only that.
-        assert_eq!(pc.type_key(), !refund);
-        assert_eq!(pc.held.gated, refund);
+fn a_pc_taken_off_its_key_types_it_again() {
+    let mut pc = customer();
+    pc.site.spots.clear();
+    pc.run(pc.now.ms + DAY_MS + HOUR_MS);
+    assert!(pc.held.gated && !pc.held.rechecking);
+    assert_eq!(pc.held.stored.key, None);
+    assert_eq!(pc.held.stored.gone, Some(Gone::TakenOff));
+    assert!(pc.held.paid());
+    pc.run(pc.now.ms + 3 * DAY_MS);
+    assert!(pc.asked.is_empty(), "asked with no key");
+    assert!(pc.type_key());
+    assert!(!pc.held.gated);
+}
+
+/// A customer whose key the site turns off, up to the check that hears it.
+fn turned_off() -> Pc {
+    let mut pc = customer();
+    pc.site.revoked = true;
+    pc.run(pc.now.ms + DAY_MS + HOUR_MS);
+    pc
+}
+
+/// A refund or a dispute ends it at the next check, and typing the key again
+/// doesn't help.
+#[test]
+fn a_key_turned_off_stops_the_dock_and_stays_here() {
+    let mut pc = turned_off();
+    assert!(pc.held.gated && pc.held.rechecking);
+    assert_eq!(pc.held.standing(pc.now.ms), Standing::TrialEnded);
+    assert_eq!(pc.held.off_key(), Some(KEY));
+    assert_eq!(pc.held.stored.token, None);
+    assert!(pc.held.paid());
+    assert!(!pc.type_key());
+    assert_eq!(pc.held.off_key(), Some(KEY));
+    assert!(pc.held.gated);
+}
+
+/// The dispute is won: the dock is back the first time the PC is on a day
+/// after the last ask, a week after it once 90 days are over, with nothing
+/// typed. This PC is turned on once a day.
+#[test]
+fn a_key_turned_on_again_brings_the_dock_back() {
+    for (off_for, within) in [(1, 2), (30, 2), (85, 2), (91, 8), (300, 8)] {
+        let mut pc = turned_off();
+        pc.run(pc.now.ms + off_for * DAY_MS);
+        assert!(pc.held.gated, "{off_for} days");
+        pc.site.revoked = false;
+        pc.run(pc.now.ms + within * DAY_MS + HOUR_MS);
+        assert!(!pc.held.gated, "{off_for} days");
+        assert_eq!(pc.held.standing(pc.now.ms), Standing::Licensed);
+        assert_eq!(pc.held.stored.gone, None);
+        assert_eq!(pc.held.stored.off_since_ms, None);
     }
+}
+
+/// Once a day, after 90 days once a week, however often the PC starts, and
+/// also where the app runs on.
+#[test]
+fn a_key_that_is_off_is_asked_about_once_a_day_then_once_a_week() {
+    for restarts in [true, false] {
+        let mut pc = turned_off();
+        let from = pc.now.ms;
+        let mut asks = Vec::new();
+        let mut last = None;
+        while pc.now.ms < from + 160 * DAY_MS {
+            if restarts {
+                pc.start();
+            }
+            // Without `run`, which closes the window after five minutes.
+            match pc.held.plan(pc.now, false, 0) {
+                Next::Check(key) => {
+                    pc.check(&key);
+                    if let Some(last) = last.replace(pc.now.ms) {
+                        asks.push((pc.now.ms - from, pc.now.ms - last));
+                    }
+                }
+                Next::Wait(ms) => pc.pass(ms.clamp(1000, HOUR_MS)),
+                next => unreachable!("{next:?}"),
+            }
+        }
+        for (at, gap) in asks {
+            let days = if at < 89 * DAY_MS {
+                1
+            } else if at > 98 * DAY_MS {
+                7
+            } else {
+                continue;
+            };
+            assert!(
+                (days * DAY_MS..days * DAY_MS + 2 * HOUR_MS).contains(&gap),
+                "day {}: {} h",
+                at / DAY_MS,
+                gap / HOUR_MS
+            );
+        }
+    }
+}
+
+/// Wrong answers while it is off neither bring the dock back nor cost the
+/// key, and the true one still does its work after them.
+#[test]
+fn a_wrong_answer_about_a_key_that_is_off_changes_nothing() {
+    for wrong in EVERY_WRONG {
+        let mut pc = turned_off();
+        pc.fault = Some((wrong, pc.now.ms + 3 * DAY_MS));
+        pc.run(pc.now.ms + 3 * DAY_MS);
+        assert!(pc.held.gated, "{wrong:?}");
+        assert_eq!(pc.held.stored.key.as_deref(), Some(KEY), "{wrong:?}");
+        pc.site.revoked = false;
+        pc.run(pc.now.ms + 2 * DAY_MS + HOUR_MS);
+        assert!(!pc.held.gated, "{wrong:?}");
+    }
+}
+
+/// In the trial the dock stays, and its days still count.
+#[test]
+fn a_key_turned_off_in_the_trial_leaves_the_trial() {
+    let mut pc = Pc::new();
+    assert!(pc.type_key());
+    pc.site.revoked = true;
+    pc.run(START_MS + 3 * DAY_MS);
+    assert!(!pc.held.gated && pc.word == Word::Off);
+    assert!(matches!(
+        pc.held.standing(pc.now.ms),
+        Standing::Trial { day: 4, .. }
+    ));
+    pc.run(START_MS + 8 * DAY_MS);
+    assert!(pc.held.gated && pc.held.rechecking);
+    assert_eq!(pc.offers, 0);
+}
+
+/// Uninstalled while the key is off, its spot freed: once the key is on
+/// again, the spot is taken back with nothing typed.
+#[test]
+fn a_reinstall_with_a_key_that_is_off_takes_its_spot_back_later() {
+    let mut pc = turned_off();
+    pc.held.stored.uninstalled = true;
+    assert!(pc.answers("deactivate").is_some_and(|reply| reply.released));
+    pc.held.stored.token = None;
+    pc.held.stored.checked_ms = None;
+    pc.start();
+    assert_eq!(pc.held.key_to_take_back(pc.now.ms).as_deref(), Some(KEY));
+    pc.run(pc.now.ms + 2 * DAY_MS);
+    // Not at every start: once a day.
+    assert!(pc.held.stored.uninstalled && pc.word == Word::Off);
+    pc.start();
+    assert_eq!(pc.held.key_to_take_back(pc.now.ms), None);
+    pc.site.revoked = false;
+    pc.run(pc.now.ms + 2 * DAY_MS + HOUR_MS);
+    assert!(!pc.held.gated && !pc.held.stored.uninstalled);
 }
 
 /// 200 days with everything that happens to a customer, in any order.
@@ -564,9 +731,9 @@ fn live(seed: u64) {
                 }
                 pc.start();
             }
-            10 if dice.below(3) == 0 => match dice.below(4) {
-                0 => pc.site.revoked = true,
-                1 => {
+            10 if dice.below(2) == 0 => match dice.below(5) {
+                0 | 1 => pc.site.revoked = !pc.site.revoked,
+                2 => {
                     let device = pc.held.device.clone();
                     pc.site.spots.remove(&device);
                 }
@@ -584,12 +751,16 @@ fn live(seed: u64) {
     }
     // In the end the site is right and online: what it says is what is here.
     pc.fault = None;
-    pc.run(pc.now.ms + 3 * DAY_MS);
+    pc.run(pc.now.ms + 8 * DAY_MS);
     let licensed = pc.held.standing(pc.now.ms) == Standing::Licensed;
     let on_key = !pc.site.revoked && pc.site.spots.contains(&pc.held.device);
     assert_eq!(licensed, on_key);
     let full = pc.held.trouble == Some(Trouble::DeviceLimit);
-    assert_eq!(pc.held.stored.key.is_some(), on_key || full);
+    assert_eq!(
+        pc.held.stored.key.is_some(),
+        on_key || full || pc.word == Word::Off
+    );
+    assert!(pc.word != Word::Off || pc.site.revoked);
 }
 
 #[test]

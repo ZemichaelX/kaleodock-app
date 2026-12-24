@@ -1,5 +1,6 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Uptime } from "./core";
+import { fitted } from "./figure";
 import { ChipButton, Head, Row } from "./parts";
 import { useTick } from "./ticker";
 import { hoursText, sinceText, useUptime, week, wholeSpan } from "./uptime";
@@ -33,10 +34,11 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
   const { since, restart, history } = uptime;
   const ran = Math.max(0, now - since);
   if (size === "S") {
+    const span = spanText(ran);
     return (
       <div className="kl kl-gap-8" data-size="S">
         <Head icon="history" title="Uptime" />
-        <span className="kd-w-display-l kl-digits">{spanText(ran)}</span>
+        <span className={`kd-w-display-${fitted(span, 136, "l") ?? "s"} kl-digits`}>{span}</span>
         <span className="kl-foot kd-w-label">{sinceText(calendar, since, now)}</span>
       </div>
     );
@@ -64,7 +66,7 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
         {head}
         <span className="kd-w-display-s kl-digits">{wholeSpan(ran)}</span>
         <span className="kl-foot kl-stack kl-most">
-          <Row word="Last restart" value={`${shortDay(calendar.locale, since)}, ${timeText(calendar, since)}`} />
+          <Row word="Last restart" value={`${shortDay(calendar.locale, since, now)}, ${timeText(calendar, since)}`} />
           <Row word="Sleeps since" value={sleeps} />
         </span>
       </div>
@@ -80,7 +82,7 @@ export function UptimeWidget({ size, calendar, core, uptime: fixed, now: fixedNo
       <span className="kl-body">
         <span className="kl-stack">
           <span className="kd-w-display-xl kl-digits">{spanText(ran)}</span>
-          <span className="kd-w-label">{`Since ${longDay(calendar.locale, since)}, ${timeText(calendar, since)}`}</span>
+          <span className="kd-w-label">{`Since ${longDay(calendar.locale, since, now)}, ${timeText(calendar, since)}`}</span>
         </span>
         <span className="kl-stack kl-most">
           <span className="kd-w-label">Hours on, last 7 days</span>

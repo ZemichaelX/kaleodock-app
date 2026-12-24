@@ -3,6 +3,7 @@
 // buys. Every other pair is worked out from two of them.
 import type { CurrencyRates as Rates } from "../../ipc/bindings";
 import type { Reading } from "./core";
+import { dates } from "../../zone/dates";
 
 export interface MoneyCore {
   rates: () => Promise<RatesReading>;
@@ -176,7 +177,7 @@ export function dayText(rates: Rates, now: number, locales: string[], short: boo
   const ms = dayMs(rates.days.at(-1) ?? "");
   // A day still to come is another clock's: its date says more.
   const lately = now >= ms && now - ms < 7 * DAY;
-  return new Intl.DateTimeFormat(locales, {
+  return dates(locales, {
     timeZone: "UTC",
     ...(lately ? { weekday: short ? "short" : "long" } : { day: "numeric", month: "short" }),
   }).format(ms);

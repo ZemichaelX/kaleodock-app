@@ -482,37 +482,6 @@
   }
 }
 
-@media (forced-colors: active) {
-  .note-group,
-  .note-banner,
-  .note-clear,
-  .note-toast-button,
-  .note-toast-icon {
-    border: 1px solid CanvasText;
-    background: Canvas;
-  }
-
-  .note-switch {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    box-shadow: none;
-  }
-
-  .note-switch[aria-checked="true"] {
-    background: Highlight;
-  }
-
-  .note-switch-knob {
-    background: ButtonText;
-  }
-
-  .note-action {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    color: ButtonText;
-  }
-}
-
 /* The toast's window: the toast sits at its lower right, with room around
    it for its shadow. It comes and goes by opacity only, so its box is
    where it is drawn from the first frame. */

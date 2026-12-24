@@ -5,7 +5,8 @@ import type { LocalCore, Quiet, Stretch } from "./core";
 import { useTick } from "./ticker";
 import { useAsked } from "./useAsked";
 import { useHeard } from "./useHeard";
-import { MINUTE, midnight, timeText } from "./when";
+import { momentsOf, wallAt } from "../../zone/moments";
+import { DAY, HOUR, MINUTE, midnight, timeText } from "./when";
 
 const nothing = () => Promise.resolve(null);
 const both = () => null;
@@ -19,7 +20,7 @@ export interface QuietState {
   now: number;
   set: (on: boolean) => void;
   /** On until then; the one it has already switches it off. */
-  setUntil: (to: number) => void;
+  setUntil: (to: number, wall?: number) => void;
 }
 
 export interface FixedQuiet {
@@ -43,23 +44,27 @@ export function useQuiet(core: Pick<LocalCore, "quiet" | "readQuietUntil" | "set
     until,
     now,
     set,
-    setUntil: (to) => {
+    setUntil: (to, wall) => {
       if (quiet?.pending) return;
       if (until?.to === to) {
         set(false);
         return;
       }
-      core.setQuietUntil?.(to);
+      core.setQuietUntil?.(to, wall);
       ask({ until: { from: until?.from ?? Date.now(), to } });
     },
   };
 }
 
-/** The next 07:00. */
-export function morning(now: number): number {
-  // By the clock, not hours after midnight: that night may be a changed one.
-  const at = (days: number) => new Date(midnight(now, days)).setHours(MORNING);
-  return at(0) > now ? at(0) : at(1);
+/** The next 07:00, and what the clock shows then: it is the morning where the PC is. */
+export function morning(now: number): { at: number; wall: number } {
+  const on = (days: number) => {
+    const wall = wallAt(midnight(now, days) + 12 * HOUR);
+    const seven = wall - (wall % DAY) + MORNING * HOUR;
+    return { at: momentsOf(seven)[0] ?? seven, wall: seven };
+  };
+  const today = on(0);
+  return today.at > now ? today : on(1);
 }
 
 /** The event that is on and ends first, if it has at least a minute left. */

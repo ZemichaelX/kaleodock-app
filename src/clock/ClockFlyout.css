@@ -122,14 +122,3 @@
   background: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
 }
-
-@media (forced-colors: active) {
-  .cf-chevron {
-    background: ButtonText;
-  }
-
-  .cf-grid td[aria-current="date"] .cf-day {
-    background: Highlight;
-    color: HighlightText;
-  }
-}

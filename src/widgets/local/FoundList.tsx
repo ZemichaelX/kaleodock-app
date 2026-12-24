@@ -33,7 +33,7 @@ export function FoundRow({ core, row, active, small, onPress }: { core: Pick<Loc
     <button type="button" className="kl-plain kl-found-row" data-active={active ? "" : undefined} data-small={small ? "" : undefined} aria-label={`Open ${row.name}. ${words}`} title={row.name} onClick={onPress}>
       {small ? picture : <span className="kl-found-tile">{picture}</span>}
       <span className="kl-found-words">
-        <span className={`${small ? "kd-w-label" : "kd-w-title"} kl-ink kl-cut`}>{row.name}</span>
+        <span className="kd-w-label kl-ink kl-cut">{row.name}</span>
         <span className="kd-w-caption kl-cut kl-found-place">{words}</span>
       </span>
     </button>
@@ -126,7 +126,7 @@ export function Finder({ core, room, placeholder, engine, autoFocus, children, o
         <span ref={list} className="kl-scroll kl-founds" aria-busy={busy}>
           {heads.filter((head) => head.rows.length > 0).map(({ title, rows: some }) => (
             <span key={title} className="kl-found-part">
-              {title === "" ? null : <span className="kd-w-label">{title}</span>}
+              {title === "" ? null : <span className="kd-w-caption">{title}</span>}
               {some.map((row) => (
                 <FoundRow key={`${row.kind} ${row.id}`} core={core} row={row} active={rows[active] === row} small={room !== "all"} onPress={() => { open(row); }} />
               ))}

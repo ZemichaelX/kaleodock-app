@@ -94,6 +94,9 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // A put-back that owes nothing (no journal, or the last change was the
     // user's) never reaches Windows.
     if !call.is_restore() || store.read().may_owe() {
+        if ci_away("KALEO_CI_QUIET_STALL") {
+            return away();
+        }
         ci_stall("KALEO_CI_QUIET_STALL");
         if matches!(call, QuietCall::Set(..)) {
             // A slow Windows makes this first call wait. Whether the switch
@@ -128,6 +131,19 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     ExitCode::SUCCESS
 }
 
+/// What a helper says when Windows' quiet-hours object can't be reached.
+fn away() -> ExitCode {
+    let answer = QuietAnswer {
+        read_error: Some("Windows is out of reach (CI)".to_owned()),
+        ..QuietAnswer::default()
+    };
+    let Ok(line) = serde_json::to_string(&answer) else {
+        return ExitCode::FAILURE;
+    };
+    let _ = writeln!(std::io::stdout(), "{line}");
+    ExitCode::SUCCESS
+}
+
 /// A helper call that takes this long (ms) is logged in watchdog.log.
 const SLOW_CALL_MS: u128 = 1000;
 
@@ -153,6 +169,14 @@ pub(crate) fn ci_stall(variable: &str) {
             u64::try_from(left).unwrap_or(u64::MAX),
         ));
     }
+}
+
+/// The same file's other word (scripts/ci/quiet.ps1): while it holds
+/// "away", Windows can't be reached at all, as after a slow sign-in.
+fn ci_away(variable: &str) -> bool {
+    std::env::var_os(variable)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .is_some_and(|text| text.trim() == "away")
 }
 
 pub(crate) fn log(message: &str) {

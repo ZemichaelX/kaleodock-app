@@ -12,7 +12,7 @@ import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { HOURS, standingHours, useUse } from "./activity";
-import { alarmStore, comingRings, ringingNow } from "./alarms";
+import { comingRings, ringingNow, useAlarms } from "./alarms";
 import { convert as recode, guess, length } from "./base64";
 import { STAND, breakDay, breakStore } from "./breaks";
 import { WORDS, phase, useBreath } from "./breath";
@@ -51,7 +51,7 @@ import { kept, todoStore, undone } from "./todos";
 import { tripStore } from "./trips";
 import { addGlass, poured, today, waterStore } from "./water";
 import { dayMonth, daysBetween, longDay, midnight, spanText, timeText, untilMinute } from "./when";
-import { aheadText, homeZone, timeFormatter, zoneTime } from "./zones";
+import { aheadText, timeFormatter, zoneTime } from "./zones";
 import { screenName, useScreens } from "./screens";
 import { useJson } from "./useJson";
 import { worldStore, zonesStore } from "./places";
@@ -89,6 +89,7 @@ import { ShelfDockTile } from "../../shelf/ShelfDockTile";
 import { NO_SHELF } from "../../shelf/shelfCore";
 import type { PanelOpener } from "../../ipc/core";
 import "./tiles.css";
+import { homeZone } from "../../zone/dates";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
 export type Frame = (tile: {
@@ -110,17 +111,22 @@ export interface TileProps {
   now?: number | undefined;
 }
 
+/** A tile's icon; a few have it in the accent. */
+function Face({ name, accent }: { name: GlyphName; accent?: boolean | undefined }) {
+  return <Glyph name={name} size={20} className={accent ? "kl-tile-icon kl-tile-accent" : "kl-tile-icon"} />;
+}
+
 /**
  * A tile's icon, figure and words, in the dock sheet's styles
  * (dock/DockWidgets.css). A small tile, on a side dock, leaves the words
  * out, and writes the first of `short` that fits when the figure doesn't.
  */
-function Shown({ icon, figure, words, short }: { icon?: GlyphName; figure: string; words?: string | undefined; short?: readonly string[] }) {
+function Shown({ icon, accent, figure, words, short }: { icon?: GlyphName; accent?: boolean; figure: string; words?: string | undefined; short?: readonly string[] }) {
   return (
     <>
-      {icon ? <Glyph name={icon} size={20} /> : null}
-      <Fit figure={figure} short={short} />
-      {words ? <span className="dock-w-label">{words}</span> : null}
+      {icon ? <Face name={icon} accent={accent} /> : null}
+      <Fit className="kl-tile-figure" figure={figure} short={short} />
+      {words ? <span className="dock-w-label kl-tile-rest">{words}</span> : null}
     </>
   );
 }
@@ -137,7 +143,7 @@ function TimerTile({ id, frame, now: fixedNow }: TileProps) {
     onPress: () => {
       set((was, at) => change(was, main.id, (timer) => press(timer, at)));
     },
-    children: <Shown icon="hourglass" figure={time} short={[spanText(left(main, now))]} words={name} />,
+    children: <Shown icon="hourglass" accent figure={time} short={[spanText(left(main, now))]} words={name} />,
   });
 }
 
@@ -189,9 +195,9 @@ function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
 }
 
 function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
-  const [alarms] = useStore(alarmStore, id, undefined);
   useAnswers(id, core.alarm);
   const now = useTick("minute", fixedNow);
+  const [alarms] = useAlarms(id, now);
   const ringing = ringingNow(alarms, now);
   if (ringing) {
     return frame({
@@ -236,7 +242,7 @@ function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
     label: `${time}, ${ahead}`,
     children: (
       <>
-        <Glyph name="globe" size={20} />
+        <Face name="globe" />
         <span className="dock-w-label kl-tile-name">{time}</span>
         <span className="dock-w-label">{ahead}</span>
         <Small forms={[timeText(calendar, now, place.zone)]} />
@@ -254,7 +260,7 @@ function TripTile({ id, frame, now: fixedNow }: TileProps) {
     label: trip ? `${trip.place}, ${left}` : "Trip countdown, no trip yet",
     children: (
       <>
-        <Glyph name="suitcase" size={20} />
+        <Face name="suitcase" />
         <span className="dock-w-label kl-tile-name">{trip ? trip.place : "No trip yet"}</span>
         {trip ? <span className="dock-w-label">{left}</span> : null}
         <Small forms={[trip ? left : "No trip"]} />
@@ -269,7 +275,7 @@ function TodosTile({ frame, now: fixedNow }: TileProps) {
   const list = kept(saved, now);
   const left = undone(list).length;
   const figure = list.length === 0 ? "No to-dos" : left === 0 ? "All done" : `${String(left)} left`;
-  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" figure={figure} /> });
+  return frame({ label: `To-dos, ${figure}`, children: <Shown icon="checkbox" accent figure={figure} /> });
 }
 
 function NoteTile({ frame }: TileProps) {
@@ -279,7 +285,7 @@ function NoteTile({ frame }: TileProps) {
     label: line === "" ? "Quick note, empty" : `Note: ${line}`,
     children: (
       <>
-        <Glyph name="note" size={20} />
+        <Face name="note" accent />
         <span className="dock-w-label kl-tile-name">{line === "" ? "No note yet" : line}</span>
         <Small forms={line === "" ? ["No note"] : [line, "Note"]} />
       </>
@@ -306,7 +312,7 @@ function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
     label: `${next.name}, ${inDays(days)}`,
     children: (
       <>
-        <Glyph name="calendar" size={20} />
+        <Face name="calendar" />
         <Fit figure={figure} short={["1 day"]} />
         <span className="dock-w-label kl-tile-words">{next.name}</span>
       </>
@@ -409,7 +415,7 @@ function UuidTile({ id, core, frame }: TileProps) {
     onPress: copyFresh,
     children: (
       <>
-        <Glyph name="key" size={20} />
+        <Face name="key" />
         <span className="kl-tile-code">{shortUuid(uuids.id)}</span>
         {copied ? <Glyph name="check" size={16} /> : null}
         <Small forms={copied ? ["Copied", "Done"] : [shortUuid(uuids.id).replace("…", "…\u200b"), "UUID"]} />
@@ -449,7 +455,7 @@ function PaletteTile({ id, core, frame }: TileProps) {
     },
     children: (
       <>
-        <Glyph name={copied ? "check" : "palette"} size={20} />
+        <Face name={copied ? "check" : "palette"} />
         <span className="kl-tile-strip" data-side="body">
           {colours.map(({ hex }, at) => (
             <Swatch key={at} hex={hex} className="" />
@@ -504,7 +510,7 @@ function NetworkTile({ calendar, core, frame }: TileProps) {
   if (!link) return frame({ label: links ? "Network, not connected" : "Network, not known", children: <Shown icon="download" figure="–" /> });
   const { down, up } = speedNow(link);
   const { figure, unit } = speedParts(calendar.locale, down, true);
-  return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up`, children: <Shown icon="download" figure={`${figure} ${unit}`} /> });
+  return frame({ label: `Network, ${speedText(calendar.locale, down)} down, ${speedText(calendar.locale, up)} up`, children: <Shown icon="download" accent figure={`${figure} ${unit}`} /> });
 }
 
 function WifiTile({ core, frame }: TileProps) {
@@ -526,11 +532,11 @@ function BluetoothTile({ core, frame }: TileProps) {
   const connected = useDevices(core, undefined)?.devices.filter((device) => device.connected).length ?? 0;
   const on = radios?.bluetooth === "on";
   return frame({
-    label: `Bluetooth ${on ? `on, ${String(connected)} connected` : "off"}. Open its settings`,
+    label: radios?.bluetooth === null ? "This PC has no Bluetooth. Open its settings" : `Bluetooth ${on ? `on, ${String(connected)} connected` : "off"}. Open its settings`,
     onPress: () => {
       core.openSettings?.("bluetooth");
     },
-    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : "Off"} />,
+    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : radios?.bluetooth === null ? "No Bluetooth" : "Off"} short={["None"]} />,
   });
 }
 
@@ -562,7 +568,7 @@ function GpuHeatTile({ core, frame }: TileProps) {
 function DiskTile({ calendar, core, frame }: TileProps) {
   const main = useDisks(core, undefined)?.[0];
   const figure = main ? megaText(calendar.locale, main.freeMb) : "–";
-  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words="free" /> });
+  return frame({ label: main ? `Disk ${main.letter} ${figure} free` : "Disk space, not known", children: <Shown icon="hard-drive" figure={figure} words={main ? "free" : undefined} /> });
 }
 
 function BatteryHealthTile({ id, core, frame }: TileProps) {
@@ -575,7 +581,7 @@ function BatteryHealthTile({ id, core, frame }: TileProps) {
 function Line({ icon, line, words, short }: { icon: GlyphName; line: string; words?: string; short: readonly string[] }) {
   return (
     <>
-      <Glyph name={icon} size={20} />
+      <Face name={icon} />
       <span className="dock-w-label kl-tile-name">{line}</span>
       {words ? <span className="dock-w-label kl-tile-words">{words}</span> : null}
       <Small forms={short} />
@@ -630,7 +636,7 @@ function PlayerTile({ core, frame }: TileProps) {
     label: view ? `Mini player, ${view.title}, ${view.artist}` : "Mini player, nothing playing",
     children: (
       <>
-        {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Glyph name="music" size={20} />}
+        {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Face name="music" />}
         <span className="kl-tile-plays" data-side="body">
           {button("previous", "previous", "Previous", view?.controls.previous ?? false)}
           {button("playPause", view?.playing ? "pause" : "play", view?.playing ? "Pause" : "Play", view?.controls.toggle ?? false)}
@@ -670,7 +676,7 @@ function OutputTile({ core, frame }: TileProps) {
     }),
     children: (
       <>
-        <Glyph name={main ? outputIcon(main) : "headphones"} size={20} />
+        <Face name={main ? outputIcon(main) : "headphones"} />
         <Fit className="kl-tile-device" figure={refused ? REFUSED : (main?.name ?? "No output")} short={[refused ? "Not now" : main ? "Output" : "None"]} />
       </>
     ),
@@ -702,7 +708,7 @@ function PlayedTile({ core, frame, now: fixedNow }: TileProps) {
     label: last ? `Recently played, ${last.title}, ${last.artist}, ${agoText(last.at, now)}` : "Recently played, nothing yet",
     children: (
       <>
-        <Glyph name="rotate-left" size={20} />
+        <Face name="rotate-left" />
         <Fit className="kl-tile-device" figure={last ? last.title : "Nothing yet"} short={[last ? "Played" : "None"]} />
       </>
     ),
@@ -746,7 +752,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
       label,
       children: (
         <>
-          <Glyph name="microphone" size={20} />
+          <Face name="microphone" />
           <span className="dock-w-label">{said}</span>
           {said === "" ? null : <Small forms={[said]} />}
         </>
@@ -757,7 +763,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
     label: `Mic level, ${levelText(mic)}`,
     children: (
       <>
-        <Glyph name={mic.muted ? "microphone-off" : "microphone"} size={20} />
+        <Face name={mic.muted ? "microphone-off" : "microphone"} />
         <span className="kl-tile-gauge" data-clips={mic.clips ? "" : undefined}>
           <span ref={bar("mic")} data-parts={8} />
         </span>
@@ -807,7 +813,7 @@ function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     }),
     children: (
       <>
-        {art?.icon ? <img className="kl-tile-app" src={art.url} alt="" width={20} height={20} /> : <Glyph name="gamepad" size={20} />}
+        {art?.icon ? <img className="kl-tile-app" src={art.url} alt="" width={20} height={20} /> : <Face name="gamepad" />}
         <span className="kl-tile-song">{starting === game.id ? "Starting" : game.name}</span>
         <Small forms={starting === game.id ? ["Starting", "Wait"] : [game.name, "Play"]} />
       </>
@@ -891,9 +897,8 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     },
     children: (
       <>
-        <Glyph name="history" size={20} />
-        <span className="kl-tile-song">{bareName(last)}</span>
-        <Small forms={[bareName(last), "Open"]} />
+        <Face name="history" />
+        <Fit className="kl-tile-device" figure={bareName(last)} short={["Open"]} />
       </>
     ),
   });
@@ -910,7 +915,7 @@ function LauncherTile({ id, core, frame, now: fixedNow }: TileProps) {
     label: "Quick launcher",
     children: (
       <>
-        <Glyph name="grid" size={20} />
+        <Face name="apps" />
         {shown.map((app) => (
           <button
             key={app.id}
@@ -941,7 +946,7 @@ function SearchTile({ core, frame }: TileProps) {
     },
     children: (
       <>
-        <Glyph name="search" size={20} />
+        <Face name="search" />
         <span ref={setInside} className="dock-w-figure">
           Search
         </span>
@@ -957,7 +962,7 @@ function CommandsTile({ id, core, frame }: TileProps) {
     label: "Commands",
     children: (
       <>
-        <Glyph name="grid" size={20} />
+        <Face name="apps" />
         {picked
           .slice(0, BUTTONS)
           .map(commandOf)
@@ -1008,7 +1013,7 @@ function GitTile({ id, core, frame }: TileProps) {
     },
     children: (
       <>
-        <Glyph name={copied ? "check" : "branch"} size={20} />
+        <Face name={copied ? "check" : "branch"} />
         <span className="kl-tile-song">{copied ? "Copied" : repo.branch}</span>
         {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
         <Small forms={copied ? ["Copied", "Done"] : [repo.branch, words ?? "Git"]} />
@@ -1073,8 +1078,8 @@ function ClipsTile({ core, frame }: TileProps) {
     },
     children: (
       <>
-        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} data-side="glyph" /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
-        <span className="dock-w-label kl-tile-device">{words}</span>
+        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} data-side="glyph" /> : <Face name={paused ? "pause" : "clipboard-list"} />}
+        <span className="dock-w-label kl-tile-name kl-tile-device">{words}</span>
         <Small forms={paused ? ["Paused", "Off"] : what ? [words, "Clip"] : ["None"]} />
       </>
     ),
@@ -1120,7 +1125,7 @@ function ReferenceTile({ core, frame }: TileProps) {
     },
     children: (
       <>
-        <Glyph name={reference.shown ? "image" : "eye-off"} size={20} />
+        <Face name={reference.shown ? "image" : "eye-off"} />
         <span className="kl-tile-song">{name}</span>
         <Small forms={[name, reference.shown ? "Shown" : "Hidden"]} />
       </>

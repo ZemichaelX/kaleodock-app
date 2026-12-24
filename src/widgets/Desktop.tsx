@@ -26,7 +26,7 @@ import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
 import { nameOf } from "./names";
 import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
-import "./widgets.css";
+import "./styles.css";
 
 /** One widget's face, by its kind. The library's previews draw it too. */
 export function Widget({ item, calendar, core }: { item: WidgetView; calendar: CalendarView; core: WidgetsCore }) {

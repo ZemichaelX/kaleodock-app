@@ -53,7 +53,7 @@ export function BatteryHealthWidget({ id, size, calendar, core, capacity: fixed,
     return (
       <div className="kl" data-size="S">
         <Head icon="battery-full" title={title} />
-        <span className="kl-stack kl-lower">
+        <span className="kl-stack">
           <span className="kd-w-display-l kl-digits">{figure}</span>
           <span className="kd-w-label">of design capacity</span>
         </span>

@@ -203,7 +203,7 @@ export function PaletteWidget({ id, size, core, palette: fixed }: PaletteWidgetP
               <span className="kd-w-title kl-one">{one.name}</span>
               <span className="kd-w-caption">{one.hex}</span>
             </span>
-            <Glyph name={copied === one.hex ? "check" : "copy"} size={16} />
+            <Glyph name={copied === one.hex ? "check" : "copy"} className="kl-quiet" />
           </button>
         ))}
       </span>

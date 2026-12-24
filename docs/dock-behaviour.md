@@ -357,7 +357,9 @@ Notes, row by row:
   opens its menu. On the Island Enter opens the panel. Esc gives the
   keyboard back to the window that had it, from everything on the dock,
   the Island and a widget. F6 is Kaleo's only while the keyboard is on the
-  dock, the Island or a widget: no other app loses the key.
+  dock, the Island or a widget: no other app loses the key. Whether Shift is
+  down is read from the keyboard as F6 goes down, not from the page, which
+  can miss it while the keyboard is moving.
 - Tab goes through the controls of the part that has the keyboard and
   stays at the last one (at the first with Shift+Tab); F6 is the way on.
   The keyboard is never on nothing: when what had it goes, it moves to
@@ -388,7 +390,7 @@ Notes, row by row:
   the display coming back on. Each reinstall is logged with its reason
   ("shortcuts: the keyboard hook is reinstalled, in front"). The CI
   `recycle` job's real-lock run fails if an unlock doesn't reinstall it.
-- Kaleo's Alt+Tab is opt-in: "Use Kaleo's Alt+Tab" in the dock's menu,
+- Kaleo's Alt+Tab is opt-in: "Use Kaleo Dock’s Alt+Tab" in the dock's menu,
   off by default. Off, the hook never touches Alt+Tab. On, Alt held and
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one

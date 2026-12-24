@@ -9,7 +9,8 @@
 //! site, then checked offline against the signed token it sent, and again
 //! with the site at least daily while the PC is online. What each answer
 //! does to the license is [`kaleo_core::license::held`]'s: only `revoked`,
-//! or this PC taken off its key, ends one.
+//! or this PC taken off its key, ends one. A key that was turned off is kept
+//! and asked about again, so the dock comes back when it is on again.
 //!
 //! What goes online, and only to the site's license API: the key and an
 //! anonymous device ID, when the user activates or frees a key, and for
@@ -37,6 +38,7 @@
 //! before launch and never released, takes "sandbox" tokens only.
 
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::thread::Thread;
@@ -77,6 +79,8 @@ const USER_AGENT: &str = concat!(
 /// height comes from the page once it has drawn.
 const WIDTH: f64 = 440.0;
 const RADIUS: f64 = 24.0;
+/// What a card taller than the screen leaves free over and under it.
+const MARGIN: f64 = 12.0;
 /// After a save that failed, the next try. The site isn't asked again.
 const SAVE_AGAIN: Duration = Duration::from_secs(30);
 /// How long a saved state that can't be read gets at the start, before the
@@ -289,12 +293,8 @@ pub fn load() -> bool {
         save(&mut state);
     }
     let mut standing = state.held.gate(now);
-    let back = state
-        .held
-        .stored
-        .key
-        .clone()
-        .filter(|_| state.held.gated && state.held.stored.uninstalled);
+    let back = state.held.key_to_take_back(now);
+    let off = state.held.off_key().is_some();
     let _ = STATE.set(Mutex::new(state));
     if let Some(key) = back {
         standing = taken_back(key).unwrap_or(standing);
@@ -302,6 +302,11 @@ pub fn load() -> bool {
     match standing {
         Standing::Licensed => info!("license: active on this PC"),
         Standing::Trial { day, .. } => info!(day, "license: free trial"),
+        Standing::TrialEnded if off => {
+            info!(
+                "license: the site turned the key off; the taskbar stays and the license window opens"
+            );
+        }
         Standing::TrialEnded => {
             info!(
                 "license: the trial is over with no key; the taskbar stays and the license window opens"
@@ -400,7 +405,8 @@ fn view_of(state: &State, now: i64) -> LicenseView {
         Standing::TrialEnded => (LicenseStanding::Ended, license::TRIAL_DAYS, 0),
         Standing::KeyToCheck => (LicenseStanding::Check, 0, 0),
     };
-    let shown_key = claims.is_some() || standing == LicenseStanding::Check;
+    let shown_key =
+        claims.is_some() || standing == LicenseStanding::Check || state.held.off_key().is_some();
     LicenseView {
         standing,
         day,
@@ -428,9 +434,11 @@ fn trouble(state: &State) -> Option<LicenseTrouble> {
     if state.unread.is_some() {
         return Some(LicenseTrouble::Unreadable);
     }
-    if state.held.stored.key.is_none() {
-        return state.held.stored.gone.map(|gone| match gone {
+    let stored = &state.held.stored;
+    if stored.key.is_none() || stored.gone.is_some() {
+        return stored.gone.map(|gone| match gone {
             Gone::TakenOff => LicenseTrouble::TakenOff,
+            Gone::Revoked if stored.refunded => LicenseTrouble::Refunded,
             Gone::Revoked => LicenseTrouble::Revoked,
             Gone::Released => LicenseTrouble::Released,
         });
@@ -479,10 +487,14 @@ fn ask(action: &str, key: &str) -> Option<Reply> {
     }
 }
 
-fn refused(refusal: Refusal) -> ActivateOutcome {
+/// Why a typed key wasn't taken. `saved`: it is the one this PC has, so
+/// it worked here once.
+fn refused(refusal: Refusal, refunded: bool, saved: bool) -> ActivateOutcome {
     match refusal {
+        Refusal::InvalidKey if saved => ActivateOutcome::Unconfirmed,
         Refusal::DeviceLimit => ActivateOutcome::DeviceLimit,
-        Refusal::Revoked => ActivateOutcome::Refunded,
+        Refusal::Revoked if refunded => ActivateOutcome::Refunded,
+        Refusal::Revoked => ActivateOutcome::Revoked,
         Refusal::InvalidRequest | Refusal::InvalidKey | Refusal::NotActivated => {
             ActivateOutcome::WrongKey
         }
@@ -506,6 +518,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
         warn!("license: this build can't check a key");
         return ActivateOutcome::Offline;
     }
+    let saved = state().is_some_and(|state| state.held.stored.key.as_ref() == Some(&key));
     let Some(reply) = ask("activate", &key) else {
         return ActivateOutcome::Offline;
     };
@@ -525,7 +538,7 @@ pub fn activate(text: &str) -> ActivateOutcome {
                 drop(state);
                 tell();
             }
-            return refused(refusal);
+            return refused(refusal, reply.refunded, saved);
         }
     };
     let outcome = match state() {
@@ -657,7 +670,7 @@ pub fn free() -> FreeOutcome {
 }
 
 /// The daily check of a held key, and the check of a saved key whose
-/// token can't be used. The key goes only when the site revoked it or took
+/// token can't be used or that is off. The key goes only when the site took
 /// this PC off it; then the user types a key to come back.
 /// Only a key our own uninstaller marked is activated again by itself: that
 /// takes back the spot the uninstall freed. After any other answer, or
@@ -903,10 +916,23 @@ fn px(dip: f64, scale: f64) -> i32 {
     (dip * scale).round() as i32
 }
 
-/// The page drew its card `height` CSS pixels tall: the window takes that
-/// size in the middle of the main screen, its glass rounded to the card,
-/// and shows with the keyboard.
+/// The card's height as the page last gave it, in CSS pixels.
+static CARD: AtomicU32 = AtomicU32::new(0);
+
+/// Windows' text size changed: an open window grows or shrinks with it.
+pub fn text_size_changed() {
+    let height = CARD.load(Ordering::SeqCst);
+    if height > 0 {
+        sized(height);
+    }
+}
+
+/// The page's card is `height` CSS pixels tall: the window takes that size
+/// in the middle of the main screen, or as much of it as the screen has
+/// (the card's middle scrolls then), its glass rounded to the card, and
+/// shows with the keyboard.
 pub fn sized(height: u32) {
+    CARD.store(height, Ordering::SeqCst);
     let Some(app) = APP.get() else {
         return;
     };
@@ -920,8 +946,10 @@ pub fn sized(height: u32) {
         return;
     };
     let area = monitor::work_area(monitor_rect).unwrap_or(monitor_rect);
-    let width = px(WIDTH, scale);
-    let height = px(f64::from(height), scale);
+    let margin = 2 * px(MARGIN, scale);
+    let scale = crate::page_scale::on(LABEL, scale, area);
+    let width = px(WIDTH, scale).min(area.width());
+    let height = px(f64::from(height), scale).min(area.height() - margin);
     let size = PhysicalSize::new(
         u32::try_from(width).unwrap_or(0),
         u32::try_from(height).unwrap_or(0),
@@ -934,6 +962,7 @@ pub fn sized(height: u32) {
     if let Err(err) = window.set_position(PhysicalPosition::new(x, y)) {
         warn!(%err, "license: not placed");
     }
+    crate::page_scale::apply(&window);
     popup::round(hwnd, width, height, px(RADIUS, scale));
     popup::blur_behind(hwnd);
     let first = !window.is_visible().unwrap_or(false);
@@ -991,7 +1020,7 @@ mod tests {
     fn a_refused_key_gets_the_true_reason() {
         for (refusal, outcome) in [
             (Refusal::InvalidKey, ActivateOutcome::WrongKey),
-            (Refusal::Revoked, ActivateOutcome::Refunded),
+            (Refusal::Revoked, ActivateOutcome::Revoked),
             (Refusal::DeviceLimit, ActivateOutcome::DeviceLimit),
             (Refusal::RateLimited, ActivateOutcome::Busy),
             (Refusal::Unavailable, ActivateOutcome::Busy),
@@ -999,8 +1028,17 @@ mod tests {
             // A Wi-Fi login page answered in the site's place.
             (Refusal::Other(200), ActivateOutcome::Offline),
         ] {
-            assert_eq!(refused(refusal), outcome, "{refusal:?}");
+            assert_eq!(refused(refusal, false, false), outcome, "{refusal:?}");
         }
+        assert_eq!(
+            refused(Refusal::Revoked, true, true),
+            ActivateOutcome::Refunded
+        );
+        // The key that is saved here worked once.
+        assert_eq!(
+            refused(Refusal::InvalidKey, false, true),
+            ActivateOutcome::Unconfirmed
+        );
     }
 
     #[test]

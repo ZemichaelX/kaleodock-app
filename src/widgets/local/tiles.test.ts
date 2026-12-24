@@ -18,7 +18,7 @@ function loaded(from: string, found = new Set<string>()): Set<string> {
 }
 
 const names = (from: string) => [...loaded(`src/widgets/local/${from}`)].map((file) => file.replace("src/widgets/", ""));
-const heavy = (file: string) => /Widget\.tsx$|parts\.tsx$|(?:local|widgets)\.css$/i.test(file);
+const heavy = (file: string) => /Widget\.tsx$|parts\.tsx$|(?:local|widgets|styles)\.css$/i.test(file);
 
 describe("dock.tsx", () => {
   it("loads nothing at start: the tiles come with the first one in the dock", () => {
@@ -36,6 +36,6 @@ describe("tiles.tsx", () => {
 
   it("would see one", () => {
     expect(names("registry.tsx").filter(heavy)).toContain("local/TimerWidget.tsx");
-    expect(names("registry.tsx").filter(heavy)).toContain("local/local.css");
+    expect(names("registry.tsx").filter(heavy)).toContain("styles.css");
   });
 });
