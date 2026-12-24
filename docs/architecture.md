@@ -1294,7 +1294,7 @@ idempotent `restore`:
 | Both killed, power loss | Sign-in safety net: a per-user `RunOnce` value that runs `kaleo-watchdog --restore` at the next sign-in. It exists only while the taskbar is hidden |
 | Sign-out, shutdown | `WM_ENDSESSION` restores before the session ends |
 | Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
-| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
+| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps They end only programs of this account in this Windows session, also when the installer runs as administrator (KD-176), and never a watchdog before the taskbar was seen back or while a dock may still run. |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
 | The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
