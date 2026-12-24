@@ -79,7 +79,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
     return (
       <div className="kd-week-s">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <span className="kd-week-number kd-w-display-l">{facts.week}</span>
@@ -94,7 +94,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
     return (
       <div className="kd-week-m">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <div className="kd-week-row">

@@ -21,7 +21,7 @@ interface WaveWidgetProps {
 }
 
 const BOXES: Record<WidgetSize, WaveBox> = {
-  S: { wide: 130, high: 78, bars: 22, thick: 5.9 },
+  S: { wide: 130, high: 71, bars: 22, thick: 5.9 },
   M: { wide: 310, high: 56, bars: 46, thick: 6.7 },
   L: { wide: 310, high: 120, bars: 46, thick: 6.7 },
 };

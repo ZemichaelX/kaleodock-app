@@ -122,7 +122,7 @@ export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRo
   const words = wifiWords(radios, link);
 
   const head = (
-    <Head icon={on ? "wifi" : "wifi-off"} title="Wi-Fi" big>
+    <Head icon={on ? "wifi" : "wifi-off"} title="Wi-Fi">
       {radios?.wifi ? (
         <Toggle
           on={on}

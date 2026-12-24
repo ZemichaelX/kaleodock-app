@@ -27,7 +27,6 @@
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  min-height: 16px;
 }
 
 .kl-title {
@@ -1283,11 +1282,6 @@ input.kl-amount[class*="kd-w-display"] {
   min-width: 0;
 }
 
-/* A header that holds a 22 chip and is as tall as it (Figma L). */
-.kl-head.kl-head-chip {
-  min-height: 22px;
-}
-
 .kl-scroll {
   display: flex;
   flex: 1 1 0;
@@ -1321,10 +1315,6 @@ input.kl-amount[class*="kd-w-display"] {
 /* To-dos (Figma 103:1403). */
 .kl.kl-todos-l {
   gap: 12px;
-}
-
-.kl-todos-l > .kl-head {
-  min-height: 28px;
 }
 
 .kl-todo-list {
@@ -3416,10 +3406,6 @@ button.kl-swatch:focus-visible {
   border-radius: var(--kd-radius-inner-s);
 }
 
-.kl-library > .kl-head {
-  min-height: 32px;
-}
-
 .kl-library > .kl-body > .kl-between > .kd-ibtn {
   flex: none;
 }
@@ -3687,7 +3673,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-shot[data-side="130"] {
-  height: 72px;
+  height: 68px;
 }
 
 .kl-shot[data-side="98"] {
@@ -4463,7 +4449,12 @@ button.kl-swatch:focus-visible {
 
 /* Three rows end 16 from the edge. */
 .kl[data-size="M"] > .kl-clips {
-  gap: 3px;
+  gap: 1.5px;
+}
+
+.kl[data-size="M"] > .kl-clips .kl-file-tile {
+  width: 28px;
+  height: 28px;
 }
 
 /* The pin shows on a pinned one, and on the row in hand. */

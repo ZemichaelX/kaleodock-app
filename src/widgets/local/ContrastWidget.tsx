@@ -145,7 +145,7 @@ export function ContrastWidget({ id, size, core, pairs: fixed }: ContrastWidgetP
 
   return (
     <div className="kl" data-size="L">
-      <span className="kl-between">
+      <span className="kl-between kl-head">
         {title}
         <TextButton
           icon="exchange"

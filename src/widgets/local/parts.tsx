@@ -9,11 +9,11 @@ import "../styles.css";
 import "./tiles.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
-export function Head({ icon, title, big, children }: { icon: GlyphName; title: ReactNode; big?: boolean; children?: ReactNode }) {
+export function Head({ icon, title, children }: { icon: GlyphName; title: ReactNode; children?: ReactNode }) {
   return (
     <span className="kl-head">
       <span className="kl-title kd-w-label">
-        <Glyph name={icon} size={big ? 20 : 16} />
+        <Glyph name={icon} size={16} />
         <span>{title}</span>
       </span>
       {children}
