@@ -98,6 +98,21 @@ pub enum QuietError {
     JournalUnreadable,
 }
 
+/// Windows answers again after a while it didn't, and says whether its Do
+/// Not Disturb is on (`windows_on`). `kaleo_only` is the last switch made
+/// meanwhile, which only Kaleo's own quiet could take. Returns who to
+/// switch Windows' on for, if anyone.
+///
+/// Only an on is carried over. An off is not: Windows' setting may be on
+/// because the user set it before Kaleo could see it, and that is theirs.
+#[must_use]
+pub fn carried_over(kaleo_only: Option<(bool, Origin)>, windows_on: bool) -> Option<Origin> {
+    match kaleo_only {
+        Some((true, origin)) if !windows_on => Some(origin),
+        _ => None,
+    }
+}
+
 /// Who made a change to Do Not Disturb.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -649,6 +664,23 @@ mod tests {
 
     const ALARMS_ONLY: &str = "Microsoft.QuietHoursProfile.AlarmsOnly";
     use Origin::{Auto, Manual};
+
+    /// A Do Not Disturb switched on while Windows didn't answer goes to
+    /// Windows once it does, for whoever switched it; nothing else does.
+    #[test]
+    fn only_an_on_made_meanwhile_is_carried_over_to_windows() {
+        assert_eq!(carried_over(Some((true, Auto)), false), Some(Auto));
+        assert_eq!(carried_over(Some((true, Manual)), false), Some(Manual));
+        // Windows' is on already: nothing to switch, and its owner stays.
+        assert_eq!(carried_over(Some((true, Auto)), true), None);
+        // An off never ends a Do Not Disturb Windows had on by itself.
+        assert_eq!(carried_over(Some((false, Auto)), true), None);
+        assert_eq!(carried_over(Some((false, Manual)), true), None);
+        assert_eq!(carried_over(Some((false, Auto)), false), None);
+        // Nothing was switched meanwhile.
+        assert_eq!(carried_over(None, false), None);
+        assert_eq!(carried_over(None, true), None);
+    }
 
     /// Windows' setting, in memory.
     struct FakeHours {

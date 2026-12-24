@@ -102,6 +102,10 @@ pub struct Quiet {
     /// The last switch asked for while Windows had not answered the one
     /// before: sent once it has (KD-106). The last one wins.
     wanted: Arc<Mutex<Option<(bool, Origin)>>>,
+    /// The last switch made as Kaleo-only quiet, while Windows didn't
+    /// answer: an on goes to Windows once it does
+    /// (`taskbar_guard::quiet::carried_over`).
+    kaleo_only: Arc<Mutex<Option<(bool, Origin)>>>,
     requests: Option<Sender<Request>>,
 }
 
@@ -116,19 +120,22 @@ impl Quiet {
             ..QuietView::default()
         }));
         let wanted = Arc::new(Mutex::new(None));
+        let kaleo_only = Arc::new(Mutex::new(None));
         let (sender, requests) = channel();
         let shared = Arc::clone(&state);
         let later = Arc::clone(&wanted);
+        let meanwhile = Arc::clone(&kaleo_only);
         let watcher = sender.clone();
         let spawned = std::thread::Builder::new()
             .name("quiet".into())
-            .spawn(move || work(&shared, &later, &requests, &watcher, &changed));
+            .spawn(move || work(&shared, &later, &meanwhile, &requests, &watcher, &changed));
         if let Err(err) = &spawned {
             warn!(%err, "quiet: no thread; Kaleo-only quiet");
         }
         Self {
             state,
             wanted,
+            kaleo_only,
             requests: spawned.ok().map(|_| sender),
         }
     }
@@ -164,6 +171,10 @@ impl Quiet {
             return;
         }
         state.on = on;
+        *self
+            .kaleo_only
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some((on, origin));
         info!(on, %origin, "quiet: Kaleo-only quiet switched");
     }
 
@@ -178,6 +189,7 @@ impl Quiet {
 fn work(
     state: &Mutex<QuietView>,
     wanted: &Mutex<Option<(bool, Origin)>>,
+    kaleo_only: &Mutex<Option<(bool, Origin)>>,
     requests: &Receiver<Request>,
     watcher: &Sender<Request>,
     changed: &Wake,
@@ -192,7 +204,7 @@ fn work(
     let mut watching = reached && watch(watcher);
     let mut backlog = VecDeque::new();
     // A switch asked for while the start-up read waited.
-    send_wanted(state, wanted, &mut backlog, crate::exiting());
+    send_wanted(state, wanted, kaleo_only, &mut backlog, crate::exiting());
     let mut later = TRY_AGAIN.iter();
     loop {
         let wait = if reached { None } else { later.next().copied() };
@@ -207,6 +219,7 @@ fn work(
             if reached {
                 info!("quiet: Windows' Do Not Disturb reached");
                 watching = watch(watcher);
+                send_carried(state, kaleo_only, &mut backlog, crate::exiting());
                 changed();
             }
             continue;
@@ -229,7 +242,7 @@ fn work(
             // one goes next, and the tile keeps waiting, so nobody is
             // told a state that is already on its way out.
             state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
-            send_wanted(state, wanted, &mut backlog, crate::exiting());
+            send_wanted(state, wanted, kaleo_only, &mut backlog, crate::exiting());
         }
         match answer {
             Ok(answer) => {
@@ -269,6 +282,7 @@ fn work(
 fn send_wanted(
     state: &Mutex<QuietView>,
     wanted: &Mutex<Option<(bool, Origin)>>,
+    kaleo_only: &Mutex<Option<(bool, Origin)>>,
     backlog: &mut VecDeque<Request>,
     exiting: bool,
 ) {
@@ -286,8 +300,34 @@ fn send_wanted(
         info!(on, %origin, "quiet: the switch asked for meanwhile is sent");
     } else {
         state.on = on;
+        *kaleo_only.lock().unwrap_or_else(PoisonError::into_inner) = Some((on, origin));
         info!(on, %origin, "quiet: Kaleo-only quiet switched");
     }
+}
+
+/// Windows answers again, and `state` holds its own setting: a Do Not
+/// Disturb switched on meanwhile, as Kaleo-only quiet, is the next call to
+/// it, with the tile waiting. Dropped, the Island's moment showed for less
+/// than half a second and Do Not Disturb was off (CI run 51491150314, the
+/// Island over a dark Windows). Not once the dock is exiting.
+fn send_carried(
+    state: &Mutex<QuietView>,
+    kaleo_only: &Mutex<Option<(bool, Origin)>>,
+    backlog: &mut VecDeque<Request>,
+    exiting: bool,
+) {
+    let made = kaleo_only
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take();
+    let mut state = state.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(origin) = taskbar_guard::quiet::carried_over(made, state.on).filter(|_| !exiting)
+    else {
+        return;
+    };
+    state.pending = true;
+    backlog.push_front(Request::Set(true, origin));
+    info!(%origin, "quiet: Do Not Disturb, switched on while Windows didn't answer, is sent now");
 }
 
 /// The next request, or, if `wait` passes with none, a read: how the quiet
@@ -446,8 +486,78 @@ mod tests {
         let quiet = Quiet {
             state: Arc::new(Mutex::new(view)),
             wanted: Arc::new(Mutex::new(None)),
+            kaleo_only: Arc::new(Mutex::new(None)),
             requests: Some(sender),
         };
+        (quiet, requests)
+    }
+
+    /// Windows didn't answer, a moment switched Do Not Disturb on as
+    /// Kaleo-only quiet, and then Windows answered "off": the on is the
+    /// next call to Windows, as Kaleo's own, and the tile waits for it.
+    #[test]
+    fn an_on_made_while_windows_did_not_answer_goes_to_it_once_it_does() {
+        let (quiet, requests) = quiet(QuietView::default());
+        quiet.set(true, Origin::Auto);
+        assert!(quiet.view().on, "Kaleo-only quiet took it");
+        assert!(
+            requests.try_recv().is_err(),
+            "nothing was sent to a Windows out of reach"
+        );
+
+        // Windows is reached and says off.
+        {
+            let mut state = quiet.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.windows = true;
+            state.on = false;
+        }
+        let mut backlog = VecDeque::new();
+        send_carried(&quiet.state, &quiet.kaleo_only, &mut backlog, false);
+        assert!(matches!(
+            backlog.front(),
+            Some(Request::Set(true, Origin::Auto))
+        ));
+        assert!(quiet.view().pending);
+
+        // Once: a second reach finds nothing to carry.
+        let mut backlog = VecDeque::new();
+        send_carried(&quiet.state, &quiet.kaleo_only, &mut backlog, false);
+        assert!(backlog.is_empty());
+    }
+
+    /// An off made meanwhile is not carried: Windows' own on may be the
+    /// user's. And nothing is sent once the dock is exiting.
+    #[test]
+    fn an_off_made_meanwhile_and_an_exit_send_nothing() {
+        let (quiet, _requests) = quiet(QuietView::default());
+        quiet.set(true, Origin::Auto);
+        quiet.set(false, Origin::Auto);
+        {
+            let mut state = quiet.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.windows = true;
+            state.on = true;
+        }
+        let mut backlog = VecDeque::new();
+        send_carried(&quiet.state, &quiet.kaleo_only, &mut backlog, false);
+        assert!(backlog.is_empty());
+        assert!(quiet.view().on, "Windows' own on stays");
+
+        let (quiet, _requests) = quiet_only_on();
+        let mut backlog = VecDeque::new();
+        send_carried(&quiet.state, &quiet.kaleo_only, &mut backlog, true);
+        assert!(backlog.is_empty());
+        assert!(!quiet.view().pending);
+    }
+
+    /// Kaleo-only quiet switched on by hand, then Windows reached and off.
+    fn quiet_only_on() -> (Quiet, Receiver<Request>) {
+        let (quiet, requests) = quiet(QuietView::default());
+        quiet.set(true, Origin::Manual);
+        {
+            let mut state = quiet.state.lock().unwrap_or_else(PoisonError::into_inner);
+            state.windows = true;
+            state.on = false;
+        }
         (quiet, requests)
     }
 
@@ -483,7 +593,13 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((false, Origin::Auto));
         let mut backlog = VecDeque::from([Request::Read]);
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.kaleo_only,
+            &mut backlog,
+            false,
+        );
         // Ahead of what else waits.
         assert!(matches!(
             backlog.front(),
@@ -502,7 +618,13 @@ mod tests {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .pending = false;
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.kaleo_only,
+            &mut backlog,
+            false,
+        );
         assert!(backlog.is_empty());
         assert!(!quiet.view().pending);
     }
@@ -516,7 +638,13 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Auto));
         let mut backlog = VecDeque::new();
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, true);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.kaleo_only,
+            &mut backlog,
+            true,
+        );
         assert!(
             backlog.is_empty(),
             "nothing is sent after the exit's put-back"
@@ -535,7 +663,13 @@ mod tests {
         });
         *quiet.wanted.lock().unwrap_or_else(PoisonError::into_inner) = Some((true, Origin::Manual));
         let mut backlog = VecDeque::new();
-        send_wanted(&quiet.state, &quiet.wanted, &mut backlog, false);
+        send_wanted(
+            &quiet.state,
+            &quiet.wanted,
+            &quiet.kaleo_only,
+            &mut backlog,
+            false,
+        );
         assert!(backlog.is_empty());
         assert!(quiet.view().on);
     }
