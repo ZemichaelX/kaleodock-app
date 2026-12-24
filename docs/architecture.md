@@ -1344,6 +1344,18 @@ What we change in Windows, all undone on every path above: taskbar auto-hide
 `RunOnce` value. Secondary-monitor taskbars are never hidden (they follow the
 global auto-hide setting); per-screen docks come later.
 
+## A part that can't be drawn
+
+React empties a whole window when one component throws. So each desktop
+widget, each widget tile, each tray tile, each state of the Island and each
+popup stands in a `Guard` of its own (`src/fault`), and so does every page. A
+widget's card or tile then says it couldn't be shown and has Try again; the
+Island, the tray and a page try again by themselves, after a second and then
+ever longer, up to a minute. A new view from the core tries again too. The log
+gets one line, which part it was and why, at most three times for the same
+fault. What an error quotes is left out of it (`kaleo_core::fault`), as that
+can be a note or an event's title.
+
 ## IPC contract
 
 - Declared once in `src-tauri/src/ipc.rs`: commands and events with typed
