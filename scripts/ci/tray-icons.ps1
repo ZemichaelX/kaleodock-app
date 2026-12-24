@@ -558,6 +558,8 @@ try {
         Save-TrayEnd 'q-white-icon'
         $wellsNow = & $wellCount (Read-LogSince $wellLog)
         Assert $welled "a white icon on the light dock gets a well behind it (the dock logs $wellsNow well(s), $wellsBefore before)"
+        # Only that one: the icons in several colours beside it are left alone.
+        Assert ($wellsNow -eq $wellsBefore + 1) "only the white icon gets a well: the icons in several colours beside it get none ($wellsNow well(s), $wellsBefore before)"
         # On screen: the well's dark neutral is where the icon is.
         $r = $shown.Current.BoundingRectangle
         $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
@@ -574,6 +576,35 @@ try {
         Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
         # Brighter than the dock's own glass, so only the icon counts.
         Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
+
+        # The same at 125%: the well and the icon keep their box at a
+        # scale that is no whole number.
+        try {
+            Set-DisplayScale 125
+            Start-Sleep -Seconds 4
+            Move-Pointer 0 0
+            Save-TrayEnd 'q-white-icon-125'
+            $at125 = Find-MirrorButton $Renamed
+            if ($null -eq $at125) { $at125 = Find-MirrorButton $Tip }
+            if ($at125) {
+                $r = $at125.Current.BoundingRectangle
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $dark = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $p = $now.GetPixel($x, $y)
+                        if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                    }
+                }
+                $now.Dispose()
+                Assert ($dark -ge 60) "at 125% the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+            } else {
+                Skip-Check 'the white icon at 125%. The dock does not show it after the scale change.'
+            }
+        } finally {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 4
+        }
 
         # And in Hidden icons, where most tray icons live (KD-192): its
         # tile is almost the panel's tone, so the same icon was as faint
