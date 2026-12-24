@@ -19,7 +19,7 @@ mod watch;
 
 use std::path::{Path, PathBuf};
 
-use super::kept::{Content, Kept};
+use super::kept::{self, Content, Kept};
 
 #[cfg(windows)]
 pub use tracker::{Shown, State};
@@ -59,7 +59,7 @@ impl Content for Folders {
     const FILE: &'static str = "exports.json";
 
     fn read(bytes: &[u8]) -> Option<Self> {
-        serde_json::from_slice(bytes).ok().map(Self)
+        kept::list(bytes).map(Self)
     }
 
     fn write(&self) -> serde_json::Result<Vec<u8>> {
@@ -398,6 +398,15 @@ mod run {
 mod tests {
     use super::super::kept::testing;
     use super::*;
+
+    #[test]
+    fn an_unknown_value_costs_only_itself() {
+        let folders = Folders::read(br#"["C:\\Videos", 5, "D:\\Renders"]"#);
+        assert_eq!(
+            folders,
+            Some(Folders(vec!["C:\\Videos".into(), "D:\\Renders".into()]))
+        );
+    }
 
     #[test]
     fn held_or_damaged_folders_are_never_written_over() {

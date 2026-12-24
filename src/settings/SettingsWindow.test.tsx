@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FreeOutcome, LicenseView } from "../ipc/bindings";
 import type { ScenesView } from "../scenes/core";
+import { sampleWallpapers } from "../wallpapers/sample";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -28,9 +29,11 @@ const trial: LicenseView = {
   max: 0,
   gated: false,
   trouble: null,
+  paid: false,
 };
 const licensed: LicenseView = {
   ...trial,
+  paid: true,
   standing: "licensed",
   day: 0,
   daysLeft: 0,
@@ -101,6 +104,13 @@ function fakeCore(
     setWhen: vi.fn(),
     setGames: vi.fn(),
     apps: vi.fn(() => Promise.resolve([])),
+    },
+    wallpapers: {
+      read: vi.fn(() => Promise.resolve(sampleWallpapers)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      change: vi.fn(),
+      chooseFolder: vi.fn(),
+      picture: vi.fn(() => Promise.resolve(null)),
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
@@ -212,6 +222,14 @@ describe("Settings window", () => {
     expect(screen.getByRole("heading", { name: "Dock" })).toBeTruthy();
   });
 
+  it("has the wallpapers, one for each Scene", async () => {
+    const { core } = await open("Wallpapers");
+    expect(screen.getByRole("heading", { name: "Wallpapers" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Game" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Scenes change the wallpaper" }));
+    expect(core.wallpapers.change).toHaveBeenCalledWith({ inScenes: false });
+  });
+
   it("goes to the Scenes page the Island's tile asks for", async () => {
     window.history.replaceState(null, "", "#scenes");
     const { core } = await open();
@@ -260,6 +278,27 @@ describe("Settings window", () => {
       [{ hide: "always" }],
       [{ reserve: false }],
     ]);
+  });
+
+  it("says how tall the dock is, and on the left and right how wide", async () => {
+    const { heard } = await open("Dock");
+    for (const [edge, across] of [
+      ["bottom", "tall"],
+      ["top", "tall"],
+      ["left", "wide"],
+      ["right", "wide"],
+    ] as const) {
+      for (const [size, text] of [
+        ["s", `Small: 48 px ${across}, for a laptop screen.`],
+        ["m", `Medium: 62 px ${across}.`],
+        ["l", `Large: 76 px ${across}, for a big or distant screen.`],
+      ] as const) {
+        act(() => {
+          heard.tell?.({ ...saved, edge, size });
+        });
+        expect(screen.getByText(text)).toBeTruthy();
+      }
+    }
   });
 
   it("puts the dock on another edge, and says what that changes", async () => {
@@ -363,10 +402,42 @@ describe("Settings > License", () => {
     expect(screen.getByText(text)).toBeTruthy();
   });
 
+  it("asks once before it releases this PC, in the same place", async () => {
+    const { core } = await open("License", saved, licensed, "done");
+    const press = (name: string, detail = 1) => {
+      fireEvent.click(screen.getByRole("button", { name }), { detail });
+    };
+    press("Release this PC");
+    const asks = screen.getByRole("group", { name: "Release this PC?" });
+    expect(asks.textContent).toBe(
+      "Release this PC?It forgets the key, and the spot is free for another PC.ReleaseKeep",
+    );
+    expect(screen.queryByRole("button", { name: "Release this PC" })).toBeNull();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(document.activeElement).toBe(keep);
+    // The second click of a double click is no answer.
+    press("Release", 2);
+    await settle();
+    expect(core.license.free).not.toHaveBeenCalled();
+
+    press("Keep");
+    expect(screen.queryByRole("group", { name: "Release this PC?" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Release this PC" }),
+    );
+    expect(core.license.free).not.toHaveBeenCalled();
+
+    press("Release this PC");
+    press("Release");
+    await settle();
+    expect(core.license.free).toHaveBeenCalledTimes(1);
+  });
+
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, "offline");
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(
@@ -374,9 +445,27 @@ describe("Settings > License", () => {
     );
   });
 
+  it("keeps the key when the server doesn't confirm the release", async () => {
+    await open("License", saved, licensed, "unconfirmed");
+    fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
+    await settle();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The license server didn’t confirm the release. Try again in a minute. This PC keeps its key.",
+    );
+  });
+
+  it("sells nothing in the trial to a PC that has held a key", async () => {
+    await open("License", saved, { ...trial, paid: true, trouble: "released" });
+    expect(screen.getByText("Free trial")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enter license key" })).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Buy/);
+  });
+
   it("doesn't blame the connection when the server is busy", async () => {
     await open("License", saved, licensed, "busy");
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(screen.getByRole("alert").textContent).toBe(
       "The license server is busy. Try again in a minute. This PC keeps its key.",

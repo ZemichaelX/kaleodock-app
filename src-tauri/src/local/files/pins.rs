@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 
-use crate::local::kept::{Content, Kept};
+use crate::local::kept::{self, Content, Kept};
 
 /// More would be a folder of its own.
 pub const MOST: usize = 24;
@@ -21,7 +21,7 @@ impl Content for Pins {
     const FILE: &'static str = "pins.json";
 
     fn read(bytes: &[u8]) -> Option<Self> {
-        serde_json::from_slice(bytes).ok().map(Self)
+        kept::list(bytes).map(Self)
     }
 
     fn write(&self) -> serde_json::Result<Vec<u8>> {
@@ -102,6 +102,15 @@ mod tests {
         assert_eq!(list, [path("a.txt"), path("b.txt")]);
         let many = (0..40).map(|n| path(&n.to_string())).collect();
         assert_eq!(joined(Vec::new(), many).len(), MOST);
+    }
+
+    #[test]
+    fn an_unknown_value_costs_only_itself() {
+        let pins = |text: &str| Pins::read(text.as_bytes()).map(|pins| pins.0);
+        assert_eq!(
+            pins(r#"["C:\\a.txt", 5, {"path": "C:\\b.txt"}, "C:\\c.txt"]"#),
+            Some(vec!["C:\\a.txt".into(), "C:\\c.txt".into()])
+        );
     }
 
     #[test]

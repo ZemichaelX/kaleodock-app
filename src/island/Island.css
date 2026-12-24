@@ -750,6 +750,41 @@ button.island-tile:disabled::after {
   outline-offset: 2px;
 }
 
+/* F6 put the keyboard on the Island as a whole: 2 px of the accent just
+   inside its edge, as the window ends there. Beside the clip, not in it: the
+   clip's corners are the panel's, rounder than these. */
+.island {
+  outline: none;
+}
+
+.island-ring {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: none;
+  box-sizing: border-box;
+  height: 44px;
+  border: 2px solid var(--kd-accent-mark);
+  border-radius: 22px;
+  translate: -50% 0;
+  pointer-events: none;
+}
+
+.island[data-level="hover"] .island-ring {
+  height: 64px;
+  border-radius: 32px;
+}
+
+.island[data-keys]:focus .island-ring {
+  display: block;
+}
+
+.island[data-keys]:focus .island-second .island-content[data-live="true"] {
+  border-radius: 22px;
+  outline: 2px solid var(--kd-accent-mark);
+  outline-offset: -2px;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .island-tile::after {
     transition: none;

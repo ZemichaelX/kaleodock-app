@@ -1,3 +1,4 @@
+import { anchorOf } from "../dock/anchor";
 import type { Frame } from "../widgets/local/tiles";
 import { ShelfTile } from "./ShelfTile";
 import { useShelf, useShelfDrop } from "./shelfCore";
@@ -38,19 +39,9 @@ export function ShelfDockTile({
     ? () => {
         const element = tile();
         if (!element) return;
-        const box = element.getBoundingClientRect();
-        const scale = window.devicePixelRatio || 1;
         // A press the keyboard made leaves the focus ring on the tile:
         // the flyout's first control then takes the focus.
-        openFlyout(
-          {
-            x: Math.round(box.left * scale),
-            y: Math.round(box.top * scale),
-            width: Math.round(box.width * scale),
-            height: Math.round(box.height * scale),
-          },
-          element.matches(":focus-visible"),
-        );
+        openFlyout(anchorOf(element), element.matches(":focus-visible"));
       }
     : undefined;
   const { view, actions } = useShelf(core, fixed, onOpen ?? flyout);
@@ -60,6 +51,6 @@ export function ShelfDockTile({
     label: shelfLabel(view),
     opener: "shelf",
     ...(actions.open ? { onPress: actions.open } : {}),
-    children: view ? <ShelfTile view={view} /> : null,
+    children: <ShelfTile view={view} />,
   });
 }
