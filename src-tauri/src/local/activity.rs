@@ -163,6 +163,17 @@ impl Log {
         self.nudges.iter().filter_map(due).collect()
     }
 
+    /// Whether what is `due` sounds now. While the user is `busy` it is held,
+    /// and asked again at the next look.
+    fn sound(&mut self, due: Vec<(u32, i64)>, busy: bool) -> bool {
+        if busy {
+            debug!("activity: a nudge waits");
+            return false;
+        }
+        self.sounded.extend(due);
+        true
+    }
+
     /// How long until the next look: sooner than usual if a sound is due.
     fn wait(&self, now: i64) -> Duration {
         let next = |nudge: &Nudge| self.sounds(nudge, now).1.map(|at| at - now);
@@ -231,11 +242,9 @@ fn run(asked: &Receiver<()>) {
             (log.turn(now, idle), wait)
         });
         if !due.is_empty() {
-            // Held, and asked again at the next look.
-            if busy() {
-                debug!("activity: a nudge waits");
-            } else {
-                with(|log| log.sounded.extend(due));
+            // Not asked with the log held: it goes through the open windows.
+            let busy = busy();
+            if with(|log| log.sound(due, busy)) {
                 ring::nudge();
             }
         }
@@ -280,11 +289,11 @@ fn busy() -> bool {
     full_screen() || microphone_in_use()
 }
 
-/// A film, a game or a presentation fills the screen, by Windows' word
-/// (quiet time, a new account's first hour, says nothing).
+/// A film, a game or a presentation fills the screen, by Windows' word or
+/// by the window itself: Windows doesn't say so for every game (KD-211).
 #[cfg(windows)]
 pub(super) fn full_screen() -> bool {
-    kaleo_core::win::cover::shell_sees_fullscreen()
+    kaleo_core::win::cover::fullscreen_in_front()
 }
 
 #[cfg(not(windows))]
@@ -426,6 +435,44 @@ mod tests {
         // The page tells it again; it stays quiet.
         log.set(7, Some(nudge(50, 5)), 0);
         assert_eq!(log.turn(151 * MINUTE, 0), []);
+    }
+
+    #[test]
+    fn one_held_over_a_game_sounds_once_after_it() {
+        let mut log = Log::default();
+        log.set(7, Some(nudge(50, 5)), 0);
+        work(&mut log, 100, 150);
+        for look in 0..20 {
+            let due = log.turn(150 * MINUTE + look * LOOK, 0);
+            assert_eq!(due.len(), 1);
+            assert!(!log.sound(due, true));
+        }
+        let due = log.turn(160 * MINUTE, 0);
+        assert!(log.sound(due, false));
+        assert_eq!(log.turn(160 * MINUTE + LOOK, 0), []);
+    }
+
+    /// Windows' own word isn't enough: for some games it says nothing
+    /// (KD-211). `kaleo_core::win::cover` asks it, and looks for itself.
+    #[test]
+    fn nothing_here_goes_by_windows_word_for_full_screen_alone() -> std::io::Result<()> {
+        let asks = concat!("SHQueryUser", "NotificationState");
+        let mut folders = vec![std::path::PathBuf::from("src")];
+        let mut files = 0;
+        while let Some(folder) = folders.pop() {
+            for entry in std::fs::read_dir(folder)? {
+                let path = entry?.path();
+                if path.is_dir() {
+                    folders.push(path);
+                } else if path.extension().is_some_and(|kind| kind == "rs") {
+                    files += 1;
+                    let code = std::fs::read_to_string(&path)?;
+                    assert!(!code.contains(asks), "{} asks by itself", path.display());
+                }
+            }
+        }
+        assert!(files > 50, "{files} files looked at");
+        Ok(())
     }
 
     /// Stand up: "every hour", also for who sits on through the first one.
