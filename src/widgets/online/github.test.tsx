@@ -26,7 +26,7 @@ import { OnlineTile } from "./tiles";
 import type { OnlineKind } from "./kinds";
 
 const NOW = fixture.checks.updatedMs;
-const calendar = { locale: "en-US" } as CalendarView;
+const calendar = { locale: "en-US", hour12: true } as CalendarView;
 const KINDS = ["githubStreak", "githubPulls", "githubChecks", "githubStars"] as const;
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 
