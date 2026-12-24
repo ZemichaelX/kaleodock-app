@@ -24,6 +24,7 @@
 //! hold message counts or account names, nor their programs.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -104,6 +105,25 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
     behind: Vec::new(),
 });
 static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// The mirror found no tray it can watch on this Windows, after every try
+/// (neither Windows 11's notification area nor Windows 10's toolbars).
+/// Then the dock's "Windows taskbar" tile stands in (`crate::windows_tray`),
+/// so a tray-only app can still be reached.
+static NO_TRAY: AtomicBool = AtomicBool::new(false);
+
+/// Whether the mirror has given up finding a tray to watch.
+pub fn none_found() -> bool {
+    NO_TRAY.load(Ordering::SeqCst)
+}
+
+/// The mirror found a tray, or gave up: when that turns, the dock hears
+/// its icons again and asks whether the tile is needed.
+fn tray_found(found: bool) {
+    if NO_TRAY.swap(!found, Ordering::SeqCst) == found {
+        tell(&current());
+    }
+}
 
 /// The icons in Explorer's order, each with its key, and the saved places.
 struct Live {
@@ -389,6 +409,7 @@ impl Plan {
         let fresh = matches!(bind, Bind::Fresh(_));
         match (client.bind(fresh), bind) {
             (Ok(()), Bind::Fresh(attempt)) => {
+                tray_found(true);
                 info!(
                     attempt,
                     windows_10_toolbars = client.on_toolbars(),
@@ -415,6 +436,7 @@ impl Plan {
                 } else {
                     // `TaskbarCreated` brings a rebind.
                     warn!(%err, "tray icons: Explorer's notification area not found");
+                    tray_found(false);
                 }
             }
             // The watch it had is gone too: start over as for a new

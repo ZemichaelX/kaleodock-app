@@ -141,7 +141,7 @@ pub struct Scenario {
     /// thread runs meanwhile (scripts/ci/starting.ps1).
     pub start_slow: std::time::Duration,
     /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
-    /// it can't show other apps' tray icons (Windows 10), so CI can try it
+    /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
     /// on Windows 11 too (scripts/ci/windows-tray.ps1).
     pub windows_tray: bool,
 }

@@ -1,10 +1,10 @@
-# The "Windows taskbar" tile: where the dock can't show other apps' tray
-# icons (Windows 10), the pointer on the tile holds the Windows taskbar up,
-# in front of the dock, for as long as the pointer is on the tile or the
-# taskbar, and it goes again once the pointer is on neither. The bench
-# build shows the tile on any Windows (windows-tray); the installed build
-# shows it only where it is needed. Every way out still gives the taskbar
-# back.
+# The "Windows taskbar" tile: where the dock finds no tray it can mirror
+# (neither Windows 11's nor Windows 10's), the pointer on the tile holds
+# the Windows taskbar up, in front of the dock, for as long as the pointer
+# is on the tile or the taskbar, and it goes again once the pointer is on
+# neither. The bench build shows the tile on any Windows (windows-tray);
+# the installed build shows it only where it is needed, which is on
+# neither Windows we know. Every way out still gives the taskbar back.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir
@@ -68,11 +68,8 @@ Record 'The installed dock has the tile only where other apps'' icons cannot sho
     Wait-Until -TimeoutMs 10000 -What 'the taskbar hidden' -Condition { -not (Test-TaskbarUp) } | Out-Null
     Start-Sleep -Seconds 2
     $tile = Find-Tile
-    if ($build -ge 22000) {
-        Assert ($null -eq $tile) "Windows 11 (build $build) mirrors other apps' icons, so the tile should not be there"
-    } else {
-        Assert ($null -ne $tile) "Windows 10 (build $build) can't mirror other apps' icons, so the tile should be there"
-    }
+    # Windows 11's tray and Windows 10's are both mirrored.
+    Assert ($null -eq $tile) "the dock mirrors other apps' icons on this Windows (build $build), so the tile should not be there"
     Stop-Dock $dock $run.Process
 }
 

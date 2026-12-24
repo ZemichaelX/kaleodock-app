@@ -1,5 +1,8 @@
 //! The "Windows taskbar" tile, where the dock can't show other apps' tray
-//! icons (Windows 10, until it can). With the taskbar hidden, an app that
+//! icons: a Windows whose tray is neither Windows 11's nor Windows 10's,
+//! which the mirror says after its tries (`tray_icons::none_found`). It
+//! began as Windows 10's stand-in, before its tray was mirrored, and stays
+//! as the net under the mirror. With the taskbar hidden, an app that
 //! lives only in the tray could not be reached at all: the pointer on the
 //! tile holds the Windows taskbar up, for as long as it is on the tile or
 //! the taskbar or a menu is open there ([`kaleo_core::taskbar_hold`]).
@@ -25,14 +28,17 @@ thread_local! {
     static TIMER: Cell<usize> = const { Cell::new(0) };
 }
 
-/// Whether the dock shows the tile: this Windows has no tray the dock can
-/// mirror, or the bench asks for it.
+/// Whether the dock shows the tile: the mirror found no tray it can watch
+/// on this Windows after every try (`tray_icons::none_found`), or the
+/// bench asks for it. Both Windows 11's and Windows 10's tray are
+/// mirrored, so this is the net under them, for a Windows whose tray is
+/// neither.
 pub fn needed() -> bool {
     #[cfg(feature = "bench")]
     if crate::bench::windows_tray() {
         return true;
     }
-    !kaleo_core::win::version::has_mirrored_tray()
+    crate::tray_icons::none_found()
 }
 
 /// The pointer came onto the tile (`on`) or left it.
