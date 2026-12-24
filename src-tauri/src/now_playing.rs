@@ -3,12 +3,18 @@
 //! starts with the first Now playing widget and then only wakes when
 //! Windows says something changed (a track, play or pause, a seek, another
 //! app): no polling. The widget moves the progress bar between reports.
+//!
+//! No question to Windows waits without a limit (`win::media`, KD-217), so
+//! one player that hangs costs its own song and nothing else. If Windows
+//! has no media session to give at start, it is asked again: after 5 s,
+//! 30 s and 2 min, and from then on only when something wants the music,
+//! at most once a minute (`kaleo_core::media::asks_again`).
 
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use kaleo_core::media::{Playing, Track, source_label};
+use kaleo_core::media::{Playing, Track, ask_again_after, asks_again, source_label};
 use kaleo_core::moments::{Heard, Press};
 use kaleo_core::win::apps::shell;
 use kaleo_core::win::media::Media;
@@ -126,13 +132,56 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     let wake: kaleo_core::tray::Wake = Arc::new(move || {
         let _ = wake.send(Command::Wake);
     });
-    let media = Media::new(&wake)
-        .inspect_err(|err| warn!(%err, "now playing: Windows' media session is not available"))
-        .ok();
+    let start = || {
+        Media::new(&wake)
+            .inspect_err(|err| warn!(%err, "now playing: Windows' media session is not available"))
+            .ok()
+    };
+    let mut media = start();
     info!(available = media.is_some(), "now playing: started");
+    // The first question, how often it was put, and when last (KD-217:
+    // it was put once, and a failure there lasted until Kaleo restarted).
+    let mut asked = 1;
+    let mut last = Instant::now();
     let mut reader = Reader::default();
     reader.refresh(media.as_ref());
-    while let Ok(command) = commands.recv() {
+    loop {
+        // Without the media session, a clock for the next timed try; with
+        // it, or once those are used up, nothing but Windows' own word.
+        let wait = media
+            .is_none()
+            .then(|| ask_again_after(asked))
+            .flatten()
+            .map(|after| after.saturating_sub(last.elapsed()));
+        let command = match wait {
+            Some(wait) => match commands.recv_timeout(wait) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            },
+            None => match commands.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return,
+            },
+        };
+        // A command other than Windows' own wake is someone wanting the
+        // music.
+        let wanted = !matches!(command, None | Some(Command::Wake));
+        if media.is_none() && asks_again(asked, last.elapsed(), wanted) {
+            media = start();
+            asked += 1;
+            last = Instant::now();
+            info!(
+                available = media.is_some(),
+                asked, "now playing: asked Windows for its media session again"
+            );
+            if media.is_some() {
+                reader.refresh(media.as_ref());
+            }
+        }
+        let Some(command) = command else {
+            continue;
+        };
         match command {
             Command::Wake => {
                 // Apps report in bursts (title, cover, timeline): read once.
