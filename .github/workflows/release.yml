@@ -19,7 +19,7 @@ jobs:
     name: Installer for release
     runs-on: windows-2025
     environment: release
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       SIGNED: ${{ secrets.ES_USERNAME != '' }}
       KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}

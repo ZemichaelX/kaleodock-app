@@ -21,24 +21,18 @@ placeholders, such as `{{current_version}}`: a build with one has no updates.
 
 ## What the owner creates
 
-1. The update key, on his own PC, with a password he picks:
-
-   ```bash
-   pnpm tauri signer generate -w kaleo-update.key
-   ```
-
-   Keep `kaleo-update.key` and its password somewhere safe, twice. A lost key
-   means installed copies can never update themselves again.
-2. In the repository's `release` environment (docs/code-signing.md, step 5,
-   says how to protect it), the secrets
+1. The update key, made on his own PC, with a password. A lost key means
+   installed copies can never update themselves again.
+2. In the repository's `release` environment, the secrets
    `TAURI_SIGNING_PRIVATE_KEY` (the content of `kaleo-update.key`) and
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-3. The two variables above, in the same environment. Not as the repository's own:
-   test builds would then look for updates too. `KALEO_UPDATE_PUBLIC_KEY` is the content of
-   `kaleo-update.key.pub`.
-4. A public https folder for `latest.json` and the installers: the releases of
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the two variables above. Not as the
+   repository's own: test builds would then look for updates too.
+   `KALEO_UPDATE_PUBLIC_KEY` is the content of `kaleo-update.key.pub`.
+3. A public https folder for `latest.json` and the installers: the releases of
    ZemichaelX/kaleodock-releases, whose newest is always at
    `https://github.com/ZemichaelX/kaleodock-releases/releases/latest/download/`.
+
+How he does each of them, click by click: docs/launch-day-app.md.
 
 CI never sees that key on pull requests. It makes a key of its own for each
 run, signs the installer with it, checks the result and throws the key away.

@@ -153,7 +153,7 @@ export async function look(env, { at = root, site = fromSite, sign = trySigning 
   // turn on, so that stops it too.
   const answer = await site();
   if (!answer.publicKey) {
-    wrong.push(`${SITE_KEY} doesn't give the site's key (${answer.why ?? "there is none in its answer"}), so nothing says that a bought key will turn on. It has to answer first: LICENSE_SIGNING_KEY in Vercel, then Redeploy (docs/launch-day-app.md, step C).`);
+    wrong.push(`${SITE_KEY} doesn't give the site's key (${answer.why ?? "there is none in its answer"}), so nothing says that a bought key will turn on. It has to answer first: LICENSE_SIGNING_KEY in Vercel, then "Redeploy, then check the public key" on the site's list (docs/launch-day-app.md, Add the license key).`);
   } else if (answer.env !== "live") {
     wrong.push(`${SITE_KEY} gives a ${answer.env} key, so the site isn't set up for real purchases yet.`);
   } else if (license) {
