@@ -41,6 +41,17 @@ pub enum UpdatePhase {
     Refused,
 }
 
+/// What stood in the way of an update that was asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum UpdateRefusal {
+    NoRoom {
+        mb: u32,
+    },
+    /// Another program holds one of the files.
+    Held,
+}
+
 /// A version that was tried and isn't there.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +68,8 @@ pub struct UpdateView {
     /// The version that is ready.
     pub version: Option<String>,
     pub failed: Option<UpdateFailure>,
+    /// With [`UpdatePhase::Refused`], when it is known.
+    pub refusal: Option<UpdateRefusal>,
 }
 
 /// Updates stand differently now.

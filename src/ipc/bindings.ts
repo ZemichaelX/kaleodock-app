@@ -5964,6 +5964,11 @@ export type UpdatePhase =
 /**  The restart was asked for and could not begin. Nothing changed. */
 "refused";
 
+/**  What stood in the way of an update that was asked for. */
+export type UpdateRefusal = { kind: "noRoom"; mb: number } | 
+/**  Another program holds one of the files. */
+{ kind: "held" };
+
 export type UpdateView = UpdateView_Serialize | UpdateView_Deserialize;
 
 export type UpdateView_Deserialize = {
@@ -5971,6 +5976,8 @@ export type UpdateView_Deserialize = {
 	/**  The version that is ready. */
 	version?: string | null,
 	failed?: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal?: UpdateRefusal | null,
 };
 
 export type UpdateView_Serialize = {
@@ -5978,6 +5985,8 @@ export type UpdateView_Serialize = {
 	/**  The version that is ready. */
 	version: string | null,
 	failed: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal: UpdateRefusal | null,
 };
 
 export type UptimeHistory = {

@@ -9,6 +9,8 @@ static class BadUpdate
 {
     static int Main(string[] args)
     {
+        // Asked first whether it can be installed.
+        if (Array.IndexOf(args, "/CHECK") >= 0) return 0;
         if (Array.IndexOf(args, "/UPDATE") < 0) return 3;
         string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         string dock = File.ReadAllText(Path.Combine(local, @"KaleoDock\update-test-dock.txt")).Trim();

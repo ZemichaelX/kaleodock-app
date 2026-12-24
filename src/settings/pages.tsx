@@ -433,7 +433,7 @@ export function LicensePage({ core }: PageProps) {
   );
 }
 
-function updateText({ phase, version }: UpdateView): string {
+function updateText({ phase, version, refusal }: UpdateView): string {
   switch (phase) {
     case "looking":
       return "Looking for a newer version.";
@@ -444,7 +444,12 @@ function updateText({ phase, version }: UpdateView): string {
     case "unreachable":
       return "No answer. Check that this PC is online and try again.";
     case "refused":
-      return "The update couldn’t start. Nothing was changed.";
+      if (refusal?.kind === "noRoom") {
+        return `There isn’t enough room on the disk for the update. It needs ${String(refusal.mb)} MB more.`;
+      }
+      return refusal?.kind === "held"
+        ? "Another program is using Kaleo Dock’s files, maybe a virus scanner. Try again in a moment."
+        : "The update couldn’t start. Nothing was changed.";
     case "waiting":
     case "off":
       return "Not checked since the dock started.";

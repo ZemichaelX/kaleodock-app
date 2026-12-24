@@ -195,12 +195,9 @@ Var KaleoDockLeft
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro KALEO_STOP_AND_RESTORE_TASKBAR
   ; A watchdog that was left running keeps its file. Windows lets a running
-  ; program be renamed, so the new one can take its place.
+  ; program be renamed, so it steps aside with the others (replace.nsh). This
+  ; is what builds before that one left.
   Delete "$INSTDIR\kaleo-watchdog.old"
-  ${If} $KaleoTaskbarNotSeen = 1
-  ${OrIf} $KaleoDockLeft <> 0
-    Rename "$INSTDIR\kaleo-watchdog.exe" "$INSTDIR\kaleo-watchdog.old"
-  ${EndIf}
 !macroend
 
 ; Whether this installer runs elevated, from its own token (TokenElevation):
@@ -369,6 +366,7 @@ FunctionEnd
   Delete "$INSTDIR\kaleo-watchdog.back"
   ; A watchdog an install left running.
   Delete "$INSTDIR\kaleo-watchdog.old"
+  !insertmacro KALEO_EACH KALEO_FORGET
 !macroend
 
 !macro NSIS_HOOK_POSTUNINSTALL

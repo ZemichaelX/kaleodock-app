@@ -193,6 +193,11 @@ pub fn open_scenes(app: &AppHandle) {
     open_page(app, Some("scenes".to_owned()));
 }
 
+/// Opened at About, where updates are.
+pub fn open_about(app: &AppHandle) {
+    open_page(app, Some("about".to_owned()));
+}
+
 /// `page` is a page's address, from this file only: it goes into a script.
 ///
 /// A task of its own, never run where it is asked: a menu's choice arrives
