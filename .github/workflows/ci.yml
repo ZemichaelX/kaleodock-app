@@ -1625,6 +1625,9 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
+      # Six machines at most at once (the orchestrator, 24 Dec 2026): the
+      # Windows runners are shared with the landings.
+      max-parallel: 6
       matrix:
         include:
           - { part: smoke, minutes: 30, asked: "" }
