@@ -22,8 +22,16 @@ Add-Type -AssemblyName UIAutomationTypes
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $script:failures = 0
+$script:oks = 0
+$script:unjudged = 0
 function Assert([bool]$Condition, [string]$What) {
-    if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
+    if ($Condition) { Write-Host "  ok   $What"; $script:oks++ } else { Write-Host "  FAIL $What"; $script:failures++ }
+}
+# A check that could not be judged here is no pass: it is counted, and the
+# last line says how many there were.
+function Skip-Check([string]$What) {
+    Write-Host "  NOT JUDGED: $What"
+    $script:unjudged++
 }
 
 $Uia = [Windows.Automation.AutomationElement]
@@ -520,7 +528,204 @@ try {
         Save-TrayEnd 'q-another-picture'
         Assert $repainted "a new picture of the icon shows in the dock ($script:differ pixel(s) of its tile changed)"
     } else {
-        Write-Host "  NOT JUDGED: a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+        Skip-Check "a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+    }
+
+    # A white icon, as apps draw for Windows 10's dark taskbar. On a light
+    # dock it could hardly be seen (CI run 51541323206: Windows' own Safely
+    # Remove Hardware). The dock measures a one-ink picture against its
+    # glass as it is there, and under 3:1 draws a neutral well behind it.
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    $tones = [regex]::Matches((Read-LogSince $logStart), "glass: the dock's look look=Some\(TextLook \{ tone: (\w+)")
+    $dockTone = if ($tones.Count) { $tones[$tones.Count - 1].Groups[1].Value } else { '' }
+    if ($live -and $shown -and $dockTone -eq 'Light') {
+        Move-Pointer 0 0
+        # Windows' own Safely Remove Hardware may have a well already: the
+        # test icon's is one more.
+        $wellCount = { param($text) $all = [regex]::Matches($text, 'tray icons: [^\n]*wells=(\d+)'); if ($all.Count) { [int]$all[$all.Count - 1].Groups[1].Value } else { 0 } }
+        $wellsBefore = & $wellCount (Read-LogSince $logStart)
+        $wellLog = Get-LogLength
+        Set-Content -Path "$appLog.white" -Value ''
+        Wait-Until -What 'the test app turned its icon white' -Condition { (Get-AppLog) -contains 'whitened' } | Out-Null
+        $welled = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'a well behind the white icon' -Condition {
+                (& $wellCount (Read-LogSince $wellLog)) -gt $wellsBefore
+            } | Out-Null
+        } catch { $welled = $false }
+        Start-Sleep -Milliseconds 800
+        Save-TrayEnd 'q-white-icon'
+        $wellsNow = & $wellCount (Read-LogSince $wellLog)
+        Assert $welled "a white icon on the light dock gets a well behind it (the dock logs $wellsNow well(s), $wellsBefore before)"
+        # Only that one: the icons in several colours beside it are left alone.
+        Assert ($wellsNow -eq $wellsBefore + 1) "only the white icon gets a well: the icons in several colours beside it get none ($wellsNow well(s), $wellsBefore before)"
+        # On screen: the well's dark neutral is where the icon is.
+        $r = $shown.Current.BoundingRectangle
+        $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        $dark = 0
+        $white = 0
+        for ($y = 0; $y -lt $now.Height; $y++) {
+            for ($x = 0; $x -lt $now.Width; $x++) {
+                $p = $now.GetPixel($x, $y)
+                if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                if ($p.R -gt 250 -and $p.G -gt 250 -and $p.B -gt 250) { $white++ }
+            }
+        }
+        $now.Dispose()
+        Assert ($dark -ge 40) "the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+        # Brighter than the dock's own glass, so only the icon counts.
+        Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
+
+        # And in Hidden icons, where most tray icons live (KD-192): its
+        # tile is almost the panel's tone, so the same icon was as faint
+        # there (1.21:1). Dragged in as before, looked at, dragged out.
+        # Before the scale changes below, not after: in runs 51578048716,
+        # 51579934201 and 51582017615 the icon's place could not be read
+        # once the scale had gone to 125% and back (its box came back
+        # empty), so the press for the drag went nowhere.
+        $name = if (Find-MirrorButton $Renamed) { $Renamed } else { $Tip }
+        $inList = $null
+        # What is judged here is the look of the list, not the drag
+        # (which has its own checks above): the drag waits until the icon
+        # has a place that can be read and stands still, and is tried up
+        # to three times, each miss said.
+        for ($try = 1; $try -le 3 -and -not $inList; $try++) {
+            $script:stoodAt = ''
+            try {
+                Wait-Until -TimeoutMs 8000 -What 'the icon standing still on the dock' -Condition {
+                    $now = Find-MirrorButton $name
+                    if ($null -eq $now) { return $false }
+                    $at = $now.Current.BoundingRectangle
+                    # An element with no place on screen has an empty box.
+                    if ($at.IsEmpty -or $at.Width -le 0) { $script:stoodAt = ''; return $false }
+                    $place = "$($at.X),$($at.Y),$($at.Width)"
+                    $still = $script:stoodAt -eq $place
+                    $script:stoodAt = $place
+                    if (-not $still) { Start-Sleep -Milliseconds 400 }
+                    $still
+                } | Out-Null
+            } catch { Write-Host "  ($($_.Exception.Message))" }
+            $mirror = Find-MirrorButton $name
+            $chevron = Find-Chevron
+            if (-not ($mirror -and $chevron)) { Write-Host "  try $try`: no icon or no chevron on the dock; it shows: $(Get-MirrorNames)"; break }
+            if ($mirror.Current.BoundingRectangle.IsEmpty) {
+                Write-Host "  try $try`: the icon is on the dock by name, but its place can't be read (an empty box); nothing is pressed"
+                Start-Sleep -Milliseconds 1000
+                continue
+            }
+            $dragLog = Get-LogLength
+            $from = Get-Centre $mirror
+            $over = Get-Centre $chevron
+            $into = $null
+            $held = $false
+            try {
+                Send-Press $from
+                $held = $true
+                Send-DragTo $over
+                Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null
+                $h = Get-WindowRect (Get-HiddenHwnd)
+                $into = [pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) }
+                Send-DragTo $into
+                Start-Sleep -Milliseconds 400
+            } catch { Write-Host "  ($($_.Exception.Message))" } finally {
+                if ($held) { Send-Release }
+            }
+            try {
+                Wait-Until -TimeoutMs 5000 -What 'the white icon in Hidden icons' -Condition { $null -ne (Find-HiddenButton $name) } | Out-Null
+                $inList = Find-HiddenButton $name
+            } catch {
+                Write-Host "  try $try`: the drag into the list dropped nothing there ($($_.Exception.Message)); the dock shows: $(Get-MirrorNames)"
+                # Where the pointer went, and what the dock made of it.
+                $r = $mirror.Current.BoundingRectangle
+                $d = Get-WindowRect (Get-DockHwnd)
+                Write-Host ("    pressed at {0},{1} (the icon's box: {2}; the dock's window {3},{4}-{5},{6}), over the chevron at {7},{8}, let go at {9}" -f $from.X, $from.Y, "$r", $d.Left, $d.Top, $d.Right, $d.Bottom, $over.X, $over.Y, $(if ($into) { "$($into.X),$($into.Y)" } else { 'no place: the list did not open' }))
+                (Read-LogSince $dragLog) -split "`n" | Where-Object { $_ -match 'icon drag|tray icons: moved|scale|dock placed|WARN|ERROR' } | Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+                if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+                Start-Sleep -Milliseconds 1000
+            }
+        }
+        if ($inList) {
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Move-Pointer 0 0
+            Start-Sleep -Milliseconds 800
+            Save-HiddenShot 'q-white-icon-hidden'
+            $inList = Find-HiddenButton $name
+            $r = $inList.Current.BoundingRectangle
+            $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+            # The tile's own tone, at its edge away from the picture.
+            $edge = $now.GetPixel(3, [int]($now.Height / 2))
+            $dark = 0
+            for ($y = 0; $y -lt $now.Height; $y++) {
+                for ($x = 0; $x -lt $now.Width; $x++) {
+                    $p = $now.GetPixel($x, $y)
+                    if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                }
+            }
+            $now.Dispose()
+            if ($edge.R + $edge.G + $edge.B -gt 450) {
+                Assert ($dark -ge 40) "in Hidden icons the white icon has its dark backing too ($dark dark pixel(s) in its light tile)"
+            } else {
+                Skip-Check "the white icon in Hidden icons. The list is dark here ($($edge.R),$($edge.G),$($edge.B)), where a white icon is seen as it is."
+            }
+            # Out again: the cases after this one want it on the dock. The
+            # list may have closed while its pixels were counted (it was
+            # opened by the drag, and run 51575391689 then pressed where it
+            # had been), so it is opened by its chevron first, as a person
+            # would.
+            if (-not (Test-HiddenShown)) { [void](Set-HiddenOpen $true) }
+            Start-Sleep -Milliseconds 400
+            $inList = Find-HiddenButton $name
+            if ($null -eq $inList) { Write-Host "  the list shows no '$name' to drag out; the dock shows: $(Get-MirrorNames)" }
+            $chevron = Find-Chevron
+            $c = Get-Centre $chevron
+            $held = $false
+            try {
+                Send-Press (Get-Centre $inList)
+                $held = $true
+                Send-DragTo ([pscustomobject]@{ X = $c.X + [int]($chevron.Current.BoundingRectangle.Width); Y = $c.Y })
+                Start-Sleep -Milliseconds 400
+            } finally {
+                if ($held) { Send-Release }
+            }
+            $out = $true
+            try { Wait-Until -TimeoutMs 5000 -What 'the white icon back on the dock' -Condition { $null -ne (Find-MirrorButton $name) } | Out-Null } catch { $out = $false }
+            Assert $out 'the white icon is dragged back onto the dock'
+            if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
+        } else {
+            Skip-Check 'the white icon in Hidden icons. The drag into the list did not put it there.'
+        }
+
+        # The same at 125%: the well and the icon keep their box at a
+        # scale that is no whole number.
+        try {
+            Set-DisplayScale 125
+            Start-Sleep -Seconds 4
+            Move-Pointer 0 0
+            Save-TrayEnd 'q-white-icon-125'
+            $at125 = Find-MirrorButton $Renamed
+            if ($null -eq $at125) { $at125 = Find-MirrorButton $Tip }
+            if ($at125) {
+                $r = $at125.Current.BoundingRectangle
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $dark = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $p = $now.GetPixel($x, $y)
+                        if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                    }
+                }
+                $now.Dispose()
+                Assert ($dark -ge 60) "at 125% the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+            } else {
+                Skip-Check 'the white icon at 125%. The dock does not show it after the scale change.'
+            }
+        } finally {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 4
+        }
+    } else {
+        Skip-Check "a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
     }
 
     # The app ends: its icon goes.
@@ -560,7 +765,7 @@ try {
         }
         Assert $left 'the icon goes when its app is ended without taking it away'
     } else {
-        Write-Host '  NOT JUDGED: an app ended without taking its icon away. On this Windows the mirror has no word of it.'
+        Skip-Check 'an app ended without taking its icon away. On this Windows the mirror has no word of it.'
     }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
@@ -630,7 +835,7 @@ foreach ($case in @(
         Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
         $wasEarly = Send-EarlyClick $since $case.Leave
         if (-not $wasEarly) {
-            Write-Host "  NOT JUDGED: the panels were ready before the click reached the dock"
+            Skip-Check "the panels were ready before the click reached the dock"
         } elseif ($case.Leave) {
             Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $since) -match 'panels ready' } | Out-Null
             Start-Sleep -Seconds 3
@@ -671,5 +876,5 @@ Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
     }
 }
 
+Write-Host "Tray icons: $script:oks check(s) passed, $script:failures failed, $script:unjudged judged nothing"
 if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }
-Write-Host 'All tray icon checks passed.'

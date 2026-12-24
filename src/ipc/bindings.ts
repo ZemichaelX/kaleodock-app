@@ -3093,6 +3093,13 @@ export type IconSlot = {
 	index: number,
 };
 
+/**
+ *  The neutral behind a tray icon that can't be seen on the dock: the
+ *  dark one (ink/800) behind a light glyph, the light one (paper/100)
+ *  behind a dark glyph.
+ */
+export type IconWell = "dark" | "light";
+
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
@@ -3673,6 +3680,9 @@ export type LinkView_Serialize = {
 	used: number | null,
 };
 
+/**  The tone of list a tray icon is faint on. */
+export type ListFaint = "light" | "dark" | "both";
+
 /**  An app on this PC. */
 export type ListedAppView = {
 	id: string,
@@ -3929,6 +3939,19 @@ export type MirroredIcon_Deserialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell | null,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint | null,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -3946,6 +3969,19 @@ export type MirroredIcon_Serialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint,
 };
 
 /**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */

@@ -20,7 +20,7 @@ use std::sync::{Arc, LazyLock};
 use super::texts::{GRAIN, SCENES, TEXTS, lines, of, of_popup};
 use super::{Fills, GlassSettings, GlassStyle, Grid, Small, ToneChoice, whole};
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT};
+use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT, INK_DARK, INK_LIGHT};
 use crate::tone::{Fit, Linear, Placement, TEXT_CONTRAST, Tone, pick_patch_on, shown_at};
 use crate::widgets::{WidgetKind, WidgetSize};
 
@@ -659,6 +659,109 @@ impl Desk {
         first_that_reads(self.glass, self.tone, |fill, tone| {
             lines.iter().all(|line| line.reads(fill, tone))
         })
+    }
+}
+
+/// The least contrast a glyph may have over what it is drawn on (WCAG
+/// 1.4.11, graphical objects): what scripts/readable.mjs holds the dock's
+/// own glyphs to.
+pub const GLYPH_CONTRAST: f64 = 3.0;
+
+/// The neutral drawn behind another app's tray icon that can't be seen on
+/// the dock: ink/800 behind a light one, paper/100 behind a dark one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Well {
+    Dark,
+    Light,
+}
+
+impl Well {
+    /// The neutral that sets `ink` off best.
+    #[must_use]
+    pub fn under(ink: [u8; 3]) -> Self {
+        let on = |ground: [u8; 4]| contrast(flat(ink, ground), [0.0; 3]);
+        // The light tone's ink is the dark neutral, and the other way round.
+        if on(INK_LIGHT) >= on(INK_DARK) {
+            Self::Dark
+        } else {
+            Self::Light
+        }
+    }
+}
+
+/// On which tone of list a glyph in one flat ink can't be seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaintOn {
+    Light,
+    Dark,
+    Both,
+}
+
+impl FaintOn {
+    /// Where `ink` is under [`GLYPH_CONTRAST`] on a panel's own ground:
+    /// the tiles of a list in a panel (Hidden icons) are almost the
+    /// panel's tone, so a light glyph is as faint on a light list as on a
+    /// light dock (KD-192: 1.21:1), and a dark one on a dark list
+    /// (1.63:1). Judged against the panel's ground in each tone at its
+    /// most (glass/guard, all of it), which a tile's fill hardly moves.
+    #[must_use]
+    pub fn of(ink: [u8; 3]) -> Option<Self> {
+        let faint = |tone| {
+            let [red, green, blue, _] = guard_at(tone, 100);
+            contrast(flat(ink, [red, green, blue, 255]), [0.0; 3]) < GLYPH_CONTRAST
+        };
+        match (faint(Tone::Light), faint(Tone::Dark)) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Light),
+            (false, true) => Some(Self::Dark),
+            (false, false) => None,
+        }
+    }
+}
+
+/// A flat ink on `ground` (clear: on the glass itself).
+const fn flat(ink: [u8; 3], ground: [u8; 4]) -> Pair {
+    Pair {
+        ink: [ink[0], ink[1], ink[2], 255],
+        ground,
+    }
+}
+
+impl Desk {
+    /// The well a glyph in one flat `ink` needs on `surface` as it is drawn
+    /// (`look`): none where it has [`GLYPH_CONTRAST`] over the glass
+    /// wherever on the surface it could stand. Judged against the glass as
+    /// it is there, its fill over what is behind it, not against light or
+    /// dark alone: a mid grey glyph on mid glass needs one as much as a
+    /// white one on light glass. Another app's tray icon is such a glyph:
+    /// often white, drawn for Windows' dark taskbar.
+    #[must_use]
+    pub fn well_for(&self, surface: &Surface, look: TextLook, ink: [u8; 3]) -> Option<Well> {
+        let fill = if self.solid || self.glass.style == GlassStyle::Solid {
+            // All of it is the page's own colour.
+            guard_at(look.tone, 100)
+        } else {
+            look.guard.map_or_else(
+                || fill_of(self.glass.style.fills(), look.tone),
+                |percent| guard_at(look.tone, percent),
+            )
+        };
+        let cells: Vec<[u8; 3]> = match &self.ground {
+            None => UNREAD.to_vec(),
+            Some(ground) => {
+                let blurred = self.glass.style == GlassStyle::Frost;
+                surface
+                    .lines(ground.scale)
+                    .into_iter()
+                    .flat_map(|(_, line)| ground.behind_line(line, blurred))
+                    .collect()
+            }
+        };
+        let glyph = flat(ink, [0; 4]);
+        let seen = cells
+            .iter()
+            .all(|cell| contrast(glyph, over(fill, cell.map(f64::from))) >= GLYPH_CONTRAST);
+        (!seen).then(|| Well::under(ink))
     }
 }
 

@@ -777,6 +777,36 @@ describe("the bell (Figma 463:27308)", () => {
   });
 });
 
+describe("an icon that can't be seen on the dock's glass", () => {
+  const picture = "data:image/png;base64,iVBORw0KGgo=";
+  const icon = (id: number, well?: "dark" | "light"): MirroredIcon => ({
+    id,
+    name: `App ${String(id)}`,
+    picture,
+    hidden: false,
+    behind: false,
+    ...(well ? { well } : {}),
+  });
+
+  it("gets the neutral the core names behind its picture, and others get none", async () => {
+    const { container } = await mounted(desk, [icon(1, "dark"), icon(2), icon(3, "light")]);
+    const pictures = [...container.querySelectorAll(".mirror-picture")];
+    expect(pictures.map((img) => img.getAttribute("data-well"))).toEqual(["dark", null, "light"]);
+    // The dark well is the light tone's ink, the light well the dark tone's.
+    expect(pictures.map((img) => img.getAttribute("data-tone"))).toEqual(["light", null, "dark"]);
+  });
+
+  it("the well is the palette's ink in that tone, and keeps the picture's box", () => {
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(
+      /\.mirror-picture\[data-well\] \{[^}]*box-sizing: border-box;[^}]*padding: 2px;[^}]*background: var\(--kd-ink-primary\);/,
+    );
+    const tokens = readFileSync("src/styles/tokens.css", "utf8");
+    expect(tokens).toMatch(/\[data-tone="light"\] \{\s*--kd-ink-primary: #16181b;/);
+    expect(tokens).toMatch(/\[data-tone="dark"\] \{\s*--kd-ink-primary: #f4f1ea;/);
+  });
+});
+
 describe("the Windows taskbar tile, where no tray can be mirrored", () => {
   const tileName = "Other apps' icons: show the Windows taskbar";
 

@@ -206,6 +206,42 @@ The picture's order, by the orchestrator: Explorer's live picture, else
 Windows' record, else the program's own icon, else the first letter of
 the icon's name in a neutral well. Never a plain glyph.
 
+## An icon that can't be seen on the dock
+
+Many tray icons are a flat glyph in one ink, drawn for Windows' own
+taskbar: on Windows 10 that is dark, so they are light. On a light dock
+they could hardly be seen (CI run 51541323206: Windows' Safely Remove
+Hardware). The core finds a picture's one flat ink
+(`tray_pictures::flat_ink`: nine tenths of what can be seen within a few
+steps of one colour) and asks the dock's glass about it
+(`glass::readable::Desk::well_for`): the ink against the glass as it is
+where the tray is, its fill and guard over what is behind it, at 3:1 as
+for the dock's own glyphs. So it is not light against dark alone: a mid
+grey icon on mid glass is caught too. Under 3:1 the dock draws a neutral
+behind the picture, the dark one (ink/800) under a light glyph and the
+light one (paper/100) under a dark glyph, whichever sets the glyph off
+more. A picture in several colours carries its own contrast and gets
+none. The wells are asked again whenever the dock's look is settled (a
+new wallpaper, tone, style or guard) and told only if one changed.
+
+In Hidden icons the icon stands on a tile that is almost its panel's
+tone, so the same glyph was as faint there (KD-192: a light one on the
+light tile 1.21:1, a dark one on the dark tile 1.63:1), and most tray
+icons live there. The core says on which tone of list a glyph is faint
+(`FaintOn::of`: its ink against the panel's own ground in each tone), and
+the list backs it with that tone's ink, by the tone its panel was given
+as it opened. No grey is faint on both.
+
+In Windows' high contrast the ground is Windows' own, light or dark by
+its theme and not by our tone, so the well measured against our glass
+says nothing there. A backed icon keeps an edge in Windows' text colour,
+and is filled with that colour only where the icon is as light, or as
+dark, as the theme's ground (`src/styles/forced.css`: the ground's own
+lightness decides, in the stylesheet). Without that a light icon on a
+dark theme would sit on a light plate and be hidden. The first try drew
+nothing in high contrast, and `scripts/forced.mjs` caught it: a part that
+shows as we draw it must show there too.
+
 ## The "Windows taskbar" tile: the net under the mirror
 
 Where the mirror finds no tray it can watch after its tries (half a

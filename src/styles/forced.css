@@ -343,4 +343,36 @@
   .kd-on-logo path {
     fill: var(--hc-ink) !important;
   }
+
+  /* Another app's tray icon keeps its own colours here, and the ground
+     is Windows' own, light or dark by its theme and not by our tone. So
+     the well can't be the one measured against our glass: in the text
+     colour it would hide a light icon on a dark theme. It keeps an edge
+     in the text colour, so the part still shows, and is filled with the
+     text colour only where the icon is as light, or as dark, as the
+     ground: the layer over it is the ground itself, there or clear by the
+     ground's own lightness. */
+  .mirror-picture[data-well],
+  .hidden-picture[data-faint] {
+    --hc-on-dark: oklch(from var(--hc-ground) l c h / calc((0.5 - l) * 1000));
+    --hc-on-light: oklch(from var(--hc-ground) l c h / calc((l - 0.5) * 1000));
+    background: var(--hc-ink) !important;
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* A light icon: nothing behind it on a dark ground. */
+  .mirror-picture[data-well="dark"],
+  .hidden-picture[data-faint="light"] {
+    background:
+      linear-gradient(var(--hc-on-dark), var(--hc-on-dark)) padding-box,
+      var(--hc-ink) !important;
+  }
+
+  /* A dark icon: nothing behind it on a light ground. */
+  .mirror-picture[data-well="light"],
+  .hidden-picture[data-faint="dark"] {
+    background:
+      linear-gradient(var(--hc-on-light), var(--hc-on-light)) padding-box,
+      var(--hc-ink) !important;
+  }
 }

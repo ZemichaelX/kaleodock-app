@@ -673,6 +673,38 @@ pub struct MirroredIcon {
     pub hidden: bool,
     /// In the dock, which has no room for it now: Hidden icons shows it.
     pub behind: bool,
+    /// The neutral the dock draws behind its picture, where the picture is
+    /// a glyph in one ink that can't be seen on the dock's glass as it is
+    /// now (under 3:1): a light icon made for Windows' dark taskbar on a
+    /// light dock, say. Left out where the picture can be seen as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub well: Option<IconWell>,
+    /// On which tone of Hidden icons its picture can't be seen, where it
+    /// is a glyph in one ink (KD-192): the list's tiles are almost the
+    /// panel's tone. The list backs it with the tone's own ink there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub list_faint: Option<ListFaint>,
+}
+
+/// The tone of list a tray icon is faint on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ListFaint {
+    Light,
+    Dark,
+    Both,
+}
+
+/// The neutral behind a tray icon that can't be seen on the dock: the
+/// dark one (ink/800) behind a light glyph, the light one (paper/100)
+/// behind a dark glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWell {
+    Dark,
+    Light,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
