@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import type { ActivateOutcome, FreeOutcome, LicenseView } from "../ipc/bindings";
-import {
-  LicenseWindow,
-  MISREAD,
-  misreadKey,
-  pcs,
-} from "./LicenseWindow";
+import type {
+  ActivateOutcome,
+  FreeOutcome,
+  LicenseView,
+} from "../ipc/bindings";
+import { LicenseWindow, MISREAD, misreadKey, pcs } from "./LicenseWindow";
 import type { LicenseCore } from "./LicenseWindow";
 
 const trial: LicenseView = {
@@ -80,7 +79,14 @@ describe("LicenseWindow", () => {
     // On a screen too small for the card only its middle scrolls.
     const pressed = () => {
       const scroller = document.querySelector(".kd-lic-scroll");
-      return ["Close", "Activate", "Buy a license", "Contact support", "Try again", "Enter license key"]
+      return [
+        "Close",
+        "Activate",
+        "Buy a license",
+        "Contact support",
+        "Try again",
+        "Enter license key",
+      ]
         .flatMap((name) => screen.queryAllByRole("button", { name }))
         .map((button) => [button.textContent, scroller?.contains(button)]);
     };
@@ -243,7 +249,10 @@ describe("LicenseWindow", () => {
 
   it("doesn't blame the connection when the server is busy", async () => {
     render(
-      <LicenseWindow core={fakeCore(licensed, "done", "busy")} view={licensed} />,
+      <LicenseWindow
+        core={fakeCore(licensed, "done", "busy")}
+        view={licensed}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
     fireEvent.click(screen.getByRole("button", { name: "Release" }));
@@ -557,6 +566,15 @@ describe("a license that can't be read", () => {
       /That key didn’t work/,
     );
   });
+});
+
+it("keeps the key field in view where the middle scrolls", () => {
+  const seen = vi.spyOn(Element.prototype, "scrollIntoView");
+  render(<LicenseWindow core={fakeCore(trial)} view={trial} />);
+  const field = screen.getByLabelText("License key");
+  expect(document.activeElement).toBe(field);
+  expect(seen.mock.contexts).toContain(field.parentElement);
+  seen.mockRestore();
 });
 
 it("names no price anywhere in the app", () => {

@@ -150,6 +150,11 @@ body:has(.kd-lic) {
   padding: 0 13.5px;
 }
 
+.kd-lic-field,
+.kd-lic-note {
+  scroll-margin: 4px;
+}
+
 .kd-lic-field:focus-within {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 1px;

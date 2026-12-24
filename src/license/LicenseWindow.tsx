@@ -244,12 +244,7 @@ function Note({
 }) {
   const { icon, text } = PROBLEMS[problem];
   return (
-    <p
-      className="kd-lic-note"
-      role="alert"
-      data-problem={problem}
-      ref={inView}
-    >
+    <p className="kd-lic-note" role="alert" data-problem={problem} ref={inView}>
       <Icon
         name={icon}
         size={16}
@@ -551,11 +546,19 @@ export function LicenseWindow({
       const height = (element: Element) =>
         element.getBoundingClientRect().height;
       core.size(Math.ceil(height(node) - height(scroller) + height(inner)));
+      // The key field takes the keyboard as it comes: it is seen then, and
+      // so is what is said about the key under it.
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && inner.contains(field)) {
+        field.parentElement?.scrollIntoView({ block: "nearest" });
+        inView(inner.querySelector(".kd-lic-note"));
+      }
     };
     tell();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(tell);
     watch.observe(node);
+    watch.observe(scroller);
     watch.observe(inner);
     return () => {
       watch.disconnect();
