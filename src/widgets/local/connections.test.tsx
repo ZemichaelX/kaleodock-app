@@ -410,7 +410,7 @@ describe("the dock tiles", () => {
     openSettings: vi.fn(),
   });
   const frame = ({ label, onPress, children }: { label: string; onPress?: () => void; children: ReactNode }) => (
-    <button type="button" aria-label={label} onClick={onPress}>
+    <button type="button" aria-label={label} disabled={!onPress} onClick={onPress}>
       {children}
     </button>
   );
@@ -431,6 +431,8 @@ describe("the dock tiles", () => {
     const none = { ...core, readRadios: () => Promise.resolve({ ...ON, bluetooth: null }) };
     render(<LocalTile kind="bluetooth" id={1} calendar={calendar} core={none} frame={frame} />);
     await pass();
-    expect(screen.getByRole("button", { name: "This PC has no Bluetooth. Open its settings" }).textContent).toBe("No Bluetooth");
+    expect(screen.getByText("No Bluetooth")).toBeTruthy();
+    // There is nothing to open for it.
+    expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
   });
 });

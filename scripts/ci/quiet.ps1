@@ -37,6 +37,8 @@ $Tree = [Windows.Automation.TreeScope]
 $results = [System.Collections.Generic.List[object]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
+    $script:SetupTimer = [Diagnostics.Stopwatch]::StartNew()
+    $script:SetupAllowanceMs = $SetupAllowance
     try {
         & $Body
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
@@ -75,16 +77,31 @@ function Get-QuietOrigin {
 # the waits for "quiet ready", for a helper's answer and for the put-back
 # may run up to 2 minutes longer. Every check after a wait is as strict as
 # ever.
+#
+# In the stall cases (owner, 2026-12-24) only the setup, before the staged
+# stall, may take up to 2 minutes longer, all its waits together: Windows
+# took 121 s to answer there once, and the case never came to its test.
+# From the stall on (Close-Setup) nothing is allowed.
 $script:RunnerAllowanceMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 120000 } else { 0 }
+$SetupAllowance = if ($env:GITHUB_ACTIONS -eq 'true' -and $Stall) { 120000 } else { 0 }
+$script:SetupAllowanceMs = 0
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
+    $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Wait-Until -TimeoutMs ($TimeoutMs + $script:RunnerAllowanceMs) -What $What -Condition $Condition | Out-Null
+    Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
     $ms = $timer.ElapsedMilliseconds
     if ($ms -gt $TimeoutMs) {
-        Write-Host "  runner-only allowance used: $What took $ms ms (limit $TimeoutMs ms, plus up to $($script:RunnerAllowanceMs) ms on a CI runner)"
-    } elseif ($script:RunnerAllowanceMs -gt 0) {
+        Write-Host "  runner-only allowance used: $What took $ms ms (limit $TimeoutMs ms, plus up to $allowance ms on a CI runner)"
+        $script:SetupAllowanceMs = [Math]::Max(0, $script:SetupAllowanceMs - ($ms - $TimeoutMs))
+    } elseif ($allowance -gt 0) {
         Write-Host "  $What in $ms ms (runner-only allowance not needed)"
     }
+}
+
+# The setup of a stall case ends here, and with it its allowance.
+function Close-Setup {
+    Write-Host "  the setup before the staged hang took $($script:SetupTimer.ElapsedMilliseconds) ms"
+    $script:SetupAllowanceMs = 0
 }
 
 # The bench build, which makes Kaleo's own change on cue.
@@ -555,6 +572,7 @@ Add-Type -Namespace KaleoCi -Name Hang -MemberDefinition @'
 $script:StallFile = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-stall.txt'
 function Get-UnixMs { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
 function Start-QuietStall([int]$Seconds) {
+    Close-Setup
     $until = (Get-UnixMs) + $Seconds * 1000
     Set-Content -Path $script:StallFile -Value $until -NoNewline
     Write-Host "  Windows 'stalls' for $Seconds s from now"
@@ -711,10 +729,14 @@ if ($Stall -eq 'away') {
         Record "Do Not Disturb out of reach at the start: $($case.Name)" {
             Set-Content -Path $script:StallFile -Value 0 -NoNewline
             [KaleoCi.Quiet]::Set($case.Windows)
+            Close-Setup
             Set-Content -Path $script:StallFile -Value 'away' -NoNewline
             $at = Get-LogLength
             $run = Start-Dock $script:BenchDock $script:AutoCue
             Wait-Until -TimeoutMs 30000 -What 'the start without Windows' -Condition { (Read-LogSince $at) -match 'quiet: ready windows=false' } | Out-Null
+            # A click on a tile before that does nothing, and the start is over
+            # sooner than the Control Center's window is made.
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
             $since = Get-LogLength
             if ($case.Switch) {
                 & $case.Switch
@@ -753,7 +775,7 @@ if ($Stall -eq 'quit') {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
-        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
         Assert ((Get-QuietOrigin) -eq 'auto') "the journal should say auto (says $(Get-QuietOrigin))"
         Open-ControlCenter
         Wait-Until -TimeoutMs 5000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
@@ -796,7 +818,7 @@ if ($Stall -eq 'quit') {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
-        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
         $tray = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
         Wait-Until -TimeoutMs 10000 -What 'the taskbar hidden' -Condition { -not [KaleoCi.Native]::IsWindowVisible($tray) } | Out-Null
         $until = Start-QuietStall 30
@@ -830,7 +852,7 @@ if ($Stall -eq 'quit') {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
-        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
         Open-ControlCenter
         Wait-Until -TimeoutMs 5000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
         Close-Panel
@@ -859,7 +881,7 @@ if ($Stall -eq 'uninstall') {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock $script:BenchDock $script:AutoCue
         Send-QuietCue $true
-        Wait-Until -TimeoutMs 5000 -What 'priority-only' -Condition { [KaleoCi.Quiet]::Get() -eq $Priority } | Out-Null
+        Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
         Assert ((Get-QuietOrigin) -eq 'auto') "the journal should say auto (says $(Get-QuietOrigin))"
         $until = Start-QuietStall 120
         $timer = [Diagnostics.Stopwatch]::StartNew()

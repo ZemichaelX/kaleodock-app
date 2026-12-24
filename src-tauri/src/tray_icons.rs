@@ -24,6 +24,7 @@
 //! hold message counts or account names, nor their programs.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -31,7 +32,9 @@ use std::time::{Duration, Instant};
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::tray_places::{self, List, TrayPlaces};
-use kaleo_core::win::tray_icons::{TrayIcon, TrayIcons, program_icon, records};
+use kaleo_core::win::tray_icons::{
+    TrayIcon, TrayIcons, names_whole, pictures_live, program_icon, records,
+};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -104,6 +107,25 @@ static LIVE: Mutex<Live> = Mutex::new(Live {
     behind: Vec::new(),
 });
 static APP: OnceLock<AppHandle> = OnceLock::new();
+
+/// The mirror found no tray it can watch on this Windows, after every try
+/// (neither Windows 11's notification area nor Windows 10's toolbars).
+/// Then the dock's "Windows taskbar" tile stands in (`crate::windows_tray`),
+/// so a tray-only app can still be reached.
+static NO_TRAY: AtomicBool = AtomicBool::new(false);
+
+/// Whether the mirror has given up finding a tray to watch.
+pub fn none_found() -> bool {
+    NO_TRAY.load(Ordering::SeqCst)
+}
+
+/// The mirror found a tray, or gave up: when that turns, the dock hears
+/// its icons again and asks whether the tile is needed.
+fn tray_found(found: bool) {
+    if NO_TRAY.swap(!found, Ordering::SeqCst) == found {
+        tell(&current());
+    }
+}
 
 /// The icons in Explorer's order, each with its key, and the saved places.
 struct Live {
@@ -386,10 +408,22 @@ impl Plan {
     /// next try if it isn't there yet, else the next watch again.
     fn bind(&mut self, client: &mut TrayIcons, bind: Bind, now: Instant) {
         self.bind = None;
+        // The test build, asked to find no tray: given up at once.
+        #[cfg(feature = "bench")]
+        if crate::bench::no_tray_found() {
+            warn!("tray icons: the test build finds no tray, as asked");
+            tray_found(false);
+            return;
+        }
         let fresh = matches!(bind, Bind::Fresh(_));
         match (client.bind(fresh), bind) {
             (Ok(()), Bind::Fresh(attempt)) => {
-                info!(attempt, "tray icons: watching Explorer's notification area");
+                tray_found(true);
+                info!(
+                    attempt,
+                    windows_10_toolbars = client.on_toolbars(),
+                    "tray icons: watching Explorer's notification area"
+                );
                 self.plan(REBIND_AFTER.first(), now, Bind::Again(0));
             }
             (Ok(()), Bind::Again(nth)) => {
@@ -411,6 +445,7 @@ impl Plan {
                 } else {
                     // `TaskbarCreated` brings a rebind.
                     warn!(%err, "tray icons: Explorer's notification area not found");
+                    tray_found(false);
                 }
             }
             // The watch it had is gone too: start over as for a new
@@ -542,10 +577,14 @@ impl Pictures {
                 .entry(icon.id)
                 .or_insert_with(|| icon.name.clone());
         }
+        // On Windows 10 Explorer itself tells of every icon as it is now:
+        // a picture can change while its icon stays, so each is read again.
+        let live = pictures_live();
         let missing: Vec<&TrayIcon> = icons
             .iter()
             .filter(|icon| {
-                !self.by_icon.contains_key(&icon.id) || !self.program_of.contains_key(&icon.id)
+                live || !self.by_icon.contains_key(&icon.id)
+                    || !self.program_of.contains_key(&icon.id)
             })
             .collect();
         if !missing.is_empty() {
@@ -560,7 +599,7 @@ impl Pictures {
                         .entry(icon.id)
                         .or_insert_with(|| records[index].executable.clone());
                 }
-                if self.by_icon.contains_key(&icon.id) {
+                if self.by_icon.contains_key(&icon.id) && !live {
                     continue;
                 }
                 let picture = snapshots[index]
@@ -583,11 +622,17 @@ impl Pictures {
             })
             .collect();
         let keys = tray_places::keys(&named);
+        // Windows 10 names an icon by its tooltip alone: nothing to take off.
+        let whole = names_whole();
         let view = icons
             .iter()
             .map(|icon| MirroredIcon {
                 id: icon.id,
-                name: tooltip(&icon.name, first(icon)).to_owned(),
+                name: if whole {
+                    icon.name.clone()
+                } else {
+                    tooltip(&icon.name, first(icon)).to_owned()
+                },
                 picture: self.by_icon.get(&icon.id).cloned(),
                 hidden: false,
                 behind: false,

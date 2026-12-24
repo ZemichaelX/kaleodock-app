@@ -108,7 +108,9 @@ export function StickyWidget({ id, size, calendar, takeKeyboard, notes: fixed, n
                 <span className="kd-w-label">{notes.length === 0 ? "Write a note" : "New note"}</span>
               </button>
             ) : (
-              <span className="kl-sticky" data-empty="" />
+              <button type="button" className="kl-sticky" data-empty="" aria-label="New note" title="New note" onClick={add}>
+                <Glyph name="add" size={16} />
+              </button>
             )}
           </span>
         );

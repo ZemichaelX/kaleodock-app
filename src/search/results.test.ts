@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { SearchApp, SearchResults } from "../ipc/core";
 import {
   actionsOf,
@@ -134,6 +134,18 @@ describe("Kaleo's commands", () => {
       "Play or pause, Command",
     ]);
     expect(titles("sleep", [])).toEqual(["Sleep, Command"]);
+  });
+
+  // KD-174: small letters are others in Turkish, where I becomes ı.
+  it("puts Instagram first for inst on a Turkish PC", () => {
+    const small = vi
+      .spyOn(String.prototype, "toLocaleLowerCase")
+      .mockImplementation(function (this: string) {
+        return this.replaceAll("I", "ı").replaceAll("İ", "i").toLowerCase();
+      });
+    expect(titles("mu", [app("MÜZİK")])[0]).toBe("MÜZİK, App");
+    expect(titles("lock", [app("Clock")])[0]).toBe("Lock PC, Command");
+    small.mockRestore();
   });
 
   it("says how it stands and what Enter does", () => {

@@ -23,6 +23,8 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ical::NO_TITLE;
+
 /// The switches (Settings > Smart moments). All off until the user turns
 /// one on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -663,7 +665,11 @@ impl Moments {
         }
         self.said_meeting = Some(meeting.start_ms);
         actions.push(Action::Toast(Said {
-            title: format!("Focus is on for {}", meeting.title),
+            title: if meeting.title == NO_TITLE {
+                "Focus is on for your meeting".to_owned()
+            } else {
+                format!("Focus is on for {}", meeting.title)
+            },
             body: format!("Until {}. Notifications wait in the list.", meeting.until),
             buttons: vec![
                 Button {

@@ -38,7 +38,7 @@ function useTile(
   const reading = useObs(obs, on);
   if (!account) return { reading: null, instead: word(icon, name, "") };
   if (!on) {
-    return { reading: null, instead: word(icon, `${name}. Set up OBS on a desktop widget`, "Set up OBS") };
+    return { reading: null, instead: word(icon, `${name}. Set up OBS on a desktop widget`, "OBS not set up") };
   }
   const idle = icon === "record" ? "Not recording" : "Not live";
   const said = reading === null || reading.health === "waiting" ? "" : reading.value ? idle : "OBS closed";

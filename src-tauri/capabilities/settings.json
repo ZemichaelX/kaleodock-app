@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-page-fault",
     "allow-change-setting",
     "allow-close-settings",
     "allow-copy-diagnostics",
@@ -17,6 +18,7 @@
     "allow-drag-settings",
     "allow-free-license",
     "allow-get-solid",
+    "allow-page-zone",
     "allow-read-glass",
     "allow-read-scenes",
     "allow-switch-scene",

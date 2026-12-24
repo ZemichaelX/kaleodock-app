@@ -260,12 +260,18 @@ $logStart = Get-LogLength
 $run = $null
 try {
     Start-TestApp
-    Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
-    foreach ($record in Get-TestRecords) {
-        $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
-        Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+    if (Test-Path $settingsKey) {
+        Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
+        foreach ($record in Get-TestRecords) {
+            $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+        Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
+    } else {
+        # Windows 10 keeps no record an icon and has nothing to turn on:
+        # the dock mirrors its tray's toolbars, the overflow's too.
+        Write-Host "  this Windows keeps no record an icon ($settingsKey is not there): nothing to turn on"
     }
-    Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
 
     # Debug lines: each time Windows wakes the tray icons thread.
     $env:KALEO_LOG = 'debug'
@@ -480,6 +486,43 @@ try {
     Assert ($wakes.Count -le 2) "the tray icons thread sleeps while nothing changes ($($wakes.Count) wake(s) in 10 s)"
     (Read-LogSince $restartLog) -split "`n" | Where-Object { $_ -match 'tray icons:|Explorer restarted' } | Select-Object -First 40 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
 
+    # The app gives its icon another picture, and the dock shows it. Only
+    # where Windows tells of that: on Windows 10's kind of shell Explorer
+    # itself hands the mirror each picture as it is. On Windows 11 the
+    # mirror keeps the picture Windows took first.
+    $live = -not (Test-Path $settingsKey)
+    $shown = Find-MirrorButton $Renamed
+    if ($null -eq $shown) { $shown = Find-MirrorButton $Tip }
+    if ($live -and $shown) {
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 600
+        $r = $shown.Current.BoundingRectangle
+        $before = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+        Set-Content -Path "$appLog.picture" -Value ''
+        Wait-Until -What 'the test app changed its picture' -Condition { (Get-AppLog) -contains 'repainted' } | Out-Null
+        $script:differ = 0
+        $repainted = $true
+        try {
+            Wait-Until -TimeoutMs 8000 -What 'another picture in the dock' -Condition {
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $script:differ = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $a = $before.GetPixel($x, $y); $b = $now.GetPixel($x, $y)
+                        if ([Math]::Abs($a.R - $b.R) + [Math]::Abs($a.G - $b.G) + [Math]::Abs($a.B - $b.B) -gt 90) { $script:differ++ }
+                    }
+                }
+                $now.Dispose()
+                $script:differ -ge 20
+            } | Out-Null
+        } catch { $repainted = $false }
+        $before.Dispose()
+        Save-TrayEnd 'q-another-picture'
+        Assert $repainted "a new picture of the icon shows in the dock ($script:differ pixel(s) of its tile changed)"
+    } else {
+        Write-Host "  NOT JUDGED: a new picture of the icon. $(if ($live) { 'The icon is not on the dock.' } else { 'This Windows tells of no change of picture; the mirror keeps the first.' })"
+    }
+
     # The app ends: its icon goes.
     $stopLog = Get-LogLength
     Set-Content -Path "$appLog.stop" -Value ''
@@ -495,6 +538,30 @@ try {
         (Read-LogSince $stopLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     }
     Assert $gone 'the icon goes when its app ends'
+
+    # An app that ends without taking its icon away (ended from Task
+    # Manager, or crashed). Windows keeps such an icon until the pointer is
+    # on it, which a hidden taskbar never has. On Windows 10's kind of
+    # shell the mirror hears from Explorer that the app's window is gone
+    # and leaves the icon out.
+    if ($live) {
+        Start-TestApp
+        $again = Wait-DockButton $Tip 'the test icon in the dock again'
+        Assert ($null -ne $again) 'the icon is mirrored again when its app starts again'
+        $endLog = Get-LogLength
+        $script:testApp | Stop-Process -Force
+        $left = $true
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'the ended app''s icon gone' -Condition { $null -eq (Find-MirrorButton $Tip) } | Out-Null
+        } catch { $left = $false }
+        if (-not $left) {
+            Write-Host "  the dock shows: $(Get-MirrorNames)"
+            (Read-LogSince $endLog) -split "`n" | Where-Object { $_ -match 'tray icons' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        }
+        Assert $left 'the icon goes when its app is ended without taking it away'
+    } else {
+        Write-Host '  NOT JUDGED: an app ended without taking its icon away. On this Windows the mirror has no word of it.'
+    }
 } catch {
     Write-Host "  FAIL $($_.Exception.Message)"
     $script:failures++
@@ -515,6 +582,93 @@ try {
     }
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
+}
+
+# A click on a tray tile in the dock's first second. The popups' window
+# comes about a second after the dock, and a click before then used to do
+# nothing: a tile looked dead. The last such click is kept and opens its
+# panel once the popups' page has loaded, only while the pointer is still
+# on the dock. Each case starts the dock and clicks the network tile as
+# soon as it is there. Whether that click was early is read from the log
+# ("panels: not ready yet"); where the runner was so slow that the panels
+# were ready first, the case says so and judges nothing.
+function Send-EarlyClick([long]$Since, [bool]$Leave) {
+    Wait-Until -TimeoutMs 15000 -What 'the network tile' -Condition {
+        $hwnd = Get-DockHwnd
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $buttons = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants,
+            (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+        $script:networkTile = @($buttons | Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' }) | Select-Object -First 1
+        $null -ne $script:networkTile
+    } | Out-Null
+    Send-Press (Get-Centre $script:networkTile)
+    Send-Release
+    if ($Leave) {
+        # Off the dock at once, to the middle of the screen, before the
+        # popups' page can have loaded.
+        $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+        $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+        Send-PointerTo $x $y
+        Move-Pointer $x $y
+    }
+    # The click reaches the dock a moment after it is sent.
+    Start-Sleep -Milliseconds 300
+    return ((Read-LogSince $Since) -match 'panels: not ready yet')
+}
+
+foreach ($case in @(
+        @{ Name = 'a click on a tile before the panels are ready opens its panel once they are'; Leave = $false }
+        @{ Name = 'a click before the panels are ready opens nothing once the pointer has left the dock'; Leave = $true }
+    )) {
+    Write-Host "##[group]$($case.Name)"
+    $earlyRun = $null
+    try {
+        $since = Get-LogLength
+        $env:KALEO_LOG = 'debug'
+        $earlyRun = Start-Dock $dock
+        $null = $earlyRun.Process.Handle
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        $wasEarly = Send-EarlyClick $since $case.Leave
+        if (-not $wasEarly) {
+            Write-Host "  NOT JUDGED: the panels were ready before the click reached the dock"
+        } elseif ($case.Leave) {
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $since) -match 'panels ready' } | Out-Null
+            Start-Sleep -Seconds 3
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready is dropped') 'the kept click is dropped: the pointer left the dock'
+            Assert (-not (Test-PanelShown)) 'no panel opens behind the pointer''s back'
+            Assert ($log -notmatch 'panels: opened') 'the log has no panel opened'
+        } else {
+            # The pointer stays on the tile, as after a real click.
+            Wait-Until -TimeoutMs 15000 -What 'the Control Center, from the click before the panels were ready' -Condition { Test-PanelShown } | Out-Null
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready opens it') 'the kept click opened the Control Center'
+            Assert ($log -notmatch 'did not draw the panel in time') 'the panel was drawn before it showed'
+            $shot = Get-WindowRect (Get-PanelHwnd)
+            Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-control-center'
+        }
+    } catch {
+        Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"
+        (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $script:failures++
+    } finally {
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        if ($earlyRun) {
+            try { Stop-Dock $dock $earlyRun.Process } catch { Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"; $script:failures++ }
+            Start-Sleep -Seconds 2
+            Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+        }
+        Write-Host '##[endgroup]'
+    }
+}
+# The one picture these cases take, into the log as the others are.
+Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+    $size = 12000
+    $count = [Math]::Ceiling($data.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+    }
 }
 
 if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }

@@ -171,6 +171,38 @@
   background: var(--kd-state-up);
 }
 
+/* Its port in the code face (Figma 80:133), and how far a branch is ahead
+   in the good state's colour (268:26612). */
+.dock-w-figure.kl-tile-port {
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) / var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+  letter-spacing: var(--kd-type-code-xl-tracking);
+}
+
+.dock-w-label.kl-tile-apart {
+  flex: none;
+}
+
+.dock-w-label.kl-tile-apart[data-ahead] {
+  color: var(--kd-state-up);
+}
+
+/* Claude Code's bar (Figma 65:4012). */
+.kl-tile-bar {
+  overflow: hidden;
+  flex: none;
+  width: 36px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--kd-fill-track);
+}
+
+.kl-tile-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-brand-claude);
+}
+
 /* A copied colour (Clipboard history). */
 .kl-clip-colour {
   width: 16px;
@@ -215,6 +247,6 @@
 }
 
 .dock-w-label.kl-tile-level {
-  min-width: 40px;
+  min-width: 36px;
   font-variant-numeric: tabular-nums;
 }

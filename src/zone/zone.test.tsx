@@ -8,7 +8,13 @@ import { useToday } from "../widgets/useToday";
 import { useTick } from "../widgets/local/ticker";
 import { dates } from "./dates";
 import { momentsOf, wallOf } from "./moments";
-import { followZone, lookAtZone, timeWasSet, zoneNumber } from "./zone";
+import {
+  followZone,
+  lookAtZone,
+  timeWasSet,
+  zoneNumber,
+  type ZoneSource,
+} from "./zone";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -20,7 +26,9 @@ const flyTo = (zone: string) => {
 };
 
 const hidden = (yes: boolean) => {
-  vi.spyOn(document, "visibilityState", "get").mockReturnValue(yes ? "hidden" : "visible");
+  vi.spyOn(document, "visibilityState", "get").mockReturnValue(
+    yes ? "hidden" : "visible",
+  );
 };
 
 beforeEach(() => {
@@ -37,14 +45,110 @@ afterEach(() => {
   timeWasSet();
 });
 
+/** Windows, the core and a browser that hears of a new zone only if it is told to. */
+function pc() {
+  let windows = "Europe/Berlin";
+  const heard: (() => void)[] = [];
+  const asked: boolean[] = [];
+  const draw = vi.fn();
+  const leads = (zone: string, at: number) => {
+    const was = process.env.TZ;
+    flyTo(zone);
+    const lead = -new Date(at * MINUTE).getTimezoneOffset();
+    if (was !== undefined) flyTo(was);
+    return lead;
+  };
+  return {
+    heard,
+    asked,
+    draw,
+    set: (zone: string) => {
+      windows = zone;
+    },
+    source: {
+      onTimeSet: (listener: () => void) => {
+        heard.push(listener);
+        return Promise.resolve(() => undefined);
+      },
+      isRight: (seen: [number, number][], putRight: boolean) => {
+        asked.push(putRight);
+        const right =
+          seen.length > 0 &&
+          seen.every(([at, ahead]) => leads(windows, at) === ahead);
+        if (!right && putRight) flyTo(windows);
+        return Promise.resolve(right);
+      },
+    },
+  };
+}
+
 describe("a new time zone", () => {
+  it("that was set before the page listened is found at once", async () => {
+    const { source, draw, asked, set } = pc();
+    set("Asia/Tokyo");
+    await followZone(source, draw);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(new Date().getHours()).toBe(5);
+    expect(draw).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(draw).toHaveBeenCalledTimes(1);
+    expect(asked).toEqual([true, false]);
+  });
+
+  it("that the browser never tells of is on the page within a second", async () => {
+    const { source, draw, asked, set, heard } = pc();
+    await followZone(source, draw);
+    await vi.advanceTimersByTimeAsync(10_000);
+    // Right from the start: asked once.
+    expect(asked).toEqual([true]);
+    for (const [zone, hour] of [
+      ["Asia/Tokyo", 5],
+      ["Pacific/Honolulu", 10],
+    ] as const) {
+      set(zone);
+      heard[0]?.();
+      await vi.advanceTimersByTimeAsync(600);
+      expect(new Date().getHours()).toBe(hour);
+    }
+    // Each time once at the word of it, once as it is right.
+    expect(draw).toHaveBeenCalledTimes(4);
+  });
+
+  it("is left to the browser when that tells of it in time", async () => {
+    const { source, draw, asked, set, heard } = pc();
+    await followZone(source, draw);
+    asked.length = 0;
+    set("Asia/Tokyo");
+    heard[0]?.();
+    vi.advanceTimersByTime(100);
+    flyTo("Asia/Tokyo");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(asked).toEqual([false, false, false]);
+    expect(draw).toHaveBeenCalledTimes(2);
+  });
+
+  it("is asked for once where Windows and the browser disagree on it", async () => {
+    const { source, draw } = pc();
+    const isRight = vi.fn<ZoneSource["isRight"]>(() => Promise.resolve(false));
+    await followZone({ ...source, isRight }, draw);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isRight.mock.calls.filter(([, putRight]) => putRight)).toHaveLength(
+      1,
+    );
+    expect(draw).not.toHaveBeenCalled();
+  });
+
   it("is in what a kept formatter writes", () => {
     const time = dates("en-GB", { hour: "2-digit", minute: "2-digit" });
     expect(time.format()).toBe("21:00");
     flyTo("Asia/Tokyo");
     timeWasSet();
     expect(time.format()).toBe("05:00");
-    expect(time.formatToParts().map((part) => part.value)).toEqual(["05", ":", "00"]);
+    expect(time.formatToParts().map((part) => part.value)).toEqual([
+      "05",
+      ":",
+      "00",
+    ]);
   });
 
   it("is looked for once more while the browser hasn't heard of it", async () => {
@@ -56,6 +160,7 @@ describe("a new time zone", () => {
           heard.push(listener);
           return Promise.resolve(() => undefined);
         },
+        isRight: () => Promise.resolve(false),
       },
       draw,
     );
@@ -133,11 +238,23 @@ describe("a new time zone", () => {
   });
 
   it("is missed by no formatter: all of them are made in dates.ts", () => {
-    const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter(
-      (file) => /\.tsx?$/.test(file) && !/\.test\.tsx?$/.test(file) && !file.replaceAll("\\", "/").startsWith("zone/"),
+    const files = readdirSync("src", {
+      recursive: true,
+      encoding: "utf8",
+    }).filter(
+      (file) =>
+        /\.tsx?$/.test(file) &&
+        !/\.test\.tsx?$/.test(file) &&
+        !file.replaceAll("\\", "/").startsWith("zone/"),
     );
     expect(files.length).toBeGreaterThan(100);
-    expect(files.filter((file) => /\bIntl\s*\.\s*DateTimeFormat\s*\(/.test(readFileSync(join("src", file), "utf8")))).toEqual([]);
+    expect(
+      files.filter((file) =>
+        /\bIntl\s*\.\s*DateTimeFormat\s*\(/.test(
+          readFileSync(join("src", file), "utf8"),
+        ),
+      ),
+    ).toEqual([]);
   });
 });
 
@@ -151,14 +268,25 @@ describe("the moments of a time on the clock", () => {
 
   it("are the jump for one that the clocks pass over in March", () => {
     for (const minute of [0, 1, 30, 59]) {
-      expect(momentsOf(wallOf(2026, 2, 29, 120 + minute))).toEqual([Date.UTC(2026, 2, 29, 1)]);
+      expect(momentsOf(wallOf(2026, 2, 29, 120 + minute))).toEqual([
+        Date.UTC(2026, 2, 29, 1),
+      ]);
     }
-    expect(momentsOf(wallOf(2026, 2, 29, 119))).toEqual([Date.UTC(2026, 2, 29, 0, 59)]);
-    expect(momentsOf(wallOf(2026, 2, 29, 180))).toEqual([Date.UTC(2026, 2, 29, 1)]);
+    expect(momentsOf(wallOf(2026, 2, 29, 119))).toEqual([
+      Date.UTC(2026, 2, 29, 0, 59),
+    ]);
+    expect(momentsOf(wallOf(2026, 2, 29, 180))).toEqual([
+      Date.UTC(2026, 2, 29, 1),
+    ]);
   });
 
   it("are two for one that comes twice in October", () => {
-    expect(momentsOf(wallOf(2026, 9, 25, 150))).toEqual([Date.UTC(2026, 9, 25, 0, 30), Date.UTC(2026, 9, 25, 1, 30)]);
-    expect(momentsOf(wallOf(2026, 9, 25, 180))).toEqual([Date.UTC(2026, 9, 25, 2)]);
+    expect(momentsOf(wallOf(2026, 9, 25, 150))).toEqual([
+      Date.UTC(2026, 9, 25, 0, 30),
+      Date.UTC(2026, 9, 25, 1, 30),
+    ]);
+    expect(momentsOf(wallOf(2026, 9, 25, 180))).toEqual([
+      Date.UTC(2026, 9, 25, 2),
+    ]);
   });
 });

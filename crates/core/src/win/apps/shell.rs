@@ -239,6 +239,35 @@ pub fn icon_png(sources: &[String], px: u32) -> Option<Vec<u8>> {
 
 /// A bitmap's pixels as a PNG. The bitmap stays the caller's to delete.
 pub(crate) fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
+    let (bgra, width, height) = bitmap_bgra(bitmap)?;
+    encode_png(&to_rgba(bgra), width, height)
+}
+
+/// An icon's two bitmaps as a PNG: its colours and, for an icon without
+/// an alpha channel of its own, its mask, whose white is see-through. Both
+/// stay the caller's to delete.
+pub(crate) fn icon_bitmaps_png(colour: HBITMAP, mask: HBITMAP) -> Option<Vec<u8>> {
+    let (mut bgra, width, height) = bitmap_bgra(colour)?;
+    if bgra.chunks_exact(4).all(|px| px[3] == 0) {
+        let masked = bitmap_bgra(mask).filter(|(_, w, h)| (*w, *h) == (width, height));
+        match masked {
+            Some((mask, _, _)) => {
+                for (px, cut) in bgra.chunks_exact_mut(4).zip(mask.chunks_exact(4)) {
+                    px[3] = if cut[0] == 0 { 255 } else { 0 };
+                }
+            }
+            None => bgra.chunks_exact_mut(4).for_each(|px| px[3] = 255),
+        }
+    }
+    encode_png(&to_rgba(bgra), width, height)
+}
+
+/// A bitmap's pixels, 32 bits each in Windows' order, top row first, with
+/// its width and height. The bitmap stays the caller's to delete.
+fn bitmap_bgra(bitmap: HBITMAP) -> Option<(Vec<u8>, u32, u32)> {
+    if bitmap.is_invalid() {
+        return None;
+    }
     let mut info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: u32::try_from(std::mem::size_of::<BITMAPINFOHEADER>()).ok()?,
@@ -272,12 +301,11 @@ pub(crate) fn bitmap_png(bitmap: HBITMAP) -> Option<Vec<u8>> {
     });
     // SAFETY: `dc` came from GetDC(None) above.
     unsafe { ReleaseDC(None, dc) };
-    let bgra = pixels.flatten()?;
-    encode_png(
-        &to_rgba(bgra),
+    Some((
+        pixels.flatten()?,
         u32::try_from(width).ok()?,
         u32::try_from(height).ok()?,
-    )
+    ))
 }
 
 /// The shell hands icons over as premultiplied BGRA; PNG wants straight

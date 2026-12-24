@@ -16,6 +16,7 @@ const desk: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  week: { firstDay: 0, firstWeek: 2 },
   quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
@@ -762,6 +763,49 @@ describe("the bell (Figma 463:27308)", () => {
     render(<Tray core={fake.core} />);
     await settle();
     expect(document.querySelector(".tile-bell")).toBeNull();
+  });
+});
+
+describe("the Windows taskbar tile, where no tray can be mirrored", () => {
+  const tileName = "Other apps' icons: point here to show the Windows taskbar";
+
+  it("is not there while the core mirrors a tray", async () => {
+    const fake = fakeCore();
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(false), pointer: () => Promise.resolve() } };
+    render(<Tray core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
+  });
+
+  it("comes when the core gives up finding a tray, and goes when it finds one again", async () => {
+    const fake = fakeCore();
+    let none = false;
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(none), pointer: () => Promise.resolve() } };
+    render(<Tray core={core} />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
+
+    // Half a minute of tries later the core tells of its icons again.
+    none = true;
+    await act(async () => {
+      fake.emitIcons([]);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("img", { name: tileName })).toBeTruthy();
+
+    // Explorer restarted and its tray is there.
+    none = false;
+    await act(async () => {
+      fake.emitIcons([]);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
   });
 });
 
