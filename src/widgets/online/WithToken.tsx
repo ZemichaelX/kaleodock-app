@@ -147,8 +147,10 @@ export function WithToken({
   const [form, setForm] = useState(false);
   const done = useCallback(() => {
     setCard(false);
-    setForm(false);
   }, []);
+  // Connected, the form is done: left open, it would come back and take the
+  // keyboard when another widget disconnects.
+  if (form && account?.state === "in") setForm(false);
   // Until the core has said where it stands: a frame or two.
   if (!account) return null;
   const { noun } = words;
@@ -156,7 +158,6 @@ export function WithToken({
     if (!card) {
       return children(() => {
         setCard(true);
-        setForm(false);
       });
     }
     return (
