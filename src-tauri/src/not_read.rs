@@ -128,7 +128,8 @@ pub fn tell(file: File) {
 }
 
 /// Runs `say`, which posts a toast, in a few seconds and once a toast is
-/// seen: no full-screen app, and Do Not Disturb off. On a thread of its
+/// seen: no full-screen app in front (by Windows' word or the look at the
+/// window in front, KD-211), and Do Not Disturb off. On a thread of its
 /// own, `name`.
 #[cfg(windows)]
 pub fn when_seen(name: &'static str, say: impl FnOnce() + Send + 'static) {
@@ -137,7 +138,7 @@ pub fn when_seen(name: &'static str, say: impl FnOnce() + Send + 'static) {
         .spawn(move || {
             std::thread::sleep(AFTER_THE_FIRST);
             while crate::tray::current().is_some_and(|tray| tray.quiet.on)
-                || kaleo_core::win::cover::shell_sees_fullscreen()
+                || kaleo_core::win::cover::fullscreen_in_front()
             {
                 std::thread::sleep(SAY_AGAIN);
             }

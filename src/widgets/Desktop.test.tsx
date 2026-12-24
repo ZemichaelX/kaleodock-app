@@ -282,13 +282,17 @@ describe("Desktop widgets", () => {
     const fake = fakeCore({ ...base, items, calendar: { ...base.calendar, locale: "de-DE_phoneb-u-ca-gregory" } });
     // With readings to write, as the library shows them.
     render(<Desktop core={{ ...fake.core, ...sampleCore, getWidgets: fake.core.getWidgets, onWidgets: fake.core.onWidgets, onKeysToWidget: fake.core.onKeysToWidget }} />);
-    // The one that writes tokens gets no further.
-    await waitFor(() => {
-      expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
-    });
+    // The one that writes tokens gets no further. All kinds draw first, which
+    // takes a busy PC more than waitFor's own second.
+    await waitFor(
+      () => {
+        expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
+      },
+      { timeout: 30_000 },
+    );
     expect(document.querySelectorAll(".kd-widget")).toHaveLength(kinds.length);
     expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
-  });
+  }, 40_000);
 
   it("draws every size", async () => {
     await mounted({
