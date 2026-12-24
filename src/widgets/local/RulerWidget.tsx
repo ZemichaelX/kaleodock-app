@@ -1,5 +1,7 @@
 import type { WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Measure } from "./core";
+import type { DisplayStyle } from "./figure";
+import { fitted } from "./figure";
 import { ChipButton, Head, TextButton, Trio } from "./parts";
 import { boxIn, ratioWords, sizeWords } from "./ruler";
 import { Shortcut } from "./shortcut";
@@ -16,10 +18,10 @@ interface RulerWidgetProps {
 const ROOM = { width: 310, height: 96 };
 
 /** A figure in pixels. */
-const Pixels = ({ look, children }: { look: "display-l" | "display-xl"; children: string }) => (
+const Pixels = ({ look, children }: { look: DisplayStyle; children: string }) => (
   <span className="kl-pixels">
-    <span className={`kd-w-${look} kl-digits`}>{children}</span>
-    <span className="kd-w-title">px</span>
+    <span className={`kd-w-display-${look} kl-digits`}>{children}</span>
+    <span className="kd-w-title kl-quiet">px</span>
   </span>
 );
 
@@ -53,7 +55,7 @@ export function RulerWidget({ size, core, measure: fixed }: RulerWidgetProps) {
         <Head icon="arrow-left-right" title="Ruler">
           <ChipButton icon="target" label="Measure again" onClick={measure} />
         </Head>
-        <Pixels look="display-l">{String(last.width)}</Pixels>
+        <Pixels look="l">{String(last.width)}</Pixels>
         <Strip />
       </div>
     );
@@ -66,7 +68,7 @@ export function RulerWidget({ size, core, measure: fixed }: RulerWidgetProps) {
           {cap}
         </Head>
         <span className="kl-between">
-          <Pixels look="display-l">{sizeWords(last)}</Pixels>
+          <Pixels look={fitted(sizeWords(last), 209, "l") ?? "s"}>{sizeWords(last)}</Pixels>
           <TextButton onClick={measure}>Measure</TextButton>
         </span>
         <Strip />
@@ -79,7 +81,7 @@ export function RulerWidget({ size, core, measure: fixed }: RulerWidgetProps) {
       <Head icon="arrow-left-right" title="Ruler">
         {cap}
       </Head>
-      <Pixels look="display-xl">{sizeWords(last)}</Pixels>
+      <Pixels look={fitted(sizeWords(last), 306, "xl") ?? "s"}>{sizeWords(last)}</Pixels>
       <span className="kl-measured" aria-hidden="true">
         <span style={boxIn(last, ROOM)} />
       </span>
