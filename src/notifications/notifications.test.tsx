@@ -108,6 +108,16 @@ describe("the notification list", () => {
       }
     });
 
+    it("is cut where half of the next row shows when there is more than fits (KD-115)", () => {
+      const { container } = render(
+        <NotificationList view={{ access: "allowed", quiet: false, groups: GROUPS }} actions={actions()} />,
+      );
+      // The shared rule for lists that grow (halfRow.ts), by group heads and notifications.
+      const groups = container.querySelector(".note-groups");
+      expect(groups?.classList.contains("half-row-list")).toBe(true);
+      expect(groups?.querySelectorAll(".note-group-head, .note-item").length).toBeGreaterThan(2);
+    });
+
     it("is never taller than the room the panel gives it, and the groups give way and scroll", () => {
       expect(rule(".note-list")).toContain("max-height: var(--panel-room, none)");
       const groups = rule(".note-groups");
