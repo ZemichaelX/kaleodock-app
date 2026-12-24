@@ -638,8 +638,12 @@ export const commands = {
 	feedOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_open", { url }, options),
 	/**  Windows is back on the network: the next question is asked at once. */
 	feedBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_back_online", undefined, options),
-	/**  What happened on this day of any year; Wikipedia is asked once a day. */
-	historyDay: (month: number, day: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day }, options),
+	/**
+	 *  What happened on this day of any year, which began at `midnight`, in
+	 *  milliseconds since 1970. Wikipedia is asked once a day, each PC at a
+	 *  time of its own.
+	 */
+	historyDay: (month: number, day: number, midnight: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day, midnight }, options),
 	/**  Windows is back on the network: the next question is asked at once. */
 	historyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("history_back_online", undefined, options),
 	/**  The server's last five minutes, with a new ping when one is due. */
@@ -2987,8 +2991,14 @@ export type HiddenWidgetChoice = {
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always" | "inTheWay";
 
-/**  The day's events, the shortest first. */
+/**
+ *  A day's events, the shortest first. Not always today's: until Wikipedia
+ *  is asked for the new day, and while it doesn't answer, the day before's.
+ */
 export type HistoryDay = {
+	/**  1 to 12. */
+	month: number,
+	day: number,
 	events: HistoryEvent[],
 };
 
