@@ -26,6 +26,7 @@ import {
   upcoming,
   hourFormatter,
 } from "./weather";
+import { dates } from "../zone/dates";
 
 /** What the Weather widget asks of the core. */
 export interface WeatherCore {
@@ -208,7 +209,7 @@ export function WeatherWidget({
   );
   const weekday = useMemo(
     () =>
-      new Intl.DateTimeFormat(localesOf(calendar.locale), { weekday: "short" }),
+      dates(localesOf(calendar.locale), { weekday: "short" }),
     [calendar.locale],
   );
 

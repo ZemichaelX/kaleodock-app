@@ -11,7 +11,8 @@ import { useStore } from "./store";
 import { sunOn } from "./sun";
 import { useTick } from "./ticker";
 import type { ZonePlace, ZoneTime } from "./zones";
-import { aheadText, homePlace, homeZone, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
+import { aheadText, homePlace, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
+import { homeZone } from "../../zone/dates";
 
 /** M's three dials. */
 const DIALS = 3;
