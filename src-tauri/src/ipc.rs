@@ -1818,7 +1818,7 @@ pub struct MenuItem {
     pub id: u32,
     pub label: String,
     pub icon: MenuIcon,
-    /// A key hint at the row's end ("Alt + F4").
+    /// A key hint at the row's end ("Alt+F4").
     pub hint: Option<String>,
 }
 

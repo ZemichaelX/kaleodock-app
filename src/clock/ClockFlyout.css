@@ -80,7 +80,7 @@
   height: 28px;
   padding: 0;
   border-radius: 14px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
 }
 
 /* Seven equal columns; the weekdays' row, then 4 px between weeks. Each

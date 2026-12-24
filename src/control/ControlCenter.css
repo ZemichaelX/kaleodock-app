@@ -143,7 +143,7 @@
   height: 52px;
   padding: 0 10px 0 12px;
   border-radius: 12px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
   color: var(--kd-ink-primary);
   text-align: left;
   transition:
@@ -152,7 +152,7 @@
 }
 
 .cc-tile[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -214,7 +214,7 @@
   height: 100%;
   padding: 0;
   border-radius: 12px 0 0 12px;
-  background: none;
+  background-color: transparent;
   text-align: left;
 }
 
@@ -227,7 +227,7 @@
 }
 
 .cc-tile[data-on] .cc-tile-divider {
-  background: var(--kd-accent-on-tile);
+  background-color: var(--kd-accent-on-tile);
 }
 
 .cc-tile-more {
@@ -238,7 +238,7 @@
   height: 44px;
   padding: 0;
   border-radius: 0 8px 8px 0;
-  background: none;
+  background-color: transparent;
 }
 
 /* Rows: 32 tall, 8 px apart inside, 12 between rows. */
@@ -263,7 +263,7 @@
   height: 32px;
   padding: 0;
   border-radius: 8px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
 }
 
 .cc-button-bare {
@@ -362,12 +362,12 @@
   min-width: 0;
   padding: 0 8px;
   border-radius: 8px;
-  background: none;
+  background-color: transparent;
   color: var(--kd-ink-primary);
 }
 
 .cc-output[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 

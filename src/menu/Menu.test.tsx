@@ -30,7 +30,7 @@ const appMenu: MenuView = {
     },
     {
       heading: null,
-      items: [{ id: 4, label: "Close window", icon: "dismiss", hint: "Alt + F4" }],
+      items: [{ id: 4, label: "Close window", icon: "dismiss", hint: "Alt+F4" }],
       scrolls: false,
     },
   ],
@@ -111,7 +111,7 @@ describe("Menu", () => {
       "todo.txt",
       "New window",
       "Unpin from dock",
-      "Close windowAlt + F4",
+      "Close windowAlt+F4",
     ]);
     expect(container.querySelector(".menu-row .menu-icon")?.getAttribute("data-icon")).toBe("file");
     // Named by the label alone; the hint is its shortcut.
