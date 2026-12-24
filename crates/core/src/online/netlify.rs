@@ -21,7 +21,10 @@ use super::link::web;
 use super::{Host, Parts};
 use crate::weather::http_or_iso_ms;
 
-const API: &str = "https://api.netlify.com/api/v1";
+/// Netlify's own address for its API.
+pub const API: &str = "https://api.netlify.com/api/v1";
+/// What the user's sites are asked with.
+pub const SITES: &str = "/sites?filter=all&per_page=100";
 const APP: &str = "https://app.netlify.com";
 /// How often the ticket is looked at, and for how long.
 const LOOK_MS: i64 = 3_000;
@@ -142,7 +145,7 @@ struct NetlifySite {
 }
 
 fn sites(key: &Key) -> Made<Vec<Site>> {
-    let answer = get(key, "/sites?filter=all&per_page=100").map_err(|(outcome, _)| outcome)?;
+    let answer = get(key, SITES).map_err(|(outcome, _)| outcome)?;
     let mut all: Vec<NetlifySite> = read(&answer)?;
     // ISO times in UTC sort as text.
     all.sort_by(|one, two| two.updated_at.cmp(&one.updated_at));

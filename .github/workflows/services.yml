@@ -1,0 +1,47 @@
+name: Services
+
+# The app has no telemetry, so nobody tells us when a service the online
+# widgets read changes its answer. This asks each one that needs no sign-in
+# once a day, and reads the answers with the app's own code
+# (crates/core/examples/services.rs). Red, with a line that names the
+# service, what is missing and the widgets that show it.
+#
+# Kind to them: one request each, one after the other, nothing tried again,
+# and never from a fork. GitHub runs a schedule from the default branch only.
+on:
+  schedule:
+    - cron: "43 4 * * *"
+  workflow_dispatch:
+  # TEMPORARY: one run to see it work.
+  push:
+    branches: [lane-3/services-daily]
+
+concurrency:
+  group: services
+
+permissions:
+  contents: read
+
+jobs:
+  ask:
+    if: ${{ github.repository == 'ZemichaelX/kaleodock-app' }}
+    name: Ask each service once
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p kaleo-core --example services
+      - name: Ask, and read the answers as the app does
+        run: ./target/debug/examples/services answers
+      # What they said, to see what changed. Nothing in them is a secret:
+      # nobody is signed in.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: answers
+          path: answers
+          retention-days: 14

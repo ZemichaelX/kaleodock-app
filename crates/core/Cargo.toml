@@ -121,3 +121,9 @@ workspace = true
 [[example]]
 name = "license_server"
 required-features = ["signing"]
+
+# Asks each service that needs no sign-in once a day, on Linux
+# (.github/workflows/services.yml). Its judging is tested with the rest.
+[[example]]
+name = "services"
+test = true
