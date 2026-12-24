@@ -4,7 +4,7 @@ import type { IconName } from "../../design/icons";
 import { daysApart, isOver, nextEvent, untilWord, wordsFor } from "../agenda";
 import { callOf, countOf, eventsOn, isOn, todayLine, weekAhead } from "./agendaDays";
 import { calendarTold } from "./calendarState";
-import { Figure, labelled } from "./tile";
+import { Figure, TileIcon, labelled } from "./tile";
 import { useAgenda } from "./useAgenda";
 import { plural } from "./words";
 import type { Told } from "./words";
@@ -17,7 +17,7 @@ const plain = (frame: TileProps["frame"], icon: IconName, label: string, words =
     label: labelled(label, say),
     children: (
       <>
-        <Icon name={icon} size={20} />
+        <TileIcon name={icon} />
         {words !== "" && <span className="dock-w-label">{words}</span>}
         <Figure say={say} />
       </>
@@ -37,7 +37,7 @@ export function TodayTile({ calendar, core, frame, now: fixed }: TileProps) {
       <>
         <Icon name="calendar" size={20} />
         <span className="kd-on-dock-two">
-          <span className="dock-w-label kd-on-ink">{first.title}</span>
+          <span className="dock-w-label kd-on-ink" dir="auto">{first.title}</span>
           <span className="dock-w-label">{line}</span>
         </span>
         <Figure say={say} />
@@ -56,7 +56,7 @@ export function WeekAgendaTile({ calendar, core, frame, now: fixed }: TileProps)
     label: labelled(`Week agenda, ${words} this week`, say),
     children: (
       <>
-        <Icon name="calendar" size={20} />
+        <TileIcon name="calendar" />
         <Figure value={words} unit="this week" say={say} />
       </>
     ),
@@ -73,17 +73,21 @@ export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TilePr
   if (!view?.updatedMs) return plain(frame, "calendar-clock", "Next event", "", say);
   const event = nextEvent(events, now);
   if (!event) return plain(frame, "calendar-clock", "Next event, nothing this week", say ? "" : "Nothing this week", say);
-  const when = event.startMs <= now ? "Now" : time(new Date(event.startMs));
   const apart = daysApart(now, event.startMs);
   const day = apart === 1 ? "Tomorrow" : days.short(event.startMs);
-  const what = apart <= 0 ? event.title : `${day}, ${event.title}`;
+  const when = event.allDay ? (apart <= 0 ? "Today" : day) : event.startMs <= now ? "Now" : time(new Date(event.startMs));
+  // An all-day event has its day where the time stands.
+  const before = apart <= 0 || event.allDay ? "" : `${day}, `;
   return frame({
-    label: labelled(`Next event, ${when}, ${what}`, say),
+    label: labelled(`Next event, ${when}, ${before}${event.title}`, say),
     children: (
       <>
-        <Icon name="calendar-clock" size={20} />
+        <TileIcon name="calendar-clock" />
         <span className="dock-w-figure">{when}</span>
-        <span className="dock-w-label kd-on-dock-event">{what}</span>
+        <span className="dock-w-label kd-on-dock-event" dir="auto">
+          {before !== "" && <bdi>{before}</bdi>}
+          {event.title}
+        </span>
         <Figure say={say} />
       </>
     ),
@@ -106,9 +110,9 @@ export function JoinTile({ calendar, core, frame, now: fixed }: TileProps) {
     },
     children: (
       <>
-        <Icon name="video" size={20} />
-        <span className="dock-w-figure">{words}</span>
-        <span className="dock-w-label kd-on-dock-story">{call.guests[0]?.name ?? call.title}</span>
+        <TileIcon name="video" accent />
+        <span className={words === "Join" ? "dock-w-figure kd-on-dock-word" : "dock-w-figure"}>{words}</span>
+        <span className="dock-w-label kd-on-dock-story" dir="auto">{call.guests[0]?.name ?? call.title}</span>
         <Figure say={say} />
       </>
     ),

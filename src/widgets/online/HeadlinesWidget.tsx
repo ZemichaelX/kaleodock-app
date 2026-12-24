@@ -114,7 +114,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
       <div className="kd-on" data-size={size}>
         {head}
         <button type="button" className="kd-on-top" title={first.title} aria-label={said(first)} onClick={open(first)}>
-          <span className="kd-w-title kd-on-lines">{first.title}</span>
+          <span className="kd-w-title kd-on-lines" dir="auto">{first.title}</span>
           <span className="kd-on-story-foot kd-on-last">
             <span className="kd-w-caption kd-on-clip">{old ?? silent(reading.value.feeds, "source") ?? byline(first)}</span>
           </span>
@@ -131,7 +131,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
         {(size === "L" ? stories : stories.slice(0, 2)).map((story) => (
           <button key={story.link} type="button" className="kd-on-story" title={story.title} aria-label={said(story)} onClick={open(story)}>
             <span className="kd-on-row-text">
-              <span className="kd-w-label kd-on-clip kd-on-ink">{story.title}</span>
+              <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{story.title}</span>
               <span className="kd-w-caption kd-on-clip">{byline(story)}</span>
             </span>
           </button>

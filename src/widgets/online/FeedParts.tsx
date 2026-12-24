@@ -171,7 +171,7 @@ export function Editor({
         <ul className="kd-on-list kd-on-items">
           {items.map((item) => (
             <li key={item.key} className="kd-on-item" title={item.address}>
-              <span className="kd-w-label kd-on-clip">{item.title}</span>
+              <span className="kd-w-label kd-on-clip" dir="auto">{item.title}</span>
               {item.note && size !== "S" && <span className="kd-w-caption kd-on-quiet">{item.note}</span>}
               <button
                 type="button"

@@ -76,7 +76,7 @@ function Face({
                   <StageDot deploy={about} />
                   <span className="kd-w-display-s kd-on-ink">{netlifyWords(about)}</span>
                 </span>
-                <span className="kd-w-label kd-on-clip">{titleOf(about)}</span>
+                <span className="kd-w-label kd-on-clip" dir="auto">{titleOf(about)}</span>
                 <span className="kd-w-label kd-on-clip">{old ?? ago(whenMs(about), now)}</span>
               </button>
               <div className="kd-on-last">
@@ -117,7 +117,7 @@ function Face({
             <div className="kd-on" data-size="M">
               {head(chip)}
               <button type="button" className="kd-on-build" title="Open it" aria-label={said} disabled={to === null} onClick={open}>
-                <span className="kd-w-title kd-on-clip">{titleOf(about)}</span>
+                <span className="kd-w-title kd-on-clip" dir="auto">{titleOf(about)}</span>
                 <span className="kd-w-label kd-on-clip">{line}</span>
               </button>
               {steps ? (
@@ -131,11 +131,11 @@ function Face({
           );
         }
         return (
-          <div className="kd-on" data-size="L">
+          <div className="kd-on" data-size="L" data-gap="12">
             {head(chip)}
             <div className="kd-on-about">
               <button type="button" className="kd-on-build" title="Open it" aria-label={said} disabled={to === null} onClick={open}>
-                <span className="kd-w-display-s kd-on-ink kd-on-clip">{titleOf(about)}</span>
+                <span className="kd-w-display-s kd-on-ink kd-on-clip" dir="auto">{titleOf(about)}</span>
                 <span className="kd-w-label kd-on-clip">{line}</span>
               </button>
               {steps && <Progress deploy={about} />}

@@ -67,7 +67,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
       <div className="kd-on" data-size={size} data-gap="8">
         {head(on && chip)}
         <div className="kd-on-call">
-          <span className={old ? "kd-w-title kd-on-ink kd-on-clip" : "kd-w-title kd-on-lines"} data-lines="2" title={call.title}>
+          <span className={old ? "kd-w-title kd-on-ink kd-on-clip" : "kd-w-title kd-on-lines"} data-lines="2" dir="auto" title={call.title}>
             {call.title}
           </span>
           <span className="kd-w-label kd-on-quiet kd-on-clip">{startWord(call, now, words)}</span>
@@ -91,7 +91,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
       <div className="kd-on" data-size={size}>
         {head(chip)}
         <div className="kd-on-call">
-          <span className="kd-w-display-s kd-on-clip" title={call.title}>
+          <span className="kd-w-display-s kd-on-lines" data-lines="2" dir="auto" title={call.title}>
             {call.title}
           </span>
           <span className="kd-w-label kd-on-quiet kd-on-clip">{old ?? when}</span>
@@ -105,7 +105,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
                 ))}
               </span>
             )}
-            <span className="kd-w-label kd-on-quiet kd-on-clip">{names}</span>
+            <span className="kd-w-label kd-on-quiet kd-on-clip" dir="auto">{names}</span>
           </span>
           {join}
         </div>
@@ -117,7 +117,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
     <div className="kd-on" data-size={size}>
       {head(chip)}
       <div className="kd-on-call">
-        <span className="kd-w-display-m kd-on-clip" title={call.title}>
+        <span className="kd-w-display-m kd-on-lines" data-lines="2" dir="auto" title={call.title}>
           {call.title}
         </span>
         <span className="kd-w-label kd-on-quiet kd-on-clip">{old ?? when}</span>
@@ -130,7 +130,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
               <li key={at} className="kd-on-person" aria-label={`${guest.name}, ${reply.toLowerCase()}`}>
                 <Face name={guest.name} />
                 <span className="kd-on-row-text">
-                  <span className="kd-w-title kd-on-clip">{guest.name}</span>
+                  <span className="kd-w-title kd-on-clip" dir="auto">{guest.name}</span>
                   <span className="kd-w-caption kd-on-quiet">{reply}</span>
                 </span>
                 <span className="kd-on-reply" data-tone-ink={tone} />

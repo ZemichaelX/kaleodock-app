@@ -70,7 +70,7 @@ function Face({ size, ready }: { size: "S" | "M" | "L"; ready: Ready }) {
         <span className="kd-on-meter">
           <Gauge uv={hour.uv} />
           <span className="kd-w-label kd-on-quiet kd-on-clip">
-            {old ?? (peaks.length > 23 ? `Peak ${String(day.peak)} at ${peakAt}` : peaks)}
+            {old ?? (peaks.length > (/\p{Nd}$/u.test(peakAt) ? 23 : 22) ? `Peak ${String(day.peak)} at ${peakAt}` : peaks)}
           </span>
         </span>
       </div>

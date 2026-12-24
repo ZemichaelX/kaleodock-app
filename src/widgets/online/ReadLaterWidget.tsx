@@ -170,7 +170,7 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
           <div className="kd-on-up-next">
             <span className="kd-on-up-next-text">
               <span className="kd-w-caption kd-on-quiet">Up next</span>
-              <span className="kd-w-title kd-on-clip" title={next.title}>
+              <span className="kd-w-title kd-on-clip" dir="auto" title={next.title}>
                 {next.title}
               </span>
               <span className="kd-w-caption kd-on-quiet kd-on-clip">
@@ -205,7 +205,7 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
               onClick={open(link)}
             >
               <span className="kd-on-row-text">
-                <span className="kd-w-label kd-on-clip kd-on-ink">{link.title}</span>
+                <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{link.title}</span>
                 <span className="kd-w-caption kd-on-clip">{link.site}</span>
               </span>
               {link.minutes !== null && <span className="kd-w-label">{long(link.minutes)}</span>}

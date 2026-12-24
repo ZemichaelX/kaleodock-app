@@ -1,5 +1,7 @@
 // What every online tile in the dock is given, and draws with.
 import type { ReactNode } from "react";
+import { Icon } from "../../design/Icon";
+import type { IconName } from "../../design/icons";
 import { useFigure } from "../../dock/side";
 import type { CalendarView } from "../../ipc/bindings";
 import { useCoreValue } from "../../ipc/useCoreValue";
@@ -21,13 +23,38 @@ export interface TileProps {
   now?: number | undefined;
 }
 
-/** A tile's figure and its unit. What is wrong with it takes the unit's place, or the whole of it before there is a figure. */
-export function Figure({ value, unit, say }: { value?: string | null | undefined; unit?: string; say?: Told | null }) {
+/** A tile's icon, in ink 2 as on Figma's Size=Dock tiles; a logo, today's date and the stars keep ink 1. */
+export function TileIcon({ name, accent = false }: { name: IconName; accent?: boolean }) {
+  return <Icon name={name} size={20} className={accent ? "kd-on-dock-icon kd-on-dock-accent" : "kd-on-dock-icon"} />;
+}
+
+/**
+ * A tile's figure, what belongs to it (a degree sign, " ms") in ink 2, and
+ * its unit. What is wrong with it takes the unit's place, or the whole of
+ * it before there is a figure.
+ */
+export function Figure({
+  value,
+  tail,
+  unit,
+  say,
+}: {
+  value?: string | null | undefined;
+  tail?: string;
+  unit?: string;
+  say?: Told | null;
+}) {
   const text = useFigure(value ?? "");
+  const after = useFigure(tail ?? "");
   const beside = say?.short ?? (value ? unit : undefined);
   return (
     <>
-      {value && <span className="dock-w-figure">{text}</span>}
+      {value && (
+        <span className="dock-w-figure">
+          {text}
+          {after && <span className="dock-w-unit">{after}</span>}
+        </span>
+      )}
       {beside && <span className="dock-w-label">{beside}</span>}
     </>
   );

@@ -100,6 +100,26 @@ describe("the days", () => {
     expect(words.day(at(0, 0))).toBe("Tue 22");
   });
 
+  it("fits a day in a narrow cell in every region", () => {
+    const cells = (locale: string) => [0, 1].map((day) => dayWords(locale).cell(at(day, 12)));
+    expect(cells("en-GB")).toEqual(["Tue 22", "Wed 23"]);
+    expect(cells("de-DE")).toEqual(["Di 22", "Mi 23"]);
+    expect(cells("ar-EG")).toEqual(["ث ٢٢", "ر ٢٣"]);
+    expect(cells("fa-IR")).toEqual(["س ۱", "چ ۲"]);
+    expect(cells("vi-VN")).toEqual(["T3 22", "T4 23"]);
+    // No English "T" and "W" for Urdu's days.
+    expect(cells("ur-PK")).toEqual(["م 22", "ب 23"]);
+    expect(cells("ja-JP")).toEqual(["火 22", "水 23"]);
+  });
+
+  it("counts in the region's own calendar throughout", () => {
+    const words = dayWords("fa-IR");
+    // 22 December is 1 Dey; the 18th is still in Azar, so that range names both.
+    expect(words.number(at(0, 12))).toBe("۱");
+    expect(words.range(at(0, 0), at(6, 0))).toBe("۱ to ۷ دی");
+    expect(words.range(at(-4, 0), at(2, 0))).toBe("۲۷ آذر to ۳ دی");
+  });
+
   it("shortens a name", () => {
     expect(["Alex Morgan", "daniel.park", "Cher", "Ana de la Cruz", "", "😀 b"].map(initials)).toEqual(["AM", "DP", "C", "AC", "", "😀B"]);
   });
@@ -180,5 +200,17 @@ describe("the widgets", () => {
   it("says when the calendar was never read", async () => {
     await show(<TodayWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: 0, failed: true, health: "offline", events: [] })} now={NOW} />);
     expect(screen.getByText("Calendar not reached. Trying again soon.")).toBeTruthy();
+  });
+
+  it("lets a title in Arabic run its own way, and says all of a long one", async () => {
+    const title = "اجتماع مراجعة التصميم مع فريق المنتج";
+    const [, call] = agenda.events;
+    const core = meetings({ ...agenda, events: [{ ...call, title } as (typeof agenda.events)[number]] });
+    for (const size of ["S", "M", "L"] as const) {
+      await show(<JoinWidget size={size} calendar={gb} core={core} now={NOW} />);
+      const shown = screen.getByText(title);
+      expect([shown.dir, shown.title]).toEqual(["auto", title]);
+      cleanup();
+    }
   });
 });

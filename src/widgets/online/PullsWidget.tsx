@@ -25,7 +25,7 @@ function Row({ core, pull, comments }: { core: GithubCore; pull: Pull; comments?
         <Icon name="pull-request" size={16} />
       </span>
       <span className="kd-on-row-text">
-        <span className="kd-w-title kd-on-clip">{pull.title}</span>
+        <span className="kd-w-title kd-on-clip" dir="auto">{pull.title}</span>
         <span className="kd-w-caption kd-on-clip">{about}</span>
       </span>
       {comments && (
@@ -74,19 +74,21 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
   const old = stale(reading, now);
 
   if (size === "S") {
+    const open = `${number.format(pulls.mineCount)} open`;
     const drafts = pulls.drafts > 0 ? `, ${number.format(pulls.drafts)} ${pulls.drafts === 1 ? "draft" : "drafts"}` : "";
     return (
       <div className="kd-on" data-size="S">
         {heading()}
         <div className="kd-on-low">
-          <span className="kd-on-beside">
+          <span className="kd-on-beside kd-on-review">
             <span className="kd-w-display-l">{number.format(pulls.reviewCount)}</span>
             <span className="kd-w-label">to review</span>
           </span>
           {old ? (
             <span className="kd-w-label">{old}</span>
           ) : (
-            <Chip dot>{`${number.format(pulls.mineCount)} open${drafts}`}</Chip>
+            // "1,284 open, 36 drafts" is cut there: the drafts go first.
+            <Chip dot>{open.length + drafts.length > 18 ? open : open + drafts}</Chip>
           )}
         </div>
       </div>

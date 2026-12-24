@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import type { WeatherCore } from "../WeatherWidget";
 import type { Reading } from "./core";
-import { NEW_YORK, savePlace } from "../weather";
+import { NEW_YORK, hourFormatter, savePlace } from "../weather";
 import { FORECAST_NOW, forecast } from "./fixtures/forecast";
 import {
   beaufort,
@@ -202,7 +202,25 @@ describe("the dock's tiles", () => {
   });
 });
 
+describe("the hours", () => {
+  const when = (locale: string, hour12: boolean, minute = 0) =>
+    hourFormatter({ locale, hour12 })(new Date(2026, 11, 5, 22, minute)).replace(/\s/g, " ");
+
+  it("are short on a 12-hour clock, and keep minutes that say something", () => {
+    expect(when("en-US", true)).toBe("10 PM");
+    expect(when("en-US", true, 30)).toBe("10:30 PM");
+    expect(when("en-GB", false)).toBe("22:00");
+    expect(when("de-DE", false)).toBe("22:00");
+  });
+});
+
 describe("rain", () => {
+  it("keeps a day named in Arabic apart from the number after it", async () => {
+    const arabic = { ...calendar, locale: "ar-EG" };
+    render(<OnlineFace id={9} kind="fiveDayForecast" size="M" calendar={arabic} core={fake()} now={FORECAST_NOW} />);
+    expect(await screen.findByText("Rain \u2068الأحد\u2069, 60%")).toBeTruthy();
+  });
+
   it("says when it stops, and when there is none", () => {
     expect(nextRain(forecast, FORECAST_NOW + 5 * HOUR, time)).toBe("Drizzle until 05:00");
     expect(nextRain(changed({ rainMm: 0 }), FORECAST_NOW, time)).toBe("No rain in 12 hours");

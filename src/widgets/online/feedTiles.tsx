@@ -1,9 +1,8 @@
 import { useMemo } from "react";
-import { Icon } from "../../design/Icon";
 import { localesOf } from "../../tray/clock";
 import { NOTHING_SAVED, isSaved, since, useFeeds } from "./feeds";
 import { useKept } from "./keep";
-import { Figure, labelled } from "./tile";
+import { Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
@@ -16,8 +15,10 @@ export function RssTile({ id, core, frame, now: fixed }: TileProps) {
     label: labelled(count ? `RSS feed, ${count} new` : "RSS feed", say),
     children: (
       <>
-        <Icon name="rss" size={20} />
-        <Figure value={count} unit="new" say={say} />
+        <TileIcon name="rss" />
+        {count && <span className="dock-w-label kd-on-ink">{count}</span>}
+        <Figure say={say} />
+        {count && !say && <span className="dock-w-label">new</span>}
       </>
     ),
   });
@@ -35,7 +36,7 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
       label: labelled("Headlines", say),
       children: (
         <>
-          <Icon name="news" size={20} />
+          <TileIcon name="news" />
           <Figure say={say} />
         </>
       ),
@@ -48,8 +49,8 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
     },
     children: (
       <>
-        <Icon name="news" size={20} />
-        <span className="dock-w-label kd-on-ink kd-on-dock-story">{first.title}</span>
+        <TileIcon name="news" />
+        <span className="dock-w-label kd-on-ink kd-on-dock-story" dir="auto">{first.title}</span>
         {say ? <Figure say={say} /> : first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
       </>
     ),
@@ -63,8 +64,9 @@ export function ReadLaterTile({ id, frame }: TileProps) {
     label: `Read later, ${count} saved`,
     children: (
       <>
-        <Icon name="bookmark" size={20} />
-        <Figure value={count} unit="saved" />
+        <TileIcon name="bookmark" />
+        <span className="dock-w-label kd-on-ink">{count}</span>
+        <span className="dock-w-label">saved</span>
       </>
     ),
   });

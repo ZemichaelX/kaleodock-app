@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import type { IconName } from "../../design/icons";
 import { Icon } from "../../design/Icon";
+import type { IconSize } from "../../design/Icon";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { AddCalendar, LinkForm } from "../NextEventWidget";
 import type { AgendaCore } from "../NextEventWidget";
@@ -47,11 +48,13 @@ export function AgendaFrame({
   core,
   now: fixed,
   icon,
+  iconSize = 16,
   label,
   name,
   children,
 }: AgendaProps & {
   icon: IconName;
+  iconSize?: IconSize;
   label: string;
   /** For Narrator. */
   name: string;
@@ -74,7 +77,7 @@ export function AgendaFrame({
     );
   }
   const head = (extra?: ReactNode) => (
-    <Head mark={<Icon name={icon} size={16} />} label={label} name={name} opens="Change the calendar link" onOpen={change}>
+    <Head mark={<Icon name={icon} size={iconSize} />} label={label} name={name} opens="Change the calendar link" onOpen={change}>
       {extra}
     </Head>
   );

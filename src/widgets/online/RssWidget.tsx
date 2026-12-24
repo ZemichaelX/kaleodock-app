@@ -115,9 +115,9 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
     >
       <span className="kd-on-new" data-on={fresh.includes(story) ? "" : undefined} />
       <span className="kd-on-row-text">
-        <span className="kd-w-label kd-on-clip kd-on-ink">{story.title}</span>
+        <span className="kd-w-label kd-on-clip kd-on-ink" dir="auto">{story.title}</span>
         <span className="kd-on-story-foot">
-          <span className="kd-w-caption kd-on-clip">{story.source}</span>
+          <span className="kd-w-caption kd-on-clip" dir="auto">{story.source}</span>
           {story.at !== null && <span className="kd-w-caption">{since(story.at, now, locales)}</span>}
         </span>
       </span>
