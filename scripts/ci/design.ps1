@@ -2899,7 +2899,20 @@ function Test-LiveScale {
     try {
         Wait-DockScale 100
         foreach ($percent in $Zoom, 100) {
+            # A panel open while the scale changes closes, so it is never
+            # left cut to the old size (KD-220).
+            $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}, ')
+            $since = Get-LogLength
+            Send-Click $c.X $c.Y
+            Wait-Until -TimeoutMs 5000 -What 'the clock panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+            Move-Pointer 0 0
+            $panel = Get-PanelHwnd
             Set-DisplayScale $percent
+            $closed = $true
+            try {
+                Wait-Until -TimeoutMs 3000 -What "the clock panel closed by the change to $percent%" -Condition { -not [KaleoCi.Native]::IsWindowVisible($panel) } | Out-Null
+            } catch { $closed = $false }
+            Assert $closed "$script:prefix the clock panel open during the change to $percent% closes"
             Wait-DockScale $percent
             $live = Get-ScaleSizes "changed to $percent% while running"
             foreach ($name in $fresh[$percent].Keys) {
