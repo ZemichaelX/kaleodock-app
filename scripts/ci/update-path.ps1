@@ -18,6 +18,7 @@
 param(
     # The older build's installer and this one's, each signed (.sig).
     [Parameter(Mandatory)] [string]$Older,
+    [Parameter(Mandatory)] [string]$OldVersion,
     [Parameter(Mandatory)] [string]$Newer,
     [Parameter(Mandatory)] [string]$Key,
     [Parameter(Mandatory)] [string]$KeyPassword,
@@ -37,9 +38,10 @@ function Get-VersionOf([string]$Installer) {
     return $Matches[1]
 }
 
-$oldVersion = Get-VersionOf $Older
+# Rehearsal: the file from the site's link, whose name has no version.
+$oldVersion = $OldVersion
 $newVersion = Get-VersionOf $Newer
-$badVersion = '99.0.0'
+$badVersion = '1.0.2'
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $folder = Join-Path $env:RUNNER_TEMP "update-$([guid]::NewGuid().ToString('N'))"
 $served = Join-Path $folder 'served'
@@ -69,13 +71,17 @@ function Stop-Server {
         Remove-Item $one.PSPath -ErrorAction SilentlyContinue
     }
 }
+# Rehearsal: a release brings its own latest.json, and GitHub names what is
+# uploaded: anything but letters, digits, dots, dashes and _ becomes a dot.
 function Publish-Update([string]$Installer) {
-    Push-Location $root
-    try {
-        node scripts/release/update-manifest.mjs $Installer https://localhost:8443
-        if ($LASTEXITCODE -ne 0) { throw "no update list for $Installer" }
-    } finally { Pop-Location }
-    Copy-Item $Installer $served
+    if (-not (Test-Path (Join-Path (Split-Path $Installer) 'latest.json'))) {
+        Push-Location $root
+        try {
+            node scripts/release/update-manifest.mjs $Installer https://localhost:8443
+            if ($LASTEXITCODE -ne 0) { throw "no update list for $Installer" }
+        } finally { Pop-Location }
+    }
+    Copy-Item $Installer (Join-Path $served ((Split-Path $Installer -Leaf) -replace '[^A-Za-z0-9._-]+', '.'))
     # Last, as a release does it.
     Copy-Item (Join-Path (Split-Path $Installer) 'latest.json') $served -Force
 }
@@ -306,7 +312,7 @@ try {
 
     Write-Host "== An update that doesn't start"
     Set-Content -Path $dockAt -Value $script:dock -NoNewline
-    $bad = Join-Path $folder "Kaleo Dock_${badVersion}_x64-setup.exe"
+    $bad = Join-Path $folder "KaleoDock_${badVersion}_x64-setup.exe"
     & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/out:$bad" "$PSScriptRoot\BadUpdate.cs"
     if ($LASTEXITCODE -ne 0) { throw 'the bad update could not be made' }
     Push-Location $root

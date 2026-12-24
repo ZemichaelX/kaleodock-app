@@ -1,0 +1,226 @@
+name: Rehearsal of launch day (never merged)
+
+# release.yml from tag to files, twice (1.0.0 and 1.0.1), with keys made for
+# this run and made-up pictures, then what a buyer does with them. Nothing is
+# published: only this run's artifacts.
+on:
+  push:
+    branches: [lane-5/launch-rehearsal]
+
+permissions:
+  contents: read
+
+jobs:
+  made-up:
+    name: Throwaway keys and a made-up pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - run: |
+          mkdir -p keys pack
+          pnpm tauri signer generate --ci -p rehearsal -w "$PWD/keys/update.key" > /dev/null
+          # The command of the site's checkout-setup.md, step 2: its PUBLIC line.
+          node -e "const k=require('crypto').generateKeyPairSync('ed25519');const p=k.publicKey.export({type:'spki',format:'der'});require('fs').writeFileSync('keys/license.pub',p.toString('base64'));require('fs').writeFileSync('keys/license.raw',p.subarray(12).toString('base64url'))"
+          pip install --quiet pillow
+          python3 rehearsal/pack.py pack
+          du -sh pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rehearsal-made-up
+          path: |
+            keys/
+            pack/
+
+  release:
+    name: release.yml, ${{ matrix.version }}
+    needs: made-up
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["1.0.0", "1.0.1"]
+    env:
+      SIGNED: false
+      RELEASE_TAG: v${{ matrix.version }}
+    steps:
+      # No caches: a release is built from nothing but its tag. The actions are
+      # pinned to commits (the ones ci.yml ran on 22 Dec), since this job holds
+      # the signing secrets.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@807c3e19403fc1e274490ad35856ac39b69c19a1 # 1.97.0
+        with:
+          toolchain: 1.97.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+        id: install
+      # --- the rehearsal's own: the tag, the keys, and what must stop it
+      - name: The version of the tag
+        run: node scripts/ci/set-version.mjs ${{ matrix.version }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: rehearsal-made-up
+          path: ${{ runner.temp }}/made-up
+      - name: With nothing set and no pack it stops, by name
+        if: ${{ matrix.version == '1.0.0' }}
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failed = 0
+          function Expect([string]$What, [string[]]$Names, [scriptblock]$Run) {
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $said = (& $Run 2>&1 | Out-String)
+            $code = $LASTEXITCODE
+            # Not as GitHub's own error lines: this is what should happen.
+            Write-Host "== $What`: ended with $code after $([int]$clock.Elapsed.TotalSeconds) s"
+            Write-Host ($said -replace '::(error|notice) title=[^:]*::', '  $1: ')
+            foreach ($name in $Names) { if ($said -notmatch [regex]::Escape($name)) { Write-Host "  FAIL it doesn't name $name"; $script:failed++ } }
+            if ($code -eq 0) { Write-Host '  FAIL it went on'; $script:failed++ }
+          }
+          Expect 'Nothing set' @('KALEO_LICENSE_PUBLIC_KEY', 'KALEO_UPDATE_URL', 'KALEO_UPDATE_PUBLIC_KEY', 'KALEO_GITHUB_CLIENT_ID', 'KALEO_NETLIFY_CLIENT_ID', 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD') { node scripts/release/check.mjs }
+          $env:RELEASE_TAG = 'v1.0.2'
+          Expect 'Another tag' @('v1.0.2', '1.0.0') { node scripts/release/check.mjs }
+          Expect 'No pack' @('wallpapers-v1', 'kaleodock-releases') { node scripts/release/wallpapers.mjs --must }
+          Write-Host "== What kaleodock.com answers for its key today"
+          try { (Invoke-WebRequest https://kaleodock.com/api/license/public-key -SkipHttpErrorCheck).Content } catch { $_.Exception.Message }
+          if ($failed) { throw "$failed not as it should be" }
+      - name: The throwaway keys and the stand-ins
+        id: keys
+        shell: pwsh
+        run: |
+          $made = "$env:RUNNER_TEMP/made-up"
+          "update=$((Get-Content "$made/keys/update.key" -Raw).Trim())" >> $env:GITHUB_OUTPUT
+          "KALEO_UPDATE_PUBLIC_KEY=$((Get-Content "$made/keys/update.key.pub" -Raw).Trim())" >> $env:GITHUB_ENV
+          "KALEO_LICENSE_PUBLIC_KEY=$((Get-Content "$made/keys/license.pub" -Raw).Trim())" >> $env:GITHUB_ENV
+          'KALEO_UPDATE_URL=https://localhost:8443/latest.json' >> $env:GITHUB_ENV
+          'KALEO_GITHUB_CLIENT_ID=rehearsal-github-id' >> $env:GITHUB_ENV
+          'KALEO_NETLIFY_CLIENT_ID=rehearsal-netlify-id' >> $env:GITHUB_ENV
+          Copy-Item "$made/pack/lists/*.json" scripts/release/wallpapers/ -Force
+          $wallpapers = Get-Content scripts/release/wallpapers.mjs -Raw
+          Set-Content scripts/release/wallpapers.mjs -NoNewline ($wallpapers -replace 'https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1', 'http://127.0.0.1:8098')
+          $check = Get-Content scripts/release/check.mjs -Raw
+          Set-Content scripts/release/check.mjs -NoNewline ($check -replace 'https://kaleodock.com/api/license/public-key', 'http://127.0.0.1:8098/public-key')
+          Start-Process node -ArgumentList 'rehearsal/stand-in.mjs', "$made/pack", (Get-Content "$made/keys/license.raw" -Raw) -WindowStyle Hidden
+          Start-Sleep 2
+          (Invoke-WebRequest http://127.0.0.1:8098/public-key).Content
+      # --- release.yml again, to its last step
+      # Both of these before anything is built, and the second also when the
+      # first found something, so one run names all that is missing.
+      - name: Everything a release needs is set, and fits
+        run: node scripts/release/check.mjs
+        env:
+          ES_USERNAME: ""
+          ES_PASSWORD: ""
+          ES_CREDENTIAL_ID: ""
+          ES_TOTP_SECRET: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.keys.outputs.update }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: rehearsal
+      - name: The owner's wallpapers (without them there is no release)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/release/wallpapers.mjs --must
+      - name: Programs (no secrets here, since build scripts run)
+        run: pnpm tauri build --no-bundle
+      - name: The app holds the keys, the address and the client IDs
+        run: node scripts/release/check.mjs --built
+      - name: SSL.com's CodeSignTool
+        continue-on-error: true # the download alone: there is no certificate to rehearse with
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'CodeSignTool.zip'
+          Invoke-WebRequest 'https://github.com/SSLcom/CodeSignTool/releases/download/v1.3.0/CodeSignTool-v1.3.0-windows.zip' -OutFile $zip
+          $sum = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($sum -ne 'E22094505DECBE622AFE5B0C27ABC618ED2BA179BD94F3450490352399D5EF2A') { throw "CodeSignTool changed: $sum" }
+          Expand-Archive $zip (Join-Path $env:RUNNER_TEMP 'codesigntool')
+      - name: Installer, signed with what the owner has set up
+        run: node scripts/release/bundle.mjs
+        env:
+          CODE_SIGN_TOOL_DIR: ${{ runner.temp }}\codesigntool
+          ES_USERNAME: ""
+          ES_PASSWORD: ""
+          ES_CREDENTIAL_ID: ""
+          ES_TOTP_SECRET: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ steps.keys.outputs.update }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: rehearsal
+      - name: The update passes the app's own check
+        if: ${{ hashFiles('release/latest.json') != '' }}
+        run: cargo test -p kaleo-core --lib -- --ignored a_built_release
+        env:
+          KALEO_RELEASE_DIR: ${{ github.workspace }}\release
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rehearsal-${{ matrix.version }}
+          path: release/
+          if-no-files-found: error
+      - name: The files, one by one
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem release | Format-Table Name, Length
+          Get-Content release/latest.json, release/SHA256SUMS.txt
+          $has = (Get-ChildItem release).Name | Sort-Object
+          $wanted = @('KaleoDock-Setup.exe', 'KaleoDock_${{ matrix.version }}_x64-setup.exe', 'KaleoDock_${{ matrix.version }}_x64-setup.exe.sig', 'latest.json', 'SHA256SUMS.txt') | Sort-Object
+          if (Compare-Object $has $wanted) { throw "the files are $($has -join ', ')" }
+          (Get-Item release/KaleoDock-Setup.exe).VersionInfo | Format-List FileVersion, ProductVersion, ProductName, CompanyName, LegalCopyright, FileDescription
+          (Get-AuthenticodeSignature release/KaleoDock-Setup.exe).Status
+
+  buyer:
+    name: Install 1.0.0, take 1.0.1, go back from one that doesn't start
+    needs: release
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/files
+      - name: As a buyer
+        shell: pwsh
+        run: |
+          $files = "$env:RUNNER_TEMP/files"
+          ./scripts/ci/update-path.ps1 -Older "$files/rehearsal-1.0.0/KaleoDock-Setup.exe" -OldVersion 1.0.0 -Newer "$files/rehearsal-1.0.1/KaleoDock_1.0.1_x64-setup.exe" -Key "$files/rehearsal-made-up/keys/update.key" -KeyPassword rehearsal -OutDir "$env:RUNNER_TEMP/buyer"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal-buyer
+          path: ${{ runner.temp }}/buyer/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }
+
+  without-webview2:
+    name: Install 1.0.0 on a PC without WebView2
+    needs: release
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: rehearsal-1.0.0
+          path: files
+      - name: Offline, then online, then taken off again
+        shell: pwsh
+        run: ./scripts/ci/installer-pages.ps1 -Installer (Resolve-Path files/KaleoDock-Setup.exe).Path -OutDir "$env:RUNNER_TEMP/pages" -WithoutWebView2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rehearsal-without-webview2
+          path: ${{ runner.temp }}/pages/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
