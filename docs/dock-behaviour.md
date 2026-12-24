@@ -328,6 +328,15 @@ Notes, row by row:
   Narrator says its new place ("Notepad, moved to position 3 of 7").
 - After the shortcut, mouse clicks behave exactly as without it: the next
   click decides from what is in front at that moment (the dock).
+- F6 in the dock takes the keyboard on to the Island, then to each desktop
+  widget as they are read (by row, from the left), and back to the dock;
+  Shift+F6 goes the other way. The Island is left out while nothing is
+  live, and a widget with windows over all of it. Nothing comes to the
+  front for it: the widgets stay under the apps. In a widget Tab goes
+  through its controls and ends at the last one, and the menu key opens
+  its menu. On the Island Enter opens the panel. Esc gives the keyboard
+  back to the window that had it. F6 is Kaleo's only while the keyboard is
+  on the dock, the Island or a widget: no other app loses the key.
 - Win+T brings the dock forward with focus on the first app, as on the
   taskbar; each Win+T after moves to the next app, round to the first.
   Win+B puts focus on the tray: the Hidden icons chevron when it shows,

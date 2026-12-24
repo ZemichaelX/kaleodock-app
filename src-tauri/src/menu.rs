@@ -92,6 +92,8 @@ struct Open {
     rect: Rect,
     /// Where it opens from, in physical pixels on the screen.
     center: (i32, i32),
+    /// Of a widget on the desktop, not of something in the dock.
+    on_desk: bool,
     radius: i32,
     scale: f64,
     look: GlassLook,
@@ -507,6 +509,7 @@ impl Menus {
         }
         // The previews or the tooltip in the window go.
         covered |= popups::claim(Role::Menu).unwrap_or(false);
+        let on_desk = matches!(anchor, Anchor::Desk { .. });
         let Some((rect, center, scale)) = placed(anchor, keyboard, &owner, &sections) else {
             popups::release(Role::Menu);
             return;
@@ -534,6 +537,7 @@ impl Menus {
             owner,
             rect,
             center,
+            on_desk,
             radius,
             scale,
             look,
@@ -657,7 +661,10 @@ impl Menus {
         };
         info!(choice, keyboard = open.keyboard, "menus: closed");
         if open.keyboard {
-            crate::shortcut::refocus_dock();
+            match open.owner {
+                Owner::Widget(id) if open.on_desk => crate::widgets::refocus(id),
+                _ => crate::shortcut::refocus_dock(),
+            }
         } else {
             crate::apps::return_keyboard();
         }
