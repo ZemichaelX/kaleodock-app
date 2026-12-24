@@ -865,6 +865,60 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  full-screen:
+    # "Steps aside in games" (docs/site-claims.md, row 67): a window that
+    # takes the whole screen gets it. A borderless one on each dock edge,
+    # with a second that comes and goes ten times, one in exclusive full
+    # screen where the runner can make it, a video in full screen in a
+    # browser, and a topmost one as a slide show is. First with the fault
+    # put back (the test build takes no notice of a full-screen app), so the
+    # check is seen to go red.
+    name: Full screen (a game, a video or a slide show gets the whole screen; catches the dock that takes no notice)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: The check sees the dock that takes no notice
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect caught
+          exit $LASTEXITCODE
+      - name: This build steps aside for every full-screen window
+        if: always()
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          pwsh -NoProfile -File ./scripts/ci/full-screen.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/full-screen" -Expect clean
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-screen
+          path: ${{ runner.temp }}/full-screen/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
   drag-soak:
     # One drag-magnify run in 20 drew the held icon 19 px behind the pointer:
     # the dock stopped drawing and logging for over 3 s mid-drag. 200 runs

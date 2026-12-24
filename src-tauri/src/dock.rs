@@ -876,6 +876,17 @@ impl DockController {
         }
     }
 
+    /// The fault put back, for CI (`fullscreen-ignored`): the dock takes
+    /// no notice of a full-screen app and stays over it.
+    #[cfg(all(windows, feature = "bench"))]
+    fn fullscreen_ignored(&mut self, open: bool) {
+        warn!(
+            open,
+            "dock: a full-screen app opened or closed, and the test build takes no notice"
+        );
+        self.keep_on_top();
+    }
+
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
@@ -903,6 +914,10 @@ impl DockController {
                     info!("dock: Windows brought its own taskbar forward; the dock stays on top");
                     self.keep_on_top();
                 }
+            }
+            #[cfg(all(windows, feature = "bench"))]
+            ShellEvent::FullscreenApp(open) if crate::bench::fullscreen_ignored() => {
+                self.fullscreen_ignored(open);
             }
             ShellEvent::FullscreenApp(open) => {
                 info!(open, "dock: a full-screen app opened or closed");
