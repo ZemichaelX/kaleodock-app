@@ -89,6 +89,8 @@ export function wifiLabel(wifi: Wifi): string {
       return "Wi-Fi, connecting";
     case "connected":
       return wifi.name ? `Wi-Fi, connected to ${wifi.name}` : "Wi-Fi, connected";
+    case "online":
+      return wifi.cellular ? "Cellular, connected" : "Internet, connected";
   }
 }
 
@@ -105,6 +107,8 @@ function wifiText(wifi: Wifi): string {
       return "Connecting";
     case "connected":
       return wifi.name || "Connected";
+    case "online":
+      return "Connected";
   }
 }
 

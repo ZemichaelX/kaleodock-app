@@ -208,7 +208,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
   // with nothing to measure.
   const wifiGlyph: IconName = !(network.kind === "wifi" && network.on)
     ? "wifi-off"
-    : wifi && wifi.state !== "wired" && wifi.state !== "off"
+    : wifi && wifi.state !== "wired" && wifi.state !== "off" && wifi.state !== "online"
       ? networkIcon(wifi)
       : "wifi";
   return (
@@ -216,6 +216,8 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
       <div className="cc-tiles">
         {network.kind === "ethernet" ? (
           <Tile glyph="router" name="Ethernet" detail={network.detail} opens onClick={settings("ethernet")} />
+        ) : network.kind === "online" ? (
+          <Tile glyph="globe" name={network.name} detail={network.detail} opens onClick={settings("network")} />
         ) : (
           <Tile
             glyph={wifiGlyph}

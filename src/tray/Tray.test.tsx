@@ -240,6 +240,8 @@ describe("tile words", () => {
     expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
     expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
     expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+    expect(wifiLabel({ state: "online", cellular: true })).toBe("Cellular, connected");
+    expect(wifiLabel({ state: "online", cellular: false })).toBe("Internet, connected");
   });
 
   it("shows the battery's and the sound's tooltips after a rest, and hides them", async () => {
@@ -285,6 +287,15 @@ describe("tile words", () => {
     expect(tile?.getAttribute("data-state")).toBe("wired");
     expect(tile?.querySelector("[data-icon=\"router\"]")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
+  });
+});
+
+describe("The network tile online another way", () => {
+  it("says so with the globe", async () => {
+    const { container } = await mounted({ ...desk, wifi: { state: "online", cellular: true } });
+    const tile = container.querySelector(".tile-wifi");
+    expect(tile?.querySelector("[data-icon=\"globe\"]")).not.toBeNull();
+    expect(tile?.textContent).toBe("Connected");
   });
 });
 

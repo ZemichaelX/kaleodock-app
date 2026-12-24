@@ -13,11 +13,12 @@ use std::ffi::c_void;
 use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
 use windows::Win32::NetworkManagement::WiFi::{
-    L2_NOTIFICATION_DATA, WLAN_INTERFACE_INFO_LIST, WLAN_NOTIFICATION_SOURCE_ACM,
-    WLAN_NOTIFICATION_SOURCE_MSM, WLAN_RADIO_STATE, WlanCloseHandle, WlanEnumInterfaces,
-    WlanFreeMemory, WlanOpenHandle, WlanQueryInterface, WlanRegisterNotification,
-    dot11_radio_state_off, wlan_intf_opcode_radio_state, wlan_notification_acm_scan_complete,
-    wlan_notification_acm_scan_fail, wlan_notification_acm_scan_list_refresh,
+    L2_NOTIFICATION_DATA, WLAN_INTERFACE_INFO, WLAN_INTERFACE_INFO_LIST,
+    WLAN_NOTIFICATION_SOURCE_ACM, WLAN_NOTIFICATION_SOURCE_MSM, WLAN_RADIO_STATE, WlanCloseHandle,
+    WlanEnumInterfaces, WlanFreeMemory, WlanOpenHandle, WlanQueryInterface,
+    WlanRegisterNotification, dot11_radio_state_off, wlan_intf_opcode_radio_state,
+    wlan_notification_acm_scan_complete, wlan_notification_acm_scan_fail,
+    wlan_notification_acm_scan_list_refresh,
 };
 
 use crate::tray::{Adapter, Wake, Wifi};
@@ -72,7 +73,8 @@ impl WifiWatch {
         })
     }
 
-    /// The first Wi-Fi adapter now. `None` when there is none.
+    /// The Wi-Fi adapter in use now, or the nearest to that. `None` when
+    /// there is none.
     pub fn wifi(&self) -> Option<Wifi> {
         let adapter = self.adapter()?;
         let network = if adapter == Adapter::State(1) {
@@ -92,18 +94,24 @@ impl WifiWatch {
         }
         // SAFETY: the service filled `list` with at least the header.
         let count = unsafe { (*list).dwNumberOfItems };
-        let first = (count > 0).then(|| {
-            // SAFETY: `count` > 0, so the first entry is there.
-            let info = unsafe { (*list).InterfaceInfo[0] };
-            (info.InterfaceGuid, info.isState.0)
-        });
+        // SAFETY: a raw pointer to the list's entries, no reference made.
+        let first = unsafe { (&raw const (*list).InterfaceInfo).cast::<WLAN_INTERFACE_INFO>() };
+        let adapters: Vec<_> = (0..usize::try_from(count).unwrap_or(0))
+            .map(|at| {
+                // SAFETY: the service filled `count` entries from `first` on.
+                let info = unsafe { &*first.add(at) };
+                (info.InterfaceGuid, info.isState.0)
+            })
+            .collect();
         // SAFETY: allocated by WlanEnumInterfaces, freed once here.
         unsafe { WlanFreeMemory(list.cast()) };
-        let (guid, state) = first?;
-        if self.radio_off(&guid) {
-            return Some(Adapter::RadioOff);
-        }
-        Some(Adapter::State(state))
+        Adapter::in_use(adapters.iter().map(|(guid, state)| {
+            if self.radio_off(guid) {
+                Adapter::RadioOff
+            } else {
+                Adapter::State(*state)
+            }
+        }))
     }
 
     fn radio_off(&self, guid: &windows::core::GUID) -> bool {
@@ -161,15 +169,7 @@ fn connected_network() -> Option<(String, u8)> {
         if profile.GetNetworkConnectivityLevel().ok()? == NetworkConnectivityLevel::None {
             return None;
         }
-        let name = profile
-            .ProfileName()
-            .map(|name| name.to_string())
-            .unwrap_or_default();
-        let bars = profile
-            .GetSignalBars()
-            .and_then(|bars| bars.Value())
-            .unwrap_or(3);
-        Some((name, bars))
+        Some(super::network::wifi_network(&profile))
     })
 }
 
