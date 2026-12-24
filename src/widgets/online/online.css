@@ -1827,7 +1827,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-minute::after {
   flex: 1 0 0;
   height: 2px;
-  background: var(--kd-accent-base);
+  background: var(--kd-accent-mark);
   content: "";
 }
 

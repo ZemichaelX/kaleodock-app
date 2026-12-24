@@ -1,11 +1,15 @@
 // Watcher for states that were hard to see: reads the rules as they are
 // in the CSS and the tokens behind them, in both tones, and fails if one
 // falls under WCAG's ratio again (3:1 for rings, marks and controls,
-// 4.5:1 for text). The Desktop scene, the one the app shows today.
+// 4.5:1 for text), in every Scene.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { tokens as design } from "../design/tokens";
 
 type Tone = "light" | "dark";
+
+const SCENES = [design.sceneDefault, ...design.scenes];
+type Scene = (typeof SCENES)[number];
 
 const tokensCss = readFileSync("src/styles/tokens.css", "utf8");
 
@@ -43,14 +47,14 @@ function blockAt(index: number): Map<string, string> {
   return found;
 }
 
-function tokens(tone: Tone): Map<string, string> {
+function tokens(tone: Tone, scene: Scene): Map<string, string> {
   const merged = rootBlocks();
   if (tone === "dark") {
     const media = tokensCss.indexOf("@media (prefers-color-scheme: dark)");
     const inner = blockAt(tokensCss.indexOf(":root", media));
     for (const [k, v] of inner) merged.set(k, v);
   }
-  for (const [k, v] of block('[data-scene="desktop"] {')) merged.set(k, v);
+  for (const [k, v] of block(`[data-scene="${scene}"] {`)) merged.set(k, v);
   return merged;
 }
 
@@ -126,7 +130,7 @@ function painted(body: string, property: string): string {
 
 const TONES: Tone[] = ["light", "dark"];
 
-describe("states stay easy to see", () => {
+describe.each(SCENES)("states stay easy to see in %s", (scene) => {
   // The ring, and what it is drawn over: the glass, or the row's own
   // highlight where the ring sits inside it (menu rows, offset -2 px).
   const rings: [string, string, string | null][] = [
@@ -140,7 +144,7 @@ describe("states stay easy to see", () => {
     it(`the keyboard ring on ${selector} is 3:1 on what it sits on`, () => {
       const token = painted(rule(file, selector), "outline");
       for (const tone of TONES) {
-        const map = tokens(tone);
+        const map = tokens(tone, scene);
         for (const surface of SURFACES[tone]) {
           const under =
             underRule === null
@@ -172,7 +176,7 @@ describe("states stay easy to see", () => {
     );
     expect(body).toMatch(/inset 0 0 0 2px var\(--kd-accent-tile\)/);
     for (const tone of TONES) {
-      const map = tokens(tone);
+      const map = tokens(tone, scene);
       const raised = resolve(map, "var(--kd-page-raised)");
       expect(
         ratio(resolve(map, "var(--kd-accent-tile)"), raised),
@@ -187,7 +191,7 @@ describe("states stay easy to see", () => {
       "box-shadow",
     );
     for (const tone of TONES) {
-      const map = tokens(tone);
+      const map = tokens(tone, scene);
       for (const surface of SURFACES[tone]) {
         expect(
           ratio(over(resolve(map, token), surface), surface),
@@ -200,7 +204,7 @@ describe("states stay easy to see", () => {
   it("the accent icon button's glyph is 3:1 on its fill", () => {
     const body = rule("src/widgets/widgets.css", ".kd-ibtn[data-accent]");
     for (const tone of TONES) {
-      const map = tokens(tone);
+      const map = tokens(tone, scene);
       for (const surface of SURFACES[tone]) {
         const fill = over(resolve(map, painted(body, "background")), surface);
         const ink = over(resolve(map, painted(body, "color")), fill);
@@ -215,7 +219,7 @@ describe("states stay easy to see", () => {
       '.kd-week-cell[data-state="gone"]',
     );
     for (const tone of TONES) {
-      const map = tokens(tone);
+      const map = tokens(tone, scene);
       for (const surface of SURFACES[tone]) {
         const fill = over(resolve(map, painted(gone, "background")), surface);
         const ink = over(resolve(map, painted(gone, "color")), fill);
@@ -234,12 +238,47 @@ describe("states stay easy to see", () => {
       "background",
     );
     for (const tone of TONES) {
-      const map = tokens(tone);
+      const map = tokens(tone, scene);
       for (const surface of SURFACES[tone]) {
         const a = over(resolve(map, off), surface);
         const b = over(resolve(map, on), surface);
         expect(ratio(a, b), tone).toBeGreaterThanOrEqual(3);
       }
     }
+  });
+});
+
+// The middle colour of the seven light wallpapers that KD-263 was measured
+// on, and what a widget's glass lays over it. A mark is told from its track,
+// or from the row that is chosen, not only from the glass.
+const WALLPAPERS: Record<string, string> = {
+  "Four petals": "#d8d0c5",
+  "Glass sunrise": "#d2d2da",
+  Focus: "#d8d3c2",
+  Chill: "#f8c193",
+  "Sea balcony": "#f0cca6",
+  Create: "#eebbbf",
+  "Sunny studio": "#fcbdb1",
+};
+
+describe.each(SCENES)("marks over a light wallpaper in %s", (scene) => {
+  const map = tokens("light", scene);
+  const get = (name: string) => resolve(map, `var(${name})`);
+  const mark = get("--kd-accent-mark");
+
+  it.each(Object.entries(WALLPAPERS))("%s", (_, wallpaper) => {
+    for (const style of ["clear", "prism", "frost", "solid"]) {
+      const glass = over(get(`--kd-glass-${style}`), resolve(map, wallpaper));
+      const track = over(get("--kd-fill-track"), glass);
+      const chosen = over(get("--kd-fill-well-strong"), glass);
+      expect(ratio(mark, glass), `${style}: a switch that is on`).toBeGreaterThanOrEqual(3);
+      expect(ratio(mark, track), `${style}: a bar on its track`).toBeGreaterThanOrEqual(3);
+      expect(ratio(mark, chosen), `${style}: the dot of a chosen row`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("can be written on, and holds the switch's knob", () => {
+    expect(ratio(get("--kd-accent-on-mark"), mark)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(get("--kd-control-knob"), mark)).toBeGreaterThanOrEqual(3);
   });
 });

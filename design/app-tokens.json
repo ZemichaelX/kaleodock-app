@@ -4,6 +4,20 @@
     "rule": "scripts/gen-tokens.mjs fails if a CSS name made from this file is also made from design/tokens.json, so the two can't hold the same value twice.",
     "from": "Moved unchanged from the hand-read design/tokens.json of 2026-12-08 when the Figma export (design-handoff r31) became the source, minus dock.navWidth.flyoutGap, which Figma now has as dock/flyout-gap."
   },
+  "marksOnLight": {
+    "_note": "What accent/mark and accent/on-mark are in the light tone, per Scene. Figma has accent/base there, which over a light wallpaper is as faint as 1.1:1 (KD-263). Each keeps its Scene's hue, dark enough for 3:1 as a bar on its track; Focus and Desktop are their accent/chip. When Figma has them, take the next export and delete this.",
+    "on": "#f4f1ea",
+    "mark": {
+      "focus": "#1b6a5d",
+      "game": "#b03214",
+      "stream": "#4b680d",
+      "chill": "#a93819",
+      "night": "#815209",
+      "code": "#5a47cc",
+      "create": "#ab2c60",
+      "desktop": "#2a5bba"
+    }
+  },
   "dock": {
     "_note": "Figma has one dock size, with variants by screen width (391:20959). Values from get_design_context on 391:20658 (Screen=1440) and 475:28875 (pill).",
     "sizes": {

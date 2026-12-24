@@ -1442,7 +1442,9 @@ Two sources, one generator (`pnpm tokens`, `scripts/gen-tokens.mjs`):
   collection, mode, text style and effect style. Replace the file with a new
   export; never edit it.
 - `design/app-tokens.json` holds only what Figma has no variable for: the
-  dock's geometry (heights, gaps, inset, radius) and motion.
+  dock's geometry (heights, gaps, inset, radius) and motion. For now also
+  `marksOnLight`, what accent/mark is in the light tone per Scene, until
+  Figma has those.
 
 A CSS name in both is an error, so a value lives in one place and the app
 can't drift from Figma. The generator writes `src/styles/tokens.css`,
