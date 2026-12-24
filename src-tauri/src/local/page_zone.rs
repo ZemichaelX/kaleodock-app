@@ -29,9 +29,10 @@ use windows::core::{HSTRING, PCSTR, s, w};
 pub fn look(window: &WebviewWindow, seen: &[(u32, i32)], put_right: bool) -> bool {
     let right = wall::agrees(seen, clock::shown);
     if !right && put_right {
-        match name(seen) {
-            Some(zone) => put(window, zone),
-            None => warn!(page = window.label(), "a page is in another zone: no name"),
+        if let Some(zone) = name(seen) {
+            put(window, zone);
+        } else {
+            warn!(page = window.label(), "a page is in another zone: no name");
         }
     }
     right
