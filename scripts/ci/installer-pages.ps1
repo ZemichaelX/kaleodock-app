@@ -287,8 +287,7 @@ $welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for y
 $banned = 'Install Location|Destination Folder|Choose Install|already installed|close all other applications|system files|uninstall before installing'
 
 # One walk. With -AsAdmin the installer has administrator rights: it must
-# then skip the warm-up and say so in install.log, so there is no
-# "Getting Kaleo Dock ready" to look at.
+# then have the warm-up run as the user, and wait for it on the same page.
 function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     $proc = if ($AsAdmin) { Start-Process -FilePath $Installer -PassThru } else { Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer)) }
     [void]$proc.Handle # so that HasExited can be read once it has gone
@@ -331,13 +330,9 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     }
     $all = $seen -join "`n"
     $skipped = Test-WarmUpSkipped (Find-InstalledDock)
-    if ($AsAdmin) {
-        Assert $skipped 'with administrator rights the warm-up is skipped, and install.log says so'
-        Assert (-not $shotTaken) "with administrator rights 'Getting Kaleo Dock ready' is not shown"
-    } else {
-        Assert $shotTaken "status line 'Getting Kaleo Dock ready' shown while it gets ready"
-        Assert (-not $skipped) 'without administrator rights the warm-up is not skipped'
-    }
+    $rights = if ($AsAdmin) { 'with' } else { 'without' }
+    Assert $shotTaken "status line 'Getting Kaleo Dock ready' shown while it gets ready"
+    Assert (-not $skipped) "$rights administrator rights the warm-up is not skipped"
     Assert ($all -notmatch $banned) 'no folder or reinstall page on the way'
     Assert ((Get-MainButton $hwnd).Text -eq 'Finish') 'moves on to Finish by itself'
 

@@ -78,26 +78,65 @@ Var KaleoTaskbarNotSeen
   Pop $1
 !macroend
 
+; Runs the warm-up as the user, for an installer that runs elevated: as the
+; last page starts the dock (nsis_tauri_utils::RunAsUser), so with no more
+; rights than Explorer has. It is not our child, so its hidden window is
+; what is waited for (`warm_up` in src-tauri/src/app.rs names it).
+; $0 is 1 once it has run, 0 if it wasn't seen within 5 s (the user can't
+; open this folder, or Explorer isn't there). The warm-up gives itself up
+; after 30 s; this wait ends after 35 s. $1 and $2 are kept as they were.
+!macro KALEO_WARM_UP_AS_USER
+  Push $1
+  Push $2
+  ; An answer the call may leave on the stack is taken off, down to this.
+  Push "kaleo-mark"
+  nsis_tauri_utils::RunAsUser "$INSTDIR\kaleo-dock.exe" "--warm-up"
+  Pop $0
+  ${If} $0 != "kaleo-mark"
+    Pop $0
+  ${EndIf}
+  StrCpy $1 0 ; 1 once it was seen
+  StrCpy $2 0 ; twentieths of a second waited
+  ${Do}
+    FindWindow $0 "" "Kaleo Dock warm-up"
+    ${If} $0 <> 0
+      StrCpy $1 1
+    ${ElseIf} $1 = 1
+    ${OrIf} $2 >= 100
+      ${ExitDo}
+    ${EndIf}
+    Sleep 50
+    IntOp $2 $2 + 1
+  ${LoopUntil} $2 >= 700
+  StrCpy $0 $1
+  Pop $2
+  Pop $1
+!macroend
+
 !macro NSIS_HOOK_POSTINSTALL
   ; Create the WebView2 profile now, in a hidden window that touches nothing
-  ; else, so the first start is as quick as every later one. It gives up by
-  ; itself after 30 s. The status line says what is happening, so the page
-  ; never looks stuck.
+  ; else, so the first start is as quick as every later one: WebView2's very
+  ; first start takes 6 to 11 s on a fresh machine, with nothing on screen.
+  ; It gives up by itself after 30 s. The status line says what is
+  ; happening, so the page never looks stuck.
   ;
-  ; Not if the installer was run as administrator: nothing of Kaleo's runs
-  ; elevated, and the profile is never made by an elevated program. The
-  ; first start warms up instead (a slower first start, once). One line in
-  ; install.log, beside the program, says so; an install that is not
-  ; elevated leaves no such file.
+  ; An installer that was run as administrator has it done as the user:
+  ; nothing of Kaleo's runs elevated, and the profile is never made by a
+  ; program with more rights than the dock will have. If that can't be, the
+  ; first start warms up instead (a slower first start, once) and one line
+  ; in install.log, beside the program, says so.
   Delete "$INSTDIR\install.log"
+  DetailPrint "$(kaleoGettingReady)"
   !insertmacro KALEO_IS_ELEVATED
   ${If} $0 = 1
-    DetailPrint "$(kaleoWarmUpSkipped)"
-    FileOpen $0 "$INSTDIR\install.log" w
-    FileWrite $0 "warm-up skipped: the installer is elevated; the first start warms up instead$\r$\n"
-    FileClose $0
+    !insertmacro KALEO_WARM_UP_AS_USER
+    ${If} $0 = 0
+      DetailPrint "$(kaleoWarmUpSkipped)"
+      FileOpen $0 "$INSTDIR\install.log" w
+      FileWrite $0 "warm-up skipped: the installer is elevated and it could not be started as the user; the first start warms up instead$\r$\n"
+      FileClose $0
+    ${EndIf}
   ${Else}
-    DetailPrint "$(kaleoGettingReady)"
     nsExec::Exec '"$INSTDIR\kaleo-dock.exe" --warm-up'
     Pop $0
   ${EndIf}
