@@ -356,6 +356,14 @@ fn in_scene(keeper: &Walls) -> Option<Trouble> {
     with_run(|run| {
         if let Ok(shown) = shown {
             ask = run.desk.picks.settings.asks_now(shown);
+            // A game that turned its Scene on hides the toast, whose time
+            // runs out behind it: that is no question asked. The next Scene
+            // asks it, and the pages have it meanwhile.
+            if ask && kaleo_core::win::cover::fullscreen_in_front() {
+                info!("wallpapers: a full-screen app is in front; the question waits");
+                run.desk.picks.settings.ask_again();
+                ask = false;
+            }
         }
         if let Ok(Shown::Asks(trouble)) = shown {
             run.asks = Some(trouble);

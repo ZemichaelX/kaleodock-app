@@ -17,6 +17,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\FullWindow.ps1"
 . "$PSScriptRoot\Toast.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
@@ -446,7 +447,7 @@ Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not 
 # then reads as a colour alone. That is no answer to the question.
 # It is also the first Scene by its key here, whose toast says how to go
 # back: both come in one.
-function Start-WithQuestion {
+function Set-FileGone {
     Set-SceneOn $null
     $now = Read-Settings
     $now.scenes.PSObject.Properties.Remove('keyHint')
@@ -460,6 +461,9 @@ function Start-WithQuestion {
     Watch-Named 'before Kaleo' 4000
     # Away from where the toast comes: the pointer on it keeps it open.
     Move-Pointer 5 5
+}
+function Start-WithQuestion {
+    Set-FileGone
     $script:QuestionRun = Start-SceneDock
     $script:QuestionAt = Get-LogLength
     Send-SceneKey $Numbers.chill
@@ -539,6 +543,31 @@ Record 'Turn these keys off leaves the question open too, over a restart' {
     Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
     Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
     Stop-Dock $script:Dock $run.Process
+}
+
+# A Scene that comes by itself while a game has the screen (KD-211): its
+# toast would run out behind the game, so the question waits for the next.
+Record 'A Scene that comes under a full-screen app does not use the question up' {
+    Set-FileGone
+    $minute = [int][math]::Floor([datetime]::Now.TimeOfDay.TotalMinutes)
+    $now = Read-Settings
+    $scenes = $now.scenes.scenes
+    $now.scenes.scenes = [pscustomobject]@{ chill = @{ quiet = $false; when = @{ kind = 'time'; from = ($minute + 1439) % 1440; to = ($minute + 60) % 1440 } } }
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $full = Start-FullWindow
+    try {
+        $at = Get-LogLength
+        $run = Start-SceneDock
+        Wait-Until -TimeoutMs 30000 -What 'the question to wait' -Condition { (Read-LogSince $at) -match 'wallpapers: a full-screen app is in front; the question waits' } | Out-Null
+        Assert (Test-FullWindowInFront $full) 'the full-screen window should keep the screen'
+        Assert ((Get-Questions $at) -eq 0) 'nothing should be asked behind it'
+    } finally { Stop-FullWindow $full }
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question with the next Scene' -Condition { (Get-Questions $at) -eq 1 } | Out-Null
+    Stop-Dock $script:Dock $run.Process
+    $now = Read-Settings
+    $now.scenes.scenes = $scenes
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 }
 
 # Uninstall deletes the logs: they are kept, and looked at, before it.
