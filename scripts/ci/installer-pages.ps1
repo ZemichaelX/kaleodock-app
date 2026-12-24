@@ -389,6 +389,7 @@ function Test-UninstallerPages {
     $controls = Get-Controls $hwnd
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
+    Assert (@($controls | Where-Object { $_.Text -match 'widgets, settings and license key stay' }).Count -eq 1) 'the page says what stays'
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
     Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
     Assert-PageColour $hwnd 'uninstall confirm'

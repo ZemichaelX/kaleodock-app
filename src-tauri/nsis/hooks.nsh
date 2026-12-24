@@ -143,6 +143,48 @@ Var KaleoTaskbarNotSeen
   ${EndIf}
 !macroend
 
+; Empties a folder but for one entry in it: push the folder, then the
+; entry's name. Nothing is moved, so an uninstall that is cut off can't lose
+; the entry. $R0 to $R3 are used.
+Function un.KaleoKeepOnly
+  Pop $R1
+  Pop $R0
+  FindFirst $R2 $R3 "$R0\*.*"
+  ${DoWhile} $R3 != ""
+    ${If} $R3 != "."
+    ${AndIf} $R3 != ".."
+    ${AndIf} $R3 != $R1
+      ${If} ${FileExists} "$R0\$R3\*.*"
+        RMDir /r "$R0\$R3"
+      ${Else}
+        Delete "$R0\$R3"
+      ${EndIf}
+    ${EndIf}
+    FindNext $R2 $R3
+  ${Loop}
+  FindClose $R2
+FunctionEnd
+
+; What the user put into widgets (notes, places, times, commands) is in the
+; web storage of the WebView2 profile, a few KB. It stays with the settings;
+; the rest of the profile, tens of MB that the next start makes again, goes.
+; A folder with nothing kept in it goes too: RMDir takes only an empty one.
+!macro KALEO_KEEP_WIDGET_CONTENTS
+  Push "$LOCALAPPDATA\KaleoDock\WebView2"
+  Push "EBWebView"
+  Call un.KaleoKeepOnly
+  Push "$LOCALAPPDATA\KaleoDock\WebView2\EBWebView"
+  Push "Default"
+  Call un.KaleoKeepOnly
+  Push "$LOCALAPPDATA\KaleoDock\WebView2\EBWebView\Default"
+  Push "Local Storage"
+  Call un.KaleoKeepOnly
+  RMDir "$LOCALAPPDATA\KaleoDock\WebView2\EBWebView\Default\Local Storage"
+  RMDir "$LOCALAPPDATA\KaleoDock\WebView2\EBWebView\Default"
+  RMDir "$LOCALAPPDATA\KaleoDock\WebView2\EBWebView"
+  RMDir "$LOCALAPPDATA\KaleoDock\WebView2"
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   ${If} $UpdateMode <> 1
     ; An update's guard (crates/core/src/update.rs) would put the programs
@@ -162,7 +204,9 @@ Var KaleoTaskbarNotSeen
   ; A real uninstall frees this PC's spot on the license, if it has a key and
   ; the PC is online. Best effort: the app gives up by itself after 4 s, and
   ; is ended after 7 s whatever it does. With no key it returns at once and
-  ; nothing goes online. An update never does this.
+  ; nothing goes online. An update never does this. The same call notes
+  ; whether "Start with Windows" was on, for a reinstall
+  ; (crates/core/src/win/autostart.rs).
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\kaleo-dock.exe"
     DetailPrint "$(kaleoLicense)"
@@ -184,10 +228,11 @@ Var KaleoTaskbarNotSeen
   ; - "Start with Windows", and Windows' own note on it if the user turned it
   ;   off in Task Manager (crates/core/src/win/autostart.rs),
   ; - the installer's note of where the app was,
-  ; - what the next start rebuilds: the WebView2 profile, the logs, a
-  ;   downloaded update and the downloaded wallpapers.
-  ; Settings and the license key stay for a reinstall, as files in
-  ; %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
+  ; - what comes back by itself: the WebView2 profile but for what the user
+  ;   put into widgets, the logs, a downloaded update and the downloaded
+  ;   wallpapers (a picked one is downloaded again when its Scene is on).
+  ; Settings, what is in the widgets and the license key stay for a
+  ; reinstall, in %LOCALAPPDATA%\KaleoDock, unless "Also remove my settings" is ticked (or
   ; /DELETEAPPDATA is passed): then the whole folder goes.
   ${If} $UpdateMode <> 1
   ${AndIf} $KaleoTaskbarNotSeen <> 1
@@ -203,7 +248,7 @@ Var KaleoTaskbarNotSeen
     ${AndIf} $KaleoTaskbarNotSeen <> 1
       RMDir /r "$LOCALAPPDATA\KaleoDock"
     ${Else}
-      RMDir /r "$LOCALAPPDATA\KaleoDock\WebView2"
+      !insertmacro KALEO_KEEP_WIDGET_CONTENTS
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
       ${If} $KaleoTaskbarNotSeen = 1

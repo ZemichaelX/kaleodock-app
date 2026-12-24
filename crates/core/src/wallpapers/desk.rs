@@ -159,10 +159,24 @@ impl Desk {
             ..
         } = self;
         picks.pick(library, scene, pick, |id| {
-            library
-                .find(id)
-                .is_some_and(|one| one.on_disk(installed, downloaded, *shape).is_some())
+            on_pc(library, id, installed, downloaded, *shape)
         });
+    }
+
+    /// `scene` is on: its pick is queued if it is no longer on the PC
+    /// ([`Picks::again`]). Whether there is something to download now.
+    pub fn again(&mut self, scene: Scene) -> bool {
+        let Self {
+            library,
+            picks,
+            installed,
+            downloaded,
+            shape,
+            ..
+        } = self;
+        picks.again(library, scene, |id| {
+            on_pc(library, id, installed, downloaded, *shape)
+        })
     }
 
     /// The user chose a folder: `scene` shows it from now on. Another
@@ -243,6 +257,12 @@ impl Desk {
     pub fn ended(&mut self, id: &str, how: Result<(), Failure>) {
         self.picks.ended(&self.library, id, how);
     }
+}
+
+fn on_pc(library: &Library, id: &str, installed: &Path, downloaded: &Path, shape: Shape) -> bool {
+    library
+        .find(id)
+        .is_some_and(|one| one.on_disk(installed, downloaded, shape).is_some())
 }
 
 /// A file in the downloads' folder under a name from the list.

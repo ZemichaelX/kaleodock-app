@@ -158,6 +158,15 @@ pub fn webview_data_dir() -> PathBuf {
     taskbar_guard::paths::data_dir().join("WebView2")
 }
 
+/// Whether a web view of ours has run on this PC since the install: the
+/// browser's own state is in its profile.
+pub fn webview_ran_before() -> bool {
+    webview_data_dir()
+        .join("EBWebView")
+        .join("Local State")
+        .exists()
+}
+
 /// `KALEO_BLUR=off`: for screenshots on a PC without a graphics card,
 /// where Windows draws the blur black (CI). The glass is kept, without
 /// Windows' blur behind the popups: over one flat colour a blur changes

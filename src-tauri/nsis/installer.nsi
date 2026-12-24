@@ -484,6 +484,8 @@ FunctionEnd
 ; Uninstaller Pages
 ; 1. Confirm uninstall page
 !include "pages\uninstall-confirm.nsh"
+; Kaleo Dock: what stays and what goes, before the click that does it
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(kaleoUninstallText)"
 ; Kaleo Dock: our page colour once the page has added its checkbox
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW un.KaleoConfirmShow
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE un.ConfirmLeave
