@@ -22,6 +22,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 Add-Type -Namespace KaleoCi -Name Apps -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool IsIconic(System.IntPtr hwnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr hwnd, int how);
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 [StructLayout(LayoutKind.Sequential)]
@@ -558,7 +559,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Kaleo Name Probe")]
 static class NameProbe {
     [System.STAThread]
-    static void Main() { Application.Run(new Form { Text = "Probe window", Width = 480, Height = 320 }); }
+    static void Main(string[] args) { Application.Run(new Form { Text = args.Length > 0 ? "" : "Probe window", Width = 480, Height = 320 }); }
 }
 "@
     & $csc /nologo /target:winexe "/out:$probeExe" /r:System.Windows.Forms.dll $probeSource | Out-Host
@@ -567,6 +568,31 @@ static class NameProbe {
     $button = Wait-AppButton '^Kaleo Name Probe, 1 window' 'the portable app in the dock, by its description' 15000
     Assert ($null -ne $button) "a portable app is named by its description ($(if ($button) { $button.Current.Name } else { (Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ' }))"
     Assert ($null -eq (Find-AppButton '^kaleoprobe3')) 'never by its file name'
+    Get-Process kaleoprobe3 -ErrorAction SilentlyContinue | Stop-Process -Force
+    Wait-Until -TimeoutMs 10000 -What 'the portable app out of the dock' -Condition { $null -eq (Find-AppButton '^Kaleo Name Probe') } | Out-Null
+
+    # KD-171: a window without a title. The taskbar shows it, so the dock
+    # does, by its app's name; minimised, a click brings it back.
+    $bare = Start-Process $probeExe -ArgumentList 'untitled' -PassThru
+    $button = Wait-AppButton '^Kaleo Name Probe, 1 window' 'a window without a title in the dock' 15000
+    Assert ($null -ne $button) "a window without a title shows in the dock ($(if ($button) { $button.Current.Name } else { (Get-AppButtons | ForEach-Object { $_.Current.Name }) -join ' | ' }))"
+    if ($button) {
+        $bare.Refresh()
+        $bareHwnd = $bare.MainWindowHandle
+        Assert ($bareHwnd -ne [IntPtr]::Zero -and $bare.MainWindowTitle -eq '') 'it really has no title'
+        [void][KaleoCi.Apps]::ShowWindow($bareHwnd, 6)
+        Wait-Until -TimeoutMs 5000 -What 'the window minimised' -Condition { [KaleoCi.Apps]::IsIconic($bareHwnd) } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $button = Wait-AppButton '^Kaleo Name Probe, 1 window' 'it stays in the dock while minimised'
+        Assert ($null -ne $button) 'minimised, it stays in the dock'
+        if ($button) {
+            Click-Button $button
+            $back = $false
+            try { Wait-Until -TimeoutMs 5000 -What 'the window back' -Condition { -not [KaleoCi.Apps]::IsIconic($bareHwnd) } | Out-Null; $back = $true } catch {}
+            Assert $back 'a click brings it back'
+        }
+        Save-Dock '5-untitled-window'
+    }
     Get-Process kaleoprobe3 -ErrorAction SilentlyContinue | Stop-Process -Force
 
     # Previews with 1, 3 and 9 windows, over a bright and a dark window.
