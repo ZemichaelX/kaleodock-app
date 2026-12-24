@@ -126,6 +126,14 @@ impl Timetable {
             self.misses = 0;
         }
     }
+
+    /// What was read no longer fits (the PC is in another time zone): it is
+    /// read again now. One that waits after a failure waits on.
+    pub fn read_again(&mut self) {
+        if self.health == Health::Good {
+            self.next_ms = 0;
+        }
+    }
 }
 
 #[cfg(test)]

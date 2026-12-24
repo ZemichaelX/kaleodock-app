@@ -33,17 +33,28 @@ pub struct Civil {
     pub second: u8,
 }
 
+impl Civil {
+    /// It as [`crate::wall`] has a local time.
+    #[must_use]
+    pub fn wall(self) -> i64 {
+        civil_secs(self) * 1000
+    }
+}
+
 /// Turns a wall-clock time in a named zone into UTC. `tzid` is None for floating times and all-day dates, which mean the PC's own zone.
 pub trait Zones {
     /// ms since 1970 UTC, or None when the zone is unknown.
     fn to_utc_ms(&self, tzid: Option<&str>, local: Civil) -> Option<i64>;
 }
 
+/// What an event without a title goes by, wherever it is shown.
+pub const NO_TITLE: &str = "No title";
+
 /// One occurrence of an event.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Event {
     pub uid: String,
-    /// SUMMARY, unescaped; "" if missing.
+    /// SUMMARY, unescaped; [`NO_TITLE`] if it has none.
     pub title: String,
     /// ms since 1970 UTC.
     pub start_ms: i64,
@@ -1163,7 +1174,9 @@ fn make_event(
     };
     Event {
         uid: raw.uid.clone(),
-        title: inherit(raw.summary.as_ref(), |m| m.summary.as_ref()).unwrap_or_default(),
+        title: inherit(raw.summary.as_ref(), |m| m.summary.as_ref())
+            .filter(|title| !title.trim().is_empty())
+            .unwrap_or_else(|| NO_TITLE.to_owned()),
         start_ms,
         end_ms,
         all_day,
@@ -1481,6 +1494,24 @@ mod tests {
 
     fn starts(calendar: &Calendar) -> Vec<i64> {
         calendar.events.iter().map(|event| event.start_ms).collect()
+    }
+
+    /// KD-170: only a time was left of it.
+    #[test]
+    fn an_event_without_a_title_says_so() -> TestResult {
+        for summary in ["DESCRIPTION:x", "SUMMARY:", "SUMMARY:   "] {
+            let lines = [
+                "BEGIN:VEVENT",
+                "UID:a",
+                "DTSTART:20261224T120000Z",
+                summary,
+                "END:VEVENT",
+            ];
+            let calendar = window(&lines, utc(2026, 12, 1, 0, 0), utc(2027, 1, 1, 0, 0))?;
+            let at = utc(2026, 12, 24, 12, 0);
+            assert_eq!(titled(&calendar), [(at, "No title")], "{summary}");
+        }
+        Ok(())
     }
 
     fn titled(calendar: &Calendar) -> Vec<(i64, &str)> {

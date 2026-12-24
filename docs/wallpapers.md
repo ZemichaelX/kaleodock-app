@@ -111,13 +111,19 @@ for the user's.
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- A small picture of all 76 for the list in Settings, 0.9 MB together.
+- A small picture of all 73 for the list in Settings, 0.9 MB together.
 - The pack's `manifest.json`: each wallpaper's id, Scene, tone, file names,
   sizes in bytes and SHA-256. It is part of the build, so a downloaded file
   is checked against a hash the installer brought, never one the server
   sends.
 
 The eight are the 16:9 JPEGs, 10.7 MB.
+
+The owner took the set "Windows classics" (Glass petals, Glass petals light,
+Blue window) out on 24 Dec 2026, before anything was uploaded: too close to
+Microsoft's own. A wallpaper that has left the list and is still in someone's
+settings gives way to the Desktop's Four petals or the Scene's own 01. Nothing
+downloads, and what is on the screen stays until they pick another.
 
 ## Where a build gets them
 
@@ -156,14 +162,17 @@ one release of their own, separate from the installer's releases:
 
 - A wallpaper downloads when the user picks it, and only that one. Opening
   the page or a set downloads nothing: the small pictures are on the PC.
+- One the user picked and that is gone from the PC, as after an uninstall
+  and a new install, downloads again when its Scene is on: one try each time
+  the app starts. The Scene's 01 shows until then.
 - It shows a progress ring meanwhile, and the Scene keeps what it had until
   it lands.
 - Files go to `%LOCALAPPDATA%\KaleoDock\wallpapers\<file>`. Uninstall
   removes the folder.
 - A file whose size or SHA-256 doesn't match is deleted and not shown: it
   is checked as it lands, and again each time before it is set. The page
-  then has it as not downloaded, and a click downloads it again. Kaleo
-  checks and deletes only in that folder, never in the user's.
+  then has it as not downloaded, and it downloads again as above, or with a
+  click. Kaleo checks and deletes only in that folder, never in the user's.
 
 ## Privacy
 

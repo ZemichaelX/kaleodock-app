@@ -1,0 +1,120 @@
+// What the checks of the app's looks share: the faces the tests draw, and a
+// browser to draw them again in (readable.mjs, orders.mjs).
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
+
+/**
+ * `waited`, or an error that names `what` never came. Each wait on another
+ * program goes through here: without a limit, one that is stuck looks like
+ * one that is slow until CI's own limit ends the job without a word.
+ */
+export async function within(seconds, what, waited) {
+  let timer;
+  const late = new Promise((_, fail) => {
+    timer = setTimeout(() => fail(new Error(`${what} didn't come in ${seconds} s`)), seconds * 1000);
+  });
+  try {
+    return await Promise.race([waited, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** The tests take a minute or two, a page's answer a few seconds at most. */
+const TESTS = 600;
+const ANSWER = 120;
+const START = 60;
+
+/** Every face the tests draw, as a line each. What else is being measured goes on meanwhile. */
+export async function drawn(folder) {
+  const out = mkdtempSync(join(folder, "states-"));
+  const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
+  try {
+    // In one time zone, so a time is as wide on every computer.
+    await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26, timeout: TESTS * 1000, killSignal: "SIGKILL" });
+  } catch ({ stdout, stderr, message, killed }) {
+    // Which test it was, and why, is in what goes to stderr.
+    const said = [stdout, stderr].filter(Boolean).join("\n") || message;
+    if (killed) throw new Error(`the widgets' tests didn't end in ${TESTS} s, so their faces aren't here:\n${said}`);
+    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${said}`);
+  }
+  return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
+}
+
+/** A browser page, over Chrome's own protocol. */
+export async function browser(folder) {
+  const found = [process.env.CHROME, "/opt/pw-browsers/chromium", "/usr/bin/google-chrome", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find((path) => path && existsSync(path));
+  if (!found) throw new Error("no Chrome or Edge was found: say where with CHROME");
+  const chrome = spawn(found, ["--headless=new", "--no-sandbox", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-sync", "--remote-debugging-port=0", `--user-data-dir=${join(folder, "chrome")}`, "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });
+  let said = "";
+  const listening = new Promise((done, fail) => {
+    chrome.stderr.on("data", (part) => {
+      said += part;
+      const at = /DevTools listening on ws:\/\/([^/]+)\//.exec(said);
+      if (at) done(at[1]);
+    });
+    chrome.once("exit", () => fail(new Error(`the browser ended: ${said}`)));
+  });
+  const ended = new Promise((done) => chrome.once("exit", done));
+  const close = async () => {
+    chrome.kill();
+    // One that is stuck doesn't end when asked to.
+    const force = setTimeout(() => chrome.kill("SIGKILL"), 5000);
+    await ended;
+    clearTimeout(force);
+  };
+  const address = await within(START, "the browser's address", listening).catch(async (error) => {
+    await close();
+    throw error;
+  });
+  /** A page at `url`, ready once `until` holds in it; `first` runs before its own scripts, and `forced` is Windows' high contrast. */
+  const open = async (url, until, { first = "", forced = false } = {}) => {
+    const { webSocketDebuggerUrl } = await within(START, "a new page of the browser", fetch(`http://${address}/json/new?about:blank`, { method: "PUT" }).then((answer) => answer.json()));
+    const socket = new WebSocket(webSocketDebuggerUrl);
+    await within(START, "the line to a page", new Promise((done, fail) => { socket.onopen = done; socket.onerror = () => fail(new Error("a page of the browser can't be reached")); }));
+    const waits = new Map();
+    let turn = 0;
+    // A page that is gone answers nothing any more: what waits for it hears so.
+    let gone = null;
+    const lost = (why) => {
+      gone ??= `the page ${url} ${why}`;
+      for (const answer of waits.values()) answer({ error: { message: gone } });
+      waits.clear();
+    };
+    socket.onclose = () => lost("closed before it answered");
+    socket.onmessage = ({ data }) => {
+      const { id, method, result, error } = JSON.parse(data);
+      if (method === "Inspector.targetCrashed") lost("crashed (out of memory, or of /dev/shm)");
+      if (id) waits.get(id)?.({ result, error });
+      waits.delete(id);
+    };
+    const send = (method, params) => {
+      const answer = new Promise((done, fail) => {
+        if (gone) return fail(new Error(gone));
+        waits.set(++turn, ({ result, error }) => (error ? fail(new Error(error.message)) : done(result)));
+        socket.send(JSON.stringify({ id: turn, method, params }));
+      });
+      return within(ANSWER, `an answer of ${url} to ${method} ${(params.expression ?? "").slice(0, 60)}`, answer);
+    };
+    const run = async (expression) => {
+      const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+      if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+      return result.value;
+    };
+    await send("Inspector.enable", {});
+    await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 2400, deviceScaleFactor: 1, mobile: false });
+    if (forced) await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+    if (first) {
+      await send("Page.enable", {});
+      await send("Page.addScriptToEvaluateOnNewDocument", { source: first });
+    }
+    await send("Page.navigate", { url });
+    const ready = await run(`new Promise((done) => { const end = performance.now() + ${START * 1000}; const wait = () => (${until} ? Promise.all([...document.fonts].map((font) => font.load())).then(() => done("")) : performance.now() > end ? done(document.readyState) : setTimeout(wait, 50)); wait(); })`);
+    if (ready) throw new Error(`${url} didn't get to ${until} in ${START} s; the page itself is ${ready}`);
+    return run;
+  };
+  // Its helpers let go of the folder a moment after it.
+  return { open, close };
+}

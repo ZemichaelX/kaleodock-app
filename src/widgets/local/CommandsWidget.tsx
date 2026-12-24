@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
 import type { LocalCore } from "./core";
 import type { Command, CommandCore, CommandKey } from "./commands";
-import { ALL_COMMANDS, MOST, commandLabel, commandOf, commandStore, findCommands, useCommands } from "./commands";
+import { NO_MIC, ALL_COMMANDS, MOST, commandLabel, commandOf, commandStore, findCommands, useCommands } from "./commands";
 import { Glyph } from "./Glyph";
 import { ChipButton, Head, TextButton } from "./parts";
 import { useStore } from "./store";
@@ -39,7 +39,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
     return (
       <div className="kl" data-size={size}>
         <Ticks
-          icon="grid"
+          icon="apps"
           title={size === "S" ? "Choose" : "Choose commands"}
           rows={ALL_COMMANDS.map(({ key, name, icon }) => ({ key, name, on: picked.includes(key), full: picked.length >= MOST, picture: <Glyph name={icon} /> }))}
           empty=""
@@ -61,7 +61,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   const tile = (command: Command) => {
     const now = state(command.key);
     const label = commandLabel(command, now);
-    const name = now.asks ? "Empty the Recycle Bin for good? Press again" : now.said ? `${command.name}. ${now.said}` : command.name;
+    const name = now.missing ? NO_MIC.words : now.asks ? "Empty the Recycle Bin for good? Press again" : now.said ? `${command.name}. ${now.said}` : command.name;
     return (
       <button
         key={command.key}
@@ -69,8 +69,9 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
         className="kl-plain kl-launch"
         aria-label={name}
         aria-pressed={now.on || undefined}
-        title={now.asks ? "Press again to empty the Recycle Bin for good" : `${command.name}. ${command.words}`}
+        title={now.missing ? NO_MIC.words : now.asks ? "Press again to empty the Recycle Bin for good" : `${command.name}. ${command.words}`}
         data-asks={now.asks ? "" : undefined}
+        disabled={now.missing}
         onClick={() => {
           void press(command.key);
         }}
@@ -92,7 +93,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   if (size !== "L") {
     return (
       <div className="kl" data-size={size}>
-        <Head icon="grid" title="Commands">
+        <Head icon="apps" title="Commands">
           <ChipButton icon="add" label="Choose commands" onClick={choose} />
         </Head>
         {grid}
@@ -102,7 +103,7 @@ export function CommandsWidget({ id, size, core, picked: fixed, said, choosing: 
   const [first] = shown;
   return (
     <div className="kl kl-launcher-l" data-size="L">
-      <Head icon="grid" title="Commands" />
+      <Head icon="apps" title="Commands" />
       <div className="kl-finder">
         <label className="kl-search kl-find">
           <Glyph name="search" />

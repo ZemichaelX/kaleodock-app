@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Picker } from "./Picker";
 import type { Choice } from "./Picker";
+import { letters } from "./figure";
 import { bestHour, daytime } from "./overlap";
 import { Chip, Head, TextButton, Time, Well } from "./parts";
 import { MOST_ZONES, zonesStore } from "./places";
@@ -10,7 +11,8 @@ import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { HOUR, midnight, spanText, timeParts, timeText } from "./when";
 import type { ZonePlace } from "./zones";
-import { aheadText, homePlace, homeZone, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
+import { aheadText, homePlace, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
+import { homeZone } from "../../zone/dates";
 
 interface TimeZonesWidgetProps {
   id: number;
@@ -138,7 +140,7 @@ export function TimeZonesWidget({ id, size, calendar, takeKeyboard, places: fixe
 
   if (size === "M") {
     return (
-      <div className="kl kl-zones-m" data-size="M" data-half={hour12 ? "" : undefined}>
+      <div className="kl kl-zones-m" data-size="M" data-half={hour12 ? (letters(at(home.zone)) > 8 ? "wide" : "") : undefined}>
         <Head icon="globe" title="Time zones">
           {best && best.zones.length > 1 ? <Chip icon="clock">{callNow ? "Good to call now" : `Good to call ${timeText(calendar, best.at)}`}</Chip> : null}
         </Head>
@@ -185,7 +187,7 @@ export function TimeZonesWidget({ id, size, calendar, takeKeyboard, places: fixe
         {add}
         <Well className="kl-overlap">
           <span className="kd-w-caption">Best overlap</span>
-          <span className="kd-w-title kl-cut">
+          <span className="kd-w-title">
             {best && best.zones.length > 1
               ? `${callNow ? "Now" : weekdayFormatter(locale, home.zone)(best.at)} ${rows
                   .filter((place) => best.zones.includes(place.zone))

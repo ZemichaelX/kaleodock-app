@@ -1,6 +1,7 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
+import { Guard } from "../fault/Guard";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
 import { sparkline } from "../widgets/CpuWidget";
@@ -29,9 +30,11 @@ import { useReading } from "../widgets/useReading";
 
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
 const either = (a: boolean, b: boolean): boolean => a || b;
-import { degrees, current, loadPlace, sky } from "../widgets/weather";
+import { degrees, current, sky } from "../widgets/weather";
 import { LocalTile, isLocal } from "../widgets/local/dock";
+import { nameOf } from "../widgets/names";
 import { isOnline } from "../widgets/online/kinds";
+import { NO_PLACE, usePlace } from "../widgets/online/usePlace";
 import { MoreWidgets } from "./MoreWidgets";
 import { Fit, Small } from "./Small";
 import { anchorOf } from "./anchor";
@@ -215,7 +218,7 @@ function CpuTile({ id, core }: KindProps) {
   const { line } = sparkline(view?.history ?? [], 16);
   return (
     <Tile id={id} core={core} label={view ? `CPU ${percent}%` : "CPU"}>
-      <Icon name="cpu" />
+      <Icon name="cpu" className="dock-w-icon" />
       <Figure value={percent} unit={view ? "%" : undefined} />
       <svg
         className="dock-w-spark"
@@ -240,7 +243,7 @@ function MemoryTile({ id, core }: KindProps) {
       core={core}
       label={view ? `Memory ${percent}% in use` : "Memory"}
     >
-      <Icon name="memory" />
+      <Icon name="memory" className="dock-w-icon" />
       <Figure value={percent} unit={view ? "%" : undefined} />
       <span className="dock-w-label">RAM</span>
     </Tile>
@@ -326,10 +329,10 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
 }
 
 function WeatherTile({ id, core, now: fixedNow }: KindProps) {
-  const place = useMemo(() => loadPlace(id), [id]);
+  const [place] = usePlace(id, core.local.searchCities);
   const reading = useWeather(core.weather, place);
   const now = useMinute(fixedNow);
-  const say = told(reading, now);
+  const say = place === null ? NO_PLACE : told(reading, now);
   const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const look = hour ? sky(hour.symbol) : null;
@@ -342,15 +345,17 @@ function WeatherTile({ id, core, now: fixedNow }: KindProps) {
       id={id}
       core={core}
       label={labelled(
-        hour && look
-          ? `${place.name} ${shown}, ${look.words}`
-          : `Weather in ${place.name}`,
+        !place
+          ? "Weather"
+          : hour && look
+            ? `${place.name} ${shown}, ${look.words}`
+            : `Weather in ${place.name}`,
         say,
       )}
     >
       <Icon name={look?.icon ?? "cloud"} />
       {shown && <Figure value={shown.replace("°", "")} unit="°" />}
-      {!shown && say && <Small forms={[say.short]} />}
+      {!shown && say && <Small forms={[say.short, say.small ?? say.short]} />}
       {say && <span className="dock-w-label">{say.short}</span>}
     </Tile>
   );
@@ -377,10 +382,10 @@ function NowPlayingTile({ id, core }: KindProps) {
         <Icon name="music" />
       )}
       <span className="dock-w-track">
-        <span className="dock-w-title">
+        <span className="dock-w-title" dir="auto">
           {view ? view.title : "Nothing playing"}
         </span>
-        {view?.artist && <span className="dock-w-artist">{view.artist}</span>}
+        {view?.artist && <span className="dock-w-artist" dir="auto">{view.artist}</span>}
       </span>
       {!(view && canToggle) && <Small forms={view ? [view.title, "Music"] : ["Music"]} />}
       {view && canToggle && (
@@ -545,7 +550,19 @@ export function DockWidgets({
     <Side value={side}>
       <div className="dock-widgets" role="group" aria-label="Widgets">
         {tiles.map((widget) => (
-          <KindTile key={widget.id} widget={widget} calendar={view.calendar} core={core} now={now} />
+          <Guard
+            key={widget.id}
+            what={`${widget.kind} tile`}
+            again={view}
+            instead={(retry) => (
+              <Tile id={widget.id} core={core} label={`${nameOf(widget.kind)} couldn’t be shown. Try again`} onPress={retry}>
+                <Icon name="alert-triangle" />
+                <span className="dock-w-label">Try again</span>
+              </Tile>
+            )}
+          >
+            <KindTile widget={widget} calendar={view.calendar} core={core} now={now} />
+          </Guard>
         ))}
         <MoreWidgets widgets={hidden} core={core} />
       </div>

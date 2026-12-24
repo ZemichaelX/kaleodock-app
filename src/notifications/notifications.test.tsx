@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
-import { clockOf, missedLines, Toast, TOAST_MS } from "./Toast";
+import { missedLines, Toast, TOAST_MS } from "./Toast";
 import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
 import type { ListView, Note } from "./types";
 
@@ -58,12 +58,12 @@ describe("the notification list", () => {
     );
     const toggle = screen.getByRole("switch", { name: "Do not disturb" });
     expect(toggle.getAttribute("aria-checked")).toBe("false");
-    expect(screen.queryByText(/wait here without a toast/)).toBeNull();
+    expect(screen.queryByText(/wait here and don’t pop up/)).toBeNull();
     fireEvent.click(toggle);
     expect(off.setQuiet).toHaveBeenCalledWith(true);
     rerender(<NotificationList view={{ access: "allowed", quiet: true, groups: GROUPS }} actions={off} />);
     expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
-    expect(screen.getByText("Quiet for now. New ones wait here without a toast.")).toBeTruthy();
+    expect(screen.getByText("Quiet for now. New ones wait here and don’t pop up.")).toBeTruthy();
     fireEvent.click(screen.getByRole("switch"));
     expect(off.setQuiet).toHaveBeenLastCalledWith(false);
   });
@@ -280,6 +280,8 @@ describe("Kaleo's toast", () => {
     ],
     stays: false,
     rows: [],
+    locale: "en-GB",
+    hour12: false,
   };
   /** An alarm that rings: set for half past seven, local time. */
   const ALARM: Note = {
@@ -294,6 +296,8 @@ describe("Kaleo's toast", () => {
     ],
     stays: true,
     rows: [],
+    locale: "en-GB",
+    hour12: false,
   };
   const told = () => ({ act: vi.fn(), dismiss: vi.fn(), done: vi.fn() });
 
@@ -382,7 +386,7 @@ describe("Kaleo's toast", () => {
     expect(within(toast).getByText("Alarm")).toBeTruthy();
     expect(within(toast).getByText("Ringing")).toBeTruthy();
     expect(within(toast).getByText("Stand-up")).toBeTruthy();
-    expect(within(toast).getByText(`Set for ${clockOf(ALARM.atMs)}.`)).toBeTruthy();
+    expect(within(toast).getByText("Set for 07:30.")).toBeTruthy();
     // Its time never runs out, and the pointer on it changes nothing.
     act(() => {
       vi.advanceTimersByTime(10 * TOAST_MS);
@@ -402,6 +406,26 @@ describe("Kaleo's toast", () => {
     expect(calls.dismiss).not.toHaveBeenCalled();
   });
 
+  // KD-173: Windows' regional format, not the language of the page.
+  it.each([
+    ["en-US", true, "7:30 AM", "4:05 PM"],
+    ["en-US", false, "07:30", "16:05"],
+    ["de-DE", false, "07:30", "16:05"],
+    ["en-GB", true, "7:30 am", "4:05 pm"],
+    ["da-DK", false, "07.30", "16.05"],
+  ])("writes times as the clock tile does in %s (12 hours: %s)", (locale, hour12, morning, afternoon) => {
+    const region = { locale, hour12 };
+    const plain = (text: string | null | undefined) => text?.replace(/\s/g, " ");
+    const { container } = render(<Toast note={{ ...ALARM, ...region }} actions={told()} />);
+    expect(plain(container.querySelector(".note-body")?.textContent)).toBe(`Set for ${morning}.`);
+    const at = (hour: number, minute: number) => new Date(2026, 11, 22, hour, minute).getTime();
+    const rows = [
+      { label: "Stand-up", atMs: at(7, 30) },
+      { label: "", atMs: at(16, 5) },
+    ];
+    expect(missedLines(rows, region).map(plain)).toEqual([`Stand-up, ${morning}`, `Alarm, ${afternoon}`]);
+  });
+
   it("missed alarms are one toast that lists them, with one Dismiss for all", () => {
     const calls = told();
     const at = (hour: number, minute: number) => new Date(2026, 11, 22, hour, minute).getTime();
@@ -417,13 +441,15 @@ describe("Kaleo's toast", () => {
         { label: "Stand-up", atMs: at(7, 30) },
         { label: "", atMs: at(8, 15) },
       ],
+      locale: "en-GB",
+      hour12: false,
     };
     render(<Toast note={missed} actions={calls} />);
     // Told when the reader is next idle: nothing rings.
     const toast = screen.getByRole("status");
     expect(within(toast).getByText("2 missed alarms")).toBeTruthy();
-    expect(within(toast).getByText(`Stand-up, ${clockOf(at(7, 30))}`)).toBeTruthy();
-    expect(within(toast).getByText(`Alarm, ${clockOf(at(8, 15))}`)).toBeTruthy();
+    expect(within(toast).getByText("Stand-up, 07:30")).toBeTruthy();
+    expect(within(toast).getByText("Alarm, 08:15")).toBeTruthy();
     expect(within(toast).queryByText("Ringing")).toBeNull();
     // It stays: no time, no close.
     act(() => {
@@ -435,11 +461,11 @@ describe("Kaleo's toast", () => {
     fireEvent.click(within(toast).getByRole("button", { name: "Dismiss" }));
     expect(calls.dismiss).toHaveBeenCalledWith(12);
     // One alarm reads as a sentence; more than four are counted.
-    expect(missedLines([{ label: "Tea", atMs: at(16, 20) }])).toEqual([`Tea, set for ${clockOf(at(16, 20))}.`]);
-    expect(missedLines([{ label: "", atMs: at(16, 20) }])).toEqual([`Set for ${clockOf(at(16, 20))}.`]);
+    expect(missedLines([{ label: "Tea", atMs: at(16, 20) }], missed)).toEqual(["Tea, set for 16:20."]);
+    expect(missedLines([{ label: "", atMs: at(16, 20) }], missed)).toEqual(["Set for 16:20."]);
     const six = Array.from({ length: 6 }, (_, each) => ({ label: `A${String(each)}`, atMs: at(9, each) }));
-    expect(missedLines(six)).toHaveLength(5);
-    expect(missedLines(six).at(-1)).toBe("and 2 more");
+    expect(missedLines(six, missed)).toHaveLength(5);
+    expect(missedLines(six, missed).at(-1)).toBe("and 2 more");
   });
 
   describe("in its window", () => {

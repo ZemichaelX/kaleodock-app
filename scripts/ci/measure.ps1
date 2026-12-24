@@ -141,6 +141,7 @@ $MemoryBudgetMB = 150
 # reading is taken (after start).
 function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
+    $offset = Get-LogLength
     $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
@@ -162,6 +163,16 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
         $after = if ($EndSeconds % 60) { "$EndSeconds s" } else { "$($EndSeconds / 60) minutes" }
         $samples += Get-MemorySample "$($Prefix)$after after start, used then idle" $run.Process.Id $clock.Elapsed.TotalSeconds
+        if ($Bench -match 'memory-parts') {
+            # What our own process's part is made of, read at 130 s, after the
+            # sample above. Reported, not judged.
+            $parts = ''
+            for ($i = 0; -not $parts -and $i -lt 25; $i++) {
+                Start-Sleep -Seconds 1
+                $parts = [regex]::Match((Read-LogSince $offset), 'bench: memory parts.*').Value
+            }
+            Write-Host "KALEO_MEMORY_PARTS $($Prefix)$parts"
+        }
         return $samples
     } finally {
         Stop-Dock $Exe $run.Process
@@ -235,7 +246,8 @@ $all = @(
 # L, and Week number at S and M (its L costs nothing more and leaves room
 # for CPU L), Battery at M (the runner has none, so it reads and says
 # so), Keep awake, Recycle Bin, Now playing, Focus timer and Weather at M
-# (Weather reads MET Norway) and Stopwatch at S, 21 in all, from a saved
+# (Weather reads MET Norway for the city the PC's time zone is named after;
+# the runner's own, UTC, names none and would ask nobody) and Stopwatch at S, 21 in all, from a saved
 # layout, with Focus timer, Now playing, Weather and CPU pinned to the dock
 # too. Once in view, where the clock
 # ticks every second and Memory, CPU and Battery read every two, and once
@@ -245,7 +257,10 @@ $all = @(
 # idle CPU either way.
 $widgetsFile = Join-Path $script:DataDir 'settings.json'
 $widgetsWere = Get-Content $widgetsFile -Raw
+$zoneWas = "$(tzutil /g)".Trim()
 try {
+    tzutil /s 'Eastern Standard Time'
+    if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
     $settings = $widgetsWere | ConvertFrom-Json
     $layout = [pscustomobject]@{
         items = @(
@@ -305,6 +320,7 @@ try {
     $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
     }
 } finally {
+    tzutil /s $zoneWas
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
 $all += $widgetRows + $splitRows
@@ -371,7 +387,7 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the reading is
 # the one that tracks what the popups, pages and renderers cost, so it is
 # the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit' 'Kept at Normal: ' 120)
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120)
 $memory += $normal
 $memory += $inUseMemory
 

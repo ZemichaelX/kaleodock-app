@@ -1,6 +1,8 @@
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { apart } from "../apart";
 import type { LocalCore, Repo } from "./core";
 import { agoText, dayOrTime } from "./files";
+import { fitted } from "./figure";
 import { apartText, changedText, fromText, repoStore, useRepo } from "./git";
 import { Glyph } from "./Glyph";
 import { Chip, GlyphButton, Head, TextButton, Trio, Well } from "./parts";
@@ -70,7 +72,7 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
   }
 
   const { branch, last } = repo;
-  const apart = repo.loose ? "Not on a branch" : apartText(repo);
+  const away = repo.loose ? "Not on a branch" : apartText(repo);
   const { ahead, behind } = repo.apart ?? { ahead: 0, behind: 0 };
   const changed = changedText(repo);
 
@@ -89,7 +91,7 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
               </Chip>
             ) : null}
             {behind > 0 ? <Chip>{`${String(behind)} behind`}</Chip> : null}
-            {ahead + behind > 0 || apart === null ? null : <Chip>{apart}</Chip>}
+            {ahead + behind > 0 || away === null ? null : <Chip>{away}</Chip>}
           </span>
         </span>
         <span className="kl-foot kl-git-foot">
@@ -107,6 +109,9 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
       { word: "Behind", figure: repo.apart ? String(repo.apart.behind) : "–" },
       { word: "Last commit", figure: last ? dayOrTime(calendar, last.at, now) : "None" },
     ];
+    // The day takes what it needs, and leaves the others room for four digits.
+    const [ahead = "", behind = "", when = ""] = facts.map(({ figure }) => figure);
+    const fits = fitted(when, 120, "s") !== null && Math.max(ahead.length, behind.length) <= 4;
     return (
       <div className="kl kl-git-m" data-size="M">
         <span className="kl-head">
@@ -116,13 +121,16 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
         <span className={`${branch.length > 16 ? "kd-w-display-m" : "kd-w-display-l"} kl-git-line`} title={branch}>
           {branch}
         </span>
-        <Trio look="title" above items={facts} />
+        <Trio look={fits ? "display-s" : "title"} above items={facts} />
       </div>
     );
   }
 
   const rows = repo.files.slice(0, ROWS);
   const more = (repo.changed ?? 0) - rows.length;
+  const from = fromText(repo);
+  // The figures stay when the other branch has a long name.
+  const comma = from.includes(", ") ? from.indexOf(", ") : from.length;
   return (
     <div className="kl kl-git-l" data-size="L">
       <span className="kl-head">
@@ -140,7 +148,10 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
         <span className={`${branch.length > 13 ? "kd-w-display-m" : "kd-w-display-xl"} kl-git-line`} title={branch}>
           {branch}
         </span>
-        <span className="kd-w-label">{fromText(repo)}</span>
+        <span className="kd-w-label kl-ago" title={from}>
+          <span className="kl-cut">{from.slice(0, comma)}</span>
+          <span>{from.slice(comma)}</span>
+        </span>
       </span>
       {repo.changed === null ? (
         <span className="kd-w-label kl-say">This folder is too big to look for changes in.</span>
@@ -162,14 +173,12 @@ export function GitWidget({ id, size, calendar, core, repo: fixed, now: fixedNow
         </span>
       )}
       {last ? (
-        <span className="kl-foot">
-          <Well className="kl-git-last">
-            <span className="kd-w-title kl-cut" title={last.title}>
-              {last.title}
-            </span>
-            <span className="kd-w-caption kl-cut">{`Last commit by ${last.mine ? "you" : last.author}, ${agoText(calendar, last.at, now).replace(/^(Just|Yesterday)/, (word) => word.toLowerCase())}`}</span>
-          </Well>
-        </span>
+        <Well className="kl-git-last">
+          <span className="kd-w-title kl-cut" title={last.title}>
+            {last.title}
+          </span>
+          <span className="kd-w-caption kl-cut">{`Last commit by ${last.mine ? "you" : apart(last.author)}, ${agoText(calendar, last.at, now).replace(/^(Just|Yesterday)/, (word) => word.toLowerCase())}`}</span>
+        </Well>
       ) : null}
     </div>
   );

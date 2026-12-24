@@ -26,6 +26,7 @@ function tray(quiet: boolean): TrayView {
     wifi: null,
     sound: { volume: 64, muted: false, headphones: false },
     clock: { locale: "en-GB", hour12: false, seconds: false },
+    week: { firstDay: 0, firstWeek: 2 },
     quiet: { on: quiet, windows: true, pending: false },
     order: [],
   };
@@ -72,7 +73,7 @@ function core(quiet = false) {
   return { island, surface };
 }
 
-const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do Not Disturb)/ });
+const group = () => screen.getByRole("group", { name: /^(Music|Timer|Do not disturb)/ });
 const level = () => group().getAttribute("data-level");
 
 function timer(running = true) {

@@ -45,7 +45,7 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
         <Head icon="wifi" title="Network" />
         {links ? (
           <>
-            <span className="kd-w-label kl-say">This PC isn’t connected to a network.</span>
+            <span className="kd-w-label kl-say">This PC is offline.</span>
             <span className="kl-foot">
               <TextButton
                 onClick={() => {
@@ -73,7 +73,7 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
           <Hero figure={fast.figure} words={fast.unit} />
           <span className="kd-w-label">down</span>
         </span>
-        <span className="kl-foot kl-title kd-w-label kl-ink">
+        <span className="kl-foot kl-title kd-w-label kl-ink kl-up">
           <Glyph name="upload" />
           <span>{`${speedText(locale, up)} up`}</span>
         </span>

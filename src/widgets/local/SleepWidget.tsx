@@ -15,6 +15,16 @@ interface SleepWidgetProps {
   now?: number;
 }
 
+/** The app that didn’t take the pause: a long name is cut, what it did is not. */
+function Kept({ app }: { app: string }) {
+  return (
+    <span className="kl-ago">
+      <span className="kl-cut">{app}</span>
+      <span> didn’t pause last time</span>
+    </span>
+  );
+}
+
 /**
  * Sleep timer (Figma 193:3267): pauses what plays after a set time, or at
  * the end of the track. The core counts and turns the volume down, so it
@@ -67,13 +77,13 @@ export function SleepWidget({ size, calendar, core, sleep: fixed, playing: fixed
         </div>
       );
     }
-    const words = on ? (fade ? "Fades out over the last minute" : "Stops without a fade") : sleep.keptOn === null ? "Pick a time, or press the ring" : `${sleep.keptOn} didn’t pause last time`;
+    const words = on ? (fade ? "Fades out over the last minute" : "Stops without a fade") : sleep.keptOn === null ? "Pick a time, or press the ring" : <Kept app={sleep.keptOn} />;
     return (
-      <div className="kl" data-size="M">
+      <div className="kl kl-sleep-m" data-size="M">
         <Head icon="hourglass" title="Sleep timer" />
         <span className="kl-beside">
           {ring}
-          <span className="kl-stack kl-gap-8">
+          <span className="kl-stack">
             <span className="kd-w-title">{until === null ? "Pause the music later" : `Music pauses at ${until}`}</span>
             <span className="kd-w-label kl-cut">{words}</span>
             <span className="kl-actions">
@@ -88,41 +98,43 @@ export function SleepWidget({ size, calendar, core, sleep: fixed, playing: fixed
 
   return (
     <div className="kl" data-size="L">
-      <Head icon="hourglass" title={sleep.keptOn === null ? "Sleep timer" : `${sleep.keptOn} didn’t pause last time`}>
+      <Head icon="hourglass" title={sleep.keptOn === null ? "Sleep timer" : <Kept app={sleep.keptOn} />}>
         <Chip accent={on !== null}>
           {on ? "On" : "Off"}
         </Chip>
       </Head>
-      <span className="kl-centre">
-        <button type="button" className="kl-plain kl-press-ring" aria-label={ringLabel} onClick={press}>
-          <Ring px={120} stroke={10} share={share}>
-            <span className="kl-ring-value" data-long="">
-              {left ? `${String(left.count)} ${left.unit}` : lengthText(minutes)}
-            </span>
-            <span className="kd-w-label">{until === null ? "not started" : `until ${until}`}</span>
-          </Ring>
-        </button>
+      <span className="kl-body">
+        <span className="kl-centre">
+          <button type="button" className="kl-plain kl-press-ring" aria-label={ringLabel} onClick={press}>
+            <Ring px={120} stroke={10} share={share}>
+              <span className="kl-ring-value" data-long="">
+                {left ? `${String(left.count)} ${left.unit}` : lengthText(minutes)}
+              </span>
+              <span className="kd-w-label">{until === null ? "not started" : `until ${until}`}</span>
+            </Ring>
+          </button>
+        </span>
+        <span className="kl-actions kl-picks">
+          {pick(15)}
+          {pick(30)}
+          {pick(60)}
+          <ChipButton
+            icon="timer"
+            pressed={on !== null && sleep.minutes === null}
+            disabled={ends === null && !(on !== null && sleep.minutes === null)}
+            onClick={() => {
+              if (on && sleep.minutes === null) stop();
+              else start(null);
+            }}
+          >
+            End of track
+          </ChipButton>
+        </span>
+        <Well className="kl-between kl-fade">
+          <span className="kd-w-title">Fade out at the end</span>
+          <Toggle on={fade} label="Fade out at the end" onChange={setFade} />
+        </Well>
       </span>
-      <span className="kl-actions kl-picks">
-        {pick(15)}
-        {pick(30)}
-        {pick(60)}
-        <ChipButton
-          icon="timer"
-          pressed={on !== null && sleep.minutes === null}
-          disabled={ends === null && !(on !== null && sleep.minutes === null)}
-          onClick={() => {
-            if (on && sleep.minutes === null) stop();
-            else start(null);
-          }}
-        >
-          End of track
-        </ChipButton>
-      </span>
-      <Well className="kl-between kl-fade">
-        <span className="kd-w-title">Fade out at the end</span>
-        <Toggle on={fade} label="Fade out at the end" onChange={setFade} />
-      </Well>
       <span className="kl-foot">
         <TextButton wide primary={on === null} onClick={press}>
           {on ? "Stop" : `Start, ${lengthText(minutes)}`}

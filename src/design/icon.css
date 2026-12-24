@@ -15,9 +15,3 @@
 .kd-icon[data-tone="down"] {
   color: var(--icon-down, var(--kd-state-down));
 }
-
-@media (forced-colors: active) {
-  .kd-icon[data-tone] {
-    color: currentColor;
-  }
-}

@@ -631,16 +631,6 @@ button.tile,
   }
 }
 
-@media (forced-colors: active) {
-  .tile {
-    border-color: CanvasText;
-  }
-
-  .battery-liquid {
-    forced-color-adjust: none;
-  }
-}
-
 /* Reordering (drag or Alt+Shift and an arrow): the dragged tile rides over
    its neighbours, which slide to open its new place. Transforms only; the
    slide is on only while a tile is dragged, so a drop lands at once. */
@@ -731,13 +721,4 @@ button.tile,
 .tray .tile-clock[data-panel="open"],
 .dock-band .tray .tile-clock[data-panel="open"] {
   box-shadow: inset 0 0 0 2px var(--kd-accent-tile);
-}
-
-/* Forced colours drop shadows: the ring is an outline there. */
-@media (forced-colors: active) {
-  .tray .tile[data-panel="open"],
-  .overflow[data-panel="open"] {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
 }

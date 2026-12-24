@@ -42,8 +42,11 @@ export function MomentsPage({
 
   return (
     <>
-      {/* The page's own heading, as every Settings page has; the card below is Figma's (476:30609). */}
-      <PageHead title="Smart moments" text="What Kaleo Dock does on its own." />
+      {/* The heading of the card in Figma (476:30609) is the page's own here, as on every Settings page. */}
+      <PageHead
+        title="Smart moments"
+        text="Small things Kaleo Dock does for you. Each one tells you in a notification, never on the Island, and has its own switch."
+      />
       <SmartMoments
         value={switches}
         calendar={calendar}

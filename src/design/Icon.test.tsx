@@ -75,7 +75,8 @@ describe("Icon", () => {
         const line = size === "16" ? 1.25 : 1.5;
         for (const [, width] of marks as readonly (readonly [string, number])[]) {
           // The RSS mark's dot is drawn larger than the rest.
-          if (width > 0 && !(name === "rss" && width > line * 2)) expect([line, line * 2], `${name} ${size}`).toContain(width);
+          if (name === "apps") expect(width, `${name} ${size}`).toBe(line * 2.5); // nine dots, larger in the kit and in Figma
+          else if (width > 0 && !(name === "rss" && width > line * 2)) expect([line, line * 2], `${name} ${size}`).toContain(width);
         }
       }
     }

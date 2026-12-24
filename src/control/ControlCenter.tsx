@@ -268,7 +268,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
           // its own alerts quiet, and Windows' setting is one click away.
           <Tile
             glyph="bell-off"
-            name="Kaleo quiet"
+            name="Kaleo Dock quiet"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
             onClick={() => void core.setQuiet(!tray.quiet.on)}
@@ -587,7 +587,7 @@ export function Panel({ core }: PanelProps) {
       // The room beside the dock: a list with more to show scrolls inside it.
       {...lookAttributes(panel.look, panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : {})}
     >
-      {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
+      {panel.kind === "clock" && <ClockFlyout clock={tray.clock} week={tray.week} />}
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
       {panel.kind === "hidden" && <HiddenIcons core={core} />}
       {panel.kind === "notifications" && core.notifications ? (

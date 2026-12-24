@@ -3,13 +3,13 @@ import type { FileEntry, Files, LocalCore } from "./core";
 import { FileRow } from "./FileRows";
 import { allToday, bareName, dayOrTime, iconOf, useFiles } from "./files";
 import { Glyph } from "./Glyph";
-import { Chip, Head } from "./parts";
+import { Chip, Head, TextButton } from "./parts";
 import { useTick } from "./ticker";
 
 interface RecentWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "files">;
+  core: Pick<LocalCore, "files" | "oneShot">;
   /** For tests and the design shots. */
   files?: Files;
   now?: number;
@@ -28,12 +28,23 @@ export function RecentWidget({ size, calendar, core, files: fixed, now: fixedNow
         ? "Recent files are off in Windows."
         : "Recent files are off in Windows. They are in Settings, Personalisation, Start."
       : size === "S"
-        ? "Nothing opened yet."
-        : "Nothing opened yet. Files you open from your own folders show up here.";
+        ? "No files yet."
+        : "No files yet. Those you open from your own folders show up here.";
     return (
       <div className="kl" data-size={size}>
         <Head icon="history" title={title} />
         {files ? <span className="kd-w-label kl-say">{words}</span> : null}
+        {files && !files.off && core.oneShot ? (
+          <span className="kl-foot">
+            <TextButton
+              onClick={() => {
+                void core.oneShot?.("explorer");
+              }}
+            >
+              Open Explorer
+            </TextButton>
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -90,7 +101,7 @@ export function RecentWidget({ size, calendar, core, files: fixed, now: fixedNow
           <FileRow key={file.id} file={file} name={file.name} words={file.app ?? "File"} rest={dayOrTime(calendar, file.at, now)} tile onPress={open(file)} />
         ))}
       </ul>
-      <span className="kd-w-caption kl-foot">Only files from your user folders</span>
+      <span className="kd-w-label kl-foot">Only files from your user folders</span>
     </div>
   );
 }

@@ -242,7 +242,7 @@ Omdurman		SD	15.6445	32.4777
 Davao		PH	7.0731	125.6128
 Thāne	thane	IN	19.1970	72.9635
 Iztapalapa		MX	19.3553	-99.0622
-Diyarbakır		TR	37.9136	40.2172
+Diyarbakır	diyarbakir	TR	37.9136	40.2172
 Santa Cruz de la Sierra		BO	-17.7863	-63.1812
 Vadodara		IN	22.2994	73.2081
 Adana		TR	36.9862	35.3253
@@ -763,7 +763,7 @@ Amsterdam		NL	52.3740	4.8897
 Cagayan de Oro		PH	8.4822	124.6472
 Ma’anshan		CN	31.6858	118.5101
 Shah Alam		MY	3.0851	101.5328
-Bağcılar	bagcılar	TR	41.0390	28.8567
+Bağcılar	bagcilar	TR	41.0390	28.8567
 Shizuishan		CN	38.9808	106.3892
 Kumamoto		JP	32.8059	130.6918
 Oyo		NG	7.8537	3.9324
@@ -844,7 +844,7 @@ Cotonou		BJ	6.3654	2.4183
 El Paso		US	31.7587	-106.4869
 Gorakhpur		IN	26.7663	83.3689
 Guadalupe		MX	25.6766	-100.2591
-Wrocław		PL	51.1029	17.0301
+Wrocław	wroclaw	PL	51.1029	17.0301
 Denpasar		ID	-8.6500	115.2167
 Guntur		IN	16.2997	80.4573
 Katsina		NG	12.9908	7.6018
@@ -896,7 +896,7 @@ Las Vegas		US	36.1750	-115.1372
 New South Memphis		US	35.0868	-90.0568
 Hwaseong-si		KR	37.2068	126.8169
 Gold Coast		AU	-28.0003	153.4309
-Łódź	łodz	PL	51.7706	19.4739
+Łódź	lodz	PL	51.7706	19.4739
 Jeonju		KR	35.8219	127.1489
 Chongming		CN	31.6185	121.6962
 Al Aḩmadī	al ahmadi	KW	29.0769	48.0839
@@ -1113,7 +1113,7 @@ San Salvador		SV	13.6893	-89.1872
 Beihai		CN	21.4835	109.1155
 Van		TR	38.4946	43.3832
 Sacramento		US	38.5816	-121.4944
-Thủ Đức	thu đuc	VN	10.8486	106.7721
+Thủ Đức	thu duc	VN	10.8486	106.7721
 Üsküdar	uskudar	TR	41.0227	29.0137
 Penza		RU	53.1957	45.0108
 Mazār-e Sharīf	mazar-e sharif	AF	36.7090	67.1109
@@ -1329,17 +1329,17 @@ Eslamshahr		IR	35.5522	51.2350
 Bắc Giang	bac giang	VN	21.2731	106.1946
 Muratpaşa	muratpasa	TR	36.8916	30.7650
 Wenshan City		CN	23.3631	104.2505
-Şanlıurfa	sanlıurfa	TR	37.1671	38.7939
+Şanlıurfa	sanliurfa	TR	37.1671	38.7939
 Chengde		CN	40.9519	117.9588
 Kursk		RU	51.7269	36.1846
 Maheshtala		IN	22.5086	88.2532
-Nam Định	nam đinh	VN	20.4339	106.1773
+Nam Định	nam dinh	VN	20.4339	106.1773
 Constantine		DZ	36.3650	6.6147
 Patiāla	patiala	IN	30.3362	76.3922
 Boksburg		ZA	-26.2120	28.2596
 Basuo		CN	19.1027	108.6656
 Ensenada		MX	31.8715	-116.6007
-Elazığ	elazıg	TR	38.6743	39.2232
+Elazığ	elazig	TR	38.6743	39.2232
 Jundiaí	jundiai	BR	-23.1864	-46.8842
 Xochimilco		MX	19.2547	-99.1036
 Shyamnagar		IN	22.8333	88.3667
@@ -1581,7 +1581,7 @@ Nagano		JP	36.6500	138.1833
 Tawau		MY	4.2448	117.8911
 Cardiff		GB	51.4800	-3.1800
 Dachang		CN	31.3087	121.4153
-Đống Đa	đong đa	VN	21.0130	105.8250
+Đống Đa	dong da	VN	21.0130	105.8250
 Chitungwiza		ZW	-18.0127	31.0755
 Umuahia		NG	5.5249	7.4946
 Puerto La Cruz		VE	10.2138	-64.6328
@@ -1751,7 +1751,7 @@ Bắc Từ Liêm	bac tu liem	VN	21.0653	105.7466
 Celaya		MX	20.5218	-100.8140
 Serekunda		GM	13.4383	-16.6781
 Kafrul		BD	23.7882	90.3736
-Karşıyaka	karsıyaka	TR	38.4577	27.1142
+Karşıyaka	karsiyaka	TR	38.4577	27.1142
 Ḩadā’iq al Qubbah	hada’iq al qubbah	EG	30.0884	31.2835
 Makiyivka		UA	48.0478	37.9258
 West Raleigh		US	35.7868	-78.6639
@@ -2006,7 +2006,7 @@ Pu'er		CN	22.7886	100.9748
 Rāmpur	rampur	IN	28.8101	79.0270
 Darbhanga		IN	26.1522	85.8971
 Panipat		IN	29.3875	76.9682
-Białystok		PL	53.1333	23.1643
+Białystok	bialystok	PL	53.1333	23.1643
 Mwene		CD	-9.8170	22.8702
 Rufisque		SN	14.7154	-17.2733
 Murmansk		RU	68.9678	33.0992
@@ -2036,7 +2036,7 @@ Kamoke		PK	31.9753	74.2230
 Limeira		BR	-22.5647	-47.4017
 Thanjavur		IN	10.7852	79.1391
 Kariega		ZA	-33.7556	25.4007
-Adıyaman		TR	37.7644	38.2763
+Adıyaman	adiyaman	TR	37.7644	38.2763
 Al Mubarraz		SA	25.4077	49.5903
 Resistencia		AR	-27.4636	-58.9866
 Atyrau		KZ	47.1048	51.8843
@@ -2067,7 +2067,7 @@ Marienthal		DE	53.5667	10.0833
 Phú Mỹ	phu my	VN	10.6333	107.0667
 Ceilândia	ceilandia	BR	-15.8091	-48.1310
 Katowice		PL	50.2597	19.0217
-Adapazarı		TR	40.7806	30.4033
+Adapazarı	adapazari	TR	40.7806	30.4033
 Cluj-Napoca		RO	46.7667	23.6000
 Gunpo		KR	37.3675	126.9469
 Songea		TZ	-10.6833	35.6500
@@ -2307,7 +2307,7 @@ Hiratsuka		JP	35.3278	139.3373
 Stoke-on-Trent		GB	53.0042	-2.1854
 Buffalo		US	42.8865	-78.8784
 Verona		IT	45.4385	10.9938
-Ðà Lạt	ða lat	VN	11.9465	108.4419
+Ðà Lạt	da lat	VN	11.9465	108.4419
 San Salvador de Jujuy		AR	-24.1928	-65.2934
 Durham		US	35.9940	-78.8986
 Etāwah	etawah	IN	26.7762	79.0213
@@ -2412,7 +2412,7 @@ Tiruvottiyūr	tiruvottiyur	IN	13.1582	80.3018
 Cidade Ademar		BR	-23.6738	-46.6568
 Burnaby		CA	49.2664	-122.9526
 Lubbock		US	33.5779	-101.8552
-Thị Trấn Đông Triều	thi tran đong trieu	VN	21.0824	106.5138
+Thị Trấn Đông Triều	thi tran dong trieu	VN	21.0824	106.5138
 Thuqbah		SA	26.2602	50.2049
 Yamagata		JP	38.2333	140.3667
 Tehuacán	tehuacan	MX	18.4642	-97.3974
@@ -2526,7 +2526,7 @@ Kasulu		TZ	-4.5767	30.1025
 Ivano-Frankivsk		UA	48.9231	24.7125
 Ngaoundéré	ngaoundere	CM	7.3277	13.5847
 Cabo Frio		BR	-22.8872	-42.0262
-Balıkesir		TR	39.6492	27.8861
+Balıkesir	balikesir	TR	39.6492	27.8861
 Temuco		CL	-38.7363	-72.5974
 Norfolk		US	36.8468	-76.2852
 Krefeld		DE	51.3364	6.5538
@@ -2664,7 +2664,7 @@ Ashdod		IL	31.7921	34.6497
 Radom		PL	51.4025	21.1471
 Paya Terubong		MY	5.3728	100.2797
 Richmond		US	37.5538	-77.4603
-Điện Bàn	đien ban	VN	15.8885	108.2545
+Điện Bàn	dien ban	VN	15.8885	108.2545
 Chang-hua		TW	24.0733	120.5628
 Changhua		TW	24.0692	120.5512
 Takarazuka		JP	34.7994	135.3570
@@ -3259,7 +3259,7 @@ Cachoeiro de Itapemirim		BR	-20.8489	-41.1128
 Donaustadt		AT	48.2333	16.4600
 Pinar del Río	pinar del rio	CU	22.4165	-83.6966
 Huixing		CN	29.6840	106.6149
-Kırıkkale		TR	39.8453	33.5064
+Kırıkkale	kirikkale	TR	39.8453	33.5064
 Batumi		GE	41.6408	41.6306
 Burlington		CA	43.3862	-79.8371
 Pābna	pabna	BD	24.0064	89.2372
@@ -3376,7 +3376,7 @@ Pingwu County		CN	32.4073	104.5274
 Shivpuri		IN	25.4238	77.6622
 Yangju		KR	37.8331	127.0617
 Borshchahivka		UA	50.4316	30.3899
-Praga Południe		PL	52.2442	21.0855
+Praga Południe	praga poludnie	PL	52.2442	21.0855
 Pirituba		BR	-23.4898	-46.7322
 Kasama		ZM	-10.2129	31.1808
 Surendranagar		IN	22.7271	71.6486
@@ -3392,7 +3392,7 @@ Podolsk		RU	55.4242	37.5547
 Purwakarta		ID	-6.5569	107.4433
 Jizzax		UZ	40.1335	67.8296
 Ferraz de Vasconcelos		BR	-23.5408	-46.3686
-Thị Trấn Đại Từ	thi tran đai tu	VN	21.6338	105.6377
+Thị Trấn Đại Từ	thi tran dai tu	VN	21.6338	105.6377
 Ila Orangun		NG	8.0171	4.9042
 Neyveli		IN	11.6088	79.4994
 Angra dos Reis		BR	-23.0067	-44.3181
@@ -3601,7 +3601,7 @@ Rio das Ostras		BR	-22.5269	-41.9450
 Horta-Guinardó	horta-guinardo	ES	41.4185	2.1677
 Pátra	patra	GR	38.2462	21.7351
 Rutchenkivskyi		UA	47.9760	37.6968
-Đồng Xoài	đong xoai	VN	11.5350	106.8832
+Đồng Xoài	dong xoai	VN	11.5350	106.8832
 Jamālpur	jamalpur	BD	24.9197	89.9481
 Kushiro		JP	42.9750	144.3747
 Berezniki		RU	59.4091	56.8204
@@ -3655,7 +3655,7 @@ Tonk		IN	26.1664	75.7882
 Saqqez		IR	36.2499	46.2735
 Béchar	bechar	DZ	31.6167	-2.2167
 Tam Kỳ	tam ky	VN	15.5736	108.4740
-Gölbaşı	golbası	TR	39.7904	32.8090
+Gölbaşı	golbasi	TR	39.7904	32.8090
 Francisco Morato		BR	-23.2817	-46.7453
 Bima		ID	-8.4601	118.7267
 Mu-se		MM	23.9974	97.9011
@@ -3675,7 +3675,7 @@ Alandur		IN	13.0025	80.2061
 Zenica		BA	44.2017	17.9040
 Lajeado		BR	-23.5336	-46.4087
 Solingen		DE	51.1734	7.0845
-Ðông Hà	ðong ha	VN	16.8163	107.1003
+Ðông Hà	dong ha	VN	16.8163	107.1003
 Corona		US	33.8753	-117.5664
 Ḩawallī	hawalli	KW	29.3328	48.0286
 Musoma		TZ	-1.5000	33.8000
@@ -3703,7 +3703,7 @@ Lat Krabang		TH	13.7220	100.7847
 Şalālah	salalah	OM	17.0150	54.0924
 Büyükçekmece	buyukcekmece	TR	41.0207	28.5850
 Rāj-Nāndgaon	raj-nandgaon	IN	21.0969	81.0289
-Aydın		TR	37.8450	27.8396
+Aydın	aydin	TR	37.8450	27.8396
 Envigado		CO	6.1759	-75.5917
 Al-Junaynah		SD	13.4526	22.4473
 Anbu		CN	23.4489	116.6809
@@ -3739,7 +3739,7 @@ Budaun		IN	28.0381	79.1267
 Newport		GB	51.5877	-2.9983
 Coquimbo		CL	-29.9533	-71.3395
 Baubau		ID	-5.4633	122.6024
-Đưc Trọng	đuc trong	VN	11.7356	108.3733
+Đưc Trọng	duc trong	VN	11.7356	108.3733
 Blitar		ID	-8.0983	112.1681
 KwaDukuza		ZA	-29.3282	31.2895
 Miyakonojō	miyakonojo	JP	31.7333	131.0667
@@ -3878,7 +3878,7 @@ Sunnyvale		US	37.3688	-122.0363
 Tema		GH	5.6698	-0.0166
 Camaragibe		BR	-8.0217	-34.9811
 Yichun		CN	47.7214	128.8753
-Đức Phổ	đuc pho	VN	14.8135	108.9593
+Đức Phổ	duc pho	VN	14.8135	108.9593
 San Martin Texmelucan de Labastida		MX	19.2843	-98.4389
 Itajaí	itajai	BR	-26.9078	-48.6619
 Ar Ramthā	ar ramtha	JO	32.5587	36.0082
@@ -3999,7 +3999,7 @@ Garanhuns		BR	-8.8820	-36.5022
 Escondido		US	33.1192	-117.0864
 Ṣuwayliḥ	suwaylih	JO	32.0221	35.8439
 Erzincan		TR	39.7392	39.4901
-Kırşehir	kırsehir	TR	39.1458	34.1639
+Kırşehir	kirsehir	TR	39.1458	34.1639
 Zarichnyi		UA	50.9038	34.8093
 La Laguna		ES	28.4853	-16.3201
 Kokshetau		KZ	53.2841	69.3936
@@ -4015,7 +4015,7 @@ Jaranwala		PK	31.3332	73.4187
 Kỳ Anh	ky anh	VN	18.0624	106.2983
 Nong Khaem		TH	13.7059	100.3492
 Piedras Negras		MX	28.7001	-100.5235
-Kızıltepe		TR	37.1884	40.5772
+Kızıltepe	kiziltepe	TR	37.1884	40.5772
 Astoria		US	40.7721	-73.9301
 Musashino		JP	35.7061	139.5594
 Balashikha		RU	55.7948	37.9479
@@ -4318,7 +4318,7 @@ Manjhand		PK	25.9083	68.2368
 Beni		CD	0.4911	29.4731
 Debre Mark’os		ET	10.3500	37.7333
 Norzagaray		PH	14.9109	121.0493
-Qeładizê	qeładize	IQ	36.1825	45.1302
+Qeładizê	qeladize	IQ	36.1825	45.1302
 Vila Curuca		BR	-23.5100	-46.4157
 Nigel		ZA	-26.4314	28.4771
 Shengavit		AM	40.1557	44.4779
@@ -4537,7 +4537,7 @@ Singaraja		ID	-8.1120	115.0882
 Pātan	patan	IN	23.8507	72.1296
 Würzburg	wurzburg	DE	49.7939	9.9512
 Barysaw		BY	54.2279	28.5050
-Đồng Hới	đong hoi	VN	17.4688	106.6223
+Đồng Hới	dong hoi	VN	17.4688	106.6223
 Randfontein		ZA	-26.1844	27.7020
 Pervouralsk		RU	56.9053	59.9436
 Gondā City	gonda city	IN	27.1318	81.9533
@@ -4599,7 +4599,7 @@ Sterling Heights		US	42.5803	-83.0302
 Surat Thani		TH	9.1401	99.3331
 Fürth	furth	DE	49.4759	10.9886
 Ferrara		IT	44.8380	11.6206
-Quận Đức Thịnh	quan đuc thinh	VN	10.3099	105.7386
+Quận Đức Thịnh	quan duc thinh	VN	10.3099	105.7386
 Isidro Casanova		AR	-34.7000	-58.5874
 Ōmuta	omuta	JP	33.0333	130.4500
 Villa Mercedes		CL	-37.4042	-71.9795
@@ -4721,7 +4721,7 @@ Malambo		CO	10.8595	-74.7739
 Tatuí	tatui	BR	-23.3556	-47.8569
 Iwakuni		JP	34.1630	132.2200
 Leiyang		CN	26.4024	112.8591
-Białołeka		PL	52.3213	20.9720
+Białołeka	bialoleka	PL	52.3213	20.9720
 Cadiz		PH	10.9465	123.2880
 Carnot		CF	4.9427	15.8773
 Bat Yam		IL	32.0238	34.7518
@@ -4787,9 +4787,9 @@ Elbląg	elblag	PL	54.1522	19.4088
 Gaojing		CN	31.3223	121.4751
 Sirajganj		BD	24.4577	89.7080
 Jequié	jequie	BR	-13.8588	-40.0851
-Płock		PL	52.5468	19.7064
+Płock	plock	PL	52.5468	19.7064
 Siguatepeque		HN	14.5969	-87.8310
-Wałbrzych		PL	50.7714	16.2843
+Wałbrzych	walbrzych	PL	50.7714	16.2843
 Yevlakh		AZ	40.6183	47.1501
 Mykilska Borshchahivka		UA	50.4264	30.3744
 Al Manzalah		EG	31.1582	31.9360
@@ -4919,7 +4919,7 @@ Ciudad Valles		MX	21.9963	-99.0109
 Ouahigouya		BF	13.5769	-2.4179
 Poblacion		PH	14.3787	121.0250
 Kashihara-shi		JP	34.5090	135.7929
-Ağrı	agrı	TR	39.7147	43.0401
+Ağrı	agri	TR	39.7147	43.0401
 Ashmūn	ashmun	EG	30.2974	30.9764
 Leeuwarden		NL	53.2027	5.8097
 Bến Tre	ben tre	VN	10.2415	106.3758
@@ -5078,7 +5078,7 @@ La Concepción	la concepcion	VE	10.6192	-71.8381
 Ulm		DE	48.3984	9.9916
 Mandoli		IN	28.7028	77.3100
 San Carlos		VE	9.6641	-68.5866
-Włocławek		PL	52.6482	19.0678
+Włocławek	wloclawek	PL	52.6482	19.0678
 Allentown		US	40.6084	-75.4902
 Satara		IN	17.6859	73.9933
 Charsadda		PK	34.1482	71.7406
@@ -5088,7 +5088,7 @@ Chūru	churu	IN	28.3041	74.9672
 Perugia		IT	43.1122	12.3888
 Gangāpur	gangapur	IN	26.4725	76.7174
 Zhujing		CN	30.9010	121.1597
-Bồ Đề	bo đe	VN	21.0562	105.8667
+Bồ Đề	bo de	VN	21.0562	105.8667
 Guelma		DZ	36.4621	7.4261
 Cabudwaaq		SO	6.2458	46.2247
 Nabatîyé et Tahta	nabatiye et tahta	LB	33.3789	35.4839
@@ -5277,7 +5277,7 @@ Forlì	forli	IT	44.2218	12.0414
 Azamgarh		IN	26.0683	83.1836
 Santa Maria		BR	-16.0310	-48.0293
 Masaka		UG	-0.3338	31.7341
-Cờ Đỏ	co đo	VN	10.0938	105.4292
+Cờ Đỏ	co do	VN	10.0938	105.4292
 Taldykorgan		KZ	45.0156	78.3739
 Moncloa-Aravaca		ES	40.4355	-3.7317
 Gulin		CN	28.0422	105.8104
@@ -5364,7 +5364,7 @@ Mendoza		AR	-32.8895	-68.8458
 Balkh		AF	36.7563	66.8972
 Mingshui		CN	36.7167	117.5000
 Vila Medeiros		BR	-23.4887	-46.5776
-Phong Điền	phong đien	VN	16.5832	107.3644
+Phong Điền	phong dien	VN	16.5832	107.3644
 Wang Thonglang		TH	13.7855	100.6116
 Carlsbad		US	33.1581	-117.3506
 Mandera		KE	3.9373	41.8569
@@ -5719,7 +5719,7 @@ Coronel		CL	-37.0339	-73.1402
 Dusit		TH	13.7771	100.5196
 Mandurah		AU	-32.5269	115.7217
 Basingstoke		GB	51.2625	-1.0871
-Bandırma		TR	40.3522	27.9767
+Bandırma	bandirma	TR	40.3522	27.9767
 Maidstone		GB	51.2667	0.5167
 Tieli		CN	46.9754	128.0480
 Umm Qaşr	umm qasr	IQ	30.0362	47.9195
@@ -5768,7 +5768,7 @@ Açailândia	acailandia	BR	-4.9467	-47.5047
 Cikarang		ID	-6.2611	107.1528
 Arlit		NE	18.7369	7.3853
 Bahārestān	baharestan	IR	32.4881	51.7731
-Ba Đồn	ba đon	VN	17.7535	106.4236
+Ba Đồn	ba don	VN	17.7535	106.4236
 Ranebennur		IN	14.6224	75.6295
 Longjiang		CN	47.3360	123.1960
 Hwado		KR	37.6525	127.3075
@@ -6059,7 +6059,7 @@ Hedong		CN	23.9196	115.7801
 Hinganghāt	hinganghat	IN	20.5487	78.8398
 Balsas		BR	-7.5325	-46.0356
 Zonguldak		TR	41.4514	31.7931
-Iğdır	igdır	TR	39.9237	44.0450
+Iğdır	igdir	TR	39.9237	44.0450
 Kawachi-Nagano		JP	34.4411	135.5828
 Eastbourne		GB	50.7687	0.2845
 Dhamtari		IN	20.7072	81.5487
@@ -6299,7 +6299,7 @@ Votkinsk		RU	57.0487	53.9872
 Caldas Novas		BR	-17.7443	-48.6279
 Spring Hill		US	28.4769	-82.5255
 São Sebastião	sao sebastiao	BR	-15.9029	-47.7761
-Słupsk		PL	54.4641	17.0287
+Słupsk	slupsk	PL	54.4641	17.0287
 Tatuapé	tatuape	BR	-23.5373	-46.5666
 Renqiu		CN	38.7094	116.1009
 Suifenhe		CN	44.3998	131.1478
@@ -6310,10 +6310,10 @@ Barra do Piraí	barra do pirai	BR	-22.4700	-43.8256
 Compton		US	33.8959	-118.2201
 Serov		RU	59.5974	60.5861
 Habboûch	habbouch	LB	33.4075	35.4818
-Phong Điền	phong đien	VN	9.9975	105.6673
+Phong Điền	phong dien	VN	9.9975	105.6673
 Xinshi		CN	31.0470	113.1410
 Vĩnh Thạnh	vinh thanh	VN	10.2226	105.3984
-Landstraße		AT	48.2019	16.3879
+Landstraße	landstrasse	AT	48.2019	16.3879
 Budapest IV. kerület	budapest iv. kerulet	HU	47.5618	19.0891
 League City		US	29.5074	-95.0949
 Flint		US	43.0125	-83.6875
@@ -6387,7 +6387,7 @@ Deventer		NL	52.2550	6.1639
 Villa Alemana		CL	-33.0482	-71.3729
 Brikama		GM	13.2714	-16.6494
 Tellicherry		IN	11.7481	75.4929
-Naxçıvan	naxcıvan	AZ	39.2089	45.4122
+Naxçıvan	naxcivan	AZ	39.2089	45.4122
 Zhukovsky		RU	55.5953	38.1203
 Kameoka		JP	35.0000	135.5833
 Mission Viejo		US	33.6000	-117.6720
@@ -6435,7 +6435,7 @@ Gongguan		CN	21.8000	109.6000
 Pouytenga		BF	12.2516	-0.4256
 Estelí	esteli	NI	13.0929	-86.3559
 Soligorsk		BY	52.7898	27.5358
-Nghĩa Đô	nghia đo	VN	21.0500	105.8000
+Nghĩa Đô	nghia do	VN	21.0500	105.8000
 Monkayo		PH	7.8153	126.0544
 South Gate		US	33.9547	-118.2120
 Jounieh		LB	33.9808	35.6178
@@ -6638,14 +6638,14 @@ La Spezia		IT	44.1030	9.8238
 Carson		US	33.8314	-118.2820
 Barletta		IT	41.3143	16.2816
 Modi‘in Makkabbim Re‘ut		IL	31.8939	35.0150
-Polatlı		TR	39.5772	32.1413
+Polatlı	polatli	TR	39.5772	32.1413
 Tangwu		CN	36.4467	118.8597
 Boca Raton		US	26.3587	-80.0831
 Jiayue		CN	36.0236	119.1761
 Budapest XVIII. kerület	budapest xviii. kerulet	HU	47.4442	19.1760
 Santa Monica		US	34.0195	-118.4914
 Rubio		VE	7.7016	-72.3555
-Praga Północ	praga połnoc	PL	52.2544	21.0347
+Praga Północ	praga polnoc	PL	52.2544	21.0347
 Kalyani		IN	22.9757	88.4337
 Changping		CN	40.2161	116.2347
 Râmnicu Vâlcea	ramnicu valcea	RO	45.1000	24.3667
@@ -6836,7 +6836,7 @@ Hradec Králové	hradec kralove	CZ	50.2092	15.8328
 Tongren		CN	27.7172	109.1853
 Körfez	korfez	TR	40.7670	29.7828
 Mihara		JP	34.4000	133.0833
-Çankırı	cankırı	TR	40.5999	33.6153
+Çankırı	cankiri	TR	40.5999	33.6153
 Eslāmābād-e Gharb	eslamabad-e gharb	IR	34.1089	46.5299
 Chester		GB	53.1905	-2.8919
 Moḩammadīyeh	mohammadiyeh	IR	36.2237	50.1825
@@ -6913,7 +6913,7 @@ Msaken		TN	35.7292	10.5808
 Itapeva		BR	-23.9822	-48.8756
 Olavarría	olavarria	AR	-36.8938	-60.3232
 Masasi		TZ	-10.7167	38.8000
-Lillestrøm		NO	59.9560	11.0492
+Lillestrøm	lillestrom	NO	59.9560	11.0492
 Calauan		PH	14.1499	121.3152
 Avaniyāpuram	avaniyapuram	IN	9.8818	78.1125
 Nyaunglebin		MM	17.9536	96.7225
@@ -6946,7 +6946,7 @@ Alīgūdarz	aligudarz	IR	33.4040	49.6918
 Ŭndŏk	undok	KP	42.5188	130.3348
 Houmt Souk		TN	33.8758	10.8575
 Miragoâne	miragoane	HT	18.4460	-73.0896
-Gießen		DE	50.5873	8.6755
+Gießen	giessen	DE	50.5873	8.6755
 Polangui		PH	13.2923	123.4855
 Hongseong		KR	36.6009	126.6650
 Mahobā	mahoba	IN	25.2905	79.8753
@@ -7373,7 +7373,7 @@ Wilhelmshaven		DE	53.5476	8.1039
 Qūş	qus	EG	25.9154	32.7629
 Nowy Sącz	nowy sacz	PL	49.6218	20.6971
 Ogaminana		NG	7.5938	6.2180
-Akçapınar	akcapınar	TR	38.9473	38.9423
+Akçapınar	akcapinar	TR	38.9473	38.9423
 Kasserine		TN	35.1676	8.8365
 Chita		JP	35.0027	136.8642
 Karakol		KG	42.4905	78.3920
@@ -7617,7 +7617,7 @@ Tangping		CN	22.0318	111.9354
 Ar Rass		SA	25.8694	43.4973
 Mhow		IN	22.5589	75.7654
 Warwick		US	41.7001	-71.4162
-Bartın		TR	41.6358	32.3375
+Bartın	bartin	TR	41.6358	32.3375
 Luzern		CH	47.0505	8.3064
 Barkā’	barka’	OM	23.6787	57.8860
 Al Khānkah	al khankah	EG	30.2103	31.3681
@@ -7994,7 +7994,7 @@ Hammond		US	41.5834	-87.5000
 Feicheng		CN	36.2486	116.7658
 Milpitas		US	37.4283	-121.9066
 Ouarzazate		MA	30.9189	-6.8934
-Inowrocław		PL	52.7989	18.2639
+Inowrocław	inowroclaw	PL	52.7989	18.2639
 Ünye	unye	TR	41.1405	37.2885
 Bodhan		IN	18.6621	77.8858
 Songling		CN	31.1933	120.7176
@@ -8227,7 +8227,7 @@ Al Karama		AE	25.2400	55.3011
 Tezpur		IN	26.6333	92.8000
 Osijek		HR	45.5507	18.6942
 Lapa		BR	-23.5236	-46.7073
-Piła		PL	53.1514	16.7378
+Piła	pila	PL	53.1514	16.7378
 Nevşehir	nevsehir	TR	38.6250	34.7122
 Evanston		US	42.0411	-87.6901
 Kanaker-Zeytun		AM	40.2200	44.5383
@@ -8598,7 +8598,7 @@ Sagay		PH	10.9447	123.4242
 Santo Antônio do Descoberto	santo antonio do descoberto	BR	-15.9397	-48.2550
 Sarnia		CA	42.9787	-82.4041
 Kyosai		KR	34.8503	128.5886
-Mysłowice		PL	50.2075	19.1667
+Mysłowice	myslowice	PL	50.2075	19.1667
 Payyanur		IN	12.0935	75.2025
 Ōtawara	otawara	JP	36.8667	140.0333
 Casa Nova		BR	-9.1742	-40.9751
@@ -8783,7 +8783,7 @@ Beypore		IN	11.1715	75.8061
 Bir el Ater		DZ	34.7449	8.0602
 Jimo		CN	36.3897	120.4622
 Malumfashi		NG	11.7894	7.6206
-Cổ Đô	co đo	VN	21.2796	105.3640
+Cổ Đô	co do	VN	21.2796	105.3640
 Janaúba	janauba	BR	-15.8025	-43.3089
 Koppal		IN	15.3452	76.1548
 Buenavista		PH	8.9769	125.4089
@@ -8845,7 +8845,7 @@ Gniezno		PL	52.5348	17.5826
 Alphen aan den Rijn		NL	52.1292	4.6555
 Kadirli		TR	37.3739	36.0961
 Goya		AR	-29.1399	-59.2634
-Châu Đốc	chau đoc	VN	10.7000	105.1167
+Châu Đốc	chau doc	VN	10.7000	105.1167
 Phaya Thai		TH	13.7803	100.5426
 Dārāb	darab	IR	28.7517	54.5406
 Şirvan	sirvan	AZ	39.9378	48.9290
@@ -8855,7 +8855,7 @@ Dimbokro		CI	6.6468	-4.7052
 Confederation		CA	52.1391	-106.7036
 Fuyang		CN	30.0533	119.9519
 Faranah		GN	10.0404	-10.7434
-Doğubayazıt	dogubayazıt	TR	39.5469	44.0842
+Doğubayazıt	dogubayazit	TR	39.5469	44.0842
 Haining		CN	30.5363	120.6864
 Alcalá de Guadaira	alcala de guadaira	ES	37.3379	-5.8395
 Shankou		CN	21.6000	109.7167
@@ -8873,7 +8873,7 @@ Pan’an		CN	34.7547	105.1117
 Cahama		AO	-16.2856	14.3096
 Bamberg		DE	49.8987	10.9007
 Khāliş	khalis	IQ	33.8081	44.5334
-Ayvalık		TR	39.3193	26.6934
+Ayvalık	ayvalik	TR	39.3193	26.6934
 Vikindu		TZ	-7.0067	39.2985
 Rabwah		PK	31.7551	72.9140
 Baikonur		KZ	45.6167	63.3167
@@ -8882,7 +8882,7 @@ Fordon		PL	53.1482	18.1704
 Mira Mesa		US	32.9156	-117.1439
 Woodland Hills		US	34.1683	-118.6059
 Dainava (Kaunas)		LT	54.9153	23.9683
-Linh Đàm	linh đam	VN	20.9644	105.8305
+Linh Đàm	linh dam	VN	20.9644	105.8305
 Raha		ID	-4.8380	122.7209
 Duyên Hải	duyen hai	VN	9.6350	106.4924
 Weston		US	26.1004	-80.3998
@@ -8967,7 +8967,7 @@ Jiehu		CN	35.5428	118.4550
 Bargny		SN	14.6971	-17.2301
 Ōdate	odate	JP	40.2718	140.5576
 Verdun		CA	45.4601	-73.5706
-Suwałki		PL	54.1118	22.9309
+Suwałki	suwalki	PL	54.1118	22.9309
 Mettupalayam		IN	11.2997	76.9348
 North Richland Hills		US	32.8343	-97.2289
 San Leonardo		PH	15.3630	120.9639
@@ -9165,7 +9165,7 @@ Songjianghe		CN	42.1859	127.4789
 Ede		NL	52.0333	5.6583
 Davis		US	38.5449	-121.7405
 Subic		PH	14.8787	120.2319
-Şırnak	sırnak	TR	37.5139	42.4543
+Şırnak	sirnak	TR	37.5139	42.4543
 Tsushima		JP	35.1667	136.7167
 Yan Besar		MY	5.7989	100.3726
 Pālang	palang	BD	23.2182	90.3508
@@ -9288,7 +9288,7 @@ Baní	bani	DO	18.2797	-70.3318
 Sayhāt	sayhat	SA	26.4835	50.0485
 Tēpī	tepi	ET	7.2000	35.4500
 Parnas		RU	60.0696	30.3487
-Bakıxanov		AZ	40.4189	49.9669
+Bakıxanov	bakixanov	AZ	40.4189	49.9669
 Chiyoda		JP	35.6845	139.7506
 Karlskrona		SE	56.1616	15.5866
 Dinalupihan		PH	14.8783	120.4522
@@ -9490,7 +9490,7 @@ Xincheng		CN	33.6333	115.1833
 Itapoã	itapoa	BR	-15.7494	-47.7686
 Colmar		FR	48.0808	7.3558
 Ārān Bīdgol	aran bidgol	IR	34.0575	51.4829
-Głogów	głogow	PL	51.6636	16.0845
+Głogów	glogow	PL	51.6636	16.0845
 Tendō	tendo	JP	38.3536	140.3697
 Bāqershahr	baqershahr	IR	35.5316	51.4048
 Torquay		GB	50.4620	-3.5252
@@ -9822,7 +9822,7 @@ Gorno-Altaysk		RU	51.9606	85.9189
 Changcheng		CN	36.0906	119.4517
 Shanwang		CN	36.5454	118.7110
 Lugano		CH	46.0101	8.9600
-Kuşadası	kusadası	TR	37.8601	27.2571
+Kuşadası	kusadasi	TR	37.8601	27.2571
 Gadwāl	gadwal	IN	16.2350	77.7956
 Tetovo		MK	42.0099	20.9714
 Hod HaSharon		IL	32.1593	34.8932
@@ -9863,7 +9863,7 @@ Jinggou		CN	36.2818	119.5519
 Māhdāsht	mahdasht	IR	35.7282	50.8134
 Auchi		NG	7.0676	6.2636
 Graaff Reinet		ZA	-32.2522	24.5308
-Bełchatów	bełchatow	PL	51.3688	19.3567
+Bełchatów	belchatow	PL	51.3688	19.3567
 Campo Bom		BR	-29.6789	-51.0533
 Sirsi		IN	14.6207	74.8355
 Nipāni	nipani	IN	16.3990	74.3829
@@ -9989,7 +9989,7 @@ Floriano		BR	-6.7669	-43.0225
 Sanghar		PK	26.0469	68.9492
 Korogwe		TZ	-5.1500	38.4833
 Downtown Vancouver		CA	49.2828	-123.1193
-Łomża	łomza	PL	53.1781	22.0593
+Łomża	lomza	PL	53.1781	22.0593
 Nova Odessa		BR	-22.7775	-47.2958
 Bin Xian		CN	45.7427	127.4605
 Kempas		MY	1.5489	103.6965
@@ -10194,7 +10194,7 @@ Tarnowskie Góry	tarnowskie gory	PL	50.4455	18.8615
 Xiema		CN	29.7741	106.3688
 Buluan		PH	6.7203	124.8019
 Grosseto		IT	42.7630	11.1094
-Kırıkhan		TR	36.4994	36.3576
+Kırıkhan	kirikhan	TR	36.4994	36.3576
 Soroti		UG	1.7146	33.6111
 Yanliang		CN	34.6592	109.2292
 Tahe		CN	52.3215	124.6976
@@ -10307,7 +10307,7 @@ Wujing		CN	36.4500	118.4000
 Opava		CZ	49.9387	17.9026
 Ilkal		IN	15.9592	76.1135
 Rowlett		US	32.9029	-96.5639
-Chełm		PL	51.1431	23.4716
+Chełm	chelm	PL	51.1431	23.4716
 Vejle		DK	55.7093	9.5357
 Cogan		PH	10.5931	124.0178
 Kīratpur	kiratpur	IN	29.5067	78.2061
@@ -10672,7 +10672,7 @@ San Andrés	san andres	CO	12.5786	-81.6997
 Patzún	patzun	GT	14.6819	-91.0140
 Będzin	bedzin	PL	50.3261	19.1257
 Sillod		IN	20.3030	75.6528
-Kırklareli		TR	41.7351	27.2252
+Kırklareli	kirklareli	TR	41.7351	27.2252
 Colón	colon	AR	-32.2231	-58.1443
 Ocala		US	29.1872	-82.1401
 Kisela Voda		MK	41.9489	21.5028
@@ -10774,7 +10774,7 @@ Krymsk		RU	44.9263	37.9903
 Huangpi		CN	30.8845	114.3779
 Shanhecun		CN	45.7113	128.5803
 Hernals		AT	48.2254	16.3087
-Biała Podlaska		PL	52.0324	23.1165
+Biała Podlaska	biala podlaska	PL	52.0324	23.1165
 Bhātāpāra	bhatapara	IN	21.7350	81.9471
 Yantongshan		CN	43.2919	126.0094
 Kāsībugga	kasibugga	IN	18.7593	84.4161
@@ -10869,7 +10869,7 @@ Phra Phutthabat		TH	14.7261	100.7958
 Sokol’niki		RU	55.8020	37.6716
 Sokol		RU	55.8000	37.5167
 Colegiales		AR	-34.5737	-58.4492
-Reyhanlı		TR	36.2679	36.5675
+Reyhanlı	reyhanli	TR	36.2679	36.5675
 Baishishan		CN	43.5833	127.5667
 Fountain Valley		US	33.7092	-117.9537
 Hoskote		IN	13.0707	77.7981
@@ -11073,7 +11073,7 @@ Corvallis		US	44.5646	-123.2620
 Eschweiler		DE	50.8185	6.2718
 Tsévié	tsevie	TG	6.4261	1.2133
 Berrouaghia		DZ	36.1352	2.9108
-Ełk		PL	53.8282	22.3647
+Ełk	elk	PL	53.8282	22.3647
 San Antonio		PY	-25.4213	-57.5472
 Aïn Touta	ain touta	DZ	35.3768	5.9000
 Olympia		US	47.0449	-122.9017
@@ -11098,7 +11098,7 @@ Yanam		IN	16.7331	82.2136
 Klaeng		TH	12.7800	101.6491
 Dakhla		MA	30.4114	-9.5534
 Pirapora		BR	-17.3450	-44.9419
-Świętochłowice	swietochłowice	PL	50.2964	18.9173
+Świętochłowice	swietochlowice	PL	50.2964	18.9173
 Rumonge		BI	-3.9736	29.4386
 Ābu Road	abu road	IN	24.4801	72.7819
 Yongqing		CN	34.7481	106.1269
@@ -11149,7 +11149,7 @@ Beledweyne		SO	4.7358	45.2036
 Placetas		CU	22.3138	-79.6538
 Saint-Quentin		FR	49.8489	3.2876
 Mpulungu		ZM	-8.7623	31.1140
-Tønsberg		NO	59.2675	10.4076
+Tønsberg	tonsberg	NO	59.2675	10.4076
 Bisceglie		IT	41.2426	16.5010
 Jaguare		BR	-23.5438	-46.7487
 Kottayam		IN	9.5869	76.5213
@@ -11423,7 +11423,7 @@ Wokha		IN	26.0972	94.2582
 Ribeira do Pombal		BR	-10.8344	-38.5358
 Altuf’yevskiy		RU	55.8833	37.5833
 Ozone Park		US	40.6768	-73.8438
-Neustadt an der Weinstraße		DE	49.3501	8.1389
+Neustadt an der Weinstraße	neustadt an der weinstrasse	DE	49.3501	8.1389
 Trani		IT	41.2773	16.4101
 Sartrouville		FR	48.9482	2.1917
 Druzhkivka		UA	48.6200	37.5254
@@ -11472,7 +11472,7 @@ Pulheim		DE	50.9997	6.8063
 Bỉm Sơn	bim son	VN	20.0781	105.8603
 Dīdwāna	didwana	IN	27.4010	74.5754
 Jardines de la Silla		MX	25.6294	-100.1878
-Ostrołęka	ostrołeka	PL	53.0862	21.5757
+Ostrołęka	ostroleka	PL	53.0862	21.5757
 Starachowice		PL	51.0374	21.0713
 Markala		ML	13.6843	-6.0735
 Pensacola		US	30.4213	-87.2169
@@ -11527,7 +11527,7 @@ Rampur Hat		IN	24.1774	87.7827
 Brive-la-Gaillarde		FR	45.1589	1.5333
 Chystyakove		UA	48.0388	38.5969
 Klinteby Frihed		DK	55.1970	11.5960
-Avedøre		DK	55.6272	12.4564
+Avedøre	avedore	DK	55.6272	12.4564
 Khanapuram Haveli		IN	17.2624	80.1681
 Arles		FR	43.6768	4.6303
 Goālpāra	goalpara	IN	26.1767	90.6263
@@ -11815,7 +11815,7 @@ Mudhol		IN	16.3335	75.2831
 Tres Arroyos		AR	-38.3769	-60.2756
 Ban Talat Yai		TH	7.8848	98.4001
 Erbaa		TR	40.6689	36.5675
-Tavşanlı	tavsanlı	TR	39.5424	29.4987
+Tavşanlı	tavsanli	TR	39.5424	29.4987
 Arandas		MX	20.7055	-102.3451
 Albany		US	44.6365	-123.1059
 Zhawa		CN	37.2142	79.6290
@@ -11970,7 +11970,7 @@ Sūsangerd	susangerd	IR	31.5635	48.1896
 Changanācheri	changanacheri	IN	9.4420	76.5360
 Haabersti		EE	59.4233	24.6465
 Acre		IL	32.9281	35.0765
-Đố Sơn	đo son	VN	20.7136	106.7894
+Đố Sơn	do son	VN	20.7136	106.7894
 Sanhui		CN	30.0817	106.5912
 Lagoa da Prata		BR	-20.0225	-45.5436
 Jendouba		TN	36.5011	8.7802
@@ -12098,7 +12098,7 @@ Whangarei		NZ	-35.7317	174.3239
 Cimitarra		CO	6.3142	-73.9497
 Juruti		BR	-2.1522	-56.0922
 Babīlā	babila	SY	33.4710	36.3308
-Hà Đông	ha đong	VN	20.9714	105.7788
+Hà Đông	ha dong	VN	20.9714	105.7788
 Buckeye		US	33.3703	-112.5838
 Naya Gaon		IN	30.7752	76.7931
 Repalle		IN	16.0184	80.8296
@@ -12166,7 +12166,7 @@ Zhob		PK	31.3408	69.4493
 Cumbernauld		GB	55.9468	-3.9905
 Khorramdarreh		IR	36.2078	49.1953
 Turbo		CO	8.0926	-76.7282
-Kavaklı		TR	41.0926	28.3317
+Kavaklı	kavakli	TR	41.0926	28.3317
 Deçan	decan	XK	42.5402	20.2879
 Pivdenna Borshchahivka		UA	50.4106	30.4040
 Budapest XXII. kerület	budapest xxii. kerulet	HU	47.4270	19.0402
@@ -12175,7 +12175,7 @@ Hyères	hyeres	FR	43.1204	6.1286
 Kyaukse		MM	21.6056	96.1351
 Amahai		ID	-3.3398	128.9197
 Forbesganj		IN	26.3025	87.2656
-Cần Đước	can đuoc	VN	10.5097	106.6031
+Cần Đước	can duoc	VN	10.5097	106.6031
 North La Crosse		US	43.8464	-91.2482
 Burien		US	47.4704	-122.3468
 Nithari		IN	28.7049	77.0529
@@ -12214,7 +12214,7 @@ Saint-Hyacinthe		CA	45.6308	-72.9570
 Mochudi		BW	-24.4167	26.1500
 Jahanian		PK	30.0393	71.8167
 Modimolle		ZA	-24.7000	28.4000
-Torbalı		TR	38.1820	27.3350
+Torbalı	torbali	TR	38.1820	27.3350
 Vīrapāndi	virapandi	IN	11.0625	77.3508
 Sek’ot’a		ET	12.6306	39.0347
 Nanao		JP	37.0482	136.9680
@@ -12371,7 +12371,7 @@ Kerkrade		NL	50.8658	6.0625
 Novovolynsk		UA	50.7295	24.1598
 Changdian		CN	34.7759	116.5834
 Bhaisa		IN	19.1129	77.9634
-Puławy		PL	51.4166	21.9694
+Puławy	pulawy	PL	51.4166	21.9694
 Lincoln		US	38.8916	-121.2930
 Itupiranga		BR	-5.1347	-49.3267
 Silkeborg		DK	56.1697	9.5451
@@ -12419,11 +12419,11 @@ Badūria	baduria	IN	22.7443	88.7866
 Mihe		CN	36.6210	118.5287
 Gudalur		IN	11.5207	76.4814
 Kizhake Chālakudi	kizhake chalakudi	IN	10.3007	76.3376
-Wodzisław Śląski	wodzisław slaski	PL	50.0038	18.4720
+Wodzisław Śląski	wodzislaw slaski	PL	50.0038	18.4720
 La Mirada		US	33.9172	-118.0120
 Bad Oeynhausen		DE	52.2070	8.8036
 Maizhokunggar		CN	29.8377	91.7289
-Karapınar		TR	37.7160	33.5506
+Karapınar	karapinar	TR	37.7160	33.5506
 Narkatiāganj	narkatiaganj	IN	27.1038	84.4618
 Apizaco		MX	19.4133	-98.1436
 Mpigi		UG	0.2250	32.3136
@@ -12839,11 +12839,11 @@ Paoua		CF	7.2427	16.4406
 Diamantina		BR	-18.2469	-43.6035
 Chhaya		IN	21.6288	69.6339
 Pearl City		US	21.3973	-157.9752
-Weißensee		DE	52.5563	13.4665
+Weißensee	weissensee	DE	52.5563	13.4665
 Monte Carmelo		BR	-18.7247	-47.4986
 Higashine		JP	38.4389	140.4006
 Kurganinsk		RU	44.8845	40.5889
-Hørsholm		DK	55.8810	12.5011
+Hørsholm	horsholm	DK	55.8810	12.5011
 Raduzhny		RU	62.0961	77.4750
 Euclid		US	41.5931	-81.5268
 Greve		DK	55.5833	12.3000
@@ -13012,7 +13012,7 @@ Pyapon		MM	16.2854	95.6788
 Mattanur		IN	11.9302	75.5715
 Nawá	nawa	SY	32.8865	36.0391
 San Marcos		GT	14.9644	-91.7949
-Thị Trấn Đầm Hà	thi tran đam ha	VN	21.3531	107.5972
+Thị Trấn Đầm Hà	thi tran dam ha	VN	21.3531	107.5972
 Arras		FR	50.2930	2.7819
 Sanremo		IT	43.8173	7.7772
 Sant Gervasi - Galvany		ES	41.3975	2.1430
@@ -13379,7 +13379,7 @@ Mumias		KE	0.3347	34.4880
 Contumo		GW	11.8500	-15.6167
 Sarpol-e Z̄ahāb	sarpol-e zahab	IR	34.4611	45.8626
 Pāndhurnā	pandhurna	IN	21.5956	78.5263
-Kireçocağı	kirecocagı	TR	37.0500	35.2333
+Kireçocağı	kirecocagi	TR	37.0500	35.2333
 Santo Domingo		CU	22.5867	-80.2426
 Shertallai		IN	9.6858	76.3400
 Dracena		BR	-21.4825	-51.5328
@@ -13672,7 +13672,7 @@ Alzira		ES	39.1500	-0.4333
 Angul		IN	20.8409	85.1019
 Kandiaro		PK	27.0592	68.2102
 Kōttakkal	kottakkal	IN	11.0009	76.0062
-Kołobrzeg		PL	54.1756	15.5834
+Kołobrzeg	kolobrzeg	PL	54.1756	15.5834
 Libāspur	libaspur	IN	28.7509	77.1465
 Istres		FR	43.5134	4.9875
 Bluefields		NI	12.0129	-83.7645
@@ -13688,7 +13688,7 @@ Hājīganj	hajiganj	BD	23.2519	90.8551
 Eqlīd	eqlid	IR	30.8988	52.6970
 Peña Grande	pena grande	ES	40.4746	-3.7224
 Kālpi	kalpi	IN	26.1167	79.7333
-Næstved		DK	55.2299	11.7609
+Næstved	naestved	DK	55.2299	11.7609
 São Miguel d'Oeste	sao miguel d'oeste	BR	-26.7253	-53.5181
 Krasnoye Selo		RU	59.7383	30.0894
 Oakland Park		US	26.1723	-80.1320
@@ -14071,7 +14071,7 @@ Möng La	mong la	MM	21.6711	100.0127
 Gifhorn		DE	52.4777	10.5511
 Jiangping		CN	21.6000	108.1500
 Vyshneve		UA	50.3883	30.3681
-Sandıklı		TR	38.4647	30.2695
+Sandıklı	sandikli	TR	38.4647	30.2695
 Periyakulam		IN	10.1227	77.5437
 Lai Châu	lai chau	VN	22.3964	103.4582
 Mkhuhlu		ZA	-24.9878	31.2385
@@ -14381,7 +14381,7 @@ Gori		GE	41.9853	44.1129
 Rompin		MY	2.7083	102.5047
 Marataizes		BR	-21.0433	-40.8244
 Orange		AU	-33.2840	149.1002
-Tromsø		NO	69.6489	18.9551
+Tromsø	tromso	NO	69.6489	18.9551
 Ban Phaeo		TH	13.5907	100.1075
 Coburg		DE	50.2594	10.9638
 Shonē	shone	ET	7.1333	37.9500
@@ -14784,7 +14784,7 @@ Pazundaung		MM	16.7957	96.1749
 Xili		CN	22.5881	113.9479
 Holyoke		US	42.2043	-72.6162
 Patulul		GT	14.4232	-91.1605
-Bolesławiec		PL	51.2642	15.5697
+Bolesławiec	boleslawiec	PL	51.2642	15.5697
 Pirot		RS	43.1531	22.5861
 Itabaianinha		BR	-11.2739	-37.7900
 Khawr Fakkān	khawr fakkan	AE	25.3313	56.3420
@@ -14796,7 +14796,7 @@ Bhādra	bhadra	IN	29.1030	75.1714
 Anglet		FR	43.4892	-1.5192
 Savelugu		GH	9.6238	-0.8270
 Sighetu Marmaţiei	sighetu marmatiei	RO	47.9320	23.8860
-Rødovre		DK	55.6806	12.4537
+Rødovre	rodovre	DK	55.6806	12.4537
 Sonyachnyi		UA	48.7228	37.5981
 Jhajha		IN	24.7711	86.3789
 Cheorwon		KR	38.2092	127.2175
@@ -15071,7 +15071,7 @@ Tighenif		DZ	35.4172	0.3298
 Segovia		CO	7.0799	-74.6989
 Kyaukme		MM	22.5392	97.0343
 Bānsi	bansi	IN	27.1775	82.9344
-Đan Phượng	đan phuong	VN	21.0892	105.6625
+Đan Phượng	dan phuong	VN	21.0892	105.6625
 Cantù	cantu	IT	45.7410	9.1308
 Zhaojia		CN	31.0813	108.4116
 Shuanghuai		CN	30.1842	106.5558
@@ -15436,7 +15436,7 @@ Aliamanu / Salt Lakes / Foster Village		US	21.3602	-157.9184
 São Mateus do Maranhão	sao mateus do maranhao	BR	-4.0417	-44.4750
 Rangat		IN	12.5060	92.9155
 Ngororero		RW	-1.8628	29.6254
-Mikołów	mikołow	PL	50.1710	18.9041
+Mikołów	mikolow	PL	50.1710	18.9041
 Backnang		DE	48.9474	9.4372
 Sagauli		IN	26.7639	84.7434
 Rāhuri	rahuri	IN	19.3907	74.6498
@@ -15456,7 +15456,7 @@ Nyköping	nykoping	SE	58.7530	17.0079
 Caeté	caete	BR	-19.8800	-43.6697
 Yoshinogawa		JP	34.0386	134.2921
 Buaran		ID	-7.0500	109.5500
-Beypazarı		TR	40.1675	31.9211
+Beypazarı	beypazari	TR	40.1675	31.9211
 Massy		FR	48.7269	2.2830
 Errenteria		ES	43.3120	-1.9023
 Biebrich		DE	50.0415	8.2488
@@ -15500,7 +15500,7 @@ Papaya		PH	15.3202	120.8357
 Sangariā	sangaria	IN	29.7989	74.4668
 Retiro		AR	-34.5833	-58.3833
 Kailua		US	21.4024	-157.7405
-Marcq-en-Barœul		FR	50.6667	3.0833
+Marcq-en-Barœul	marcq-en-baroeul	FR	50.6667	3.0833
 Rock Island		US	41.5095	-90.5787
 San Antonio		PH	14.9466	120.0867
 Aourir		MA	30.4924	-9.6355
@@ -15595,7 +15595,7 @@ Orlândia	orlandia	BR	-20.7203	-47.8867
 Oqtosh		UZ	39.9214	65.9253
 Chikodi		IN	16.4290	74.5859
 Romny		UA	50.7403	33.4952
-Køge		DK	55.4580	12.1821
+Køge	koge	DK	55.4580	12.1821
 Hillsborough		US	40.4776	-74.6268
 Pweto		CD	-8.4660	28.9008
 Khairtal		IN	27.8043	76.6386
@@ -15735,7 +15735,7 @@ La Chaux-de-Fonds		CH	47.0999	6.8259
 Umm Hājar	umm hajar	TD	13.2954	19.6966
 Neustadt/Süd	neustadt/sud	DE	50.9251	6.9476
 Spanish Fork		US	40.1150	-111.6549
-Weißenfels		DE	51.2015	11.9684
+Weißenfels	weissenfels	DE	51.2015	11.9684
 Agar		IN	23.7118	76.0157
 Volodymyr-Volynskyi		UA	50.8503	24.3212
 Stirling		GB	56.1190	-3.9368
@@ -15765,7 +15765,7 @@ Sint-Truiden		BE	50.8168	5.1865
 Madaoua		NE	14.0730	5.9600
 Robertsganj		IN	24.6886	83.0678
 Pen		IN	18.7373	73.0960
-Jasło		PL	49.7451	21.4725
+Jasło	jaslo	PL	49.7451	21.4725
 Tarikere		IN	13.7095	75.8138
 Maudaha		IN	25.6831	80.1142
 Mateus Leme		BR	-19.9864	-44.4278
@@ -15809,7 +15809,7 @@ Ontinyent		ES	38.8219	-0.6060
 Mombaça	mombaca	BR	-5.7431	-39.6275
 Fenway/Kenmore		US	42.3449	-71.1002
 Uglich		RU	57.5232	38.3226
-Vakfıkebir		TR	41.0458	39.2764
+Vakfıkebir	vakfikebir	TR	41.0458	39.2764
 Jinshan		CN	34.8114	105.4344
 Qaşr-e Qand	qasr-e qand	IR	26.2483	60.7525
 Shahe		CN	22.5523	113.9791
@@ -16049,7 +16049,7 @@ Odenton		US	39.0840	-76.7002
 São Caitano	sao caitano	BR	-8.3258	-36.1428
 New Achimota		GH	5.6266	-0.2581
 Sam Phran		TH	13.7270	100.2153
-Vanløse		DK	55.6836	12.4871
+Vanløse	vanlose	DK	55.6836	12.4871
 Mableton		US	33.8187	-84.5824
 Villepinte		FR	48.9620	2.5325
 Andújar	andujar	ES	38.0392	-4.0508
@@ -16231,7 +16231,7 @@ Peringottupulam		IN	11.0268	76.0987
 Jawi		MY	5.2153	100.4921
 Bartlesville		US	36.7473	-95.9808
 Yylanly		TM	41.8333	59.6500
-Wołomin		PL	52.3401	21.2421
+Wołomin	wolomin	PL	52.3401	21.2421
 Bitterfeld-Wolfen		DE	51.6236	12.3239
 Médina Gounas	medina gounas	SN	13.1361	-13.7557
 Juan José Castelli	juan jose castelli	AR	-25.9466	-60.6201
@@ -16298,8 +16298,8 @@ Ar Rābiyah	ar rabiyah	KW	29.2950	47.9331
 Igangan		NG	7.6807	3.1841
 Temblador		VE	9.0053	-62.6449
 Qīāmdasht	qiamdasht	IR	35.5237	51.6505
-Cái Đôi Vàm	cai đoi vam	VN	8.8571	104.8120
-Osmancık		TR	40.9782	34.8047
+Cái Đôi Vàm	cai doi vam	VN	8.8571	104.8120
+Osmancık	osmancik	TR	40.9782	34.8047
 Pahrump		US	36.2083	-115.9839
 Barnagar		IN	23.0489	75.3780
 Cascais		PT	38.6968	-9.4215
@@ -16366,7 +16366,7 @@ Arys		KZ	42.4301	68.8087
 Claremont		US	34.0967	-117.7198
 Bel-Air		FR	48.8417	2.4049
 Piaseczno		PL	52.0814	21.0240
-Włochy		PL	52.1794	20.9461
+Włochy	wlochy	PL	52.1794	20.9461
 Yaita		JP	36.8000	139.9333
 Parappur		IN	11.0121	75.9947
 Tábor	tabor	CZ	49.4144	14.6578
@@ -16696,9 +16696,9 @@ Sanjiao		CN	29.0503	106.7364
 Mâcon	macon	FR	46.3141	4.8282
 Umarga		IN	17.8384	76.6233
 Farmsen-Berne		DE	53.6064	10.1197
-Jarosław		PL	50.0162	22.6778
+Jarosław	jaroslaw	PL	50.0162	22.6778
 Kami		JP	33.5294	130.7648
-Hınıs		TR	39.3577	41.6925
+Hınıs	hinis	TR	39.3577	41.6925
 East Point		US	33.6795	-84.4394
 Marvila		PT	38.7398	-9.1016
 Igatpuri		IN	19.6952	73.5626
@@ -16740,7 +16740,7 @@ Cooper City		US	26.0573	-80.2717
 Rio Real		BR	-11.4847	-37.9328
 Dinar		TR	38.0650	30.1656
 Mapo		CN	34.5167	117.0667
-Hillerød		DK	55.9279	12.3008
+Hillerød	hillerod	DK	55.9279	12.3008
 Pilão Arcado	pilao arcado	BR	-10.0005	-42.4798
 Kasimov		RU	54.9438	41.4034
 Oxon Hill-Glassmanor		US	38.7961	-76.9750
@@ -16870,7 +16870,7 @@ Albany		AU	-35.0269	117.8837
 Downsview-Roding-CFB		CA	43.7333	-79.4905
 Jalālābād	jalalabad	IN	27.7263	79.6552
 Sopot		PL	54.4418	18.5600
-Helsingør		DK	56.0361	12.6136
+Helsingør	helsingor	DK	56.0361	12.6136
 Sabanagrande		CO	10.7912	-74.7606
 Ouro Preto do Oeste		BR	-10.7481	-62.2158
 Hötting	hotting	AT	47.2681	11.3687
@@ -17319,7 +17319,7 @@ Nawābganj	nawabganj	IN	28.5410	79.6346
 Kālka	kalka	IN	30.8398	76.9407
 Fusō	fuso	JP	35.3578	136.9098
 Irvine		GB	55.6194	-4.6551
-Đông Phú	đong phu	VN	15.6736	108.2201
+Đông Phú	dong phu	VN	15.6736	108.2201
 Brejo		BR	-3.6844	-42.7503
 Papenburg		DE	53.0777	7.4152
 Zhuxi		CN	29.5361	105.6668
@@ -17337,7 +17337,7 @@ Argyroúpoli	argyroupoli	GR	37.9059	23.7504
 Pārassāla	parassala	IN	8.3387	77.1542
 Chester		US	39.8475	-75.3578
 Cullinan		ZA	-25.6709	28.5236
-Bodø		NO	67.2827	14.3751
+Bodø	bodo	NO	67.2827	14.3751
 Portão	portao	BR	-29.7017	-51.2419
 Quinchía	quinchia	CO	5.3396	-75.7302
 Titlāgarh	titlagarh	IN	20.2896	83.1523
@@ -17807,7 +17807,7 @@ Itzehoe		DE	53.9210	9.5153
 Pivijay		CO	10.4617	-74.6162
 Didy		MG	-18.1167	48.5333
 Touros		BR	-5.1989	-35.4608
-Oława		PL	50.9466	17.2926
+Oława	olawa	PL	50.9466	17.2926
 Huntington Station		US	40.8534	-73.4115
 Pacífico	pacifico	ES	40.4044	-3.6787
 Seaside		US	36.6111	-121.8516
@@ -18045,7 +18045,7 @@ Sik		MY	5.8333	100.7500
 Al Abyār	al abyar	LY	32.1900	20.5965
 Zhoujia		CN	30.4191	107.5385
 Wundwin		MM	21.0942	96.0280
-Iława		PL	53.5960	19.5685
+Iława	ilawa	PL	53.5960	19.5685
 Lola		GN	7.8000	-8.5333
 Esplanada		BR	-11.7961	-37.9450
 Bahārak	baharak	AF	37.0025	70.9066
@@ -18161,7 +18161,7 @@ Xóm Mỹ Xuân	xom my xuan	VN	10.6167	107.0667
 Nuevo Imperial		PE	-13.0754	-76.3172
 Imperial		PE	-13.0593	-76.3527
 Futian		CN	31.2220	109.7107
-Biberach an der Riß		DE	48.0934	9.7905
+Biberach an der Riß	biberach an der riss	DE	48.0934	9.7905
 Otavalo		EC	0.2346	-78.2625
 Narsinghgarh		IN	23.7076	77.0932
 Kalyandurg		IN	14.5452	77.1055
@@ -18316,7 +18316,7 @@ Langendreer		DE	51.4602	7.3258
 Naranjal		EC	-2.6764	-79.6174
 Thenhippalam		IN	11.1323	75.8822
 Quţūr	qutur	EG	30.9722	30.9561
-San Pawl il-Baħar		MT	35.9506	14.4156
+San Pawl il-Baħar	san pawl il-bahar	MT	35.9506	14.4156
 São Miguel Arcanjo	sao miguel arcanjo	BR	-23.8783	-47.9972
 Puerto Iguazú	puerto iguazu	AR	-25.5991	-54.5735
 Niederschönhausen	niederschonhausen	DE	52.5848	13.4027
@@ -18434,7 +18434,7 @@ Thamesmead		GB	51.5037	0.1198
 Sāsvad	sasvad	IN	18.3435	74.0310
 Galapagar		ES	40.5783	-4.0043
 Alvalade		PT	38.7533	-9.1440
-Karłowice-Różanka	karłowice-rozanka	PL	51.1367	17.0432
+Karłowice-Różanka	karlowice-rozanka	PL	51.1367	17.0432
 Santa Rita		VE	10.5364	-71.5110
 Al Qanţarah	al qantarah	EG	30.8571	32.3118
 Bandar Nabawan		MY	5.0393	116.4274
@@ -18450,7 +18450,7 @@ Shek Lei		HK	22.3661	114.1398
 El Sombrero		VE	9.3863	-67.0582
 Caucagua		VE	10.2831	-66.3759
 Gurupá	gurupa	BR	-1.4050	-51.6400
-Vandœuvre-lès-Nancy	vandœuvre-les-nancy	FR	48.6611	6.1711
+Vandœuvre-lès-Nancy	vandoeuvre-les-nancy	FR	48.6611	6.1711
 Bhera		PK	32.4821	72.9086
 Kreuztal		DE	50.9678	7.9885
 Milazzo		IT	38.2201	15.2402
@@ -18564,7 +18564,7 @@ Zapala		AR	-38.9006	-70.0667
 Vandavāsi	vandavasi	IN	12.5043	79.6056
 Tirumuruganpūndi	tirumuruganpundi	IN	11.1649	77.3084
 Kōshū	koshu	JP	35.7242	138.7711
-Hafnarfjörður	hafnarfjorður	IS	64.0671	-21.9377
+Hafnarfjörður	hafnarfjordur	IS	64.0671	-21.9377
 Thanneermukkom		IN	9.6634	76.3807
 Wudalike		CN	38.3618	77.1297
 Neubau		AT	48.2017	16.3471
@@ -18584,7 +18584,7 @@ Gomoh		IN	23.8736	86.1516
 Aldaia		ES	39.4657	-0.4601
 Rahachow		BY	53.0926	30.0486
 Epsom		GB	51.3305	-0.2701
-Ceylanpınar		TR	36.8472	40.0500
+Ceylanpınar	ceylanpinar	TR	36.8472	40.0500
 Blauwgrond		SR	5.8434	-55.1193
 Crema		IT	45.3626	9.6818
 Samjiyŏn-ŭp	samjiyon-up	KP	41.8036	128.3189
@@ -18603,7 +18603,7 @@ Jam		IR	27.8298	52.3252
 Makiki / Lower Punchbowl / Tantalus		US	21.3176	-157.8312
 San Javier		ES	37.8063	-0.8374
 Forquilhinha		BR	-28.7475	-49.4722
-Bulanık		TR	39.0866	42.2716
+Bulanık	bulanik	TR	39.0866	42.2716
 San José	san jose	CR	10.9519	-85.1357
 Pindaré-Mirim	pindare-mirim	BR	-3.6083	-45.3433
 Alaminos		PH	14.0639	121.2465
@@ -18658,7 +18658,7 @@ Mvomero		TZ	-6.2500	38.6667
 Rio Negro		BR	-26.1058	-49.7975
 Frankfort		ZA	-27.2789	28.4970
 Grottaglie		IT	40.5369	17.4372
-Pilczyce-Kozanów-Popowice Północne	pilczyce-kozanow-popowice połnocne	PL	51.1309	16.9765
+Pilczyce-Kozanów-Popowice Północne	pilczyce-kozanow-popowice polnocne	PL	51.1309	16.9765
 Souk et Tnine Jorf el Mellah		MA	34.4916	-5.5085
 Santa Eulària des Riu	santa eularia des riu	ES	38.9846	1.5341
 Água Boa	agua boa	BR	-14.0500	-52.1586
@@ -18717,7 +18717,7 @@ Des Moines		US	47.4018	-122.3243
 Krabi		TH	8.0726	98.9105
 Güstrow	gustrow	DE	53.7972	12.1734
 Itaperuçu	itaperucu	BR	-25.2200	-49.3478
-Ołbin		PL	51.1213	17.0530
+Ołbin	olbin	PL	51.1213	17.0530
 Chūō	chuo	JP	35.5947	138.5027
 Bama		BF	12.0357	-4.3987
 Sasaguri		JP	33.6156	130.5511
@@ -18983,7 +18983,7 @@ Rosas		ES	40.4275	-3.5943
 Itapoá	itapoa	BR	-26.1169	-48.6161
 Panarukan		ID	-7.7018	113.9184
 Karasu		TR	41.1044	30.6966
-Chełm		PL	54.3405	18.6193
+Chełm	chelm	PL	54.3405	18.6193
 Vrilissia		GR	38.0338	23.8296
 Chak Five Hundred Seventy-five		PK	31.5451	73.8289
 Quedas do Iguaçu	quedas do iguacu	BR	-25.4530	-52.9046
@@ -19145,7 +19145,7 @@ Kaysville		US	41.0352	-111.9386
 Rongai		KE	-0.1734	35.8631
 Camamu		BR	-13.9470	-39.1026
 Santa Bárbara	santa barbara	BR	-19.9594	-43.4153
-Łuków	łukow	PL	51.9290	22.3796
+Łuków	lukow	PL	51.9290	22.3796
 Granger		US	41.7534	-86.1108
 Tifrā	tifra	IN	22.0631	82.1313
 Starominskaya		RU	46.5309	39.0516
@@ -19476,7 +19476,7 @@ Kareli		IN	22.9153	79.0638
 Imbituva		BR	-25.2300	-50.6044
 Sesheke		ZM	-17.4759	24.2968
 Săcele	sacele	RO	45.6167	25.7110
-Araklı		TR	40.9385	40.0584
+Araklı	arakli	TR	40.9385	40.0584
 Anhua		CN	33.5053	105.0478
 Kushchyovskaya		RU	46.5599	39.6321
 Bhongaon		IN	27.2552	79.1812
@@ -19510,9 +19510,9 @@ Faaa		PF	-17.5593	-149.6035
 Mitú	mitu	CO	1.2574	-70.2355
 Yemanzhelinsk		RU	54.7547	61.3208
 Canosa di Puglia		IT	41.2195	16.0677
-Ujeścisko-Łostowice	ujescisko-łostowice	PL	54.3244	18.6027
+Ujeścisko-Łostowice	ujescisko-lostowice	PL	54.3244	18.6027
 Gihombo		RW	-2.2190	29.2343
-Bostanlı		TR	38.4592	27.0973
+Bostanlı	bostanli	TR	38.4592	27.0973
 Mukeriān	mukerian	IN	31.9539	75.6172
 Infernetto		IT	41.7346	12.3616
 San Rafael del Sur		NI	11.8485	-86.4384
@@ -19529,7 +19529,7 @@ Atascadero		US	35.4894	-120.6707
 Tongeren		BE	50.7805	5.4648
 Deinze		BE	50.9817	3.5310
 Kent		US	41.1537	-81.3579
-Łowicz		PL	52.1071	19.9453
+Łowicz	lowicz	PL	52.1071	19.9453
 Wangaratta		AU	-36.3585	146.3206
 Ariyānkuppam	ariyankuppam	IN	11.8953	79.8071
 Bregenz		AT	47.5031	9.7471
@@ -19662,7 +19662,7 @@ Kuttuparamba		IN	11.8277	75.5659
 Paty do Alferes		BR	-22.4286	-43.4186
 Pumwani		KE	-1.2832	36.8473
 Isawa		JP	35.6500	138.6333
-Holbæk		DK	55.7175	11.7128
+Holbæk	holbaek	DK	55.7175	11.7128
 Dzyarzhynsk		BY	53.6848	27.1317
 Cativá	cativa	PA	9.3622	-79.8323
 Sebauh		MY	3.1167	113.2667
@@ -19778,7 +19778,7 @@ Singojuruh		ID	-8.3167	114.2333
 Vadakku Valliyūr	vadakku valliyur	IN	8.3829	77.6122
 Jāmtāra	jamtara	IN	23.9630	86.8029
 Espigão dOeste	espigao doeste	BR	-11.5247	-61.0128
-Gürpınar	gurpınar	TR	40.9926	28.6143
+Gürpınar	gurpinar	TR	40.9926	28.6143
 Pingshan		CN	30.0966	107.4244
 Dā‘il	da‘il	SY	32.7535	36.1308
 Draa Ben Khedda		DZ	36.7344	3.9622
@@ -19786,7 +19786,7 @@ Khedbrahma		IN	24.0299	73.0463
 Raytown		US	39.0086	-94.4636
 Kyegegwa		UG	0.5022	31.0414
 Komtikas		ET	6.9577	35.5575
-Mława		PL	53.1128	20.3841
+Mława	mlawa	PL	53.1128	20.3841
 Mlandizi		TZ	-6.7000	38.7333
 Xichuan		CN	35.0305	106.0630
 Qahderījān	qahderijan	IR	32.5773	51.4537
@@ -20331,14 +20331,14 @@ Kochubeyevskoye		RU	44.6442	41.8453
 Sumpango		GT	14.6462	-90.7343
 Esquel		AR	-42.9115	-71.3195
 Balapulang		ID	-7.0486	109.1006
-Unterschleißheim		DE	48.2804	11.5768
+Unterschleißheim	unterschleissheim	DE	48.2804	11.5768
 Perry Hall		US	39.4126	-76.4636
 Bearsden		GB	55.9154	-4.3328
 Makutano		KE	1.2588	35.0957
 Zhifeng		CN	29.6544	105.7842
 Maryville		US	35.7565	-83.9705
 Horikiri		JP	35.7458	139.8274
-Bozyazı		TR	36.1082	32.9611
+Bozyazı	bozyazi	TR	36.1082	32.9611
 Zheleznogorsk-Ilimskiy		RU	56.5767	104.1297
 Kinwat		IN	19.6256	78.1987
 Wood Green		GB	51.6000	-0.1167
@@ -20394,7 +20394,7 @@ Hutan Melintang		MY	3.8766	100.9328
 Aioi		JP	34.8036	134.4681
 Sant Pere de Ribes		ES	41.2604	1.7739
 Kungyangon		MM	16.4426	96.0194
-Gierłoż	gierłoz	PL	54.0813	21.4955
+Gierłoż	gierloz	PL	54.0813	21.4955
 San Donato Milanese		IT	45.4105	9.2684
 Yio Chu Kang		SG	1.3911	103.8514
 Lansing		US	41.5648	-87.5389
@@ -20569,7 +20569,7 @@ Poykovskiy		RU	61.0014	71.8919
 Oakdale		US	44.9630	-92.9649
 Sibulan		PH	9.3584	123.2850
 Pô	po	BF	11.1697	-1.1450
-Gölbaşı	golbası	TR	37.7836	37.6367
+Gölbaşı	golbasi	TR	37.7836	37.6367
 Goryachiy Klyuch		RU	44.6339	39.1358
 Leichlingen		DE	51.1063	7.0187
 Rillieux-la-Pape		FR	45.8167	4.9000
@@ -20754,7 +20754,7 @@ Champs-sur-Marne		FR	48.8500	2.6000
 Vicuña	vicuna	CL	-30.0354	-70.7127
 Be’er Ya‘aqov		IL	31.9386	34.8375
 Fountain		US	38.6822	-104.7008
-Sønderborg		DK	54.9090	9.7892
+Sønderborg	sonderborg	DK	54.9090	9.7892
 Saratoga Springs		US	43.0831	-73.7846
 Ehingen		DE	48.2826	9.7275
 Haaga		FI	60.2213	24.8976
@@ -20985,7 +20985,7 @@ Malekān	malekan	IR	37.1426	46.1035
 Malkara		TR	40.8910	26.9020
 Allen Park		US	42.2575	-83.2110
 Chandrapura		IN	23.7488	86.1196
-Ilgın		TR	38.2792	31.9139
+Ilgın	ilgin	TR	38.2792	31.9139
 Soroca		MD	48.1566	28.2849
 Sol’-Iletsk		RU	51.1624	54.9916
 Rājaldesar	rajaldesar	IN	28.0285	74.4744
@@ -21207,7 +21207,7 @@ Thomasville		US	35.8826	-80.0820
 Nazaré	nazare	BR	-13.0350	-39.0144
 Capitán Bermúdez	capitan bermudez	AR	-32.8226	-60.7185
 Kayonza		RW	-1.9509	30.5205
-Hıdırbey		TR	36.2080	36.1279
+Hıdırbey	hidirbey	TR	36.2080	36.1279
 Casselberry		US	28.6778	-81.3278
 Kallio		FI	60.1843	24.9503
 Tikkotti		IN	11.4833	75.6167
@@ -21272,7 +21272,7 @@ University Park		US	25.7465	-80.3675
 Rapallo		IT	44.3496	9.2280
 Ettumanoor		IN	9.6700	76.5700
 Kérouané	kerouane	GN	9.2667	-9.0167
-Biłgoraj		PL	50.5411	22.7220
+Biłgoraj	bilgoraj	PL	50.5411	22.7220
 Tara		RU	56.8960	74.3694
 Mapalo		ZM	-12.9369	28.6721
 Auburn		US	42.9317	-76.5661
@@ -21828,7 +21828,7 @@ Marolambo		MG	-20.0500	48.1167
 Anuppānadi	anuppanadi	IN	9.9040	78.1433
 Rugeley		GB	52.7593	-1.9369
 Encrucijada		CU	22.6178	-79.8649
-Altınşehir	altınsehir	TR	37.7412	38.2290
+Altınşehir	altinsehir	TR	37.7412	38.2290
 Fukagawa		JP	43.7081	142.0392
 South Pasadena		US	34.1161	-118.1504
 Hong Kah		SG	1.3594	103.7228
@@ -21956,7 +21956,7 @@ Xenia		US	39.6848	-83.9296
 Paço de Arcos	paco de arcos	PT	38.6957	-9.2914
 Garbagnate Milanese		IT	45.5744	9.0754
 Kamo		JP	37.6644	139.0350
-Wałcz		PL	53.2779	16.4712
+Wałcz	walcz	PL	53.2779	16.4712
 Maracanã	maracana	BR	-0.7707	-47.4518
 Marín	marin	ES	42.3914	-8.7014
 Reisterstown		US	39.4698	-76.8319
@@ -22039,7 +22039,7 @@ Luotang		CN	33.0677	105.2648
 Tōyō	toyo	JP	35.6698	139.8146
 Catandica		MZ	-18.0575	33.1736
 Villeneuve-sur-Lot		FR	44.4085	0.7042
-Allerød		DK	55.8704	12.3574
+Allerød	allerod	DK	55.8704	12.3574
 Forest Hills		US	42.9595	-85.4898
 Mégrine	megrine	TN	36.7692	10.2364
 Qo‘rg‘ontepa		UZ	40.7319	72.7618
@@ -22144,7 +22144,7 @@ Wilmslow		GB	53.3280	-2.2315
 Owatonna		US	44.0838	-93.2260
 Rio Preto da Eva		BR	-2.6980	-59.7017
 Staveley		GB	53.2667	-1.3500
-Kłodzko		PL	50.4349	16.6614
+Kłodzko	klodzko	PL	50.4349	16.6614
 Anaime		CO	4.3964	-75.4450
 Yanzibu		CN	34.5056	117.7022
 Kallam		IN	18.5751	76.0219
@@ -22212,7 +22212,7 @@ Kirimbi		RW	-2.2647	29.1964
 Aschersleben		DE	51.7574	11.4608
 Lemoore		US	36.3008	-119.7829
 Marcavelica		PE	-4.8778	-80.7053
-Hjørring		DK	57.4642	9.9823
+Hjørring	hjorring	DK	57.4642	9.9823
 São Sebastião da Boa Vista	sao sebastiao da boa vista	BR	-1.7146	-49.5315
 Rustāq	rustaq	AF	37.1260	69.8304
 Kelīshād va Sūdarjān	kelishad va sudarjan	IR	32.5512	51.5276
@@ -22570,7 +22570,7 @@ Netphen		DE	50.9167	8.1000
 Berchem-Sainte-Agathe		BE	50.8657	4.2956
 Álamo	alamo	MX	20.9115	-97.6755
 Coihueco		CL	-36.6279	-71.8307
-Kağızman	kagızman	TR	40.1567	43.1342
+Kağızman	kagizman	TR	40.1567	43.1342
 Watermael-Boitsfort		BE	50.8015	4.4144
 Prachin Buri Town		TH	14.0546	101.3726
 Butzbach		DE	50.4340	8.6712
@@ -22642,7 +22642,7 @@ Villaricca		IT	40.9201	14.1934
 Māngrol	mangrol	IN	25.3306	76.5097
 Hannoversch Münden	hannoversch munden	DE	51.4151	9.6505
 Campechuela		CU	20.2327	-77.2795
-Akyazı		TR	40.6850	30.6222
+Akyazı	akyazi	TR	40.6850	30.6222
 Belluno		IT	46.1426	12.2156
 Ishii		JP	34.0675	134.4421
 Shrīrangapattana	shrirangapattana	IN	12.4226	76.6844
@@ -22679,7 +22679,7 @@ Kanbalu		MM	23.2033	95.5169
 Boussé	bousse	BF	12.6612	-1.8951
 Doncaster		AU	-37.7883	145.1237
 São João dos Patos	sao joao dos patos	BR	-6.4950	-43.7022
-Yahyalı		TR	38.1023	35.3570
+Yahyalı	yahyali	TR	38.1023	35.3570
 Christiana		ZA	-27.9140	25.1611
 Nepomuceno		BR	-21.2334	-45.2349
 Cocalzinho de Goiás	cocalzinho de goias	BR	-15.7944	-48.7758
@@ -22861,7 +22861,7 @@ Wertheim		DE	49.7590	9.5085
 Srīperumbūdūr	sriperumbudur	IN	12.9676	79.9420
 Paducah		US	37.0834	-88.6000
 Dalandzadgad		MN	43.5708	104.4250
-Eißendorf		DE	53.4522	9.9514
+Eißendorf	eissendorf	DE	53.4522	9.9514
 Blasewitz		DE	51.0530	13.7983
 Muthutala		IN	10.8354	76.1596
 Bangbontai		TH	13.6472	100.3714
@@ -23146,7 +23146,7 @@ Angatuba		BR	-23.4897	-48.4128
 Gürsu	gursu	TR	40.2188	29.1949
 Jumet		BE	50.4422	4.4375
 Dois Córregos	dois corregos	BR	-22.3661	-48.3803
-Gądów-Popowice Południowe	gadow-popowice południowe	PL	51.1272	16.9703
+Gądów-Popowice Południowe	gadow-popowice poludniowe	PL	51.1272	16.9703
 Mediouna		MA	33.4516	-7.5199
 Zdolbuniv		UA	50.5221	26.2482
 Bereket		TM	39.2446	55.5154
@@ -23195,7 +23195,7 @@ Sahaspur		IN	29.1212	78.6227
 Igaci		BR	-9.5369	-36.6336
 Xiyu		CN	34.0516	105.3036
 Codajás	codajas	BR	-3.8367	-62.0569
-Inđija		RS	45.0482	20.0816
+Inđija	indija	RS	45.0482	20.0816
 Walsrode		DE	52.8610	9.5928
 Zungeru		NG	9.8073	6.1524
 Arriaga		MX	16.2356	-93.8997
@@ -23265,7 +23265,7 @@ Coral Terrace		US	25.7459	-80.3045
 Kamojimachō-jōgejima	kamojimacho-jogejima	JP	34.0680	134.3503
 Adra		ES	36.7483	-3.0208
 Thị Trấn Na Dương	thi tran na duong	VN	21.7025	106.9555
-Białogard		PL	54.0070	15.9875
+Białogard	bialogard	PL	54.0070	15.9875
 Przymorze Wielkie		PL	54.4117	18.5984
 Norfolk		US	42.0283	-97.4170
 Saddle Ridge		CA	51.1326	-113.9468
@@ -23309,7 +23309,7 @@ Muret		FR	43.4600	1.3254
 Massinga		MZ	-23.3292	35.3814
 Bouna		CI	9.2693	-2.9951
 Cudahy		US	33.9606	-118.1853
-Aranđelovac		RS	44.3069	20.5600
+Aranđelovac	arandelovac	RS	44.3069	20.5600
 Santa Luzia do Paruá	santa luzia do parua	BR	-2.5439	-45.7755
 Ōguchi	oguchi	JP	35.3415	136.9111
 Cantanhede		BR	-3.6333	-44.3767
@@ -23731,7 +23731,7 @@ Sāvantvādi	savantvadi	IN	15.9041	73.8219
 Batang		CN	29.8354	106.2927
 Bloomington		US	34.0703	-117.3959
 Longowal		IN	30.1985	75.6819
-Pazarcık		TR	37.4868	37.2996
+Pazarcık	pazarcik	TR	37.4868	37.2996
 Oadby		GB	52.6062	-1.0835
 Kyangwali Refugee Camp		UG	1.1881	30.7828
 Yurécuaro	yurecuaro	MX	20.3395	-102.2822
@@ -23772,7 +23772,7 @@ Carandaí	carandai	BR	-20.9536	-43.8064
 Kernersville		US	36.1199	-80.0737
 Fatehganj West		IN	28.4662	79.3066
 Weingarten		DE	47.8101	9.6386
-Şarkışla	sarkısla	TR	39.3519	36.4098
+Şarkışla	sarkisla	TR	39.3519	36.4098
 New Lynn		NZ	-36.9069	174.6870
 Teremky-II		UA	50.3807	30.4525
 Yoqne‘am ‘Illit		IL	32.6466	35.0920
@@ -23834,7 +23834,7 @@ Mkoani		TZ	-5.3667	39.6500
 Fougères	fougeres	FR	48.3516	-1.1996
 Mgandu		TZ	-5.9500	34.1333
 Guidan Roumdji		NE	13.6576	6.6957
-Nørresundby		DK	57.0588	9.9228
+Nørresundby	norresundby	DK	57.0588	9.9228
 Vypīn	vypin	IN	9.9667	76.2500
 Gaigeturi		KR	33.4644	126.3183
 Fort Washington		US	38.7073	-77.0230
@@ -23882,7 +23882,7 @@ Dalyoni Bolo		TJ	39.7490	68.9957
 White Rock		CA	49.0205	-122.7951
 Kutiatodu		IN	9.8000	76.3333
 Nanfeng		CN	19.4102	109.5502
-Sarıkamış	sarıkamıs	TR	40.3277	42.5870
+Sarıkamış	sarikamis	TR	40.3277	42.5870
 Thornlie		AU	-32.0600	115.9550
 Putignano		IT	40.8511	17.1219
 Orleans		BR	-28.3589	-49.2914
@@ -23907,7 +23907,7 @@ Porto de Mós	porto de mos	PT	37.0853	-8.6837
 Skawina		PL	49.9752	19.8287
 Itaocara		BR	-21.6692	-42.0761
 Baileys Crossroads		US	38.8504	-77.1297
-Groß-Gerau		DE	49.9214	8.4825
+Groß-Gerau	gross-gerau	DE	49.9214	8.4825
 Mariāni	mariani	IN	26.6573	94.3153
 Arbroath		GB	56.5632	-2.5874
 Banko		GN	10.7167	-10.7167
@@ -24047,7 +24047,7 @@ Pethāpur	pethapur	IN	23.2631	72.6739
 Malpe		IN	13.3496	74.7039
 Portlaoise		IE	53.0344	-7.2998
 Birūr	birur	IN	13.5972	75.9717
-Koło		PL	52.2002	18.6386
+Koło	kolo	PL	52.2002	18.6386
 Graham		US	47.0529	-122.2943
 Copertino		IT	40.2682	18.0543
 Overijse		BE	50.7744	4.5346
@@ -24322,7 +24322,7 @@ Tcholliré	tchollire	CM	8.4022	14.1698
 Zeribet el Oued		DZ	34.6828	6.5111
 Itabaiana		BR	-7.3286	-35.3325
 Judibana		VE	11.7591	-70.1842
-Staßfurt		DE	51.8519	11.5851
+Staßfurt	stassfurt	DE	51.8519	11.5851
 Shirahamachō-usazakiminami	shirahamacho-usazakiminami	JP	34.7833	134.7167
 Kiên Hải	kien hai	VN	9.9727	104.8475
 ‘Ālī Shahr	‘ali shahr	IR	28.9312	51.0657
@@ -24389,7 +24389,7 @@ San Jorge Pueblo Nuevo		MX	19.2542	-99.6278
 Igaraçu do Tietê	igaracu do tiete	BR	-22.5092	-48.5578
 Arnold		US	39.0321	-76.5027
 Bad Soden am Taunus		DE	50.1408	8.5045
-Hacıqabul		AZ	40.0387	48.9429
+Hacıqabul	haciqabul	AZ	40.0387	48.9429
 Massawa		ER	15.6081	39.4746
 Kele		ET	6.0833	38.0333
 Gongmen		CN	34.9414	106.2964
@@ -24426,7 +24426,7 @@ Wudil		NG	11.8094	8.8442
 Lütgendortmund	lutgendortmund	DE	51.4988	7.3481
 Jurm		AF	36.8648	70.8342
 Jacksonville Beach		US	30.2947	-81.3931
-Yakınca		TR	38.3053	38.2383
+Yakınca	yakinca	TR	38.3053	38.2383
 Sehnde		DE	52.3139	9.9682
 Asifābād	asifabad	IN	19.3585	79.2841
 Bungo-Takada-shi		JP	33.5567	131.4451
@@ -24473,7 +24473,7 @@ Quipungo		AO	-14.8191	14.5350
 Étampes	etampes	FR	48.4351	2.1623
 Carmagnola		IT	44.8496	7.7203
 Simunjan		MY	1.3833	110.7500
-Mons-en-Barœul		FR	50.6333	3.1167
+Mons-en-Barœul	mons-en-baroeul	FR	50.6333	3.1167
 Agde		FR	43.3108	3.4758
 ‘Aqrah		IQ	36.7604	43.8943
 Urunda		TZ	-8.6500	34.3000
@@ -24515,7 +24515,7 @@ Ladera Ranch		US	33.5709	-117.6356
 Bomfim		PT	41.1542	-8.5869
 Todabhim		IN	26.9167	76.8167
 Saint-Ouen-l'Aumône	saint-ouen-l'aumone	FR	49.0435	2.1213
-Kovancılar		TR	38.7188	39.8627
+Kovancılar	kovancilar	TR	38.7188	39.8627
 Dillenburg		DE	50.7411	8.2870
 Krychaw		BY	53.7192	31.7136
 Motomachi		JP	43.8263	144.0964
@@ -24579,7 +24579,7 @@ Duderstadt		DE	51.5131	10.2595
 Santa Luzia		BR	-7.6426	-47.2174
 San Antonio de Areco		AR	-34.2508	-59.4694
 Saidpur		IN	25.5375	83.2238
-Neusäß	neusaß	DE	48.3925	10.8333
+Neusäß	neusass	DE	48.3925	10.8333
 Sibbo		FI	60.3775	25.2691
 Shahriston		TJ	39.7745	68.8093
 Khā̃dbāri̇̄	khadbari	NP	27.3765	87.2077
@@ -25176,7 +25176,7 @@ Uthai Thani		TH	15.3794	100.0245
 Namyang		KP	42.9504	129.8557
 Attimarappatti		IN	8.7399	78.1053
 Northwood		US	33.7137	-117.7609
-Płońsk	płonsk	PL	52.6235	20.3755
+Płońsk	plonsk	PL	52.6235	20.3755
 Dasnapur		IN	19.6540	78.5121
 Badāmibāgh	badamibagh	IN	34.0738	74.8528
 Venice		US	27.0998	-82.4543
@@ -25395,7 +25395,7 @@ Noicattaro		IT	41.0345	16.9896
 Ad Dānā	ad dana	SY	36.2125	36.7700
 Converse		US	29.5180	-98.3161
 Koekelberg		BE	50.8612	4.3314
-Łaziska Górne	łaziska gorne	PL	50.1495	18.8422
+Łaziska Górne	laziska gorne	PL	50.1495	18.8422
 Maḩmūdābād Nemūneh	mahmudabad nemuneh	IR	36.2897	49.9014
 Meinerzhagen		DE	51.1074	7.6484
 Santiago de Cao		PE	-7.9589	-79.2392
@@ -25494,7 +25494,7 @@ São Francisco de Paula	sao francisco de paula	BR	-29.4481	-50.5836
 Playas del Rosario		MX	17.8529	-92.9324
 Muzambinho		BR	-21.3758	-46.5256
 Khanu Woralaksaburi		TH	16.0617	99.8606
-Rydułtowy		PL	50.0586	18.4170
+Rydułtowy	rydultowy	PL	50.0586	18.4170
 Toguchin		RU	55.2380	84.4028
 Pio XII		BR	-3.8325	-45.1525
 Khānsār	khansar	IR	33.2205	50.3150
@@ -25587,7 +25587,7 @@ Collingwood		CA	44.4834	-80.2164
 Dashu		CN	31.2109	109.3215
 Gorongosa		MZ	-18.6756	34.0728
 Ogura		JP	36.4569	138.9951
-Kırkağaç	kırkagac	TR	39.1064	27.6693
+Kırkağaç	kirkagac	TR	39.1064	27.6693
 Tāzah Khūrmātū	tazah khurmatu	IQ	35.3024	44.3264
 Santa María Atzompa	santa maria atzompa	MX	17.1016	-96.7769
 Aghajari		IR	30.7006	49.8315
@@ -25652,7 +25652,7 @@ Ban Nong Wua So		TH	17.2675	103.2247
 Balbriggan		IE	53.6085	-6.1831
 Saint-Lô	saint-lo	FR	49.1162	-1.0903
 Monor		HU	47.3513	19.4473
-Łęczna	łeczna	PL	51.3012	22.8814
+Łęczna	leczna	PL	51.3012	22.8814
 Bhaun		PK	32.8605	72.7568
 Guapiaçu	guapiacu	BR	-20.7950	-49.2203
 Yaloké	yaloke	CF	5.3195	17.1011
@@ -26050,7 +26050,7 @@ Verena		ZA	-25.4825	29.0276
 Patzicía	patzicia	GT	14.6319	-90.9266
 Oxford		US	33.6143	-85.8350
 Arzignano		IT	45.5203	11.3345
-Groß-Umstadt		DE	49.8690	8.9321
+Groß-Umstadt	gross-umstadt	DE	49.8690	8.9321
 Galébré	galebre	CI	6.0059	-6.2940
 Dunbar-Southlands		CA	49.2422	-123.1884
 Traunreut		DE	47.9627	12.5923
@@ -26119,7 +26119,7 @@ Uxbridge		CA	44.1001	-79.1163
 Pleasant Plains		US	38.9307	-77.0302
 Jimaguayú	jimaguayu	CU	21.2419	-77.8257
 Kottappally		IN	11.6127	75.6614
-Hacılar		TR	38.6463	35.4494
+Hacılar	hacilar	TR	38.6463	35.4494
 Caparica		PT	38.6618	-9.2003
 Tinja		TN	37.1596	9.7606
 Volnovakha		UA	47.6008	37.4936
@@ -26160,7 +26160,7 @@ Furano		JP	43.3500	142.3833
 Oghi		PK	34.4985	73.0140
 Mokwa		NG	9.2948	5.0541
 Paiján	paijan	PE	-7.7329	-79.3015
-Działdowo		PL	53.2396	20.1700
+Działdowo	dzialdowo	PL	53.2396	20.1700
 Narkher		IN	21.4723	78.5341
 Sasmuan		PH	14.9438	120.6229
 Dronfield		GB	53.3022	-1.4751
@@ -26402,7 +26402,7 @@ Echigawa		JP	35.1667	136.2000
 Dietikon		CH	47.4016	8.4002
 Sanford		US	43.4393	-70.7742
 Silver Firs		US	47.8660	-122.1551
-Alaplı		TR	41.1814	31.3851
+Alaplı	alapli	TR	41.1814	31.3851
 Monte Santo de Minas		BR	-21.1897	-46.9803
 Imouzzer Kandar		MA	33.7287	-5.0109
 Ayamonte		ES	37.2133	-7.4081
@@ -26415,7 +26415,7 @@ South El Monte		US	34.0519	-118.0467
 Kaimukī	kaimuki	US	21.2791	-157.8014
 New Jeshwang		GM	13.4474	-16.6650
 Hungund		IN	16.0621	76.0586
-Birkerød		DK	55.8476	12.4279
+Birkerød	birkerod	DK	55.8476	12.4279
 Arvin		US	35.2091	-118.8284
 Quixeré	quixere	BR	-5.0742	-37.9886
 Thaikkattussery		IN	9.7715	76.3439
@@ -26514,7 +26514,7 @@ Wanqiao Zhen		CN	25.7892	100.1228
 Kola'a		SB	-9.4411	159.9700
 Evergreen		CA	50.9292	-114.1000
 San Juan de Aznalfarache		ES	37.3581	-6.0373
-Haßloch		DE	49.3628	8.2581
+Haßloch	hassloch	DE	49.3628	8.2581
 Halaç	halac	TM	38.0720	64.8794
 Bothfeld		DE	52.4173	9.7961
 Cockeysville		US	39.4812	-76.6439
@@ -26718,7 +26718,7 @@ Bad Rappenau		DE	49.2385	9.1018
 Silvania		CO	4.4037	-74.3867
 Sapulpa		US	35.9987	-96.1142
 Toktogul		KG	41.8744	72.9419
-Chełmno		PL	53.3486	18.4251
+Chełmno	chelmno	PL	53.3486	18.4251
 T’ongch’ŏn-ŭp	t’ongch’on-up	KP	38.9539	127.8917
 New Corella		PH	7.5866	125.8237
 Ely		GB	52.3996	0.2620
@@ -26918,7 +26918,7 @@ Ahīwāra	ahiwara	IN	21.3580	81.4179
 Bagua Grande		PE	-5.7561	-78.4411
 Sainte-Marie		MQ	14.7835	-60.9923
 Northfield		US	44.4583	-93.1616
-Kaynaşlı	kaynaslı	TR	40.7692	31.3221
+Kaynaşlı	kaynasli	TR	40.7692	31.3221
 Rheinstetten		DE	48.9685	8.3070
 Rocky River		US	41.4756	-81.8393
 Oberkirch		DE	48.5324	8.0786
@@ -26982,7 +26982,7 @@ Cartersville		US	34.1653	-84.8023
 Kondalampatti		IN	11.6345	78.1237
 Ashland		US	40.8687	-82.3182
 Somoto		NI	13.4841	-86.5823
-Przedmieście Oławskie	przedmiescie oławskie	PL	51.1021	17.0483
+Przedmieście Oławskie	przedmiescie olawskie	PL	51.1021	17.0483
 Bohumín	bohumin	CZ	49.9041	18.3575
 Oakleaf Plantation		US	30.1708	-81.8355
 Bakoti		GM	13.4300	-16.6983
@@ -27000,14 +27000,14 @@ Provenals del Poblenou		ES	41.4111	2.2026
 Umm Shawkah		SD	13.3167	33.7667
 Senta		RS	45.9275	20.0772
 Dalap-Uliga-Dorrit		MH	7.0870	171.3770
-Saatlı		AZ	39.9321	48.3689
+Saatlı	saatli	AZ	39.9321	48.3689
 Peterlee		GB	54.7603	-1.3365
 Maradong		MY	2.0833	111.6167
 Chamalières	chamalieres	FR	45.7736	3.0670
 Monguno		NG	12.6706	13.6122
 Yauco		PR	18.0350	-66.8499
 Haldensleben I		DE	52.2891	11.4098
-Aleksandrów Łódzki	aleksandrow łodzki	PL	51.8197	19.3038
+Aleksandrów Łódzki	aleksandrow lodzki	PL	51.8197	19.3038
 Ramona		US	33.0417	-116.8681
 Bogué	bogue	MR	16.5915	-14.2631
 Kontich		BE	51.1321	4.4471
@@ -27121,7 +27121,7 @@ Sulphur		US	30.2366	-93.3774
 Shelby		US	35.2923	-81.5357
 Berkel en Rodenrijs		NL	51.9931	4.4787
 Kafr Mandā	kafr manda	IL	32.8109	35.2607
-Thị Trấn Đất Đỏ	thi tran đat đo	VN	10.4909	107.2701
+Thị Trấn Đất Đỏ	thi tran dat do	VN	10.4909	107.2701
 Ma Tau Wai		HK	22.3207	114.1874
 Takanabe		JP	32.1333	131.5000
 Carolina		ZA	-26.0693	30.1149
@@ -27348,7 +27348,7 @@ Elektrougli		RU	55.7244	38.2091
 Bol’shaya Setun’		RU	55.7167	37.4167
 Andreyevskoye		RU	55.5549	37.9257
 Lauttasaari		FI	60.1590	24.8680
-Wesoła		PL	52.2545	21.2241
+Wesoła	wesola	PL	52.2545	21.2241
 Dagomys		RU	43.6697	39.6686
 Vnukovo		RU	55.6119	37.2961
 Tandahimba		TZ	-10.7500	39.6333
@@ -27365,7 +27365,7 @@ Sungai Simpang		SG	1.4381	103.8267
 Vrangel’		RU	42.7301	133.0838
 Ganvié	ganvie	BJ	6.4644	2.3929
 Sambiase		IT	38.9667	16.2833
-Brøndbyvester		DK	55.6455	12.4101
+Brøndbyvester	brondbyvester	DK	55.6455	12.4101
 Portslade		GB	50.8429	-0.2161
 Kingswinford		GB	52.4975	-2.1689
 Hampton		GB	51.4133	-0.3670
@@ -27398,7 +27398,7 @@ Matongo		TZ	-1.4677	34.5228
 Vinhomes Royal City		VN	21.0028	105.8151
 Hambantota		LK	6.1241	81.1185
 Kunkujang		GM	13.3897	-16.6728
-Stenløse		DK	55.7683	12.1972
+Stenløse	stenlose	DK	55.7683	12.1972
 DeBary		US	28.8831	-81.3087
 Bornem		BE	51.0972	4.2436
 Sainte-Marguerite		FR	43.2620	5.4013
@@ -27422,7 +27422,7 @@ Arewusitang		CN	43.7977	81.5243
 Chaparral		CO	3.7231	-75.4832
 Balen		BE	51.1684	5.1703
 Castilho		BR	-20.8722	-51.4875
-Nykøbing Falster		DK	54.7691	11.8742
+Nykøbing Falster	nykobing falster	DK	54.7691	11.8742
 Nu‘ayjah		QA	25.2462	51.5323
 Kratié	kratie	KH	12.4881	106.0188
 Vazante		BR	-17.9869	-46.9078
@@ -27609,7 +27609,7 @@ Paikeqi		CN	38.5501	77.2083
 Beni Mester		DZ	34.8704	-1.4232
 Marblehead		US	42.5001	-70.8578
 Norton		US	41.9668	-71.1870
-Orunia Górna-Gdańsk Południe	orunia gorna-gdansk południe	PL	54.3249	18.6157
+Orunia Górna-Gdańsk Południe	orunia gorna-gdansk poludnie	PL	54.3249	18.6157
 Onsŏng	onsong	KP	42.9572	129.9933
 Plattsburgh		US	44.6995	-73.4529
 Sawankhalok		TH	17.3160	99.8319
@@ -27710,7 +27710,7 @@ Ahwiaa		GH	6.9031	-1.6520
 Caraúbas	caraubas	BR	-5.7925	-37.5567
 Wote		KE	-1.7808	37.6288
 Huissen		NL	51.9383	5.9333
-Reykjanesbær		IS	63.9981	-22.5611
+Reykjanesbær	reykjanesbaer	IS	63.9981	-22.5611
 Seminyih		MY	2.9476	101.8470
 Vaalwater		ZA	-24.2957	28.1141
 Bad Schwartau		DE	53.9189	10.6969
@@ -27852,7 +27852,7 @@ Moguer		ES	37.2756	-6.8385
 Galatina		IT	40.1742	18.1703
 Engenheiro Coelho		BR	-22.4912	-47.2118
 El Arahal		ES	37.2627	-5.5453
-Nakło nad Notecią	nakło nad notecia	PL	53.1421	17.6018
+Nakło nad Notecią	naklo nad notecia	PL	53.1421	17.6018
 Ostashkov		RU	57.1469	33.1066
 Chubek		TJ	37.6145	69.7053
 Vargem Alta		BR	-20.6714	-41.0069
@@ -27968,7 +27968,7 @@ Blackwall		GB	51.5097	-0.0016
 Richha		IN	28.6947	79.5228
 Bhāyāvadar	bhayavadar	IN	21.8552	70.2479
 Polonuevo		CO	10.7770	-74.8534
-Ishøj		DK	55.6154	12.3518
+Ishøj	ishoj	DK	55.6154	12.3518
 McKeesport		US	40.3479	-79.8642
 Pinecrest		US	25.6670	-80.3081
 Poggiomarino		IT	40.8011	14.5407
@@ -28366,7 +28366,7 @@ Honnavar		IN	14.2809	74.4450
 Ashibetsu		JP	43.5097	142.1856
 Wollongong city centre		AU	-34.4279	150.8927
 Encruzilhada		BR	-15.5314	-40.9094
-Nallıhan		TR	40.1859	31.3518
+Nallıhan	nallihan	TR	40.1859	31.3518
 Mossendjo		CG	-2.9497	12.7042
 Limeil-Brévannes	limeil-brevannes	FR	48.7448	2.4870
 Secaucus		US	40.7895	-74.0565
@@ -28407,10 +28407,10 @@ Butiá	butia	BR	-30.1197	-51.9622
 Jiaogong		CN	33.5655	104.6464
 Pindobaçu	pindobacu	BR	-10.7417	-40.3608
 Kihangara		TZ	-2.5833	33.3500
-Balatçık	balatcık	TR	38.5163	27.0475
+Balatçık	balatcik	TR	38.5163	27.0475
 Ronkonkoma		US	40.8210	-73.1430
 Ōtsuka	otsuka	JP	35.7240	139.7287
-Sokółka	sokołka	PL	53.4072	23.5023
+Sokółka	sokolka	PL	53.4072	23.5023
 Menzel Abderhaman		TN	37.2374	9.8631
 Saco		US	43.5009	-70.4428
 Sung Wong Toi		HK	22.3247	114.1915
@@ -28444,7 +28444,7 @@ Kui Buri		TH	12.0828	99.8543
 Kothakota		IN	16.3800	77.9400
 Mtwango		TZ	-9.0167	34.8000
 Katangi		IN	23.4412	79.7962
-Pułtusk		PL	52.7025	21.0828
+Pułtusk	pultusk	PL	52.7025	21.0828
 Āmlāgora	amlagora	IN	22.8462	87.3356
 Vynnyky		UA	49.8167	24.1442
 El Goloso		ES	40.5534	-3.6997
@@ -28973,7 +28973,7 @@ Seynod		FR	45.8855	6.0883
 Hinche		HT	19.1409	-72.0119
 Tonggu		CN	30.9341	109.7311
 Palappallam		IN	8.2095	77.2476
-Szamotuły		PL	52.6120	16.5779
+Szamotuły	szamotuly	PL	52.6120	16.5779
 Cherrybrook		AU	-33.7220	151.0461
 Eringate-Centennial-West Deane		CA	43.6580	-79.5804
 Mugina		RW	-2.1057	29.9417
@@ -28983,7 +28983,7 @@ San Miguel		PH	15.4440	120.5992
 Tutume		BW	-20.4943	27.0348
 Csongrád	csongrad	HU	46.7133	20.1424
 Peacehaven		GB	50.7927	-0.0065
-Łask		PL	51.5906	19.1328
+Łask	lask	PL	51.5906	19.1328
 Pālaiyampatti	palaiyampatti	IN	9.5392	78.0984
 Lei Tung Estate		HK	22.2412	114.1552
 Palencia		GT	14.6671	-90.3572
@@ -29166,7 +29166,7 @@ Matelândia	matelandia	BR	-25.2404	-53.9824
 Gubbi		IN	13.3122	76.9410
 Winchester		US	37.9901	-84.1796
 North Ogden		US	41.3072	-111.9602
-Narlıca		TR	36.2353	36.2146
+Narlıca	narlica	TR	36.2353	36.2146
 Hespeler		CA	43.4334	-80.3164
 Babor		DZ	36.4899	5.5393
 Unchahra		IN	24.3825	80.7809
@@ -29220,7 +29220,7 @@ Shenandoah		US	30.4013	-91.0009
 Honjō	honjo	JP	31.9833	131.3333
 Quitandinha		BR	-25.8725	-49.4978
 Buhuşi	buhusi	RO	46.7167	26.7000
-Złotów	złotow	PL	53.3635	17.0408
+Złotów	zlotow	PL	53.3635	17.0408
 Kaitang		CN	26.7203	108.1297
 Kinel’-Cherkassy		RU	53.4669	51.4941
 Myyrmäki	myyrmaki	FI	60.2671	24.8471
@@ -29275,7 +29275,7 @@ Alblasserdam		NL	51.8658	4.6611
 Cotoca		BO	-17.8167	-63.0500
 Barus		ID	2.0106	98.3982
 Dover		US	40.8840	-74.5621
-Weißenburg in Bayern		DE	49.0309	10.9722
+Weißenburg in Bayern	weissenburg in bayern	DE	49.0309	10.9722
 Maroochydore		AU	-26.6601	153.0995
 Ottawa		US	41.3456	-88.8426
 Naldurg		IN	17.8167	76.2818
@@ -29285,7 +29285,7 @@ Niapidou		CI	5.3485	-6.0560
 Shafter		US	35.5005	-119.2718
 Lingquan		CN	49.4052	117.6770
 Fujioka		JP	36.2500	139.6500
-Konstantynów Łódzki	konstantynow łodzki	PL	51.7478	19.3256
+Konstantynów Łódzki	konstantynow lodzki	PL	51.7478	19.3256
 Bada Malhera		IN	24.5641	79.3071
 Tlaquiltenango		MX	18.6343	-99.1632
 Crocetta		IT	45.0580	7.6656
@@ -29388,7 +29388,7 @@ Oytograk		CN	36.8333	81.9333
 Felanitx		ES	39.4696	3.1483
 Pfullingen		DE	48.4646	9.2280
 Shimoigusa		JP	35.7215	139.6220
-Łańcut	łancut	PL	50.0687	22.2291
+Łańcut	lancut	PL	50.0687	22.2291
 Kinross		ZA	-26.4166	29.0867
 Helena		US	33.2962	-86.8436
 Burghausen		DE	48.1692	12.8314
@@ -29419,7 +29419,7 @@ Vengikkal		IN	12.2642	79.0674
 Xapuri		BR	-10.6517	-68.5044
 Kalocsa		HU	46.5298	18.9728
 Al Ḩazm	al hazm	YE	16.1641	44.7769
-Sokołów Podlaski	sokołow podlaski	PL	52.4068	22.2531
+Sokołów Podlaski	sokolow podlaski	PL	52.4068	22.2531
 Nidda		DE	50.4133	9.0064
 Alzey		DE	49.7466	8.1151
 Santiago Ixcuintla		MX	21.8111	-105.2084
@@ -29497,7 +29497,7 @@ Eersel		NL	51.3575	5.3181
 Clark-Fulton		US	41.4640	-81.7098
 Tezu		IN	27.9126	96.1288
 Gairtganj		IN	23.4102	78.2208
-Großenhain		DE	51.2895	13.5335
+Großenhain	grossenhain	DE	51.2895	13.5335
 Pushkino		AZ	39.4583	48.5450
 Montagu		ZA	-33.7866	20.1211
 Agouraï	agourai	MA	33.6300	-5.5800
@@ -29603,7 +29603,7 @@ Cobourg		CA	43.9598	-78.1651
 Jālq	jalq	IR	27.6029	62.7102
 Xiaochuan		CN	33.6806	105.5616
 Humanes de Madrid		ES	40.2504	-3.8306
-Äußere Neustadt	außere neustadt	DE	51.0686	13.7559
+Äußere Neustadt	aussere neustadt	DE	51.0686	13.7559
 Ishitsuka		JP	36.4833	140.3833
 Müllheim	mullheim	DE	47.8082	7.6303
 Mucajaí	mucajai	BR	2.4399	-60.9115
@@ -29762,7 +29762,7 @@ Westbrook		US	43.6770	-70.3712
 Hedge End		GB	50.9123	-1.3008
 Sandbach		GB	53.1452	-2.3625
 Kirsanov		RU	52.6509	42.7348
-Kızılcahamam		TR	40.4697	32.6506
+Kızılcahamam	kizilcahamam	TR	40.4697	32.6506
 La Cabima		PA	9.1180	-79.5332
 Gamla Uppsala		SE	59.8982	17.6339
 Palazzolo sull'Oglio		IT	45.5966	9.8869
@@ -29777,7 +29777,7 @@ Hranice		CZ	49.5480	17.7347
 New Mills		GB	53.3659	-1.9999
 St. Marys		US	30.7305	-81.5465
 Rangiro		RW	-2.4045	29.1606
-Konaklı		TR	36.5925	31.8954
+Konaklı	konakli	TR	36.5925	31.8954
 Tres de Mayo		MX	18.8686	-99.2083
 Cary		US	42.2120	-88.2381
 Lackawanna		US	42.8256	-78.8234
@@ -30160,7 +30160,7 @@ Kothanallur		IN	8.2791	77.3096
 Svobody		RU	44.0256	43.0503
 Dolný Kubín	dolny kubin	SK	49.2098	19.3034
 Correntes		BR	-9.1289	-36.3303
-Kobyłka		PL	52.3395	21.1959
+Kobyłka	kobylka	PL	52.3395	21.1959
 Wakimachi		JP	34.0667	134.1500
 Jaguaripe		BR	-13.1133	-38.8956
 Sint-Gillis-Waas		BE	51.2191	4.1237
@@ -30256,7 +30256,7 @@ Boqueirão	boqueirao	BR	-7.4818	-36.1322
 Bay City		US	28.9828	-95.9694
 Yondó	yondo	CO	7.0062	-73.9097
 Schmelz		DE	49.4333	6.8500
-Gjøvik		NO	60.7957	10.6915
+Gjøvik	gjovik	NO	60.7957	10.6915
 Ubaitaba		BR	-14.3125	-39.3233
 Goris		AM	39.5111	46.3417
 Earlwood		AU	-33.9209	151.1251
@@ -30287,7 +30287,7 @@ Sagrada Familia		CL	-34.9992	-71.3842
 Terra Boa		BR	-23.7681	-52.4442
 Nichlaul		IN	27.3125	83.7253
 Chon Daen		TH	16.1895	100.8596
-Słubice		PL	52.3509	14.5607
+Słubice	slubice	PL	52.3509	14.5607
 Alipur		PK	33.6489	73.1779
 Százhalombatta	szazhalombatta	HU	47.3295	18.9388
 Piritiba		BR	-11.7303	-40.5553
@@ -30575,7 +30575,7 @@ Ilongero		TZ	-4.6667	34.8667
 Bhopalwala		PK	32.4297	74.3635
 Wervik		BE	50.7807	3.0385
 Tonj		SS	7.2739	28.6775
-Solrød Strand		DK	55.5329	12.2223
+Solrød Strand	solrod strand	DK	55.5329	12.2223
 Saint-Cyr-sur-Loire		FR	47.4000	0.6667
 Phirangipuram		IN	16.2908	80.2623
 Agropoli		IT	40.3492	14.9907
@@ -31212,7 +31212,7 @@ Sultanpur		IN	31.2147	75.1960
 Kutiyāna	kutiyana	IN	21.6241	69.9849
 Råsunda	rasunda	SE	59.3659	17.9957
 Centerville		US	40.9180	-111.8722
-Đakovo		HR	45.3083	18.4106
+Đakovo	dakovo	HR	45.3083	18.4106
 Parkside		US	37.7420	-122.4863
 Boa Vista do Tupim		BR	-12.6623	-40.6065
 San Jorge		AR	-31.8971	-61.8599
@@ -31246,7 +31246,7 @@ Janeng		BW	-25.4167	25.5500
 Destelbergen		BE	51.0595	3.7990
 Sayville		US	40.7359	-73.0821
 Vandalūr	vandalur	IN	12.8924	80.0808
-Bayındır		TR	38.2174	27.6474
+Bayındır	bayindir	TR	38.2174	27.6474
 Frederikssund		DK	55.8396	12.0690
 Braunstone		GB	52.6183	-1.1790
 Prosek		CZ	50.1153	14.5069
@@ -31402,7 +31402,7 @@ Valavanur		IN	11.9209	79.5824
 Khapat		IN	21.6541	69.6126
 Mount Vernon		US	40.3934	-82.4857
 Bābai	babai	IN	22.7026	77.9349
-Lillerød		DK	55.8750	12.3458
+Lillerød	lillerod	DK	55.8750	12.3458
 Água Clara	agua clara	BR	-20.4481	-52.8781
 Le Vésinet	le vesinet	FR	48.8928	2.1331
 Togoshi		JP	35.6114	139.7174
@@ -31620,7 +31620,7 @@ Douarnenez		FR	48.0954	-4.3290
 Dabas		HU	47.1859	19.3109
 Rypin		PL	53.0660	19.4094
 Bang Ban		TH	14.3740	100.4853
-Elmalı		TR	36.7358	29.9178
+Elmalı	elmali	TR	36.7358	29.9178
 Huai Yot		TH	7.7894	99.6347
 Le Camas		FR	43.2947	5.3941
 Nazareth		IN	8.5610	77.9721
@@ -31722,7 +31722,7 @@ Jiangjia		CN	29.3931	106.8192
 South Norwood		GB	51.3994	-0.0747
 San Estanislao		CO	10.3983	-75.1511
 L'Ancienne-Lorette		CA	46.7939	-71.3519
-Vallensbæk		DK	55.6220	12.3851
+Vallensbæk	vallensbaek	DK	55.6220	12.3851
 Cổ Lóa	co loa	VN	21.1167	105.8667
 Caiapônia	caiaponia	BR	-16.9567	-51.8103
 Lansdale		US	40.2415	-75.2838
@@ -31808,7 +31808,7 @@ Piancó	pianco	BR	-7.1981	-37.9292
 Santa Lucía	santa lucia	UY	-34.4533	-56.3906
 Sikeston		US	36.8767	-89.5879
 Jasaan		PH	8.6542	124.7556
-Łapy		PL	52.9911	22.8842
+Łapy	lapy	PL	52.9911	22.8842
 Sindkhed Raja		IN	19.9536	76.1264
 Camaná	camana	PE	-16.6238	-72.7105
 Gargždai	gargzdai	LT	55.7095	21.3944
@@ -31847,7 +31847,7 @@ Yemva		RU	62.5879	50.8634
 Chendrappini		IN	10.3555	76.1282
 Midar		MA	34.9402	-3.5331
 Rāni Khera	rani khera	IN	28.7060	77.0258
-Tønder		DK	54.9331	8.8667
+Tønder	tonder	DK	54.9331	8.8667
 Aabenraa		DK	55.0443	9.4174
 Belém	belem	BR	-6.6917	-35.5333
 Bukomero		UG	0.6975	32.0286
@@ -31893,7 +31893,7 @@ Lochapada		IN	19.3287	84.8007
 Butiama		TZ	-1.7667	33.9667
 Feira		PT	40.9254	-8.5428
 Sulzbach		DE	49.2988	7.0570
-Namysłów	namysłow	PL	51.0759	17.7228
+Namysłów	namyslow	PL	51.0759	17.7228
 Ywar Ma East		MM	16.8993	96.1032
 Fazakerley		GB	53.4614	-2.9286
 Kishapu		TZ	-3.6167	33.8667
@@ -31937,7 +31937,7 @@ Ghedi		IT	45.4020	10.2768
 Khada		IN	27.1833	83.8833
 Bocşa	bocsa	RO	45.3733	21.7092
 Central		BR	-11.1356	-42.1128
-Großostheim		DE	49.9198	9.0760
+Großostheim	grossostheim	DE	49.9198	9.0760
 Radviliskis		LT	55.8167	23.5333
 Nyangao		TZ	-10.3333	39.2833
 Yorkton		CA	51.2167	-102.4677
@@ -32037,13 +32037,13 @@ Jifeng		CN	33.6553	105.6579
 Puchi		CN	33.5347	104.8142
 Kyo Kone East		MM	16.8858	96.1146
 Chennimalai		IN	11.1638	77.6039
-Straßgang		AT	47.0333	15.4000
+Straßgang	strassgang	AT	47.0333	15.4000
 Brvenica		MK	41.9671	20.9809
 Hopatcong Hills		US	40.9440	-74.6707
 Centro Novo do Maranhão	centro novo do maranhao	BR	-2.1409	-46.1239
 Madukkūr	madukkur	IN	10.4810	79.3994
 Uliastay		MN	47.7417	96.8444
-Kandıra		TR	41.0700	30.1526
+Kandıra	kandira	TR	41.0700	30.1526
 Mangla		PK	31.8931	72.3817
 Momil		CO	9.2377	-75.6749
 Bahula		IN	23.6518	87.1647
@@ -32107,7 +32107,7 @@ Arhavi		TR	41.3512	41.3046
 Stara Pazova		RS	44.9850	20.1608
 Bhikangaon		IN	21.8676	75.9639
 Surkhakhi		RU	43.1875	44.9019
-Đại Lộc	đai loc	VN	15.8821	108.1209
+Đại Lộc	dai loc	VN	15.8821	108.1209
 Boppard		DE	50.2308	7.5899
 Cotorra		CO	9.0389	-75.7897
 Magdalena		MX	20.9069	-103.9769
@@ -32213,7 +32213,7 @@ Roehampton		GB	51.4517	-0.2439
 Río Colorado	rio colorado	AR	-38.9908	-64.0957
 Wolf Trap		US	38.9398	-77.2861
 Bījāpur	bijapur	IN	18.7939	80.8160
-Yeni Suraxanı		AZ	40.4303	50.0360
+Yeni Suraxanı	yeni suraxani	AZ	40.4303	50.0360
 Lohr am Main		DE	49.9892	9.5722
 Madison		US	40.7598	-74.4171
 Kuthalam		IN	11.0743	79.5622
@@ -32351,7 +32351,7 @@ Glenwood		AU	-33.7333	150.9328
 Ora-dong		KR	33.4819	126.5064
 Weg naar Zee		SR	5.8713	-55.2149
 Tonga		CM	4.9667	10.7000
-Đinh Văn	đinh van	VN	11.7862	108.2428
+Đinh Văn	dinh van	VN	11.7862	108.2428
 Świerczewo	swierczewo	PL	53.4273	14.5130
 Worcester Park		GB	51.3799	-0.2445
 Mount Davis		HK	22.2786	114.1178
@@ -32440,7 +32440,7 @@ Mascot		AU	-33.9260	151.1935
 Akwanga		NG	8.9108	8.4065
 Abington		US	42.1048	-70.9453
 Issoire		FR	45.5442	3.2490
-Phú Đô	phu đo	VN	21.0167	105.7667
+Phú Đô	phu do	VN	21.0167	105.7667
 Beckingen		DE	49.4000	6.7000
 Belén Gualcho	belen gualcho	HN	14.4833	-88.8000
 Vicente Guerrero		MX	23.7327	-103.9825
@@ -32859,7 +32859,7 @@ Haubourdin		FR	50.6083	2.9914
 Crépy-en-Valois	crepy-en-valois	FR	49.2336	2.8881
 Handlová	handlova	SK	48.7276	18.7601
 Sinanju		KP	39.5981	125.6097
-Stjørdalshalsen		NO	63.4681	10.9262
+Stjørdalshalsen	stjordalshalsen	NO	63.4681	10.9262
 Fernie		ZA	-26.3901	30.7874
 Semender		RU	42.9856	47.4039
 Sumidouro		BR	-22.0497	-42.6747
@@ -33054,7 +33054,7 @@ Williamstown		US	39.6862	-74.9952
 Saltash		GB	50.4096	-4.2251
 Ibeto		NG	10.4854	5.1450
 Prakhon Chai		TH	14.6059	103.1208
-Złotoryja		PL	51.1264	15.9198
+Złotoryja	zlotoryja	PL	51.1264	15.9198
 Earlsfield		GB	51.4439	-0.1854
 Miyota		JP	36.3366	138.5129
 Leduc		CA	53.2668	-113.5520
@@ -33113,7 +33113,7 @@ Erskine		GB	55.9005	-4.4503
 Razumnoye		RU	50.5344	36.6846
 Colonia Wanda		AR	-25.9734	-54.5630
 Thap Khlo		TH	16.1600	100.5966
-Łęczyca	łeczyca	PL	52.0596	19.1997
+Łęczyca	leczyca	PL	52.0596	19.1997
 Itariri		BR	-24.2892	-47.1744
 Carlet		ES	39.2266	-0.5214
 Igaporã	igapora	BR	-13.7733	-42.7142
@@ -33294,7 +33294,7 @@ City One		HK	22.3868	114.2027
 Borovskiy		RU	57.0410	65.7202
 Parvatsar		IN	26.8860	74.7660
 Carate Brianza		IT	45.6757	9.2372
-Chełmża	chełmza	PL	53.1846	18.6047
+Chełmża	chelmza	PL	53.1846	18.6047
 Eden		US	36.4885	-79.7667
 Bay Village		US	41.4848	-81.9221
 Landsdale		AU	-31.8075	115.8660
@@ -33433,7 +33433,7 @@ Ocna Mureş	ocna mures	RO	46.3833	23.8500
 Romblon		PH	12.5751	122.2708
 Miguelturra		ES	38.9644	-3.8905
 Sunland		US	34.2670	-118.3023
-Łomianki		PL	52.3341	20.8860
+Łomianki	lomianki	PL	52.3341	20.8860
 São Martinho do Bispo	sao martinho do bispo	PT	40.2102	-8.4569
 Ribeira de Frades		PT	40.2050	-8.4793
 São João Evangelista	sao joao evangelista	BR	-18.5478	-42.7633
@@ -33460,7 +33460,7 @@ Solhan		TR	38.9652	41.0544
 Horní Měcholupy	horni mecholupy	CZ	50.0500	14.5667
 Hizan		TR	38.2250	42.4183
 Tuzantla		MX	19.2029	-100.5668
-Kadınhanı		TR	38.2397	32.2114
+Kadınhanı	kadinhani	TR	38.2397	32.2114
 Baie du Tombeau		MU	-20.1194	57.4914
 Belëv	belev	RU	53.8122	36.1334
 Bagayevskaya		RU	47.3205	40.3847
@@ -33777,7 +33777,7 @@ Saligram		IN	13.4991	74.7094
 Garot		IN	24.3234	75.6520
 Jaguapitã	jaguapita	BR	-23.1128	-51.5319
 Tiong Bahru Estate		SG	1.2833	103.8328
-Głuchołazy		PL	50.3150	17.3835
+Głuchołazy	glucholazy	PL	50.3150	17.3835
 Lamont		US	35.2597	-118.9143
 Santa Bárbara	santa barbara	HN	14.9222	-88.2376
 Técpan de Galeana	tecpan de galeana	MX	17.2198	-100.6303
@@ -33801,7 +33801,7 @@ Humboldtkolonie		DE	50.9318	6.9947
 Piratininga		BR	-22.4128	-49.1347
 Vandalia		US	39.8906	-84.1988
 Rio Linda		US	38.6910	-121.4486
-Głowno		PL	51.9646	19.7157
+Głowno	glowno	PL	51.9646	19.7157
 Pokola		CG	1.4050	16.3183
 Bludenz		AT	47.1548	9.8225
 East Longmeadow		US	42.0645	-72.5126
@@ -33960,7 +33960,7 @@ Ahwa		IN	20.7572	73.6863
 Wallan		AU	-37.4162	144.9786
 Ząbkowice Śląskie	zabkowice slaskie	PL	50.5897	16.8124
 Torres Novas		PT	39.4758	-8.5435
-Weißwasser		DE	51.5040	14.6402
+Weißwasser	weisswasser	DE	51.5040	14.6402
 Kartuzy		PL	54.3342	18.1974
 Dumas		US	35.8656	-101.9732
 Nuuk		GL	64.1835	-51.7216

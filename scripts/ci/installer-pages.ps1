@@ -6,7 +6,8 @@
 # (it skips the warm-up then). Checks each page says and does what it should, that the side
 # and header images are shown pixel for pixel (never stretched), and takes a
 # screenshot of each page. Screenshots go to $OutDir and into the log as
-# KALEO_SHOT lines (base64 PNG in chunks). KALEO_IMAGE_SIZE lines give the
+# KALEO_SHOT lines (base64 PNG in chunks). Before the walks, on the fresh
+# machine, it times a whole install up to the dock (KALEO_INSTALL_TO_DOCK). KALEO_IMAGE_SIZE lines give the
 # image control sizes for src-tauri/nsis/images/sizes.json.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -281,7 +282,25 @@ function Assert-PageColour([IntPtr]$Window, [string]$Where) {
         "$Where`: page starts at the header ($($r.Top), header ends at $($header.Bottom))"
 }
 
-$welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
+$welcome = "Kaleo Dock replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Quit it any time and your taskbar is back."
+# The Finish page's text. Only someone new reads the first two lines: once
+# Kaleo Dock has run on this account, the free days have started.
+$finish = 'Right-click the dock to add widgets, open Settings or quit.'
+$finishNew = "Every feature is free for 7 days from the first start.`r`n`r`nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.`r`n`r`n$finish"
+$script:readNew = 0
+# A label's text fits: under its last line the label is empty. Text too long
+# for its label is cut off at the label's bottom edge.
+function Assert-TextFits([IntPtr]$Label, [string]$Where) {
+    $r = Get-WindowRect $Label
+    $w = $r.Right - $r.Left
+    $h = [Math]::Round(10 * [KaleoCi.Native]::GetDpiForWindow($Label) / 96)
+    $screen = Get-ScreenBitmap $r.Left ($r.Bottom - $h) $w $h
+    try {
+        $a = Get-Pixels $screen
+        $match = [KaleoCi.Pages]::Matching($a.Bytes, $a.Stride, $w, $h, 0xF7, 0xF5, 0xF0)
+    } finally { $screen.Dispose() }
+    Assert ($match -eq $w * $h) "$Where`: the text ends above the label's bottom edge ($($w * $h - $match) pixels of it in the last $h rows)"
+}
 # Text that must never be on a page: the folder page, the reinstall page and
 # the generic setup wording the owner asked us to drop.
 $banned = 'Install Location|Destination Folder|Choose Install|already installed|close all other applications|system files|uninstall before installing'
@@ -309,6 +328,7 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     Save-Shot $hwnd "$Prefix-1-welcome"
 
     Write-Host "$Prefix 2. Installing"
+    $known = Test-Path (Join-Path $script:DataDir 'license*.json')
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     $seen = New-Object System.Collections.Generic.HashSet[string]
     $shotTaken = $false
@@ -344,6 +364,10 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     Assert ($null -ne $run -and $run.Checked -eq 1) "'Run Kaleo Dock' is there and ticked"
     Assert ($null -ne $desktop -and $desktop.Checked -eq 0) "'Create a desktop shortcut' is there and unticked"
     Assert ((($controls | ForEach-Object Text) -join "`n") -match 'Kaleo Dock is installed') 'finish title'
+    $says = $controls | Where-Object Text -eq $(if ($known) { $finish } else { $finishNew }) | Select-Object -First 1
+    Assert ($null -ne $says) "finish text for someone $(if ($known) { 'who has used it: no free days' } else { 'new: the free days and the Scenes'' keys' })"
+    if ($says) { Assert-TextFits $says.Hwnd "$Prefix finish" }
+    if (-not $known) { $script:readNew++ }
     Assert-Crisp $hwnd (Get-SideImageControl $hwnd) 'side' "$Prefix finish"
     Save-Shot $hwnd "$Prefix-3-finish"
 
@@ -389,6 +413,7 @@ function Test-UninstallerPages {
     $controls = Get-Controls $hwnd
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
+    Assert (@($controls | Where-Object { $_.Text -match 'widgets, settings and license key stay' }).Count -eq 1) 'the page says what stays'
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
     Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
     Assert-PageColour $hwnd 'uninstall confirm'
@@ -407,6 +432,46 @@ function Test-UninstallerPages {
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
+# The site says an install takes about 30 seconds. This is that time on this
+# runner: from the installer's start to the dock on the screen, with nobody
+# to click, on a machine Kaleo Dock was never on. Said, never judged: a
+# runner's disk says little of a PC's, so it is never a red line. Then the
+# copy and its files go, so the first walk is still a fresh install.
+function Show-InstallTime {
+    try {
+        $offset = Get-LogLength
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
+        $null = $setup.Handle
+        $setupMs = $null
+        $dockMs = $null
+        while ($null -eq $dockMs -and $sw.ElapsedMilliseconds -lt 180000) {
+            if ($null -eq $setupMs -and $setup.HasExited) { $setupMs = $sw.ElapsedMilliseconds }
+            if ((Read-LogSince $offset) -match 'dock_visible_ms=(\d+)') { $dockMs = $sw.ElapsedMilliseconds; $startMs = [int]$Matches[1] }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($null -eq $dockMs) { throw 'no dock after 3 minutes' }
+        $line = 'Installed silently in {0:N1} s, from the installer''s start to the dock on the screen ({1:N1} s of it the dock''s own start). The site says about 30 seconds.' -f ($dockMs / 1000), ($startMs / 1000)
+        Write-Host $line
+        Write-Host "KALEO_INSTALL_TO_DOCK $([pscustomobject]@{ TotalMs = $dockMs; SetupEndedMs = $setupMs; DockStartMs = $startMs } | ConvertTo-Json -Compress)"
+        if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
+    } catch {
+        Write-Host "The install time could not be read: $($_.Exception.Message)"
+    } finally {
+        try {
+            if (-not $setup.WaitForExit(60000)) { Write-Host 'the timed installer had not ended after another minute' }
+            Stop-LeftDocks
+            $dock = Find-InstalledDock
+            Start-Process -FilePath (Join-Path (Split-Path $dock) 'uninstall.exe') -ArgumentList '/S' -Wait
+            Wait-Until -TimeoutMs 60000 -What 'the timed copy to be gone' -Condition { -not (Test-Path $dock) } | Out-Null
+            Wait-Until -What 'the taskbar after the timed install' -Condition { Test-TaskbarVisible } | Out-Null
+            Get-ChildItem $script:DataDir -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        } catch {
+            Write-Host "Clearing up after the timed install: $($_.Exception.Message)"
+        }
+    }
+}
+
 # Every scale we make images for. The first walk is a fresh install, every
 # later one runs over the installed copy: still Welcome, Installing, Finish,
 # with no reinstall question. Windows offers a scale only when the screen
@@ -422,6 +487,8 @@ function Get-DisplayModes {
     }
     return $modes | Sort-Object Width, Height -Unique
 }
+Write-Host '== A silent install, timed'
+Show-InstallTime
 $modes = Get-DisplayModes
 Write-Host "Display modes: $(($modes | ForEach-Object { "$($_.Width)x$($_.Height)" }) -join ', ')"
 $scales = (Get-Content (Join-Path $images 'sizes.json') -Raw | ConvertFrom-Json).scales.PSObject.Properties.Name |
@@ -444,6 +511,8 @@ try {
             continue
         }
         Write-Host "== $scale% on $($mode.Width)x$($mode.Height)"
+        # As someone new at every scale, for the Finish page's longer text.
+        Remove-Item (Join-Path $script:DataDir 'license*.json') -Force -ErrorAction SilentlyContinue
         Test-InstallerPages "$scale"
     }
 } finally {
@@ -451,6 +520,7 @@ try {
     [void](Set-DisplayResolution $original.Width $original.Height)
     Start-Sleep -Seconds 2
 }
+Assert ($script:readNew -ge 1 -and (Test-Path (Join-Path $script:DataDir 'license*.json'))) 'the walks so far were someone new, the next one is not'
 Write-Host '== 100%, the installer with administrator rights'
 Test-InstallerPages 'admin' -AsAdmin
 try { Test-UninstallerPages } finally { Write-Shots }

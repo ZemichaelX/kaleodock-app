@@ -187,13 +187,3 @@
     animation: none;
   }
 }
-
-@media (forced-colors: active) {
-  .preview-close {
-    opacity: 1;
-  }
-
-  .preview-close-icon {
-    background: ButtonText;
-  }
-}

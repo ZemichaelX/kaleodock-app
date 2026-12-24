@@ -1,6 +1,7 @@
 // What the user copied last (the Clipboard history widget and its tile).
 // It stays in the core's memory: nothing here is saved.
 import { useEffect, useState } from "react";
+import { localesOf } from "../../tray/clock";
 import type { Clips, LocalCore } from "./core";
 import type { GlyphName } from "./Glyph";
 
@@ -53,4 +54,4 @@ export function clipOf(text: string): ClipKind {
   return { icon: "clipboard-list", words };
 }
 
-export const countText = (count: number) => (count === 1 ? "1 clip" : `${String(count)} clips`);
+export const countText = (count: number, locale: string) => (count === 1 ? "1 clip" : `${new Intl.NumberFormat(localesOf(locale)).format(count)} clips`);

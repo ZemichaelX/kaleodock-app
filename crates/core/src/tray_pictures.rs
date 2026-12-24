@@ -21,6 +21,83 @@ pub struct Record {
     pub promoted: bool,
 }
 
+/// Whether a tray icon on Windows 10 is one of Windows' own that the dock
+/// has a tile for: volume, network and battery. Windows 10 keeps them in
+/// the same toolbars as other apps' icons, each with a fixed id of its
+/// own. "Safely Remove Hardware" is Windows' too, but the dock has
+/// nothing in its place, so it stays.
+#[must_use]
+pub fn windows_own_icon(automation_id: &str) -> bool {
+    const OWN: [&str; 3] = [
+        "{7820AE73-23E3-4229-82C1-E41CB67D5B9C}", // volume
+        "{7820AE74-23E3-4229-82C1-E41CB67D5B9C}", // network
+        "{7820AE75-23E3-4229-82C1-E41CB67D5B9C}", // battery
+    ];
+    OWN.iter()
+        .any(|own| own.eq_ignore_ascii_case(automation_id.trim()))
+}
+
+/// Windows 10's record of the tray icons it has seen: the one value
+/// `IconStreams` (under `...\\CurrentVersion\\TrayNotify`), which holds
+/// every icon in one block. Read off build 20348 (CI run 51519354978):
+/// a 20-byte header whose last number says where the first record
+/// starts, then records of 1640 bytes each: the program's path (UTF-16,
+/// 528 bytes), a number, another, the tooltip (UTF-16, from byte 536).
+/// Every letter in both texts is ROT13. Windows 11 keeps a key an icon
+/// instead (`NotifyIconSettings`).
+///
+/// Every record counts as promoted: on Windows 10 UI Automation sees the
+/// overflow's icons too. A block that doesn't look like this gives none.
+#[must_use]
+pub fn icon_streams(bytes: &[u8]) -> Vec<Record> {
+    const RECORD: usize = 1640;
+    const PATH: std::ops::Range<usize> = 0..528;
+    const TOOLTIP: std::ops::Range<usize> = 536..1056;
+    let number = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .and_then(|four| <[u8; 4]>::try_from(four).ok())
+            .map(u32::from_le_bytes)
+            .and_then(|number| usize::try_from(number).ok())
+    };
+    // The header's own length first, the first record's start last.
+    let (Some(20), Some(first)) = (number(0), number(16)) else {
+        return Vec::new();
+    };
+    let text = |record: &[u8], field: std::ops::Range<usize>| {
+        let units: Vec<u16> = record[field]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .take_while(|&unit| unit != 0)
+            .collect();
+        String::from_utf16_lossy(&units)
+            .chars()
+            .map(rot13)
+            .collect::<String>()
+    };
+    bytes
+        .get(first..)
+        .unwrap_or_default()
+        .chunks_exact(RECORD)
+        .map(|record| Record {
+            executable: text(record, PATH),
+            tooltip: text(record, TOOLTIP),
+            promoted: true,
+        })
+        .filter(|record| !record.executable.is_empty())
+        .collect()
+}
+
+/// ROT13 for the plain letters; everything else as it is.
+fn rot13(c: char) -> char {
+    let turn = |first: u8| char::from(first + (c as u8 - first + 13) % 26);
+    match c {
+        'a'..='z' => turn(b'a'),
+        'A'..='Z' => turn(b'A'),
+        _ => c,
+    }
+}
+
 /// For each tooltip in `names`, the index of its record in `records`.
 pub fn pair(names: &[&str], records: &[Record]) -> Vec<Option<usize>> {
     let mut taken = vec![false; records.len()];
@@ -173,6 +250,100 @@ pub fn known_folder(executable: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One record as Windows 10 lays it out, with `path` and `tooltip`
+    /// already ROT13.
+    fn stream_record(path: &str, tooltip: &str) -> Vec<u8> {
+        let mut record = vec![0u8; 1640];
+        let put = |record: &mut Vec<u8>, at: usize, text: &str| {
+            for (index, unit) in text.encode_utf16().enumerate() {
+                record[at + 2 * index..at + 2 * index + 2].copy_from_slice(&unit.to_le_bytes());
+            }
+        };
+        put(&mut record, 0, path);
+        record[528] = 2;
+        put(&mut record, 536, tooltip);
+        // The icon's own id, which is not text, sits further on.
+        record[1068..1072].copy_from_slice(&[0x74, 0xAE, 0x20, 0x78]);
+        record
+    }
+
+    /// The header and two of the records build 20348 had, byte for byte
+    /// where it matters: the known folder's id keeps its digits, the
+    /// letters turn, and a tooltip's second line stays.
+    #[test]
+    fn windows_10s_record_is_read_as_it_was_seen() {
+        let mut bytes = vec![
+            0x14, 0, 0, 0, 0x02, 0, 0, 0, 0x01, 0, 0x01, 0, 0x02, 0, 0, 0, 0x14, 0, 0, 0,
+        ];
+        bytes.extend(stream_record(
+            "{S38OS404-1Q43-42S2-9305-67QR0O28SP23}\\rkcybere.rkr",
+            "Argjbex\nVagrearg npprff",
+        ));
+        bytes.extend(stream_record(
+            "P:\\Cebtenz Svyrf\\Qvfpbeq\\Qvfpbeq.rkr",
+            "Qvfpbeq",
+        ));
+        let records = icon_streams(&bytes);
+        assert_eq!(
+            records,
+            [
+                Record {
+                    executable: "{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\explorer.exe".into(),
+                    tooltip: "Network\nInternet access".into(),
+                    promoted: true,
+                },
+                Record {
+                    executable: "C:\\Program Files\\Discord\\Discord.exe".into(),
+                    tooltip: "Discord".into(),
+                    promoted: true,
+                },
+            ]
+        );
+        assert_eq!(
+            known_folder(&records[0].executable),
+            Some(("F38BF404-1D43-42F2-9305-67DE0B28FC23", "explorer.exe"))
+        );
+    }
+
+    /// Anything else gives no records and never panics: no value, a cut
+    /// header, another header, a record cut short, one with no program.
+    #[test]
+    fn a_block_that_is_not_windows_10s_gives_nothing() {
+        assert!(icon_streams(&[]).is_empty());
+        assert!(icon_streams(&[0x14, 0, 0, 0]).is_empty());
+        let mut other = vec![0u8; 20];
+        other[0] = 0x18;
+        other.extend(stream_record("N.rkr", "N"));
+        assert!(icon_streams(&other).is_empty());
+        let header = [
+            0x14, 0, 0, 0, 0x01, 0, 0, 0, 0x01, 0, 0x01, 0, 0x01, 0, 0, 0, 0x14, 0, 0, 0,
+        ];
+        let mut cut = header.to_vec();
+        cut.extend(&stream_record("N.rkr", "N")[..1000]);
+        assert!(icon_streams(&cut).is_empty());
+        let mut empty = header.to_vec();
+        empty.extend(stream_record("", "N"));
+        assert!(icon_streams(&empty).is_empty());
+        // The first record's start past the end.
+        let mut far = header.to_vec();
+        far[16] = 0xFF;
+        assert!(icon_streams(&far).is_empty());
+    }
+
+    /// Seen on build 20348 (CI run 51518151873): Network and the audio
+    /// icon carry these ids; Safely Remove Hardware, an app with an id of
+    /// its own and one with none stay.
+    #[test]
+    fn only_windows_own_volume_network_and_battery_are_left_out() {
+        assert!(windows_own_icon("{7820AE74-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(windows_own_icon("{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(windows_own_icon("{7820ae75-23e3-4229-82c1-e41cb67d5b9c}"));
+        assert!(!windows_own_icon("{7820AE78-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(!windows_own_icon("{1EEFBA33-6DA2-48A1-BEDF-4B10F9A104A6}"));
+        assert!(!windows_own_icon(""));
+        assert!(!windows_own_icon("NotifyItemIcon"));
+    }
 
     fn record(executable: &str, tooltip: &str, promoted: bool) -> Record {
         Record {

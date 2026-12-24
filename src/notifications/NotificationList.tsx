@@ -144,7 +144,7 @@ export function NotificationList({
       {view.quiet ? (
         <p className="note-banner">
           <Icon name="bell-off" size={16} />
-          <span>Quiet for now. New ones wait here without a toast.</span>
+          <span>Quiet for now. New ones wait here and don’t pop up.</span>
         </p>
       ) : null}
       {view.access === "denied" ? (

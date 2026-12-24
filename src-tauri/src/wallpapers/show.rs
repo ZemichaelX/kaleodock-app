@@ -16,7 +16,7 @@ use kaleo_core::wallpapers::{InScenes, Pick, Scene};
 use taskbar_guard::windows::instance::{self, Claim};
 use tracing::{info, warn};
 
-use super::win::{look, run, tell, with_run};
+use super::win::{again, look, run, tell, with_run};
 use crate::local::com::Com;
 
 /// What the thread is asked, one after the other.
@@ -313,6 +313,9 @@ fn in_scene(keeper: &Walls) {
         // What is up stays until the folder is read, a moment on most PCs.
         look();
         return;
+    }
+    if on != Scene::Desktop && may != InScenes::No {
+        again(on);
     }
     let Some(file) = file else {
         back(keeper);

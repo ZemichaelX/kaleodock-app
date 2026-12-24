@@ -1,6 +1,7 @@
 import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { apart } from "./apart";
+import { dates } from "../zone/dates";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
 export const SOON = 30 * 60_000;
@@ -37,8 +38,8 @@ export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   // Without a connection nobody can say whether the link is good.
   if (answer === "notReached")
     return size === "S"
-      ? "Not reached. Check your internet connection."
-      : "Calendar not reached. Check your internet connection and this PC’s clock.";
+      ? "Can’t reach it. Check your internet connection."
+      : "Can’t reach your calendar. Check your internet connection and this PC’s clock.";
   return size === "S"
     ? "That link did not load. Use the secret address that ends in .ics."
     : "That link did not load. Check that it ends in .ics and is the secret address, not the public one.";
@@ -66,7 +67,7 @@ export function eventsOf(view: AgendaView | null): AgendaEvent[] {
       ? []
       : [
           {
-            title: event.title,
+            title: event.title.trim() === "" ? "No title" : event.title,
             startMs: event.startMs,
             endMs: event.endMs ?? event.startMs,
             allDay: event.allDay,
@@ -139,10 +140,10 @@ export interface Words {
 
 export function wordsFor(locale: string, hour12: boolean): Words {
   const time = shortTimeFormatter({ locale, hour12, seconds: false });
-  const weekday = new Intl.DateTimeFormat(localesOf(locale), {
+  const weekday = dates(localesOf(locale), {
     weekday: "long",
   });
-  return { time, weekday: (date) => apart(weekday.format(date)) };
+  return { time: (date) => apart(time(date)), weekday: (date) => apart(weekday.format(date)) };
 }
 
 /** "Today", "Tomorrow" or the weekday. */

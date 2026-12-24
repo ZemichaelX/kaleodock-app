@@ -3,14 +3,15 @@
 ; and the uninstaller's checkbox says what it does. Holds every string our
 ; template (installer.nsi) and the files it includes use, and only those.
 LangString kaleoWelcomeTitle ${LANG_ENGLISH} "Welcome to ${PRODUCTNAME}"
-LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
+LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Quit it any time and your taskbar is back."
 LangString kaleoFinishTitle ${LANG_ENGLISH} "${PRODUCTNAME} is installed"
 LangString kaleoFinishText ${LANG_ENGLISH} "Right-click the dock to add widgets, open Settings or quit."
+LangString kaleoFinishTextNew ${LANG_ENGLISH} "Every feature is free for 7 days from the first start.$\r$\n$\r$\nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.$\r$\n$\r$\nRight-click the dock to add widgets, open Settings or quit."
 LangString kaleoRun ${LANG_ENGLISH} "Run ${PRODUCTNAME}"
 LangString kaleoGettingReady ${LANG_ENGLISH} "Getting ${PRODUCTNAME} ready"
 LangString kaleoWarmUpSkipped ${LANG_ENGLISH} "Not ready yet: the first start takes a few seconds longer"
 LangString kaleoTaskbarNotSeen ${LANG_ENGLISH} "Your taskbar hasn't come back on screen yet. Its restore helper stays, and runs again when you next sign in."
-LangString kaleoPuttingBack ${LANG_ENGLISH} "Putting your taskbar and Do Not Disturb back"
+LangString kaleoPuttingBack ${LANG_ENGLISH} "Putting your taskbar and Do not disturb back"
 LangString kaleoLicense ${LANG_ENGLISH} "Checking your license"
 LangString appRunning ${LANG_ENGLISH} "${PRODUCTNAME} is running. Quit it from its menu, then try again."
 LangString noPermissionToCloseApp ${LANG_ENGLISH} "${PRODUCTNAME} couldn't be closed. Quit it from its menu, then try again."
@@ -24,4 +25,5 @@ LangString webview2DownloadSuccess ${LANG_ENGLISH} "WebView2 installer downloade
 LangString webview2Downloading ${LANG_ENGLISH} "Downloading the WebView2 installer..."
 LangString webview2InstallError ${LANG_ENGLISH} "WebView2 couldn't be installed (exit code $Webview2InstallExitCode)"
 LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 installed"
+LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install. Tick the box below to remove them too. Accounts you connected in widgets are disconnected."
 LangString deleteAppData ${LANG_ENGLISH} "Also remove my settings"

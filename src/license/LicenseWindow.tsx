@@ -1,5 +1,13 @@
 import type { ReactNode, SyntheticEvent } from "react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "../design/Icon";
 import type {
   ActivateOutcome,
@@ -66,16 +74,37 @@ const UNCONFIRMED = {
   /** With the dock on: the key is checked again once an hour. */
   running: "It’s still saved on this PC, and Kaleo Dock asks again by itself.",
 };
+/**
+ * The site turned the key off. That can be a payment that was disputed too,
+ * so a refund is only named where the site names it.
+ */
 const REVOKED = {
+  title: "This key is no longer active",
+  text: `If you think that is wrong, write to us: ${SUPPORT}`,
+  /** The key stays here and is asked about again. */
+  back: "Once it is active again, Kaleo Dock starts by itself.",
+};
+const REFUNDED = {
   title: "Your license was refunded",
   text: "Its key no longer works. Enter another key to use Kaleo Dock here.",
 };
+/** Every spot of the key is taken. */
+const RELEASE_ONE = "Release a PC in its Kaleo Dock Settings";
+const PC_GONE = "If you don’t have that PC any more, write to us:";
 const RELEASED = {
   title: "You released this PC",
   text: "Its spot on your key is free. Enter a license key to use Kaleo Dock here again.",
 };
 /** Why the key that was here is gone, by what the core says. */
-const GONE = { takenOff: TAKEN_OFF, revoked: REVOKED, released: RELEASED };
+const GONE = {
+  takenOff: TAKEN_OFF,
+  revoked: REVOKED,
+  refunded: REFUNDED,
+  released: RELEASED,
+};
+function isGone(what: Notice | null | undefined): what is keyof typeof GONE {
+  return !!what && what in GONE;
+}
 
 const PROBLEMS: Record<
   Notice,
@@ -89,14 +118,10 @@ const PROBLEMS: Record<
     text: () =>
       "That key didn’t work. Check it against your email and try again.",
   },
-  refunded: {
-    icon: "close-circle",
-    text: () => "This key was refunded, so it no longer works.",
-  },
   deviceLimit: {
     icon: "close-circle",
     text: (devices) =>
-      `This key is already active on ${String(devices?.max ?? 3)} PCs. Release a PC in its Kaleo Dock Settings, then try again.`,
+      `This key is already active on ${String(devices?.max ?? 3)} PCs. ${RELEASE_ONE}, then try again. ${PC_GONE} ${SUPPORT}`,
   },
   offline: {
     icon: "alert-triangle",
@@ -128,8 +153,12 @@ const PROBLEMS: Record<
     text: () => `${TAKEN_OFF.title}. ${TAKEN_OFF.text}`,
   },
   revoked: {
-    icon: "alert-triangle",
+    icon: "close-circle",
     text: () => `${REVOKED.title}. ${REVOKED.text}`,
+  },
+  refunded: {
+    icon: "close-circle",
+    text: () => "This key was refunded, so it no longer works.",
   },
   released: {
     icon: "alert-triangle",
@@ -148,6 +177,7 @@ const PROBLEMS: Record<
 /** Notes about the key itself; the others say nothing against it. */
 const KEY_PROBLEMS: readonly Notice[] = [
   "wrongKey",
+  "revoked",
   "refunded",
   "deviceLimit",
   "misread",
@@ -160,10 +190,14 @@ export function pcs({ used, max }: LicenseDevices): string {
 
 /**
  * Whether typed or pasted text has a character no key uses: 0, 1, I, L, O
- * or U, in either case. The "KD" prefix, dashes and spaces don't count.
+ * or U, in either case and in full width too. The "KD" prefix, dashes, spaces
+ * and marks nobody sees don't count; the core leaves those out as well.
  */
 export function misreadKey(text: string): boolean {
-  const chars = text.toUpperCase().replace(/[\s\u2010-\u2015\u2212-]/g, "");
+  const chars = text
+    .normalize("NFKC")
+    .toUpperCase()
+    .replace(/[^0-9A-Z]/g, "");
   const body = chars.startsWith("KD") ? chars.slice(2) : chars;
   return /[01ILOU]/.test(body);
 }
@@ -208,24 +242,46 @@ function LinkButton({
   );
 }
 
+/** Where [`Actions`] puts its buttons. */
+const ActionsSlot = createContext<HTMLElement | null>(null);
+
+/**
+ * What a state asks the user to press. It stands under the part of the card
+ * that scrolls on a screen too small for all of it, so it is always in view.
+ */
+function Actions({ children }: { children: ReactNode }) {
+  const slot = use(ActionsSlot);
+  return slot && createPortal(children, slot);
+}
+
+/** A note that comes is seen, also where the middle scrolls. */
+function inView(note: HTMLElement | null) {
+  note?.scrollIntoView({ block: "nearest" });
+}
+
 function Note({
   problem,
+  about = "typed",
   devices = null,
   gated = false,
 }: {
   problem: Notice;
+  /** The key that was typed, or the one that is or was here. */
+  about?: "typed" | "saved";
   devices?: LicenseDevices | null;
   gated?: boolean;
 }) {
   const { icon, text } = PROBLEMS[problem];
+  const gone = about === "saved" && isGone(problem) ? GONE[problem] : null;
+  const wrong = !gone && KEY_PROBLEMS.includes(problem);
   return (
-    <p className="kd-lic-note" role="alert" data-problem={problem}>
+    <p className="kd-lic-note" role="alert" data-problem={problem} ref={inView}>
       <Icon
-        name={icon}
+        name={gone ? "alert-triangle" : icon}
         size={16}
-        tone={KEY_PROBLEMS.includes(problem) ? "down" : "warn"}
+        tone={wrong ? "down" : "warn"}
       />
-      <span>{text(devices, gated)}</span>
+      <span>{gone ? `${gone.title}. ${gone.text}` : text(devices, gated)}</span>
     </p>
   );
 }
@@ -256,7 +312,8 @@ function KeyForm({
   const [busy, setBusy] = useState(false);
   const misread = misreadKey(key);
   const notice: Notice | null = misread ? "misread" : (problem ?? trouble);
-  const invalid = notice !== null && KEY_PROBLEMS.includes(notice);
+  const saved = !misread && !problem && isGone(notice);
+  const invalid = !saved && notice !== null && KEY_PROBLEMS.includes(notice);
   const submit = (event: SyntheticEvent) => {
     event.preventDefault();
     if (busy || misread) return;
@@ -272,7 +329,7 @@ function KeyForm({
       });
   };
   return (
-    <form className="kd-lic-form" onSubmit={submit}>
+    <form className="kd-lic-form" id="kd-lic-form" onSubmit={submit}>
       <label className="kd-lic-field-label" htmlFor="kd-lic-key">
         {label}
       </label>
@@ -285,7 +342,9 @@ function KeyForm({
           placeholder="KD-XXXX-XXXX-XXXX-XXXX"
           autoComplete="off"
           spellCheck={false}
-          maxLength={40}
+          // A key has 22 characters. Pasted, it can have as many invisible
+          // ones, which must not push its end out.
+          maxLength={120}
           // The box is what this window is opened for: a key typed or
           // pasted right away goes in, with no click first.
           autoFocus
@@ -295,17 +354,27 @@ function KeyForm({
           }}
         />
       </div>
-      {notice && <Note problem={notice} devices={devices} gated={gated} />}
+      {notice && (
+        <Note
+          problem={notice}
+          about={saved ? "saved" : "typed"}
+          devices={devices}
+          gated={gated}
+        />
+      )}
       {!notice && devices && (
         <p className="kd-lic-devices">Your key is on {pcs(devices)}.</p>
       )}
-      <button
-        type="submit"
-        className="kd-lic-action"
-        disabled={busy || misread || key.trim() === ""}
-      >
-        {busy ? "Activating" : "Activate"}
-      </button>
+      <Actions>
+        <button
+          type="submit"
+          form="kd-lic-form"
+          className="kd-lic-action"
+          disabled={busy || misread || key.trim() === ""}
+        >
+          {busy ? "Activating" : "Activate"}
+        </button>
+      </Actions>
     </form>
   );
 }
@@ -327,26 +396,28 @@ function Success({
       <h1 className="kd-lic-title">You’re all set</h1>
       <p className="kd-lic-body">
         Kaleo Dock is active on this PC. When the dock starts, your taskbar
-        tucks away. Close Kaleo Dock and it comes back.
+        tucks away. Quit Kaleo Dock and it comes back.
       </p>
-      <button
-        type="button"
-        className="kd-lic-mark-button"
-        onClick={core.startDock}
-      >
-        Start Kaleo Dock
-      </button>
-      {devices ? (
-        <p className="kd-lic-body kd-lic-centre">
-          Your key is on {pcs(devices)}.
-        </p>
-      ) : (
-        max > 0 && (
+      <Actions>
+        <button
+          type="button"
+          className="kd-lic-mark-button"
+          onClick={core.startDock}
+        >
+          Start Kaleo Dock
+        </button>
+        {devices ? (
           <p className="kd-lic-body kd-lic-centre">
-            Your key works on up to {max} PCs.
+            Your key is on {pcs(devices)}.
           </p>
-        )
-      )}
+        ) : (
+          max > 0 && (
+            <p className="kd-lic-body kd-lic-centre">
+              Your key works on up to {max} PCs.
+            </p>
+          )
+        )}
+      </Actions>
     </>
   );
 }
@@ -451,22 +522,24 @@ function Waiting({
 function TryAgain({ core }: { core: LicenseCore }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button
-      type="button"
-      className="kd-lic-secondary kd-lic-tall"
-      disabled={busy}
-      onClick={() => {
-        setBusy(true);
-        void core
-          .check()
-          .catch(() => undefined)
-          .then(() => {
-            setBusy(false);
-          });
-      }}
-    >
-      {busy ? "Trying" : "Try again"}
-    </button>
+    <Actions>
+      <button
+        type="button"
+        className="kd-lic-secondary kd-lic-tall"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void core
+            .check()
+            .catch(() => undefined)
+            .then(() => {
+              setBusy(false);
+            });
+        }}
+      >
+        {busy ? "Trying" : "Try again"}
+      </button>
+    </Actions>
   );
 }
 
@@ -484,7 +557,9 @@ function days(left: number): string {
  * doesn't know it) and why a key is gone (this PC taken off it or released,
  * or a refund) have their own words, never "the trial is over", and nothing
  * there offers to buy one. It tells the window its height so the window fits
- * the card.
+ * the card. Where the screen has less than that (Windows' text size makes it
+ * up to 2.25 times as large), the middle scrolls: the close button, what
+ * there is to press and the links stay in view.
  */
 export function LicenseWindow({
   core,
@@ -499,17 +574,33 @@ export function LicenseWindow({
   const [problem, setProblem] = useState<Problem | null>(null);
   const [activated, setActivated] = useState(false);
   const card = useRef<HTMLDivElement>(null);
+  const all = useRef<HTMLDivElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   useLayoutEffect(() => {
     const node = card.current;
-    if (!node || !view) return;
+    const inner = all.current;
+    const scroller = inner?.parentElement;
+    if (!node || !inner || !scroller || !view) return;
+    // The card with all of its middle, however much of it shows now.
     const tell = () => {
-      core.size(Math.ceil(node.getBoundingClientRect().height));
+      const height = (element: Element) =>
+        element.getBoundingClientRect().height;
+      core.size(Math.ceil(height(node) - height(scroller) + height(inner)));
+      // The key field takes the keyboard as it comes: it is seen then, and
+      // so is what is said about the key under it.
+      const field = document.activeElement;
+      if (field instanceof HTMLInputElement && inner.contains(field)) {
+        field.parentElement?.scrollIntoView({ block: "nearest" });
+        inView(inner.querySelector(".kd-lic-note"));
+      }
     };
     tell();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(tell);
     watch.observe(node);
+    watch.observe(scroller);
+    watch.observe(inner);
     return () => {
       watch.disconnect();
     };
@@ -552,10 +643,7 @@ export function LicenseWindow({
       right={<LinkButton onClick={support}>Contact support</LinkButton>}
     />
   );
-  const gone =
-    view.trouble && view.trouble in GONE
-      ? GONE[view.trouble as keyof typeof GONE]
-      : null;
+  const gone = isGone(view.trouble) ? GONE[view.trouble] : null;
   let state: string;
   if (activated) {
     state = "success";
@@ -601,8 +689,10 @@ export function LicenseWindow({
           Your key is on {view.devices?.used ?? 3} other PCs
         </h1>
         <p className="kd-lic-body">
-          Release a PC in its Kaleo Dock Settings, then try again. Or enter
-          another key.
+          {RELEASE_ONE}, then try again. Or enter another key.
+        </p>
+        <p className="kd-lic-body">
+          {PC_GONE} <span className="kd-lic-address">{SUPPORT}</span>
         </p>
         <KeyForm
           core={core}
@@ -616,20 +706,27 @@ export function LicenseWindow({
         <TryAgain core={core} />
       </>
     );
-  } else if (view.standing === "check" && view.trouble === "unconfirmed") {
-    // The key worked here and the site doesn't know it now. It is asked for
-    // again by itself; a new key from support can be typed too.
-    state = "unconfirmed";
+  } else if (
+    (view.standing === "check" && view.trouble === "unconfirmed") ||
+    (view.standing === "ended" && view.trouble === "revoked" && view.keyHint)
+  ) {
+    // The key worked here, and now the site doesn't know it or turned it off.
+    // It is asked for again by itself; another key can be typed too.
+    const off = view.trouble === "revoked";
+    state = off ? "off" : "unconfirmed";
     content = (
       <>
         <Waiting
-          title={UNCONFIRMED.title}
-          text={UNCONFIRMED.text}
+          title={off ? REVOKED.title : UNCONFIRMED.title}
+          text={off ? REVOKED.back : UNCONFIRMED.text}
           keyHint={view.keyHint ?? null}
         />
         <p className="kd-lic-body">
-          If this goes on, write to{" "}
-          <span className="kd-lic-address">{SUPPORT}</span>.
+          {off
+            ? "If you think that is wrong, write to us: "
+            : "If this goes on, write to "}
+          <span className="kd-lic-address">{SUPPORT}</span>
+          {off ? null : "."}
         </p>
         {entering && (
           <KeyForm
@@ -712,20 +809,22 @@ export function LicenseWindow({
           Your Windows taskbar is already back. Buy a license, or enter the key
           you have, and the dock returns just as you left it.
         </p>
-        <div className="kd-lic-pair">
-          <button type="button" className="kd-lic-mark-button" onClick={buy}>
-            Buy a license
-          </button>
-          <button
-            type="button"
-            className="kd-lic-secondary kd-lic-tall"
-            onClick={() => {
-              setEntering(true);
-            }}
-          >
-            Enter license key
-          </button>
-        </div>
+        <Actions>
+          <div className="kd-lic-pair">
+            <button type="button" className="kd-lic-mark-button" onClick={buy}>
+              Buy a license
+            </button>
+            <button
+              type="button"
+              className="kd-lic-secondary kd-lic-tall"
+              onClick={() => {
+                setEntering(true);
+              }}
+            >
+              Enter license key
+            </button>
+          </div>
+        </Actions>
       </>
     );
     foot = (
@@ -796,10 +895,13 @@ export function LicenseWindow({
 
   return (
     <div className="kd-lic" ref={card} data-state={state}>
-      <div className="kd-lic-main" data-success={state === "success"}>
-        <Head onClose={core.close} />
-        {content}
+      <Head onClose={core.close} />
+      <div className="kd-lic-scroll">
+        <div className="kd-lic-main" ref={all}>
+          <ActionsSlot value={slot}>{content}</ActionsSlot>
+        </div>
       </div>
+      <div className="kd-lic-actions" ref={setSlot} />
       {foot}
     </div>
   );

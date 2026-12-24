@@ -21,7 +21,9 @@
 # (default, filtering, no match) likewise; more apps than fit at 150%; the
 # desktop widgets; and the dock on the top, left and right edges with what
 # opens from it, at both scales over both wallpapers, then moved round
-# every edge while it runs.
+# every edge while it runs. And Windows' text size at 150% and 200%, at a
+# start and changed while the dock runs: the dock keeps its size, the
+# license window and Settings grow with nothing cut.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -30,10 +32,34 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
-    [string]$BenchDir = ''
+    [string]$BenchDir = '',
+    # The scale shot beside 100%. 125 in every landing's run; the run on
+    # Windows 10's kind of shell asks for 150.
+    [ValidateSet(125, 150)] [int]$Zoom = 125,
+    # For a machine where the app goes solid by its own rule (only
+    # Microsoft's basic graphics adapters, KD-071) although Windows draws
+    # the blur there, as Windows 10's kind of shell does on a CI runner:
+    # every dock here is the test build, asked for glass anyway, so the
+    # glass is still what these shots measure. Needs -BenchDir.
+    [switch]$GlassAnyway
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+if ($GlassAnyway) {
+    if (-not $BenchDir) { throw '-GlassAnyway needs -BenchDir: the switch belongs to the test build' }
+    $script:glassDock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $script:plainStart = ${function:Start-Dock}
+    $script:plainStop = ${function:Stop-Dock}
+    # The installed dock's place is taken by the test build, which gets
+    # the shipped renderer switch with it; a test build asked for by a
+    # section keeps its own words and gains this one.
+    function Start-Dock([string]$Exe, [string]$Bench = '') {
+        $words = @(if ($Bench) { $Bench -split ',' } else { 'renderer-limit' }) + 'glass-anyway' | Select-Object -Unique
+        & $script:plainStart $script:glassDock ($words -join ',')
+    }
+    function Stop-Dock([string]$Exe, $Process) { & $script:plainStop $script:glassDock $Process }
+    Write-Host "glass anyway: every dock in this run is the test build ($script:glassDock)"
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
@@ -126,8 +152,10 @@ function Get-Centre($Element) {
 function Send-Keys([byte[]]$Keys) {
     $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
 }
 
 # Types letters and spaces into whatever has the keyboard.
@@ -1011,12 +1039,13 @@ function Test-IslandTone {
         Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
         Start-Sleep -Seconds 2
         $at = Get-LogLength
-        $run = Start-Dock $bench 'renderer-limit,quiet-auto'
+        $run = Start-Dock $bench 'renderer-limit,quiet-auto,quiet-here'
         $backdrop = $null
         try {
-            # The dock drops a switch made before Windows has said how Do
-            # Not Disturb stands.
-            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            # Kaleo's own quiet, without Windows' (`quiet-here`): this is
+            # about the Island's tone, and the runner's service can leave a
+            # switch unanswered for minutes.
+            Wait-Until -TimeoutMs 120000 -What "Kaleo's own quiet ready" -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
             foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
                 $backdrop = Start-Backdrop $step.Colour
                 Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
@@ -1426,15 +1455,15 @@ function Test-TrayTiles {
     if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $samples = @(
-        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'a-tiles'; Scales = @(100, $Zoom); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
         @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; bars = 2 } 30 $false $true 'en-US' $true) }
         @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
         @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
-        @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'd2-wired'; Scales = @(100, $Zoom); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
         @{ Shot = 'd3-wired-no-internet'; Scales = @(100); Name = '^Battery 53%$'; Json = (New-TraySample 53 $false $false @{ state = 'wired'; link = 'local' } 64 $false $false 'en-GB' $false) }
         # Windows' own Do Not Disturb on (the runner's, switched as Windows'
         # button does): the clock's moon after the date (Figma 977:59624).
-        @{ Shot = 'f-clock-do-not-disturb'; Scales = @(100, 125); Name = '^Battery 82%$'; Quiet = $true; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'f-clock-do-not-disturb'; Scales = @(100, $Zoom); Name = '^Battery 82%$'; Quiet = $true; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
     )
     $runnerQuiet = [KaleoCi.Quiet]::Get()
     foreach ($tone in 'light', 'dark') {
@@ -1786,8 +1815,8 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'focus'; size = 'L'; x = 564; y = 24 }
             )
         }
-        # Weather: New York from MET Norway, live; on light 100% L's city
-        # search finds Nairobi and M then shows it.
+        # Weather: New York (the run's time zone) from MET Norway, live; on
+        # light 100% M's city search finds Nairobi, and M then shows it.
         [pscustomobject]@{
             Shot = 'k-weather'
             Names = @('Weather widget')
@@ -1872,7 +1901,7 @@ function Test-Widgets {
             Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
             foreach ($tone in 'light', 'dark') {
                 Set-Tone $tone
-                foreach ($percent in 100, 125) {
+                foreach ($percent in 100, $Zoom) {
                     Set-DisplayScale $percent
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
@@ -2603,12 +2632,12 @@ function Test-ControlCenter {
     $cases = @(
         @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = $Zoom; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
         @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
         @{ Shot = 'e-clock'; Tone = 'light'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'e-clock'; Tone = 'dark'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 125; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = $Zoom; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
     )
     foreach ($case in $cases) {
         $width = if ($case.Width) { $case.Width } else { 360 }
@@ -2725,7 +2754,7 @@ function Save-LicenseCard([string]$Name) {
 
 function Test-License {
     $licenseFile = Join-Path $script:DataDir 'license.json'
-    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = 125 })) {
+    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = $Zoom })) {
         Set-Tone $case.Tone
         Set-DisplayScale $case.Scale
         $script:prefix = "$($case.Scale)-$($case.Tone)-license"
@@ -2857,7 +2886,7 @@ function Test-LiveScale {
     $script:prefix = 'live-scale'
     Write-Host '== Scale changed while the dock runs'
     $fresh = @{}
-    foreach ($percent in 125, 100) {
+    foreach ($percent in $Zoom, 100) {
         Set-DisplayScale $percent
         $run = Start-Dock $dock
         try {
@@ -2869,7 +2898,7 @@ function Test-LiveScale {
     $run = Start-Dock $dock
     try {
         Wait-DockScale 100
-        foreach ($percent in 125, 100) {
+        foreach ($percent in $Zoom, 100) {
             Set-DisplayScale $percent
             Wait-DockScale $percent
             $live = Get-ScaleSizes "changed to $percent% while running"
@@ -2919,7 +2948,7 @@ function Test-HiddenIcons {
         Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 $script:prefix = "$percent-$tone-hidden"
                 Write-Host "== Hidden icons at $percent%, $tone"
@@ -3015,7 +3044,7 @@ function Save-Search([string]$Name) {
 function Test-Search {
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
-        foreach ($percent in 100, 125) {
+        foreach ($percent in 100, $Zoom) {
             Set-DisplayScale $percent
             $script:prefix = "$percent-$tone-search"
             Write-Host "== Start search at $percent%, $tone"
@@ -3104,7 +3133,7 @@ function Test-Switcher {
     try {
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 $script:prefix = "$percent-$tone-switcher"
                 Write-Host "== Alt+Tab switcher at $percent%, $tone"
@@ -3302,13 +3331,16 @@ function Test-DockEdges {
         Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 foreach ($edge in 'top', 'left', 'right') {
                     $script:prefix = "$percent-$tone-edge-$edge"
                     Write-Host "== Dock on the $edge edge at $percent%, $tone"
-                    Set-DockEdge $edge
-                    Save-DockOnEdge $bench $edge $percent
+                    # One edge that fails is one FAIL; the others still run.
+                    try {
+                        Set-DockEdge $edge
+                        Save-DockOnEdge $bench $edge $percent
+                    } catch { Assert $false "$script:prefix`: $($_.Exception.Message)" }
                 }
             }
         }
@@ -3439,12 +3471,241 @@ function Test-EdgeChange([string]$Exe) {
     Assert (Test-TaskbarVisible) "$script:prefix the taskbar is back after a quit"
 }
 
+# --- Windows' text size -----------------------------------------------------
+
+# Settings, Accessibility, Text size: the value, then WM_SETTINGCHANGE to
+# every window. 100 is no value at all, as on a PC where nobody touched it.
+$script:textKey = 'HKCU:\Software\Microsoft\Accessibility'
+function Set-TextSize([int]$Percent) {
+    if ($Percent -eq 100) {
+        Remove-ItemProperty -Path $script:textKey -Name TextScaleFactor -ErrorAction SilentlyContinue
+    } else {
+        if (-not (Test-Path $script:textKey)) { New-Item -Path $script:textKey -Force | Out-Null }
+        Set-ItemProperty -Path $script:textKey -Name TextScaleFactor -Value $Percent -Type DWord
+    }
+    $result = [UIntPtr]::Zero
+    [void][KaleoCi.Design]::SendMessageTimeoutW([IntPtr]0xFFFF, 0x001A, [UIntPtr]::Zero, 'Accessibility', 2, 5000, [ref]$result)
+}
+
+# Every button of a window that shows, and those of them that are not wholly
+# inside it. UI Automation gives screen pixels, so a page drawn larger than
+# its window shows here.
+function Get-ButtonsIn([IntPtr]$Hwnd) {
+    $win = Get-WindowRect $Hwnd
+    $button = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    foreach ($found in $Uia::FromHandle($Hwnd).FindAll($Tree::Descendants, $button)) {
+        $r = $found.Current.BoundingRectangle
+        # One that is scrolled out of view may have no place at all.
+        if ($r.IsEmpty) { [pscustomobject]@{ Name = $found.Current.Name; In = $false; Right = $true; Width = 0; Height = 0; At = 'nowhere' }; continue }
+        [pscustomobject]@{
+            Name = $found.Current.Name
+            Width = $r.Width
+            Height = $r.Height
+            # Cut at the side: no page of ours scrolls that way.
+            Right = $r.Left -ge $win.Left - 1 -and $r.Right -le $win.Right + 1
+            In = $r.Left -ge $win.Left - 1 -and $r.Right -le $win.Right + 1 -and $r.Top -ge $win.Top - 1 -and $r.Bottom -le $win.Bottom + 1
+            At = "$([int]$r.Left),$([int]$r.Top)-$([int]$r.Right),$([int]$r.Bottom)"
+        }
+    }
+}
+
+# What must not grow: the dock's window and glass, its Start tile and its menu.
+function Get-FixedSizes([string]$What) {
+    $sizes = [ordered]@{}
+    $frame = Get-DockWindowFrame
+    $sizes['dock window'] = "$($frame.Right - $frame.Left) x $($frame.Bottom - $frame.Top)"
+    $glass = Get-DockGlassRect
+    $sizes['dock glass'] = if ($glass) { "$($glass.Right - $glass.Left) x $($glass.Bottom - $glass.Top)" } else { 'not found' }
+    $start = (Wait-Button '^Start$').Current.BoundingRectangle
+    $sizes['Start tile'] = "$([math]::Round($start.Width)) x $([math]::Round($start.Height))"
+    $out = @(Get-ButtonsIn (Get-DockHwnd) | Where-Object { -not $_.In })
+    $sizes['tiles cut'] = "$($out.Count)"
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    $menu = Get-WindowRect (Get-MenuWindow)
+    $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    Send-Keys ([byte[]](0x1B))
+    Start-Sleep -Milliseconds 400
+    Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
+    return $sizes
+}
+
+# A window of ours that is wide and tall as asked (at most the screen), with
+# every button this text size must leave in view inside it.
+function Assert-Reads([string]$Title, [double]$Scale, [double]$Width, [string[]]$InView, [string]$Name, [switch]$SmallScreen) {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+    if ($hwnd -eq [IntPtr]::Zero) { Assert $false "$script:prefix $Name is on screen"; return }
+    $r = Get-WindowRect $hwnd
+    $screen = Get-MonitorRect $hwnd
+    $wide = [math]::Min($Width * $Scale, $screen.Right - $screen.Left)
+    $got = $r.Right - $r.Left
+    $size = "$got x $($r.Bottom - $r.Top)"
+    if ($Name -like 'license*') { Assert ([math]::Abs($got - $wide) -le 2) "$script:prefix $Name is $([int]$wide) px wide ($size)" }
+    else { Assert ($got -le $wide + 2 -and $got -ge [math]::Min($wide, $screen.Right - $screen.Left) - 26 * $Scale) "$script:prefix $Name is as wide as asked or as the screen ($size, asked $([int]$wide))" }
+    Assert ($r.Left -ge $screen.Left -and $r.Top -ge $screen.Top -and $r.Right -le $screen.Right -and $r.Bottom -le $screen.Bottom) "$script:prefix $Name is all on the screen ($($r.Left),$($r.Top)-$($r.Right),$($r.Bottom))"
+    $buttons = @(Get-ButtonsIn $hwnd)
+    $cut = @($buttons | Where-Object { -not $_.Right } | ForEach-Object { "$($_.Name) at $($_.At)" })
+    Assert ($buttons.Count -gt 0 -and $cut.Count -eq 0) "$script:prefix $Name`: none of its $($buttons.Count) buttons is cut at the side ($($cut -join '; '))"
+    foreach ($want in $InView) {
+        $one = $buttons | Where-Object { $_.Name -eq $want } | Select-Object -First 1
+        Assert ($one -and $one.In) "$script:prefix $Name`: $want is in view ($(if ($one) { $one.At } else { 'not found' }))"
+    }
+    # The page's own scale: its close button is 32 by 32 in both windows. On
+    # a small screen it grows as far as the page still fits.
+    $close = $buttons | Where-Object { $_.Name -eq 'Close' } | Select-Object -First 1
+    if ($close) {
+        $least = if ($SmallScreen) { 32 } else { 32 * $Scale - 1.5 }
+        Assert ($close.Width -ge $least -and $close.Width -le 32 * $Scale + 1.5 -and [math]::Abs($close.Width - $close.Height) -le 1.5) "$script:prefix $Name`: its close button is drawn at $([int]($Scale * 100))% ($([math]::Round($close.Width, 1)) x $([math]::Round($close.Height, 1)))"
+    }
+    Save-Region ($r.Left - 8) ($r.Top - 8) ($r.Right + 8) ($r.Bottom + 8) "$script:prefix-$Name"
+}
+
+function Open-FromDock([string]$Entry, [string]$Title) {
+    $at = Get-DockEmptyPoint
+    [void](Open-ContextMenu $at.X $at.Y)
+    Invoke-MenuItem $Entry
+    Wait-Until -TimeoutMs 10000 -What "the window '$Title'" -Condition {
+        $w = [KaleoCi.Native]::FindWindowW([NullString]::Value, $Title)
+        $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+    } | Out-Null
+    Move-Pointer 0 0
+    Start-Sleep -Milliseconds 800
+}
+
+# KD-144: the dock, its menus and the desktop keep the monitor's scale
+# whatever Windows' text size, as the taskbar does; the license window,
+# Settings and Kaleo's questions grow with it, are never larger than the
+# screen, and keep what there is to press in view. At a start with 150% and
+# 200%, and changed while both windows are open. On a small screen too.
+function Test-TextSize {
+    Set-Tone 'light'
+    Set-DisplayScale 100
+    $license = @('Close', 'Activate', 'Buy a license', 'Contact support')
+    $script:prefix = 'text-100'
+    Set-TextSize 100
+    $fixed = $null
+    foreach ($percent in 100, 150, 200) {
+        $script:prefix = "text-$percent"
+        Write-Host "== Text size $percent% at the start"
+        Set-TextSize $percent
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'page scale: starts' } | Select-Object -First 1
+            Assert ("$said" -match "text_size=$($percent / 100)\b") "$script:prefix`: the app read Windows' text size ($("$said".Trim()))"
+            $sizes = Get-FixedSizes "start at $percent%"
+            if ($percent -eq 100) { $fixed = $sizes }
+            else {
+                foreach ($name in $fixed.Keys) { Assert ($sizes[$name] -eq $fixed[$name]) "$script:prefix $name`: $($sizes[$name]), as at 100%: $($fixed[$name])" }
+                Save-Dock 'dock' 24
+            }
+            Open-FromDock 'Enter license key' 'Kaleo Dock license'
+            Assert-Reads 'Kaleo Dock license' ($percent / 100) 440 $license 'license'
+            Send-Keys @(0x1B)
+            Open-FromDock 'Settings' 'Kaleo Dock settings'
+            Assert-Reads 'Kaleo Dock settings' ($percent / 100) 960 @('Close', 'Minimise', 'General') 'settings'
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+
+    Write-Host '== Text size changed while the dock, Settings and the license window are open'
+    Set-TextSize 100
+    $run = Start-Dock $dock
+    try {
+        $script:prefix = 'text-live'
+        Wait-DockScale 100
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        Open-FromDock 'Enter license key' 'Kaleo Dock license'
+        foreach ($percent in 150, 200, 100) {
+            $script:prefix = "text-live-$percent"
+            $since = Get-LogLength
+            Set-TextSize $percent
+            try {
+                Wait-Until -TimeoutMs 10000 -What "the app told of $percent%" -Condition { (Read-LogSince $since) -match "page scale: the text size changed.*text_size=$($percent / 100)\b|text_size=$($percent / 100)\b.*the text size changed" } | Out-Null
+            } catch { Assert $false "$script:prefix`: $($_.Exception.Message)" }
+            Start-Sleep -Milliseconds 1200
+            Assert-Reads 'Kaleo Dock license' ($percent / 100) 440 $license 'license'
+            Assert-Reads 'Kaleo Dock settings' ($percent / 100) 960 @('Close', 'Minimise', 'General') 'settings'
+            $sizes = Get-FixedSizes "changed to $percent%"
+            foreach ($name in $fixed.Keys) { Assert ($sizes[$name] -eq $fixed[$name]) "$script:prefix $name`: $($sizes[$name]), as at 100%: $($fixed[$name])" }
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally { Stop-Dock $dock $run.Process }
+
+    # 200% on a laptop's screen: the license window is as tall as the screen
+    # lets it be and its middle scrolls.
+    $script:prefix = 'text-200-small-screen'
+    Write-Host '== Text size 200% on 1280 x 720'
+    Set-TextSize 200
+    [void](Set-DisplayResolution 1280 720)
+    $run = $null
+    try {
+        $run = Start-Dock $dock
+        Start-Sleep -Seconds 2
+        Open-FromDock 'Enter license key' 'Kaleo Dock license'
+        $r = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license'))
+        # The dock's band is taken off the screen, so the room is less than 720.
+        Assert-Reads 'Kaleo Dock license' (($r.Right - $r.Left) / 440) 440 $license 'license'
+        Assert (($r.Right - $r.Left) -gt 660) "$script:prefix license still grew past 150% ($($r.Right - $r.Left) px wide)"
+        Send-Keys @(0x1B)
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        Assert-Reads 'Kaleo Dock settings' 2 960 @('Close', 'Minimise', 'General') 'settings' -SmallScreen
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        if ($run) { Stop-Dock $dock $run.Process }
+        [void](Set-DisplayResolution 1920 1080)
+        Set-TextSize 100
+    }
+    Test-ToastTextSize
+}
+
+# Kaleo's questions show as toasts: 360 wide, times the text size.
+function Test-ToastTextSize {
+    if (-not $BenchDir) { Write-Host '== Toast at a text size: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $script:prefix = 'text-150-toast'
+    Write-Host '== A toast at text size 150%'
+    Set-TextSize 150
+    $at = Get-LogLength
+    $run = Start-Dock $bench 'renderer-limit,toast-cue'
+    try {
+        Wait-Until -TimeoutMs 120000 -What 'the bench waiting for toast cues' -Condition { (Read-LogSince $at) -match 'bench: waiting for toast cues' } | Out-Null
+        $since = Get-LogLength
+        $cue = [Threading.EventWaitHandle]::OpenExisting('Local\KaleoBench.Toast')
+        try { [void]$cue.Set() } finally { $cue.Dispose() }
+        Wait-Until -TimeoutMs 30000 -What "the toast's box in the log" -Condition { (Read-LogSince $since) -match 'toast: box' } | Out-Null
+        Start-Sleep -Milliseconds 500
+        $line = @((Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'toast: box' })[-1]
+        if ("$line" -match 'left=(-?\d+) top=(-?\d+) right=(-?\d+) bottom=(-?\d+)') {
+            $left = [int]$Matches[1]; $top = [int]$Matches[2]; $right = [int]$Matches[3]; $bottom = [int]$Matches[4]
+            Assert ([math]::Abs(($right - $left) - 540) -le 2) "$script:prefix is 540 px wide ($($right - $left))"
+            $win = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast'))
+            Assert ($left -ge $win.Left -and $right -le $win.Right -and $top -ge $win.Top -and $bottom -le $win.Bottom) "$script:prefix is all inside its window ($left,$top-$right,$bottom in $($win.Left),$($win.Top)-$($win.Right),$($win.Bottom))"
+            Save-Region ($left - 24) ($top - 24) ($right + 24) ($bottom + 24) $script:prefix
+        } else { Assert $false "$script:prefix`: the toast's box in the log" }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally {
+        Stop-Dock $bench $run.Process
+        Set-TextSize 100
+    }
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
+# The weather starts in the city the PC's time zone is named after. The
+# runner is in UTC, which names none: New York's.
+$zoneWas = "$(tzutil /g)".Trim()
+tzutil /s 'Eastern Standard Time'
+if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
 $logStart = Get-LogLength
 # The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
 # rolls over more than once: the popups' looks are gathered after every
@@ -3469,7 +3730,7 @@ Write-Host "Animation effects: $animationWas on this runner, now $(Get-Animation
 try {
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
-        foreach ($percent in 100, 125) {
+        foreach ($percent in 100, $Zoom) {
             Set-DisplayScale $percent
             $script:prefix = "$percent-$tone"
             Write-Host "== $percent% over a $tone wallpaper"
@@ -3669,6 +3930,8 @@ try {
     Save-Looks
     Test-LiveScale
     Save-Looks
+    Test-TextSize
+    Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
     $looks = $script:looks
@@ -3680,8 +3943,10 @@ try {
 } finally {
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Set-AnimationEffects $animationWas
+    Set-TextSize 100
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
+    tzutil /s $zoneWas
     Set-Tone 'light'
     Start-Sleep -Seconds 2
     Assert (Test-TaskbarVisible) 'the taskbar is back'

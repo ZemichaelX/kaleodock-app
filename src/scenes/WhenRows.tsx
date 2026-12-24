@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { shortTimeFormatter } from "../tray/clock";
 import { ChoiceRow, Row, ToggleRow } from "../settings/controls";
 import type { SceneApp, SceneInfo, ScenesCore, ScenesView, SceneWhen } from "./core";
 import { SCENES } from "./core";
@@ -14,9 +15,15 @@ const MODES: readonly { value: Mode; label: string }[] = [
 const clock = (minutes: number) =>
   [Math.floor(minutes / 60), minutes % 60].map((part) => String(part).padStart(2, "0")).join(":");
 
-/** As the fields show it, with or without AM and PM. */
-export const spoken = (minutes: number) =>
-  new Date(2000, 0, 1, 0, minutes).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** Windows' regional format, and whether its clock is a 12 hour one. */
+export interface Region {
+  locale: string;
+  hour12: boolean;
+}
+
+/** "22:00", or "10:00 PM": as the clock tile writes the time (KD-173). */
+const spoken = (minutes: number, { locale, hour12 }: Region) =>
+  shortTimeFormatter({ locale, hour12, seconds: false })(new Date(2000, 0, 1, 0, minutes));
 
 /** Null for a time that isn't whole. */
 function minutesOf(text: string): number | null {
@@ -25,12 +32,12 @@ function minutesOf(text: string): number | null {
 }
 
 /** When a Scene turns on by itself, in a few words; null for never. */
-export function whenText({ id, when }: SceneInfo, games: boolean): string | null {
+export function whenText({ id, when }: SceneInfo, games: boolean, region: Region): string | null {
   const own =
     when?.kind === "app"
       ? `On with ${when.name}.`
       : when?.kind === "time"
-        ? `On from ${spoken(when.from)} to ${spoken(when.to)}.`
+        ? `On from ${spoken(when.from, region)} to ${spoken(when.to, region)}.`
         : null;
   const game = id === "game" && games ? "On with full-screen games." : null;
   return [game, own].filter(Boolean).join(" ") || null;

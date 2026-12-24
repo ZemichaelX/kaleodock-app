@@ -67,6 +67,12 @@ fn blur_drawn() -> Option<bool> {
         info!("graphics: KALEO_BLUR=off, glass without the blur");
         return Some(true);
     }
+    // The test build only: glass, blur and all, whatever the adapters.
+    #[cfg(all(windows, feature = "bench"))]
+    if crate::bench::glass_anyway() {
+        info!("graphics: the test build is asked for glass anyway");
+        return Some(true);
+    }
     theme::blur_drawn()
 }
 

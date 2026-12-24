@@ -2,6 +2,15 @@
 //! sign-in and lists in Settings > Apps > Startup. Off by default, there
 //! only while the setting is on, and the uninstaller takes it away. No
 //! admin rights: everything is under the user's own key.
+//!
+//! The entry starts the dock with [`AT_SIGN_IN_ARG`], so a slow start at
+//! sign-in says nothing (`crate::starting`).
+//!
+//! An uninstall that keeps the settings keeps this one as a note in the
+//! app's folder ([`note_for_reinstall`]), and the first start of a reinstall
+//! puts the entry back ([`after_reinstall`]).
+
+use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
 use windows::Win32::System::Registry::{
@@ -10,11 +19,16 @@ use windows::Win32::System::Registry::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::starting::AT_SIGN_IN_ARG;
+
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Where Windows' own Startup page notes an entry the user turned off.
 const APPROVED: PCWSTR =
     w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 const NAME: PCWSTR = w!("Kaleo Dock");
+/// There between an uninstall and the next start, if Kaleo Dock started
+/// with Windows. Empty.
+const NOTE: &str = "start-with-windows";
 
 /// Whether Windows starts Kaleo Dock at sign-in: the entry is there and
 /// the user hasn't turned it off in Windows' settings or Task Manager.
@@ -62,28 +76,98 @@ fn turned_off() -> bool {
 /// Windows refused the change, or this program's path can't be read.
 pub fn set(on: bool) -> std::io::Result<()> {
     if on {
-        let command = HSTRING::from(format!("\"{}\"", std::env::current_exe()?.display()));
-        // The text and its end, in bytes.
-        let size = u32::try_from((command.len() + 1) * 2).unwrap_or(0);
-        // SAFETY: an HSTRING is NUL-terminated and outlives the call, and
-        // `size` counts its end; the names are static.
-        let written = unsafe {
-            RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN,
-                NAME,
-                REG_SZ.0,
-                Some(command.as_ptr().cast()),
-                size,
-            )
-        };
-        check(written)?;
+        write(&format!("{} {AT_SIGN_IN_ARG}", this_program()?))?;
     } else {
         delete(RUN)?;
     }
     // On: a note that it was turned off no longer holds. Off: nothing of
     // ours stays.
     delete(APPROVED)
+}
+
+/// An entry an earlier build made has no [`AT_SIGN_IN_ARG`]: it gets it.
+/// Any other entry, and whether the user has it on, stays as it is.
+///
+/// # Errors
+/// As [`set`].
+pub fn bring_up_to_date() -> std::io::Result<()> {
+    let program = this_program()?;
+    if entry().as_deref() != Some(program.as_str()) {
+        return Ok(());
+    }
+    write(&format!("{program} {AT_SIGN_IN_ARG}"))
+}
+
+/// Run by the uninstaller, before it takes the entry away: notes in `dir`
+/// that it was on. One the user turned off, in Kaleo or in Windows, leaves
+/// no note.
+///
+/// # Errors
+/// The note can't be written.
+pub fn note_for_reinstall(dir: &Path) -> std::io::Result<()> {
+    if is_on() {
+        std::fs::write(dir.join(NOTE), "")?;
+    }
+    Ok(())
+}
+
+/// Turns it on again if the uninstall found it on. Says whether it did. The
+/// note is taken first: whatever comes of it, no later start turns on what
+/// the user has turned off since.
+///
+/// # Errors
+/// The note can't be deleted, and nothing was changed; or as [`set`].
+pub fn after_reinstall(dir: &Path) -> std::io::Result<bool> {
+    match std::fs::remove_file(dir.join(NOTE)) {
+        Ok(()) => set(true).map(|()| true),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(err) => Err(err),
+    }
+}
+
+fn this_program() -> std::io::Result<String> {
+    Ok(format!("\"{}\"", std::env::current_exe()?.display()))
+}
+
+/// What the entry says; none if it isn't there or is longer than any path
+/// of ours.
+fn entry() -> Option<String> {
+    let mut text = [0_u16; 1024];
+    let mut size = u32::try_from(size_of_val(&text)).unwrap_or(0);
+    // SAFETY: `text` holds `size` bytes and both outlive the call; the
+    // names are static.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            NAME,
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&raw mut size),
+        )
+    };
+    let end = text.iter().position(|&one| one == 0)?;
+    (read == ERROR_SUCCESS).then(|| String::from_utf16_lossy(&text[..end]))
+}
+
+fn write(command: &str) -> std::io::Result<()> {
+    let command = HSTRING::from(command);
+    // The text and its end, in bytes.
+    let size = u32::try_from((command.len() + 1) * 2).unwrap_or(0);
+    // SAFETY: an HSTRING is NUL-terminated and outlives the call, and
+    // `size` counts its end; the names are static.
+    let written = unsafe {
+        RegSetKeyValueW(
+            HKEY_CURRENT_USER,
+            RUN,
+            NAME,
+            REG_SZ.0,
+            Some(command.as_ptr().cast()),
+            size,
+        )
+    };
+    check(written)
 }
 
 /// Takes our value off `key`; one that isn't there is fine.

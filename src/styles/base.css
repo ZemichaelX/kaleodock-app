@@ -29,18 +29,13 @@ body,
    Hebrew in an English app. Each text runs the way its first letter does:
    too long, it loses its end and not its beginning, and a bracket or a
    number in it stands where it belongs. It stays at the side the layout
-   gives it. Text that runs from the left is drawn as before. */
+   gives it: Chromium knows `match-parent` only under its old name, and
+   without it an Arabic day stands at the right edge, away from the rest.
+   Text that runs from the left is drawn as before. */
 :where(span, p, div, li, h1, h2, h3, label, input, textarea) {
   unicode-bidi: plaintext;
 }
 
 :where(span, p, div, li, h1, h2, h3, label) {
-  text-align: match-parent;
-}
-
-/* Windows high contrast: drop the glass effects, use system colours. */
-@media (forced-colors: active) {
-  :root {
-    color: CanvasText;
-  }
+  text-align: -webkit-match-parent;
 }

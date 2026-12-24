@@ -1,6 +1,7 @@
 import type { WidgetSize } from "../../ipc/bindings";
 import type { LocalCore, Played, PlayedTrack } from "./core";
 import { Glyph } from "./Glyph";
+import { OpenApp } from "./OpenAppButton";
 import { Chip, Head } from "./parts";
 import { agoText, playedToday, usePlayed } from "./played";
 import { useUnread } from "./unread";
@@ -9,7 +10,7 @@ import { daysBetween, spanText } from "./when";
 
 interface PlayedWidgetProps {
   size: WidgetSize;
-  core: Pick<LocalCore, "readPlayed" | "playing" | "unread">;
+  core: Pick<LocalCore, "readPlayed" | "playing" | "unread" | "apps">;
   /** For tests and the design shots. */
   unread?: boolean;
   played?: Played;
@@ -45,8 +46,13 @@ export function PlayedWidget({ size, core, played: fixed, unread: fixedUnread, n
     return (
       <div className="kl" data-size={size}>
         <Head icon="rotate-left" title="Recently played" />
-        <span className="kd-w-label kl-say">{played ? "Music you listen to shows up here when it ends." : ""}</span>
-        {size === "L" && total ? <span className="kd-w-label kl-foot">{total}</span> : null}
+        <span className="kd-w-label kl-say">{played ? (size === "S" ? "Music shows up here when it ends." : "Music you listen to shows up here when it ends.") : ""}</span>
+        {size === "L" && total ? <span className="kd-w-label">{total}</span> : null}
+        {played ? (
+          <span className="kl-foot">
+            <OpenApp core={core.apps} wanted="music" short={size === "S"} />
+          </span>
+        ) : null}
       </div>
     );
   }
@@ -59,8 +65,8 @@ export function PlayedWidget({ size, core, played: fixed, unread: fixedUnread, n
         <span className="kl-foot kl-stack kl-gap-0 kl-played-last">
           <span className="kd-w-title kl-cut">{last.title}</span>
           <span className="kl-ago kd-w-label">
-            <span className="kl-cut">{by(last)}</span>
-            <span>{`, ${agoText(last.at, now)}`}</span>
+            <span className="kl-cut">{`${by(last)},`}</span>
+            <span>{` ${agoText(last.at, now)}`}</span>
           </span>
         </span>
       </div>

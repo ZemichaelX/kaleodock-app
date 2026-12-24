@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../../ipc/bindings";
 import { countText, sumsOf } from "./claude";
@@ -139,6 +139,33 @@ describe("git branch", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
+  it("keeps the count of commits when the other branch has a long name", () => {
+    const base = "release/2027-landwirtschaftsverwaltung";
+    const { container } = render(<GitWidget id={1} size="L" calendar={calendar} core={{ copyText }} repo={repo({ base, apart: { ahead: 1240, behind: 9999 } })} now={NOW} />);
+    const line = container.querySelector(".kl-ago");
+    expect(line?.textContent).toBe(`From ${base}, 1240 ahead, 9999 behind`);
+    expect(line?.firstElementChild?.classList.contains("kl-cut")).toBe(true);
+    expect(line?.lastElementChild?.textContent).toBe(", 1240 ahead, 9999 behind");
+  });
+
+  it("writes its three figures smaller when one is long", () => {
+    const look = (more: Partial<Repo>) => {
+      const { container, unmount } = render(<GitWidget id={1} size="M" calendar={calendar} core={{ copyText }} repo={repo(more)} now={NOW} />);
+      const found = container.querySelector(".kl-trio")?.getAttribute("data-look");
+      unmount();
+      return found;
+    };
+    expect(look({})).toBe("display-s");
+    expect(look({ apart: { ahead: 1240, behind: 9999 } })).toBe("display-s");
+    expect(look({ apart: { ahead: 12_400, behind: 0 } })).toBe("title");
+    expect(look({ last: { title: "x", author: "Mara", mine: true, at: new Date(2024, 8, 30).getTime() } })).toBe("display-s");
+  });
+
+  it("keeps a name in Arabic apart from the time after it", () => {
+    render(<GitWidget id={1} size="L" calendar={calendar} core={{ copyText }} repo={repo({ last: { title: "x", author: "نور", mine: false, at: at(22, 21, 15) } })} now={NOW} />);
+    expect(screen.getByText("Last commit by \u2068نور\u2069, 12 min ago")).toBeTruthy();
+  });
+
   it("copies the name from the dock", async () => {
     save(repoStore, 1, { folder: "a" });
     const copied = vi.fn(() => Promise.resolve());
@@ -146,6 +173,7 @@ describe("git branch", () => {
     await settle();
     const button = screen.getByRole("button", { name: "Git branch, feat/search, 2 ahead. Copy its name" });
     expect(button.textContent).toBe("feat/search+2");
+    expect(button.querySelector("[data-ahead]")?.textContent).toBe("+2");
     fireEvent.click(button);
     await settle();
     expect(copied).toHaveBeenCalledWith("feat/search");
@@ -196,6 +224,11 @@ describe("dev servers", () => {
     await settle(2100);
     expect(screen.getByText("2 running")).toBeTruthy();
     expect(screen.getAllByText("stopped just now")).toHaveLength(1);
+  });
+
+  it("keeps a project named in Arabic apart from its hours", () => {
+    render(<DevServersWidget size="L" calendar={calendar} core={{}} fixed={{ ports: [port(3000, { project: "مشروع" })] }} now={NOW} />);
+    expect(screen.getByText("\u2068مشروع\u2069, 2h 14m")).toBeTruthy();
   });
 
   it("opens the first page from the dock", async () => {
@@ -265,6 +298,19 @@ describe("claude code usage", () => {
     unmount();
     render(<ClaudeWidget size="S" calendar={calendar} core={{}} use={used({ block: null })} now={NOW} />);
     expect(screen.getByText("No block going on")).toBeTruthy();
+  });
+
+  it("has the five hours as a bar in the dock, and none between two blocks", async () => {
+    vi.setSystemTime(NOW);
+    tile("claudeCode", { readClaude: () => Promise.resolve(used()) });
+    await settle();
+    const { from, to } = used().block ?? { from: 0, to: 1 };
+    const bar = document.querySelector<HTMLElement>(".kl-tile-bar > span");
+    expect(parseFloat(bar?.style.width ?? "")).toBeCloseTo(((NOW - from) / (to - from)) * 100, 1);
+    cleanup();
+    tile("claudeCode", { readClaude: () => Promise.resolve(used({ block: null })) });
+    await settle();
+    expect(document.querySelector(".kl-tile-bar")).toBeNull();
   });
 
   it("has the block's tokens in the dock", async () => {

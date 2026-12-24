@@ -2,23 +2,26 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Games, LocalCore } from "./core";
 import type { BreakAfter } from "./games";
 import { clockOf, lastSession, lengthOf, nextAfter, sessionStore, sinceDay, useGames, weekOf } from "./games";
+import { OpenApp } from "./OpenAppButton";
 import { ChipButton, Head, Ring, Well } from "./parts";
 import { useStore } from "./store";
 import { useUnread } from "./unread";
 import { UnreadWords } from "./UnreadFace";
-import { MINUTE, daysBetween, spanText, timeText, weekday } from "./when";
+import { HOUR, MINUTE, daysBetween, spanText, timeText, weekday } from "./when";
 
 interface SessionWidgetProps {
   id: number;
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "unread">;
+  core: Pick<LocalCore, "games" | "unread" | "apps">;
   /** For tests and the design shots. */
   unread?: boolean;
   games?: Games;
   after?: BreakAfter;
   now?: number;
 }
+
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** The highest bar. */
 const TALL = 72;
@@ -39,7 +42,14 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
     return (
       <div className="kl" data-size={size}>
         <Head icon={size === "M" ? "gamepad" : "timer"} title={title} />
-        {unread ? <UnreadWords list="games" size={size} /> : games ? <span className="kd-w-label kl-say">{size === "S" ? "Counts from when you open a game." : "Open a game and its time shows up here. The times stay on this PC."}</span> : null}
+        {unread ? <UnreadWords list="games" size={size} /> : games ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "Counts from when you open a game." : "Open a game and its time shows up here. The times stay on this PC."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="store" short={size === "S"} />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }
@@ -52,11 +62,18 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
 
   if (size === "S") {
     return (
-      <div className="kl kl-session" data-size="S">
+      <div className="kl" data-size="S">
         <Head icon="timer" title={title} />
         <span className="kd-w-display-l kl-digits">{clockOf(played)}</span>
         <span className="kl-foot kl-game-since kd-w-label">
-          <span className="kl-two">{`${session.name}, ${words}`}</span>
+          {`${session.name}, ${words}`.length > 36 ? (
+            <span className="kl-stack kl-gap-0">
+              <span className="kl-cut">{session.name}</span>
+              <span>{capital(words)}</span>
+            </span>
+          ) : (
+            <span className="kl-two">{`${session.name}, ${words}`}</span>
+          )}
         </span>
       </div>
     );
@@ -84,13 +101,13 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
         <span className="kl-beside kl-session-m">
           <Ring px={88} stroke={9} share={session.on ? played / after : 0}>
             <span className="kl-session-dial">
-              <span className="kd-w-display-m kl-digits">{clockOf(played)}</span>
+              <span className={played >= 10 * HOUR ? "kd-w-display-s kl-digits" : "kd-w-display-m kl-digits"}>{clockOf(played)}</span>
               {session.on ? <span className="kd-w-caption">{`of ${lengthOf(after)}`}</span> : null}
             </span>
           </Ring>
           <span className="kl-stack kl-gap-4">
             <span className="kd-w-title kl-cut">{session.name}</span>
-            <span className="kd-w-label kl-cut">{session.on ? `Playing since ${since}` : `${words.charAt(0).toUpperCase()}${words.slice(1)}`}</span>
+            <span className="kd-w-label kl-cut">{session.on ? `Playing since ${since}` : capital(words)}</span>
             {chip}
           </span>
         </span>
@@ -101,41 +118,46 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
   const week = weekOf(games, now, calendar.firstDay);
   const most = Math.max(...week.days.map((day) => day.played), MINUTE);
   return (
-    <div className="kl kl-session" data-size="L">
+    <div className="kl" data-size="L">
       <Head icon="timer" title={title}>
         {chip}
       </Head>
-      <span className="kl-stack kl-gap-8">
-        <span className="kd-w-display-xl kl-digits">{spanText(played)}</span>
-        <span className="kd-w-label kl-cut">{`${session.name}, ${words}`}</span>
-      </span>
-      {unread ? (
-        <UnreadWords list="games" size="L" />
-      ) : (
-        <>
-          <span className="kl-session-wells">
-            <Well>
-              <span className="kd-w-label">Longest</span>
-              <span className="kd-w-display-s kl-cut">{week.longest ? `${lengthOf(week.longest.to - week.longest.from)}, ${weekday(calendar.locale, week.longest.from, "short")}` : "–"}</span>
-            </Well>
-            <Well>
-              <span className="kd-w-label">Average</span>
-              <span className="kd-w-display-s kl-cut">{week.longest ? lengthOf(week.average) : "–"}</span>
-            </Well>
+      <span className="kl-body">
+        <span className="kl-stack">
+          <span className="kd-w-display-xl kl-digits">{spanText(played)}</span>
+          <span className="kd-w-label kl-ago">
+            <span className="kl-cut">{`${session.name},`}</span>
+            <span>{` ${words}`}</span>
           </span>
-          <span className="kd-w-label">{`This week, ${lengthOf(week.played)}`}</span>
-          <span className="kl-week-bars" role="list" aria-label="Played each day">
-            {week.days.map((day) => (
-              <span key={day.from} role="listitem" aria-label={`${weekday(calendar.locale, day.from)}, ${lengthOf(day.played)}`} title={lengthOf(day.played)}>
-                <span className="kl-week-bar" data-today={day.today ? "" : undefined} style={{ height: Math.max(2, Math.round((day.played / most) * TALL)) }} />
-                <span className="kd-w-caption" aria-hidden="true">
-                  {weekday(calendar.locale, day.from, "short")}
+        </span>
+        {unread ? (
+          <UnreadWords list="games" size="L" />
+        ) : (
+          <>
+            <span className="kl-session-wells">
+              <Well>
+                <span className="kd-w-label">Longest</span>
+                <span className="kd-w-display-s kl-cut">{week.longest ? `${lengthOf(week.longest.to - week.longest.from)}, ${weekday(calendar.locale, week.longest.from, "short")}` : "–"}</span>
+              </Well>
+              <Well>
+                <span className="kd-w-label">Average</span>
+                <span className="kd-w-display-s kl-cut">{week.longest ? lengthOf(week.average) : "–"}</span>
+              </Well>
+            </span>
+            <span className="kd-w-label">{`This week, ${lengthOf(week.played)}`}</span>
+            <span className="kl-week-bars" role="list" aria-label="Played each day">
+              {week.days.map((day) => (
+                <span key={day.from} role="listitem" aria-label={`${weekday(calendar.locale, day.from)}, ${lengthOf(day.played)}`} title={lengthOf(day.played)}>
+                  <span className="kl-week-bar" data-today={day.today ? "" : undefined} style={{ height: Math.max(2, Math.round((day.played / most) * TALL)) }} />
+                  <span className="kd-w-caption" aria-hidden="true">
+                    {weekday(calendar.locale, day.from, "short")}
+                  </span>
                 </span>
-              </span>
-            ))}
-          </span>
-        </>
-      )}
+              ))}
+            </span>
+          </>
+        )}
+      </span>
     </div>
   );
 }

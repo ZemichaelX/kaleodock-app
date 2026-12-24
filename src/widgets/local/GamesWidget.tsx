@@ -2,6 +2,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Game, Games, LocalCore } from "./core";
 import { Art } from "./GameArt";
 import { STORES, gameWords, lengthOf, todayOf, useGames, useStart } from "./games";
+import { OpenApp } from "./OpenAppButton";
 import { GlyphButton, Head, TextButton } from "./parts";
 import { useUnread } from "./unread";
 import { MINUTE } from "./when";
@@ -9,7 +10,7 @@ import { MINUTE } from "./when";
 interface GamesWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "openStore" | "unread">;
+  core: Pick<LocalCore, "games" | "openStore" | "unread" | "apps">;
   /** For tests and the design shots. */
   unread?: boolean;
   games?: Games;
@@ -33,7 +34,14 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
     return (
       <div className="kl" data-size={size}>
         <Head icon="gamepad" title={title} />
-        {games ? <span className="kd-w-label kl-say">{size === "S" ? "No games found on this PC." : "No games found. Those from Steam, Epic Games, GOG and Xbox on this PC show up here."}</span> : null}
+        {games ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No games on this PC yet." : "No games on this PC yet. Those from Steam, Epic Games, GOG and Xbox show up here."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="store" short={size === "S"} />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }
@@ -57,7 +65,7 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
           <span className="kl-stack kl-gap-0">
             <span className="kd-w-title kl-cut">{first.name}</span>
             {/* "Playing now" and the time together are too long here. */}
-            <span className="kd-w-label kl-cut">{today >= MINUTE && starting !== first.id ? `${lengthOf(today)} today` : words(first)}</span>
+            <span className="kd-w-caption kl-cut">{today >= MINUTE && starting !== first.id ? `${lengthOf(today)} today` : words(first)}</span>
           </span>
         </button>
       </div>
@@ -76,7 +84,7 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
           {shown.map((game) => (
             <button key={game.id} type="button" className="kl-plain kl-stack" title={words(game)} {...press(game)}>
               <Art core={core} id={game.id} wide={72} high={70} />
-              <span className="kd-w-caption kl-cut">{starting === game.id ? "Starting" : game.name}</span>
+              <span className="kd-w-caption kl-ink kl-two">{starting === game.id ? "Starting" : game.name}</span>
             </button>
           ))}
         </span>
@@ -98,34 +106,36 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
           </TextButton>
         ) : null}
       </Head>
-      <Art core={core} id={first.id} wide={310} high={96} />
-      <span className="kl-between">
-        <span className="kl-stack kl-gap-0">
-          <span className="kd-w-title kl-cut">{first.name}</span>
-          <span className="kd-w-label kl-cut" role="status">
-            {words(first)}
-          </span>
-        </span>
-        <GlyphButton
-          icon="play"
-          accent
-          label={`${games.playing === first.id ? "Go to" : "Play"} ${first.name}`}
-          disabled={first.installing || starting === first.id}
-          onClick={() => {
-            start(first.id);
-          }}
-        />
-      </span>
-      <span className="kl-stack kl-gap-8 kl-game-rows">
-        {all.slice(1, 4).map((game) => (
-          <button key={game.id} type="button" className="kl-plain" {...press(game)}>
-            <Art core={core} id={game.id} wide={28} high={28} />
-            <span className="kl-stack kl-gap-0">
-              <span className="kd-w-label kl-ink kl-cut">{game.name}</span>
-              <span className="kd-w-caption kl-cut">{words(game)}</span>
+      <span className="kl-body">
+        <Art core={core} id={first.id} wide={310} high={96} />
+        <span className="kl-between">
+          <span className="kl-stack kl-gap-0">
+            <span className="kd-w-title kl-cut">{first.name}</span>
+            <span className="kd-w-label kl-cut" role="status">
+              {words(first)}
             </span>
-          </button>
-        ))}
+          </span>
+          <GlyphButton
+            icon="play"
+            accent
+            label={`${games.playing === first.id ? "Go to" : "Play"} ${first.name}`}
+            disabled={first.installing || starting === first.id}
+            onClick={() => {
+              start(first.id);
+            }}
+          />
+        </span>
+        <span className="kl-stack kl-gap-8 kl-game-rows">
+          {all.slice(1, 4).map((game) => (
+            <button key={game.id} type="button" className="kl-plain" {...press(game)}>
+              <Art core={core} id={game.id} wide={28} high={28} />
+              <span className="kl-stack kl-gap-0">
+                <span className="kd-w-label kl-ink kl-cut">{game.name}</span>
+                <span className="kd-w-caption kl-cut">{words(game)}</span>
+              </span>
+            </button>
+          ))}
+        </span>
       </span>
     </div>
   );

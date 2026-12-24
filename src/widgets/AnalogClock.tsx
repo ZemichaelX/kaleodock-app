@@ -1,8 +1,12 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
+import { apart } from "./apart";
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { listen, useTick } from "./local/ticker";
+import { halfFirst } from "./local/when";
+import { dates, homeZone } from "../zone/dates";
+import { useZone } from "../zone/zone";
 
 /**
  * The face, in fractions of its diameter, as the Figma faces draw it at
@@ -37,10 +41,10 @@ export function handAngles(date: Date): { hour: number; minute: number; second: 
 
 /**
  * The place the clock is set for: the city of the Windows time zone
- * ("Africa/Nairobi" is Nairobi), or none for a zone with no city ("UTC").
+ * ("Africa/Nairobi" is Nairobi), or none for a zone with no city ("UTC", "Etc/UTC").
  */
 export function zoneCity(zone: string | undefined): string | null {
-  if (!zone?.includes("/")) return null;
+  if (!zone?.includes("/") || zone.startsWith("Etc/")) return null;
   const city = zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
   return city.length > 0 ? city : null;
 }
@@ -50,25 +54,20 @@ const STEP = 5000;
 
 const stepOf = (ms: number): number => ms - (ms % STEP);
 
-/** The PC's time zone. Asking builds a formatter, so it is asked once a step. */
-const zoneNow = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 /**
- * Now and the PC's time zone, moving on every STEP on the one timer the
- * local widgets share. The second hand has a tick of its own, so the rest
- * of the widget isn't drawn again every second.
+ * Now, moving on every STEP on the one timer the local widgets share. The
+ * second hand has a tick of its own, so the rest of the widget isn't drawn
+ * again every second.
  */
-function useSteps(fixed: Date | undefined, zone: string | undefined): { date: Date; place: string } {
-  const [now, setNow] = useState(() => ({ step: stepOf(Date.now()), zone: zoneNow() }));
+function useSteps(fixed: Date | undefined): Date {
+  const [step, setStep] = useState(() => stepOf(Date.now()));
   useEffect(() => {
     if (fixed) return undefined;
     return listen("second", (ms) => {
-      const step = stepOf(ms);
-      setNow((last) => (last.step === step ? last : { step, zone: zoneNow() }));
+      setStep(stepOf(ms));
     });
   }, [fixed]);
-  const date = useMemo(() => fixed ?? new Date(now.step), [fixed, now.step]);
-  return { date, place: zone ?? now.zone };
+  return useMemo(() => fixed ?? new Date(step), [fixed, step]);
 }
 
 function Line({ angle, from, to, width, className }: { angle: number; from: number; to: number; width: number; className: string }) {
@@ -142,8 +141,8 @@ function ClockFace({ size, date, fixed }: { size: WidgetSize; date: Date; fixed:
 }
 
 /** The time's figures, and "PM" apart from them on a 12-hour clock. */
-function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: string; half: string } {
-  const format = new Intl.DateTimeFormat(localesOf(locale), { hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", hour12 });
+function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: string; half: string; first: boolean } {
+  const format = dates(localesOf(locale), { hour: hour12 ? "numeric" : "2-digit", minute: "2-digit", hour12 });
   return (date) => {
     const parts = format.formatToParts(date);
     const text = (half: boolean) =>
@@ -152,7 +151,8 @@ function splitTime(locale: string, hour12: boolean): (date: Date) => { figures: 
         .map((part) => part.value)
         .join("")
         .trim();
-    return { figures: text(false), half: text(true) };
+    const half = text(true);
+    return { figures: text(false), half, first: halfFirst({ half, before: parts[0]?.type === "dayPeriod" }) };
   };
 }
 
@@ -171,18 +171,17 @@ interface AnalogClockProps {
  * the dial, L a large dial with the time and date under it.
  */
 export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
-  const { date: now, place } = useSteps(at, zone);
+  const now = useSteps(at);
+  useZone();
+  const place = zone ?? homeZone();
   const { locale, hour12 } = calendar;
-  // Made once per format and time zone: a formatter keeps the zone it was
-  // made in, so a change of zone in Windows needs new ones.
   const { time, split, day } = useMemo(
     () => ({
-      zone: place,
       time: shortTimeFormatter({ locale, hour12, seconds: false }),
       split: splitTime(locale, hour12),
-      day: new Intl.DateTimeFormat(localesOf(locale), { weekday: "long", day: "numeric", month: "long" }),
+      day: dates(localesOf(locale), { weekday: "long", day: "numeric", month: "long" }),
     }),
-    [locale, hour12, place],
+    [locale, hour12],
   );
   const city = zoneCity(place);
   const face = <ClockFace size={size} date={now} fixed={at} />;
@@ -198,7 +197,8 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
   if (size === "M") {
     // "PM" stands beside the figures as a word, as on the Clock: all in the
     // figures' size it is wider than the room next to the dial.
-    const { figures, half } = split(now);
+    const { figures, half, first } = split(now);
+    const small = half && <span className="kd-w-title">{half}</span>;
     return (
       <div className="kd-clock-m">
         {face}
@@ -210,8 +210,9 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
             </span>
           )}
           <span className="kd-clock-time">
+            {first && small}
             <span className="kd-w-display-xl">{figures}</span>
-            {half && <span className="kd-w-title">{half}</span>}
+            {!first && small}
           </span>
           <span className="kd-w-label">{day.format(now)}</span>
         </div>
@@ -223,7 +224,7 @@ export function AnalogClock({ size, calendar, at, zone }: AnalogClockProps) {
       <div className="kd-clock-dial-room">{face}</div>
       <div className="kd-clock-under">
         <span className="kd-w-display-m">{time(now)}</span>
-        <span className="kd-w-label">{city ? `${day.format(now)}, ${city}` : day.format(now)}</span>
+        <span className="kd-w-label">{city ? `${apart(day.format(now))}, ${city}` : day.format(now)}</span>
       </div>
     </div>
   );

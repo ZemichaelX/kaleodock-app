@@ -83,7 +83,20 @@ describe("to-dos", () => {
     expect(container.textContent).toContain("1 of 1 done");
     fireEvent.click(screen.getByRole("button", { name: "Change Water the plants" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(container.textContent).toContain("Nothing to do yet");
+    expect(container.textContent).toContain("No to-dos yet");
+  });
+
+  it("count as more what is still to do, not what is ticked", () => {
+    const list = Array.from({ length: 9 }, (_, at) => todo(at + 1, at < 4 ? { doneAt: NOW - MINUTE } : {}));
+    const { container } = render(<TodosWidget size="M" calendar={calendar} takeKeyboard={none} todos={list} now={NOW} />);
+    expect(container.textContent).toContain("4 of 9 done");
+    expect(container.textContent).toContain("+2 more");
+  });
+
+  it("run in the direction they are written in", () => {
+    const { container } = render(<TodosWidget size="S" calendar={calendar} takeKeyboard={none} todos={[todo(1, { text: "شراء الحليب" })]} now={NOW} />);
+    expect(container.textContent).toContain("Next: شراء الحليب");
+    expect(container.querySelector('[dir="auto"]')?.textContent).toBe("شراء الحليب");
   });
 
   it("are one list in every widget, and stay when a widget is removed", async () => {

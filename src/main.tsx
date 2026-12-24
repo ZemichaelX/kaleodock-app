@@ -3,12 +3,15 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
+import { PageGuard } from "./fault/Guard";
+import { sendFaults } from "./fault/tell";
 import { Flyout } from "./flyout/Flyout";
 import { followGlass } from "./glass/follow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
+  tauriFault,
   tauriFlyoutCore,
   tauriGlass,
   tauriIslandCore,
@@ -16,6 +19,7 @@ import {
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriSaved,
   tauriScenes,
   tauriSearchCore,
   tauriSettingsCore,
@@ -23,16 +27,21 @@ import {
   tauriSolid,
   tauriTray,
   tauriWidgetsCore,
+  tauriZone,
 } from "./ipc/core";
+import { matchSaved, sendSaved } from "./widgets/local/saved";
+import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
 import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
+import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so
 // the dock's page doesn't carry it: Settings, the license window and the
@@ -51,6 +60,9 @@ const ToastWindow = lazy(async () => ({
 document.addEventListener("contextmenu", (event) => {
   event.preventDefault();
 });
+
+// Enter in the middle of a Japanese word takes the word, and nothing else.
+keepComposing(window);
 
 const query = new URLSearchParams(window.location.search);
 // The measurement build loads index.html?probe to time hover (see Dock).
@@ -84,6 +96,9 @@ if (storm === "events") {
   }, 20);
 }
 
+// What the window lies over, for its glass.
+const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
+
 function surface() {
   if (settings) {
     return <SettingsWindow core={tauriSettingsCore} />;
@@ -103,34 +118,59 @@ function surface() {
   if (popups) {
     return (
       <>
-        <Previews core={tauriPreviewCore} />
-        <Menu core={tauriMenuCore} />
-        <Flyout core={tauriFlyoutCore} />
-        <Panel core={tauriControlCore} />
-        <Search core={tauriSearchCore} />
-        <SwitcherPopup core={tauriSwitcherCore} />
+        <PageGuard what="previews">
+          <Previews core={tauriPreviewCore} />
+        </PageGuard>
+        <PageGuard what="menu">
+          <Menu core={tauriMenuCore} />
+        </PageGuard>
+        <PageGuard what="flyout">
+          <Flyout core={tauriFlyoutCore} />
+        </PageGuard>
+        <PageGuard what="panel">
+          <Panel core={tauriControlCore} />
+        </PageGuard>
+        <PageGuard what="search">
+          <Search core={tauriSearchCore} />
+        </PageGuard>
+        <PageGuard what="switcher">
+          <SwitcherPopup core={tauriSwitcherCore} />
+        </PageGuard>
       </>
     );
   }
   return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
 }
 
+sendFaults(tauriFault);
+
+// The pages where a widget or its tile, or the Island, saves something.
+const dock = over === "dock";
+if (dock || widgets || island) sendSaved(tauriSaved);
+if (dock) void matchSaved(tauriSaved).catch(() => undefined);
+
 function render() {
   const root = document.getElementById("root");
-  if (root) {
-    createRoot(root).render(
+  if (!root) return;
+  const page = createRoot(root);
+  const draw = () => {
+    page.render(
       <StrictMode>
-        <Suspense fallback={null}>{surface()}</Suspense>
+        <PageGuard what="page">
+          <Suspense fallback={null}>{surface()}</Suspense>
+        </PageGuard>
       </StrictMode>,
     );
-  }
+  };
+  draw();
+  // Every time on it is written anew once the PC's clock or zone is set.
+  void followZone(tauriZone, draw);
 }
 
 // Solid or glass, which glass, and which Scene is on, are known before the
 // first frame (calls to the core at once, about a millisecond), so a page
 // never shows the wrong look first. If the core can't say, the page starts as
 // Clear glass and as the Desktop, and still follows changes.
-const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
 void Promise.allSettled([
   followSolid(tauriSolid),
   followGlass(tauriGlass, { over }),

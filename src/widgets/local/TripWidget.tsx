@@ -197,7 +197,7 @@ export function TripWidget({ id, size, calendar, takeKeyboard, trip: fixed, now:
               <span>Packed</span>
               <span className="kl-actions">
                 <GlyphButton icon="minus" label="One less packed" disabled={trip.packed === 0} onClick={() => { set((was) => pack(was, -1)); }} />
-                <span>{packed}</span>
+                <span className="kl-ink">{packed}</span>
                 <GlyphButton icon="add" label="One more packed" disabled={trip.packed === trip.toPack} onClick={() => { set((was) => pack(was, 1)); }} />
               </span>
             </span>

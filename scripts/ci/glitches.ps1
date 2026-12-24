@@ -817,8 +817,10 @@ function Get-Tiles {
 
 function Send-Keys([byte[]]$Down) {
     foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
-    [array]::Reverse($Down)
-    foreach ($k in $Down) { [KaleoCi.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Down.Clone()
+    [array]::Reverse($up)
+    foreach ($k in $up) { [KaleoCi.Keys]::keybd_event($k, 0, 2, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30 }
 }
 
 $paperWas = (Get-ItemProperty 'HKCU:\Control Panel\Desktop' -Name WallPaper -ErrorAction SilentlyContinue).WallPaper
@@ -1230,6 +1232,16 @@ try {
             $script:frame = Get-DockWindowFrame
             $script:band = Get-DockWindowRect
             Note "  dock window $($frame.Left),$($frame.Top)-$($frame.Right),$($frame.Bottom) at $([int]($script:scale * 100))%"
+            # The backdrop must still be where it was: grown over the dock
+            # and past the screen it is a full-screen app to Windows, and
+            # the dock steps aside for it (KD-136).
+            $under = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+            if ($under -ne [IntPtr]::Zero) {
+                $place = Get-WindowRect $under
+                $whole = [KaleoCi.Native]::GetSystemMetrics(0) * [KaleoCi.Native]::GetSystemMetrics(1)
+                $covers = ($place.Right - $place.Left) * ($place.Bottom - $place.Top) -ge $whole
+                Note "  the backdrop is at $($place.Left),$($place.Top)-$($place.Right),$($place.Bottom)$(if ($covers) { ': it covers the whole screen, so the dock steps aside for it' })"
+            }
             Test-Corners 'corners, dock after a scale change'
             Test-MenuCorners 'corners, menu after a scale change'
         } finally {

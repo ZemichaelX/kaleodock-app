@@ -4,7 +4,6 @@ import type { Alarm, Alarms, Ringing } from "./alarms";
 import {
   EVERY_DAY,
   MOST_ALARMS,
-  alarmStore,
   comingRings,
   daysText,
   isOn,
@@ -13,14 +12,15 @@ import {
   ringingNow,
   toggleDay,
   turn,
+  useAlarms,
   weekdays,
 } from "./alarms";
 import type { LocalCore } from "./core";
 import { Chip, Field, Form, Head, TextButton, Time, Toggle } from "./parts";
 import { useAnswers, useRings } from "./rings";
-import { useStore } from "./store";
 import { useTick } from "./ticker";
-import { daysBetween, midnight, spanText, timeParts, untilMinute, weekday, MINUTE } from "./when";
+import { daysBetween, spanText, timeParts, timeWords, untilMinute, weekday, weekdayLetter, MINUTE } from "./when";
+import type { TimeParts } from "./when";
 
 interface AlarmWidgetProps {
   id: number;
@@ -110,30 +110,28 @@ function dayWord(locale: string, now: number, at: number): string {
  * is stopped, for a minute at most.
  */
 export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixedNow }: AlarmWidgetProps) {
-  const [alarms, set] = useStore(alarmStore, id, fixed);
   const now = useTick("minute", fixedNow);
+  const [alarms, set] = useAlarms(id, now, fixed);
   const [editing, setEditing] = useState<number | null>(null);
   const { locale, firstDay } = calendar;
   const names = useMemo(
     () => ({
       long: weekdays((ms) => weekday(locale, ms)),
       short: weekdays((ms) => weekday(locale, ms, "short")),
-      letters: weekdays((ms) => Array.from(weekday(locale, ms))[0]?.toUpperCase() ?? ""),
+      // The calendar's own: in Arabic and Chinese every name starts the same.
+      letters: weekdays((ms) => weekdayLetter(locale, ms)),
     }),
     [locale],
   );
   const coming = comingRings(alarms, now);
-  useRings(id, coming.map(({ alarm, at }) => ({ at, id: alarm.id, alarm: true, name: alarm.name })), fixed === undefined ? core.setRings : undefined);
+  useRings(id, coming.map(({ alarm, at, wall }) => ({ at, wall, id: alarm.id, alarm: true, name: alarm.name })), fixed === undefined ? core.setRings : undefined);
   useAnswers(id, fixed === undefined ? core.alarm : undefined);
 
   const flip = (alarm: Alarm) => (on: boolean) => {
     set((was, at) => replace(was, turn(alarm, on, at)));
   };
-  const timeOf = (alarm: Alarm) => timeParts(calendar, midnight(now) + alarm.at * MINUTE);
-  const said = (alarm: Alarm) => {
-    const { clock, half } = timeOf(alarm);
-    return half === "" ? clock : `${clock} ${half}`;
-  };
+  const timeOf = (alarm: Alarm) => timeParts(calendar, alarm.at * MINUTE, "UTC");
+  const said = (alarm: Alarm) => timeWords(timeOf(alarm));
 
   const ringing = ringingNow(alarms, now);
   if (ringing) {
@@ -193,7 +191,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
 
   if (size === "L") {
     return (
-      <div className="kl kl-alarm-l" data-size="L">
+      <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
           {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>
@@ -205,7 +203,15 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
               <span key={alarm.id} className="kl-well kl-alarm-row" data-off={on ? undefined : ""}>
                 <button type="button" className="kl-plain kl-stack" aria-label={`${said(alarm)}, ${days}. Change alarm`} onClick={() => { setEditing(alarm.id); }}>
                   <Time {...timeOf(alarm)} look="display-s" />
-                  <span className="kd-w-label kl-cut">{alarm.name === "" ? days : `${days}, ${alarm.name}`}</span>
+                  <span className="kd-w-label kl-cut">
+                    <bdi>{days}</bdi>
+                    {alarm.name === "" ? null : (
+                      <>
+                        {", "}
+                        <bdi>{alarm.name}</bdi>
+                      </>
+                    )}
+                  </span>
                 </button>
                 <Toggle on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
               </span>
@@ -282,7 +288,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
 }
 
 /** While it rings (no Figma state): the time, Stop and Snooze. */
-function Ring({ size, ring, time, onStop, onSnooze }: { size: WidgetSize; ring: Ringing; time: { clock: string; half: string }; onStop: () => void; onSnooze: () => void }) {
+function Ring({ size, ring, time, onStop, onSnooze }: { size: WidgetSize; ring: Ringing; time: TimeParts; onStop: () => void; onSnooze: () => void }) {
   return (
     <div className="kl" data-size={size} role="alert">
       <Head icon="alarm" title={ring.alarm.name === "" ? "Alarm" : ring.alarm.name}>

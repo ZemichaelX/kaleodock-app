@@ -65,7 +65,7 @@ function Row({ todo, look, locale, now, onTick, onOpen }: { todo: Todo; look: "s
       <button type="button" role="checkbox" className="kl-plain kl-box" aria-checked={done} aria-label={todo.text} onClick={onTick}>
         <Glyph name={done ? "checkbox" : "checkbox-blank"} size={16} />
       </button>
-      <button type="button" className="kl-plain kl-cut kd-w-body kl-todo-text" title={todo.text} aria-label={`Change ${todo.text}`} onClick={onOpen}>
+      <button type="button" className="kl-plain kl-cut kd-w-body kl-todo-text" dir="auto" title={todo.text} aria-label={`Change ${todo.text}`} onClick={onOpen}>
         {todo.text}
       </button>
       {day === null ? null : (
@@ -96,6 +96,7 @@ function QuickAdd({ now, takeKeyboard, onAdd }: { now: number; takeKeyboard: () 
         <Glyph name="add" size={16} />
         <input
           className="kd-w-body"
+          dir="auto"
           aria-label="Add a to-do"
           placeholder="Add a to-do"
           maxLength={120}
@@ -196,7 +197,7 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
     return (
       <div className="kl" data-size={size}>
         {title("To-dos")}
-        <span className="kd-w-title kl-say">Nothing to do yet</span>
+        <span className="kd-w-title kl-say">No to-dos yet</span>
         <span className="kl-foot kl-actions">
           <TextButton icon="add" onClick={add}>
             Add a to-do
@@ -212,20 +213,23 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
     return (
       <div className="kl" data-size="S">
         {title("To-dos")}
-        <span className="kl-stack kl-gap-8">
+        <span className="kl-stack">
           <span className="kd-w-display-l kl-digits">{left === 0 ? "Done" : `${String(left)} left`}</span>
           <span className="kd-w-label">{left === 0 ? `${String(all.length)} ticked today` : due === 0 ? "Nothing due today" : `${String(due)} due today`}</span>
         </span>
         {next ? (
           <button
             type="button"
-            className="kl-plain kl-foot kl-cut kl-most kd-w-label kl-ink"
+            className="kl-plain kl-foot kl-next kd-w-label kl-ink"
             title={next.text}
             onClick={() => {
               setEditing(next.id);
             }}
           >
-            {`Next: ${next.text}`}
+            <span>{"Next: "}</span>
+            <span className="kl-cut" dir="auto">
+              {next.text}
+            </span>
           </button>
         ) : null}
       </div>
@@ -236,7 +240,8 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
 
   if (size === "M") {
     const rows = shown(today, now, 3);
-    const more = today.length - rows.length;
+    // The chip counts what is ticked: this is what is still to do.
+    const more = undone(today).length - undone(rows).length;
     const later = all.length - today.length;
     return (
       <div className="kl" data-size="M">
@@ -279,7 +284,7 @@ export function TodosWidget({ size, calendar, takeKeyboard, todos: fixed, now: f
       </span>
       <span className="kl-scroll kl-todo-list" role="list">
         {list.map((todo) => row(todo, "full"))}
-        {list.length === 0 ? <span className="kd-w-body kl-quiet">{all.length === 0 ? "Nothing to do yet. Add the first one below." : "Nothing for today"}</span> : null}
+        {list.length === 0 ? <span className="kd-w-body kl-quiet">{all.length === 0 ? "No to-dos yet. Add the first one below." : "Nothing for today"}</span> : null}
       </span>
       <QuickAdd
         now={now}

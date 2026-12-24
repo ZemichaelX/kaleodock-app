@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -10,6 +10,7 @@ const tray: TrayView = {
   wifi: { state: "connected", name: "Home", bars: 4 },
   sound: { volume: 64, muted: false, headphones: false },
   clock: { locale: "en-GB", hour12: false, seconds: false },
+  week: { firstDay: 0, firstWeek: 2 },
   quiet: { on: false, windows: true, pending: false },
   order: ["battery", "wifi", "sound", "clock"],
 };
@@ -142,7 +143,7 @@ describe("ControlCenter", () => {
     expect(dnd.hasAttribute("data-on")).toBe(false);
     expect(dnd.textContent).toContain("Waiting for Windows");
     expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
-    expect(screen.queryByText("Kaleo quiet")).toBeNull();
+    expect(screen.queryByText("Kaleo Dock quiet")).toBeNull();
     fireEvent.click(dnd);
     expect(core.setQuiet).not.toHaveBeenCalled();
   });
@@ -150,7 +151,7 @@ describe("ControlCenter", () => {
   it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
     const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
     expect(screen.queryByText("Do not disturb")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo Dock quiet/ }));
     expect(core.setQuiet).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
     expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
@@ -423,7 +424,10 @@ describe("Panel", () => {
     const core = { ...fakeCore({ panel: { ...panel, kind: "shelf", tile: null, keyboard: true } }), shelf };
     render(<Panel core={core} />);
     await screen.findByText("Pitch deck v3.pdf");
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    // The focus follows the row in an effect of its own, just after it is drawn.
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Pitch deck v3.pdf" }));
+    });
   });
 
   it("shows the clock's flyout when the clock opened it, and Esc closes it", async () => {

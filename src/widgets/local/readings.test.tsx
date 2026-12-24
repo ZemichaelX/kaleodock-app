@@ -106,6 +106,13 @@ describe("GPU", () => {
     for (const words of ["GeForce RTX 3070", "33%", "Normal", "61°C", "3.1 GB", "34%", "Chrome", "12%"]) expect(screen.getByText(words)).toBeTruthy();
   });
 
+  it("sets the heat smaller beside 100% in S", () => {
+    const { rerender } = render(<GpuWidget size="S" calendar={calendar} core={coreWith()} gpu={{ card: { ...CARD, load: 100, heat: 105 } }} />);
+    expect(screen.getByText("105°C").className).toBe("kd-w-label");
+    rerender(<GpuWidget size="S" calendar={calendar} core={coreWith()} gpu={{ card: CARD }} />);
+    expect(screen.getByText("61°C").className).toContain("kd-w-title");
+  });
+
   it("asks for the apps only for the size that lists them", async () => {
     const readGpu = vi.fn(() => Promise.resolve({ card: CARD }));
     const { rerender } = render(<GpuWidget size="S" calendar={calendar} core={coreWith({ readGpu })} />);
@@ -133,6 +140,17 @@ describe("GPU temperature", () => {
     expect(screen.getByText("The card runs slower to cool down.")).toBeTruthy();
   });
 
+  it("sets three figures smaller, clear of the ring", () => {
+    for (const [heat, long] of [
+      [99, false],
+      [105, true],
+    ] as const) {
+      const { container, unmount } = render(<GpuHeatWidget size="M" calendar={calendar} core={coreWith()} gpu={{ card: { ...CARD, heat } }} />);
+      expect(container.querySelector(".kl-ring-value")?.hasAttribute("data-long")).toBe(long);
+      unmount();
+    }
+  });
+
   it("shows the power where there is no fan to show", () => {
     expect(coolingOf("en-GB", CARD)).toMatchObject({ word: "Fan", figure: "1,450", unit: "rpm" });
     expect(coolingOf("en-GB", { ...CARD, fan: null })).toMatchObject({ word: "Power", figure: "34%" });
@@ -140,7 +158,7 @@ describe("GPU temperature", () => {
   });
 
   it.each([
-    [{ card: null }, "Windows finds no graphics card in this PC."],
+    [{ card: null }, "This PC has no graphics card."],
     [{ card: { ...CARD, heat: null, resting: true } }, "The graphics card is off to save power."],
     [{ card: { ...CARD, heat: null } }, "This graphics card doesn’t tell Windows its temperature."],
   ])("says why there is none", (gpu, words) => {
@@ -176,6 +194,8 @@ describe("Disk space", () => {
     const { rerender } = render(<DiskWidget size="M" calendar={calendar} core={coreWith()} disks={DISKS} />);
     expect(screen.getByText("C: 78% full")).toBeTruthy();
     expect(screen.getByText("D: Data")).toBeTruthy();
+    // The bar has its chip's colour (Figma 106:2730).
+    expect([...document.querySelectorAll(".kl-bar")].map((bar) => bar.getAttribute("data-state"))).toEqual(["warn", "ok"]);
     expect(screen.getByText("1.3 TB free of 1.82 TB")).toBeTruthy();
     const more = ["E:", "F:"].map((letter) => ({ letter, name: "", freeMb: 100 * GB, sizeMb: 500 * GB }));
     rerender(<DiskWidget size="M" calendar={calendar} core={coreWith()} disks={[...DISKS, ...more]} />);
@@ -257,7 +277,7 @@ describe("Battery health", () => {
 
   it("says so in a PC without a battery", () => {
     render(<BatteryHealthWidget id={1} size="S" calendar={calendar} core={coreWith()} capacity={{ battery: null }} />);
-    expect(screen.getByText("Windows finds no battery in this PC.")).toBeTruthy();
+    expect(screen.getByText("This PC has no battery.")).toBeTruthy();
   });
 });
 

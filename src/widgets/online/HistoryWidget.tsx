@@ -7,6 +7,7 @@ import type { HistoryCore } from "./history";
 import { Chip, Head, Quiet } from "./parts";
 import { missing } from "./words";
 import { useMinute } from "../useMinute";
+import { dates } from "../../zone/dates";
 
 /** On this day (Figma 332:36762): what happened on today's date. A press opens the article. */
 export function HistoryWidget({
@@ -24,7 +25,7 @@ export function HistoryWidget({
   const reading = useHistory(core, now);
   const days = useMemo(() => dayWords(calendar.locale), [calendar.locale]);
   const today = new Date(now);
-  const page = `https://en.wikipedia.org/wiki/${new Intl.DateTimeFormat("en-US", { month: "long" }).format(today)}_${String(today.getDate())}`;
+  const page = `https://en.wikipedia.org/wiki/${dates("en-US", { month: "long" }).format(today)}_${String(today.getDate())}`;
   const head = (
     <Head
       mark={<Icon name="calendar-today" size={16} />}

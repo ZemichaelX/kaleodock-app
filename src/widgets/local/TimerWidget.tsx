@@ -145,19 +145,20 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
   const verb = on ? "Pause" : over ? "Start again" : "Start";
   const status = over ? "Done" : on ? `Ends at ${time(new Date(now + rest))}` : ready(main) ? "Not started" : "Paused";
   const of = `of ${clockOf(main.length)}`;
+  const long = rest > 35_999_000 ? "hours" : rest > 3_599_000 ? "" : undefined;
 
   if (size === "S") {
     return (
-      <div className="kl" data-size="S">
+      <div className="kl kl-timer" data-size="S">
         <button type="button" className="kl-plain kl-head" aria-label={`${nameOf(main)}. New timer`} onClick={() => { setEditing(true); }}>
           <span className="kl-title kd-w-label">
             <Glyph name="hourglass" size={16} />
-            <span>{nameOf(main)}</span>
+            <span dir="auto">{nameOf(main)}</span>
           </span>
         </button>
         <button type="button" className="kl-plain kl-centre" aria-label={`${verb} ${nameOf(main)}, ${clockOf(rest)} left`} onClick={toggle}>
           <Ring px={88} stroke={6} share={rest / main.length}>
-            <span className="kl-ring-value" data-long={rest > 3_599_000 ? "" : undefined}>{clockOf(rest)}</span>
+            <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{over ? "Done" : on || ready(main) ? of : "Paused"}</span>
           </Ring>
         </button>
@@ -185,18 +186,18 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
 
   if (size === "M") {
     return (
-      <div className="kl" data-size="M">
+      <div className="kl kl-timer" data-size="M">
         <Head icon="timer" title="Timer" />
         <span className="kl-beside">
           <Ring px={88} stroke={7} share={rest / main.length}>
-            <span className="kl-ring-value" data-long={rest > 3_599_000 ? "" : undefined}>{clockOf(rest)}</span>
+            <span className="kl-ring-value" data-long={long}>{clockOf(rest)}</span>
             <span className="kd-w-caption">{of}</span>
           </Ring>
           <span className="kl-stack">
             <button type="button" className="kl-plain kl-stack" aria-label={`${nameOf(main)}, ${status}. New timer`} onClick={() => { setEditing(true); }}>
               <span className="kl-title kd-w-label">
                 <Glyph name="hourglass" size={16} />
-                <span>{nameOf(main)}</span>
+                <span dir="auto">{nameOf(main)}</span>
               </span>
               <span className="kd-w-title">{status}</span>
             </button>
@@ -219,8 +220,8 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
       <span className="kl-body">
         <span className="kl-beside kl-timer-main">
           <Ring px={120} stroke={10} share={rest / main.length}>
-            <span className="kl-ring-value" data-big="" data-long={rest > 3_599_000 ? "" : undefined}>{clockOf(rest)}</span>
-            <span className="kd-w-label kl-timer-name">{nameOf(main)}</span>
+            <span className="kl-ring-value" data-big="" data-long={long}>{clockOf(rest)}</span>
+            <span className="kd-w-label kl-timer-name" dir="auto">{nameOf(main)}</span>
           </Ring>
           <span className="kl-stack kl-stack-12">
             <span className="kd-w-title">{status}</span>
@@ -238,7 +239,7 @@ export function TimerWidget({ id, size, calendar, takeKeyboard, setRings, timers
           >
             <span className="kl-title kd-w-title">
               <Glyph name="hourglass" size={16} />
-              <span>{nameOf(timer)}</span>
+              <span dir="auto">{nameOf(timer)}</span>
             </span>
             <span className="kl-bar" aria-hidden="true">
               <span style={{ width: `${String((1 - left(timer, now) / timer.length) * 100)}%` }} />

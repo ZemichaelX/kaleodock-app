@@ -36,17 +36,16 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         {view ? (
           <>
             <span className="kd-w-label kl-say">{size === "S" ? "This screen can’t be dimmed from here." : "This screen can’t be dimmed from here. Many monitors can once DDC/CI is on in their own menu."}</span>
-            {size === "S" ? null : (
-              <span className="kl-foot">
-                <TextButton
-                  onClick={() => {
-                    core.openSettings?.("display");
-                  }}
-                >
-                  Display settings
-                </TextButton>
-              </span>
-            )}
+            <span className="kl-foot">
+              <TextButton
+                label="Display settings"
+                onClick={() => {
+                  core.openSettings?.("display");
+                }}
+              >
+                {size === "S" ? "Settings" : "Display settings"}
+              </TextButton>
+            </span>
           </>
         ) : null}
       </div>
@@ -73,7 +72,7 @@ export function BrightnessWidget({ size, calendar, core, screens: fixed, warm: f
         <span className="kl-foot kl-dim">
           {size === "M" ? <Glyph name="sun" /> : null}
           {slider(main)}
-          {size === "M" ? <Glyph name="sun" size={20} /> : null}
+          {size === "M" ? <Glyph name="sun" /> : null}
         </span>
       </div>
     );

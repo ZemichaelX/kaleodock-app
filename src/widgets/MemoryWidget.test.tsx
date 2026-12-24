@@ -60,10 +60,28 @@ describe("Memory", () => {
     expect(getByText("Plenty free").getAttribute("data-state")).toBe("ok");
     expect(getByText("Using the most")).toBeTruthy();
     const rows = [...container.querySelectorAll(".kd-mem-app")].map((row) => row.textContent);
-    expect(rows).toEqual(["Chrome2.4 GB", "Figma1.6 GB", "VS Code1.1 GB"]);
+    // An app without an icon has its letter in its place.
+    expect(rows).toEqual(["CChrome2.4 GB", "FFigma1.6 GB", "VVS Code1.1 GB"]);
+    expect(container.querySelectorAll('.kd-mem-app-letter[aria-hidden="true"]')).toHaveLength(3);
     // Each app's bar is its share of the memory in use (Figma: 24%, 16%, 11%).
     const bars = shares(container, ".kd-mem-app-track > span").map((value) => Math.round(Number(value) * 100));
     expect(bars).toEqual([24, 16, 11]);
+  });
+
+  it("L: says nothing of apps when none is listed", () => {
+    const { container, queryByText } = render(<MemoryWidget size="L" locale="en-GB" read={never} reading={{ ...reading, apps: [] }} />);
+    expect(queryByText("Using the most")).toBeNull();
+    expect(container.querySelector('[role="list"]')).toBeNull();
+  });
+
+  it("leaves out the decimals from 100 GB up, and sets four figures smaller", () => {
+    const server = { ...reading, installedMb: 1024 * 1024, totalMb: 1024 * 1024, inUseMb: 1_032_192, percent: 98, apps: [{ name: "Blender", icon: null, mb: 200 * 1024 }] };
+    const { container, getByText, rerender } = render(<MemoryWidget size="S" locale="en-GB" read={never} reading={server} />);
+    expect(getByText("1,008").className).toBe("kd-w-display-m");
+    rerender(<MemoryWidget size="S" locale="en-GB" read={never} reading={reading} />);
+    expect(getByText("9.8").className).toBe("kd-w-display-l");
+    rerender(<MemoryWidget size="L" locale="en-GB" read={never} reading={server} />);
+    expect(container.querySelector(".kd-mem-app")?.textContent).toBe("BBlender200 GB");
   });
 
   it("says how full memory is", () => {
