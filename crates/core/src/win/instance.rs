@@ -76,7 +76,7 @@ impl NamedEvent {
         Ok(Self { event })
     }
 
-    fn raw(&self) -> HANDLE {
+    pub(super) fn raw(&self) -> HANDLE {
         HANDLE(self.event.as_raw_handle())
     }
 

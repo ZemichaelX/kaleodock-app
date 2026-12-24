@@ -131,6 +131,10 @@ pub struct Scenario {
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
     pub start_hang: bool,
+    /// `start-slow=MS`: the dock's web view is built this much later, as on
+    /// a PC where Windows' own web view starts for the first time. The UI
+    /// thread runs meanwhile (scripts/ci/starting.ps1).
+    pub start_slow: std::time::Duration,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -180,6 +184,9 @@ pub fn parse(spec: &str) -> Scenario {
     let mut scenario = Scenario::default();
     for part in spec.split(',').map(str::trim) {
         match part.split_once('=') {
+            Some(("start-slow", ms)) => {
+                scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
@@ -269,6 +276,11 @@ pub fn shared_renderer() -> &'static [&'static str] {
 
 pub fn preload_differs() -> bool {
     scenario().preload_differs
+}
+
+/// With `start-slow`: how much later the dock's web view is built.
+pub fn start_slow() -> std::time::Duration {
+    scenario().start_slow
 }
 
 /// With `start-hang`: never returns, as a dock whose web view never comes.
@@ -1144,7 +1156,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1174,6 +1186,7 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 start_hang: true,
+                start_slow: std::time::Duration::from_secs(4),
             }
         );
         assert_eq!(
