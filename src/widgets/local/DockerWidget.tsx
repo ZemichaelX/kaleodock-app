@@ -101,6 +101,9 @@ export function DockerWidget({ size, calendar, core, docker: fixed }: DockerWidg
   if (size === "M") {
     return (
       <div className="kl" data-size="M">
+        <Head icon="package" title="Docker">
+          <Status up={running > 0}>{`${String(running)} of ${String(all.length)} running`}</Status>
+        </Head>
         <ul className="kl-containers" aria-label="The busiest containers">
           {busiest(all, 3).map((one) => (
             <Row key={one.id} one={one} all={all} />

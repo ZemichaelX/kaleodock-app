@@ -32,7 +32,7 @@ const MODES: readonly { key: EveningMode; name: string }[] = [
 ];
 
 /** One end of the hours. What is typed counts once the field is left, or Enter is pressed. */
-function Clock({ word, minutes, now, takeKeyboard, onSet }: { word: string; minutes: number; now: number; takeKeyboard: () => void; onSet: (minutes: number) => void }) {
+function Clock({ word, said, minutes, now, takeKeyboard, onSet }: { word: string; said: string; minutes: number; now: number; takeKeyboard: () => void; onSet: (minutes: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const done = () => {
     const parts = /^(\d{2}):(\d{2})/.exec(typed ?? "");
@@ -42,6 +42,10 @@ function Clock({ word, minutes, now, takeKeyboard, onSet }: { word: string; minu
   return (
     <label className="kl-well kl-hour">
       <span className="kd-w-label">{word}</span>
+      {/* The browser's own field writes 09:00 PM: it shows only while it is changed (KD-251). */}
+      <span className="kd-w-title kl-digits" aria-hidden="true">
+        {said}
+      </span>
       <input
         type="time"
         className="kd-w-title"
@@ -213,6 +217,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
                     <Clock
                       key={end}
                       word={word}
+                      said={timeText(calendar, clockAt(now, evening[end]))}
                       minutes={evening[end]}
                       now={now}
                       takeKeyboard={core.takeKeyboard}

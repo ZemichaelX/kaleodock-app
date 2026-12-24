@@ -1202,7 +1202,7 @@ input.kl-amount[class*="kd-w-display"] {
 }
 
 .kl-hours > span[data-state="work"] {
-  background: var(--kd-accent-soft);
+  background: color-mix(in srgb, var(--kd-accent-mark) 55%, transparent);
 }
 
 .kl-hours > span[data-state="now"] {
@@ -2353,6 +2353,22 @@ button.kl-swatch:focus-visible {
   outline: none;
 }
 
+/* The time is there twice: said as everywhere, and the field to change it. */
+.kl-hour:has(> input) {
+  position: relative;
+}
+
+.kl-hour:not(:focus-within) > input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+
+
+.kl-hour:focus-within > span:has(+ input) {
+  display: none;
+}
+
 .kl-hour:focus-within {
   outline: 2px solid var(--kd-accent-mark);
 }
@@ -2363,6 +2379,10 @@ button.kl-swatch:focus-visible {
 
 .kl-hours-set {
   align-items: stretch;
+}
+
+.kl-hours-set > .kl-tabs > .kl-tab {
+  flex: 1 0 auto;
 }
 
 
@@ -4436,11 +4456,6 @@ button.kl-swatch:focus-visible {
 
 .kl-files.kl-clips {
   gap: 4px;
-}
-
-/* Three rows end 16 from the edge. */
-.kl[data-size="M"] > .kl-clips {
-  gap: 1.5px;
 }
 
 .kl[data-size="M"] > .kl-clips .kl-file-tile {

@@ -215,7 +215,7 @@ export function marks(now: Date, format: (date: Date) => string): { at: number; 
     const at = 1 - minutesAgo / DAY;
     const label = format(mark);
     // "6:00 pm" is wider than "18:00", and must end before "Now".
-    if (at >= 0.08 && at <= (label.length > 5 ? 0.81 : 0.86)) found.unshift({ at, label });
+    if (at >= 0.08 && at <= (label.length > 5 ? 0.79 : 0.82)) found.unshift({ at, label });
     mark.setHours(mark.getHours() - 6);
   }
   return found;

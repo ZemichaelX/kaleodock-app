@@ -71,6 +71,8 @@ describe("Docker containers", () => {
     const all = shop.containers ?? [];
     expect(busiest(all, 3).map((one) => one.service)).toEqual(["cache", "db", "web"]);
     render(<DockerWidget size="M" calendar={calendar} core={{}} docker={shop} />);
+    // Under its name, as at S and L (KD-250).
+    expect(screen.getByText("Docker")).toBeTruthy();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
     expect(screen.queryByText("worker")).toBeNull();
     expect(screen.getByText("12%")).toBeTruthy();

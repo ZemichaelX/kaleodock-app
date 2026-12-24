@@ -64,6 +64,9 @@ function titleOf(face: Element, all: readonly Line[]): { title: Line; icon: DOMR
   return null;
 }
 
+/** Whether it has a title beside an icon at its top. */
+export const titled = (face: Element): boolean => titleOf(face, lines(face)) !== null;
+
 /** What a widget at S, M or L breaks. */
 export function laid(face: Element): Fault[] {
   const all = lines(face);
