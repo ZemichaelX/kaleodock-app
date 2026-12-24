@@ -634,14 +634,19 @@ try {
             $mirror = Find-MirrorButton $name
             $chevron = Find-Chevron
             if (-not ($mirror -and $chevron)) { Write-Host "  try $try`: no icon or no chevron on the dock; it shows: $(Get-MirrorNames)"; break }
+            $dragLog = Get-LogLength
+            $from = Get-Centre $mirror
+            $over = Get-Centre $chevron
+            $into = $null
             $held = $false
             try {
-                Send-Press (Get-Centre $mirror)
+                Send-Press $from
                 $held = $true
-                Send-DragTo (Get-Centre $chevron)
+                Send-DragTo $over
                 Wait-Until -TimeoutMs 3000 -What 'the flyout opened by resting on the chevron' -Condition { Test-HiddenShown } | Out-Null
                 $h = Get-WindowRect (Get-HiddenHwnd)
-                Send-DragTo ([pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) })
+                $into = [pscustomobject]@{ X = [int](($h.Left + $h.Right) / 2); Y = [int](($h.Top + $h.Bottom) / 2) }
+                Send-DragTo $into
                 Start-Sleep -Milliseconds 400
             } catch { Write-Host "  ($($_.Exception.Message))" } finally {
                 if ($held) { Send-Release }
@@ -651,6 +656,11 @@ try {
                 $inList = Find-HiddenButton $name
             } catch {
                 Write-Host "  try $try`: the drag into the list dropped nothing there ($($_.Exception.Message)); the dock shows: $(Get-MirrorNames)"
+                # Where the pointer went, and what the dock made of it.
+                $r = $mirror.Current.BoundingRectangle
+                $d = Get-WindowRect (Get-DockHwnd)
+                Write-Host ("    pressed at {0},{1} (the icon at {2},{3} {4}x{5}; the dock's window {6},{7}-{8},{9}), over the chevron at {10},{11}, let go at {12}" -f $from.X, $from.Y, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, $d.Left, $d.Top, $d.Right, $d.Bottom, $over.X, $over.Y, $(if ($into) { "$($into.X),$($into.Y)" } else { 'no place: the list did not open' }))
+                (Read-LogSince $dragLog) -split "`n" | Where-Object { $_ -match 'icon drag|tray icons: moved|scale|dock placed|WARN|ERROR' } | Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
                 Start-Sleep -Milliseconds 1000
             }
