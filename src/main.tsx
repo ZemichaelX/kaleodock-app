@@ -3,12 +3,15 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
+import { PageGuard } from "./fault/Guard";
+import { sendFaults } from "./fault/tell";
 import { Flyout } from "./flyout/Flyout";
 import { followGlass } from "./glass/follow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
+  tauriFault,
   tauriFlyoutCore,
   tauriGlass,
   tauriIslandCore,
@@ -16,6 +19,7 @@ import {
   tauriLicenseCore,
   tauriMenuCore,
   tauriPreviewCore,
+  tauriSaved,
   tauriScenes,
   tauriSearchCore,
   tauriSettingsCore,
@@ -25,6 +29,7 @@ import {
   tauriWidgetsCore,
   tauriZone,
 } from "./ipc/core";
+import { matchSaved, sendSaved } from "./widgets/local/saved";
 import { keepComposing } from "./language/composing";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
@@ -91,6 +96,9 @@ if (storm === "events") {
   }, 20);
 }
 
+// What the window lies over, for its glass.
+const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
+
 function surface() {
   if (settings) {
     return <SettingsWindow core={tauriSettingsCore} />;
@@ -110,17 +118,36 @@ function surface() {
   if (popups) {
     return (
       <>
-        <Previews core={tauriPreviewCore} />
-        <Menu core={tauriMenuCore} />
-        <Flyout core={tauriFlyoutCore} />
-        <Panel core={tauriControlCore} />
-        <Search core={tauriSearchCore} />
-        <SwitcherPopup core={tauriSwitcherCore} />
+        <PageGuard what="previews">
+          <Previews core={tauriPreviewCore} />
+        </PageGuard>
+        <PageGuard what="menu">
+          <Menu core={tauriMenuCore} />
+        </PageGuard>
+        <PageGuard what="flyout">
+          <Flyout core={tauriFlyoutCore} />
+        </PageGuard>
+        <PageGuard what="panel">
+          <Panel core={tauriControlCore} />
+        </PageGuard>
+        <PageGuard what="search">
+          <Search core={tauriSearchCore} />
+        </PageGuard>
+        <PageGuard what="switcher">
+          <SwitcherPopup core={tauriSwitcherCore} />
+        </PageGuard>
       </>
     );
   }
   return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
 }
+
+sendFaults(tauriFault);
+
+// The pages where a widget or its tile, or the Island, saves something.
+const dock = over === "dock";
+if (dock || widgets || island) sendSaved(tauriSaved);
+if (dock) void matchSaved(tauriSaved).catch(() => undefined);
 
 function render() {
   const root = document.getElementById("root");
@@ -129,7 +156,9 @@ function render() {
   const draw = () => {
     page.render(
       <StrictMode>
-        <Suspense fallback={null}>{surface()}</Suspense>
+        <PageGuard what="page">
+          <Suspense fallback={null}>{surface()}</Suspense>
+        </PageGuard>
       </StrictMode>,
     );
   };
@@ -142,7 +171,6 @@ function render() {
 // first frame (calls to the core at once, about a millisecond), so a page
 // never shows the wrong look first. If the core can't say, the page starts as
 // Clear glass and as the Desktop, and still follows changes.
-const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";
 void Promise.allSettled([
   followSolid(tauriSolid),
   followGlass(tauriGlass, { over }),

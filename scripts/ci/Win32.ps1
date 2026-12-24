@@ -177,6 +177,7 @@ public struct POINT { public int X, Y; }
 [DllImport("user32.dll")] public static extern bool GetClientRect(System.IntPtr hwnd, out RECT rect);
 [DllImport("user32.dll")] public static extern bool ClientToScreen(System.IntPtr hwnd, ref POINT point);
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassNameW(System.IntPtr hwnd, System.Text.StringBuilder name, int max);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr hwnd, out uint processId);
 '@
 
 # Where a window's own pixels are: its rectangle, its client area (origin
@@ -487,22 +488,50 @@ $script:EdgeGapDip = 8
 
 # The dock on another edge of the screen ("Position", settings.json
 # dock.edge). The running dock follows the file: it slides out, moves, and
-# slides back in. Without a running dock this only writes the file.
+# slides back in. Without a running dock this only writes the file, and a
+# window with the dock's title is then said out loud: a quit left it.
 function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$Edge) {
     $file = Join-Path $script:DataDir 'settings.json'
     $settings = Get-Content $file -Raw | ConvertFrom-Json
     $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue $Edge -Force
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
-    if ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock') -eq [IntPtr]::Zero) { return }
+    $window = Get-DockWindowOwner
+    if (-not $window) { return }
+    if (-not (Get-Process -Name 'kaleo-dock*' -ErrorAction SilentlyContinue)) {
+        Write-Host "::warning::No dock runs, but its window is still there: $window"
+        return
+    }
     $script:edgeRect = ''
-    Wait-Until -TimeoutMs 6000 -What "the dock at rest on the $Edge edge" -Condition {
-        $r = Get-DockWindowRect
-        $now = "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
-        $still = $now -eq $script:edgeRect
-        $script:edgeRect = $now
-        Start-Sleep -Milliseconds 150
-        $still -and (Get-DockEdge) -eq $Edge
-    } | Out-Null
+    try {
+        Wait-Until -TimeoutMs 6000 -What "the dock at rest on the $Edge edge" -Condition {
+            $r = Get-DockWindowRect
+            # A running dock that vanishes on its way is a finding of its own.
+            if ($null -eq $r) { throw "the dock's window went while moving to the $Edge edge: $window" }
+            $now = "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
+            $still = $now -eq $script:edgeRect
+            $script:edgeRect = $now
+            Start-Sleep -Milliseconds 150
+            $still -and (Get-DockEdge) -eq $Edge
+        } | Out-Null
+    } catch {
+        $now = Get-DockWindowOwner
+        Write-Host "  the window titled 'Kaleo Dock': $(if ($now) { "$now, at $script:edgeRect" } else { 'none' })"
+        throw
+    }
+}
+
+# Whose the window titled "Kaleo Dock" is: its class, process id and process
+# name. Nothing without one.
+function Get-DockWindowOwner {
+    $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
+    if ($hwnd -eq [IntPtr]::Zero) { return $null }
+    $class = New-Object Text.StringBuilder 128
+    [void][KaleoCi.Layers]::GetClassNameW($hwnd, $class, 128)
+    [uint32]$owner = 0
+    [void][KaleoCi.Layers]::GetWindowThreadProcessId($hwnd, [ref]$owner)
+    $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
+    $name = if ($process) { $process.ProcessName } else { 'no process by that id' }
+    return "class $class, process $owner ($name)"
 }
 
 # The edge the dock's glass is on: the one it lies along, and is nearest.

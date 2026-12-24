@@ -437,6 +437,11 @@ fn reach(
     backlog: &mut VecDeque<Request>,
     why: &'static str,
 ) -> bool {
+    #[cfg(feature = "bench")]
+    if crate::bench::quiet_here() {
+        state.lock().unwrap_or_else(PoisonError::into_inner).pending = false;
+        return false;
+    }
     let answer = ask_windows(QuietCall::Check, CALL_WAIT);
     let profile = match &answer {
         Ok(answer) => {

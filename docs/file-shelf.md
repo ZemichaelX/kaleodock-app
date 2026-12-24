@@ -109,5 +109,5 @@ The same two rules as the bell's list (docs/notifications.md), since both sit in
 - The shelf holds 100 links.
 - A folder can be parked. It says "Folder" and where it is.
 - M shows the size under each name; a missing file says "Moved or deleted" there.
-- Empty, S shows "0 files" with three outlines, M and L show "Drop files here", and the flyout says how files get here.
+- Empty, every size says "Drop files here" (S beside its three outlines), the dock tile says "Drop files", and the flyout says how files get here. None says "0 files": a count nobody can act on. "Clear all" comes with the first file; an empty L and an empty flyout have no button, and the empty flyout has no foot.
 - Removing a link never touches the file.

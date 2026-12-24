@@ -1482,6 +1482,55 @@
   outline-offset: 2px;
 }
 
+/* A face that couldn't be drawn (Desktop.tsx): its name, what happened, and
+   another try. */
+.kd-fault {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kd-fault > .kd-w-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-fault-words {
+  flex: 1 0 0;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
+/* Something in the widget isn't on the disk yet (NotSaved.tsx): one line
+   over its foot, closed by hand or gone once it is saved. */
+.kd-unsaved {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--kd-fill-track);
+  border-radius: 12px;
+  background: var(--kd-glass-solid);
+  color: var(--kd-ink-primary);
+}
+
+.kd-unsaved > .kd-w-caption {
+  flex: 1 0 0;
+  min-width: 0;
+  color: inherit;
+  white-space: normal;
+}
+
 /* The accent chip (Figma 59:118, Accent): the Scene's tile under the glass. */
 .kd-chip[data-accent] {
   background:
@@ -1777,6 +1826,12 @@
 
 .kd-np [dir="auto"] {
   text-align: left;
+}
+
+/* The button that opens a player, while nothing plays. */
+.kd-np-open {
+  display: flex;
+  align-items: center;
 }
 
 /* Clipped at its sides only: the display styles' box ends at the baseline,
@@ -2431,6 +2486,12 @@
 
 .kd-weather-cancel {
   align-self: flex-end;
+}
+
+/* "Set city", at the foot like the other first steps. */
+.kd-weather-set {
+  align-self: flex-start;
+  margin-top: auto;
 }
 
 /* Next event (Figma 196:426). S 196:39, M 196:47, L 196:62, Add calendar

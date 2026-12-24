@@ -1,5 +1,6 @@
-// The clock flyout's month (Figma 882:43448): its weeks from the locale's
-// first day, the ISO week number, and the names Intl gives the locale.
+// The clock flyout's month (Figma 882:43448): its weeks from the region's
+// first day, and the names Intl gives the locale. The number of a week is
+// the widgets' (widgets/calendar.ts).
 import { dates } from "../zone/dates";
 
 /** A day in the month's grid. */
@@ -9,31 +10,6 @@ export interface CalendarDay {
   /** Part of the month shown; the days before and after fill its weeks. */
   inMonth: boolean;
   today: boolean;
-}
-
-interface WeekInfo {
-  /** 1 is Monday, 7 Sunday. */
-  firstDay: number;
-}
-
-/** Intl.Locale's week data, where the engine has it (a getter in older engines, a method now). */
-interface LocaleWithWeek {
-  getWeekInfo?: () => WeekInfo;
-  weekInfo?: WeekInfo;
-}
-
-/** The locale's first day of the week, as `Date.getDay` counts (0 is Sunday); Monday where unknown. */
-export function firstDayOfWeek(locales: string[]): number {
-  for (const tag of locales) {
-    try {
-      const locale = new Intl.Locale(tag) as Intl.Locale & LocaleWithWeek;
-      const info = locale.getWeekInfo?.() ?? locale.weekInfo;
-      if (info) return info.firstDay % 7;
-    } catch {
-      // Not a tag Intl reads: the next one.
-    }
-  }
-  return 1;
 }
 
 function sameDay(a: Date, b: Date): boolean {
@@ -53,18 +29,6 @@ export function monthWeeks(year: number, month: number, firstDay: number, today:
     weeks[weeks.length - 1]?.push({ date, inMonth: date.getMonth() === month, today: sameDay(date, today) });
   }
   return weeks;
-}
-
-/** The ISO 8601 week number of `date`: weeks start on Monday, week 1 has the year's first Thursday. */
-export function isoWeek(date: Date): number {
-  const day = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
-  const weekday = (day.getUTCDay() + 6) % 7;
-  // The Thursday of this week decides the year it belongs to.
-  day.setUTCDate(day.getUTCDate() - weekday + 3);
-  const firstThursday = new Date(Date.UTC(day.getUTCFullYear(), 0, 4));
-  const offset = (firstThursday.getUTCDay() + 6) % 7;
-  firstThursday.setUTCDate(firstThursday.getUTCDate() - offset + 3);
-  return 1 + Math.round((day.getTime() - firstThursday.getTime()) / (7 * 86_400_000));
 }
 
 /** The weekdays from `firstDay`: a letter to show and the whole name to read. */

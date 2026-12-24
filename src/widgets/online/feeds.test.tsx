@@ -126,7 +126,7 @@ describe("RSS feed", () => {
   it("says when its reading is old, and which feed is silent", async () => {
     const value = blogs.value ?? { feeds: [], stories: [] };
     draw("rssFeed", "M", fake({ ...blogs, health: "offline", updatedMs: NOW - 2 * HOUR }));
-    expect(await screen.findByText("Offline, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No answer, 2 h old")).toBeTruthy();
     cleanup();
     const feeds = value.feeds.map((feed, at) => (at === 2 ? { ...feed, health: "offline" as const } : feed));
     draw("rssFeed", "L", fake({ ...blogs, value: { ...value, feeds } }));
@@ -135,7 +135,7 @@ describe("RSS feed", () => {
     expect(screen.getByText("The Garden Log").parentElement?.textContent).toContain("Not reached");
     cleanup();
     draw("rssFeed", "S", fake({ ...blogs, value: null, health: "offline" }));
-    expect(await screen.findByText("Your feeds not reached. Trying again soon.")).toBeTruthy();
+    expect(await screen.findByText("Can’t reach your feeds. Trying again soon.")).toBeTruthy();
   });
 
   it("adds a feed from a site's address", async () => {

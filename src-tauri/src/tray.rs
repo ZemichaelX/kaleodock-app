@@ -29,7 +29,7 @@ use kaleo_core::win::network::{self as networks, NetworkWatch};
 use kaleo_core::win::power::{self, PowerWatch};
 use kaleo_core::win::radios::Radios;
 use kaleo_core::win::wifi::WifiWatch;
-use kaleo_core::win::{apps::shell, clock};
+use kaleo_core::win::{apps::shell, clock, desktop_layer};
 use taskbar_guard::Origin;
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -37,8 +37,9 @@ use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
 use crate::ipc::{
-    BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, RadioTile, RadioView,
-    SoundView, TrayChanged, TrayTile, TrayView, WifiView, WiredLink, order_view,
+    BatteryView, ClockView, ControlChanged, ControlView, OutputView, PxRect, QuietView, RadioTile,
+    RadioView, SoundView, TrayChanged, TrayTile, TrayView, WeekView, WifiView, WiredLink,
+    order_view,
 };
 use crate::quiet::Quiet;
 use crate::warm::Warm;
@@ -528,12 +529,9 @@ fn run(
     let quiet = Quiet::start(wake(wakes, Message::Quiet));
     let mut warm = Warm::default();
     let mut view = TrayView {
-        battery: battery_now(),
-        wifi: Some(network_view(wifi.as_ref())),
-        sound: audio.as_ref().and_then(Audio::sound).map(sound_view),
-        clock: clock_view(&clock::format(), seconds),
         quiet: quiet.view(),
         order: order_view(saved.tray_order),
+        ..read_all(wifi.as_ref(), audio.as_ref(), seconds)
     };
     #[cfg(feature = "bench")]
     let sample = crate::bench::tray_sample();
@@ -645,6 +643,19 @@ fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
     }
 }
 
+/// Everything Windows says, for the start.
+fn read_all(wifi: Option<&WifiWatch>, audio: Option<&Audio>, seconds: bool) -> TrayView {
+    TrayView {
+        battery: battery_now(),
+        wifi: Some(network_view(wifi)),
+        sound: audio.and_then(Audio::sound).map(sound_view),
+        clock: clock_view(&clock::format(), seconds),
+        week: week_now(),
+        quiet: QuietView::default(),
+        order: Vec::new(),
+    }
+}
+
 /// Reads again each part a message in `batch` says changed.
 fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audio: Option<&Audio>) {
     let has = |wanted: &[Message]| batch.iter().any(|message| wanted.contains(message));
@@ -664,6 +675,7 @@ fn reread(next: &mut TrayView, batch: &[Message], wifi: Option<&WifiWatch>, audi
     }
     if has(&[Message::Settings]) {
         next.clock = clock_view(&clock::format(), next.clock.seconds);
+        next.week = week_now();
     }
 }
 
@@ -796,6 +808,14 @@ fn sound_view(sound: Sound) -> SoundView {
         volume: sound.volume,
         muted: sound.muted,
         headphones: sound.output == Output::Headphones,
+    }
+}
+
+fn week_now() -> WeekView {
+    let calendar = desktop_layer::calendar();
+    WeekView {
+        first_day: calendar.first_day,
+        first_week: calendar.first_week,
     }
 }
 

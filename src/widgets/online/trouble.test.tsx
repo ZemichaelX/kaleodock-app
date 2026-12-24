@@ -8,6 +8,7 @@ import { useOnline } from "./core";
 import type { OnlineCore, Reading } from "./core";
 import type { OnlineKind } from "./kinds";
 import { sampleOnlineCore } from "./sample";
+import { NEW_YORK, savePlace } from "../weather";
 import { OnlineTile } from "./tiles";
 import { missing, stale, told } from "./words";
 
@@ -26,17 +27,36 @@ const read = (change: Partial<Reading<string>> = {}): Reading<string> => ({
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   window.localStorage.clear();
+});
+
+beforeEach(() => {
+  savePlace(30, NEW_YORK);
 });
 
 describe("the words", () => {
   it("say why and how old", () => {
     const old = { updatedMs: NOW - 2 * HOUR };
     expect(stale(read(), NOW)).toBeNull();
-    expect(stale(read({ ...old, health: "offline" }), NOW)).toBe("Offline, 2 h old");
+    expect(stale(read({ ...old, health: "offline" }), NOW)).toBe("No answer, 2 h old");
     expect(stale(read({ ...old, health: "limited" }), NOW)).toBe("On hold, 2 h old");
     expect(stale(read({ ...old, health: "refused" }), NOW)).toBe("No answer, 2 h old");
+  });
+
+  it("say that the PC is offline only when it is, and else who doesn't answer", () => {
+    const never = read({ value: null, updatedMs: 0, health: "offline" });
+    const old = read({ updatedMs: NOW - 2 * HOUR, health: "offline" });
+    expect(missing("MET Norway", never)).toBe("Can’t reach MET Norway. Trying again soon.");
+    expect(missing("The ECB", never)).toBe("Can’t reach the ECB. Trying again soon.");
+    expect(told(never, NOW)?.short).toBe("No answer");
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    expect(missing("MET Norway", never)).toBe("This PC is offline. It updates once you’re back online.");
+    expect(told(never, NOW)?.short).toBe("Offline");
+    expect(stale(old, NOW)).toBe("Offline, 2 h old");
+    // A service that had a problem did so before the PC went offline.
+    expect(missing("GitHub", { ...never, health: "refused" })).toBe("GitHub had a problem. Trying again soon.");
   });
 
   it("call a good reading old once its time is long past", () => {
@@ -49,10 +69,10 @@ describe("the words", () => {
 
   it("never call a reading from the future a fresh one", () => {
     const ahead = read({ updatedMs: NOW + 3 * HOUR, health: "offline" });
-    expect(stale(ahead, NOW)).toBe("Offline, old reading");
-    expect(told(ahead, NOW)).toEqual({ short: "old reading", long: "offline, old reading" });
+    expect(stale(ahead, NOW)).toBe("No answer, old reading");
+    expect(told(ahead, NOW)).toEqual({ short: "old reading", long: "no answer, old reading" });
     // The page's minute runs a little behind the core's clock.
-    expect(stale(read({ updatedMs: NOW + 40_000, health: "offline" }), NOW)).toBe("Offline, under 1 min old");
+    expect(stale(read({ updatedMs: NOW + 40_000, health: "offline" }), NOW)).toBe("No answer, under 1 min old");
   });
 
   it("tell of a wrong clock", () => {
@@ -146,7 +166,7 @@ describe.each(TILES)("the %s tile", (kind) => {
   });
 
   it.each([
-    ["offline", "offline, 2 h old"],
+    ["offline", "no answer, 2 h old"],
     ["refused", "no answer, 2 h old"],
     ["limited", "on hold, 2 h old"],
   ] as const)("says that its figure is old: %s", async (health, words) => {
@@ -157,8 +177,8 @@ describe.each(TILES)("the %s tile", (kind) => {
 
   it("says why it has none", async () => {
     const { label, text } = await tile(kind, troubled(() => ({ value: null, updatedMs: 0, health: "offline" })));
-    expect(label.endsWith(", offline"), label).toBe(true);
-    expect(text).toContain("Offline");
+    expect(label.endsWith(", no answer"), label).toBe(true);
+    expect(text).toContain("No answer");
   });
 
   it("says that the clock is wrong", async () => {

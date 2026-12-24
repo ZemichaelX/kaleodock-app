@@ -23,6 +23,7 @@ pub mod cover;
 pub mod cpu;
 pub mod diagnostics;
 pub mod end_task;
+pub mod fault;
 pub mod feedback;
 pub mod flyout;
 pub mod found;

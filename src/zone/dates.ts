@@ -11,7 +11,10 @@ export interface Dates {
  * made in, so this one is made anew once the PC is in another. The app makes
  * all of its formatters here (zone.test.tsx looks).
  */
-export function dates(locales: string | string[] | undefined, options: Intl.DateTimeFormatOptions): Dates {
+export function dates(
+  locales: string | string[] | undefined,
+  options: Intl.DateTimeFormatOptions,
+): Dates {
   let made = new Intl.DateTimeFormat(locales, options);
   let of = zoneNumber();
   const now = () => {

@@ -172,6 +172,19 @@ $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
 # The screen has as many pixels as before, so the place it had is still
 # the work area.
 $form.Add_DpiChanged({ param($source, $change) $change.Cancel = $true })
+# That alone did not hold it: the event only comes to a process that
+# follows each monitor's scale, and PowerShell is not one. In group 7's
+# run (51529172648, the glitch watcher) it still grew to 0,0-1049,793 and
+# the right-click for a dock tile's menu landed on it again. So the form
+# no longer scales itself with the font, and whatever moves or resizes it
+# is undone at once.
+$form.AutoScaleMode = 'None'
+$place = $form.Bounds
+$hold = {
+    if (-not $form.Bounds.Equals($place)) { $form.Bounds = $place }
+}.GetNewClosure()
+$form.Add_SizeChanged($hold)
+$form.Add_LocationChanged($hold)
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 if ($SplitX -ge 0 -and $Right) {
     $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))
