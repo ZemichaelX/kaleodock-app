@@ -442,7 +442,7 @@
   padding: 4px;
   border: 1px solid var(--kd-page-line);
   border-radius: 12px;
-  background: var(--kd-page-raised);
+  background: var(--kd-raised);
   box-shadow: var(--kd-shadow-clear);
   color: var(--kd-ink-primary);
   animation: search-menu-in 120ms var(--kd-ease-standard);
