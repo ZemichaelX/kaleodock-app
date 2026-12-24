@@ -110,8 +110,12 @@ try {
         # Remote Desktop to this very PC, with nothing to click on the way.
         Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
         Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0
-        New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Force | Set-ItemProperty -Name DisablePrivacyExperience -Value 1 -Type DWord
-        New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Set-ItemProperty -Name AuthenticationLevelOverride -Value 0 -Type DWord
+        # -Type is known to Set-ItemProperty only with a path of its own,
+        # not through the pipe (run 51553332305): New-ItemProperty, then.
+        if (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE')) { New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Force | Out-Null }
+        New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+        if (-not (Test-Path 'HKCU:\Software\Microsoft\Terminal Server Client')) { New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Out-Null }
+        New-ItemProperty 'HKCU:\Software\Microsoft\Terminal Server Client' -Name AuthenticationLevelOverride -Value 0 -PropertyType DWord -Force | Out-Null
         Start-Service TermService
         Wait-Until -TimeoutMs 30000 -What 'Remote Desktop listening' -Condition { @(Get-NetTCPConnection -State Listen -LocalPort 3389 -ErrorAction SilentlyContinue).Count -gt 0 } | Out-Null
         cmdkey.exe /generic:TERMSRV/127.0.0.2 /user:$account /pass:$password | Out-Null
