@@ -93,6 +93,9 @@ export interface Note {
   stays: boolean;
   /** Alarms that were missed, each with what it is called (may be empty) and when it was set for. */
   rows: { label: string; atMs: number }[];
+  /** Windows' regional format, and whether its clock is a 12 hour one. */
+  locale: string;
+  hour12: boolean;
 }
 
 /** The Kitset icon that stands for each of Kaleo's sources. */

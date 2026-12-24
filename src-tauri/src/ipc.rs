@@ -2230,6 +2230,9 @@ pub struct ToastNote {
     pub stays: bool,
     /// Alarms that were missed, for the page to list with their times.
     pub rows: Vec<ToastRow>,
+    /// The user's regional format, for `Intl`, as the clock tile has it.
+    pub locale: String,
+    pub hour12: bool,
 }
 
 /// One alarm in a "missed" toast.
@@ -2263,7 +2266,16 @@ pub struct ToastAction {
 impl From<kaleo_core::notifications::Note> for ToastNote {
     fn from(note: kaleo_core::notifications::Note) -> Self {
         use kaleo_core::notifications::Source;
+        #[cfg(windows)]
+        let (locale, hour12) = {
+            let clock = kaleo_core::win::clock::format();
+            (clock.page_locale(), clock.hour12)
+        };
+        #[cfg(not(windows))]
+        let (locale, hour12) = ("en-GB".to_owned(), false);
         Self {
+            locale,
+            hour12,
             // Kaleo's own count since the dock started: it fits.
             id: u32::try_from(note.id).unwrap_or(u32::MAX),
             source: match note.source {
