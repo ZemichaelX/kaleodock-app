@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PxRect, DockCore, DockPlacement } from "../ipc/core";
+import { sampleDock } from "../library/sample";
 import { Dock } from "./Dock";
 
 const placed: DockPlacement = {
@@ -117,6 +118,55 @@ describe("Dock", () => {
       ["dock", false],
       ["dock", true],
     ]);
+  });
+
+  it("keeps Tab on the dock: at Show desktop and at Start it stays, and never lands on nothing", () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} />);
+    const start = screen.getByRole("button", { name: "Start" });
+    const strip = screen.getByRole("button", { name: "Show desktop" });
+    // False: the browser's own Tab, which would leave the page, is not done.
+    expect(fireEvent.keyDown(start, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(start, { key: "Tab", shiftKey: true })).toBe(false);
+    expect(fireEvent.keyDown(strip, { key: "Tab" })).toBe(false);
+    expect(fireEvent.keyDown(strip, { key: "Tab", shiftKey: true })).toBe(true);
+  });
+
+  it("hears its keys with the focus on nothing", () => {
+    const { core } = fakeCore();
+    const { unmount } = render(<Dock core={core} />);
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "F6", shiftKey: true });
+    expect(core.keysOn.mock.calls).toEqual([["dock", true]]);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.returnKeyboard).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Start" }));
+    // Once each, not also as a key on what has the focus.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "F6" });
+    expect(core.keysOn).toHaveBeenCalledTimes(2);
+    unmount();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(core.returnKeyboard).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the keyboard back with Esc from a widget's tile and from Show desktop", async () => {
+    const { core } = fakeCore();
+    render(<Dock core={core} widgets={sampleDock("uuid", { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false })} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50);
+    });
+    const tile = document.querySelector<HTMLElement>(".dock-w");
+    for (const [at, one] of [tile, screen.getByRole("button", { name: "Show desktop" })].entries()) {
+      if (!one) throw new Error("no tile");
+      one.focus();
+      fireEvent.keyDown(one, { key: "Escape" });
+      expect(core.returnKeyboard).toHaveBeenCalledTimes(at + 1);
+      expect(document.activeElement).toBe(document.body);
+    }
+    // The apps answer it themselves: once, not twice.
+    fireEvent.keyDown(screen.getByRole("button", { name: "Start" }), { key: "Escape" });
+    expect(core.returnKeyboard).toHaveBeenCalledTimes(3);
   });
 
   it("tells the core once a frame is drawn", async () => {

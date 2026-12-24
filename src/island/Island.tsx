@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
@@ -80,6 +79,8 @@ import {
   type FocusTimers,
   type IslandTimer,
 } from "./timer";
+import { isNothing, tabStays, useKeysOnNothing } from "../dock/keysStay";
+import type { Press } from "../dock/keysStay";
 import { ringUntilLeft } from "../dock/keysTo";
 import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
@@ -1599,9 +1600,14 @@ export function Island({
   /**
    * F6 goes on to the widgets. On the Island itself Enter opens the panel
    * and Esc gives the keyboard back; in the panel Esc closes it and the
-   * arrow keys move between its controls.
+   * arrow keys move between its controls. Tab stays on the Island. With
+   * the focus on nothing they do what they do on the Island itself.
    */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+  const onKeyDown = (event: Press) => {
+    if (event.key === "Tab" && root.current) {
+      tabStays(event, root.current);
+      return;
+    }
     if (event.key === "F6" && controls?.keys) {
       event.preventDefault();
       void controls.keys.on(event.shiftKey);
@@ -1609,7 +1615,7 @@ export function Island({
     }
     if (!panel) {
       if (event.key === "Escape") void controls?.keys?.giveBack();
-      else if ((event.key === "Enter" || event.key === " ") && event.target === root.current && kind !== null) {
+      else if ((event.key === "Enter" || event.key === " ") && (event.target === root.current || isNothing(event.target)) && kind !== null) {
         event.preventDefault();
         // The keyboard is here already: the panel needs no pointer to stay.
         setKeyed(true);
@@ -1638,6 +1644,7 @@ export function Island({
     const next = at === -1 ? (step === 1 ? 0 : stops.length - 1) : (at + step + stops.length) % stops.length;
     stops[next]?.focus({ preventScroll: true });
   };
+  useKeysOnNothing(onKeyDown);
 
   // The wheel on Music's hover level: the PC's volume in 2% steps, with
   // the volume row in place of the timeline while it turns.

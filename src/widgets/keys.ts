@@ -1,16 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { KeyboardEvent, RefObject } from "react";
+import { tabStays, tabStops, useKeysOnNothing } from "../dock/keysStay";
 import { ringUntilLeft } from "../dock/keysTo";
 import type { WidgetsCore } from "../ipc/core";
 
-const CONTROLS = 'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])';
-
 const cards = (desktop: Element) => [...desktop.querySelectorAll<HTMLElement>(":scope > .kd-widget")];
-
-function controls(card: Element) {
-  const each = [...card.querySelectorAll<HTMLElement>(CONTROLS)];
-  return each.filter((one) => !one.matches(':disabled, [tabindex="-1"]') && !one.closest('[hidden], [aria-hidden="true"], [inert]'));
-}
 
 /** Tells whether something in `card` changed since: a form or a question closed, a field was emptied. */
 function watched(card: HTMLElement): () => boolean {
@@ -48,15 +42,12 @@ export function useKeys(core: Pick<WidgetsCore, "keysOn" | "returnKeyboard" | "o
         event.preventDefault();
         void core.keysOn({ widget: id }, event.shiftKey);
       } else if (event.key === "Tab") {
-        const stops = [card, ...controls(card)];
-        const at = stops.indexOf(target);
-        // Within the widget the browser's own Tab does. At either end it
-        // would go on to another widget, and it knows nothing of the card.
-        if (at === (event.shiftKey ? 0 : stops.length - 1)) event.preventDefault();
-        else if (event.shiftKey && at === 1) {
+        // Back from its first control is the widget itself, which the
+        // browser's own Tab passes over.
+        if (event.shiftKey && target !== card && target === tabStops(card)[0]) {
           event.preventDefault();
           card.focus();
-        }
+        } else tabStays(event, card);
       } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
         // A text field has Windows' own menu.
         if (target.closest("input, textarea")) return;
@@ -79,9 +70,14 @@ export function useKeys(core: Pick<WidgetsCore, "keysOn" | "returnKeyboard" | "o
  * with the ring at once. While it is here it never falls off: when what has
  * it goes (Start turns into Pause, a widget is removed), it moves to what
  * took that place. The page looks out for that only while it has the
- * keyboard.
+ * keyboard. With the last widget gone there is no place left on it: the
+ * keyboard goes back to the window that had it before.
  */
-export function useKeyboardHere(desktop: RefObject<HTMLElement | null>, listen: WidgetsCore["onKeysToWidget"], ready: boolean) {
+export function useKeyboardHere(
+  desktop: RefObject<HTMLElement | null>,
+  { onKeysToWidget: listen, keysOn, returnKeyboard }: Pick<WidgetsCore, "onKeysToWidget" | "keysOn" | "returnKeyboard">,
+  ready: boolean,
+) {
   const last = useRef<{ card: HTMLElement; at: number; control: number } | null>(null);
 
   useEffect(() => {
@@ -91,18 +87,23 @@ export function useKeyboardHere(desktop: RefObject<HTMLElement | null>, listen: 
     const note = (event: FocusEvent) => {
       const target = event.target instanceof HTMLElement ? event.target : null;
       const card = target?.closest<HTMLElement>(".kd-widget");
-      if (card && target) last.current = { card, at: cards(element).indexOf(card), control: controls(card).indexOf(target) };
+      if (card && target) last.current = { card, at: cards(element).indexOf(card), control: tabStops(card).indexOf(target) };
     };
     const catchIt = () => {
       const was = last.current;
       const has = document.activeElement;
       if (!was || !document.hasFocus() || (has && has !== document.body && !has.matches(":disabled"))) return;
       const all = cards(element);
+      if (all.length === 0) {
+        last.current = null;
+        void returnKeyboard();
+        return;
+      }
       if (!all.includes(was.card)) {
         all[Math.min(was.at, all.length - 1)]?.focus();
         return;
       }
-      const inside = was.control < 0 ? [] : controls(was.card);
+      const inside = was.control < 0 ? [] : tabStops(was.card);
       (inside[Math.min(was.control, inside.length - 1)] ?? was.card).focus();
     };
     const observer = new MutationObserver(catchIt);
@@ -125,14 +126,33 @@ export function useKeyboardHere(desktop: RefObject<HTMLElement | null>, listen: 
       window.removeEventListener("focus", watch);
       window.removeEventListener("blur", rest);
     };
-  }, [desktop, ready]);
+  }, [desktop, ready, returnKeyboard]);
+
+  useKeysOnNothing((event) => {
+    const first = desktop.current && cards(desktop.current)[0];
+    if (event.key === "Escape") void returnKeyboard();
+    else if (event.key === "Tab" && first) {
+      event.preventDefault();
+      first.focus();
+    } else if (event.key === "F6") {
+      event.preventDefault();
+      // With no widget here the route starts again from the dock.
+      void keysOn({ widget: Number(first?.dataset.widget ?? 0) }, event.shiftKey);
+    }
+  });
 
   useEffect(() => {
     let live = true;
     let stop: (() => void) | undefined;
     void listen((id) => {
       const card = desktop.current?.querySelector<HTMLElement>(`:scope > [data-widget="${String(id)}"]`);
-      if (!card) return;
+      if (!card) {
+        // It went while the keyboard was on its way.
+        const other = desktop.current && cards(desktop.current)[0];
+        if (other) other.focus();
+        else void returnKeyboard();
+        return;
+      }
       // The key was pressed in another page: see ringUntilLeft.
       ringUntilLeft(card);
       card.focus({ focusVisible: true });
@@ -144,5 +164,5 @@ export function useKeyboardHere(desktop: RefObject<HTMLElement | null>, listen: 
       live = false;
       stop?.();
     };
-  }, [desktop, listen]);
+  }, [desktop, listen, returnKeyboard]);
 }

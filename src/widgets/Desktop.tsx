@@ -126,7 +126,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
   const told = useRef(false);
   const desktop = useRef<HTMLDivElement>(null);
   const keys = useKeys(core);
-  useKeyboardHere(desktop, core.onKeysToWidget, view !== null);
+  useKeyboardHere(desktop, core, view !== null);
   // The widgets of a Scene that just came on arrive one after the other
   // (widgets.css). Not at the start, and not one the user adds.
   const [seen, setSeen] = useState(view);

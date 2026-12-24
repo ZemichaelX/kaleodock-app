@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tabStops } from "../dock/keysStay";
 import type { NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import { chooseKind, Island, shadowShares, type IslandControls, type IslandCore } from "./Island";
@@ -420,6 +421,50 @@ describe("F6 on the Island", () => {
     expect(level()).toBe("compact");
     // The keyboard is where the click put it: nothing takes it back.
     expect(fake.controls.keys.giveBack).not.toHaveBeenCalled();
+  });
+
+  it("keeps Tab on the Island, and past the panel's last control", async () => {
+    const fake = core();
+    render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await settle();
+    fake.keysHere();
+    expect(fireEvent.keyDown(group(), { key: "Tab" })).toBe(false);
+    expect(fireEvent.keyDown(group(), { key: "Tab", shiftKey: true })).toBe(false);
+    expect(group().dataset.keys).toBe("");
+    fireEvent.keyDown(group(), { key: "Enter" });
+    await settle();
+    const stops = tabStops(group());
+    expect(stops.length).toBeGreaterThan(2);
+    const [first, last] = [stops[0], stops.at(-1)];
+    if (!first || !last) throw new Error("no controls");
+    last.focus();
+    expect(fireEvent.keyDown(last, { key: "Tab" })).toBe(false);
+    expect(fireEvent.keyDown(last, { key: "Tab", shiftKey: true })).toBe(true);
+    first.focus();
+    expect(fireEvent.keyDown(first, { key: "Tab", shiftKey: true })).toBe(false);
+  });
+
+  it("hears its keys with the focus on nothing", async () => {
+    const fake = core();
+    render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await settle();
+    const nothing = document.body;
+    expect(document.activeElement).toBe(nothing);
+    fireEvent.keyDown(nothing, { key: "F6" });
+    fireEvent.keyDown(nothing, { key: "F6", shiftKey: true });
+    expect(fake.controls.keys.on.mock.calls).toEqual([[false], [true]]);
+    fireEvent.keyDown(nothing, { key: "Escape" });
+    expect(fake.controls.keys.giveBack).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(nothing, { key: "Enter" });
+    await settle();
+    expect(level()).toBe("panel");
+    act(() => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    });
+    fireEvent.keyDown(nothing, { key: "Escape" });
+    await settle();
+    expect(level()).toBe("compact");
+    expect(fake.controls.panel).toHaveBeenLastCalledWith(false);
   });
 
   it("opens the panel with Enter, and F6 goes on from the panel too", async () => {

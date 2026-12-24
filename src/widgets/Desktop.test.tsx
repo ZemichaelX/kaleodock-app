@@ -605,6 +605,32 @@ describe("the keyboard on the desktop (F6)", () => {
     expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(1);
   });
 
+  it("gives the keyboard back when the last widget goes, and hears its keys with the focus on nothing", async () => {
+    const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    const fake = await mounted(view);
+    fake.keysTo(2);
+    act(() => {
+      fake.publish({ ...view, items: [] });
+    });
+    await wait();
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(1);
+    // On its way to a widget that went.
+    fake.keysTo(2);
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(2);
+    act(() => {
+      fake.publish(view);
+    });
+    await wait();
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.keyDown(document.body, { key: "F6" });
+    expect(fake.core.keysOn).toHaveBeenLastCalledWith({ widget: 1 }, false);
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(fake.core.returnKeyboard).toHaveBeenCalledTimes(3);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(document.activeElement).toBe(widget("Stopwatch"));
+    focused.mockRestore();
+  });
+
   it("goes to what took the place when a widget is removed", async () => {
     const focused = vi.spyOn(document, "hasFocus").mockReturnValue(true);
     const fake = await mounted(view);
