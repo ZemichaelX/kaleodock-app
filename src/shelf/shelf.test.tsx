@@ -51,6 +51,13 @@ describe("the File shelf widget", () => {
     expect(screen.queryByText("fifth.txt")).toBeNull();
   });
 
+  it("M says a file's drive is away, not that the file is gone", () => {
+    const items = FULL.items.map((item) => (item.missing ? { ...item, detail: "Drive not connected" } : item));
+    render(<ShelfFace size="M" view={{ ...FULL, items }} actions={actions()} />);
+    expect(screen.getByText("Drive not connected")).toBeTruthy();
+    expect(screen.queryByText("Moved or deleted")).toBeNull();
+  });
+
   it("L lists size and where each came from, with Clear all", () => {
     const told = actions();
     render(<ShelfFace size="L" view={FULL} actions={told} />);
@@ -61,12 +68,19 @@ describe("the File shelf widget", () => {
     expect(told.clearAll).toHaveBeenCalledTimes(1);
   });
 
-  it("empty, it says where to drop and has nothing to clear", () => {
-    const { rerender } = render(<ShelfFace size="M" view={NONE} actions={actions()} />);
+  it("empty, it says where to drop at every size and has nothing to clear", () => {
+    const { rerender, container } = render(<ShelfFace size="S" view={NONE} actions={actions()} />);
+    // Not "0 files": a figure nobody can do anything with.
+    expect(screen.getByText("Drop files here")).toBeTruthy();
+    expect(container.querySelector(".shelf-figure")).toBeNull();
+    rerender(<ShelfFace size="M" view={NONE} actions={actions()} />);
     expect(screen.getByText("Drop files here")).toBeTruthy();
     rerender(<ShelfFace size="L" view={NONE} actions={actions()} />);
     expect(screen.getByText("Drop files here")).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clear all" }).disabled).toBe(true);
+    // The button comes with the first file, not greyed out before it.
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+    rerender(<ShelfFace size="L" view={FULL} actions={actions()} />);
+    expect(screen.getByRole("button", { name: "Clear all" })).toBeTruthy();
   });
 
   it("dragging a row hands the file to the core, and the page's own drag never starts", () => {
@@ -104,6 +118,13 @@ describe("the File shelf widget", () => {
     const width = /\.shelf-stack-dock \{[^}]*\bwidth: (\d+)px;/.exec(css)?.[1];
     expect(Number(width)).toBeGreaterThan(0);
     expect(Number(width)).toBeLessThanOrEqual(42);
+  });
+
+  it("read and empty, it says what to do in place of a count", () => {
+    const { container } = render(<ShelfTile view={NONE} />);
+    expect(container.querySelector(".dock-w-figure")).toBeNull();
+    expect(container.querySelector(".dock-w-label")?.textContent).toBe("Drop files");
+    expect(container.querySelectorAll('.shelf-thumb[data-empty="true"]')).toHaveLength(3);
   });
 
   it("is the empty stack before the shelf has been read: never blank, and no count it doesn't know", () => {
@@ -245,6 +266,9 @@ describe("the File shelf flyout", () => {
   it("empty, it says how files get here", () => {
     render(<ShelfFlyout view={NONE} actions={actions()} />);
     expect(screen.getByText(/Drop files on the shelf's tile in the dock/)).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Clear all" }).disabled).toBe(true);
+    // No foot: nothing to clear, and "No files" is said once, in the head.
+    expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+    expect(screen.getAllByText("No files")).toHaveLength(1);
+    expect(document.querySelector(".shelf-foot")).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import { fold } from "../language/fold";
 import type { LibraryView, LibraryWidget } from "./core";
 
 /** The library’s headings, in order; a kind not listed below goes last. */
@@ -187,11 +188,11 @@ export function sections(
   search: string,
 ): Section[] {
   const out = whereabouts(view);
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(search).split(/\s+/).filter(Boolean);
   const found = view.widgets.filter(({ kind, name }) => {
     if (filter !== "all" && !out[filter].has(kind)) return false;
     const text =
-      `${name} ${noteOf(kind) ?? ""} ${categoryOf(kind)}`.toLowerCase();
+      fold(`${name} ${noteOf(kind) ?? ""} ${categoryOf(kind)}`);
     return words.every((word) => text.includes(word));
   });
   return [...CATEGORIES, REST]

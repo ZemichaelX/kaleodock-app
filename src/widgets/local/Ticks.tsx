@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { fold } from "../../language/fold";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
 import { ChipButton, Head } from "./parts";
@@ -46,8 +47,8 @@ export function Ticks({
     takeKeyboard();
     field.current?.focus();
   }, [takeKeyboard]);
-  const asked = query.trim().toLocaleLowerCase();
-  const fits = rows.filter(({ name }) => name.toLocaleLowerCase().includes(asked));
+  const asked = fold(query.trim());
+  const fits = rows.filter(({ name }) => fold(name).includes(asked));
   const shown = [...fits.filter(({ key }) => first.has(key)), ...fits.filter(({ key }) => !first.has(key))];
   return (
     <div

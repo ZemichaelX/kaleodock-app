@@ -297,6 +297,17 @@ pub fn choose_folder(scene: Scene) {
     }
 }
 
+/// `scene` is on. A pick of the user's that is gone from this PC, after a
+/// reinstall say, is downloaded again; the Scene's own shows until then.
+pub(super) fn again(scene: Scene) {
+    let mut gone = false;
+    with(|desk| gone = desk.again(scene));
+    if gone {
+        info!("wallpapers: the Scene's pick isn't on this PC any more");
+        download();
+    }
+}
+
 /// Downloads what was picked and isn't here, one at a time, on a thread
 /// that ends with the last.
 fn download() {

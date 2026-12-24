@@ -191,7 +191,12 @@ fn change(change: impl FnOnce(&mut Shelf) -> bool) {
 
 /// What the disk holds at `path`: a file's size, a folder, or nothing.
 fn find(path: &str) -> Option<Found> {
-    let meta = std::fs::metadata(path).ok()?;
+    let Ok(meta) = std::fs::metadata(path) else {
+        // Its drive or share is asked only once the file didn't answer.
+        let root = std::path::Path::new(path).ancestors().last()?;
+        return (!root.as_os_str().is_empty() && std::fs::metadata(root).is_err())
+            .then_some(Found::Away);
+    };
     Some(if meta.is_dir() {
         Found::Folder
     } else {

@@ -860,7 +860,8 @@ fn open_window(
                     .and_then(std::path::Path::file_stem)
                     .map(|stem| stem.to_string_lossy().into_owned())
             })
-            .unwrap_or_else(|| window.title.clone()),
+            .or_else(|| (!window.title.is_empty()).then(|| window.title.clone()))
+            .unwrap_or_else(|| "Window".to_owned()),
     };
     let launch = entry
         .map(|entry| Launch::AppsFolder {
@@ -899,7 +900,12 @@ fn view(state: &State, app: &DockApp) -> AppView {
             .map(|window| WindowView {
                 id: window.id,
                 identity: window.identity.clone(),
-                title: window.title.clone(),
+                // One without a title goes by its app's name, everywhere.
+                title: if window.title.is_empty() {
+                    app.name.clone()
+                } else {
+                    window.title.clone()
+                },
                 minimized: window.minimized,
             })
             .collect(),

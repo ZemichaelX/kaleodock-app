@@ -477,6 +477,25 @@ pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
     }
 }
 
+/// Whether the page's clock is in the zone the PC is in. `seen` is what the
+/// page has: moments in minutes since 1970, each with how many minutes
+/// ahead of UTC the page's clock is then. With `put_right`, a page that is
+/// not is put there, and finds itself there a moment later.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::local::page_zone::look(&window, &seen, put_right)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, seen, put_right);
+        true
+    }
+}
+
 /// Windows' transparency effects are off: every surface is drawn solid.
 /// A page asks once, as it starts, then follows `SolidChanged`.
 #[tauri::command]
@@ -555,6 +574,28 @@ pub struct ClockView {
     pub seconds: bool,
 }
 
+/// How Windows' region counts weeks, as in [`CalendarView`]: one rule
+/// wherever a week has a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekView {
+    /// 0 is Monday, 6 is Sunday.
+    pub first_day: u8,
+    /// Week 1 holds 1 January (0), is the first full week (1) or the first
+    /// with four days (2).
+    pub first_week: u8,
+}
+
+/// The weeks of ISO 8601.
+impl Default for WeekView {
+    fn default() -> Self {
+        Self {
+            first_day: 0,
+            first_week: 2,
+        }
+    }
+}
+
 /// Do Not Disturb, for the clock tile's moon and the Control Center tile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -579,6 +620,9 @@ pub struct TrayView {
     pub wifi: Option<WifiView>,
     pub sound: Option<SoundView>,
     pub clock: ClockView,
+    /// How the clock's flyout counts weeks.
+    #[serde(default)]
+    pub week: WeekView,
     #[serde(default)]
     pub quiet: QuietView,
     /// All four tiles in the user's order; one that is `null` above is
@@ -1171,16 +1215,23 @@ async fn shelf_take_dropped() -> u32 {
     0
 }
 
-/// The panel open now, for a page that (re)loads.
+/// The panel open now, for a page that (re)loads. When it is the popups'
+/// page that asks, it can draw a panel from now on: a click on a tile from
+/// before then opens its panel (`panel::page_loaded`).
 #[tauri::command]
 #[specta::specta]
-fn get_panel() -> Option<PanelView> {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     #[cfg(windows)]
     {
+        if window.label() == crate::popups::LABEL {
+            crate::panel::page_loaded();
+        }
         crate::panel::current()
     }
     #[cfg(not(windows))]
     {
+        let _ = window;
         None
     }
 }
@@ -2270,6 +2321,9 @@ pub struct ToastNote {
     pub stays: bool,
     /// Alarms that were missed, for the page to list with their times.
     pub rows: Vec<ToastRow>,
+    /// The user's regional format, for `Intl`, as the clock tile has it.
+    pub locale: String,
+    pub hour12: bool,
 }
 
 /// One alarm in a "missed" toast.
@@ -2303,7 +2357,16 @@ pub struct ToastAction {
 impl From<kaleo_core::notifications::Note> for ToastNote {
     fn from(note: kaleo_core::notifications::Note) -> Self {
         use kaleo_core::notifications::Source;
+        #[cfg(windows)]
+        let (locale, hour12) = {
+            let clock = kaleo_core::win::clock::format();
+            (clock.page_locale(), clock.hour12)
+        };
+        #[cfg(not(windows))]
+        let (locale, hour12) = ("en-GB".to_owned(), false);
         Self {
+            locale,
+            hour12,
             // Kaleo's own count since the dock started: it fits.
             id: u32::try_from(note.id).unwrap_or(u32::MAX),
             source: match note.source {
@@ -2840,6 +2903,87 @@ fn read_minutes_to_full() -> Option<u32> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// A part of a page couldn't be drawn: `what` it was and `why`, for the log.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments.
+fn page_fault(window: tauri::WebviewWindow, what: String, why: String) {
+    tracing::warn!(
+        window = window.label(),
+        what = kaleo_core::fault::part(&what),
+        why = kaleo_core::fault::reason(&why),
+        "page: a part could not be shown"
+    );
+}
+
+/// What a widget keeps, as a page saved it, and when, in milliseconds since
+/// 1970. The newer of two counts.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SavedWidget {
+    pub key: String,
+    /// None for one that was taken away.
+    pub value: Option<String>,
+    pub at: f64,
+}
+
+/// What widgets keep that is not on the disk yet: it could not be written,
+/// and is tried again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct UnsavedWidgets {
+    pub keys: Vec<String>,
+    /// Because the disk is full.
+    pub full: bool,
+}
+
+impl From<crate::local::saved::Unsaved> for UnsavedWidgets {
+    fn from(unsaved: crate::local::saved::Unsaved) -> Self {
+        Self {
+            keys: unsaved.keys,
+            full: unsaved.full,
+        }
+    }
+}
+
+/// What isn't on the disk yet changed. For the widgets' page.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct WidgetsUnsaved(pub UnsavedWidgets);
+
+/// Keeps a copy of what a widget saved in the page's storage, which can't
+/// say when the disk is full. No value takes it away.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_possible_truncation)] // Milliseconds since 1970.
+fn save_widget(app: AppHandle, key: String, value: Option<String>, at: f64) {
+    crate::local::saved::put(key, value, at as i64, move |unsaved| {
+        if let Err(err) = WidgetsUnsaved(unsaved.into()).emit(&app) {
+            tracing::warn!(%err, "saved: could not tell the page");
+        }
+    });
+}
+
+/// The copies, for the dock's page as it starts.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+async fn saved_widgets() -> Vec<SavedWidget> {
+    tauri::async_runtime::spawn_blocking(crate::local::saved::all)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(key, entry)| SavedWidget {
+            key,
+            value: entry.value,
+            at: entry.at as f64,
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn unsaved_widgets() -> UnsavedWidgets {
+    crate::local::saved::unsaved().into()
 }
 
 /// The widgets' page drew `items`: the window can show.
@@ -7735,6 +7879,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        page_zone,
         glass::read_glass,
         glass::read_frost,
         get_switcher,
@@ -7807,6 +7952,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_remove,
         shelf_clear,
         shelf_drag,
+        page_fault,
+        save_widget,
+        saved_widgets,
+        unsaved_widgets,
         widgets_drawn,
         island_live,
         island_look_drawn,
@@ -8108,6 +8257,7 @@ fn events() -> tauri_specta::Events {
         ClipsChanged,
         TrayIconsChanged,
         WidgetsChanged,
+        WidgetsUnsaved,
         RulerChanged,
         ReferenceChanged,
         ExportsChanged,

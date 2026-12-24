@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AgendaEvent } from "./agenda";
 import {
   dayWord,
+  eventsOf,
   freeAfter,
   islandEvent,
   laterEvents,
@@ -121,5 +122,14 @@ describe("the Island's Next event", () => {
     expect(nextChange(events, at(22, 12))).toBe(at(22, 21, 45));
     expect(nextChange(events, at(22, 21, 50) + 12_000)).toBe(at(22, 21, 51));
     expect(nextChange([birthday], at(22, 12))).toBeNull();
+  });
+});
+
+describe("an event without a title", () => {
+  it("says so in every calendar widget", () => {
+    const one = { startMs: at(7, 9), endMs: at(7, 10), allDay: false };
+    const titles = ["", "   ", "Lunch"].map((title) => ({ ...one, title }));
+    const view = { connected: true, fetchedAtMs: at(7, 8), failed: false, stuck: false, events: titles };
+    expect(eventsOf(view as unknown as Parameters<typeof eventsOf>[0]).map((event) => event.title)).toEqual(["No title", "No title", "Lunch"]);
   });
 });

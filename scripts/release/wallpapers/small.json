@@ -1,8 +1,8 @@
 {
  "zip": {
   "file": "wallpapers-small.zip",
-  "bytes": 967261,
-  "sha256": "cd0836454917817c82013f2d5da97fdb71d303da077d32c9c33d174951654577"
+  "bytes": 935163,
+  "sha256": "ab99a3532eb9f163b73f6fb0b4a4c589f1547b8917183b4d067f0b7317dee8d9"
  },
  "width": 480,
  "height": 270,
@@ -196,21 +196,6 @@
    "file": "minimal-06.jpg",
    "bytes": 4733,
    "sha256": "9e7cfbe29249f1f4b5514fe99c7167f5bd867f68a978e5a6f1cd8488ddfce070"
-  },
-  {
-   "file": "classics-01.jpg",
-   "bytes": 13769,
-   "sha256": "2535422e521fa24bf51a84f081828a76a9bc055fc0b617e0d5e4f0010717a86f"
-  },
-  {
-   "file": "classics-02.jpg",
-   "bytes": 9185,
-   "sha256": "f063b608e987dd393ae61b3e49c24f3acced65875ce6ec60de19978da367273d"
-  },
-  {
-   "file": "classics-03.jpg",
-   "bytes": 8826,
-   "sha256": "d5ef9f0409b629ce5147a53801f5dde0b5788299532ecdd1b098c2c0fb269062"
   },
   {
    "file": "focus-sage-stones.jpg",

@@ -270,14 +270,11 @@ mod here {
     use kaleo_core::search::{Named, best};
     use kaleo_core::win::apps::shell;
     use tracing::{info, warn};
-    use windows::Win32::UI::Shell::{
-        FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music,
-        FOLDERID_Pictures, FOLDERID_Videos,
-    };
+    use windows::Win32::UI::Shell::FOLDERID_Downloads;
 
     use super::{Engine, Entry, Hit, Kind, MOST, SHOWN, files_in, names, page, pages, web};
     use crate::local::com::Com;
-    use crate::local::files::{is_program, known};
+    use crate::local::files::{is_program, known, own_folders};
     use crate::local::launch::{self, App};
 
     /// How long the names stay after the last question, and how old they
@@ -297,20 +294,6 @@ mod here {
         fn folded(&self) -> &str {
             &self.folded
         }
-    }
-
-    fn roots() -> Vec<PathBuf> {
-        [
-            &FOLDERID_Desktop,
-            &FOLDERID_Documents,
-            &FOLDERID_Downloads,
-            &FOLDERID_Pictures,
-            &FOLDERID_Music,
-            &FOLDERID_Videos,
-        ]
-        .into_iter()
-        .filter_map(known)
-        .collect()
     }
 
     /// Apps and settings: these are there at once.
@@ -342,7 +325,7 @@ mod here {
             }
             old => {
                 let first = old.is_none();
-                let names = Arc::new(names(&roots(), MOST));
+                let names = Arc::new(names(&own_folders(), MOST));
                 let ms = now.elapsed().as_millis();
                 info!(names = names.len(), ms, "find: names read");
                 *kept = Some(Kept {
@@ -390,7 +373,7 @@ mod here {
                 let own = path
                     .components()
                     .all(|part| !matches!(part, Component::ParentDir | Component::CurDir))
-                    && roots().iter().any(|root| path.starts_with(root));
+                    && own_folders().iter().any(|root| path.starts_with(root));
                 if !own {
                     return;
                 }

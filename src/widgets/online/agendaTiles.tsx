@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
+import type { AgendaView } from "../../ipc/bindings";
 import { daysApart, isOver, nextEvent, untilWord, wordsFor } from "../agenda";
 import { callOf, countOf, eventsOn, isOn, todayLine, weekAhead } from "./agendaDays";
 import { Fit, Small } from "../../dock/Small";
@@ -42,12 +43,20 @@ const plain = (
     ),
   });
 
+/** Before there is a calendar the four tiles say the same; null once there is one. */
+const without = (frame: TileProps["frame"], icon: IconName, name: string, view: AgendaView | null): ReactNode => {
+  if (view?.linkLeft === "unread") return plain(frame, icon, `${name}, can’t read your calendar link`, "Can’t read calendar", "Can’t read");
+  return view && !view.connected ? plain(frame, icon, `${name}, no calendar yet`, "No calendar yet", "None") : null;
+};
+
 const dayCount = (days: number) => `${String(days)} ${plural(days, "day")}`;
 
 export function TodayTile({ calendar, core, frame, now: fixed }: TileProps) {
   const { view, now, events, time } = useAgenda(core.meetings, calendar, fixed);
   const say = calendarTold(view, now);
-  if (!view?.connected || !view.updatedMs) return plain(frame, "calendar", "Calendar, today", "", "", say);
+  const none = without(frame, "calendar", "Calendar", view);
+  if (none) return none;
+  if (!view?.updatedMs) return plain(frame, "calendar", "Calendar, today", "", "", say);
   const first = eventsOn(events, now).find((event) => !isOver(event, now));
   if (!first) return plain(frame, "calendar", "Calendar, nothing else today", say ? "" : "Nothing else today", "None", say);
   const line = todayLine(first, now, time);
@@ -70,7 +79,9 @@ export function TodayTile({ calendar, core, frame, now: fixed }: TileProps) {
 export function WeekAgendaTile({ calendar, core, frame, now: fixed }: TileProps) {
   const { view, now, events } = useAgenda(core.meetings, calendar, fixed);
   const say = calendarTold(view, now);
-  if (!view?.connected || !view.updatedMs) return plain(frame, "calendar", "Week agenda", "", "", say);
+  const none = without(frame, "calendar", "Week agenda", view);
+  if (none) return none;
+  if (!view?.updatedMs) return plain(frame, "calendar", "Week agenda", "", "", say);
   const count = countOf(weekAhead(events, now));
   const words = `${String(count)} ${plural(count, "event")}`;
   return frame({
@@ -87,9 +98,8 @@ export function WeekAgendaTile({ calendar, core, frame, now: fixed }: TileProps)
 /** Next event (Figma 196:89): "22:15 Release notes", and the day when it isn't today. */
 export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TileProps, "id">) {
   const { view, now, events, time, days } = useAgenda(core.meetings, calendar, fixed);
-  if (view?.linkLeft === "unread")
-    return plain(frame, "calendar-clock", "Next event, can’t read your calendar link", "Can’t read calendar", "Can’t read");
-  if (view && !view.connected) return plain(frame, "calendar-clock", "Next event, no calendar yet", "No calendar", "None");
+  const none = without(frame, "calendar-clock", "Next event", view);
+  if (none) return none;
   const say = calendarTold(view, now);
   if (!view?.updatedMs) return plain(frame, "calendar-clock", "Next event", "", "", say);
   const event = nextEvent(events, now);
@@ -120,7 +130,9 @@ export function NextEventTile({ calendar, core, frame, now: fixed }: Omit<TilePr
 export function JoinTile({ calendar, core, frame, now: fixed }: TileProps) {
   const { view, now, events, days } = useAgenda(core.meetings, calendar, fixed);
   const say = calendarTold(view, now);
-  if (!view?.connected || !view.updatedMs) return plain(frame, "video", "Join meeting", "", "", say);
+  const none = without(frame, "video", "Join meeting", view);
+  if (none) return none;
+  if (!view?.updatedMs) return plain(frame, "video", "Join meeting", "", "", say);
   const call = callOf(events, now);
   const link = call?.link ?? null;
   if (!call || link === null) return plain(frame, "video", "Join meeting, no calls this week", "No calls", "None", say);

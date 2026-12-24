@@ -90,6 +90,13 @@ export const commands = {
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
 	/**
+	 *  Whether the page's clock is in the zone the PC is in. `seen` is what the
+	 *  page has: moments in minutes since 1970, each with how many minutes
+	 *  ahead of UTC the page's clock is then. With `put_right`, a page that is
+	 *  not is put there, and finds itself there a moment later.
+	 */
+	pageZone: (seen: ([number, number])[], putRight: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_zone", { seen, putRight }, options),
+	/**
 	 *  The glass now. A page asks once, as it starts, then follows
 	 *  [`GlassChanged`].
 	 */
@@ -338,7 +345,11 @@ export const commands = {
 	 *  previews are open.
 	 */
 	showTooltip: (key: string, anchor: PxRect, options?: InvokeOptions) => __TAURI_INVOKE<void>("show_tooltip", { key, anchor }, options),
-	/**  The panel open now, for a page that (re)loads. */
+	/**
+	 *  The panel open now, for a page that (re)loads. When it is the popups'
+	 *  page that asks, it can draw a panel from now on: a click on a tile from
+	 *  before then opens its panel (`panel::page_loaded`).
+	 */
 	getPanel: (options?: InvokeOptions) => __TAURI_INVOKE<PanelView_Serialize | null>("get_panel", undefined, options),
 	/**
 	 *  The UI laid panel `seq` out at `width` x `height` DIP: it is sized,
@@ -382,6 +393,16 @@ export const commands = {
 	 *  go, so the UI thread goes on answering. One drag at a time.
 	 */
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
+	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
+	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
+	/**
+	 *  Keeps a copy of what a widget saved in the page's storage, which can't
+	 *  say when the disk is full. No value takes it away.
+	 */
+	saveWidget: (key: string, value: string | null, at: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("save_widget", { key, value, at }, options),
+	/**  The copies, for the dock's page as it starts. */
+	savedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<SavedWidget_Serialize[]>("saved_widgets", undefined, options),
+	unsavedWidgets: (options?: InvokeOptions) => __TAURI_INVOKE<UnsavedWidgets>("unsaved_widgets", undefined, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**
@@ -1137,6 +1158,7 @@ export const events = {
 	wallpapersChanged: makeEvent<WallpapersChanged_Serialize, WallpapersChanged_Deserialize>("wallpapers-changed"),
 	waveChanged: makeEvent<WaveChanged_Serialize, WaveChanged_Deserialize>("wave-changed"),
 	widgetsChanged: makeEvent<WidgetsChanged_Serialize, WidgetsChanged_Deserialize>("widgets-changed"),
+	widgetsUnsaved: makeEvent<WidgetsUnsaved, WidgetsUnsaved>("widgets-unsaved"),
 };
 
 /* Types */
@@ -5027,6 +5049,34 @@ export type RouterView_Serialize = {
 /**  The user measured something. */
 export type RulerChanged = MeasureView;
 
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget = SavedWidget_Serialize | SavedWidget_Deserialize;
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Deserialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value?: string | null,
+	at: number | null,
+};
+
+/**
+ *  What a widget keeps, as a page saved it, and when, in milliseconds since
+ *  1970. The newer of two counts.
+ */
+export type SavedWidget_Serialize = {
+	key: string,
+	/**  None for one that was taken away. */
+	value: string | null,
+	at: number | null,
+};
+
 /**  An app a Scene can turn on with: one in the dock now. */
 export type SceneApp = {
 	key: string,
@@ -5758,6 +5808,9 @@ export type ToastNote = {
 	stays: boolean,
 	/**  Alarms that were missed, for the page to list with their times. */
 	rows: ToastRow[],
+	/**  The user's regional format, for `Intl`, as the clock tile has it. */
+	locale: string,
+	hour12: boolean,
 };
 
 /**  One alarm in a "missed" toast. */
@@ -5818,6 +5871,8 @@ export type TrayView_Deserialize = {
 	wifi?: WifiView | null,
 	sound?: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week?: WeekView,
 	quiet?: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
@@ -5835,12 +5890,24 @@ export type TrayView_Serialize = {
 	wifi: WifiView | null,
 	sound: SoundView | null,
 	clock: ClockView,
+	/**  How the clock's flyout counts weeks. */
+	week: WeekView,
 	quiet: QuietView,
 	/**
 	 *  All four tiles in the user's order; one that is `null` above is
 	 *  skipped where it stands.
 	 */
 	order: TrayTile[],
+};
+
+/**
+ *  What widgets keep that is not on the disk yet: it could not be written,
+ *  and is tried again.
+ */
+export type UnsavedWidgets = {
+	keys: string[],
+	/**  Because the disk is full. */
+	full: boolean,
 };
 
 /**  Updates stand differently now. */
@@ -6255,6 +6322,20 @@ export type WeatherView_Serialize = {
 
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
+/**
+ *  How Windows' region counts weeks, as in [`CalendarView`]: one rule
+ *  wherever a week has a number.
+ */
+export type WeekView = {
+	/**  0 is Monday, 6 is Sunday. */
+	firstDay: number,
+	/**
+	 *  Week 1 holds 1 January (0), is the first full week (1) or the first
+	 *  with four days (2).
+	 */
+	firstWeek: number,
+};
+
 /**  A widget kind, as the UI sees it. */
 export type WidgetKind = "date" | "analogClock" | "weekNumber" | "memory" | "cpu" | "battery" | "keepAwake" | "stopwatch" | "recycleBin" | "nowPlaying" | "focus" | "weather" | "nextEvent" | "timer" | "worldClock" | "calculator" | "unitConverter" | "clock" | "alarm" | "sun" | "timeUntil" | "timeZones" | "trip" | "todos" | "quickNote" | "stickyNote" | "holidays" | "breakReminder" | "water" | "standUp" | "breathing" | "eyeRest" | "jsonFormatter" | "base64" | "uuid" | "colourPicker" | "colourCodes" | "palette" | "contrastChecker" | "brightness" | "warmScreen" | "uptime" | "networkSpeed" | "wifi" | "bluetooth" | "headphoneBattery" | "controllerBattery" | "gpu" | "gpuTemperature" | "diskSpace" | "batteryHealth" | "month" | "quoteOfTheDay" | "wordOfTheDay" | "miniPlayer" | "volume" | "audioOutput" | "sleepTimer" | "recentlyPlayed" | "waveform" | "doNotDisturb" | "githubStreak" | "githubPulls" | "githubChecks" | "githubStars" | "liveTimer" | "bitrate" | "droppedFrames" | "recording" | "hourlyForecast" | "fiveDayForecast" | "uvIndex" | "wind" | "exchangeRates" | "currencyConverter" | "headlines" | "rssFeed" | "readLater" | "calendarToday" | "weekAgenda" | "joinMeeting" | "onThisDay" | "latency" | "buildStatus" | "vercelDeploys" | "netlifyDeploys" | "sessionTimer" | "gameLibrary" | "downloadQueue" | "downloads" | "screenshots" | "screenshot" | "pinnedFiles" | "recentFiles" | "quickLauncher" | "search" | "commands" | "screenTime" | "gitBranch" | "devServers" | "portMonitor" | "claudeCode" | "clipboardHistory" | "dockerContainers" | "ruler" | "referenceImage" | "exportProgress" | "micLevel" | "notifications" | "fileShelf";
 
@@ -6316,6 +6397,9 @@ export type WidgetsChanged_Deserialize = WidgetsView_Deserialize;
  *  or the regional format did.
  */
 export type WidgetsChanged_Serialize = WidgetsView_Serialize;
+
+/**  What isn't on the disk yet changed. For the widgets' page. */
+export type WidgetsUnsaved = UnsavedWidgets;
 
 /**  The desktop's widgets, back to front, and the calendar they count with. */
 export type WidgetsView = WidgetsView_Serialize | WidgetsView_Deserialize;

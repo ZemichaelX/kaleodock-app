@@ -60,7 +60,7 @@ const READY: &str = "ready/update.json";
 const HELD: Duration = Duration::from_secs(10);
 /// The same for the notes nothing waits for.
 const A_MOMENT: Duration = Duration::from_millis(250);
-/// Not `kaleo-dock.exe`: the installer ends every program of that name.
+/// Not `kaleo-dock.exe`: the installer ends every one of this account.
 const GUARD_EXE: &str = "kaleo-update-guard.exe";
 const DOCK_EXE: &str = "kaleo-dock.exe";
 /// The installer writes this next to the programs.

@@ -16,6 +16,7 @@ import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
 import type { WeatherCore } from "../widgets/WeatherWidget";
 import type { LocalCore } from "../widgets/local/core";
 import type { CommandCore } from "../widgets/local/commands";
+import type { SavedCore, Unsaved } from "../widgets/local/saved";
 import type { OnlineCore } from "../widgets/online/core";
 import { tauriOnlineCore } from "../widgets/online/tauri";
 import type { AgendaCore } from "../widgets/NextEventWidget";
@@ -488,6 +489,7 @@ export const tauriSolid: SolidSource = {
 /** The PC's clock and its time zone, for every page. */
 export const tauriZone: ZoneSource = {
   onTimeSet: (listener) => events.timeSet.listen(listener),
+  isRight: (seen, putRight) => commands.pageZone(seen, putRight),
 };
 
 /** The user's glass, for every page. */
@@ -747,10 +749,24 @@ export const tauriControlCore: ControlCore = {
   openSettings: (tile) => commands.openSettingsTile(tile),
 };
 
+/** For the log: this part of a page couldn't be drawn. */
+export const tauriFault = (what: string, why: string): void => {
+  void commands.pageFault(what, why);
+};
+
+/** The core's copies of what widgets keep (src/widgets/local/saved.ts). */
+export const tauriSaved: SavedCore = {
+  saveWidget: (key, value, at) => commands.saveWidget(key, value, at),
+  savedWidgets: async () => (await commands.savedWidgets()).map(({ key, value, at }) => ({ key, value, at: at ?? 0 })),
+};
+
 /** What the desktop widgets' page asks of the core. */
 export interface WidgetsCore {
   getWidgets: () => Promise<WidgetsView | null>;
   onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;
+  /** What widgets keep that couldn't be written to the disk yet. */
+  getUnsaved: () => Promise<Unsaved | null>;
+  onUnsaved: (listener: (unsaved: Unsaved | null) => void) => Promise<() => void>;
   /** The widgets are painted: the window shows. */
   drawn: () => Promise<void>;
   /** A drag began or ended: the window's clip comes off or goes back. */
@@ -825,6 +841,11 @@ export const tauriWidgetsCore: WidgetsCore = {
     events.widgetsChanged.listen((event) => {
       listener(event.payload);
     }),
+  getUnsaved: () => commands.unsavedWidgets(),
+  onUnsaved: (listener) =>
+    events.widgetsUnsaved.listen((event) => {
+      listener(event.payload);
+    }),
   drawn: () => commands.widgetsDrawn(),
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
@@ -883,6 +904,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     setMuted: (muted) => {
       void commands.setMuted(muted);
     },
+    apps: startApps,
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),

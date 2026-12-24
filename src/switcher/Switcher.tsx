@@ -73,7 +73,7 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
               className="switcher-card"
               role="option"
               aria-selected={at === selected}
-              aria-label={`${window.title}, ${window.app}`}
+              aria-label={window.title === window.app ? window.title : `${window.title}, ${window.app}`}
             >
               <div className="switcher-card-head">
                 {window.icon ? (
