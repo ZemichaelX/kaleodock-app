@@ -25,6 +25,7 @@ pub mod diagnostics;
 pub mod end_task;
 pub mod feedback;
 pub mod flyout;
+pub mod found;
 pub mod glass;
 pub mod hang;
 pub mod ical;

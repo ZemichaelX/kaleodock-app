@@ -96,8 +96,9 @@ pub struct ObsStatus {
     pub format: Option<String>,
     /// The letter of the disk recordings go to.
     pub disk: Option<String>,
-    /// The longest stream so far, this one included; 0 before the first.
-    pub longest_ms: f64,
+    /// The longest stream so far, this one included; 0 before the first,
+    /// none when its file can't be read.
+    pub longest_ms: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -187,7 +188,7 @@ impl From<Status> for ObsStatus {
             encoder,
             format,
             disk: disk.map(String::from),
-            longest_ms: ms(status.longest_ms),
+            longest_ms: status.longest_ms.map(ms),
         }
     }
 }
@@ -276,7 +277,7 @@ mod dock {
     use kaleo_core::online::obs_follow::Shelf;
     use kaleo_core::online::obs_service::Obs;
     use kaleo_core::online::windows::{CredentialManager, disk_size};
-    use taskbar_guard::{atomic, paths};
+    use taskbar_guard::paths;
     use tauri::AppHandle;
     use tauri_specta::Event;
     use tracing::warn;
@@ -296,15 +297,12 @@ mod dock {
     struct File;
 
     impl Shelf for File {
-        fn read(&self) -> Option<String> {
-            std::fs::read_to_string(paths::data_dir().join("streams.json")).ok()
+        fn file(&self) -> std::path::PathBuf {
+            paths::data_dir().join("streams.json")
         }
 
-        fn write(&self, text: &str) {
-            let file = paths::data_dir().join("streams.json");
-            if let Err(err) = atomic::write(&file, text.as_bytes()) {
-                warn!(%err, "online: the longest stream wasn't kept");
-            }
+        fn trouble(&self, err: &std::io::Error) {
+            warn!(%err, "online: the longest stream's file is held, damaged or not written");
         }
     }
 

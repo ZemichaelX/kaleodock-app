@@ -7,13 +7,18 @@
 //! in between. Only while OBS is closed does it knock, once a minute: a
 //! stream that is found going brings its own length, so none is cut short.
 
+use std::io;
+use std::path::PathBuf;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use taskbar_guard::atomic;
 
 use super::obs::{Line, Link, Trouble, Turn};
 use super::obs_service::Obs;
+use crate::found::{self, Found};
+use crate::patient::patiently;
 
 /// How long after OBS wasn't there it is tried again.
 const AGAIN: Duration = Duration::from_mins(1);
@@ -21,8 +26,10 @@ const MINUTE: i64 = 60_000;
 
 /// Where the longest stream is kept: a file in the app's folder.
 pub trait Shelf: Send + Sync {
-    fn read(&self) -> Option<String>;
-    fn write(&self, text: &str);
+    fn file(&self) -> PathBuf;
+
+    /// Tells the log that the file couldn't be read or written.
+    fn trouble(&self, _err: &io::Error) {}
 }
 
 #[derive(Serialize, Deserialize)]
@@ -34,7 +41,36 @@ struct Kept {
 /// The longest stream so far.
 pub(super) struct Longest {
     shelf: &'static dyn Shelf,
-    ms: Mutex<Option<i64>>,
+    ms: Mutex<Option<Read>>,
+}
+
+/// What was in the file, and the streams since.
+struct Read {
+    ms: i64,
+    /// Another program held the file: what the user had isn't known, and
+    /// nothing is written over it in this run.
+    unread: bool,
+}
+
+impl Read {
+    /// Can take three seconds while another program holds the file.
+    fn new(shelf: &dyn Shelf) -> Self {
+        let path = shelf.file();
+        let parse = |bytes: &[u8]| serde_json::from_slice::<Kept>(bytes).ok();
+        let (ms, held) = match found::look_at_start(&path, parse) {
+            Found::Whole(kept) => (kept.longest_ms.max(0), None),
+            Found::Missing => (0, None),
+            Found::Held(err) => (0, Some(err)),
+            Found::Damaged => (0, found::set_aside(&path).err()),
+        };
+        if let Some(err) = &held {
+            shelf.trouble(err);
+        }
+        Self {
+            ms,
+            unread: held.is_some(),
+        }
+    }
 }
 
 impl Longest {
@@ -45,18 +81,14 @@ impl Longest {
         }
     }
 
-    fn with<T>(&self, work: impl FnOnce(&mut i64) -> T) -> T {
-        let mut ms = self.ms.lock().unwrap_or_else(PoisonError::into_inner);
-        work(ms.get_or_insert_with(|| {
-            self.shelf
-                .read()
-                .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
-                .map_or(0, |kept| kept.longest_ms.max(0))
-        }))
+    fn with<T>(&self, work: impl FnOnce(&mut Read) -> T) -> T {
+        let mut read = self.ms.lock().unwrap_or_else(PoisonError::into_inner);
+        work(read.get_or_insert_with(|| Read::new(self.shelf)))
     }
 
-    pub(super) fn ms(&self) -> i64 {
-        self.with(|ms| *ms)
+    /// None when the file can't be read.
+    pub(super) fn ms(&self) -> Option<i64> {
+        self.with(|read| (!read.unread).then_some(read.ms))
     }
 
     /// A stream that goes on, seen at `length`: kept once a minute.
@@ -70,12 +102,17 @@ impl Longest {
     }
 
     fn keep_if(&self, length: i64, longer: impl FnOnce(i64) -> bool) {
-        self.with(|ms| {
-            if longer(*ms) {
-                *ms = length;
-                if let Ok(text) = serde_json::to_string(&Kept { longest_ms: length }) {
-                    self.shelf.write(&text);
-                }
+        self.with(|read| {
+            if read.unread || !longer(read.ms) {
+                return;
+            }
+            read.ms = length;
+            let Ok(text) = serde_json::to_vec(&Kept { longest_ms: length }) else {
+                return;
+            };
+            let file = self.shelf.file();
+            if let Err(err) = patiently(|| atomic::write(&file, &text)) {
+                self.shelf.trouble(&err);
             }
         });
     }

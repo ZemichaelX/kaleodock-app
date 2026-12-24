@@ -1369,6 +1369,9 @@ Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
 with its own `data-tone`. The Scene goes on the root element: every page
 follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+Each accent reads differently over a wallpaper, so a switch also makes the
+dock and the widgets look again whether their texts can be read
+(`glass::scene_on`).
 
 ## Scenes
 

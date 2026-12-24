@@ -72,6 +72,7 @@ import { usePicks } from "./usePicks";
 import { AppIcon } from "./AppIcon";
 import { commandOf, commandStore, useCommands } from "./commands";
 import { launchStore, shownApps, useApps } from "./launcher";
+import { CANT_READ, CANT_READ_LABEL, useUnread } from "./unread";
 import { hoursText, todayTimes, useUsage } from "./usage";
 import { countText as tokenText, useClaude } from "./claude";
 import { apartText, repoStore, useRepo } from "./git";
@@ -657,6 +658,8 @@ function SleepTile({ core, frame, now: fixedNow }: TileProps) {
 
 function PlayedTile({ core, frame, now: fixedNow }: TileProps) {
   const { played, now } = usePlayed(core, undefined, fixedNow);
+  const unread = useUnread(core, "played", played);
+  if (unread) return frame({ label: `Recently played, ${CANT_READ_LABEL}`, children: <Shown icon="rotate-left" figure={CANT_READ} /> });
   const last = played?.tracks[0];
   return frame({
     label: last ? `Recently played, ${last.title}, ${last.artist}, ${agoText(last.at, now)}` : "Recently played, nothing yet",
@@ -750,11 +753,12 @@ function SessionTile({ core, frame, now: fixedNow }: TileProps) {
 function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const { games, now } = useGames(core, undefined, fixedNow);
   const [starting, start] = useStart(core, games?.playing ?? null);
+  const unread = useUnread(core, "games", games);
   const game = games?.games.find(({ id }) => id === games.playing) ?? games?.games[0];
   // A wide picture says nothing this small: Steam's own icon stands in.
   const art = useArt(core, game?.store === "steam" ? "steam" : game?.id);
   if (!games || !game) return frame({ label: "Game library, no games found", children: <Shown icon="gamepad" figure="No games" /> });
-  const words = gameWords(calendar.locale, games, game, now, starting === game.id);
+  const words = gameWords(calendar.locale, games, game, now, starting === game.id, unread);
   return frame({
     label: `${games.playing === game.id ? "Go to" : "Play"} ${game.name}. ${words}`,
     ...(!game.installing && {
@@ -828,7 +832,10 @@ function ShotsTile({ calendar, core, frame, now: fixedNow, copies }: TileProps &
 }
 
 function PinnedTile({ core, frame }: TileProps) {
-  const count = useFiles(core, "pinned", undefined)?.files.length ?? 0;
+  const files = useFiles(core, "pinned", undefined);
+  const unread = useUnread(core, "pins", files);
+  if (unread) return frame({ label: `Pinned files, ${CANT_READ_LABEL}`, children: <Shown icon="pin" figure={CANT_READ} /> });
+  const count = files?.files.length ?? 0;
   const figure = count === 1 ? "1 file" : `${String(count)} files`;
   return frame({ label: `Pinned files, ${figure}`, children: <Shown icon="pin" figure={figure} /> });
 }
@@ -939,6 +946,8 @@ function CommandsTile({ id, core, frame }: TileProps) {
 
 function ScreenTimeTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const { usage, now } = useUsage(core, undefined, fixedNow);
+  const unread = useUnread(core, "usage", usage);
+  if (unread) return frame({ label: `Screen time, ${CANT_READ_LABEL}`, children: <Shown icon="monitor" figure={CANT_READ} /> });
   const total = usage ? todayTimes(usage, now, calendar.locale, (ms) => timeText(calendar, ms), "short").total : 0;
   const figure = hoursText(total);
   return frame({ label: `Screen time today, ${figure}`, children: <Shown icon="monitor" figure={figure} /> });
@@ -1056,6 +1065,8 @@ function RulerTile({ core, frame }: TileProps) {
 
 function ReferenceTile({ core, frame }: TileProps) {
   const reference = useHeard(core.reference, undefined);
+  const unread = useUnread(core, "reference", reference);
+  if (unread) return frame({ label: `Reference image, ${CANT_READ_LABEL}`, children: <Shown icon="image" figure={CANT_READ} /> });
   const name = reference?.name;
   if (!reference || !name) return frame({ label: "Reference image, none picked", children: <Shown icon="image" figure="No image" /> });
   return frame({
@@ -1074,9 +1085,12 @@ function ReferenceTile({ core, frame }: TileProps) {
 
 /** Figma's Size=Dock: a live dot while it is written, else an icon. */
 function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
-  const all = useExports(core, undefined) ?? [];
+  const read = useExports(core, undefined);
+  const unread = useUnread(core, "exports", read);
+  const all = read ?? [];
   const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
   const { now: one, more, today } = standing(all, now);
+  if (unread) return frame({ label: `Export progress, ${CANT_READ_LABEL}`, children: <Shown icon="upload" figure={CANT_READ} /> });
   if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} /> });
   const size = sizeText(calendar.locale, one.bytes);
   if (one.state === "done") {

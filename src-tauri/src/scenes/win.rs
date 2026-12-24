@@ -61,6 +61,7 @@ pub(super) fn with<T>(work: impl FnOnce(&mut Now) -> T) -> T {
 /// The saved Scenes, read at start.
 pub fn configure(scenes: &ScenesSettings) {
     with(|now| now.scenes = scenes.clone());
+    crate::glass::scene_on(scenes.on);
 }
 
 /// The Scene that is on; `None` for the Desktop.
@@ -346,10 +347,13 @@ fn stay(who: Who, err: &WriteError) {
 fn show(settings: &Settings) {
     crate::apps::set_pins(settings.scenes.on, settings.apps.pinned.clone());
     let widgets = crate::widgets::FromFile::new(settings);
+    let scene = settings.scenes.on;
     if let Some(app) = APP.get() {
         let shown = app.run_on_main_thread(move || {
             // One open now is for an app or a widget that may be gone.
             crate::menu::close_now();
+            // First: the dock and the widgets look at it as they come.
+            crate::glass::scene_on(scene);
             crate::widgets::show_scene(widgets);
         });
         if let Err(err) = shown {
