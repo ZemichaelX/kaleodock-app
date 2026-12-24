@@ -137,6 +137,9 @@ pub struct Scenario {
 /// Kaleo's own change.
 pub const QUIET_AUTO_ON: &str = "Local\\KaleoBench.QuietAuto.On";
 pub const QUIET_AUTO_OFF: &str = "Local\\KaleoBench.QuietAuto.Off";
+/// And the one for "Keep it on" in a Smart moment's toast: Do Not Disturb
+/// on, as the user's own wish, by the call the toast's button makes.
+pub const QUIET_KEEP: &str = "Local\\KaleoBench.QuietKeep";
 /// The named event `toast-cue` waits on: post one of Kaleo's own
 /// notifications.
 pub const TOAST_CUE: &str = "Local\\KaleoBench.Toast";
@@ -446,9 +449,10 @@ fn start_quiet_cues() {
     let events = match (
         NamedEvent::create(QUIET_AUTO_ON),
         NamedEvent::create(QUIET_AUTO_OFF),
+        NamedEvent::create(QUIET_KEEP),
     ) {
-        (Ok(on), Ok(off)) => [on, off],
-        (Err(err), _) | (_, Err(err)) => {
+        (Ok(on), Ok(off), Ok(keep)) => [on, off, keep],
+        (Err(err), _, _) | (_, Err(err), _) | (_, _, Err(err)) => {
             warn!(%err, "bench: no Do Not Disturb cues");
             return;
         }
@@ -457,7 +461,12 @@ fn start_quiet_cues() {
         .name("bench-quiet".into())
         .spawn(move || {
             info!("bench: waiting for Do Not Disturb cues");
-            while let Some(index) = wait_any(&[&events[0], &events[1]]) {
+            while let Some(index) = wait_any(&[&events[0], &events[1], &events[2]]) {
+                if index == 2 {
+                    info!("bench: the user keeps Do Not Disturb on");
+                    crate::tray::set_quiet(true);
+                    continue;
+                }
                 let on = index == 0;
                 info!(on, "bench: Kaleo switches Do Not Disturb on its own");
                 crate::tray::set_quiet_auto(on);

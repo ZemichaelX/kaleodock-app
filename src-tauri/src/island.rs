@@ -196,7 +196,9 @@ pub fn start(app: &AppHandle) {
         Found::Damaged => {
             warn!("island: island.json is damaged; kept aside when the next choice is saved");
         }
-        Found::Missing | Found::Read => {}
+        // Only a file read value by value is ever partly understood; the
+        // Island's is read whole.
+        Found::Missing | Found::Read | Found::Partly => {}
     }
     *choices_lock() = Some(Saved { kept, choices });
     // The calendar is read for the Island only while its Next event is
