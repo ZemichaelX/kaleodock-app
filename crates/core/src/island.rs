@@ -400,6 +400,16 @@ pub fn due(dock_said_fullscreen: bool, filled: impl FnOnce() -> bool) -> Due {
     }
 }
 
+/// Whether an app has the screen the Island or a toast is on, for their
+/// own look (KD-211, round 2B). `window_fills` is the look at the windows
+/// of that screen. `windows_word` is Windows' own answer, which is for
+/// the whole PC: with several screens a full-screen film on another one
+/// would keep them away from this one, so it only counts with one screen.
+#[must_use]
+pub const fn screen_taken(screens: u32, windows_word: bool, window_fills: bool) -> bool {
+    window_fills || (screens <= 1 && windows_word)
+}
+
 /// How long after look number `looks` (from 0) the next one comes. The
 /// first comes soon: Windows' own word can lag a moment behind an app
 /// that has just gone, and the Island is to be back within a second.
@@ -891,6 +901,21 @@ mod tests {
             height: i32::MAX,
         }];
         assert!(on_screen(&wild, 720, 16, 480, 160).is_empty());
+    }
+
+    #[test]
+    fn windows_own_word_counts_with_one_screen_only() {
+        // One screen: the window's look, or Windows' word.
+        assert!(screen_taken(1, false, true));
+        assert!(screen_taken(1, true, false));
+        assert!(!screen_taken(1, false, false));
+        // Several: a film on another screen is Windows' word for the
+        // whole PC, and doesn't keep the Island from this one.
+        assert!(!screen_taken(2, true, false));
+        assert!(screen_taken(2, true, true));
+        assert!(screen_taken(3, false, true));
+        // No screen counted (the call failed): as one.
+        assert!(screen_taken(0, true, false));
     }
 
     #[test]

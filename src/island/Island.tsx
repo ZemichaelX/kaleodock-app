@@ -14,7 +14,7 @@ import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { CLOSE } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
-import { useListened, type NowPlayingCore } from "../widgets/NowPlayingWidget";
+import { useListened, type NowPlayingCore } from "../widgets/nowPlaying";
 import {
   ChargingHover,
   EventHover,

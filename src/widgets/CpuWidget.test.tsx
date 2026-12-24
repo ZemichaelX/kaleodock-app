@@ -1,7 +1,8 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CpuView } from "../ipc/bindings";
-import { CpuWidget, HISTORY, sparkline } from "./CpuWidget";
+import { CpuWidget } from "./CpuWidget";
+import { HISTORY, sparkline } from "./sparkline";
 import { READ_EVERY } from "./useReading";
 
 // The Figma frames' reading: 24% on 8 cores at 3.6 GHz, the busiest core 4
