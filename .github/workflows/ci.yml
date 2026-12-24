@@ -620,7 +620,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stall: [start, quit, uninstall, switch]
+        stall: [start, quit, uninstall, switch, away]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4

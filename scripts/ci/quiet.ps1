@@ -18,7 +18,7 @@ param(
     [Parameter(Mandatory)] [string]$BenchDir,
     # One "Windows stalls" case, each on a fresh runner (see below); none
     # runs the exit cases and Warm screen.
-    [ValidateSet('', 'start', 'quit', 'uninstall', 'switch')] [string]$Stall = ''
+    [ValidateSet('', 'start', 'quit', 'uninstall', 'switch', 'away')] [string]$Stall = ''
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -692,6 +692,57 @@ if ($Stall -eq 'switch') {
         Write-Host "  journal: $(Get-QuietJournal)"
         (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'quiet: ' } | Select-Object -Last 8 | ForEach-Object { Write-Host "  log | $("$_".Trim())" }
         Stop-Dock $run.Exe $run.Process
+    }
+}
+
+if ($Stall -eq 'away') {
+    # KD-200: Windows' Do Not Disturb isn't there at the start, as after a
+    # slow sign-in, so quiet is Kaleo Dock's own. What is switched then is
+    # sent to Windows once it is there, as whoever switched it: it used to
+    # be read as off and was lost. With nothing switched, Windows' own state
+    # counts.
+    $cases = @(
+        @{ Name = 'the user''s on is sent and stays after Quit'; Windows = $Off; Switch = { Send-QuietKeep }; By = 'manual'; Then = $Priority; After = $Priority }
+        @{ Name = 'Kaleo''s own on is sent and is put back at Quit'; Windows = $Off; Switch = { Send-QuietCue $true }; By = 'auto'; Then = $Priority; After = $Off }
+        @{ Name = 'Kaleo''s own on, and Windows had it on: the user''s, and it stays'; Windows = $Priority; Switch = { Send-QuietCue $true }; By = $null; Then = $Priority; After = $Priority }
+        @{ Name = 'nothing switched: on in Windows shows as on'; Windows = $Priority; Switch = $null; By = $null; Then = $Priority; After = $Priority }
+    )
+    foreach ($case in $cases) {
+        Record "Do Not Disturb out of reach at the start: $($case.Name)" {
+            Set-Content -Path $script:StallFile -Value 0 -NoNewline
+            [KaleoCi.Quiet]::Set($case.Windows)
+            Set-Content -Path $script:StallFile -Value 'away' -NoNewline
+            $at = Get-LogLength
+            $run = Start-Dock $script:BenchDock $script:AutoCue
+            Wait-Until -TimeoutMs 30000 -What 'the start without Windows' -Condition { (Read-LogSince $at) -match 'quiet: ready windows=false' } | Out-Null
+            $since = Get-LogLength
+            if ($case.Switch) {
+                & $case.Switch
+                Wait-Until -TimeoutMs 5000 -What 'Kaleo-only quiet on' -Condition { (Read-LogSince $since) -match 'quiet: Kaleo-only quiet switched on=true' } | Out-Null
+                Assert ([KaleoCi.Quiet]::Get() -eq $case.Windows) 'nothing reaches Windows meanwhile'
+            }
+            # Windows is there: the next try finds it, the Control Center's
+            # at the latest.
+            Set-Content -Path $script:StallFile -Value 0 -NoNewline
+            Open-ControlCenter
+            Wait-Until -TimeoutMs 30000 -What 'Windows reached' -Condition { (Read-LogSince $since) -match "quiet: Windows' Do Not Disturb reached" } | Out-Null
+            Wait-Until -TimeoutMs 30000 -What 'the tile on' -Condition { (Get-QuietTileState) -eq 'on' } | Out-Null
+            Close-Panel
+            Assert ([KaleoCi.Quiet]::Get() -eq $case.Then) "Windows should have $($case.Then) (has $([KaleoCi.Quiet]::Get()))"
+            $log = Read-LogSince $since
+            $sent = [regex]::Match($log, 'switched while Windows was out of reach; sent now on=true origin=(\w+)')
+            if ($case.By) {
+                Assert ($sent.Success -and $sent.Groups[1].Value -eq $case.By) "it should be sent as $($case.By) (log: '$($sent.Value)')"
+                Assert ((Get-QuietOrigin) -eq $case.By) "the journal should say $($case.By) (says $(Get-QuietOrigin))"
+            } else {
+                Assert (-not $sent.Success) 'nothing should be sent'
+            }
+            if ($case.Switch) {
+                Assert ($log -notmatch 'tray: Do Not Disturb changed on=false') 'nobody should hear off in between'
+            }
+            Stop-Dock $script:BenchDock $run.Process
+            Wait-Quiet "$($case.After) after Quit" 10000 { [KaleoCi.Quiet]::Get() -eq $case.After }
+        }
     }
 }
 
