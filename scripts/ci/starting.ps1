@@ -14,6 +14,7 @@ param(
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+. $PSScriptRoot/FullWindow.ps1
 Add-Type -AssemblyName System.Drawing
 # Reads the card in its picture: the box of its own paper, and in it how
 # many pixels are ink and how many pure white. In C#, as PowerShell takes
@@ -266,6 +267,31 @@ try {
         Wait-Until -TimeoutMs 10000 -What 'the second copy ended' -Condition { $seen.Second.HasExited } | Out-Null
         Assert (@(Get-Process -Name 'kaleo-dock-bench').Count -eq 1) 'more than one dock runs'
         Stop-Dock $program $seen.Process
+    }
+
+    # KD-211: with a game in front the card would come over it.
+    Test-Case 'Behind a full-screen app a slow start shows no card' {
+        $full = Start-FullWindow
+        try {
+            $script:offset = Get-LogLength
+            $env:KALEO_BENCH = $slow
+            $process = Start-Process -FilePath $program -PassThru
+            $null = $process.Handle
+            $shown = $false
+            while (([DateTime]::Now - $process.StartTime).TotalMilliseconds -lt 5000) {
+                if (Test-CardShown) { $shown = $true }
+                Start-Sleep -Milliseconds 20
+            }
+            Assert (Test-FullWindowInFront $full) 'the full-screen window lost the screen: nothing was judged'
+            Assert (-not $shown) 'the card came over the full-screen app'
+            # It was slow enough for one, and this is why there was none.
+            Assert ((Read-LogSince $script:offset) -match 'starting: slow, and a full-screen app is in front') 'the log should say why there was no card'
+        } finally {
+            Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue
+            Stop-FullWindow $full
+        }
+        Wait-Until -TimeoutMs 20000 -What 'the dock' -Condition { -not (Test-TaskbarVisible) } | Out-Null
+        Stop-Dock $program $process
     }
 
     Test-Case 'A quick start says nothing' {
