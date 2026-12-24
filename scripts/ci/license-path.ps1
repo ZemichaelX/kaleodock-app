@@ -258,7 +258,9 @@ Invoke-Case '3c. The same with every spot taken: the window says so, the key sta
     Write-State 'token=1728000', "checked=$(25 * 3600)"
     Start-Site 'full'
     Start-Bench
-    Wait-Dock 30 'the dock started, licensed'
+    # Its daily check is due, and here the refusal can come before the dock
+    # has drawn once: then the dock was never on screen, only licensed.
+    Wait-Log 'license: active on this PC' 30 'the start, licensed'
     Wait-Log 'other PCs have every spot' 60 'the refusal'
     Assert-WindowSays 'Your key is on 3 other PCs'
     Assert-WindowSays 'Try again'
