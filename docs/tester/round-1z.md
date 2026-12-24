@@ -48,7 +48,7 @@ Short version:
 - **Cause, known:** The tool only knows orders that reached the database, not what Paddle sold. The build checks that the secret exists, not that it's right, and the test purchase that would show it is optional in step 10.
 - **Way around:** Paddle's notification log shows the 401s.
 
-**KD-202 | S2 | app, docs | `docs/launch-day-app.md` doesn't exist**
+**KD-212 | S2 | app, docs | `docs/launch-day-app.md` doesn't exist**
 - **Steps:** Follow the pointers to it from PR 254 (its stop messages, its check script and `docs/updates.md`).
 - **Expected:** The owner's list for the app.
 - **Actual:** It is on no branch and in no PR of either repo. The parts are spread over `updates.md` and `code-signing.md`:
@@ -115,7 +115,7 @@ Short version:
 | Paddle API key | No, make a new one | A real purchase only | KD-188, KD-195 |
 | Vercel values | No, saved as Sensitive | The build names missing ones, not wrong ones | KD-189, KD-197 |
 | Wallpaper pack | Yes | The release build checks size and hash | none found |
-| Installer | Yes | It downloads in a private window | KD-197, KD-202 |
+| Installer | Yes | It downloads in a private window | KD-197, KD-212 |
 | LAUNCH_AT | It's a date | The site shows $6.99, but not when that ends | KD-209 |
 | Launch PR | Undo with Instant Rollback | Step 10's checks | KD-209 |
 
