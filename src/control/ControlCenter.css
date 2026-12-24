@@ -222,7 +222,6 @@
   flex: none;
   width: 1px;
   height: 28px;
-  margin-left: 10px;
   background: var(--kd-line-divider);
 }
 
@@ -280,8 +279,9 @@
 
 /* Slider (Figma 882:43088): a 4 px track of fill/track, the part up to the
    value in accent/tile (ink/tertiary while muted), an 18 px knob of
-   control/knob at 72% with a 1 px line/divider ring. The 32 px box is what
-   the pointer hits. */
+   control/knob with a 1 px line/divider ring. The knob is solid, so the
+   track doesn't show through it (KD-229; Figma had it at 72%, and follows
+   the app here). The 32 px box is what the pointer hits. */
 .cc-slider {
   --level: 0.5;
 
@@ -333,7 +333,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--kd-control-knob) 72%, transparent);
+  background: var(--kd-control-knob);
   box-shadow:
     0 0 0 1px var(--kd-line-divider),
     0 1px 3px color-mix(in srgb, var(--kd-ink-primary) 18%, transparent);

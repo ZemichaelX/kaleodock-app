@@ -202,6 +202,8 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
   const outputs = control?.outputs ?? [];
   const labels = outputLabels(outputs);
   const battery = tray.battery;
+  // As the Island and the bell: a bell while off, crossed out while on (KD-278).
+  const quietGlyph: IconName = tray.quiet.on ? "bell-off" : "bell";
   const wifi = tray.wifi;
   const warm = control?.warmScreen ?? false;
   // Wi-Fi's own bars while it is in use; the full drawing while it is on
@@ -258,7 +260,7 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         <Tile glyph="plane" name="Airplane mode" detail={null} opens onClick={settings("airplaneMode")} />
         {tray.quiet.windows || tray.quiet.pending ? (
           <Tile
-            glyph="bell-off"
+            glyph={quietGlyph}
             name="Do not disturb"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
@@ -268,9 +270,10 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         ) : (
           // Windows' own switch can't be reached on this PC: Kaleo keeps
           // its own alerts quiet, and Windows' setting is one click away.
+          // "Kaleo quiet": the long name was cut beside the link (KD-231).
           <Tile
-            glyph="bell-off"
-            name="Kaleo Dock quiet"
+            glyph={quietGlyph}
+            name="Kaleo quiet"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
             onClick={() => void core.setQuiet(!tray.quiet.on)}
