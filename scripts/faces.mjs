@@ -1,7 +1,7 @@
 // What the checks of the app's looks share: the faces the tests draw, and a
 // browser to draw them again in (readable.mjs, orders.mjs).
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
 
@@ -48,14 +48,19 @@ export async function drawn(folder) {
   const out = mkdtempSync(join(folder, "states-"));
   const told = join(folder, "tests.json");
   const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "json", "--outputFile", told];
+  // The second drawing must not read the first one's.
+  rmSync(told, { force: true });
   try {
     // In one time zone, so a time is as wide on every computer.
     await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26, timeout: TESTS * 1000, killSignal: "SIGKILL" });
-  } catch ({ stdout, stderr, message, killed }) {
+  } catch ({ stdout, stderr, message, killed, code, signal }) {
     // Their end only: an error of many lines is cut off in CI's log.
     const said = ([stdout, stderr].filter(Boolean).join("\n") || message).slice(-MOST);
     if (killed) throw new Error(`the widgets' tests didn't end in ${TESTS} s, so their faces aren't here:\n${said}`);
-    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${failed(told) || said}`);
+    // A process that is killed, as for want of memory, leaves no report.
+    const how = `(code ${String(code)}, signal ${String(signal)})`;
+    const why = existsSync(told) ? failed(told) || `no test failed, but their run did ${how}:\n${said}` : `the tests ended without a report ${how}:\n${said}`;
+    throw new Error(`the widgets' tests didn't all pass, so their faces aren't all here:\n${why}`);
   }
   return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
 }
