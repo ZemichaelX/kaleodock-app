@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent } from "react";
 import type { NowPlayingView, WidgetSize } from "../../ipc/bindings";
-import { clock, positionAt } from "../NowPlayingWidget";
+import { clock, positionAt } from "../nowPlaying";
 import type { Level, LocalCore } from "./core";
 import { Glyph } from "./Glyph";
 import { OpenApp } from "./OpenAppButton";
@@ -145,7 +145,7 @@ export function MiniPlayerWidget({ size, core, playing: fixed, level: fixedLevel
         <span className="kl-song">
           <Cover view={view} px={44} />
           <span className="kl-stack">
-            <span className="kd-w-title kl-two-lines">{title}</span>
+            <span className="kd-w-title kl-two-lines" dir="auto">{title}</span>
             {view ? <span className="kd-w-caption kl-cut">{by}</span> : null}
           </span>
         </span>

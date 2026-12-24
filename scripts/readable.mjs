@@ -12,8 +12,8 @@
 //                                       line's box can fall one 4 px cell over.
 //
 // Without --write it also fails if a face isn't drawn alike on every page of
-// the app as it is built (orders.mjs), or can't be made out in Windows' high
-// contrast (forced.mjs).
+// the app as it is built (orders.mjs), can't be made out in Windows' high
+// contrast (forced.mjs), or isn't laid out as the others are (layout.mjs).
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
@@ -23,8 +23,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
-import { browser, drawn } from "./faces.mjs";
+import { browser, drawn, say } from "./faces.mjs";
 import { hidden } from "./forced.mjs";
+import { crooked } from "./layout.mjs";
 import { unalike } from "./orders.mjs";
 
 const FILE = "crates/core/src/glass/texts.rs";
@@ -283,6 +284,10 @@ try {
   const first = await drawn(folder);
   const alike = write ? null : unalike(first, chrome, folder);
   const plain = write ? null : hidden(first, chrome, url);
+  const even = write ? null : crooked(first, chrome, url);
+  // If anything here fails, the browser closes under these three: that must not
+  // be the error that ends the check, and hide the one that did it.
+  for (const beside of [alike, plain, even]) beside?.catch(() => undefined);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
@@ -308,6 +313,11 @@ try {
     wrong.push(...lines.map((line) => `high contrast: ${line}`));
     console.log(said);
   }
+  if (even) {
+    const { lines, said } = await even;
+    wrong.push(...lines.map((line) => `layout: ${line}`));
+    console.log(said);
+  }
   if (alike) {
     const { lines, said } = await alike;
     wrong.push(...lines.map((line) => `not drawn alike ${line}`));
@@ -325,5 +335,5 @@ try {
 } catch (error) {
   console.log(`could not remove ${folder}: ${String(error)}`);
 }
-for (const line of wrong) console.error(`::error::${line}`);
+if (wrong.length > 0) await say(wrong.map((line) => `::error::${line}`).join("\n"));
 process.exit(wrong.length > 0 ? 1 : 0);

@@ -46,8 +46,9 @@ struct More {
     shown: Vec<DockAppInfo>,
 }
 
-/// How long a right-click waits for the app's jump list (the apps thread
-/// stops loading it after 250 ms).
+/// How long a right-click waits for the apps thread to say what the menu
+/// is for. The jump list is not part of that wait: it is read on a thread
+/// of its own, and the menu opens without it after 250 ms (KD-281).
 const MENU_WAIT: Duration = Duration::from_millis(400);
 const LAUNCH: u32 = 1;
 const PIN: u32 = 2;
@@ -88,6 +89,7 @@ pub fn start(settings: &Settings, icon_px: u32) {
                 crate::flyout::apps_changed(keys.clone());
                 crate::menu::apps_changed(keys);
                 crate::menu::refresh_more_apps(more_rows);
+                crate::search::apps_changed(app);
                 let _ = AppsChanged(apps).emit(app);
                 crate::preview::apps_changed();
             }
@@ -174,6 +176,18 @@ pub fn press(key: String, input: ClickInput) {
 /// Start search's "New window": another copy of the app starts.
 pub fn launch(key: String) {
     send(Command::Launch(key));
+}
+
+/// Start search's "Pin to dock" (`on`) or "Unpin from dock" for an app
+/// the dock shows, in the Scene that is on.
+pub fn pin_shown(key: String, on: bool) {
+    send(Command::PinShown(key, on));
+}
+
+/// Start search's "Pin to dock" for an app of the Start menu's list that
+/// the dock doesn't show.
+pub fn pin_listed(app: PinnedApp) {
+    send(Command::PinListed(app));
 }
 
 /// Esc in the dock: the keyboard goes back to the window that had it.
@@ -308,6 +322,7 @@ pub fn open_menu(key: &str, anchor: PxRect, keyboard: bool, window_menu: bool) {
         );
         return;
     }
+    let menu = with_jump_list(menu);
     let sections = app_sections(&menu);
     let AppMenu {
         key,
@@ -447,6 +462,41 @@ fn more_rows() -> (Vec<MenuItem>, Vec<MenuApp>) {
     rows
 }
 
+/// The menu with the app's jump list, where Windows hands it over in
+/// time; without it otherwise, so a right-click always opens a menu. A
+/// recent file on a network share that doesn't answer once kept the menu
+/// shut and every other click on the dock waiting (KD-281).
+fn with_jump_list(mut menu: AppMenu) -> AppMenu {
+    let Some(app_id) = menu.app_id.clone() else {
+        return menu;
+    };
+    let begun = std::time::Instant::now();
+    let jump = kaleo_core::win::apps::jump_list(&app_id);
+    let ms = u64::try_from(begun.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let Some(jump) = jump else {
+        tracing::info!(
+            ms,
+            "apps: the menu opens without its jump list; Windows is still reading it"
+        );
+        return menu;
+    };
+    // Counts only: what the items are is the user's own.
+    tracing::debug!(
+        pinned = jump.pinned.len(),
+        groups = jump.groups.len(),
+        items = jump
+            .groups
+            .iter()
+            .map(|group| group.items.len())
+            .sum::<usize>(),
+        tasks = jump.tasks.len(),
+        ms,
+        "apps: the menu's jump list"
+    );
+    menu.jump = jump;
+    menu
+}
+
 /// Every item of a jump list in menu order: pinned, each group, tasks.
 fn jump_items(jump: &JumpList) -> impl Iterator<Item = &JumpItem> {
     jump.pinned
@@ -476,7 +526,7 @@ fn item(id: u32, label: impl Into<String>, icon: MenuIcon, hint: Option<&str>) -
 
 fn close_item(windows: usize) -> MenuItem {
     if windows == 1 {
-        item(CLOSE, "Close window", MenuIcon::Dismiss, Some("Alt + F4"))
+        item(CLOSE, "Close window", MenuIcon::Dismiss, Some("Alt+F4"))
     } else {
         item(
             CLOSE,
@@ -633,6 +683,7 @@ mod tests {
             place: None,
             to_pin: None,
             windows: 1,
+            app_id: None,
             jump: JumpList {
                 pinned: vec![jump("a"), jump("b")],
                 groups: vec![

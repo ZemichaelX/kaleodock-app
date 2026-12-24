@@ -4,7 +4,19 @@
 // empty ones too, and a state someone adds with its test is seen by itself.
 import { appendFileSync } from "node:fs";
 import { join } from "node:path";
+import { configure } from "@testing-library/react";
 import { afterEach, beforeEach, expect, vi } from "vitest";
+
+/**
+ * A wait ends as soon as what it is for is there. When it gives up says how
+ * fast the computer is, and by itself that is after one second, whatever
+ * testTimeout says (vitest.config.ts). Four browsers measure beside these
+ * tests, so none of their waits gives up sooner than this.
+ */
+const WAIT = 30_000;
+configure({ asyncUtilTimeout: WAIT });
+const { waitFor } = vi;
+vi.waitFor = (look, limits) => waitFor(look, { ...(typeof limits === "object" && limits), timeout: WAIT });
 
 /** One face: `kind` as the page names it, or its component where it was drawn without one. */
 export interface State {

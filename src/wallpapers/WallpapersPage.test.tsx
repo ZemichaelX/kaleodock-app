@@ -93,7 +93,9 @@ describe("the Wallpapers page", () => {
     });
     tell(as({ coming: 40 }));
     expect(screen.getByRole("button", { name: /Moss/ }).textContent).toContain("40%");
+    expect(screen.getByRole("button", { name: "Moss, downloading, 40%" })).toBeTruthy();
     tell(as({ failed: "offline" }));
+    expect(screen.getByRole("button", { name: "Moss, didn’t download" })).toBeTruthy();
     expect(screen.getByRole("status").textContent).toBe(
       "Moss didn’t download. GitHub can’t be reached. Pick it again to retry.",
     );
@@ -152,6 +154,31 @@ describe("the Wallpapers page", () => {
     const words = [...card.querySelectorAll("h2, button")].map((one) => one.textContent);
     expect(words).toHaveLength(3);
     for (const said of words) expect(rust).toContain(`"${said}"`);
+  });
+
+  // KD-187: a wallpaper to download was called "1.8 MB Ribbon".
+  it("reads a wallpaper's name first, then that it is a download and its size", async () => {
+    await open();
+    const named = (state: string) =>
+      sampleWallpapers.library.flatMap((set) => set.wallpapers).find((one) => one.state === state);
+    const away = named("away");
+    const here = named("onPc");
+    if (!away || !here) throw new Error("the sample has one of each");
+    const mb = `${(away.bytes / 1_000_000).toFixed(1)} MB`;
+    expect(screen.getAllByRole("button", { name: `${away.name}, download, ${mb}` }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: here.name }).length).toBeGreaterThan(0);
+  });
+
+  // KD-186: the question goes with its answer, and took the focus along.
+  it.each(["Keep mine", "Let Scenes change it"])("goes on past the question after %s", async (name) => {
+    const { tell } = await open({ ...sampleWallpapers, asks: "spotlight" });
+    const button = screen.getByRole("button", { name });
+    button.focus();
+    fireEvent.click(button);
+    tell({ ...sampleWallpapers, asks: null });
+    expect(screen.queryByRole("button", { name })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.isConnected).toBe(true);
   });
 
   it("lists nothing made up in a build without wallpapers", async () => {

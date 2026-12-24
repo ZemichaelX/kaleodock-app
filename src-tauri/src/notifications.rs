@@ -36,7 +36,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use kaleo_core::island::{Input, Sensor};
 use kaleo_core::notifications::{
-    Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Ringing,
+    Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Part, Ringing,
     SNOOZE, Session, Source, Store, Toast, WidgetView, WindowsNote,
 };
 use kaleo_core::win::apps::shell;
@@ -193,6 +193,29 @@ pub fn ask(source: Source, title: &str, body: &str, actions: Vec<Action>) {
     };
     info!(?source, "notifications: posted a question of Kaleo's own");
     apply(toast, bell);
+}
+
+/// As [`ask`], with a second question in the same toast (`more`), under a
+/// hairline: two things to ask at one moment are one toast, never two. A
+/// press on one of the second part's buttons is told as that part's
+/// source's, so its own answerer hears it as when it asks alone. Any
+/// button closes the whole toast.
+pub fn ask_both(source: Source, title: &str, body: &str, actions: Vec<Action>, more: Part) {
+    let (toast, bell) = {
+        let mut store = store();
+        let toast = store.ask_both(source, title, body, actions, more, now_ms());
+        (toast, store.bell())
+    };
+    info!(?source, second = ?more_source(&toast), "notifications: posted two questions of Kaleo's own as one");
+    apply(toast, bell);
+}
+
+/// Whose the second part of a toast is, for the log.
+fn more_source(toast: &Toast) -> Option<Source> {
+    match toast {
+        Toast::Show(note) => note.more.as_ref().map(|part| part.source),
+        _ => None,
+    }
 }
 
 /// A timer, a Focus round or a break ran out by itself: Kaleo's toast for
@@ -366,9 +389,10 @@ pub fn widget(read: bool) -> Option<WidgetView> {
             told(Told::Widget);
         }
     }
-    // Do not disturb set in Kaleo until a time says when it ends; a switch
-    // by the user or by Windows has no end to name.
-    let until = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
+    // Do not disturb that Kaleo ends by itself says when: set until a time,
+    // or a moment's (a meeting, quiet hours). A switch by the user or by
+    // Windows has no end to name.
+    let until = crate::moments::quiet_until_ms();
     let view = {
         let held = held();
         store().widget(held.0?, &held.1, until)
@@ -497,7 +521,8 @@ pub fn act(id: u64, action: &str) {
         });
         return;
     }
-    let source = store().note(id).map(|note| note.source);
+    // A button of a toast's second part is its own asker's.
+    let source = store().asked_by(id, action);
     if let Some(source) = source {
         told(Told::Action {
             source,
@@ -508,9 +533,11 @@ pub fn act(id: u64, action: &str) {
     dismiss(&[ItemKey::Kaleo(id)]);
 }
 
-/// Do not disturb has another end: the widget names it.
+/// Do not disturb has another end: the widget names it, and the Island
+/// (KD-262).
 pub fn quiet_end_changed() {
     told(Told::Widget);
+    crate::island::quiet_end_changed();
 }
 
 /// Do Not Disturb went on or off (Windows' own, or Kaleo's quiet): on,
@@ -558,7 +585,9 @@ mod window {
     use std::sync::{Mutex, PoisonError};
 
     use kaleo_core::appbar::Rect;
-    use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
+    use kaleo_core::island::{
+        Due, HeldBack, Input, Part, Sensor, Surface, due, look_again_after_ms, on_screen,
+    };
     use kaleo_core::notifications::ToastKeys;
     use kaleo_core::win::behind::BehindWatch;
     use kaleo_core::win::{monitor, popup};
@@ -593,6 +622,8 @@ mod window {
         parts: Vec<Part>,
         fading: bool,
         fullscreen: bool,
+        /// Held back by the toast's own look at the screen (KD-211).
+        held_back: HeldBack,
         shown: bool,
         /// The window on screen: left, top, width, height.
         frame: Option<(i32, i32, i32, i32)>,
@@ -1121,19 +1152,54 @@ mod window {
         with(|state| state.behind = watch);
     }
 
+    /// An app fills the screen and the dock said nothing of it, so nobody
+    /// will say when it has gone: the toast stays away and looks again in
+    /// a moment, one look at a time. A toast whose time ran out meanwhile
+    /// is in the bell's list.
+    fn look_for_room() {
+        let Some(Some((app, looks))) = with(|state| {
+            let looks = state.held_back.filled()?;
+            Some((state.app.clone()?, looks))
+        }) else {
+            return;
+        };
+        if HeldBack::first(looks) {
+            info!("toast: an app fills the screen and the dock heard of none; the toast waits");
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(look_again_after_ms(looks)));
+            let _ = app.run_on_main_thread(|| {
+                with(|state| state.held_back.looked());
+                refresh();
+            });
+        });
+    }
+
     /// Shows the window while a toast is drawn and no full-screen app is
     /// in front; hides it otherwise. Before it shows, what is behind is
     /// read (the window is hidden, so nothing of the toast is in it), and
     /// if that gives a look the page has not drawn, the page draws it
     /// first: the toast never shows in one tone and turns to another.
     fn refresh() {
-        let Some(Some((hwnd, show, shown))) = with(|state| {
+        let Some(Some((hwnd, drawn, fullscreen, shown))) = with(|state| {
             let hwnd = state.hwnd?;
-            let show = (!state.parts.is_empty() || state.fading) && !state.fullscreen;
-            Some((hwnd, show, state.shown))
+            let drawn = !state.parts.is_empty() || state.fading;
+            Some((hwnd, drawn, state.fullscreen, state.shown))
         }) else {
             return;
         };
+        // Before the toast comes up it looks at the screen itself where
+        // the dock heard of no full-screen app: nothing of Kaleo's over a
+        // game (KD-211).
+        if drawn
+            && !shown
+            && due(fullscreen, || crate::island::app_fills_screen_of(hwnd)) == Due::LookAgain
+        {
+            look_for_room();
+            return;
+        }
+        with(|state| state.held_back.free());
+        let show = drawn && !fullscreen;
         if show == shown {
             // Another toast took the first one's place, of another size:
             // the watch follows the box.

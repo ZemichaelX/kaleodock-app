@@ -1,4 +1,5 @@
 import { act, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import type { SwitcherCore, SwitcherView } from "../ipc/core";
 import { Switcher, SwitcherPopup } from "./Switcher";
@@ -28,6 +29,8 @@ describe("Switcher", () => {
     expect(chosen.getAttribute("aria-label")).toBe("pricing-page.tsx - kaleodock-site, Visual Studio Code");
     expect(list.getAttribute("aria-activedescendant")).toBe(chosen.id);
     screen.getByText(/Let go of Alt to switch/);
+    // KD-259: keys are written as "Shift+F6" is elsewhere, without spaces.
+    expect(screen.getByText(/Let go of Alt to switch/).textContent).toContain("Shift+Tab to go back");
     expect(screen.queryByText("Filtering windows")).toBeNull();
   });
 
@@ -59,6 +62,17 @@ describe("Switcher", () => {
     show({ look: { dark: true, guard: 0 } });
     const dialog = screen.getByRole("dialog", { name: "Switch windows" });
     expect(dialog.getAttribute("data-tone")).toBe("dark");
+  });
+});
+
+describe("the switcher's styles", () => {
+  const css = readFileSync("src/switcher/Switcher.css", "utf8");
+  const rule = (selector: string) => new RegExp(`${selector.replaceAll(/[.[\]="]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
+
+  // KD-259: a card's rim (2) and padding (6) put its picture 8px in.
+  it("puts the help line on the pictures' left edge", () => {
+    expect(rule(".switcher-card")).toMatch(/padding: 6px;[\s\S]*border: 2px solid/);
+    expect(rule(".switcher-hint")).toContain("padding: 0 8px;");
   });
 });
 

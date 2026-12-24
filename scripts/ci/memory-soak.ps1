@@ -263,7 +263,7 @@ function Get-Slope([double[]]$Minutes, [double[]]$Values) {
 }
 
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 Get-Process kaleo-dock -ErrorAction SilentlyContinue | ForEach-Object {
     Start-Process -FilePath $dock -ArgumentList '--quit' -Wait

@@ -7,6 +7,7 @@ import { listen, useTick } from "./local/ticker";
 import { halfFirst } from "./local/when";
 import { dates, homeZone } from "../zone/dates";
 import { useZone } from "../zone/zone";
+import { zoneCity } from "./zoneCity";
 
 /**
  * The face, in fractions of its diameter, as the Figma faces draw it at
@@ -37,16 +38,6 @@ export function handAngles(date: Date): { hour: number; minute: number; second: 
   const minute = date.getMinutes() + second / 60;
   const hour = (date.getHours() % 12) + minute / 60;
   return { hour: hour * 30, minute: minute * 6, second: second * 6 };
-}
-
-/**
- * The place the clock is set for: the city of the Windows time zone
- * ("Africa/Nairobi" is Nairobi), or none for a zone with no city ("UTC", "Etc/UTC").
- */
-export function zoneCity(zone: string | undefined): string | null {
-  if (!zone?.includes("/") || zone.startsWith("Etc/")) return null;
-  const city = zone.slice(zone.lastIndexOf("/") + 1).replaceAll("_", " ");
-  return city.length > 0 ? city : null;
 }
 
 /** How often the hour and minute hands move, ms: half a degree, under a pixel at the largest dial. */

@@ -142,6 +142,13 @@ Name "${PRODUCTNAME}"
 BrandingText "${COPYRIGHT}"
 OutFile "${OUTFILE}"
 
+; Kaleo Dock: a file that can't be written stops the installer. As NSIS has it,
+; a person may choose Ignore and a silent install takes that answer by itself:
+; the file is left out, the rest is written, and the installer ends as if all
+; were well. Now a person can try again or cancel, and a silent install or an
+; update ends with an exit code that says so (the update then goes back).
+AllowSkipFiles off
+
 ; We don't actually use this value as default install path,
 ; it's just for nsis to append the product name folder in the directory selector
 ; https://nsis.sourceforge.io/Reference/InstallDir
@@ -622,6 +629,16 @@ Section Install
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+
+  ; Kaleo Dock: said to be installed only with its programs there. A virus
+  ; scanner can take one away the moment it is written.
+  ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+  ${OrIfNot} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
+    ${If} $PassiveMode <> 1
+      MessageBox MB_OK|MB_ICONSTOP "$(kaleoProgramGone)" /SD IDOK
+    ${EndIf}
+    Abort "$(kaleoProgramGone)"
+  ${EndIf}
 
   ; Create file associations
   {{#each file_associations as |association| ~}}

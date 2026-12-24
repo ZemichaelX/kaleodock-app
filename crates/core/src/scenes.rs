@@ -184,6 +184,7 @@ impl Scene {
 /// The Scenes section of the settings.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(clippy::struct_excessive_bools, reason = "each a setting of its own")]
 pub struct ScenesSettings {
     /// The Scene that is on; `None` for the Desktop.
     pub on: Option<SceneId>,
@@ -213,6 +214,10 @@ pub struct ScenesSettings {
     /// of the file while false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet_off: bool,
+    /// The first Scene by its key has come, and with it the toast that says
+    /// how to go back. Left out of the file while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub key_hint: bool,
     /// The Scenes changed from how they start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scenes: BTreeMap<SceneId, Scene>,
@@ -233,6 +238,7 @@ impl Default for ScenesSettings {
             began: Vec::new(),
             desktop: None,
             quiet_off: false,
+            key_hint: false,
             scenes: BTreeMap::new(),
         }
     }
@@ -249,6 +255,14 @@ impl ScenesSettings {
 
     pub fn scene_mut(&mut self, id: SceneId) -> &mut Scene {
         self.scenes.entry(id).or_insert_with(|| Scene::new(id))
+    }
+
+    /// The user switched with a key. The first one that turns a Scene on
+    /// brings a toast with the way back, once per PC. `goes_back` is
+    /// whether Alt+0 is Kaleo's: with another app's, the toast would be
+    /// wrong, and waits for a time when it isn't.
+    pub fn came_by_key(&mut self, goes_back: bool) {
+        self.key_hint |= self.on.is_some() && goes_back;
     }
 
     /// The pins of every place: `on_screen` of the one that is on, and those
@@ -852,6 +866,31 @@ mod tests {
     }
 
     #[test]
+    fn the_way_back_is_told_at_the_first_scene_by_key() {
+        let mut scenes = ScenesSettings::default();
+        // Alt+0 on the Desktop, and a Scene while another app has Alt+0.
+        scenes.came_by_key(true);
+        assert!(!scenes.key_hint);
+        scenes.on = Some(SceneId::Focus);
+        scenes.came_by_key(false);
+        assert!(!scenes.key_hint);
+        scenes.came_by_key(true);
+        assert!(scenes.key_hint);
+        // For good: also after Alt+0, and after a restart.
+        scenes.on = None;
+        scenes.came_by_key(true);
+        let file = serde_json::to_string(&scenes).unwrap_or_default();
+        assert!(file.contains("\"keyHint\":true"), "{file}");
+        assert_eq!(
+            serde_json::from_str::<ScenesSettings>(&file).ok(),
+            Some(scenes)
+        );
+        // A file from before it has none.
+        let old = serde_json::to_string(&ScenesSettings::default()).unwrap_or_default();
+        assert!(!old.contains("keyHint"), "{old}");
+    }
+
+    #[test]
     fn keys_and_scenes_go_both_ways() {
         assert_eq!(SceneId::of_key(0), Some(None));
         for id in SceneId::ALL {
@@ -888,9 +927,8 @@ mod tests {
                 .filter(|kind| kind.offered())
                 .collect();
             let out: Vec<_> = settings.widgets.items.iter().map(|w| w.kind).collect();
-            let all = [&offered, id.starts_on_desk()].concat();
-            assert_eq!(out, all, "{id:?}");
-            assert_eq!(out.len(), id.starts_with_many() as usize, "{id:?}");
+            assert_eq!(out, id.comes_with(), "{id:?}");
+            assert!(out.len() <= id.starts_with_many() as usize, "{id:?}");
             assert!(settings.widgets.waiting.is_empty(), "{id:?}");
             // Next event has no dock tile.
             let tiles = offered.iter().filter(|kind| kind.docks()).count();

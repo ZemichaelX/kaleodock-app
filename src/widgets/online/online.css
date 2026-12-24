@@ -55,7 +55,6 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-  min-height: 16px;
   color: var(--kd-ink-secondary);
 }
 
@@ -139,14 +138,15 @@
   padding: 0;
   border: none;
   border-radius: var(--kd-radius-inner-s);
-  background: none;
+  /* Only the colour: every button's one hover and pressed look is an image. */
+  background-color: transparent;
   color: var(--kd-ink-secondary);
   cursor: default;
 }
 
 .kd-on-change:hover,
 .kd-on-source:hover,
-.kd-on-close:hover {
+.kd-on-close:not(.kd-on-add):hover {
   background: var(--kd-fill-well);
 }
 
@@ -269,12 +269,12 @@
   padding: 0 12px;
   border: none;
   border-radius: var(--kd-radius-inner-s);
-  background: none;
+  background-color: transparent;
   cursor: default;
 }
 
 .kd-on-tab[aria-checked="true"] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -324,7 +324,7 @@
   flex: 1 0 0;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 8px;
 }
 
@@ -337,7 +337,7 @@
 /* "1,000 to review" takes two rows at S. */
 .kd-on-review {
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: baseline;
   row-gap: 4px;
 }
 
@@ -362,7 +362,6 @@
   flex-direction: column;
   align-items: flex-start;
   align-self: stretch;
-  justify-content: flex-end;
   gap: 8px;
   min-width: 0;
 }
@@ -691,6 +690,7 @@
 .kd-on-stars-side {
   display: flex;
   flex: 1 0 0;
+  align-self: flex-start;
   flex-direction: column;
   align-items: flex-start;
   gap: 8px;
@@ -791,7 +791,7 @@
 .kd-on-bitrate-m {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   min-height: 0;
@@ -1041,7 +1041,7 @@
 .kd-on-uv-now {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
 }
 
@@ -1133,7 +1133,6 @@
 
 .kd-on-uv-m > .kd-on-number {
   flex: 1 0 0;
-  justify-content: flex-end;
 }
 
 .kd-on-uv-chart {
@@ -1150,7 +1149,7 @@
 .kd-on-wind-s {
   display: flex;
   flex: 1 0 0;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
 }
 
@@ -1326,9 +1325,38 @@ input.kd-on-amount[class*="kd-w-display"] {
   gap: 8px;
 }
 
+/* The well is 131 wide: "British Pound" fits under the amount, not beside
+   it (KD-239). So the currency has the whole well, and the amount stands at
+   the end of its first line. */
 .kd-on-convert-m > .kd-on-sum {
+  position: relative;
   flex: 1 0 0;
-  height: 48px;
+  box-sizing: border-box;
+  align-items: flex-start;
+  height: 56px;
+  padding-block: 8px;
+}
+
+.kd-on-convert-m .kd-on-currency-name {
+  position: absolute;
+  inset: 0;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: inherit;
+}
+
+.kd-on-convert-m .kd-on-currency-name > * {
+  margin: 0;
+}
+
+.kd-on-convert-m .kd-on-sum > :last-child {
+  position: relative;
+  height: 20px;
+  margin: 0 0 0 auto;
+  line-height: 20px;
+  text-box: normal;
 }
 
 /* RSS feed (Figma 331:36136), Headlines (331:35372) and Read later
@@ -1484,7 +1512,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 }
 
 .kd-on-add:not(:disabled) {
-  background: var(--kd-accent-mark);
+  background-color: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
 }
 
@@ -1633,7 +1661,6 @@ input.kd-on-amount[class*="kd-w-display"] {
   flex: none;
   flex-direction: column;
   align-items: flex-start;
-  justify-content: flex-end;
   gap: 4px;
   width: 64px;
 }
@@ -1798,7 +1825,7 @@ input.kd-on-amount[class*="kd-w-display"] {
 .kd-on-minute::after {
   flex: 1 0 0;
   height: 2px;
-  background: var(--kd-accent-base);
+  background: var(--kd-accent-mark);
   content: "";
 }
 
@@ -1854,7 +1881,7 @@ input.kd-on-amount[class*="kd-w-display"] {
   gap: 4px;
   box-sizing: border-box;
   min-width: 0;
-  height: 30px;
+  height: 28px;
   padding-top: 4px;
   border-radius: var(--kd-radius-inner-s);
   background: var(--kd-fill-well);
@@ -2062,11 +2089,17 @@ input.kd-on-amount[class*="kd-w-display"] {
 
 .kd-on-latency-m {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex: 1 0 0;
   gap: 16px;
   min-height: 0;
+}
+
+/* The number stands under the header, the chart in the middle of the room. */
+.kd-on-bitrate-m > :last-child:not(:first-child),
+.kd-on-latency-m > :last-child:not(:first-child) {
+  align-self: center;
 }
 
 .kd-on-latency-m > .kd-on-figure {

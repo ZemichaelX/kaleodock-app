@@ -37,19 +37,17 @@ verified keeps that door open.
 3. Pass the identity check: government photo ID and a short video call.
    Address may be checked by post.
 4. Enrol in eSigner and keep the TOTP secret safe.
-5. In the repository's settings, create an environment called `release`
-   before anything else goes in it. Make yourself a required reviewer and
-   allow only `v*` tags and `main`. Then add four secrets to it:
-   `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID`, `ES_TOTP_SECRET`.
-   Nobody else needs to see them.
+5. Put the four values in the build's own place: docs/launch-day-app.md, Give
+   the build its keys. `ES_USERNAME`, `ES_PASSWORD`, `ES_CREDENTIAL_ID` and
+   `ES_TOTP_SECRET`. Nobody else needs to see them.
 
 ## How it plugs into the build
 
-It is ready and waits for step 5. Until then releases are unsigned, and the
+It is ready and waits for those four values. Until then releases are unsigned, and the
 run's summary says so.
 
-- `.github/workflows/release.yml` runs for a version tag (`v0.2.0`) or by
-  hand. It compiles the programs with no secret in reach, then
+- `.github/workflows/release.yml` runs for a version tag (`v0.2.0`), or by
+  hand once it is on `main` (GitHub offers that button only then). It compiles the programs with no secret in reach, then
   `scripts/release/bundle.mjs` makes the installer.
 - With all four secrets, Tauri's `signCommand` runs
   `scripts/release/sign.mjs` on every program: `kaleo-dock.exe`,

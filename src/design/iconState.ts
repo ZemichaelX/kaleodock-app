@@ -42,7 +42,7 @@ export function wifiBars(bars: number): IconName {
 /**
  * The network icon (tray_states.wifi): Wi-Fi's bars while connected, one
  * bar while joining, "no internet" while searching with no network, off,
- * or the router for a wired connection.
+ * the router for a wired connection, or the globe for any other.
  */
 export function networkIcon(network: Network): IconName {
   switch (network.state) {
@@ -56,6 +56,8 @@ export function networkIcon(network: Network): IconName {
       return "wifi-1";
     case "connected":
       return wifiBars(network.bars);
+    case "online":
+      return "globe";
   }
 }
 

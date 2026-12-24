@@ -2,7 +2,8 @@ import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../ipc/bindings";
 import { timeWasSet } from "../zone/zone";
-import { AnalogClock, FACE, handAngles, zoneCity } from "./AnalogClock";
+import { AnalogClock, FACE, handAngles } from "./AnalogClock";
+import { zoneCity } from "./zoneCity";
 
 const gb: CalendarView = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false };
 const us: CalendarView = { locale: "en-US", firstDay: 6, firstWeek: 0, hour12: true };

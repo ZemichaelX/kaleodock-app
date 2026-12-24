@@ -15,26 +15,29 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::{debug, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
-use windows::Win32::UI::Shell::{
-    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
-};
+use windows::Win32::UI::Shell::SHQueryUserNotificationState;
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GetForegroundWindow,
-    GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId,
-    KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE,
+    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowThreadProcessId, IsZoomed, KillTimer,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE,
+    PeekMessageW, PostThreadMessageW, SM_CMONITORS, SetTimer, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::apps;
+use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
-use crate::cover::{Cover, Looks, hides, seen_through};
+use crate::cover::{
+    Cover, Looks, Seen, ShellState, app_has_screen, hides, ordinary_maximised, seen_through,
+    shell_word_counts,
+};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -351,21 +354,41 @@ fn ex_style(hwnd: HWND) -> u32 {
     u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0)
 }
 
+/// The answer a test build gives in place of Windows'
+/// ([`ShellState::code`]; 0: none, Windows answers).
+static ANSWER_AS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// For a test build only (`shell=<name>`): every later question gets
+/// `state` as Windows' answer, or Windows' own again with `None`.
+pub fn answer_as(state: Option<ShellState>) {
+    ANSWER_AS.store(
+        state.map_or(0, ShellState::code),
+        std::sync::atomic::Ordering::SeqCst,
+    );
+}
+
+/// Windows' own word on what the user is doing, for the whole PC. Every
+/// question to `SHQueryUserNotificationState` in the app goes through here.
+#[must_use]
+pub fn shell_answer() -> ShellState {
+    if let Some(state) = ShellState::from_code(ANSWER_AS.load(std::sync::atomic::Ordering::SeqCst))
+    {
+        return state;
+    }
+    // SAFETY: takes no arguments but its own out-value.
+    match unsafe { SHQueryUserNotificationState() } {
+        Ok(state) => ShellState::from_value(state.0),
+        Err(_) => ShellState::NoAnswer,
+    }
+}
+
 /// Whether Windows itself counts a full-screen app (or a game, or a
 /// presentation) in front now. Checked when the shell says a full-screen
 /// app opened: that notice also comes, with no app filling the screen,
 /// when Windows brings its own hidden taskbar forward.
 #[must_use]
 pub fn shell_sees_fullscreen() -> bool {
-    // SAFETY: takes no arguments but its own out-value.
-    unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| {
-        [
-            QUNS_BUSY,
-            QUNS_RUNNING_D3D_FULL_SCREEN,
-            QUNS_PRESENTATION_MODE,
-        ]
-        .contains(&state)
-    })
+    shell_answer().fullscreen()
 }
 
 /// Whether a game draws the whole screen itself. A topmost window over
@@ -373,7 +396,129 @@ pub fn shell_sees_fullscreen() -> bool {
 /// picked) that may be clear without any style that says so.
 #[must_use]
 pub fn game_has_the_screen() -> bool {
-    // SAFETY: takes no arguments but its own out-value.
-    unsafe { SHQueryUserNotificationState() }
-        .is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)
+    shell_answer().game()
+}
+
+/// What says an app has the whole of a monitor now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fullscreen {
+    /// Windows' own answer ([`shell_sees_fullscreen`]).
+    pub shell: bool,
+    /// The dock's own look: an app's window, the top one there, fills the
+    /// whole monitor ([`app_fills`]).
+    pub window: bool,
+}
+
+impl Fullscreen {
+    /// Either says so. Windows alone is not enough: on the CI runner it
+    /// said nothing for a borderless window, a browser video, a topmost one
+    /// or exclusive Direct3D (KD-211).
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.shell || self.window
+    }
+}
+
+/// Whether an app has the whole of `monitor` (physical pixels) now.
+#[must_use]
+pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
+    Fullscreen {
+        shell: shell_counts(Some(monitor)),
+        window: app_fills(monitor),
+    }
+}
+
+/// Windows' word, for the screen `here` (KD-274,
+/// [`shell_word_counts`]): it is for the whole PC, so
+/// with several screens it counts unless the dock's own look finds an app
+/// filling another screen.
+fn shell_counts(here: Option<Rect>) -> bool {
+    if !shell_sees_fullscreen() {
+        return false;
+    }
+    let screens = screens();
+    let another_filled = screens > 1
+        && monitor::all()
+            .into_iter()
+            .filter(|screen| Some(*screen) != here)
+            .any(app_fills);
+    shell_word_counts(true, screens, another_filled)
+}
+
+/// How many screens Windows shows the desktop on.
+#[must_use]
+pub fn screens() -> u32 {
+    // SAFETY: a plain read of a system value.
+    u32::try_from(unsafe { GetSystemMetrics(SM_CMONITORS) }).unwrap_or(0)
+}
+
+/// Whether the dock has stepped back for a full-screen app: the one place
+/// that hears Windows' notices and asks again after an Explorer restart, a
+/// start and a screen change (KD-215, KD-216).
+static DOCK_STEPPED_BACK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Told by the dock each time it steps back for a full-screen app or comes
+/// back.
+pub fn dock_stepped_back(back: bool) {
+    DOCK_STEPPED_BACK.store(back, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether an app has the whole screen the window in front is on: what a
+/// reminder, a card or a Scene asks before it comes up, so none of them
+/// comes over a game or a full-screen video. The dock's own state first,
+/// then Windows' word, then a look at the window in front, for what comes
+/// up before the dock has heard anything.
+#[must_use]
+pub fn fullscreen_in_front() -> bool {
+    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) {
+        return true;
+    }
+    // SAFETY: takes no arguments.
+    let front = unsafe { GetForegroundWindow() };
+    let here = (!front.is_invalid())
+        .then(|| monitor::bounds_for(front))
+        .flatten();
+    shell_counts(here) || here.is_some_and(app_fills)
+}
+
+/// Whether an app's window, the top one there, fills all of `monitor`
+/// (see [`app_has_screen`]). Windows' own panes and the dock's windows
+/// never count.
+fn app_fills(monitor: Rect) -> bool {
+    // SAFETY: takes no arguments.
+    let own = unsafe { GetCurrentProcessId() };
+    let windows = apps::seen_windows(own)
+        .into_iter()
+        .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
+        .filter_map(|hwnd| {
+            let looks = looks(hwnd);
+            Some(Seen {
+                frame: frame_bounds(hwnd)?,
+                topmost: is_topmost(hwnd),
+                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+                // A browser or a game may draw on a surface of its own
+                // (no redirection bitmap) and still be solid.
+                clear: ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0
+                    || (looks.layered && looks.alpha != Some(u8::MAX)),
+            })
+        });
+    app_has_screen(windows, monitor)
+}
+
+fn is_maximised(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    unsafe { IsZoomed(hwnd) }.as_bool()
+}
+
+fn style(hwnd: HWND) -> u32 {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+    // Styles live in the low 32 bits.
+    u32::try_from(style & 0xFFFF_FFFF).unwrap_or(0)
+}
+
+/// Windows' own answer, by name, for the log.
+#[must_use]
+pub fn shell_state() -> &'static str {
+    shell_answer().name()
 }

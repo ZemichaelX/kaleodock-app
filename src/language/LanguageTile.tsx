@@ -26,7 +26,7 @@ interface LanguageTileProps {
  * The input language (Figma "Tray language" 462:27428): "ENG" over "US",
  * after other apps' icons. It is there only with more than one keyboard
  * layout installed. A click opens the list of layouts; Windows' own
- * Win + Space still switches, and the tile follows it. The hidden taskbar
+ * Win+Space still switches, and the tile follows it. The hidden taskbar
  * was the only place Windows showed this.
  */
 export function LanguageTile({ core, open, onOpen }: LanguageTileProps) {

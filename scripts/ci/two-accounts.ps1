@@ -54,14 +54,53 @@ function Invoke-AsSecond([string]$What, [string]$Command, [int]$TimeoutMs = 1200
     $task = "kaleo-two-accounts-$script:tasks"
     $script = Join-Path $shared "$task.cmd"
     $done = Join-Path $shared "$task.done"
-    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`necho %errorlevel%> `"$done`""
+    # The file first: in `echo 0> file` cmd takes the 0 for the handle to send
+    # there, and the file stays empty for good (run 51580033475).
+    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`n> `"$done`" echo %errorlevel%"
     $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
     $who = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive
     Register-ScheduledTask -TaskName $task -Action $action -Principal $who -Force | Out-Null
     Start-ScheduledTask -TaskName $task
     if ($NoWait) { return }
-    Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { (Test-Path $done) -and "$(Get-Content $done -Raw)".Trim() } | Out-Null
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { (Test-Path $done) -and "$(Get-Content $done -Raw)".Trim() } | Out-Null
+    } catch {
+        Write-SecondsState $task
+        throw
+    }
     return "$(Get-Content $done -Raw)".Trim()
+}
+
+# What the second account was doing when a command of its own didn't end:
+# its task, its programs and their windows, and what its install left.
+function Write-SecondsState([string]$Task) {
+    Write-Host "-- what the second account was doing ($Task)"
+    $info = Get-ScheduledTaskInfo -TaskName $Task -ErrorAction SilentlyContinue
+    $state = (Get-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue).State
+    Write-Host "task: $state, last result 0x$('{0:X}' -f [int64]$info.LastTaskResult), ran $($info.LastRunTime)"
+    $theirs = @(Get-Process -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -eq $account | Sort-Object StartTime)
+    foreach ($p in $theirs) {
+        $cpu = if ($null -ne $p.CPU) { '{0:N1}' -f $p.CPU } else { '?' }
+        Write-Host ("process {0} {1}, session {2}, started {3:HH:mm:ss}, cpu {4} s, window '{5}'" -f $p.ProcessName, $p.Id, $p.SessionId, $p.StartTime, $cpu, $p.MainWindowTitle)
+    }
+    if (-not $theirs) { Write-Host 'no process of the second account' }
+    # The installer's own windows, whoever's they are: a page or a message
+    # that waits for an answer.
+    foreach ($p in @(Get-Process -Name 'setup', 'Un_*', 'Au_' -IncludeUserName -ErrorAction SilentlyContinue)) {
+        Write-Host ("installer process {0} {1} of {2}, session {3}, window '{4}'" -f $p.ProcessName, $p.Id, $p.UserName, $p.SessionId, $p.MainWindowTitle)
+    }
+    $their = Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { $_.LocalPath -like "*\$name" } | Select-Object -First 1
+    if ($their) {
+        $folder = Join-Path $their.LocalPath 'AppData\Local\Kaleo Dock'
+        if (Test-Path $folder) {
+            Write-Host "its install folder: $((Get-ChildItem $folder -Name -ErrorAction SilentlyContinue) -join ', ')"
+            Get-ChildItem $folder -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | ForEach-Object {
+                Write-Host "-- $($_.Name), last 30 lines"
+                Get-Content $_.FullName -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+            }
+        } else { Write-Host "no install folder in $($their.LocalPath)" }
+    } else { Write-Host 'the second account has no profile' }
+    Get-ChildItem $shared -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "shared: $($_.Name) $($_.Length) bytes" }
 }
 
 # What the second account's own watchdog says of its taskbar.
@@ -81,7 +120,7 @@ function Invoke-Case([string]$Name, [scriptblock]$Body) {
 }
 
 try {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     $null = Start-Dock $dock
 
@@ -96,7 +135,7 @@ try {
             }
             Start-Sleep -Seconds 2
             Assert (@($stand | Where-Object HasExited).Count -eq 0) 'the other account''s two programs run'
-            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $null = Install-Dock $Installer
             Assert (@(Get-Process -Name 'kaleo-dock' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -ne $account).Count -eq 0) 'the installer ended this account''s dock'
             Assert (-not $stand[0].HasExited) 'the other account''s kaleo-dock.exe still runs'
             Assert (-not $stand[1].HasExited) 'the other account''s kaleo-watchdog.exe still runs'
@@ -110,8 +149,12 @@ try {
         # Remote Desktop to this very PC, with nothing to click on the way.
         Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' fDenyTSConnections 0
         Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' UserAuthentication 0
-        New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Force | Set-ItemProperty -Name DisablePrivacyExperience -Value 1 -Type DWord
-        New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Set-ItemProperty -Name AuthenticationLevelOverride -Value 0 -Type DWord
+        # -Type is known to Set-ItemProperty only with a path of its own,
+        # not through the pipe (run 51553332305): New-ItemProperty, then.
+        if (-not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE')) { New-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Force | Out-Null }
+        New-ItemProperty 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OOBE' -Name DisablePrivacyExperience -Value 1 -PropertyType DWord -Force | Out-Null
+        if (-not (Test-Path 'HKCU:\Software\Microsoft\Terminal Server Client')) { New-Item 'HKCU:\Software\Microsoft\Terminal Server Client' -Force | Out-Null }
+        New-ItemProperty 'HKCU:\Software\Microsoft\Terminal Server Client' -Name AuthenticationLevelOverride -Value 0 -PropertyType DWord -Force | Out-Null
         Start-Service TermService
         Wait-Until -TimeoutMs 30000 -What 'Remote Desktop listening' -Condition { @(Get-NetTCPConnection -State Listen -LocalPort 3389 -ErrorAction SilentlyContinue).Count -gt 0 } | Out-Null
         cmdkey.exe /generic:TERMSRV/127.0.0.2 /user:$account /pass:$password | Out-Null
@@ -141,7 +184,7 @@ try {
                     Wait-Until -TimeoutMs 60000 -What 'this account''s app gone' -Condition { -not (Test-Path $dock) } | Out-Null
                 } else {
                     $null = Start-Dock $dock
-                    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+                    $null = Install-Dock $Installer
                 }
                 $gone = @($before | Where-Object { $_.HasExited })
                 Assert ($gone.Count -eq 0) "this account ${step}: the second's dock and watchdog are the same ones ($(Format-Seconds (Get-Seconds)))"
