@@ -185,7 +185,7 @@ function Get-WatchdogLength { if (Test-Path $WatchdogLog) { (Get-Item $WatchdogL
 function Get-TaskbarSeen { $s = Get-TaskbarStatus $script:Watchdog; $s.primaryTaskbarVisible -and $s.taskbarOnScreen }
 
 # The first start makes the settings.
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $first = Start-Dock $script:Dock

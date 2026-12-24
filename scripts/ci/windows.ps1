@@ -166,7 +166,7 @@ $backdrop = $null
 $notepads = @()
 try {
     Note "## $Name"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
     $env:KALEO_TRAY_SAMPLE = (@{

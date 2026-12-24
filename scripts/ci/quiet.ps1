@@ -338,7 +338,7 @@ function Wait-TileSettled([string]$State) {
 
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
@@ -387,7 +387,7 @@ if (-not $Stall) {
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
         [KaleoCi.Quiet]::Set($Off)
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -397,7 +397,7 @@ if (-not $Stall) {
             Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
             Wait-Until -TimeoutMs 30000 -What 'app gone' -Condition { $run.Process.HasExited } | Out-Null
         }
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 
@@ -980,7 +980,7 @@ if ($Stall -eq 'uninstall') {
         Assert ([KaleoCi.Quiet]::Get() -eq $Off) "the user's off should be back once uninstall finishes (has $([KaleoCi.Quiet]::Get()))"
         Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
         Set-Content -Path $script:StallFile -Value 0 -NoNewline
-        Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+        $null = Install-Dock $Installer
         Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     }
 }

@@ -53,7 +53,7 @@ function Get-TaskbarRect {
     return $rect
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'

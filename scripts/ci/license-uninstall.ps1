@@ -76,7 +76,7 @@ function Assert-OneRequest([string]$Action, [string]$When) {
 # The installed app is the measurement build from here on, until the next
 # install puts the shipped one back.
 function Install-Bench {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $script:dock = Find-InstalledDock
     Copy-Item $bench $script:dock -Force
 }
