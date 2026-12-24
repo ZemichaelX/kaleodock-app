@@ -30,8 +30,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::moments::{
-    Action, Booked, Event, Kept, Meeting, Moments, Said, Switches, TurnedDown, clock_text, current,
-    local_minute, next_change, offset_minutes, same_night,
+    Action, Booked, Event, Heard, Kept, Meeting, Moments, Press, Said, Switches, TurnedDown,
+    clock_text, current, local_minute, next_change, offset_minutes, same_night,
 };
 use kaleo_core::win::calls::CallWatch;
 use kaleo_core::win::clock;
@@ -56,7 +56,7 @@ enum Told {
     /// Windows' Do Not Disturb is there for the first time, on or off
     /// ([`quiet_reached`]).
     QuietReached(bool),
-    Music(bool),
+    Music(Heard),
     Call(bool),
     /// The calendar was read again, or the PC woke: look at the time.
     Look,
@@ -339,9 +339,9 @@ pub fn left_by_scene() {
     tell(Told::LeftByScene);
 }
 
-/// The player started or stopped.
-pub fn music_changed(playing: bool) {
-    tell(Told::Music(playing));
+/// The current player changed, or started or stopped.
+pub fn music_changed(heard: Heard) {
+    tell(Told::Music(heard));
 }
 
 /// The calendar was read again, set or removed.
@@ -436,10 +436,11 @@ fn look(booked: &[Booked]) -> Event {
     Event::Clock { minute, meeting }
 }
 
-/// Whether something plays now, asked of the player itself: the player's
-/// own changes only arrive once something has started its thread.
-fn playing() -> bool {
-    crate::now_playing::read().is_some_and(|view| view.playing)
+/// Which player is current and whether it plays, asked of the player
+/// itself: the player's own changes only arrive once something has started
+/// its thread.
+fn playing() -> Heard {
+    crate::now_playing::heard()
 }
 
 fn run(
@@ -457,10 +458,10 @@ fn run(
     // The clock first, then Do Not Disturb as the tray already has it (if
     // this started second): the rules must know what time it is before
     // they hear how Do Not Disturb stands, or they take midnight for now.
-    act(app, say, moments.on(look(&booked(switches))));
+    let _ = act(app, say, moments.on(look(&booked(switches))));
     let known = *QUIET.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(view) = known.filter(|view| !view.pending) {
-        act(app, say, moments.on(Event::Quiet(view.on)));
+        let _ = act(app, say, moments.on(Event::Quiet(view.on)));
     }
     HOLDS.store(moments.holds(), Ordering::SeqCst);
     keep_turned_down(moments.turned_down(now_ms(), minute_now()));
@@ -482,7 +483,7 @@ fn run(
         let event = match heard {
             Ok(Told::Quiet(on, handed)) => quiet_news(on, handed, crate::tray::quiet_asks_made()),
             Ok(Told::QuietReached(on)) => Event::QuietReached(on),
-            Ok(Told::Music(on)) => Event::Music(on),
+            Ok(Told::Music(heard)) => Event::Music(heard),
             Ok(Told::Call(on)) => {
                 if switches.pause_on_call {
                     moments.on(Event::Music(playing()));
@@ -518,14 +519,20 @@ fn run(
         }
         HOLDS.store(moments.holds(), Ordering::SeqCst);
         keep_turned_down(moments.turned_down(now_ms(), minute_now()));
-        act(app, say, actions);
+        // What a press did not do comes back as an event of its own.
+        for event in act(app, say, actions) {
+            let more = moments.on(event);
+            let _ = act(app, say, more);
+        }
         if !moments.missed() {
             tries = 0;
         }
     }
 }
 
-fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) {
+/// Does them, and returns what the rule has to hear of it.
+fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) -> Vec<Event> {
+    let mut heard = Vec::new();
     for action in actions {
         match action {
             Action::SetQuiet(on) => {
@@ -538,15 +545,22 @@ fn act(app: &AppHandle, say: fn(&AppHandle, &Said), actions: Vec<Action>) {
                 info!("moments: Do Not Disturb is the user's now; written down as their switch");
                 crate::tray::set_quiet(true);
             }
-            Action::PauseMusic => {
-                info!("moments: pausing the music for a call");
-                crate::now_playing::toggle();
+            // A pause and a play, never the toggle, and to the player that
+            // was playing, not to whichever is current now (KD-223).
+            Action::PauseMusic(source) => {
+                let sent = crate::now_playing::press(&source, Press::Pause);
+                info!(sent, "moments: pausing the music for a call");
+                if !sent {
+                    // It had stopped by itself: nothing to play again.
+                    heard.push(Event::PauseNotSent);
+                }
             }
-            Action::PlayMusic => {
-                info!("moments: the call ended; playing the music again");
-                crate::now_playing::toggle();
+            Action::PlayMusic(source) => {
+                let sent = crate::now_playing::press(&source, Press::Play);
+                info!(sent, "moments: the call ended; playing the music again");
             }
             Action::Toast(said) => say(app, &said),
         }
     }
+    heard
 }

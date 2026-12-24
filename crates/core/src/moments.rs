@@ -251,6 +251,43 @@ pub struct Meeting {
     pub until: String,
 }
 
+/// What a player says: which app it is (Windows' id for it) and whether
+/// it plays. `Heard::default()` is no player at all.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Heard {
+    pub source: String,
+    pub playing: bool,
+}
+
+/// What Kaleo may send a player for a call (KD-223). Never the toggle:
+/// sent to a player that had just stopped by itself, it started the music
+/// in the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Pause,
+    Play,
+}
+
+/// How a player stands when the press is about to go out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stands {
+    Playing,
+    Paused,
+    /// Stopped, closed, changing, or gone.
+    Other,
+}
+
+/// Whether the press goes out: a pause only to a player that plays, a
+/// play only to one that is paused. Anything else has changed by itself
+/// or by the user's hand, and is left as it is.
+#[must_use]
+pub fn sends(press: Press, stands: Stands) -> bool {
+    matches!(
+        (press, stands),
+        (Press::Pause, Stands::Playing) | (Press::Play, Stands::Paused)
+    )
+}
+
 /// What happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
@@ -276,8 +313,12 @@ pub enum Event {
     QuietReached(bool),
     /// The mic or the camera turned on (`true`) or both are off.
     Call(bool),
-    /// Something plays (`true`) or nothing does. Sent on every change.
-    Music(bool),
+    /// What the player Windows calls current says now. Sent on every
+    /// change.
+    Music(Heard),
+    /// The pause for a call was not sent: the player had stopped by
+    /// itself by then (KD-223). Nothing is Kaleo's to play again.
+    PauseNotSent,
     /// The toast's "End Focus".
     EndFocus,
     /// The toast's "Keep it on".
@@ -341,10 +382,10 @@ pub enum Action {
     /// Control Center's tile does, so that no exit puts it back
     /// (KD-108). Kaleo turned it on; from here it is the user's.
     KeepQuiet,
-    /// Pause what plays.
-    PauseMusic,
-    /// Play it again.
-    PlayMusic,
+    /// Pause this player (its app's id), if it still plays.
+    PauseMusic(String),
+    /// Play this player again, if it is still paused.
+    PlayMusic(String),
     /// Show a toast.
     Toast(Said),
 }
@@ -392,10 +433,12 @@ pub struct Moments {
 struct Player {
     /// The mic or the camera is on.
     call: bool,
-    playing: bool,
-    /// Kaleo paused the music for this call, and the user has not played
-    /// it again since.
-    paused: bool,
+    /// What the current player last said.
+    heard: Heard,
+    /// The player Kaleo paused for this call, while the user has not
+    /// played it again since. Another player that plays and stops
+    /// meanwhile (a video in the browser) changes nothing (KD-223).
+    paused: Option<String>,
 }
 
 impl Moments {
@@ -496,13 +539,15 @@ impl Moments {
                 self.settle(&mut actions);
             }
             Event::Call(on) => self.call_changed(on, &mut actions),
-            Event::Music(playing) => {
-                // Played again during the call: the user wants it on.
-                if playing && self.player.paused {
-                    self.player.paused = false;
+            Event::Music(heard) => {
+                // The paused player played again during the call: the
+                // user wants it on.
+                if heard.playing && self.player.paused.as_deref() == Some(heard.source.as_str()) {
+                    self.player.paused = None;
                 }
-                self.player.playing = playing;
+                self.player.heard = heard;
             }
+            Event::PauseNotSent => self.player.paused = None,
             Event::EndFocus => {
                 let was_ours = self.ours;
                 self.hand_over();
@@ -690,13 +735,17 @@ impl Moments {
         }
         self.player.call = on;
         if on {
-            if self.switches.pause_on_call && self.player.playing {
-                self.player.paused = true;
-                actions.push(Action::PauseMusic);
+            if self.switches.pause_on_call && self.player.heard.playing {
+                let source = self.player.heard.source.clone();
+                self.player.paused = Some(source.clone());
+                actions.push(Action::PauseMusic(source));
             }
-        } else if std::mem::take(&mut self.player.paused) && !self.player.playing {
-            // Kaleo paused it and nobody has touched it since.
-            actions.push(Action::PlayMusic);
+        } else if let Some(source) = self.player.paused.take()
+            && !self.player.heard.playing
+        {
+            // Kaleo paused it, nobody has played it since, and nothing
+            // else plays now.
+            actions.push(Action::PlayMusic(source));
         }
     }
 }
@@ -892,7 +941,7 @@ mod tests {
     fn nothing_happens_with_every_switch_off() {
         let mut moments = Moments::new(Switches::default());
         moments.on(Event::Quiet(false));
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         assert!(moments.on(clock(23 * 60, Some(review()))).is_empty());
         assert!(moments.on(Event::Call(true)).is_empty());
         assert!(moments.on(Event::Exit).is_empty());
@@ -1617,25 +1666,48 @@ mod tests {
     fn music(actions: &[Action]) -> Vec<&Action> {
         actions
             .iter()
-            .filter(|action| matches!(action, Action::PauseMusic | Action::PlayMusic))
+            .filter(|action| matches!(action, Action::PauseMusic(_) | Action::PlayMusic(_)))
             .collect()
+    }
+
+    const PLAYER: &str = "Spotify.exe";
+    const BROWSER: &str = "MSEdge";
+
+    /// The music player says it plays, or doesn't.
+    fn player(playing: bool) -> Event {
+        said(PLAYER, playing)
+    }
+
+    fn said(source: &str, playing: bool) -> Event {
+        Event::Music(Heard {
+            source: source.to_owned(),
+            playing,
+        })
+    }
+
+    fn pause() -> Action {
+        Action::PauseMusic(PLAYER.to_owned())
+    }
+
+    fn play() -> Action {
+        Action::PlayMusic(PLAYER.to_owned())
     }
 
     #[test]
     fn a_call_pauses_the_music_and_its_end_plays_it_again() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
-        assert_eq!(music(&moments.on(Event::Call(true))), [&Action::PauseMusic]);
-        moments.on(Event::Music(false));
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        moments.on(player(false));
         // A second "call on" (the camera after the mic) changes nothing.
         assert!(moments.on(Event::Call(true)).is_empty());
-        assert_eq!(music(&moments.on(Event::Call(false))), [&Action::PlayMusic]);
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
     }
 
     #[test]
     fn music_that_was_not_playing_is_not_started_after_a_call() {
         let mut moments = afternoon();
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         assert!(moments.on(Event::Call(true)).is_empty());
         assert!(moments.on(Event::Call(false)).is_empty());
     }
@@ -1643,21 +1715,85 @@ mod tests {
     #[test]
     fn played_again_by_hand_during_the_call_it_is_left_alone() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         moments.on(Event::Call(true));
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         // The user presses play mid-call, then pauses it themselves.
-        moments.on(Event::Music(true));
-        moments.on(Event::Music(false));
+        moments.on(player(true));
+        moments.on(player(false));
         assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn the_pause_goes_to_the_player_that_was_playing() {
+        // KD-223: it went to whatever player Windows named at that moment.
+        let mut moments = afternoon();
+        moments.on(said(BROWSER, false));
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        // By the end of the call Windows names the browser as current.
+        moments.on(player(false));
+        moments.on(said(BROWSER, false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+    }
+
+    #[test]
+    fn music_that_stopped_by_itself_as_the_call_began_gets_nothing() {
+        // KD-223, case 1. Heard in time: no pause at all.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        moments.on(player(false));
+        assert!(moments.on(Event::Call(true)).is_empty());
+        assert!(moments.on(Event::Call(false)).is_empty());
+        // Heard too late: the pause is not sent to a player that no longer
+        // plays, and what was not paused is not played after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        assert!(!sends(Press::Pause, Stands::Paused));
+        assert!(!sends(Press::Pause, Stands::Other));
+        assert!(moments.on(Event::PauseNotSent).is_empty());
+        moments.on(player(false));
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn a_video_that_plays_and_stops_during_the_call_is_not_the_user_playing_the_music() {
+        // KD-223, case 2: the music stayed off after the call.
+        let mut moments = afternoon();
+        moments.on(player(true));
+        assert_eq!(music(&moments.on(Event::Call(true))), [&pause()]);
+        moments.on(player(false));
+        moments.on(said(BROWSER, true));
+        moments.on(said(BROWSER, false));
+        assert_eq!(music(&moments.on(Event::Call(false))), [&play()]);
+    }
+
+    #[test]
+    fn music_is_not_played_over_something_else_that_plays_when_the_call_ends() {
+        let mut moments = afternoon();
+        moments.on(player(true));
+        moments.on(Event::Call(true));
+        moments.on(player(false));
+        moments.on(said(BROWSER, true));
+        assert!(moments.on(Event::Call(false)).is_empty());
+    }
+
+    #[test]
+    fn a_press_only_goes_to_a_player_it_would_change() {
+        assert!(sends(Press::Pause, Stands::Playing));
+        assert!(sends(Press::Play, Stands::Paused));
+        // Played again by hand, or closed, while the call ran.
+        assert!(!sends(Press::Play, Stands::Playing));
+        assert!(!sends(Press::Play, Stands::Other));
     }
 
     #[test]
     fn quitting_mid_call_does_not_play_music_into_the_call() {
         let mut moments = afternoon();
-        moments.on(Event::Music(true));
+        moments.on(player(true));
         moments.on(Event::Call(true));
-        moments.on(Event::Music(false));
+        moments.on(player(false));
         assert!(moments.on(Event::Exit).is_empty());
     }
 

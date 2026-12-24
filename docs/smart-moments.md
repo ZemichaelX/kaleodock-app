@@ -19,6 +19,7 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 - "End Focus" turns it off and leaves that meeting alone. "Keep it on" makes it the user's.
 - A meeting that starts inside quiet hours changes nothing and shows no toast.
 - The music is only played again if Kaleo paused it and nobody has touched it since. On exit it is left as it is: playing into a call on the way out would be worse.
+- Kaleo sends a pause and a play, never the play/pause toggle, and to the player that was playing when the call began, not to whichever one Windows calls current at that moment (KD-223). Each goes out only where it would change something: a pause to a player that plays, a play to one that is paused (`kaleo_core::moments::sends`). A player that stopped by itself as the call began gets nothing, and is not started after the call. Another player that plays and stops during the call, such as a video in the browser, is not "the user played the music again": the music still goes on afterwards. If something else is playing when the call ends, the music is left paused.
 - Every exit puts Do Not Disturb back, a crash or a kill included. That is the Control Center's own journal (`taskbar_guard::quiet`, `Origin::Auto`): Smart moments switch through it and add no exit path of their own.
 - Nothing is polled. One thread sleeps until the next start or end and is woken by what the app already hears from Windows. With every switch off it sleeps for good and the calendar is not looked at.
 - Nothing goes online. A meeting's title is never logged.
