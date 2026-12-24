@@ -1291,8 +1291,8 @@ input.kl-amount[class*="kd-w-display"] {
 }
 
 /* A list cuts what reaches past it: 4 around it is the room for the ring of
-   a row or a button at its edge. */
-.kl .kl-scroll:not(.kl-items),
+   a row or a button at its edge. A well has room of its own. */
+.kl .kl-scroll:not(.kl-well),
 .kl .kl-device-many,
 .kl .kl-mixer {
   margin: -4px;
