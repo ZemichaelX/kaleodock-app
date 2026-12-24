@@ -100,6 +100,7 @@ Design: Figma "Toast" 463:27394, Kind=Kaleo (the one with two buttons). There is
 - **An alarm that rings** shows as a toast with Snooze and Stop: its name (or "Alarm"), "Set for 07:30." and "Ringing". It shows over any other toast and through Do Not Disturb and quiet hours. It has no time to run out and no close; it goes when the alarm no longer rings, by any route (the widget, the toast, or its minute is over). It is not in the list. A toast it covered comes back after it.
 - **Stop and Snooze** go to the Alarm widgets' core for that widget's alarm only. If a second alarm still rings, its toast shows next.
 - **In a full-screen app** the toast's window is hidden; when the dock is back it shows if the alarm still rings.
+  The dock says when a full-screen app is in front and when it has gone (`notifications::fullscreen`, `island::fullscreen`). Where it has said nothing, the toast and the Island each look at their own screen once before they come up (`cover::fullscreen_on`, the dock's own look), since a notice from Windows can come late or not at all (KD-211: on CI's Windows the dock dropped every notice, and a toast came over the full-screen window after 479 ms). If an app fills the screen they stay away and look again, after 250 ms, then once a second, then every five seconds after half a minute, one look at a time, and only while something is due: nobody else would tell them the app has gone. The rule is `kaleo_core::island::due`, tested with no Windows in it. A reminder that waits for a good moment (`not_read::when_seen`) asks `cover::fullscreen_in_front()`.
 - **Alarms that were missed** (rang out unanswered, or were due while the PC slept or was off) are one toast: "Missed alarm" with its name and time, or "2 missed alarms" with each listed (four at most, then "and 2 more"), and one Dismiss for all. It stays until dismissed, makes no sound, and shows under an alarm that rings.
 
 The rules are `kaleo_core::notifications::Store::{ringing, missed}` (7 tests). The four connections to the Alarm widgets' core (lane 2, PR 90). They are made, and `ipc::tests::the_alarms_and_kaleos_toast_are_joined` fails if one goes missing:
@@ -219,3 +220,37 @@ For a toast from Rust with one button (the trial's reminder): `notifications::po
 - **Other apps' text is made one plain line** and cut at 80 (title) and 200 (body) characters before it is shown.
 - **The Do not disturb line reads "Quiet for now."** Figma's "Quiet until 08:00" needs an end time, which only quiet hours has (Smart moments).
 - **A toast's button dismisses its notification.** It has been answered.
+
+
+## Two questions in one toast
+
+Two things to ask at one moment are one toast, never two (tester round
+1W: the first Scene started by its key says how to get back, and the
+wallpaper question may be due at the same moment). `notifications::ask_both`
+takes the first question as `ask` does and a `Part` for the second: whose
+it is (`source`), its title, its line and up to two buttons. The toast
+shows the first part as any toast, then a hairline, then the second
+part's title, line and buttons. It shows through Do Not Disturb, as every
+question does. Any button closes the whole toast and dismisses the note.
+A press on a button of the second part is told as that part's source's
+(`Store::asked_by`), so whoever asks that question alone hears the answer
+the same way here. The list shows the note under the first part's title.
+Toasts keep the monitor's scale whatever Windows' text size is (KD-144),
+so the four buttons fit the same at 100% and at 200%.
+
+It stays at least 12 seconds on the screen, twice a plain toast's time:
+there is twice as much to read (tester round 1Y). The page counts 13,
+since its time starts a moment before its window shows. No toast goes while the pointer is on
+it or the keyboard is on one of its buttons; its whole time starts again
+once both have left.
+
+The toast only tells presses. A question whose buttons nobody pressed,
+because the other part's button closed the toast or its time ran out, has
+no answer, and nothing here marks it answered. Whoever asked it decides
+when it comes again. The wallpaper question comes once more, at the next
+Scene, whatever the reason (the orchestrator's ruling on KD-225): Go back,
+Turn these keys off, Alt+0, its time ran out, or a game hid it. After that
+second time it only waits in Settings, never in a third toast. Two things
+don't use the second time up: a toast that a full-screen app would hide,
+and a Scene that comes while the first toast is still up
+(`WallpaperSettings::asks_now`).
