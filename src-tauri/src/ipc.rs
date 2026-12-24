@@ -7478,6 +7478,9 @@ pub struct SearchApp {
     pub packaged: bool,
     /// Its program is known: "Open file location" shows it.
     pub located: bool,
+    /// Pinned to the dock in the Scene that is on: its menu says "Unpin
+    /// from dock", else "Pin to dock".
+    pub pinned: bool,
 }
 
 /// A window whose title matches, of an app whose name doesn't.
@@ -7536,6 +7539,10 @@ pub enum SearchChoice {
     Window { id: String },
     /// Copy a calculation's result.
     Copy { text: String },
+    /// "Pin to dock" in the app's menu. Search stays open.
+    Pin { id: String },
+    /// "Unpin from dock" in the app's menu. Search stays open.
+    Unpin { id: String },
 }
 
 /// What Start search's query finds now. `all`: with an empty query, every

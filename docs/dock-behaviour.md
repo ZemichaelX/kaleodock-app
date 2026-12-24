@@ -160,6 +160,7 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
 | Up, Down (and Left, Right among the pinned apps) | | Moves the selection |
 | Enter | | Does the selected row's first action |
 | Tab | | Moves to the actions beside the results |
+| Right-click on an app, or the menu key (Shift+F10) on the selected app | | Opens its menu: "Pin to dock" or "Unpin from dock" |
 
 - It opens 12 px above the dock (the flyout gap) as the other panels do,
   lined up with the Start button's left edge (top edge on a side dock),
@@ -182,6 +183,14 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   offers New window, Run as administrator (not for Store apps) and Open
   file location (where the program is known); a running app lists its
   windows there.
+- An app's menu: one row, "Pin to dock" or "Unpin from dock", in the
+  words of the app's menu in the dock, and it does what that menu does
+  (pinned in the Scene that is on). It is drawn in the search card, not
+  as a window of its own, so search keeps the keyboard and stays open
+  for the next app. Esc closes the menu first, then search; a press
+  elsewhere or Tab closes it too. An app of the Start menu that the dock
+  doesn't show is pinned from its Start entry; one the dock shows, as its
+  own menu would pin it. Windows, sums and commands have no menu.
 - Open windows: a window whose title matches is listed under "Windows"
   (an app whose name matches is listed once, as the app). Enter brings it
   forward. Titles are never logged.

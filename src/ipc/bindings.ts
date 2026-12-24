@@ -5322,6 +5322,11 @@ export type SearchApp = {
 	packaged: boolean,
 	/**  Its program is known: "Open file location" shows it. */
 	located: boolean,
+	/**
+	 *  Pinned to the dock in the Scene that is on: its menu says "Unpin
+	 *  from dock", else "Pin to dock".
+	 */
+	pinned: boolean,
 };
 
 /**  A query that is a calculation (Figma "Quick action - calculation"). */
@@ -5347,7 +5352,11 @@ export type SearchChoice =
 /**  Bring this window forward. */
 { kind: "window"; id: string } | 
 /**  Copy a calculation's result. */
-{ kind: "copy"; text: string };
+{ kind: "copy"; text: string } | 
+/**  "Pin to dock" in the app's menu. Search stays open. */
+{ kind: "pin"; id: string } | 
+/**  "Unpin from dock" in the app's menu. Search stays open. */
+{ kind: "unpin"; id: string };
 
 /**  Icons `searchIcons` asked for, as they load. */
 export type SearchIconsAdded = AppIcon[];
