@@ -102,6 +102,12 @@ fn every_branchs_file_loads_here() -> TestResult {
             }
             // What both know is as the user set it.
             let here = serde_json::to_value(&settings)?;
+            // A dock from before it could move stands at the bottom.
+            doc["dock"]
+                .as_object_mut()
+                .ok_or("no dock")?
+                .entry("edge")
+                .or_insert_with(|| "bottom".into());
             for (key, value) in here.as_object().ok_or("not an object")? {
                 if let (Some(was), false) = (doc.get(key), key == "version") {
                     agrees(value, was, &format!("{as_read} {key}"));

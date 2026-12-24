@@ -60,6 +60,7 @@ import type {
   IconSlot,
   IconWindow,
   KeysTo,
+  MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -124,6 +125,7 @@ export type {
   IconWindow,
   KeysTo,
   MirroredIcon,
+  MenuApp,
   MenuIcon,
   MenuItem,
   MenuSection,
@@ -171,6 +173,8 @@ export interface DockCore extends IconSource {
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
+  /** How far from the dock's end the tray begins, in physical px. */
+  reportTray: (px: number) => Promise<void>;
   /** The dock was launched again while running. */
   onPulse: (listener: () => void) => Promise<() => void>;
   /** The dock shortcut was pressed: focus goes to the apps. */
@@ -183,6 +187,10 @@ export interface DockCore extends IconSource {
   clickApp: (key: string, click: AppClick) => Promise<void>;
   /** The app menu beside its slot; `windowMenu` with Shift held. */
   openAppMenu: (key: string, anchor: PxRect, keyboard: boolean, windowMenu: boolean) => Promise<void>;
+  /** A menu of the apps without room in the dock, beside `anchor`; or closes it. */
+  openMoreApps: (keys: string[], anchor: PxRect, keyboard: boolean) => Promise<void>;
+  /** What the dock has no room for: the apps behind "More apps", and the tray icons behind the Hidden icons arrow. */
+  reportBehind: (apps: string[], icons: number[]) => Promise<void>;
   /** The Start button: opens the Start menu, as the Windows key does. */
   openStart: () => Promise<void>;
   /** Show desktop: every window out of the way, or back. */
@@ -375,6 +383,7 @@ export const tauriCore: DockCore = {
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
+  reportTray: (px) => commands.reportTray(px),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {
       listener();
@@ -399,6 +408,8 @@ export const tauriCore: DockCore = {
     }),
   clickApp: (key, click) => commands.clickApp(key, click),
   openAppMenu: (key, anchor, keyboard, windowMenu) => commands.openAppMenu(key, anchor, keyboard, windowMenu),
+  openMoreApps: (keys, anchor, keyboard) => commands.openMoreApps(keys, anchor, keyboard),
+  reportBehind: (apps, icons) => commands.reportBehind(apps, icons),
   openStart: () => commands.openStart(),
   showDesktop: () => commands.showDesktop(),
   openSearch: (start, keyboard) => commands.openSearch(start, keyboard),
@@ -969,6 +980,7 @@ export const tauriWidgetsCore: WidgetsCore = {
       const { apps, slots } = await commands.readUsage();
       return { apps, slots: slots.map((slot) => ({ ...slot, at: slot.at ?? 0 })) };
     },
+    unread: (list) => commands.listUnread(list),
     find: {
       quick: (query) => commands.findQuick(query),
       files: (query) => commands.findFiles(query),

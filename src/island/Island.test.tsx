@@ -1,6 +1,6 @@
 import { act, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DockAppInfo, NowPlayingView, TrayView } from "../ipc/bindings";
+import type { DockAppInfo, GlassLook, NowPlayingView, TrayView } from "../ipc/bindings";
 import { fresh, keyOf, start } from "../widgets/focus";
 import {
   chooseKind,
@@ -491,7 +491,7 @@ describe("Island words", () => {
 describe("Island look", () => {
   /** A core whose look the test tells, as the app's core does when what is behind the Island changes. */
   function lookCore() {
-    let tell: (look: { dark: boolean; guard: boolean }) => void = () =>
+    let tell: (look: GlassLook) => void = () =>
       undefined;
     const lookDrawn = vi.fn(() => Promise.resolve());
     const onLook = vi.fn((listener: typeof tell) => {
@@ -514,7 +514,7 @@ describe("Island look", () => {
     const { core: island, lookDrawn } = lookCore();
     render(<Island core={island} />);
     expect(root()?.hasAttribute("data-tone")).toBe(false);
-    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    expect(root()?.hasAttribute("data-guarded")).toBe(false);
     expect(lookDrawn).not.toHaveBeenCalled();
   });
 
@@ -525,16 +525,16 @@ describe("Island look", () => {
       await Promise.resolve();
     });
     // Over a light window: light glass, dark ink.
-    tell({ dark: false, guard: false });
+    tell({ dark: false, guard: 0 });
     expect(root()?.getAttribute("data-tone")).toBe("light");
-    expect(root()?.hasAttribute("data-guard")).toBe(false);
+    expect(root()?.hasAttribute("data-guarded")).toBe(false);
     // The window under it changed to a dark one.
-    tell({ dark: true, guard: false });
+    tell({ dark: true, guard: 0 });
     expect(root()?.getAttribute("data-tone")).toBe("dark");
     // Over a patch that is light and dark at once: the guard fill.
-    tell({ dark: true, guard: true });
+    tell({ dark: true, guard: 62 });
     expect(root()?.getAttribute("data-tone")).toBe("dark");
-    expect(root()?.hasAttribute("data-guard")).toBe(true);
+    expect(root()?.hasAttribute("data-guarded")).toBe(true);
   });
 
   it("says it has drawn each look only after the frame that carries it", async () => {
@@ -547,7 +547,7 @@ describe("Island look", () => {
     await act(async () => {
       await Promise.resolve();
     });
-    tell({ dark: false, guard: false });
+    tell({ dark: false, guard: 0 });
     // On the root, not yet a frame old: the window must not show yet.
     expect(root()?.getAttribute("data-tone")).toBe("light");
     expect(lookDrawn).not.toHaveBeenCalled();
@@ -557,7 +557,7 @@ describe("Island look", () => {
       });
     });
     expect(lookDrawn).toHaveBeenCalledTimes(1);
-    tell({ dark: true, guard: false });
+    tell({ dark: true, guard: 0 });
     expect(lookDrawn).toHaveBeenCalledTimes(1);
     act(() => {
       frames.splice(0).forEach((frame) => {

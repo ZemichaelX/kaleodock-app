@@ -7,6 +7,7 @@ const icon = (id: number, hidden: boolean, name = `App ${String(id)}`): Mirrored
   name,
   picture: null,
   hidden,
+  behind: false,
 });
 
 describe("Icon places", () => {
