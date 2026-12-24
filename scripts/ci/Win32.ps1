@@ -497,8 +497,12 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     $window = Get-DockWindowOwner
     if (-not $window) { return }
-    if (-not (Get-Process -Name 'kaleo-dock*' -ErrorAction SilentlyContinue)) {
-        Write-Host "::warning::No dock runs, but its window is still there: $window"
+    # Whose window it is says whether a dock runs. The process list doesn't:
+    # it still has a dock that ended while this script holds its handle, and
+    # the window of one that just quit lasts a moment longer than it did.
+    if ($window -match $script:NoOwner) {
+        try { Wait-Until -TimeoutMs 3000 -What 'the ended dock''s window to go' -Condition { -not (Get-DockWindowOwner) } | Out-Null }
+        catch { Write-Host "::warning::No dock runs, but its window is still there: $window" }
         return
     }
     $script:edgeRect = ''
@@ -520,6 +524,7 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
     }
 }
 
+$script:NoOwner = 'no process by that id'
 # Whose the window titled "Kaleo Dock" is: its class, process id and process
 # name. Nothing without one.
 function Get-DockWindowOwner {
@@ -530,7 +535,7 @@ function Get-DockWindowOwner {
     [uint32]$owner = 0
     [void][KaleoCi.Layers]::GetWindowThreadProcessId($hwnd, [ref]$owner)
     $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
-    $name = if ($process) { $process.ProcessName } else { 'no process by that id' }
+    $name = if ($process) { $process.ProcessName } else { $script:NoOwner }
     return "class $class, process $owner ($name)"
 }
 

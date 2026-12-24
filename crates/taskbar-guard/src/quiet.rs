@@ -59,6 +59,79 @@ pub fn is_profile_name(profile: &str) -> bool {
     })
 }
 
+/// The profiles Windows has, the only names taken from its saved setting.
+const PROFILES: [&str; 3] = [
+    UNRESTRICTED,
+    PRIORITY_ONLY,
+    "Microsoft.QuietHoursProfile.AlarmsOnly",
+];
+
+/// How often a garbled name is asked for again, and how long after the
+/// last answer. By then Windows has also saved a switch made just before.
+const GARBLED_TRIES: u32 = 3;
+pub const GARBLED_WAIT: Duration = Duration::from_secs(1);
+
+/// The same for a put-back. It reads twice, and Quit waits two seconds for
+/// all of it, so both reads together have to stay well under that.
+const GARBLED_WAIT_LEAVING: Duration = Duration::from_millis(150);
+
+/// The profile as Windows says it (`ask`), or as it saved it (`saved`)
+/// while it only says garbage. Windows' object can keep answering with a
+/// few stray characters until the setting is switched in Windows again (CI
+/// run 51529172648: four reads over two and a half minutes), and until then
+/// Kaleo could neither switch nor put its own change back. With no saved
+/// name either, the garbage is the error. `garbled` hears of the first one
+/// in any case, or a name that stands in would hide what Windows said.
+pub fn ask_or_saved(
+    ask: impl Fn() -> Result<Vec<u16>, QuietError>,
+    saved: impl FnOnce() -> Option<String>,
+    wait: impl Fn(),
+    garbled: impl FnOnce(&QuietError),
+) -> Result<String, QuietError> {
+    let ask = || ask().map(name_in);
+    let mut said = match ask()? {
+        Ok(name) => return Ok(name),
+        Err(err) => err,
+    };
+    garbled(&said);
+    for _ in 0..GARBLED_TRIES {
+        wait();
+        said = match ask()? {
+            Ok(name) => return Ok(name),
+            Err(err) => err,
+        };
+    }
+    saved().ok_or(said)
+}
+
+/// The profile's name in what Windows gave, UTF-16 without the NUL, or the
+/// error that says what it gave instead. It may not even be text.
+fn name_in(units: Vec<u16>) -> Result<String, QuietError> {
+    match String::from_utf16(&units) {
+        Ok(name) if is_profile_name(&name) => Ok(name),
+        _ => Err(QuietError::Unreadable { units }),
+    }
+}
+
+/// The profile in the bytes Windows saves its quiet-hours setting as: the
+/// name stands in them as UTF-16, between bytes nobody documents. Only one
+/// of [`PROFILES`], and only if no other name stands there too.
+#[must_use]
+pub fn saved_profile(bytes: &[u8]) -> Option<String> {
+    let utf16 =
+        |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let count = |name: &str| {
+        let name = utf16(name);
+        bytes
+            .windows(name.len())
+            .filter(|part| *part == name)
+            .count()
+    };
+    let mut there = PROFILES.into_iter().filter(|name| count(name) > 0);
+    let name = there.next()?;
+    (there.next().is_none() && count(name) == count(PROFILE_PREFIX)).then(|| name.to_owned())
+}
+
 /// Whether a profile is a quiet one: anything but Unrestricted (priority
 /// only, alarms only, and any profile a later Windows adds).
 #[must_use]
@@ -96,8 +169,11 @@ pub enum QuietError {
     #[error("switched by hand to {now} before Windows had confirmed it")]
     SwitchedBack { now: String },
     /// Windows answered with a name that isn't a profile's.
-    #[error("Windows gave a profile name that can't be read ({chars} characters)")]
-    Unreadable { chars: usize },
+    #[error("Windows gave a profile name that can't be read ({})", in_hex(units))]
+    Unreadable { units: Vec<u16> },
+    /// One that isn't a profile's was about to be sent to Windows.
+    #[error("not a profile's name, so not sent to Windows ({})", in_hex(units))]
+    NotAName { units: Vec<u16> },
     #[error("quiet journal: {0}")]
     Journal(#[source] io::Error),
     /// The journal is there but Windows won't give its bytes (another
@@ -105,6 +181,23 @@ pub enum QuietError {
     /// later try still knows what is owed.
     #[error("the Do Not Disturb journal is there but can't be read")]
     JournalUnreadable,
+}
+
+/// "5 characters: 0046 0061 006c 0073 0065": the UTF-16 as Windows gave it,
+/// so a log says what the garbage was. The first 32 only.
+fn in_hex(units: &[u16]) -> String {
+    const MOST: usize = 32;
+    let hex: Vec<_> = units
+        .iter()
+        .take(MOST)
+        .map(|unit| format!("{unit:04x}"))
+        .collect();
+    let (hex, count) = (hex.join(" "), units.len());
+    match count {
+        0 => "0 characters".to_owned(),
+        1..=MOST => format!("{count} characters: {hex}"),
+        _ => format!("{count} characters: {hex} and more"),
+    }
 }
 
 /// Who made a change to Do Not Disturb.
@@ -391,21 +484,14 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// Windows' profile now. A name without the shape Windows gives is an
     /// error, never a profile: it is not journaled or switched to.
     pub fn profile(&self) -> Result<String, QuietError> {
-        let profile = self.hours.profile()?;
-        if is_profile_name(&profile) {
-            Ok(profile)
-        } else {
-            Err(QuietError::Unreadable {
-                chars: profile.chars().count(),
-            })
-        }
+        name_in(self.hours.profile()?.encode_utf16().collect())
     }
 
     /// Sets the profile, only ever to a name with Windows' shape.
     fn put(&self, profile: &str) -> Result<(), QuietError> {
         if !is_profile_name(profile) {
-            return Err(QuietError::Unreadable {
-                chars: profile.chars().count(),
+            return Err(QuietError::NotAName {
+                units: profile.encode_utf16().collect(),
             });
         }
         self.hours.set_profile(profile)
@@ -588,6 +674,17 @@ impl QuietCall {
     #[must_use]
     pub fn is_restore(self) -> bool {
         matches!(self, Self::Restore | Self::RestoreAfterEnd)
+    }
+
+    /// How long this call waits before it asks a garbling Windows again
+    /// ([`ask_or_saved`]).
+    #[must_use]
+    pub fn garbled_wait(self) -> Duration {
+        if self.is_restore() {
+            GARBLED_WAIT_LEAVING
+        } else {
+            GARBLED_WAIT
+        }
     }
 
     /// The call a command line names, if any.
@@ -1119,7 +1216,7 @@ mod tests {
         hours.user_sets("\u{3f2d}\u{36db}\u{29e2}\u{2ab6}");
         assert!(matches!(
             guard.profile(),
-            Err(QuietError::Unreadable { chars: 4 })
+            Err(QuietError::Unreadable { units }) if units == [0x3f2d, 0x36db, 0x29e2, 0x2ab6]
         ));
         assert!(guard.set(false, Manual).is_err());
         assert_eq!(journal.read(), before);
@@ -1130,6 +1227,160 @@ mod tests {
         hours.user_sets(PRIORITY_ONLY);
         guard.set(false, Manual)?;
         assert_eq!(hours.now(), UNRESTRICTED);
+        Ok(())
+    }
+
+    /// Bytes shaped like the ones Windows saves: the name as UTF-16 in the
+    /// middle, at an odd place.
+    fn blob(names: &[&str]) -> Vec<u8> {
+        let mut bytes = vec![0x02, 0, 0, 0, 0x43, 0x42, 0x01, 0, 0xc2, 0x0a, 0x28];
+        for name in names {
+            bytes.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+            bytes.extend([0xca, 0x28, 0xd0]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_saved_setting_names_its_profile() {
+        for name in PROFILES {
+            assert_eq!(saved_profile(&blob(&[name])).as_deref(), Some(name));
+        }
+        // Nothing, cut short, a name Kaleo doesn't know, or two of them: no
+        // guess.
+        let whole = blob(&[PRIORITY_ONLY]);
+        assert_eq!(saved_profile(&[]), None);
+        assert_eq!(saved_profile(&blob(&[])), None);
+        assert_eq!(saved_profile(&whole[..whole.len() - 6]), None);
+        assert_eq!(
+            saved_profile(&blob(&["Microsoft.QuietHoursProfile.Later"])),
+            None
+        );
+        assert_eq!(saved_profile(&blob(&[UNRESTRICTED, PRIORITY_ONLY])), None);
+        assert_eq!(
+            saved_profile(&blob(&[UNRESTRICTED, "Microsoft.QuietHoursProfile.Later"])),
+            None
+        );
+    }
+
+    #[test]
+    fn the_saved_name_stands_in_only_while_windows_says_garbage() -> TestResult {
+        let units = |text: &str| -> Vec<u16> { text.encode_utf16().collect() };
+        let ask = |answers: &[&str], saved: Option<&str>| {
+            let answers = RefCell::new(answers.to_vec());
+            let waits = Cell::new(0);
+            let told = Cell::new(0);
+            let said = ask_or_saved(
+                || {
+                    let mut answers = answers.borrow_mut();
+                    Ok(units(if answers.len() > 1 {
+                        answers.remove(0)
+                    } else {
+                        answers[0]
+                    }))
+                },
+                || saved.map(str::to_owned),
+                || waits.set(waits.get() + 1),
+                |_| told.set(told.get() + 1),
+            );
+            // The log hears of garbage once, also when a name stood in.
+            assert_eq!(told.get(), i32::from(waits.get() > 0));
+            said.map(|said| (said, waits.get()))
+        };
+        let stray = "\u{3f2d}\u{36db}\u{29e2}\u{2ab6}\u{11}";
+        // Windows' own word counts, at once or on a later try.
+        assert_eq!(
+            ask(&[PRIORITY_ONLY], Some(UNRESTRICTED))?,
+            (PRIORITY_ONLY.to_owned(), 0)
+        );
+        assert_eq!(
+            ask(&[stray, stray, stray, PRIORITY_ONLY], Some(UNRESTRICTED))?,
+            (PRIORITY_ONLY.to_owned(), 3)
+        );
+        // It keeps saying garbage: what it saved.
+        assert_eq!(
+            ask(&[stray], Some(PRIORITY_ONLY))?,
+            (PRIORITY_ONLY.to_owned(), 3)
+        );
+        // Neither: an error that says what it was.
+        assert_eq!(
+            ask(&[stray], None).map_err(|err| err.to_string()),
+            Err(
+                "Windows gave a profile name that can't be read (5 characters: 3f2d 36db 29e2 2ab6 0011)"
+                    .to_owned()
+            )
+        );
+        // Not even text (half of a pair), and a long one.
+        let said = |units: &[u16]| {
+            ask_or_saved(|| Ok(units.to_vec()), || None, || (), |_| ())
+                .map_err(|err| err.to_string())
+        };
+        assert_eq!(
+            said(&[0xd800, 0x41]),
+            Err(
+                "Windows gave a profile name that can't be read (2 characters: d800 0041)"
+                    .to_owned()
+            )
+        );
+        assert_eq!(
+            said(&[0x41; 40]),
+            Err(format!(
+                "Windows gave a profile name that can't be read (40 characters:{} and more)",
+                " 0041".repeat(32)
+            ))
+        );
+        // Out of reach is no garbage: no waiting, nothing saved is read.
+        let away = ask_or_saved(
+            || Err(QuietError::Unavailable("away".to_owned())),
+            || Some(UNRESTRICTED.to_owned()),
+            || (),
+            |_| (),
+        );
+        assert!(matches!(away, Err(QuietError::Unavailable(_))));
+        Ok(())
+    }
+
+    /// Windows takes a switch, saves it, and says garbage for it.
+    struct Garbling {
+        saved: FakeHours,
+        wait: Duration,
+        waited: Cell<Duration>,
+    }
+
+    impl QuietHours for Garbling {
+        fn profile(&self) -> Result<String, QuietError> {
+            ask_or_saved(
+                || Ok(vec![0x3f2d, 0x36db]),
+                || Some(self.saved.now()),
+                || self.waited.set(self.waited.get() + self.wait),
+                |_| (),
+            )
+        }
+        fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+            self.saved.set_profile(profile)
+        }
+    }
+
+    #[test]
+    fn a_put_back_while_windows_garbles_stays_under_quit_s_two_seconds() -> TestResult {
+        for call in [QuietCall::Restore, QuietCall::RestoreAfterEnd] {
+            let (_dir, journal) = store()?;
+            journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+            let hours = Garbling {
+                saved: FakeHours::new(PRIORITY_ONLY),
+                wait: call.garbled_wait(),
+                waited: Cell::new(Duration::ZERO),
+            };
+            let answer = QuietAnswer::of(&QuietGuard::new(&hours, journal.clone()), call);
+            assert_eq!(answer.restored, Some(QuietRestore::Restored { on: false }));
+            assert_eq!(hours.saved.now(), UNRESTRICTED);
+            assert_eq!(journal.read(), QuietRead::Missing);
+            // The rest of the two seconds is for Windows' own answers.
+            let waited = hours.waited.get();
+            assert!(waited <= Duration::from_secs(1), "{call:?}: {waited:?}");
+        }
+        // With no exit waiting, Windows gets its time.
+        assert_eq!(QuietCall::Read.garbled_wait(), GARBLED_WAIT);
         Ok(())
     }
 
