@@ -8,12 +8,12 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
-use taskbar_guard::quiet::{QuietHours, QuietRead};
+use taskbar_guard::quiet::{QuietError, QuietHours, QuietRead, ask_or_saved};
 use taskbar_guard::wallpaper;
 use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::{self, Settled, Waited, WatchedProcess};
-use taskbar_guard::windows::quiet::ShellQuietHours;
+use taskbar_guard::windows::quiet::{ShellQuietHours, saved};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
     COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
@@ -94,18 +94,25 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // A put-back that owes nothing (no journal, or the last change was the
     // user's) never reaches Windows.
     if !call.is_restore() || store.read().may_owe() {
-        if ci_away("KALEO_CI_QUIET_STALL") {
+        if ci_word("KALEO_CI_QUIET_STALL", "away") {
             return away();
         }
         ci_stall("KALEO_CI_QUIET_STALL");
         if matches!(call, QuietCall::Set(..)) {
             // A slow Windows makes this first call wait. Whether the switch
             // still stands is decided once it has answered, not before.
-            let _ = ShellQuietHours.profile();
+            let _ = shell_quiet(call).profile();
         }
     }
     let dropped = matches!(call, QuietCall::Set(..)) && !app_is_running();
-    let quiet = QuietGuard::new(ShellQuietHours, store);
+    let shell = shell_quiet(call);
+    let garbled = Garbled(shell);
+    let hours: &dyn QuietHours = if ci_word("KALEO_CI_QUIET_STALL", "garbled") {
+        &garbled
+    } else {
+        &shell
+    };
+    let quiet = QuietGuard::new(hours, store);
     let answer = if dropped {
         let mut answer = QuietAnswer::of(&quiet, QuietCall::Restore);
         answer.set_error = Some("Kaleo Dock has ended; the switch was dropped".to_owned());
@@ -150,6 +157,19 @@ const SLOW_CALL_MS: u128 = 1000;
 /// How long a call that may change the setting waits for its turn.
 const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
 
+/// Windows' setting. Garbage it says goes to the log as it was, also when
+/// the name it saved stands in for it.
+fn shell_quiet(call: QuietCall) -> ShellQuietHours {
+    ShellQuietHours {
+        garbled: log_garbled,
+        wait: call.garbled_wait(),
+    }
+}
+
+fn log_garbled(err: &QuietError) {
+    log(&format!("Do Not Disturb: {err}"));
+}
+
 /// CI's "Windows stalls" cases (scripts/ci/quiet.ps1, wallpaper.ps1): while
 /// the file named by `variable` holds a time (Unix ms) still to come, every
 /// call waits for it before it reaches Windows, as calls do while Windows'
@@ -171,12 +191,34 @@ pub(crate) fn ci_stall(variable: &str) {
     }
 }
 
-/// The same file's other word (scripts/ci/quiet.ps1): while it holds
-/// "away", Windows can't be reached at all, as after a slow sign-in.
-fn ci_away(variable: &str) -> bool {
+/// The same file's other words (scripts/ci/quiet.ps1): while it holds
+/// "away", Windows can't be reached at all, as after a slow sign-in; while
+/// it holds "garbled", it says garbage for the profile ([`Garbled`]).
+fn ci_word(variable: &str, word: &str) -> bool {
     std::env::var_os(variable)
         .and_then(|path| std::fs::read_to_string(path).ok())
-        .is_some_and(|text| text.trim() == "away")
+        .is_some_and(|text| text.trim() == word)
+}
+
+/// Windows as CI run 51529172648 found it: it takes a switch, but says a
+/// few stray characters for the profile, so only what it saved is left.
+struct Garbled(ShellQuietHours);
+
+impl QuietHours for Garbled {
+    fn profile(&self) -> Result<String, QuietError> {
+        ask_or_saved(
+            || Ok("stray".encode_utf16().collect()),
+            saved,
+            || {
+                std::thread::sleep(self.0.wait);
+            },
+            log_garbled,
+        )
+    }
+
+    fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+        self.0.set_profile(profile)
+    }
 }
 
 pub(crate) fn log(message: &str) {
@@ -776,7 +818,7 @@ fn print_status() -> ExitCode {
         taskbar_on_screen: bounds.map(|(rect, monitor)| shown_at(rect, monitor).is_none()),
         journal,
         app_running: app_is_running(),
-        quiet_profile: ShellQuietHours.profile().ok(),
+        quiet_profile: shell_quiet(QuietCall::Read).profile().ok(),
         quiet_journal,
         wallpaper_owed: wallpaper::owes(&wallpaper::journal_dir()),
     };
