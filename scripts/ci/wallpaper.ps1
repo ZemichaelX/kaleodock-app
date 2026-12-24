@@ -520,6 +520,27 @@ Record 'Go back leaves the question open: the next Scene asks again, once' {
     Stop-Dock $script:Dock $run.Process
 }
 
+# Nor does turning the keys off. With them off a Scene starts another way;
+# here the keys go back on over a restart, so that is covered as well.
+Record 'Turn these keys off leaves the question open too, over a restart' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-ToastClick 'Turn these keys off'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, the keys off' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false -and $null -eq $now.scenes.on } | Out-Null
+    Stop-Dock $script:Dock $run.Process
+    Assert ((Get-Questions $at) -eq 1) 'turning the keys off should ask nothing'
+    $now = Read-Settings
+    $now.scenes.keys = $true
+    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    Move-Pointer 5 5
+    $run = Start-SceneDock
+    Assert ((Get-Questions $at) -eq 1) 'a start on the Desktop should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
+    Stop-Dock $script:Dock $run.Process
+}
+
 # Uninstall deletes the logs: they are kept, and looked at, before it.
 Copy-Item (Join-Path $script:DataDir 'logs') (Join-Path $OutDir 'logs') -Recurse -Force
 Record 'No quit had to be ended by the app itself' {
