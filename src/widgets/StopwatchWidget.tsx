@@ -5,21 +5,19 @@ import type { WidgetSize } from "../ipc/bindings";
 import { IconButton } from "./IconButton";
 import type { Watch } from "./stopwatch";
 import {
-  keyOf,
   ZERO,
   currentLap,
   elapsed,
   formatLap,
   formatTime,
   lap,
-  load,
   marks,
   pause,
   running,
-  save,
   shownLaps,
   start,
 } from "./stopwatch";
+import { useWatch } from "./useWatch";
 
 interface StopwatchWidgetProps {
   id: number;
@@ -31,31 +29,6 @@ interface StopwatchWidgetProps {
 
 /** How often the tenths move while it runs and can be seen. */
 const TICK = 100;
-
-/** The widget's stopwatch, saved on every change. */
-/** Widget `id`'s stopwatch, kept in storage and in step with the dock's tile of it. */
-export function useWatch(id: number, fixed: Watch | undefined): [Watch, (change: (watch: Watch) => Watch) => void] {
-  const [watch, setWatch] = useState<Watch>(() => load(id));
-  useEffect(() => {
-    if (fixed !== undefined) return undefined;
-    const key = keyOf(id);
-    const heard = (event: StorageEvent) => {
-      if (event.key === key) setWatch(load(id));
-    };
-    window.addEventListener("storage", heard);
-    return () => {
-      window.removeEventListener("storage", heard);
-    };
-  }, [id, fixed]);
-  const change = (next: (watch: Watch) => Watch) => {
-    setWatch((was) => {
-      const now = next(was);
-      save(id, now);
-      return now;
-    });
-  };
-  return [fixed ?? watch, change];
-}
 
 /** The time now, moving on every tenth while it runs and can be seen. */
 function useNow(on: boolean, fixed: number | undefined): number {
