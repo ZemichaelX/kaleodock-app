@@ -235,6 +235,7 @@ const COMMANDS: &[&str] = &[
     "get_panel",
     "get_preview",
     "get_solid",
+    "page_zone",
     "read_glass",
     "read_frost",
     "get_tray",

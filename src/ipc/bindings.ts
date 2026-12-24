@@ -90,6 +90,13 @@ export const commands = {
 	 */
 	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
 	/**
+	 *  Whether the page's clock is in the zone the PC is in. `seen` is what the
+	 *  page has: moments in minutes since 1970, each with how many minutes
+	 *  ahead of UTC the page's clock is then. With `put_right`, a page that is
+	 *  not is put there, and finds itself there a moment later.
+	 */
+	pageZone: (seen: ([number, number])[], putRight: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("page_zone", { seen, putRight }, options),
+	/**
 	 *  The glass now. A page asks once, as it starts, then follows
 	 *  [`GlassChanged`].
 	 */

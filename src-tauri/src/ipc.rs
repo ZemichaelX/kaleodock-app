@@ -477,6 +477,25 @@ pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
     }
 }
 
+/// Whether the page's clock is in the zone the PC is in. `seen` is what the
+/// page has: moments in minutes since 1970, each with how many minutes
+/// ahead of UTC the page's clock is then. With `put_right`, a page that is
+/// not is put there, and finds itself there a moment later.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::local::page_zone::look(&window, &seen, put_right)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, seen, put_right);
+        true
+    }
+}
+
 /// Windows' transparency effects are off: every surface is drawn solid.
 /// A page asks once, as it starts, then follows `SolidChanged`.
 #[tauri::command]
@@ -7718,6 +7737,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        page_zone,
         glass::read_glass,
         glass::read_frost,
         get_switcher,

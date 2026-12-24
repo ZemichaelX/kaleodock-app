@@ -9,6 +9,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-get-solid",
+    "allow-page-zone",
     "allow-read-glass",
     "allow-read-frost",
     "allow-read-scenes",

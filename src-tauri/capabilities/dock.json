@@ -25,6 +25,7 @@
     "allow-get-drag-threshold",
     "allow-get-panel",
     "allow-get-solid",
+    "allow-page-zone",
     "allow-read-glass",
     "allow-read-frost",
     "allow-read-scenes",
