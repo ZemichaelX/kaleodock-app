@@ -3,9 +3,10 @@
 ; and the uninstaller's checkbox says what it does. Holds every string our
 ; template (installer.nsi) and the files it includes use, and only those.
 LangString kaleoWelcomeTitle ${LANG_ENGLISH} "Welcome to ${PRODUCTNAME}"
-LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Close it any time and your taskbar is back."
+LangString kaleoWelcomeText ${LANG_ENGLISH} "${PRODUCTNAME} replaces your taskbar with a dock. It installs just for you and doesn't change Windows. Quit it any time and your taskbar is back."
 LangString kaleoFinishTitle ${LANG_ENGLISH} "${PRODUCTNAME} is installed"
 LangString kaleoFinishText ${LANG_ENGLISH} "Right-click the dock to add widgets, open Settings or quit."
+LangString kaleoFinishTextNew ${LANG_ENGLISH} "Every feature is free for 7 days from the first start.$\r$\n$\r$\nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.$\r$\n$\r$\nRight-click the dock to add widgets, open Settings or quit."
 LangString kaleoRun ${LANG_ENGLISH} "Run ${PRODUCTNAME}"
 LangString kaleoGettingReady ${LANG_ENGLISH} "Getting ${PRODUCTNAME} ready"
 LangString kaleoWarmUpSkipped ${LANG_ENGLISH} "Not ready yet: the first start takes a few seconds longer"
