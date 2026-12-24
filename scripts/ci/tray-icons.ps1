@@ -260,12 +260,18 @@ $logStart = Get-LogLength
 $run = $null
 try {
     Start-TestApp
-    Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
-    foreach ($record in Get-TestRecords) {
-        $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
-        Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+    if (Test-Path $settingsKey) {
+        Wait-Until -What "Windows' record of the test icon" -Condition { (Get-TestRecords).Count -gt 0 } | Out-Null
+        foreach ($record in Get-TestRecords) {
+            $promoted[$record.PSPath] = (Get-ItemProperty $record.PSPath).IsPromoted
+            Set-ItemProperty $record.PSPath -Name IsPromoted -Value 1 -Type DWord
+        }
+        Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
+    } else {
+        # Windows 10 keeps no record an icon and has nothing to turn on:
+        # the dock mirrors its tray's toolbars, the overflow's too.
+        Write-Host "  this Windows keeps no record an icon ($settingsKey is not there): nothing to turn on"
     }
-    Write-Host "  turned on $($promoted.Count) record(s) of the test icon in Windows"
 
     # Debug lines: each time Windows wakes the tray icons thread.
     $env:KALEO_LOG = 'debug'
