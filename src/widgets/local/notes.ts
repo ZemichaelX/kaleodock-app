@@ -1,5 +1,6 @@
 // The Quick note widget's state (Figma 66:2683): the user's notes, the open
 // one first. One set for every Quick note, kept when the widget is removed.
+import { unmarked } from "../apart";
 import type { Store } from "./store";
 
 export interface NoteItem {
@@ -94,6 +95,6 @@ export function removeNote(notes: Notes, id: number): Notes {
 
 /** A note in a line: its words, else its first item. */
 export function lineOf({ text, items }: Note): string {
-  const words = text.trim().replace(/\s+/g, " ");
-  return words === "" ? (items[0]?.text ?? "") : words;
+  const words = unmarked(text).trim().replace(/\s+/g, " ");
+  return words === "" ? unmarked(items[0]?.text ?? "") : words;
 }

@@ -2255,20 +2255,18 @@
   gap: 4px;
 }
 
+/* The names' column is 36 px, and wider where a language has longer ones. */
 .kd-weather-days {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: minmax(36px, max-content) 20px 28px 1fr 28px;
+  gap: 4px 8px;
 }
 
 .kd-weather-day {
-  display: flex;
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
-  gap: 8px;
-}
-
-.kd-weather-day-name {
-  width: 36px;
 }
 
 .kd-weather-day-low,

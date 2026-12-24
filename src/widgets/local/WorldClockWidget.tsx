@@ -4,13 +4,15 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Picker } from "./Picker";
 import type { Choice } from "./Picker";
 import { ChipButton, Head, TextButton } from "./parts";
+import { wordsWidth } from "./figure";
 import { MOST_CITIES, worldStore } from "./places";
 import type { CitySearch, Spot } from "./spots";
 import { useSpots } from "./spots";
 import { useStore } from "./store";
 import { sunOn } from "./sun";
 import { useTick } from "./ticker";
-import { halfFirst } from "./when";
+import type { TimeParts } from "./when";
+import { halfFirst, timeParts } from "./when";
 import type { ZonePlace, ZoneTime } from "./zones";
 import { aheadText, homePlace, searchPlaces, timeFormatter, weekdayFormatter, zoneTime } from "./zones";
 import { homeZone } from "../../zone/dates";
@@ -30,17 +32,19 @@ export function lightThere(spot: Spot | undefined, there: ZoneTime, now: number)
   return { rise: minute(sun.rise), set: minute(sun.set) };
 }
 
-/** S's time of a city: "am" and "pm" are small, or "Los Angeles" has no room beside them. */
-function CityTime({ time }: { time: string }) {
-  const [, first = "", clock = time, last = ""] = /^\u2068?(\P{Nd}*?)\s?(\p{Nd}.*\p{Nd})\s?([^\p{Nd}\u2069]*)\u2069?$/u.exec(time) ?? [];
-  const half = first !== "" ? first : last;
-  const small = half === "" ? null : <span className="kd-w-caption">{half}</span>;
-  const left = halfFirst({ half, before: first !== "" });
+/** Bulgarian writes "7:58 ч. pm"; S has no room for the word. */
+const HOUR_WORD = /\s\P{Nd}+$/u;
+
+/** S's time of a city: the half of the day is small, or "Los Angeles" has no room beside it. One wider than "PM" takes room from the figures. */
+function CityTime(time: TimeParts) {
+  const half = time.half === "" ? null : <span className="kd-w-caption">{time.half}</span>;
+  const wide = time.half.length > 1 && !/^[ap]m$/i.test(time.half);
+  const first = halfFirst(time);
   return (
     <span className="kl-time">
-      {left ? small : null}
-      <span className="kd-w-display-s">{clock}</span>
-      {left ? null : small}
+      {first ? half : null}
+      <span className={wide ? "kd-w-display-s kl-city-small" : "kd-w-display-s"}>{time.clock.replace(HOUR_WORD, "")}</span>
+      {first ? null : half}
     </span>
   );
 }
@@ -179,6 +183,7 @@ export function WorldClockWidget({ id, size, calendar, search, takeKeyboard, pla
   ) : null;
 
   if (size === "S") {
+    const today = `${weekdayFormatter(locale, homeIs)(now)} ${homeTime}`;
     return (
       <div className="kl" data-size="S">
         <Head icon="globe-clock" title="World clock">
@@ -188,13 +193,13 @@ export function WorldClockWidget({ id, size, calendar, search, takeKeyboard, pla
           {cities.map(({ place, at, time }) => (
             <button key={at} type="button" className="kl-plain kl-between" aria-label={`${place.name}, ${time}. Change city`} onClick={open(at)}>
               <span className="kd-w-label kl-cut">{place.name}</span>
-              <CityTime time={time} />
+              <CityTime {...timeParts(calendar, now, place.zone)} />
             </button>
           ))}
         </span>
         <span className="kd-w-caption kl-here">
-          <span className="kl-cut">{here?.name ?? "Here"}</span>
-          <span>{`, ${weekdayFormatter(locale, homeIs)(now)} ${homeTime}`}</span>
+          <span className="kl-cut">{wordsWidth(`${here?.name ?? ""}, ${today}`, 11) > 139 ? "Here" : (here?.name ?? "Here")}</span>
+          <span>{`, ${today}`}</span>
         </span>
       </div>
     );

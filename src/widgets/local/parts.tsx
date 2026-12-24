@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+import { unmarked } from "../apart";
 import { halfFirst } from "./when";
 import type { TimeParts } from "./when";
 // All the widgets' styles, in one order (KD-145).
@@ -404,7 +405,7 @@ export function Field({
       spellCheck={false}
       value={value}
       onChange={(event) => {
-        onChange(event.target.value);
+        onChange(unmarked(event.target.value));
       }}
     />
   );

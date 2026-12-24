@@ -1,9 +1,11 @@
 import { useCallback, useState } from "react";
+import type { CSSProperties } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { letters } from "./figure";
 import { Picker } from "./Picker";
 import type { Holiday, HolidayTable } from "./holidays";
 import { comingHolidays, inDays, regionChoices, regionName, regionOf, regionStore, useHolidays } from "./holidays";
+import { linesIn, wordsWidth } from "./figure";
 import { ChipButton, Head, TextButton, Well } from "./parts";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -20,6 +22,14 @@ interface HolidaysWidgetProps {
   now?: number;
 }
 
+/** How wide the next one's name can be at S and M, and how many lines it and the one after can have together. */
+const ROOM = { S: 128, M: 196 };
+const LINES = 4;
+/** A letter of a caption, about, in px. */
+const LETTER = 6.2;
+
+const most = (lines: number): CSSProperties => ({ WebkitLineClamp: lines });
+
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 function DayBlock({ holiday, locale, big }: { holiday: Holiday; locale: string; big?: boolean }) {
@@ -30,6 +40,21 @@ function DayBlock({ holiday, locale, big }: { holiday: Holiday; locale: string; 
       {big ? <span className="kd-w-caption">{weekday(locale, holiday.at)}</span> : null}
     </Well>
   );
+}
+
+/** The next one's name: large where that leaves it on one line, else in as many lines as it needs. */
+function Name({ name, room }: { name: string; room: number }) {
+  return (
+    <span className={wordsWidth(name, 18) <= room ? "kd-w-display-s" : "kd-w-title kl-two"} style={most(LINES)} title={name}>
+      {name}
+    </span>
+  );
+}
+
+/** "Then Christmas, Dec 25"; a long name goes last, so that it is what gets cut and not the date. S in one line has no room for "Then". */
+function after(word: string, { name }: Holiday, date: string, lines: number, room: number): string {
+  const day = date.replaceAll(" ", "\u00a0");
+  return name.length > (lines * room) / LETTER - 14 ? `${lines === 1 && room === ROOM.S ? "" : `${word} `}${day}, ${name}` : `${word} ${name}, ${day}`;
 }
 
 /**
@@ -100,20 +125,20 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
   const away = inDays(daysBetween(now, next.at));
   const day = shortDay(locale, next.at);
 
+  // A very long name leaves the one after fewer lines, or none.
+  const left = size === "L" ? 0 : LINES - Math.min(LINES, linesIn(next.name, ROOM[size]));
+
   if (size === "S") {
     return (
       <div className="kl" data-size="S">
         {title("Next holiday")}
         <span className="kl-stack kl-fill">
-          <span className={next.name.length > 14 ? "kd-w-title kl-two" : "kd-w-display-s"} title={next.name}>
-            {next.name}
-          </span>
+          <Name name={next.name} room={ROOM.S} />
           <span className="kd-w-label">{`${letters(day) + letters(away) > 24 ? dayMonth(locale, next.at) : day}, ${away}`}</span>
         </span>
-        {then ? (
-          <span className="kl-foot kl-holiday-then kd-w-caption">
-            <span className="kl-cut" title={then.name}>{`Then ${then.name}, `}</span>
-            <span className="kl-keep">{dayMonth(locale, then.at)}</span>
+        {then && left > 0 ? (
+          <span className="kl-foot kl-two kd-w-caption" style={most(left)} title={then.name}>
+            {after("Then", then, dayMonth(locale, then.at), left, ROOM.S)}
           </span>
         ) : null}
       </div>
@@ -128,15 +153,12 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
           <DayBlock holiday={next} locale={locale} big />
           <span className="kl-stack kl-gap-8">
             <span className="kl-stack kl-most">
-              <span className={next.name.length > 21 ? "kd-w-title kl-two" : "kd-w-display-s"} title={next.name}>
-                {next.name}
-              </span>
+              <Name name={next.name} room={ROOM.M} />
               <span className="kd-w-label">{capital(away)}</span>
             </span>
-            {then ? (
-              <span className="kl-pair kl-most kd-w-label kl-ink">
-                <span className="kl-cut" title={then.name}>{`Next: ${then.name}`}</span>
-                <span className="kl-keep">{`, ${dayMonth(locale, then.at)}`}</span>
+            {then && left > 0 ? (
+              <span className="kl-two kd-w-label kl-ink" style={most(left)} title={then.name}>
+                {after("Next:", then, dayMonth(locale, then.at), left, ROOM.M)}
               </span>
             ) : null}
           </span>
@@ -145,6 +167,7 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
     );
   }
 
+  const long = coming.filter(({ name: said }) => linesIn(said, ROOM.M) > 2).length;
   return (
     <div className="kl" data-size="L">
       <span className="kl-head kl-head-chip">
@@ -160,7 +183,7 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
             <span key={`${holiday.name} ${String(holiday.at)}`} className="kl-holiday">
               <DayBlock holiday={holiday} locale={locale} />
               <span className="kl-stack kl-gap-0">
-                <span className="kd-w-title kl-cut kl-most" title={holiday.name}>
+                <span className="kd-w-title kl-two" style={most(long === 1 ? 3 : 2)} title={holiday.name}>
                   {holiday.name}
                 </span>
                 <span className="kd-w-caption">{shortDay(locale, holiday.at)}</span>
