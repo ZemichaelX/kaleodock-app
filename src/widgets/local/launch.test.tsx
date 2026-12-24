@@ -294,7 +294,7 @@ describe("commands", () => {
     render(<CommandsWidget id={1} size="M" core={shell} />);
     await settle();
     press("Focus 25");
-    expect(shell.setQuietUntil).toHaveBeenCalledWith(Date.now() + 25 * MINUTE);
+    expect(shell.setQuietUntil).toHaveBeenCalledWith(Date.now() + 25 * MINUTE, undefined);
     const timer = entry(9, Date.now());
     expect(timer && running(timer.focus)).toBe(true);
   });

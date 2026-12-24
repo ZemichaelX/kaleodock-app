@@ -23,6 +23,7 @@ import {
   tauriSolid,
   tauriTray,
   tauriWidgetsCore,
+  tauriZone,
 } from "./ipc/core";
 import { Menu } from "./menu/Menu";
 import { Previews } from "./preview/Previews";
@@ -30,6 +31,7 @@ import { followScene } from "./scenes/follow";
 import { Search } from "./search/Search";
 import { SwitcherPopup } from "./switcher/Switcher";
 import { followSolid } from "./styles/solid";
+import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
@@ -118,13 +120,18 @@ function surface() {
 
 function render() {
   const root = document.getElementById("root");
-  if (root) {
-    createRoot(root).render(
+  if (!root) return;
+  const page = createRoot(root);
+  const draw = () => {
+    page.render(
       <StrictMode>
         <Suspense fallback={null}>{surface()}</Suspense>
       </StrictMode>,
     );
-  }
+  };
+  draw();
+  // Every time on it is written anew once the PC's clock or zone is set.
+  void followZone(tauriZone, draw);
 }
 
 // Solid or glass, which glass, and which Scene is on, are known before the

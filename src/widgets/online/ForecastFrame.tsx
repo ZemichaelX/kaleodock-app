@@ -14,6 +14,7 @@ import { Head, Quiet } from "./parts";
 import { usePlace } from "./usePlace";
 import { stale } from "./words";
 import { useMinute } from "../useMinute";
+import { dates } from "../../zone/dates";
 
 export interface ForecastProps {
   id: number;
@@ -28,8 +29,8 @@ export interface ForecastProps {
 export function useWords(calendar: CalendarView) {
   return useMemo(() => {
     const locales = localesOf(calendar.locale);
-    const short = new Intl.DateTimeFormat(locales, { weekday: "short" });
-    const long = new Intl.DateTimeFormat(locales, { weekday: "long" });
+    const short = dates(locales, { weekday: "short" });
+    const long = dates(locales, { weekday: "long" });
     return {
       locale: calendar.locale,
       time: hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),

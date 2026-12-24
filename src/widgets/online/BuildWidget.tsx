@@ -14,6 +14,7 @@ import { Chip, Choices, Head, Quiet } from "./parts";
 import { missing, stale } from "./words";
 import { useMinute } from "../useMinute";
 import { GITHUB, WithGithub } from "./WithGithub";
+import { dates } from "../../zone/dates";
 
 const DAY = 24 * 3_600_000;
 /** How many builds the bars show. */
@@ -261,7 +262,7 @@ function failureWords(finished: readonly Run[], locale: string, now: number): st
   const day =
     at >= midnight(now)
       ? "today"
-      : new Intl.DateTimeFormat(locale, now - at < 6 * DAY ? { weekday: "long" } : { day: "numeric", month: "long" }).format(at);
+      : dates(locale, now - at < 6 * DAY ? { weekday: "long" } : { day: "numeric", month: "long" }).format(at);
   return `Last failure: build ${String(failure.number)}, ${day}`;
 }
 

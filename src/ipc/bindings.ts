@@ -700,7 +700,7 @@ export const commands = {
 	 *  The rings a widget has coming (Alarm, Timer), in place of the ones it
 	 *  had. Rung here because the page sleeps while nobody can see it.
 	 */
-	setRings: (widget: number, rings: RingView[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
+	setRings: (widget: number, rings: RingView_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<void>("set_rings", { widget, rings }, options),
 	/**  The alarms that ring now, for a page that loads meanwhile. */
 	alarmsRingingNow: (options?: InvokeOptions) => __TAURI_INVOKE<RingingAlarm[]>("alarms_ringing_now", undefined, options),
 	/**  The alarms that were missed and not dismissed yet. */
@@ -825,8 +825,11 @@ export const commands = {
 	muteInObs: (name: string, muted: boolean, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("mute_in_obs", { name, muted }, options),
 	/**  When Do not disturb began and ends; none when it has no end. */
 	readQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<TimesView | null>("read_quiet_until", undefined, options),
-	/**  Do not disturb until `to`, ms since 1970. */
-	setQuietUntil: (to: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to }, options),
+	/**
+	 *  Do not disturb until `to`, ms since 1970; `until` is what the clock shows
+	 *  then, for an end that goes by the clock (`kaleo_core::wall`).
+	 */
+	setQuietUntil: (to: number | null, until: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("set_quiet_until", { to, until }, options),
 	/**  The games on this PC and when they were played. */
 	readGames: (options?: InvokeOptions) => __TAURI_INVOKE<GamesView_Serialize>("read_games", undefined, options),
 	/**  The picture of a game `read_games` or `read_downloads` told about. */
@@ -1116,6 +1119,7 @@ export const events = {
 	shelfDropped: makeEvent<ShelfDropped, ShelfDropped>("shelf-dropped"),
 	solidChanged: makeEvent<SolidChanged, SolidChanged>("solid-changed"),
 	switcherChanged: makeEvent<SwitcherChanged_Serialize, SwitcherChanged_Deserialize>("switcher-changed"),
+	timeSet: makeEvent<TimeSet, TimeSet>("time-set"),
 	toastInput: makeEvent<ToastInput, ToastInput>("toast-input"),
 	toastLook: makeEvent<ToastLook, ToastLook>("toast-look"),
 	trayChanged: makeEvent<TrayChanged_Serialize, TrayChanged_Deserialize>("tray-changed"),
@@ -4933,7 +4937,10 @@ export type RepoView_Serialize = {
 };
 
 /**  A sound a widget has coming. */
-export type RingView = {
+export type RingView = RingView_Serialize | RingView_Deserialize;
+
+/**  A sound a widget has coming. */
+export type RingView_Deserialize = {
 	/**  Milliseconds since 1970. */
 	at: number | null,
 	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
@@ -4942,6 +4949,28 @@ export type RingView = {
 	alarm: boolean,
 	/**  What an alarm is called, for the screen; may be empty. */
 	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall?: number | null,
+};
+
+/**  A sound a widget has coming. */
+export type RingView_Serialize = {
+	/**  Milliseconds since 1970. */
+	at: number | null,
+	/**  Which of the widget's alarms, so each is missed once; 0 for a timer. */
+	id: number,
+	/**  Over and over until it is stopped; otherwise once. */
+	alarm: boolean,
+	/**  What an alarm is called, for the screen; may be empty. */
+	name: string,
+	/**
+	 *  What the clock shows at `at`, for an alarm that goes by the clock: it
+	 *  moves with the PC into another time zone (`kaleo_core::wall`).
+	 */
+	wall: number | null,
 };
 
 /**  An alarm that rings now, or was missed. */
@@ -5652,6 +5681,12 @@ export type SwitcherView_Serialize = {
 	total: number,
 	look: GlassLook,
 };
+
+/**
+ *  The PC's clock or its time zone was set: every page works its times out
+ *  again.
+ */
+export type TimeSet = null;
 
 /**  From one time to another, in milliseconds since 1970. */
 export type TimesView = {

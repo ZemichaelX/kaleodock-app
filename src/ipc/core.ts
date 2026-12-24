@@ -9,6 +9,7 @@ import type { GlassSource } from "../glass/follow";
 import type { ScenesCore, ScenesView } from "../scenes/core";
 import { sceneTile } from "../scenes/core";
 import type { SolidSource } from "../styles/solid";
+import type { ZoneSource } from "../zone/zone";
 import type { KeepAwakeCore } from "../widgets/KeepAwakeWidget";
 import type { RecycleBinCore } from "../widgets/RecycleBinWidget";
 import type { NowPlayingCore } from "../widgets/NowPlayingWidget";
@@ -467,6 +468,11 @@ export const tauriSolid: SolidSource = {
     }),
 };
 
+/** The PC's clock and its time zone, for every page. */
+export const tauriZone: ZoneSource = {
+  onTimeSet: (listener) => events.timeSet.listen(listener),
+};
+
 /** The user's glass, for every page. */
 export const tauriGlass: GlassSource = {
   readGlass: () => commands.readGlass(),
@@ -886,7 +892,7 @@ export const tauriWidgetsCore: WidgetsCore = {
     setRings: (id, rings) =>
       commands.setRings(
         id,
-        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "" })),
+        rings.map((ring) => ({ ...ring, id: ring.id ?? 0, name: ring.name ?? "", wall: ring.wall ?? null })),
       ),
     alarm: {
       stop: (id) => commands.alarmStop(id),
@@ -1046,8 +1052,8 @@ export const tauriWidgetsCore: WidgetsCore = {
       const until = await commands.readQuietUntil();
       return { until: until && { from: until.from ?? 0, to: until.to ?? 0 } };
     },
-    setQuietUntil: (to) => {
-      void commands.setQuietUntil(to);
+    setQuietUntil: (to, wall) => {
+      void commands.setQuietUntil(to, wall ?? null);
     },
     games: {
       read: readGames,

@@ -15,6 +15,7 @@ import type { DayLight } from "./sunday";
 import { dayLength, lightOn, sinceSun } from "./sunday";
 import { useTick } from "./ticker";
 import { DAY, daysBetween, longDay, midnight, shortDay, timeParts, timeText, weekday } from "./when";
+import { dates } from "../../zone/dates";
 
 interface ClockWidgetProps {
   size: WidgetSize;
@@ -30,7 +31,7 @@ interface ClockWidgetProps {
 /** "EST", or "+5:30" where the zone has no letters of its own. */
 export function zoneLetters(now: number): string {
   for (const locale of ["en-US", "en-GB", "en-AU"]) {
-    const name = new Intl.DateTimeFormat(locale, { timeZoneName: "short" }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value;
+    const name = dates(locale, { timeZoneName: "short" }).formatToParts(now).find((part) => part.type === "timeZoneName")?.value;
     if (name !== undefined && !/^(GMT|UTC)[+-]/.test(name)) return name;
     if (name !== undefined && locale === "en-AU") return name.replace(/^(GMT|UTC)/, "");
   }

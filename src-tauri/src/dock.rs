@@ -662,6 +662,7 @@ fn watch_settings(app: AppHandle) -> std::io::Result<()> {
 /// skip the reinstall).
 fn hear_shell(app: &AppHandle, hwnd: HWND) -> tauri::Result<()> {
     let quitting = app.clone();
+    crate::local::time_set::start();
     shell_window::attach(
         hwnd,
         Box::new(move |event| {
@@ -916,6 +917,7 @@ impl DockController {
                 crate::wallpapers::woke();
                 // And a moment that began or ended meanwhile is seen now.
                 crate::moments::woke();
+                crate::local::time_set::look(&self.app);
             }
             // Handled before the dock is borrowed (`quit_from_window`).
             ShellEvent::QuitNow => {}
@@ -928,6 +930,7 @@ impl DockController {
             }
             ShellEvent::TaskbarSettled => self.on_taskbar_settled(),
             ShellEvent::BandAnswered => self.place_by(Band::Granted),
+            ShellEvent::TimeSet => crate::local::time_set::heard(&self.app),
             ShellEvent::SettingsChanged => {
                 // The wallpaper, the app theme, transparency effects or high
                 // contrast may have changed: the surfaces turn solid or back
@@ -940,6 +943,7 @@ impl DockController {
                 crate::page_scale::windows_changed(&self.app);
                 crate::tray::settings_changed();
                 crate::widgets::settings_changed();
+                crate::local::time_set::look(&self.app);
                 self.redraw_shadow();
                 // Also how Windows says that the work area changed.
                 self.look_at_area();

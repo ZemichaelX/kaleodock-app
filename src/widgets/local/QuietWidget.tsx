@@ -55,14 +55,14 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     );
   }
 
-  const chip = (words: string, to: () => number, pressed: boolean) => (
+  const chip = (words: string, to: () => number, pressed: boolean, wall?: number) => (
     <ChipButton
       key={words}
       icon="timer"
       pressed={pressed}
       disabled={quiet === null || quiet.pending}
       onClick={() => {
-        setUntil(pressed && until ? until.to : to());
+        setUntil(pressed && until ? until.to : to(), wall);
       }}
     >
       {words}
@@ -83,7 +83,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     <span className="kl-actions">
       {length("30 min", 30)}
       {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length("1 h", 60)}
-      {chip("Until morning", () => dawn, until?.to === dawn)}
+      {chip("Until morning", () => dawn.at, until?.to === dawn.at, dawn.wall)}
     </span>
   );
   const headline = until && !quiet?.pending ? `On until ${timeText(calendar, until.to)}` : quietText(calendar, state);

@@ -12,6 +12,7 @@ import type { AccountCore } from "./Connect";
 import { useOnline } from "./core";
 import type { Reading } from "./core";
 import { useKept } from "./keep";
+import { dates } from "../../zone/dates";
 
 export type { Deploy, KeyAccount, Site };
 
@@ -119,5 +120,5 @@ export function shortAge(then: number, now: number): string {
 export function since(ms: number, now: number, time: (at: Date) => string, locale: string): string {
   if (ms >= midnight(now)) return time(new Date(ms));
   const recent = midnight(now) - ms < 6 * 24 * 60 * MINUTE;
-  return new Intl.DateTimeFormat(locale, recent ? { weekday: "long" } : { day: "numeric", month: "long" }).format(ms);
+  return dates(locale, recent ? { weekday: "long" } : { day: "numeric", month: "long" }).format(ms);
 }
