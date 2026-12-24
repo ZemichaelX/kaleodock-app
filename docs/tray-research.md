@@ -222,8 +222,15 @@ behind the picture, the dark one (ink/800) under a light glyph and the
 light one (paper/100) under a dark glyph, whichever sets the glyph off
 more. A picture in several colours carries its own contrast and gets
 none. The wells are asked again whenever the dock's look is settled (a
-new wallpaper, tone, style or guard) and told only if one changed. Hidden
-icons draws its own tile behind every icon. In Windows' high contrast the
+new wallpaper, tone, style or guard) and told only if one changed.
+
+In Hidden icons the icon stands on a tile that is almost its panel's
+tone, so the same glyph was as faint there (KD-192: a light one on the
+light tile 1.21:1, a dark one on the dark tile 1.63:1), and most tray
+icons live there. The core says on which tone of list a glyph is faint
+(`FaintOn::of`: its ink against the panel's own ground in each tone), and
+the list backs it with that tone's ink, by the tone its panel was given
+as it opened. No grey is faint on both. In Windows' high contrast the
 dock's ground is Windows' own and no well is drawn.
 
 ## The "Windows taskbar" tile: the net under the mirror

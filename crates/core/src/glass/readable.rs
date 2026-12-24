@@ -689,6 +689,36 @@ impl Well {
     }
 }
 
+/// On which tone of list a glyph in one flat ink can't be seen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaintOn {
+    Light,
+    Dark,
+    Both,
+}
+
+impl FaintOn {
+    /// Where `ink` is under [`GLYPH_CONTRAST`] on a panel's own ground:
+    /// the tiles of a list in a panel (Hidden icons) are almost the
+    /// panel's tone, so a light glyph is as faint on a light list as on a
+    /// light dock (KD-192: 1.21:1), and a dark one on a dark list
+    /// (1.63:1). Judged against the panel's ground in each tone at its
+    /// most (glass/guard, all of it), which a tile's fill hardly moves.
+    #[must_use]
+    pub fn of(ink: [u8; 3]) -> Option<Self> {
+        let faint = |tone| {
+            let [red, green, blue, _] = guard_at(tone, 100);
+            contrast(flat(ink, [red, green, blue, 255]), [0.0; 3]) < GLYPH_CONTRAST
+        };
+        match (faint(Tone::Light), faint(Tone::Dark)) {
+            (true, true) => Some(Self::Both),
+            (true, false) => Some(Self::Light),
+            (false, true) => Some(Self::Dark),
+            (false, false) => None,
+        }
+    }
+}
+
 /// A flat ink on `ground` (clear: on the glass itself).
 const fn flat(ink: [u8; 3], ground: [u8; 4]) -> Pair {
     Pair {

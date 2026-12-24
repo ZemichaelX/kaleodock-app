@@ -41,17 +41,23 @@ const vertical = (element: Element) => getComputedStyle(element).flexDirection =
  * `onDock`: the picture stands on the dock's own glass. A glyph in one ink
  * that can't be seen there (a light icon made for Windows' dark taskbar,
  * on a light dock) gets the neutral the core names behind it
- * (`icon.well`). Hidden icons and the drag ghost draw their own tile
- * behind every icon, so they pass nothing.
+ * (`icon.well`).
+ *
+ * `inList`: the picture stands on a tile of Hidden icons, which is almost
+ * its panel's tone. There the glyph is faint on a list of its own tone
+ * (`icon.listFaint`), and the list's style backs it with the tone's ink
+ * (KD-192). The drag ghost has a tile of its own and passes neither.
  */
 export function IconPicture({
   icon,
   className,
   onDock = false,
+  inList = false,
 }: {
   icon: MirroredIcon;
   className: string;
   onDock?: boolean;
+  inList?: boolean;
 }) {
   const well = onDock ? (icon.well ?? undefined) : undefined;
   return icon.picture ? (
@@ -64,6 +70,7 @@ export function IconPicture({
       // The well is the ink of the tone it names the opposite of: the dark
       // well is the light tone's ink, the light well the dark tone's.
       data-tone={well === undefined ? undefined : well === "dark" ? "light" : "dark"}
+      data-faint={inList ? (icon.listFaint ?? undefined) : undefined}
     />
   ) : (
     <span className={`${className} mirror-blank`} aria-hidden="true">

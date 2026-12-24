@@ -3674,6 +3674,9 @@ export type LinkView_Serialize = {
 	used: number | null,
 };
 
+/**  The tone of list a tray icon is faint on. */
+export type ListFaint = "light" | "dark" | "both";
+
 /**  An app on this PC. */
 export type ListedAppView = {
 	id: string,
@@ -3937,6 +3940,12 @@ export type MirroredIcon_Deserialize = {
 	 *  light dock, say. Left out where the picture can be seen as it is.
 	 */
 	well?: IconWell | null,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint | null,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -3961,6 +3970,12 @@ export type MirroredIcon_Serialize = {
 	 *  light dock, say. Left out where the picture can be seen as it is.
 	 */
 	well?: IconWell,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint,
 };
 
 /**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */

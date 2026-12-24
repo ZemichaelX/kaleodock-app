@@ -29,7 +29,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use kaleo_core::glass::Well;
+use kaleo_core::glass::{FaintOn, Well};
 use kaleo_core::tray::Wake;
 use kaleo_core::tray_pictures::{Record, pair, tooltip};
 use kaleo_core::tray_places::{self, List, TrayPlaces};
@@ -41,7 +41,7 @@ use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
-use crate::ipc::{IconWell, MirroredIcon, TrayIconsChanged};
+use crate::ipc::{IconWell, ListFaint, MirroredIcon, TrayIconsChanged};
 
 /// How long the thread waits for the rest of a burst of events.
 const SETTLE: Duration = Duration::from_millis(120);
@@ -711,6 +711,18 @@ impl Pictures {
                 hidden: false,
                 behind: false,
                 well: None,
+                // The list's tone is its panel's, picked as it opens: the
+                // page chooses by it.
+                list_faint: self
+                    .by_icon
+                    .get(&icon.id)
+                    .and_then(|picture| picture.ink)
+                    .and_then(FaintOn::of)
+                    .map(|on| match on {
+                        FaintOn::Light => ListFaint::Light,
+                        FaintOn::Dark => ListFaint::Dark,
+                        FaintOn::Both => ListFaint::Both,
+                    }),
             })
             .collect();
         let inks = icons

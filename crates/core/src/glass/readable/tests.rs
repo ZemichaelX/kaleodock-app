@@ -588,3 +588,27 @@ fn a_solid_dock_judges_the_icon_against_its_own_colour() {
         look.tone == Tone::Light
     );
 }
+
+/// KD-192: in Hidden icons a faint icon was still faint.
+#[test]
+fn a_glyph_is_faint_on_a_list_of_its_own_tone() {
+    assert_eq!(FaintOn::of(WHITE_GLYPH), Some(FaintOn::Light));
+    assert_eq!(FaintOn::of(BLACK_GLYPH), Some(FaintOn::Dark));
+    // A strong mid tone reads on both.
+    assert_eq!(FaintOn::of([120, 120, 120]), None);
+    // On the list the tone's own ink is the backing: it sets the glyph
+    // off by 3:1 wherever the glyph is faint. And no grey is faint on
+    // both tones of list, where nothing would back it.
+    let mut both = Vec::new();
+    for step in 0..=255_u8 {
+        let ink = [step; 3];
+        let backs = |ground: [u8; 4]| contrast(flat(ink, ground), [0.0; 3]) >= GLYPH_CONTRAST;
+        match FaintOn::of(ink) {
+            Some(FaintOn::Light) => assert!(backs(INK_LIGHT), "grey {step} on a light list"),
+            Some(FaintOn::Dark) => assert!(backs(INK_DARK), "grey {step} on a dark list"),
+            Some(FaintOn::Both) => both.push(step),
+            None => {}
+        }
+    }
+    assert!(both.is_empty(), "faint on both tones: {both:?}");
+}
