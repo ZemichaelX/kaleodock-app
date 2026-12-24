@@ -252,13 +252,14 @@ describe("LicenseWindow", () => {
     expect(button.hasAttribute("disabled")).toBe(false);
   });
 
-  it("shows how many PCs the key is on after a refusal for too many", async () => {
+  // The words the site's guide quotes.
+  it("says the key is on all its PCs after a refusal for too many", async () => {
     const full = { ...trial, devices: { used: 3, max: 3 } };
     const core = fakeCore(full, "deviceLimit");
     render(<LicenseWindow core={core} view={full} />);
     await activate("KD-2222-3333-4444-5555");
     expect(screen.getByRole("alert").textContent).toBe(
-      "This key is already active on 3 of 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
+      "This key is already active on 3 PCs. Release a PC in its Kaleo Dock Settings, then try again.",
     );
   });
 

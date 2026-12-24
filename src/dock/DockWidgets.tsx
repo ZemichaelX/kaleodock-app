@@ -1,5 +1,5 @@
 import { Suspense, lazy, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, WheelEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { CalendarView, PxRect, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
@@ -216,6 +216,8 @@ interface TileProps {
   onPress?: () => void;
   /** The tile opens a panel above itself (`data-opener`, dock/opener.ts). */
   opener?: PanelOpener;
+  /** The wheel over the tile, a step at a time. */
+  onTurn?: (up: boolean) => void;
   children: ReactNode;
 }
 
@@ -224,7 +226,7 @@ interface TileProps {
  * a side edge it folds to a 44 px wide tile, its glyph over its figure
  * (DockWidgets.css), and what that leaves out is its tooltip.
  */
-function Tile({ id, core, label, onPress, opener, children }: TileProps) {
+function Tile({ id, core, label, onPress, opener, onTurn, children }: TileProps) {
   const side = use(Side);
   const ref = useTight(side);
   const openMenu = (
@@ -243,6 +245,9 @@ function Tile({ id, core, label, onPress, opener, children }: TileProps) {
     title: side ? label : undefined,
     onContextMenu: (event: MouseEvent<HTMLElement>) => {
       openMenu(event, false);
+    },
+    onWheel: ({ deltaY }: WheelEvent<HTMLElement>) => {
+      if (deltaY !== 0) onTurn?.(deltaY < 0);
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       if (

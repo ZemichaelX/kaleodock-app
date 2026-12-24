@@ -4151,6 +4151,8 @@ export type NudgeView_Deserialize = {
 	every: number,
 	/**  Minutes away that start it again. */
 	rest: number,
+	/**  Sounds again after each further `every` without that rest (Stand up). */
+	again: boolean,
 	/**
 	 *  Seconds of the pause it asks for, after which it starts over by
 	 *  itself; 0 waits for the user.
@@ -4170,6 +4172,8 @@ export type NudgeView_Serialize = {
 	every: number,
 	/**  Minutes away that start it again. */
 	rest: number,
+	/**  Sounds again after each further `every` without that rest (Stand up). */
+	again: boolean,
 	/**
 	 *  Seconds of the pause it asks for, after which it starts over by
 	 *  itself; 0 waits for the user.

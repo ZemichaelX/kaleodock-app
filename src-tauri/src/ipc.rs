@@ -3915,6 +3915,8 @@ pub struct NudgeView {
     pub every: u32,
     /// Minutes away that start it again.
     pub rest: u32,
+    /// Sounds again after each further `every` without that rest (Stand up).
+    pub again: bool,
     /// Seconds of the pause it asks for, after which it starts over by
     /// itself; 0 waits for the user.
     pub lasts: u32,
@@ -3944,6 +3946,7 @@ fn set_nudge(widget: u32, nudge: Option<NudgeView>) {
     let nudge = nudge.map(|one| crate::local::activity::Nudge {
         every: i64::from(one.every) * 60_000,
         rest: i64::from(one.rest) * 60_000,
+        again: one.again,
         lasts: i64::from(one.lasts) * 1_000,
         from: date(one.from),
         snoozed: one.snoozed.map(|(at, until)| (date(at), date(until))),
