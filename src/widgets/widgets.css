@@ -1828,6 +1828,12 @@
   text-align: left;
 }
 
+/* The button that opens a player, while nothing plays. */
+.kd-np-open {
+  display: flex;
+  align-items: center;
+}
+
 /* Clipped at its sides only: the display styles' box ends at the baseline,
    and the tails of g, p and y hang below it. */
 .kd-np-title {

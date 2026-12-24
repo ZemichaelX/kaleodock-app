@@ -90,6 +90,8 @@ export interface CommandState {
   /** The next press does it. */
   asks: boolean;
   said: "Done" | "Couldn’t" | null;
+  /** What it is for isn't on this PC. */
+  missing?: boolean;
 }
 
 /** What came of a press: it asks first, Windows took it, or didn't. */
@@ -201,13 +203,18 @@ export function useCommands(core: CommandCore, shown: readonly CommandKey[], fix
       on: on[key] === true,
       asks: said?.key === key && said.words === "ask",
       said: said?.key === key && said.words !== "ask" ? said.words : null,
+      missing: key === "mic" && mic !== null && muted === null,
     }),
     press,
   };
 }
 
+/** The one command that needs something a PC may not have. */
+export const NO_MIC = { name: "No mic", words: "This PC has no microphone." };
+
 /** What a tile is called, for Narrator and as its caption at L. */
-export function commandLabel({ name }: Command, { asks, said }: CommandState): string {
+export function commandLabel({ name }: Command, { asks, said, missing }: CommandState): string {
+  if (missing) return NO_MIC.name;
   if (asks) return "Sure?";
   return said ?? name;
 }
