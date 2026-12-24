@@ -5109,6 +5109,8 @@ export type SceneView_Deserialize = {
 	quiet: boolean,
 	/**  When it turns on by itself; `null` for never. */
 	when?: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
 };
 
 export type SceneView_Serialize = {
@@ -5117,6 +5119,8 @@ export type SceneView_Serialize = {
 	quiet: boolean,
 	/**  When it turns on by itself; `null` for never. */
 	when: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
 };
 
 /**  When a Scene turns on by itself. */

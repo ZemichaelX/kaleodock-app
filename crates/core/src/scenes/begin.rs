@@ -43,6 +43,16 @@ impl SceneId {
         }
     }
 
+    /// All it starts with in this build, its two first: a widget that is
+    /// held back ([`WidgetKind::offered`]) isn't there.
+    #[must_use]
+    pub fn comes_with(self) -> Vec<WidgetKind> {
+        let all = self.starts_with().into_iter();
+        all.chain(self.starts_on_desk().iter().copied())
+            .filter(|kind| kind.offered())
+            .collect()
+    }
+
     /// How many widgets it starts with at most, for their numbers.
     #[must_use]
     pub fn starts_with_many(self) -> u32 {

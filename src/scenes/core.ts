@@ -11,6 +11,8 @@ export interface SceneInfo {
   quiet: boolean;
   /** When it turns on by itself; null for never. */
   when: SceneWhen | null;
+  /** The widgets it starts with, by name: not those this build holds back. */
+  starts: readonly string[];
 }
 
 export interface ScenesView {
@@ -48,16 +50,22 @@ export interface ScenesCore extends ScenesSource {
 
 export const DESKTOP = "Desktop";
 
-/** Each Scene's name, and what it starts with (`starts_with` in crates/core/src/scenes.rs, `starts_on_desk` in scenes/begin.rs). */
-export const SCENES: Record<SceneName, { name: string; starts: string }> = {
-  focus: { name: "Focus", starts: "Focus timer and Next event" },
-  game: { name: "Game", starts: "GPU temperature and Now playing" },
-  stream: { name: "Stream", starts: "CPU and Clock" },
-  chill: { name: "Chill", starts: "Now playing and Weather" },
-  night: { name: "Night", starts: "Clock and Weather" },
-  code: { name: "Code", starts: "CPU, Clock, GitHub PRs and GitHub CI" },
-  create: { name: "Create", starts: "Now playing, Focus timer and Colour picker" },
+/** Each Scene's name. */
+export const SCENES: Record<SceneName, { name: string }> = {
+  focus: { name: "Focus" },
+  game: { name: "Game" },
+  stream: { name: "Stream" },
+  chill: { name: "Chill" },
+  night: { name: "Night" },
+  code: { name: "Code" },
+  create: { name: "Create" },
 };
+
+/** What a Scene starts with, in words: "CPU, Clock and Weather". */
+export function startsText({ starts }: SceneInfo): string {
+  const last = starts.at(-1) ?? "";
+  return starts.length > 1 ? `${starts.slice(0, -1).join(", ")} and ${last}` : last;
+}
 
 /** The number Alt switches to `scene` with. */
 export function numberOf(view: ScenesView, scene: SceneName | null): number {
