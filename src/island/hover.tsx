@@ -4,7 +4,7 @@ import type { IconName } from "../design/icons";
 import type { MediaButton, NowPlayingView, SoundView, TrayView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
 import { minutesSeconds } from "../widgets/focus";
-import { clock, positionAt, speaker } from "../widgets/NowPlayingWidget";
+import { clock, positionAt, speaker } from "../widgets/nowPlaying";
 import { shortTimeFormatter } from "../tray/clock";
 import type { Charge, Launch } from "./sources";
 import type { IslandTimer } from "./timer";

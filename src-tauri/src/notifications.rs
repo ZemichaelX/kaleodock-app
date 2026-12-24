@@ -1149,13 +1149,6 @@ mod window {
         with(|state| state.behind = watch);
     }
 
-    /// Whether an app has the whole screen `hwnd` is on, by Windows' word
-    /// or by the look at its windows the dock takes too.
-    fn app_fills_screen_of(hwnd: HWND) -> bool {
-        monitor::bounds_for(hwnd)
-            .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).any())
-    }
-
     /// An app fills the screen and the dock said nothing of it, so nobody
     /// will say when it has gone: the toast stays away and looks again in
     /// a moment, one look at a time. A toast whose time ran out meanwhile
@@ -1195,7 +1188,10 @@ mod window {
         // Before the toast comes up it looks at the screen itself where
         // the dock heard of no full-screen app: nothing of Kaleo's over a
         // game (KD-211).
-        if drawn && !shown && due(fullscreen, || app_fills_screen_of(hwnd)) == Due::LookAgain {
+        if drawn
+            && !shown
+            && due(fullscreen, || crate::island::app_fills_screen_of(hwnd)) == Due::LookAgain
+        {
             look_for_room();
             return;
         }
