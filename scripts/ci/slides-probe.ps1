@@ -28,8 +28,14 @@ function Wait-Up([string]$Wanted) {
 $rows = [System.Collections.Generic.List[object]]::new()
 # Asks from the first moment the slideshow is named, until Windows takes it.
 function Ask-Turn([string]$Kind, [int]$Round) {
-    $first = [KaleoCi.Walls]::File()
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $was = [KaleoCi.Walls]::File()
+    while (-not ($first = [KaleoCi.Walls]::File()) -or (Split-Path $first) -ne $slides) {
+        if ($clock.ElapsedMilliseconds -ge 10000) { throw "no first picture: $first" }
+        Start-Sleep -Milliseconds 5
+    }
+    $up = if ((Split-Path $was) -eq $slides) { 0 } else { $clock.ElapsedMilliseconds }
+    $clock.Restart()
     $refused = 0; $why = ''; $taken = -1; $turned = -1
     while ($clock.ElapsedMilliseconds -lt 15000) {
         try { [KaleoCi.Walls]::NextSlide(); $taken = $clock.ElapsedMilliseconds; break }
@@ -40,7 +46,7 @@ function Ask-Turn([string]$Kind, [int]$Round) {
         if ($file -and $file -ne $first -and (Split-Path $file) -eq $slides) { $turned = $clock.ElapsedMilliseconds; break }
         Start-Sleep -Milliseconds 5
     }
-    $rows.Add([pscustomobject]@{ Kind = $Kind; Refused = $refused; Taken = $taken; Turned = $turned })
+    $rows.Add([pscustomobject]@{ Kind = $Kind; Up = $up; Refused = $refused; Taken = $taken; Turned = $turned })
     if ($refused -or $turned -lt 0) { Write-Host "$Kind $Round`: first '$first', refused $refused times ($why), taken after $taken ms, turned after $turned ms" }
 }
 foreach ($round in 1..60) {
@@ -67,6 +73,8 @@ foreach ($round in 1..60) {
     $other.WaitForExit()
 }
 $rows | Group-Object Kind | ForEach-Object {
+    $late = @($_.Group | Where-Object Up)
+    Write-Host "RESULT $($_.Name): the first picture was not up yet in $($late.Count), at most $(($_.Group.Up | Measure-Object -Maximum).Maximum) ms"
     $r = @($_.Group | Where-Object Refused); $never = @($_.Group | Where-Object { $_.Turned -lt 0 })
     Write-Host "RESULT $($_.Name): $($_.Count) rounds, refused at first in $($r.Count), longest until taken $(($_.Group.Taken | Measure-Object -Maximum).Maximum) ms, never turned $($never.Count)"
 }
