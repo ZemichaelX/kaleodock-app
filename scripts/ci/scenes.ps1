@@ -413,9 +413,13 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     Wait-Scene 'code' 15000 'Code with its app'
     Stop-Process -Id $opened.Id -Force
     Wait-Scene $null 15000 'the Desktop after it'
-    # Left by hand while the app is open: it stays left.
+    # It went by itself, so for the same app it waits a minute (KD-113).
+    $gone = [Diagnostics.Stopwatch]::StartNew()
     $opened = Start-Process $chosen -PassThru
-    Wait-Scene 'code' 15000 'Code with its app again'
+    Wait-Scene 'code' 90000 'Code with its app again'
+    Write-Host "  back after $([int]$gone.Elapsed.TotalSeconds) s"
+    Assert ($gone.Elapsed.TotalSeconds -ge 55) "Code should stay off for a minute, it was back after $($gone.Elapsed.TotalSeconds) s"
+    # Left by hand while the app is open: it stays left.
     Switch-Scene 0 $null
     Start-Sleep -Seconds 5
     Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
@@ -432,6 +436,34 @@ Record 'An app brings its Scene, and closing it brings the Desktop back' {
     $opened = Start-Process $chosen -PassThru
     Wait-Scene 'code' 15000 'Code with its app opened again after the restart'
     Stop-Process -Id $opened.Id -Force
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record "An app pinned on the Desktop but not in its Scene: the Scene comes once and stays (KD-113)" {
+    # The pin has an ID that Character Map's window doesn't show, as many
+    # programs' pins do.
+    $settings = Read-Settings
+    $pin = New-Pin 'charmap'
+    $pin.identity = @{ aumid = 'Kaleo.Ci.CharMap'; exe = $chosen }
+    $settings.apps.pinned = @($pin)
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{
+            code = @{ quiet = $false; when = @{ kind = 'app'; key = 'aumid:kaleo.ci.charmap'; name = 'Character Map' }
+                set = @{ pinned = @(New-Pin 'winver'); widgets = @{ items = @(); dock = @() } } } } }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    $opened = Start-Process $chosen -PassThru
+    try {
+        Wait-Scene 'code' 15000 'Code with its app'
+        Start-Sleep -Seconds 15
+        $switches = [regex]::Matches((Read-LogSince $at), 'scenes: switched').Count
+        Assert ($switches -eq 1) "Code should come once and stay, there were $switches switches"
+        Assert ((Read-Settings).scenes.on -eq 'code') 'Code should still be on'
+        # Left by hand it stays left, in the place that has the pin.
+        Switch-Scene 0 $null
+        Start-Sleep -Seconds 6
+        Assert ($null -eq (Read-Settings).scenes.on) 'a switch by hand should win while the app stays open'
+    } finally { Stop-Process -Id $opened.Id -Force -ErrorAction SilentlyContinue }
     Stop-Dock $script:Dock $run.Process
 }
 

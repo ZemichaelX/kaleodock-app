@@ -1427,7 +1427,13 @@ and a toast and the Scenes page say so.
   with its reason (`ScenesSettings::turned_down`: the app, the game, or when
   that day's hours began, `kaleo_core::hours`), counts at the start only
   while that same reason still holds, and goes from the file once it has
-  ended. One thread sleeps until the dock's list of apps changes or a
+  ended. An app is known by its program and its AUMID together, with the pins
+  of every place (`scenes::open`): the dock's own key for it depends on the
+  pins that are shown, so it changes with the Scene (KD-113). And whatever a
+  reason does, a Scene that turned itself off doesn't turn itself on again
+  for the same one within a minute (`auto::REST`). One that is gone within
+  ten seconds twice in a row isn't tried again until its reason has been gone
+  for a minute. One thread sleeps until the dock's list of apps changes or a
   full-screen app comes or goes; it looks at the clock, once a minute, only
   while a Scene has a time. A game is one that a store or Windows' own game
   list on this PC knows, or one that Windows says draws the whole screen.

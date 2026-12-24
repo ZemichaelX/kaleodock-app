@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
-use kaleo_core::apps::PinnedApp;
+use kaleo_core::apps::{Identity, PinnedApp};
 use kaleo_core::jumplist::ItemKind;
 use kaleo_core::menu::RowIds;
 use kaleo_core::scenes::{Pins, SavePins, SceneId, ShowPins};
@@ -72,13 +72,17 @@ pub fn start(settings: &Settings, icon_px: u32) {
     }
     let listener = Listener {
         apps: Box::new(|views| {
+            let windows = views.iter().flat_map(|app| &app.windows);
+            let windows: Vec<Identity> = windows.map(|one| one.identity.clone()).collect();
+            let front = views.iter().find(|app| app.active);
+            let front = front.map(|app| (app.key.clone(), app.name.clone()));
             let apps: Vec<DockAppInfo> = views.into_iter().map(info).collect();
             if let Ok(mut current) = APPS.lock() {
                 current.clone_from(&apps);
             }
             crate::local::games::apps_changed();
             crate::local::usage::apps_changed();
-            crate::scenes::apps_changed();
+            crate::scenes::apps_changed(windows, front);
             if let Some(app) = HANDLE.get() {
                 let keys: Vec<String> = apps.iter().map(|app| app.key.clone()).collect();
                 crate::flyout::apps_changed(keys.clone());
@@ -260,8 +264,9 @@ fn save_pins(
             settings.apps.imported_taskbar_pins = true;
         },
         move |saved| {
-            if saved.is_ok() {
+            if let Ok(((), settings)) = saved {
                 PINS_SAVED.store(number, Ordering::SeqCst);
+                crate::scenes::pins_saved(settings);
             }
         },
     );
