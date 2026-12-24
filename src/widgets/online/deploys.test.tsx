@@ -144,6 +144,18 @@ describe("Vercel deploys", () => {
     expect(Object.values(window.localStorage).join()).not.toContain("made-up");
   });
 
+  it("doesn't bring its form back when another widget disconnects", async () => {
+    const faked = fake({ account: { state: "out", failure: null } });
+    const core = await show("vercel", "M", faked);
+    await press("Add token");
+    await faked.tell({ state: "in" });
+    await faked.tell({ state: "out", failure: null });
+    expect(screen.queryByLabelText("Vercel token")).toBeNull();
+    expect(screen.getByRole("button", { name: "Add token" })).toBeTruthy();
+    // The user may be typing in another app by now.
+    expect(core.takeKeyboard).toHaveBeenCalledTimes(1);
+  });
+
   it("stops a try with Back", async () => {
     const faked = fake({ account: { state: "out", failure: null } });
     const core = await show("vercel", "M", faked);
