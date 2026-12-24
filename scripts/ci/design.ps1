@@ -30,7 +30,10 @@
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
-    [string]$BenchDir = ''
+    [string]$BenchDir = '',
+    # The scale shot beside 100%. 125 in every landing's run; the run on
+    # Windows 10's kind of shell asks for 150.
+    [ValidateSet(125, 150)] [int]$Zoom = 125
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -1426,15 +1429,15 @@ function Test-TrayTiles {
     if (-not $BenchDir) { Write-Host '== Tray tiles: no bench build given, skipped'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $samples = @(
-        @{ Shot = 'a-tiles'; Scales = @(100, 125); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'a-tiles'; Scales = @(100, $Zoom); Name = '^Battery 82%$'; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
         @{ Shot = 'b-charging-weak-headphones-12h'; Scales = @(100); Name = '^Battery 15%, charging$'; Json = (New-TraySample 15 $true $true @{ state = 'connected'; name = 'Office 5G'; bars = 2 } 30 $false $true 'en-US' $true) }
         @{ Shot = 'c-low-wifi-off-muted'; Scales = @(100); Name = '^Battery 6%$'; Json = (New-TraySample 6 $false $false @{ state = 'off' } 40 $true $false 'en-GB' $false) }
         @{ Shot = 'd-full-connecting-silent'; Scales = @(100); Name = '^Battery 100%, plugged in$'; Json = (New-TraySample 100 $false $true @{ state = 'connecting' } 0 $false $false 'de-DE' $false) }
-        @{ Shot = 'd2-wired'; Scales = @(100, 125); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'd2-wired'; Scales = @(100, $Zoom); Name = '^Battery 54%$'; Json = (New-TraySample 54 $false $false @{ state = 'wired'; link = 'internet' } 64 $false $false 'en-GB' $false) }
         @{ Shot = 'd3-wired-no-internet'; Scales = @(100); Name = '^Battery 53%$'; Json = (New-TraySample 53 $false $false @{ state = 'wired'; link = 'local' } 64 $false $false 'en-GB' $false) }
         # Windows' own Do Not Disturb on (the runner's, switched as Windows'
         # button does): the clock's moon after the date (Figma 977:59624).
-        @{ Shot = 'f-clock-do-not-disturb'; Scales = @(100, 125); Name = '^Battery 82%$'; Quiet = $true; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
+        @{ Shot = 'f-clock-do-not-disturb'; Scales = @(100, $Zoom); Name = '^Battery 82%$'; Quiet = $true; Json = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false) }
     )
     $runnerQuiet = [KaleoCi.Quiet]::Get()
     foreach ($tone in 'light', 'dark') {
@@ -1872,7 +1875,7 @@ function Test-Widgets {
             Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
             foreach ($tone in 'light', 'dark') {
                 Set-Tone $tone
-                foreach ($percent in 100, 125) {
+                foreach ($percent in 100, $Zoom) {
                     Set-DisplayScale $percent
                     $script:prefix = "$percent-$tone-widgets"
                     Write-Host "== Widgets ($($set.Shot)) at $percent%, $tone"
@@ -2603,12 +2606,12 @@ function Test-ControlCenter {
     $cases = @(
         @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'a-wifi-on'; Tone = 'dark'; Scale = 100; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = 125; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'a-wifi-on'; Tone = 'light'; Scale = $Zoom; Tile = '^Wi-Fi, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'b-mixed-from-battery'; Tone = 'light'; Scale = 100; Tile = '^Battery '; Tray = (New-TraySample 18 $true $true @{ state = 'off' } 40 $true $false 'en-GB' $false); Control = (New-ControlSample 'off' 'off' 40 $true $true) }
         @{ Shot = 'c-ethernet-desktop'; Tone = 'dark'; Scale = 100; Tile = '^Ethernet, '; Tray = ((@{ battery = $null; wifi = @{ state = 'wired'; link = 'internet' }; sound = @{ volume = 64; muted = $false; headphones = $false }; clock = @{ locale = 'en-GB'; hour12 = $false; seconds = $false } }) | ConvertTo-Json -Compress -Depth 4); Control = (New-ControlSample $null $null $null $false $null) }
         @{ Shot = 'e-clock'; Tone = 'light'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
         @{ Shot = 'e-clock'; Tone = 'dark'; Scale = 100; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
-        @{ Shot = 'e-clock'; Tone = 'light'; Scale = 125; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
+        @{ Shot = 'e-clock'; Tone = 'light'; Scale = $Zoom; Width = 320; Title = 'Kaleo Dock clock'; Tile = '^\d{1,2}:\d{2}, '; Tray = (New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false); Control = (New-ControlSample 'on' 'on' 90 $false $false) }
     )
     foreach ($case in $cases) {
         $width = if ($case.Width) { $case.Width } else { 360 }
@@ -2725,7 +2728,7 @@ function Save-LicenseCard([string]$Name) {
 
 function Test-License {
     $licenseFile = Join-Path $script:DataDir 'license.json'
-    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = 125 })) {
+    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = $Zoom })) {
         Set-Tone $case.Tone
         Set-DisplayScale $case.Scale
         $script:prefix = "$($case.Scale)-$($case.Tone)-license"
@@ -2857,7 +2860,7 @@ function Test-LiveScale {
     $script:prefix = 'live-scale'
     Write-Host '== Scale changed while the dock runs'
     $fresh = @{}
-    foreach ($percent in 125, 100) {
+    foreach ($percent in $Zoom, 100) {
         Set-DisplayScale $percent
         $run = Start-Dock $dock
         try {
@@ -2869,7 +2872,7 @@ function Test-LiveScale {
     $run = Start-Dock $dock
     try {
         Wait-DockScale 100
-        foreach ($percent in 125, 100) {
+        foreach ($percent in $Zoom, 100) {
             Set-DisplayScale $percent
             Wait-DockScale $percent
             $live = Get-ScaleSizes "changed to $percent% while running"
@@ -2919,7 +2922,7 @@ function Test-HiddenIcons {
         Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 $script:prefix = "$percent-$tone-hidden"
                 Write-Host "== Hidden icons at $percent%, $tone"
@@ -3015,7 +3018,7 @@ function Save-Search([string]$Name) {
 function Test-Search {
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
-        foreach ($percent in 100, 125) {
+        foreach ($percent in 100, $Zoom) {
             Set-DisplayScale $percent
             $script:prefix = "$percent-$tone-search"
             Write-Host "== Start search at $percent%, $tone"
@@ -3104,7 +3107,7 @@ function Test-Switcher {
     try {
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 $script:prefix = "$percent-$tone-switcher"
                 Write-Host "== Alt+Tab switcher at $percent%, $tone"
@@ -3302,7 +3305,7 @@ function Test-DockEdges {
         Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, 125) {
+            foreach ($percent in 100, $Zoom) {
                 Set-DisplayScale $percent
                 foreach ($edge in 'top', 'left', 'right') {
                     $script:prefix = "$percent-$tone-edge-$edge"
@@ -3469,7 +3472,7 @@ Write-Host "Animation effects: $animationWas on this runner, now $(Get-Animation
 try {
     foreach ($tone in 'light', 'dark') {
         Set-Tone $tone
-        foreach ($percent in 100, 125) {
+        foreach ($percent in 100, $Zoom) {
             Set-DisplayScale $percent
             $script:prefix = "$percent-$tone"
             Write-Host "== $percent% over a $tone wallpaper"
