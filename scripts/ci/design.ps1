@@ -3247,8 +3247,9 @@ function Test-MoreApps {
                 if ($more) {
                     $said = $more.Current.Name
                     $m = Get-Centre $more
+                    $since = Get-LogLength
                     Send-Click $m.X $m.Y
-                    $rows = @(Wait-Menu)
+                    $rows = @(Wait-Menu $since)
                     # The pins without room in their order, then the apps that
                     # run without a pin: this job's own terminal is one.
                     $rest = @($pins | Select-Object -Skip $shown.Count | ForEach-Object { $_.name })

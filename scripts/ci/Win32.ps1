@@ -386,20 +386,38 @@ function Get-MenuRows {
     return @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $item))
 }
 
-function Wait-Menu {
-    Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
-        if (-not (Test-MenuShown)) { return $false }
-        $script:menuRows = @(Get-MenuRows)
-        $script:menuRows.Count -gt 0
-    } | Out-Null
+function Wait-Menu([long]$Since = -1) {
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'a menu' -Condition {
+            if (-not (Test-MenuShown)) { return $false }
+            $script:menuRows = @(Get-MenuRows)
+            $script:menuRows.Count -gt 0
+        } | Out-Null
+    } catch {
+        # What there was instead, and the app's own words since the click,
+        # so a menu that doesn't come can be read from the run.
+        $hwnd = Get-MenuWindow
+        $state = if ($hwnd -eq [IntPtr]::Zero) { 'no menu window' }
+            elseif (-not [KaleoCi.Native]::IsWindowVisible($hwnd)) { 'the menu window is there but hidden' }
+            elseif (-not (Test-MenuShown)) { 'the menu window shows, but another window is over its middle' }
+            else { "the menu window shows with $(@(Get-MenuRows).Count) rows UI Automation can find" }
+        Write-Host "  The menu didn't come: $state."
+        if ($Since -ge 0 -and (Get-Command Read-LogSince -ErrorAction SilentlyContinue)) {
+            foreach ($line in @((Read-LogSince $Since) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 25)) {
+                Write-Host "  app log: $("$line".Trim())"
+            }
+        }
+        throw
+    }
     $script:menuWindow = Get-MenuWindow
     $script:menuItems = @($script:menuRows | ForEach-Object { $_.Current.Name })
     return $script:menuItems
 }
 
 function Open-ContextMenu([int]$X, [int]$Y) {
+    $since = if (Get-Command Get-LogLength -ErrorAction SilentlyContinue) { Get-LogLength } else { -1 }
     Send-Click $X $Y $true
-    return Wait-Menu
+    return Wait-Menu $since
 }
 
 # Clicks a row of the open menu by name, with the mouse, where the menu
