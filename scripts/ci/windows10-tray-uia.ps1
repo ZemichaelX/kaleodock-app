@@ -6,7 +6,9 @@
 # It reads, and invokes the test icon named -Tip once.
 param(
     [Parameter(Mandatory)] [string]$OutDir,
-    [Parameter(Mandatory)] [string]$Tip
+    [Parameter(Mandatory)] [string]$Tip,
+    # The test app's log: "click Left" and "click Right" as it hears them.
+    [Parameter(Mandatory)] [string]$Log
 )
 $ErrorActionPreference = 'Stop'
 $tlbimp = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft SDKs\Windows" -Recurse -Filter TlbImp.exe -ErrorAction SilentlyContinue |
@@ -24,8 +26,36 @@ public static class TrayWin {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowW(string cls, string title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr hwnd, IntPtr hdc, uint flags);
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
     // How many buttons a toolbar has (TB_BUTTONCOUNT).
     public static int Buttons(IntPtr toolbar) { return (int)SendMessageW(toolbar, 0x418, IntPtr.Zero, IntPtr.Zero); }
+    // A toolbar's measures that come back as plain numbers: its buttons'
+    // size (TB_GETBUTTONSIZE), its rows (TB_GETROWS), its padding
+    // (TB_GETPADDING), and where it is.
+    public static string Measures(IntPtr toolbar) {
+        long size = (long)SendMessageW(toolbar, 0x43A, IntPtr.Zero, IntPtr.Zero);
+        long rows = (long)SendMessageW(toolbar, 0x428, IntPtr.Zero, IntPtr.Zero);
+        long pad = (long)SendMessageW(toolbar, 0x456, IntPtr.Zero, IntPtr.Zero);
+        RECT client, window;
+        GetClientRect(toolbar, out client);
+        GetWindowRect(toolbar, out window);
+        return "buttons " + (size & 0xFFFF) + "x" + ((size >> 16) & 0xFFFF) + ", rows " + rows + ", padding " + (pad & 0xFFFF) + "x" + ((pad >> 16) & 0xFFFF)
+            + ", client " + client.Right + "x" + client.Bottom + ", window at " + window.Left + "," + window.Top + (IsWindowVisible(toolbar) ? ", shown" : ", not shown");
+    }
+    // Windows draws the window's client area into `hdc` for us.
+    public static bool Print(IntPtr hwnd, IntPtr hdc, uint flags) { return PrintWindow(hwnd, hdc, flags); }
+    public static int[] ClientSize(IntPtr hwnd) { RECT client; GetClientRect(hwnd, out client); return new int[] { client.Right, client.Bottom }; }
+    // Shift+F10, as the app sends it for a right click.
+    public static void ShiftF10() {
+        keybd_event(0x10, 0, 0, UIntPtr.Zero); keybd_event(0x79, 0, 0, UIntPtr.Zero);
+        keybd_event(0x79, 0, 2, UIntPtr.Zero); keybd_event(0x10, 0, 2, UIntPtr.Zero);
+    }
 }
 }
 '@
@@ -77,6 +107,14 @@ public static class TrayUia {
         ((IUIAutomationInvokePattern)pattern).Invoke();
         return "there, and invoked";
     }
+    // Puts the keyboard on the element called `name`, as the app does
+    // before Shift+F10.
+    public static string Focus(IntPtr hwnd, string name) {
+        IUIAutomationElement icon = uia.ElementFromHandle(hwnd).FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30005, name));
+        if (icon == null) return "not there";
+        icon.SetFocus();
+        return "there, and given the keyboard";
+    }
 }
 }
 '@
@@ -105,4 +143,69 @@ foreach ($place in @(@{ Hwnd = $user; What = "in the pager's toolbar" }, @{ Hwnd
     if ($place.Hwnd -eq [IntPtr]::Zero) { continue }
     try { Write-Output "- the test icon $($place.What): $([KaleoCi.TrayUia]::Invoke($place.Hwnd, $Tip))" }
     catch { Write-Output "- the test icon $($place.What): invoke failed: $($_.Exception.Message)" }
+}
+
+# The same with the taskbar hidden the way Kaleo hides it (SW_HIDE): do
+# the icons still have a place, does a click still arrive, does the
+# keyboard route to a right click work, and does Windows still draw the
+# toolbars for us, which is where an icon's picture can come from.
+function Get-Heard { @(Get-Content $Log -ErrorAction SilentlyContinue | Where-Object { $_ -like 'click*' }) }
+Add-Type -AssemblyName System.Drawing
+# The toolbar as Windows draws it for us (PrintWindow), as a PNG in the
+# log, with how many different colours it has: 1 is a blank.
+function Show-Picture([IntPtr]$Hwnd, [string]$Name) {
+    if ($Hwnd -eq [IntPtr]::Zero) { return }
+    foreach ($flags in 0, 2) {
+        try {
+            $size = [KaleoCi.TrayWin]::ClientSize($Hwnd)
+            $w = [Math]::Max($size[0], 1); $h = [Math]::Max($size[1], 1)
+            $bitmap = New-Object Drawing.Bitmap $w, $h
+            $graphics = [Drawing.Graphics]::FromImage($bitmap)
+            $hdc = $graphics.GetHdc()
+            $drawn = [KaleoCi.TrayWin]::Print($Hwnd, $hdc, $flags)
+            $graphics.ReleaseHdc($hdc); $graphics.Dispose()
+            $colours = @{}
+            for ($y = 0; $y -lt $h; $y += 2) { for ($x = 0; $x -lt $w; $x += 2) { $colours[$bitmap.GetPixel($x, $y).ToArgb()] = 1 } }
+            $stream = New-Object IO.MemoryStream
+            $bitmap.Save($stream, [Drawing.Imaging.ImageFormat]::Png); $bitmap.Dispose()
+            $data = [Convert]::ToBase64String($stream.ToArray())
+            Write-Output "- picture of $Name, flags ${flags}: $(if ($drawn) { 'drawn' } else { 'refused' }), ${w}x$h, $($colours.Count) colour(s)"
+            $parts = [Math]::Ceiling($data.Length / 4000)
+            for ($i = 0; $i -lt $parts; $i++) {
+                Write-Output "KALEO_SHOT $Name-flags$flags $($i + 1)/$parts $($data.Substring($i * 4000, [Math]::Min(4000, $data.Length - $i * 4000)))"
+            }
+        } catch { Write-Output "- picture of $Name, flags ${flags}: not made: $($_.Exception.Message)" }
+    }
+}
+$bars = @(@{ Hwnd = $user; Name = 'pager' }, @{ Hwnd = $system; Name = 'tray-own' }, @{ Hwnd = $overflowBar; Name = 'overflow' })
+foreach ($bar in $bars) { if ($bar.Hwnd -ne [IntPtr]::Zero) { Write-Output "- $($bar.Name), taskbar shown: $([KaleoCi.TrayWin]::Measures($bar.Hwnd))" } }
+foreach ($bar in $bars) { Show-Picture $bar.Hwnd "shown-$($bar.Name)" }
+[void][KaleoCi.TrayWin]::ShowWindow($taskbar, 0)      # SW_HIDE
+try {
+    Start-Sleep -Milliseconds 800
+    Write-Output "- the taskbar is hidden: $(-not [KaleoCi.TrayWin]::IsWindowVisible($taskbar))"
+    foreach ($bar in $bars) { if ($bar.Hwnd -ne [IntPtr]::Zero) { Write-Output "- $($bar.Name), taskbar hidden: $([KaleoCi.TrayWin]::Measures($bar.Hwnd))" } }
+    Show-Tree $system "TrayNotifyWnd's own toolbar, taskbar hidden"
+    Show-Tree $user "the pager's toolbar, taskbar hidden"
+    $before = (Get-Heard).Count
+    foreach ($bar in $bars) {
+        if ($bar.Hwnd -eq [IntPtr]::Zero) { continue }
+        try { Write-Output "- hidden, a left click on the test icon in $($bar.Name): $([KaleoCi.TrayUia]::Invoke($bar.Hwnd, $Tip))" }
+        catch { Write-Output "- hidden, a left click in $($bar.Name) failed: $($_.Exception.Message)" }
+    }
+    Start-Sleep -Seconds 2
+    Write-Output "- hidden, the test app heard since: $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    $before = (Get-Heard).Count
+    foreach ($bar in $bars) {
+        if ($bar.Hwnd -eq [IntPtr]::Zero) { continue }
+        try {
+            $focus = [KaleoCi.TrayUia]::Focus($bar.Hwnd, $Tip)
+            Write-Output "- hidden, the keyboard on the test icon in $($bar.Name): $focus"
+            if ($focus -like 'there*') { Start-Sleep -Milliseconds 300; [KaleoCi.TrayWin]::ShiftF10(); Start-Sleep -Seconds 2 }
+        } catch { Write-Output "- hidden, the keyboard in $($bar.Name) failed: $($_.Exception.Message)" }
+    }
+    Write-Output "- hidden, after Shift+F10 the test app heard: $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    foreach ($bar in $bars) { Show-Picture $bar.Hwnd "hidden-$($bar.Name)" }
+} finally {
+    [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 4)  # SW_SHOWNOACTIVATE
 }

@@ -98,8 +98,8 @@ try {
     # The same with Windows' own UI Automation client, which the app uses.
     Say "With Windows' own UI Automation client:"
     try {
-        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-uia.ps1') -OutDir $OutDir -Tip $tip 2>&1 |
-            ForEach-Object { Say "$_" }
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'windows10-tray-uia.ps1') -OutDir $OutDir -Tip $tip -Log $log 2>&1 |
+            ForEach-Object { if ("$_" -like 'KALEO_SHOT *') { Write-Host "$_" } else { Say "$_" } }
         Start-Sleep -Seconds 2
         $clicks = @(Get-Content $log | Where-Object { $_ -like 'click*' })
         Say "- the test app heard: $(if ($clicks.Count) { $clicks -join ', ' } else { 'no click' })"
