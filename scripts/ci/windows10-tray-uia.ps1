@@ -96,12 +96,12 @@ $system = [KaleoCi.TrayWin]::FindWindowExW($notify, [IntPtr]::Zero, 'ToolbarWind
 $overflow = [KaleoCi.TrayWin]::FindWindowW('NotifyIconOverflowWindow', [NullString]::Value)
 $overflowBar = [KaleoCi.TrayWin]::FindWindowExW($overflow, [IntPtr]::Zero, 'ToolbarWindow32', [NullString]::Value)
 Write-Output "- windows: taskbar $taskbar, TrayNotifyWnd $notify, SysPager $pager, overflow $overflow"
-Show-Tree $user 'User Promoted Notification Area'
-Show-Tree $system 'System Promoted Notification Area'
+Show-Tree $user "the pager's toolbar"
+Show-Tree $system "TrayNotifyWnd's own toolbar"
 Show-Tree $overflowBar "the overflow window's toolbar"
 
 # The test icon, wherever it is: invoke it once.
-foreach ($place in @(@{ Hwnd = $user; What = 'on the taskbar' }, @{ Hwnd = $overflowBar; What = 'in the overflow window' })) {
+foreach ($place in @(@{ Hwnd = $user; What = "in the pager's toolbar" }, @{ Hwnd = $system; What = "in TrayNotifyWnd's own toolbar" }, @{ Hwnd = $overflowBar; What = 'in the overflow window' })) {
     if ($place.Hwnd -eq [IntPtr]::Zero) { continue }
     try { Write-Output "- the test icon $($place.What): $([KaleoCi.TrayUia]::Invoke($place.Hwnd, $Tip))" }
     catch { Write-Output "- the test icon $($place.What): invoke failed: $($_.Exception.Message)" }
