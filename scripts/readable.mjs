@@ -283,6 +283,9 @@ try {
   const first = await drawn(folder);
   const alike = write ? null : unalike(first, chrome, folder);
   const plain = write ? null : hidden(first, chrome, url);
+  // If anything here fails, the browser closes under these two: that must not
+  // be the error that ends the check, and hide the one that did it.
+  for (const beside of [alike, plain]) beside?.catch(() => undefined);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {

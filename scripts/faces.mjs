@@ -27,18 +27,35 @@ const TESTS = 600;
 const ANSWER = 120;
 const START = 60;
 
+/** The most letters of one test's error, and of what the tests' run said itself. */
+const MOST = 2000;
+
+/** The tests that failed and why, from vitest's own report at `path`; "" without one. A file that didn't even load is one too. */
+export function failed(path) {
+  if (!existsSync(path)) return "";
+  const why = (texts) => texts.join("\n").slice(0, MOST);
+  return JSON.parse(readFileSync(path, "utf8")).testResults
+    .flatMap(({ name, status, message, assertionResults }) => {
+      const tests = assertionResults.filter((test) => test.status === "failed");
+      if (tests.length === 0) return status === "failed" ? [`${name}\n${why([message])}`] : [];
+      return tests.map((test) => `${name} > ${test.fullName}\n${why(test.failureMessages)}`);
+    })
+    .join("\n\n");
+}
+
 /** Every face the tests draw, as a line each. What else is being measured goes on meanwhile. */
 export async function drawn(folder) {
   const out = mkdtempSync(join(folder, "states-"));
-  const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
+  const told = join(folder, "tests.json");
+  const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "json", "--outputFile", told];
   try {
     // In one time zone, so a time is as wide on every computer.
     await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26, timeout: TESTS * 1000, killSignal: "SIGKILL" });
   } catch ({ stdout, stderr, message, killed }) {
-    // Which test it was, and why, is in what goes to stderr.
-    const said = [stdout, stderr].filter(Boolean).join("\n") || message;
+    // Their end only: an error of many lines is cut off in CI's log.
+    const said = ([stdout, stderr].filter(Boolean).join("\n") || message).slice(-MOST);
     if (killed) throw new Error(`the widgets' tests didn't end in ${TESTS} s, so their faces aren't here:\n${said}`);
-    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${said}`);
+    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${failed(told) || said}`);
   }
   return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
 }
