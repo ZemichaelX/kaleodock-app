@@ -18,6 +18,11 @@
 //!   it gets its own when it is back ([`Keeper::screens_changed`], and every
 //!   put-back). Until then it may come back with a Scene's, or with another
 //!   screen's that Windows gave it; anything else on it is the user's.
+//! - It is owed that only until the user chooses something newer: a picture
+//!   on any screen, a colour, a slideshow or Spotlight takes the place of
+//!   what a missing screen had (KD-140).
+//! - A picture a Scene has shown is never taken for the user's own, not
+//!   that of an earlier Scene either (KD-141).
 //!
 //! The rules are here and pure; [`windows`] is Windows' documented
 //! `IDesktopWallpaper`. The app has them as `kaleo_core::wallpapers::back`.
@@ -44,8 +49,12 @@ const JOURNAL: &str = "wallpaper-journal.json";
 const COPY: &str = "wallpaper-before.json";
 const PICKED: &str = "wallpaper-picked.json";
 
-/// How many pictures are remembered that a screen may come back with.
+/// How many pictures of the user's are remembered that a screen may come
+/// back with.
 const MOST: usize = 16;
+
+/// How many of the Scenes' are. A folder of the user's may turn for days.
+const MOST_SHOWN: usize = 200;
 
 /// How long Windows has to show what was put back.
 const SEEN_WITHIN: Duration = Duration::from_secs(2);
@@ -141,6 +150,9 @@ struct Journal {
     /// waits for the others.
     #[serde(default)]
     ours: Vec<String>,
+    /// Every file Kaleo has shown for a Scene since the journal began.
+    #[serde(default)]
+    shown: Vec<String>,
     /// A put-back has begun, so a screen may show another's own.
     #[serde(default)]
     back: bool,
@@ -150,17 +162,29 @@ struct Journal {
     others: Vec<Screen>,
     #[serde(default)]
     away: Vec<Away>,
+    /// What each screen showed at the last look, also the ones Windows names
+    /// that aren't there: another one since is somebody's choice.
+    #[serde(default)]
+    seen: Vec<Screen>,
+    /// Whether Spotlight was on at the last look.
+    #[serde(default)]
+    spotlight: bool,
+    /// The user has turned Spotlight on since the last Scene came up. It is
+    /// the newest choice, and showing any picture would end it.
+    #[serde(default)]
+    stays: bool,
 }
 
 /// A screen of the journal's that went, or wasn't there when the Scene came.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Away {
     id: String,
-    /// The Scenes' files it may come back with.
+    /// What it may have from Windows, or had when it came back, that is not
+    /// its own.
     #[serde(default)]
     shown: Vec<String>,
-    /// It is back, with a Scene still on: `shown` is now what Windows gave
-    /// it, and another picture on it is the user's.
+    /// It is back, with a Scene still on, or with a Scene's under Spotlight:
+    /// another picture on it than those is the user's.
     #[serde(default)]
     here: bool,
 }
@@ -191,17 +215,26 @@ fn same(a: &str, b: &str) -> bool {
 /// Adds to a list that a screen which never comes back can't make endless.
 /// The first ones stay (it went with one of those) and the last (Windows
 /// gave it one of those).
-fn add<T>(list: &mut Vec<T>, one: T) {
-    if list.len() >= MOST {
-        list.remove(MOST / 2);
+fn add<T>(list: &mut Vec<T>, one: T, most: usize) {
+    if list.len() >= most {
+        list.remove(most / 2);
     }
     list.push(one);
 }
 
-fn note(files: &mut Vec<String>, file: &str) {
-    if !files.iter().any(|one| same(one, file)) {
-        add(files, file.to_owned());
+fn among(files: &[String], file: &str) -> bool {
+    files.iter().any(|one| same(one, file))
+}
+
+fn note(files: &mut Vec<String>, file: &str, most: usize) {
+    if !among(files, file) {
+        add(files, file.to_owned(), most);
     }
+}
+
+fn file_of<'a>(screens: &'a [Screen], id: &str) -> Option<&'a str> {
+    let one = screens.iter().find(|screen| screen.id == id);
+    one.map(|screen| screen.file.as_str())
 }
 
 fn there(file: &str) -> bool {
@@ -231,8 +264,7 @@ impl Background {
     /// The picture for a screen: its own, or another's while that is gone.
     /// None for the background colour.
     fn best(&self, id: &str) -> Option<&str> {
-        let own = self.screens.iter().find(|screen| screen.id == id);
-        own.map(|own| own.file.as_str())
+        file_of(&self.screens, id)
             .filter(|file| there(file))
             .or_else(|| self.spare())
     }
@@ -312,15 +344,49 @@ impl Background {
 }
 
 impl Journal {
-    fn new(before: Background) -> Self {
-        Self {
+    /// What the user has, with no Scene on.
+    fn new(now: &Background) -> Self {
+        let mut new = Self {
             version: VERSION,
-            before,
+            before: Background {
+                detached: Vec::new(),
+                ..now.clone()
+            },
             ours: Vec::new(),
             back: false,
+            shown: Vec::new(),
             others: Vec::new(),
             away: Vec::new(),
+            seen: Vec::new(),
+            spotlight: false,
+            stays: now.spotlight,
+        };
+        new.saw(now);
+        new
+    }
+
+    /// The user picked `file` in Kaleo, for every screen.
+    fn choose(&mut self, file: &str) {
+        for entry in &mut self.before.screens {
+            file.clone_into(&mut entry.file);
         }
+        self.before.position = FILL;
+        self.before.slides = None;
+        self.before.spotlight = false;
+        self.before.plain = false;
+        self.stays = false;
+    }
+
+    /// Showing a picture on every screen may reach the ones that aren't
+    /// there, too: what they have is written down like the others'.
+    fn add_named(&mut self, now: &Background) {
+        for one in &now.detached {
+            if !self.before.has(&one.id) && !self.is_ours(one) {
+                self.before.screens.push(one.clone());
+            }
+        }
+        self.mark_away(now);
+        self.note_others(now);
     }
 
     /// Whether it only waits for screens that aren't there: no Scene has the
@@ -329,103 +395,182 @@ impl Journal {
         self.ours.is_empty()
     }
 
+    fn is_away(&self, id: &str) -> bool {
+        self.away.iter().any(|away| away.id == id && !away.here)
+    }
+
+    /// Whether `screen` was there at the last look, too: a change on it is
+    /// not Windows' way with a screen that comes back.
+    fn is_settled(&self, screen: &Screen) -> bool {
+        self.before.has(&screen.id) && !self.is_away(&screen.id)
+    }
+
     /// Whether `screen` has its picture from Kaleo, or from Windows by what
     /// Kaleo did. Never one the user picked on it.
     fn is_ours(&self, screen: &Screen) -> bool {
-        let among = |files: &[String]| files.iter().any(|file| same(file, &screen.file));
         // The last one it had itself is its own, whoever else had it.
         let another_s = || {
             let its_last = self.others.iter().rfind(|one| one.id == screen.id);
             let is_it = |one: &Screen| same(&one.file, &screen.file);
             !its_last.is_some_and(is_it) && self.others.iter().any(is_it)
         };
-        let away = self.away.iter().find(|away| away.id == screen.id);
-        among(&self.ours)
-            || (self.back || away.is_some_and(|away| !away.here)) && another_s()
-            || away.is_some_and(|away| among(&away.shown))
+        // With no Scene on, a screen that has had its own back shows none of
+        // Kaleo's: the same file on it is the user's.
+        let given = self.away.iter().find(|away| away.id == screen.id);
+        let is_known = self.before.has(&screen.id);
+        let scene_s = !self.waits() || self.back || given.is_some() || !is_known;
+        scene_s && (among(&self.shown, &screen.file) || among(&self.ours, &screen.file))
+            || (self.back && is_known || given.is_some_and(|away| !away.here)) && another_s()
+            || given.is_some_and(|away| among(&away.shown, &screen.file))
     }
 
     /// Whether every screen still shows what Kaleo put there.
     fn all_ours(&self, now: &Background) -> bool {
-        now.slides.is_none() && now.screens.iter().all(|screen| self.is_ours(screen))
+        now.slides.is_none() && !self.stays && now.screens.iter().all(|screen| self.is_ours(screen))
     }
 
-    /// The entries of the screens that aren't there now. What the user gave
-    /// one of them meanwhile is known where Windows names it.
-    fn missing(&self, now: &Background) -> Vec<Screen> {
-        let entries = self.before.screens.iter();
-        entries
-            .filter(|entry| !now.has(&entry.id))
-            .map(|entry| {
-                let named = now.detached.iter().find(|one| one.id == entry.id);
-                named
-                    .filter(|one| !one.file.is_empty() && !self.is_ours(one))
-                    .unwrap_or(entry)
-                    .clone()
-            })
-            .collect()
+    /// Whether the user has put a picture or a colour on `screen` since the
+    /// last look. Also on one that has come or gone since: what it was seen
+    /// with, or what it is owed, is no choice.
+    fn is_picked(&self, screen: &Screen) -> bool {
+        if !self.before.has(&screen.id) || self.is_ours(screen) {
+            return false;
+        }
+        let own = file_of(&self.before.screens, &screen.id);
+        let last = file_of(&self.seen, &screen.id);
+        let is_it = |file: Option<&str>| file.is_some_and(|file| same(file, &screen.file));
+        // Ended half way, a put-back has given some screens their own.
+        if self.is_away(&screen.id) && is_it(own)
+            || self.back && is_it(Some(self.before.best(&screen.id).unwrap_or_default()))
+        {
+            return false;
+        }
+        // One that Windows never named since the user's newest choice may have
+        // had it before that.
+        let unnamed = last.is_none() && self.is_away(&screen.id);
+        !unnamed && !is_it(last.or(own))
     }
 
-    /// What to return to while Windows shows `now`: everything from before,
-    /// but for what the user changed since. The connected screens first.
-    fn owed(&self, now: &Background) -> Background {
-        // The user's slideshow is on every screen, also on one that comes
-        // back.
-        if now.slides.is_some() {
-            return now.clone();
-        }
-        let missing = self.missing(now);
-        if !now.screens.iter().any(|screen| self.is_ours(screen)) {
-            let mut owed = now.clone();
-            owed.screens.extend(missing);
-            return owed;
-        }
-        let position = if now.position == FILL && !self.waits() {
-            self.before.position
-        } else {
-            now.position
+    /// Takes in what Windows shows `now`: `before` is then what the user has
+    /// chosen last, which is what goes back. To be called with everything
+    /// Windows says, once.
+    fn look(&mut self, now: &Background) {
+        let picked: Vec<Screen> = {
+            // Windows may have no name for the picture of one that is away.
+            let named = now.detached.iter().filter(|one| !one.file.is_empty());
+            let all = now.screens.iter().chain(named);
+            all.filter(|one| self.is_picked(one)).cloned().collect()
         };
-        // With the user's own on one screen by now, no slideshow can keep
-        // it: the others get the picture they had.
-        let all = self.all_ours(now);
-        let mut screens: Vec<_> = now
-            .screens
-            .iter()
-            .map(|screen| {
-                if !self.is_ours(screen) {
-                    return screen.clone();
+        // On one that was away it may be from before that.
+        let chosen = |colour: bool| {
+            let is_it = |one: &&Screen| self.is_settled(one) && one.file.is_empty() == colour;
+            picked.iter().find(is_it).map(|one| one.file.clone())
+        };
+        // The colour is on every screen, so a picture on one is newer.
+        let (picture, colour) = (chosen(false), chosen(true));
+        let turned_on = now.spotlight && (!self.spotlight || !picked.is_empty());
+        self.stays = now.spotlight && (self.stays || turned_on);
+        // The pictures of these two change by themselves.
+        let slides_new = now.slides.is_some() && now.slides != self.before.slides;
+        let on_all = now.slides.is_some() || self.stays;
+
+        // What screens that aren't there had is over with the user's newest
+        // choice. One with a Scene's under Spotlight is as good as away.
+        let away = self.away.iter().filter(|away| self.waits() || !away.here);
+        let away: Vec<String> = away.map(|away| away.id.clone()).collect();
+        let is_away = |id: &str| away.iter().any(|away| away == id);
+        let new_on_all = on_all && (turned_on || slides_new || picture.is_some());
+        let new = new_on_all || colour.is_some() || picture.is_some();
+        if colour.is_some() || new_on_all {
+            let settled = || now.screens.iter().find(|one| self.is_settled(one));
+            let file = colour
+                .filter(|_| !on_all)
+                .or_else(|| picture.clone())
+                .or_else(|| settled().map(|one| one.file.clone()));
+            self.owe(file.as_deref(), |_| true);
+        }
+        if let Some(file) = picture.as_deref().filter(|_| !on_all) {
+            self.owe(Some(file), is_away);
+        }
+        self.look_at_missing(now);
+        if new {
+            self.seen.retain(|one| now.has(&one.id));
+            self.others
+                .retain(|one| now.has(&one.id) && !is_away(&one.id));
+        }
+        let ours: Vec<bool> = now.screens.iter().map(|one| self.is_ours(one)).collect();
+        let known = now.screens.iter().zip(&ours);
+        let theirs = known.filter(|(_, ours)| !**ours).map(|(screen, _)| screen);
+        for screen in theirs {
+            match self
+                .before
+                .screens
+                .iter_mut()
+                .find(|one| one.id == screen.id)
+            {
+                Some(entry) => entry.file.clone_from(&screen.file),
+                None => self.before.screens.push(screen.clone()),
+            }
+        }
+        self.add_new(now);
+        // With no Scene on, nobody but the user has ended them.
+        if on_all || !picked.is_empty() || self.waits() {
+            self.before.slides.clone_from(&now.slides);
+            self.before.spotlight = self.stays;
+            self.before.plain = now.plain;
+        }
+        let kaleo_s = ours.contains(&true) && !on_all;
+        if self.waits() || now.position != FILL || !kaleo_s {
+            self.before.position = now.position;
+        }
+        self.before.colour = now.colour;
+        self.before.detached.clear();
+        // The connected ones first: theirs stand in for a file that is gone.
+        self.before.screens.sort_by_key(|entry| !now.has(&entry.id));
+
+        self.mark_away(now);
+        self.note_others(now);
+        if !self.waits() {
+            for (screen, ours) in now.screens.iter().zip(ours) {
+                let away = self.away.iter_mut().find(|away| away.id == screen.id);
+                if let Some(away) = away.filter(|away| !away.here) {
+                    away.here = true;
+                    away.shown = ours.then(|| screen.file.clone()).into_iter().collect();
                 }
-                let had = self
-                    .before
-                    .screens
-                    .iter()
-                    .find(|had| had.id == screen.id)
-                    // Connected since.
-                    .or(self.before.screens.first());
-                Screen {
-                    id: screen.id.clone(),
-                    file: had.map(|had| had.file.clone()).unwrap_or_default(),
-                }
-            })
-            .collect();
-        screens.extend(missing);
-        Background {
-            screens,
-            detached: Vec::new(),
-            position,
-            colour: now.colour,
-            slides: self.before.slides.clone().filter(|_| all),
-            spotlight: self.before.spotlight && all,
-            plain: self.before.plain && all,
+            }
+        }
+        self.saw(now);
+    }
+
+    /// The user has chosen `file` since: these screens are owed that now.
+    fn owe(&mut self, file: Option<&str>, to: impl Fn(&str) -> bool) {
+        let Some(file) = file else {
+            return;
+        };
+        for entry in self.before.screens.iter_mut().filter(|one| to(&one.id)) {
+            file.clone_into(&mut entry.file);
         }
     }
 
-    /// Writes down what the user gave a screen that isn't there.
-    fn take_named(&mut self, now: &Background) {
-        if now.slides.is_some() {
-            return;
+    fn saw(&mut self, now: &Background) {
+        for screen in now.screens.iter().chain(&now.detached) {
+            match self.seen.iter_mut().find(|one| one.id == screen.id) {
+                Some(seen) => seen.file.clone_from(&screen.file),
+                None => self.seen.push(screen.clone()),
+            }
         }
-        for named in self.missing(now) {
+        self.spotlight = now.spotlight;
+    }
+
+    /// Writes down what the user gave a screen that isn't there, where
+    /// Windows names it.
+    fn look_at_missing(&mut self, now: &Background) {
+        for named in &now.detached {
+            let last = file_of(&self.seen, &named.id);
+            let is_new = last.is_none_or(|last| !same(last, &named.file));
+            if named.file.is_empty() || !is_new || self.is_ours(named) {
+                continue;
+            }
             let entry = self
                 .before
                 .screens
@@ -441,46 +586,28 @@ impl Journal {
     /// A screen that was connected while a Scene is on has the Scene's and
     /// none of its own: it gets the first one's.
     fn add_new(&mut self, now: &Background) {
-        let file = self.before.screens.first().map(|first| first.file.clone());
+        let first = self.before.screens.first();
+        let file = first.map(|first| first.file.clone()).unwrap_or_default();
         for screen in &now.screens {
-            if !self.before.has(&screen.id) && self.is_ours(screen) {
+            if !self.before.has(&screen.id) {
                 self.before.screens.push(Screen {
                     id: screen.id.clone(),
-                    file: file.clone().unwrap_or_default(),
+                    file: file.clone(),
                 });
             }
         }
     }
 
-    /// Notes which of its screens are gone, with what they may show when
-    /// they are back.
+    /// Notes which of its screens are gone.
     fn mark_away(&mut self, now: &Background) {
         for entry in self.before.screens.iter().filter(|one| !now.has(&one.id)) {
             match self.away.iter_mut().find(|away| away.id == entry.id) {
-                Some(away) if away.here => {
-                    away.here = false;
-                    for file in &self.ours {
-                        note(&mut away.shown, file);
-                    }
-                }
-                Some(_) => {}
+                Some(away) => away.here = false,
                 None => self.away.push(Away {
                     id: entry.id.clone(),
-                    shown: self.ours.clone(),
+                    shown: Vec::new(),
                     here: false,
                 }),
-            }
-        }
-    }
-
-    /// Notes which of them are back, with what Windows gave them.
-    fn mark_here(&mut self, now: &Background) {
-        for screen in &now.screens {
-            let ours = self.is_ours(screen);
-            let away = self.away.iter_mut().find(|away| away.id == screen.id);
-            if let Some(away) = away.filter(|away| !away.here) {
-                away.here = true;
-                away.shown = ours.then(|| screen.file.clone()).into_iter().collect();
             }
         }
     }
@@ -491,8 +618,7 @@ impl Journal {
             return;
         }
         for screen in &now.screens {
-            let just_back = |away: &Away| away.id == screen.id && !away.here;
-            if !self.away.iter().any(just_back) && !self.is_ours(screen) {
+            if !self.is_ours(screen) {
                 self.note_other(&screen.id, &screen.file);
             }
         }
@@ -507,55 +633,73 @@ impl Journal {
         self.others
             .retain(|one| one.id != id || !same(&one.file, file));
         let (id, file) = (id.to_owned(), file.to_owned());
-        add(&mut self.others, Screen { id, file });
+        add(&mut self.others, Screen { id, file }, MOST);
     }
 
-    /// What stays of it once the connected screens have `now`, their own:
-    /// the entries of the others. None when there are none.
-    fn waiting(&self, owed: &Background, now: &Background) -> Option<Journal> {
-        // A slideshow is on a screen that comes back, too.
-        if now.slides.is_some() {
+    /// What stays of it once the connected screens have `up`, their own: it
+    /// waits for the others. None when there are none.
+    fn waiting(&self, up: &Background) -> Option<Journal> {
+        let mut next = self.clone();
+        next.ours.clear();
+        next.back = false;
+        // A Scene's under Spotlight can't go without ending that.
+        next.away
+            .retain(|away| !up.has(&away.id) || self.stays && self.shows_a_scene_s(&away.id, up));
+        next.mark_away(up);
+        if next
+            .away
+            .iter()
+            .all(|away| self.needs_nothing(&away.id, up))
+        {
             return None;
         }
-        let missing: Vec<_> = owed
-            .screens
-            .iter()
-            .filter(|entry| !now.has(&entry.id))
-            .cloned()
-            .collect();
-        if missing.is_empty() {
-            return None;
+        for away in &mut next.away {
+            away.here = up.has(&away.id);
         }
-        let mut next = Journal::new(Background {
-            screens: missing,
-            detached: Vec::new(),
-            position: self.before.position,
-            colour: self.before.colour,
-            slides: None,
-            spotlight: false,
-            plain: false,
-        });
-        next.others.clone_from(&self.others);
-        next.away = next
-            .before
-            .screens
-            .iter()
-            .map(|entry| {
-                let was = self.away.iter().find(|away| away.id == entry.id);
-                let mut away = was.cloned().unwrap_or(Away {
-                    id: entry.id.clone(),
-                    shown: Vec::new(),
-                    here: false,
-                });
-                away.here = false;
-                for file in &self.ours {
-                    note(&mut away.shown, file);
+        // Nothing can be put right under these, so what is there is fine.
+        if self.stays || up.slides.is_some() {
+            for screen in &up.screens {
+                let mut entries = next.before.screens.iter_mut();
+                let entry = entries.find(|entry| entry.id == screen.id);
+                if let Some(entry) = entry.filter(|_| !among(&self.shown, &screen.file)) {
+                    entry.file.clone_from(&screen.file);
                 }
-                away
-            })
-            .collect();
-        next.note_others(now);
+            }
+        }
+        next.before.slides.clone_from(&up.slides);
+        next.before.spotlight = self.stays;
+        next.before.position = up.position;
+        next.note_others(up);
+        next.saw(up);
         Some(next)
+    }
+
+    /// Whether nobody has to wait for a screen that isn't there: it had the
+    /// colour, which can't be given to one alone, and Windows names it
+    /// without a Scene's.
+    fn needs_nothing(&self, id: &str, up: &Background) -> bool {
+        file_of(&self.before.screens, id) == Some("")
+            && file_of(&up.detached, id).is_some_and(|file| !among(&self.shown, file))
+    }
+
+    fn shows_a_scene_s(&self, id: &str, now: &Background) -> bool {
+        file_of(&now.screens, id).is_some_and(|file| among(&self.shown, file))
+    }
+
+    /// Whether the connected screens show what the user chose last, so that
+    /// nothing is to be changed.
+    fn is_right(&self, now: &Background) -> bool {
+        if now.slides.is_some() || self.stays {
+            return true;
+        }
+        if self.waits() {
+            return now.screens.iter().all(|one| self.before.has_its_own(one));
+        }
+        let own = |one: &Screen| file_of(&self.before.screens, &one.id) == Some(&one.file);
+        self.before.slides.is_none()
+            && self.before.spotlight == now.spotlight
+            && self.before.position == now.position
+            && now.screens.iter().all(own)
     }
 }
 
@@ -746,7 +890,9 @@ impl<W: Walls> Keeper<W> {
             Kept::Nothing => Ok(Shown::Theirs),
             Kept::Known(journal) => {
                 let now = self.walls.read()?;
-                if !journal.waits() && journal.all_ours(&now) {
+                let mut seen = journal.clone();
+                seen.look(&now);
+                if !journal.waits() && seen.all_ours(&now) {
                     self.change(file, May::Yes, &now, Some(journal))
                 } else {
                     Ok(Shown::Theirs)
@@ -764,33 +910,22 @@ impl<W: Walls> Keeper<W> {
         journal: Option<Journal>,
     ) -> io::Result<Shown> {
         let file = text(file)?;
-        let mut next = journal.unwrap_or_else(|| Journal::new(now.clone()));
-        next.take_named(now);
-        let before = next.owed(now);
+        let mut next = journal.unwrap_or_else(|| Journal::new(now));
+        next.look(now);
         // A screen that isn't there blocks no Scene.
-        let there = before.on(now);
+        let there = next.before.on(now);
         let unnamed = || (may == May::Unanswered && there.unnamed()).then_some(Trouble::FileGone);
         if may != May::Yes
             && let Some(trouble) = there.trouble().or_else(unnamed)
         {
             return Ok(Shown::Asks(trouble));
         }
-        next.before = before;
-        // Showing a picture on every screen may reach these, too.
-        for one in &now.detached {
-            if !next.before.has(&one.id) && !one.file.is_empty() && !next.is_ours(one) {
-                next.before.screens.push(one.clone());
-                next.away.push(Away {
-                    id: one.id.clone(),
-                    shown: Vec::new(),
-                    here: false,
-                });
-            }
-        }
-        next.mark_away(now);
-        next.note_others(now);
+        next.add_named(now);
         next.back = false;
-        note(&mut next.ours, file);
+        // From here on Spotlight is off, as the user was told.
+        next.stays = false;
+        note(&mut next.ours, file, MOST);
+        note(&mut next.shown, file, MOST_SHOWN);
         self.keep(&next)?;
         let up = match self.fill(file) {
             Ok(up) => up,
@@ -805,14 +940,10 @@ impl<W: Walls> Keeper<W> {
         if next.away.is_empty() {
             next.others.clear();
         }
-        // One that went during the change may have either.
+        // One that went or came during the change may have either.
         next.mark_away(&up);
-        for away in &mut next.away {
-            for ours in &next.ours {
-                note(&mut away.shown, ours);
-            }
-        }
         next.add_new(&up);
+        next.saw(&up);
         next.ours = vec![file.to_owned()];
         // It is up, and what is kept names it already.
         let _ = self.keep(&next);
@@ -844,17 +975,9 @@ impl<W: Walls> Keeper<W> {
         };
         let now = self.walls.read()?;
         let mut journal = was.clone();
-        journal.take_named(&now);
-        if now.slides.is_none() {
-            journal.mark_away(&now);
-            journal.note_others(&now);
-        }
+        journal.look(&now);
         if journal.waits() {
             return self.give_back(&journal, &now);
-        }
-        journal.add_new(&now);
-        if now.slides.is_none() {
-            journal.mark_here(&now);
         }
         if journal != was {
             self.keep(&journal)?;
@@ -884,7 +1007,7 @@ impl<W: Walls> Keeper<W> {
     pub fn pick(&self, file: &Path) -> io::Result<()> {
         let file = text(file)?;
         let now = self.walls.read()?;
-        let journal = match self.kept() {
+        let mut journal = match self.kept() {
             Kept::Nothing => None,
             Kept::Known(journal) => Some(journal),
             Kept::Copy(journal) => {
@@ -898,23 +1021,12 @@ impl<W: Walls> Keeper<W> {
             }
             Kept::Held(_) => return Err(unreadable()),
         };
+        if let Some(journal) = &mut journal {
+            journal.look(&now);
+        }
         match journal {
             Some(mut journal) if !journal.waits() && journal.all_ours(&now) => {
-                journal.mark_away(&now);
-                journal.add_new(&now);
-                let mut screens = journal.before.screens;
-                for screen in &mut screens {
-                    file.clone_into(&mut screen.file);
-                }
-                journal.before = Background {
-                    screens,
-                    detached: Vec::new(),
-                    position: FILL,
-                    colour: now.colour,
-                    slides: None,
-                    spotlight: false,
-                    plain: false,
-                };
+                journal.choose(file);
                 self.keep(&journal)?;
             }
             journal => {
@@ -922,11 +1034,8 @@ impl<W: Walls> Keeper<W> {
                 // For the desktop is for every screen: one that is away gets
                 // it when it is back, if a Scene's is on it.
                 let waiting = journal.and_then(|mut journal| {
-                    for entry in &mut journal.before.screens {
-                        file.clone_into(&mut entry.file);
-                    }
-                    journal.mark_away(&up);
-                    journal.waiting(&journal.before, &up)
+                    journal.choose(file);
+                    journal.waiting(&up)
                 });
                 self.wait_or_forget(waiting.as_ref());
             }
@@ -952,8 +1061,9 @@ impl<W: Walls> Keeper<W> {
         let now = self.walls.read()?;
         Ok(match self.kept() {
             Kept::Nothing => now,
-            Kept::Known(journal) | Kept::Copy(journal) | Kept::Held(Some(journal)) => {
-                journal.owed(&now).on(&now)
+            Kept::Known(mut journal) | Kept::Copy(mut journal) | Kept::Held(Some(mut journal)) => {
+                journal.look(&now);
+                journal.before.on(&now)
             }
             Kept::Held(None) | Kept::Lost => return Err(unreadable()),
         }
@@ -982,16 +1092,19 @@ impl<W: Walls> Keeper<W> {
             }
         };
         let now = self.walls.read()?;
-        journal.take_named(&now);
+        journal.look(&now);
         self.give_back(&journal, &now)
     }
 
     /// Gives every connected screen its own; the entries of the others stay.
+    /// `journal` has looked at `now`.
     fn give_back(&self, journal: &Journal, now: &Background) -> io::Result<Back> {
-        let owed = journal.owed(now);
-        let here = owed.on(now);
-        if here == *now {
-            self.wait_or_forget(journal.waiting(&owed, now).as_ref());
+        let owed = &journal.before;
+        if journal.is_right(now) {
+            let mut right = journal.clone();
+            // The Scene ended before it changed anything: it is still on.
+            right.stays |= !journal.waits() && now.spotlight;
+            self.wait_or_forget(right.waiting(now).as_ref());
             return Ok(if journal.waits() {
                 Back::Nothing
             } else {
@@ -1001,25 +1114,23 @@ impl<W: Walls> Keeper<W> {
         // Ended half way, one screen may have another's, and one the user
         // picked meanwhile is on none.
         let mut begun = journal.clone();
-        begun.before.clone_from(&owed);
         begun.back = true;
         for screen in &now.screens {
             begun.note_other(&screen.id, owed.best(&screen.id).unwrap_or_default());
         }
-        begun.mark_away(now);
         // Without it the put-back is as good, but for that.
         let _ = self.keep(&begun);
         if journal.waits() {
-            self.restore_some(&owed, now)?;
+            self.restore_some(owed, now)?;
         } else {
-            self.restore(&owed, now)?;
+            self.restore(owed, now)?;
         }
         let up = || self.walls.read().ok().filter(|now| owed.is_up(now));
         let Some(up) = patiently(up, Option::is_none, SEEN_WITHIN) else {
             return Err(io::Error::other("Windows doesn't show the user's own"));
         };
-        self.wait_or_forget(begun.waiting(&owed, &up).as_ref());
-        Ok(here.trouble().map_or(Back::Done, Back::Nearly))
+        self.wait_or_forget(begun.waiting(&up).as_ref());
+        Ok(owed.on(now).trouble().map_or(Back::Done, Back::Nearly))
     }
 
     /// The connected screens have their own.
