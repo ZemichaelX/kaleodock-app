@@ -151,10 +151,9 @@ fn met(forecast: Option<&Forecast>, answer: Option<&Answer>, now: i64) -> Vec<Mi
         "no amount of rain",
     );
     need(
-        day.iter()
-            .all(|hour| hour.feels.is_some() || hour.wind.is_none()),
+        day.iter().all(|hour| hour.feels.is_some()),
         &[K::Weather],
-        "no humidity",
+        "not how warm it feels",
     );
     need(
         day.iter()
@@ -556,7 +555,7 @@ mod tests {
         format!(r#"{{"properties":{{"timeseries":[{}]}}}}"#, steps.join(","))
     }
 
-    const WHOLE: &str = r#""air_temperature":4.2,"relative_humidity":81.0,"wind_speed":3.0,"wind_from_direction":310.0,"ultraviolet_index_clear_sky":0.0"#;
+    const WHOLE: &str = r#""air_temperature":4.2,"apparent_air_temperature":1.9,"wind_speed":3.0,"wind_from_direction":310.0,"ultraviolet_index_clear_sky":0.0"#;
 
     fn told(service: &str, misses: &[Miss]) -> String {
         if misses.is_empty() {
@@ -599,8 +598,8 @@ mod tests {
                 .contains("a temperature no place on Earth has")
         );
         assert_eq!(
-            weather(&forecast(&WHOLE.replace("humidity", "moisture")), NOW),
-            "MET Norway: no humidity (Weather)"
+            weather(&forecast(&WHOLE.replace("apparent", "felt")), NOW),
+            "MET Norway: not how warm it feels (Weather)"
         );
         assert!(weather(&forecast(WHOLE), NOW + 3 * DAY).contains("no hour for now"));
         assert!(
