@@ -147,6 +147,21 @@ describe("Alarm", () => {
     expect(core.setRings).toHaveBeenLastCalledWith(3, []);
   });
 
+  it("has a letter of its own for each day where the names start the same", () => {
+    for (const [locale, letters] of [["ar-EG", "ح ن ث ر خ ج س"], ["zh-CN", "日 一 二 三 四 五 六"], ["en-GB", "S M T W T F S"]] as const) {
+      const { container, unmount } = render(<AlarmWidget id={3} size="M" calendar={{ ...calendar, locale, firstDay: 6 }} core={shell()} />);
+      expect(Array.from(container.querySelectorAll(".kl-days button"), (day) => day.textContent).join(" ")).toBe(letters);
+      unmount();
+    }
+  });
+
+  it("keeps a name written the other way apart from its days", () => {
+    window.localStorage.setItem("kd.alarms.3", JSON.stringify(alarms(alarm({ days: [0, 2], name: "صلاة الفجر" }))));
+    const { container } = render(<AlarmWidget id={3} size="L" calendar={calendar} core={shell()} />);
+    expect(Array.from(container.querySelectorAll("bdi"), (part) => part.textContent)).toEqual(["Mon, Wed", "صلاة الفجر"]);
+    expect(container.textContent).toContain("Mon, Wed, صلاة الفجر");
+  });
+
   it("rings on the minute, and Stop silences it", async () => {
     window.localStorage.setItem("kd.alarms.3", JSON.stringify(alarms(alarm({ at: 21 * 60 + 28 }), alarm({ id: 2, at: 21 * 60 + 28, days: [5] }))));
     const core = shell();
@@ -240,7 +255,7 @@ describe("Alarm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tuesday" }));
     fireEvent.click(screen.getByText("Save"));
     expect(screen.getByText("06:15")).toBeTruthy();
-    expect(screen.getByText("Tuesday, early train")).toBeTruthy();
+    expect(document.body.textContent).toContain("Tuesday, early train");
   });
 });
 

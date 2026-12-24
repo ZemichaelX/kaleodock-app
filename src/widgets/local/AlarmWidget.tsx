@@ -117,7 +117,8 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     () => ({
       long: weekdays((ms) => weekday(locale, ms)),
       short: weekdays((ms) => weekday(locale, ms, "short")),
-      letters: weekdays((ms) => Array.from(weekday(locale, ms))[0]?.toUpperCase() ?? ""),
+      // The calendar's own: in Arabic and Chinese every name starts the same.
+      letters: weekdays((ms) => weekday(locale, ms, "narrow")),
     }),
     [locale],
   );
@@ -192,7 +193,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
 
   if (size === "L") {
     return (
-      <div className="kl kl-alarm-l" data-size="L">
+      <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
           {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>
@@ -204,7 +205,15 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
               <span key={alarm.id} className="kl-well kl-alarm-row" data-off={on ? undefined : ""}>
                 <button type="button" className="kl-plain kl-stack" aria-label={`${said(alarm)}, ${days}. Change alarm`} onClick={() => { setEditing(alarm.id); }}>
                   <Time {...timeOf(alarm)} look="display-s" />
-                  <span className="kd-w-label kl-cut">{alarm.name === "" ? days : `${days}, ${alarm.name}`}</span>
+                  <span className="kd-w-label kl-cut">
+                    <bdi>{days}</bdi>
+                    {alarm.name === "" ? null : (
+                      <>
+                        {", "}
+                        <bdi>{alarm.name}</bdi>
+                      </>
+                    )}
+                  </span>
                 </button>
                 <Toggle on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
               </span>

@@ -1,6 +1,28 @@
 /* What the local widgets' tiles in the dock need (tiles.tsx); the widgets
    load it before local.css. */
 
+/* A tile's icon: the second ink, as Figma's; the accent where it has it. */
+.kl-tile-icon {
+  color: var(--kd-ink-secondary);
+}
+
+.kl-tile-accent {
+  color: var(--kd-accent-text);
+}
+
+/* A long name ends in "..." at the tile's end; beside words, they give way first. */
+.kl-tile-figure,
+.kl-tile-rest {
+  overflow: hidden;
+  min-width: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.kl-tile-figure:not(:last-child) {
+  flex: none;
+}
+
 /* A name that leads a tile in the dock. */
 .dock-w-label.kl-tile-name {
   color: var(--kd-ink-primary);

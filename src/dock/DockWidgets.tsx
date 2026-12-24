@@ -377,10 +377,10 @@ function NowPlayingTile({ id, core }: KindProps) {
         <Icon name="music" />
       )}
       <span className="dock-w-track">
-        <span className="dock-w-title">
+        <span className="dock-w-title" dir="auto">
           {view ? view.title : "Nothing playing"}
         </span>
-        {view?.artist && <span className="dock-w-artist">{view.artist}</span>}
+        {view?.artist && <span className="dock-w-artist" dir="auto">{view.artist}</span>}
       </span>
       {!(view && canToggle) && <Small forms={view ? [view.title, "Music"] : ["Music"]} />}
       {view && canToggle && (

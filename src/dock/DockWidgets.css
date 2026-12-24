@@ -123,6 +123,11 @@ button.dock-w:hover {
   min-width: 0;
 }
 
+/* A title in Arabic or Hebrew is cut at its own end, and stays at the cover. */
+.dock-w-track > [dir="auto"] {
+  text-align: left;
+}
+
 .dock-w-title,
 .dock-w-artist {
   max-width: 140px;

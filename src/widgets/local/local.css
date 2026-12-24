@@ -30,15 +30,10 @@
   min-height: 16px;
 }
 
-/* A chip or a toggle in the header doesn't push the body down. */
-.kl-head > .kd-chip {
-  margin-block: -3px;
-}
-
 .kl-title {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   min-width: 0;
 }
 
@@ -53,6 +48,30 @@
   min-width: 0;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What someone wrote in Arabic or Hebrew runs, and is cut, its own way, but
+   stays at the box or the icon it belongs to; more lines of it keep to their
+   own side. */
+.kl [dir="auto"] {
+  text-align: left;
+}
+
+.kl textarea[dir="auto"],
+.kl .kl-clip-text,
+.kl .kl-sticky > [dir="auto"] {
+  align-self: stretch;
+  text-align: start;
+}
+
+.kl-next {
+  display: flex;
+  max-width: 100%;
+}
+
+.kl-next > :first-child {
+  flex: none;
+  white-space: pre;
 }
 
 .kl-body {
@@ -124,8 +143,8 @@
 }
 
 /* A part of the face that is pressed: no look of its own but the pointer
-   and the keyboard's. */
-.kl-plain {
+   and the keyboard's. It weighs nothing, so a type style on it holds. */
+:where(.kl-plain) {
   padding: 0;
   border: none;
   border-radius: var(--kd-radius-inner-s);
@@ -171,6 +190,10 @@
   width: 100%;
 }
 
+.kl-button[data-wide]:has(> .kd-icon) {
+  justify-content: flex-start;
+}
+
 .kl-chip-button {
   font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)
     var(--kd-type-text-label-family);
@@ -197,8 +220,6 @@
   gap: 0;
   height: 28px;
   box-sizing: border-box;
-  /* 28 in a 16 header: it doesn't push the body down. */
-  margin-block: -6px;
   padding: 2px;
   border-radius: 10px;
   background: var(--kd-fill-well);
@@ -279,6 +300,13 @@
   font: var(--kd-type-display-s-weight) var(--kd-type-display-s-size) / var(--kd-type-display-s-line)
     var(--kd-type-display-s-family);
   letter-spacing: var(--kd-type-display-s-tracking);
+}
+
+/* From ten hours up the time keeps clear of the small ring. */
+.kl-timer:not([data-size="L"]) .kl-ring-value[data-long="hours"] {
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) / var(--kd-type-text-title-line)
+    var(--kd-type-text-title-family);
+  letter-spacing: var(--kd-type-text-title-tracking);
 }
 
 /* Fields */
@@ -416,6 +444,17 @@
   text-overflow: ellipsis;
 }
 
+/* The ring stands in the middle of what the header leaves. */
+.kl-timer[data-size="S"] > .kl-centre,
+.kl-timer[data-size="M"] > .kl-beside {
+  flex: 1 0 0;
+  align-items: center;
+}
+
+.kl-timer[data-size="M"] .kl-stack {
+  gap: 8px;
+}
+
 .kl-timer-row {
   flex: none;
   align-items: center;
@@ -426,6 +465,10 @@
 
 .kl-timer-row > .kl-title {
   flex: 1 1 0;
+}
+
+.kl-timer-row > .kl-title > .kd-icon {
+  color: var(--kd-ink-secondary);
 }
 
 .kl-bar {
@@ -559,6 +602,14 @@
   gap: 12px;
 }
 
+.kl-calc-side > .kl-body {
+  gap: 4px;
+}
+
+.kl-calc > .kl-between > .kd-icon {
+  color: var(--kd-ink-secondary);
+}
+
 .kl-calc-side {
   display: flex;
   flex: none;
@@ -577,16 +628,18 @@
   align-self: flex-start;
 }
 
+/* A sum reads left to right in Arabic figures too. */
 .kl-sum > span {
   flex: none;
+  direction: ltr;
+  unicode-bidi: bidi-override;
 }
 
 .kl-screen {
   display: flex;
-  flex: 1 0 0;
+  flex: none;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
   min-height: 0;
   padding: 12px;
   border-radius: 12px;
@@ -598,7 +651,7 @@
 }
 
 .kl-screen > [class*="kd-w-display"] {
-  margin-block-start: auto;
+  margin-block-start: 4px;
 }
 
 .kl-keys {
@@ -693,10 +746,6 @@ input.kl-amount[class*="kd-w-display"] {
   padding: 8px 12px;
 }
 
-.kl-convert-m .kl-tabs {
-  margin-block-end: 0;
-}
-
 .kl-convert-m .kl-side {
   height: 64px;
 }
@@ -725,6 +774,17 @@ input.kl-amount[class*="kd-w-display"] {
 .kl.kl-gap-8,
 .kl-stack.kl-gap-8 {
   gap: 8px;
+}
+
+/* The gap under the header stays 12, and 16 at L. */
+.kl.kl-gap-8 > .kl-head:first-child,
+.kl.kl-gap-8 > .kl-plain:first-child:has(> .kl-head) {
+  margin-block-end: 4px;
+}
+
+.kl.kl-gap-8[data-size="L"] > .kl-head:first-child,
+.kl.kl-gap-8[data-size="L"] > .kl-plain:first-child:has(> .kl-head) {
+  margin-block-end: 8px;
 }
 
 .kl-fill {
@@ -849,12 +909,12 @@ input.kl-amount[class*="kd-w-display"] {
 }
 
 /* Clock (Figma 61:353). */
-.kl.kl-clock-m {
-  gap: 14px;
-}
-
 .kl.kl-clock-l {
   gap: 12px;
+}
+
+.kl-clock-l > .kl-head {
+  margin-block-end: 4px;
 }
 
 .kl-hero-row {
@@ -920,6 +980,12 @@ input.kl-amount[class*="kd-w-display"] {
   height: 10px;
 }
 
+/* On a 12 hour clock both don't fit on a line. */
+.kl-light > .kl-between:last-child {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .kl-light {
   flex: none;
   flex-direction: column;
@@ -931,10 +997,6 @@ input.kl-amount[class*="kd-w-display"] {
 .kl[data-off] .kl-digits,
 .kl-alarm-row[data-off] .kl-digits {
   color: var(--kd-ink-secondary);
-}
-
-.kl.kl-alarm-l {
-  gap: 12px;
 }
 
 .kl-alarm-row {
@@ -1172,10 +1234,6 @@ input.kl-amount[class*="kd-w-display"] {
   min-height: 22px;
 }
 
-.kl-head-chip > .kd-chip {
-  margin-block: 0;
-}
-
 .kl-scroll {
   display: flex;
   flex: 1 1 0;
@@ -1203,10 +1261,6 @@ input.kl-amount[class*="kd-w-display"] {
 
 .kl-todos-l > .kl-head {
   min-height: 28px;
-}
-
-.kl-todos-l .kl-tabs {
-  margin-block: 0;
 }
 
 .kl-todo-list {
@@ -1242,7 +1296,7 @@ input.kl-amount[class*="kd-w-display"] {
   position: relative;
   display: flex;
   flex: none;
-  color: var(--kd-ink-primary);
+  color: var(--kd-ink-secondary);
 }
 
 /* The box is 16; what is pressed is 26. */
@@ -1276,6 +1330,7 @@ input.kl-amount[class*="kd-w-display"] {
 
 .kl-add > .kd-icon {
   flex: none;
+  color: var(--kd-ink-secondary);
 }
 
 .kl-add input,
@@ -1496,6 +1551,7 @@ button.kl-sticky:focus-visible {
     var(--kd-type-display-s-family);
   letter-spacing: var(--kd-type-display-s-tracking);
   overflow-wrap: normal;
+  text-box: trim-both cap alphabetic;
 }
 
 /* Holidays (Figma 199:1050). */
@@ -2229,9 +2285,6 @@ button.kl-swatch:focus-visible {
   align-items: stretch;
 }
 
-.kl-hours-set > .kl-tabs {
-  margin-block: 0;
-}
 
 /* The hours on (Figma 211:2932): seven bars, the longest 56 px. */
 .kl-week {
@@ -2350,15 +2403,15 @@ button.kl-swatch:focus-visible {
   flex: none;
 }
 
+.kl-net > .kd-icon:last-child {
+  color: var(--kd-ink-secondary);
+}
+
 /* The display styles are trimmed to their capitals: room for a "g" where the text is cut. */
 .kd-w-display-s.kl-cut {
   flex: none;
   margin-block: -5px;
   padding-block: 5px;
-}
-
-.kl-net-facts {
-  margin-block-start: auto;
 }
 
 .kl-net-facts > .kl-trio > .kl-well {
@@ -2427,7 +2480,14 @@ button.kl-swatch:focus-visible {
 
 .kl-device > .kd-w-caption {
   flex: none;
+  /* On the name's own line, 2 lower than its middle. */
+  margin-block-start: 4px;
   padding-inline-end: 8px;
+}
+
+.kl-device > .kd-icon,
+.kl-device-icon {
+  color: var(--kd-ink-secondary);
 }
 
 .kl-device[data-on] > .kd-icon,
@@ -2988,9 +3048,21 @@ button.kl-swatch:focus-visible {
   padding: 0 12px;
 }
 
+.kl-title.kl-signal {
+  gap: 8px;
+}
+
 .kl-mix > .kl-title {
   flex: none;
+  gap: 8px;
   width: 118px;
+}
+
+/* An app without an icon: its name stays in line with the others. */
+.kl-mix > .kl-title > .kd-icon {
+  box-sizing: content-box;
+  padding: 2px;
+  color: var(--kd-ink-secondary);
 }
 
 .kl-outs {
@@ -3526,11 +3598,6 @@ button.kl-swatch:focus-visible {
   width: 32px;
   height: 32px;
   margin-inline-end: -8px;
-}
-
-/* The button in the header doesn't push the files down. */
-.kl-head > .kl-note {
-  margin-block: -3px;
 }
 
 /* Quick launcher (Figma 213:1564) and Commands (471:46440). */
@@ -4179,6 +4246,15 @@ button.kl-swatch:focus-visible {
   color: var(--kd-ink-primary);
 }
 
+.kl-clip .kl-file-tile {
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
+}
+
+.kl-clip > .kl-plain:first-child {
+  gap: 12px;
+}
+
 .kl-clip-text {
   display: -webkit-box;
   overflow: hidden;
@@ -4189,6 +4265,11 @@ button.kl-swatch:focus-visible {
 
 .kl-files.kl-clips {
   gap: 4px;
+}
+
+/* Three rows end 16 from the edge. */
+.kl[data-size="M"] > .kl-clips {
+  gap: 3px;
 }
 
 /* The pin shows on a pinned one, and on the row in hand. */
@@ -4203,7 +4284,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-clip > .kl-unpin[aria-pressed="true"] {
-  color: var(--kd-accent-mark);
+  color: var(--kd-accent-text);
   opacity: 1;
 }
 
