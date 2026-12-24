@@ -3814,8 +3814,11 @@ button.kl-swatch:focus-visible {
   background: var(--kd-fill-well-strong);
 }
 
+/* Room at both sides for a small row's look, which the scrolling would cut. */
 .kl-founds {
   gap: 8px;
+  margin-inline: -4px;
+  padding-inline: 4px;
 }
 
 .kl-found-part {
