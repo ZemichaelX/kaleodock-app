@@ -279,6 +279,7 @@ const COMMANDS: &[&str] = &[
     "report_motion",
     "report_tray",
     "return_keyboard",
+    "keys_on",
     "scroll_preview",
     "set_brightness",
     "set_dock_active",

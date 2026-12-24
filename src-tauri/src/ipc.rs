@@ -163,6 +163,34 @@ pub enum KeysTo {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct KeysToDock(pub KeysTo);
 
+/// A place on F6's way (`kaleo_core::keys_route`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum KeysPlace {
+    Dock,
+    Island,
+    /// The desktop widget of this number.
+    Widget(u32),
+}
+
+impl From<KeysPlace> for kaleo_core::keys_route::Place {
+    fn from(place: KeysPlace) -> Self {
+        match place {
+            KeysPlace::Dock => Self::Dock,
+            KeysPlace::Island => Self::Island,
+            KeysPlace::Widget(id) => Self::Widget(id),
+        }
+    }
+}
+
+/// F6 brought the keyboard to the desktop widgets: this one takes it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct KeysToWidget(pub u32);
+
+/// F6 brought the keyboard to the Island.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct KeysToIsland;
+
 /// Asks the UI for a pulse.
 pub fn pulse<R: Runtime>(app: &AppHandle<R>) {
     if let Err(err) = DockPulse.emit(app) {
@@ -1564,6 +1592,18 @@ fn get_flyout() -> Option<FlyoutView> {
 fn return_keyboard() {
     #[cfg(windows)]
     crate::apps::return_keyboard();
+}
+
+/// F6 where the keyboard is (`from`), or Shift+F6 (`back`): it goes on to
+/// the next of the dock, the Island and the widgets that can be seen.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn keys_on(app: tauri::AppHandle, from: KeysPlace, back: bool) {
+    #[cfg(windows)]
+    crate::shortcut::keys_on(&app, from.into(), back);
+    #[cfg(not(windows))]
+    let _ = (app, from, back);
 }
 
 /// Opens an app's menu beside its slot (`anchor`), from a right-click or
@@ -7554,6 +7594,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_language,
         preview_drawn,
         return_keyboard,
+        keys_on,
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
@@ -7867,6 +7908,8 @@ fn events() -> tauri_specta::Events {
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,
+        KeysToWidget,
+        KeysToIsland,
         NowPlayingChanged,
         MenuChanged,
         PreviewChanged,

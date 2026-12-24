@@ -63,6 +63,7 @@ import type {
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MenuApp,
   MenuIcon,
@@ -127,6 +128,7 @@ export type {
   IconDragOver,
   IconSlot,
   IconWindow,
+  KeysPlace,
   KeysTo,
   MirroredIcon,
   MenuApp,
@@ -167,6 +169,8 @@ export interface DockCore extends IconSource {
   dockPressed: (onIcon: boolean, opener: PanelOpener | null) => Promise<void>;
   /** Esc: the keyboard goes back to the window that had it. */
   returnKeyboard: () => Promise<void>;
+  /** F6 (Shift+F6: `back`) with the keyboard at `from`: on to the next of the dock, the Island and the widgets. */
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
   setActive: (active: boolean) => Promise<void>;
   /**
    * What the dock draws beyond its glass: a drag's lift (`lifted`) and the
@@ -400,6 +404,7 @@ export const tauriCore: DockCore = {
   openMenu: (keyboard) => commands.openDockMenu(keyboard),
   dockPressed: (onIcon, opener) => commands.dockPressed(onIcon, opener),
   returnKeyboard: () => commands.returnKeyboard(),
+  keysOn: (from, back) => commands.keysOn(from, back),
   setActive: (active) => commands.setDockActive(active),
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
@@ -722,6 +727,11 @@ export interface WidgetsCore {
   move: (id: number, x: number, y: number) => Promise<void>;
   /** A widget's menu, at the pointer. */
   openMenu: (id: number, keyboard: boolean) => Promise<void>;
+  /** F6 brought the keyboard to this widget. */
+  onKeysToWidget: (listener: (id: number) => void) => Promise<() => void>;
+  keysOn: (from: KeysPlace, back: boolean) => Promise<void>;
+  /** Esc: the keyboard goes back to the window that had it. */
+  returnKeyboard: () => Promise<void>;
   /** The PC's memory now, with up to `apps` apps holding the most. */
   readMemory: (apps: number) => Promise<MemoryView | null>;
   /** The processor now; `apps` asks for the busiest app too. */
@@ -783,6 +793,12 @@ export const tauriWidgetsCore: WidgetsCore = {
   dragging: (dragging) => commands.dragWidget(dragging),
   move: (id, x, y) => commands.moveWidget(id, x, y),
   openMenu: (id, keyboard) => commands.openWidgetMenu(id, keyboard),
+  onKeysToWidget: (listener) =>
+    events.keysToWidget.listen((event) => {
+      listener(event.payload);
+    }),
+  keysOn: (from, back) => commands.keysOn(from, back),
+  returnKeyboard: () => commands.returnKeyboard(),
   readMemory: (apps) => commands.readMemory(apps),
   readCpu: (apps) => commands.readCpu(apps),
   readBattery: () => commands.readBattery(),
@@ -1386,6 +1402,14 @@ export const tauriIslandCore: IslandCore = {
       events.islandPanelClosed.listen(() => {
         listener();
       }),
+    keys: {
+      onHere: (listener) =>
+        events.keysToIsland.listen(() => {
+          listener();
+        }),
+      on: (back) => commands.keysOn("island", back),
+      giveBack: () => commands.returnKeyboard(),
+    },
     open: (link) => commands.islandOpenLink(link),
     scene: {
       read: async () => sceneTile(await tauriScenes.read()),

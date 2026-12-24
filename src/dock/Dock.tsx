@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, PointerEvent } from "react";
+import type { MouseEvent, PointerEvent } from "react";
 import { dockFrostAt } from "../glass/place";
 import { useTrayBegins } from "../glass/tray";
 import type { DockCore, DockWidgetsCore, TrayCore } from "../ipc/core";
@@ -9,6 +9,8 @@ import { DockWidgets } from "./DockWidgets";
 import { ShowDesktop } from "./ShowDesktop";
 import { timeFirstFrame } from "./firstFrame";
 import { atScreenEdge, glassStyle, hiddenStyle, onSide } from "./glassLayout";
+import { tabStays, useKeysOnNothing } from "./keysStay";
+import type { Press } from "./keysStay";
 import { openerOf } from "./opener";
 import { useAutoHide } from "./useAutoHide";
 import { useGlassMove } from "./useGlassMove";
@@ -57,20 +59,25 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
     cancelTiming.current = timeFirstFrame(event.timeStamp, (us) => void core.reportHoverFrame(us));
   };
 
-  const openMenu = (event: MouseEvent | KeyboardEvent, keyboard: boolean) => {
+  const openMenu = (event: Pick<MouseEvent, "preventDefault">, keyboard: boolean) => {
     event.preventDefault();
     void core.openMenu(keyboard);
   };
 
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
-    // Esc in the tray (Win+B put the keyboard there) gives it back, as Esc
-    // in the apps does.
-    else if (event.key === "Escape" && event.target instanceof HTMLElement && event.target.closest(".tray")) {
-      event.target.blur();
+  const onKeyDown = (event: Press) => {
+    if (event.key === "Tab" && glass.current) tabStays(event, glass.current);
+    else if (event.key === "F6") {
+      event.preventDefault();
+      void core.keysOn("dock", event.shiftKey);
+    } else if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) openMenu(event, true);
+    // Esc gives the keyboard back from everything on the dock. The apps do
+    // so themselves, unless one is being moved.
+    else if (event.key === "Escape" && !(event.target instanceof Element && event.target.closest(".apps"))) {
+      if (event.target instanceof HTMLElement) event.target.blur();
       void core.returnKeyboard();
     }
   };
+  useKeysOnNothing(onKeyDown);
 
   return (
     <div

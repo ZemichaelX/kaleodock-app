@@ -42,7 +42,7 @@ use tauri_specta::Event;
 use tracing::{info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{GlassLook, IslandLook, IslandShown};
+use crate::ipc::{GlassLook, IslandLook, IslandShown, KeysToIsland};
 
 pub const LABEL: &str = "island";
 
@@ -659,13 +659,7 @@ pub fn watch_panel(closed: fn(&AppHandle)) {
 )]
 pub fn panel(open: bool) -> bool {
     if open {
-        let Some(Some(hwnd)) = with(|state| state.hwnd) else {
-            return false;
-        };
-        let took = popup::take_foreground(hwnd);
-        with(|state| {
-            state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
-        });
+        let took = take();
         info!(took, "island: panel opened");
         took
     } else {
@@ -678,6 +672,46 @@ pub fn panel(open: bool) -> bool {
         info!(had, "island: panel closed");
         false
     }
+}
+
+/// Brings the keyboard to the Island; returns whether Windows agreed.
+fn take() -> bool {
+    let Some(Some(hwnd)) = with(|state| state.hwnd) else {
+        return false;
+    };
+    let took = popup::take_foreground(hwnd);
+    with(|state| {
+        state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
+    });
+    took
+}
+
+/// Whether the Island is on screen, for F6.
+pub fn in_sight() -> bool {
+    with(|state| state.shown && state.hwnd.is_some()).unwrap_or(false)
+}
+
+/// F6 brought the keyboard here. It goes back as the panel's does: with
+/// Esc, or when the Island hides. Returns whether Windows agreed.
+pub fn take_keys(app: &AppHandle) -> bool {
+    // The panel stays shut, and the log says so: CI tells an open one by
+    // its line.
+    let took = take();
+    info!(took, "island: keyboard here by F6");
+    if !took {
+        return false;
+    }
+    let Some(window) = app.get_webview_window(LABEL) else {
+        return false;
+    };
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "island: the page could not take the keyboard");
+    }
+    if let Err(err) = KeysToIsland.emit_to(app, LABEL) {
+        warn!(%err, "island: the page was not told of the keyboard");
+    }
+    true
 }
 
 /// The Island's window stopped being the active one. With the panel open
