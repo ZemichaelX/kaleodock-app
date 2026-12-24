@@ -6049,6 +6049,15 @@ pub struct FoundView {
     pub kind: FoundKind,
 }
 
+/// What a search found among the user's files.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundFilesView {
+    pub found: Vec<FoundView>,
+    /// False when there are more files than Search reads.
+    pub all: bool,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WebSearch {
@@ -6225,18 +6234,21 @@ async fn find_quick(query: String) -> Vec<FoundView> {
 /// The user's own files, by their name.
 #[tauri::command]
 #[specta::specta]
-async fn find_files(query: String) -> Vec<FoundView> {
+async fn find_files(query: String) -> FoundFilesView {
     #[cfg(windows)]
+    if let Ok(answer) =
+        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query)).await
     {
-        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query))
-            .await
-            .map(found_view)
-            .unwrap_or_default()
+        return FoundFilesView {
+            found: found_view(answer.hits),
+            all: answer.all,
+        };
     }
     #[cfg(not(windows))]
-    {
-        let _ = query;
-        <Vec<FoundView>>::default()
+    let _ = query;
+    FoundFilesView {
+        found: Vec::new(),
+        all: true,
     }
 }
 
