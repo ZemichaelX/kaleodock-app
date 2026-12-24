@@ -368,6 +368,30 @@ mod tests {
         }
     }
 
+    /// The set "Windows classics" was in test builds only. Whoever saved one
+    /// of it gets the desktop's or the Scene's own, and nothing downloads.
+    #[test]
+    fn a_saved_wallpaper_that_left_the_library_gives_way_without_a_download() {
+        let dir = tempfile::tempdir().unwrap();
+        let saved: WallpaperSettings = serde_json::from_str(
+            r#"{"picks":{"desktop":{"library":"classics/01"},"focus":{"library":"classics/02"},
+                "night":{"library":"classics/03"}},"folder":null,"every":"day","shuffle":false}"#,
+        )
+        .unwrap();
+        let mut desk = open(&dir, saved);
+        for scene in [Scene::Desktop, Scene::Focus, Scene::Night] {
+            let own = desk.library.own(scene).unwrap();
+            assert_eq!(desk.up(scene), desk.file(own), "{scene:?}");
+            assert!(desk.up(scene).unwrap().is_file(), "{scene:?}");
+            assert_eq!(desk.picks.waits_for(scene), None);
+            assert!(desk.downloads(scene).is_empty());
+        }
+        assert!(desk.next_job().is_none());
+        // Picked again all the same, by an old page say: nothing happens.
+        desk.pick(Scene::Focus, Pick::Library("classics/02".into()));
+        assert!(desk.next_job().is_none());
+    }
+
     #[test]
     fn each_wallpaper_has_a_small_picture() {
         let bench = Bench::new();

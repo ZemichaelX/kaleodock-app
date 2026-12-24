@@ -100,13 +100,19 @@ for the user's.
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- A small picture of all 76 for the list in Settings, 0.9 MB together.
+- A small picture of all 73 for the list in Settings, 0.9 MB together.
 - The pack's `manifest.json`: each wallpaper's id, Scene, tone, file names,
   sizes in bytes and SHA-256. It is part of the build, so a downloaded file
   is checked against a hash the installer brought, never one the server
   sends.
 
 The eight are the 16:9 JPEGs, 10.7 MB.
+
+The owner took the set "Windows classics" (Glass petals, Glass petals light,
+Blue window) out on 24 Dec 2026, before anything was uploaded: too close to
+Microsoft's own. A wallpaper that has left the list and is still in someone's
+settings gives way to the Desktop's Four petals or the Scene's own 01. Nothing
+downloads, and what is on the screen stays until they pick another.
 
 ## Where a build gets them
 

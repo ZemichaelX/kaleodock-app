@@ -1,7 +1,7 @@
 {
  "version": 1,
  "revision": 2,
- "count": 76,
+ "count": 73,
  "defaults": {
   "desktop": {
    "light": "desktop/four-petals",
@@ -108,16 +108,6 @@
     "minimal/04",
     "minimal/05",
     "minimal/06"
-   ]
-  },
-  {
-   "id": "classics",
-   "name": "Windows classics",
-   "scene": null,
-   "ids": [
-    "classics/01",
-    "classics/02",
-    "classics/03"
    ]
   },
   {
@@ -1994,147 +1984,6 @@
       "file": "minimal-06-sage-wave-5120x2194.jpg",
       "bytes": 1819839,
       "sha256": "400edc8ae4c7601b6873e39933ffb140cb191a3357a6a999c2bae2a7e50c056a"
-     }
-    }
-   }
-  },
-  {
-   "id": "classics/01",
-   "name": "Glass petals",
-   "set": "classics",
-   "setName": "Windows classics",
-   "number": "01",
-   "tone": "dark",
-   "upscaled": true,
-   "variants": {
-    "16:9": {
-     "width": 5120,
-     "height": 2880,
-     "focal": [
-      0.42,
-      0.55
-     ],
-     "avif": {
-      "file": "classics-01-glass-petals-5120x2880.avif",
-      "bytes": 315325,
-      "sha256": "692c9bf60b81bd2319c5f51f901e2ce0247acc3cac641bcad338de3dcf447cbf"
-     },
-     "jpg": {
-      "file": "classics-01-glass-petals-5120x2880.jpg",
-      "bytes": 2037260,
-      "sha256": "829a6c1913b4f70a97541cd3bc3432fef9eb1b3d1a8ced0cd67a50ef93950fea"
-     }
-    },
-    "21:9": {
-     "width": 5120,
-     "height": 2194,
-     "focal": [
-      0.4,
-      0.48
-     ],
-     "avif": {
-      "file": "classics-01-glass-petals-5120x2194.avif",
-      "bytes": 275549,
-      "sha256": "428b5baf991637098a7647aac9e97cdef832d4e197fec3a00462d1d786b54122"
-     },
-     "jpg": {
-      "file": "classics-01-glass-petals-5120x2194.jpg",
-      "bytes": 1636110,
-      "sha256": "3a747ceda9e01de892a041afe48de9af500d1822346e9039ba51ca7adae645b8"
-     }
-    }
-   }
-  },
-  {
-   "id": "classics/02",
-   "name": "Glass petals light",
-   "set": "classics",
-   "setName": "Windows classics",
-   "number": "02",
-   "tone": "light",
-   "upscaled": true,
-   "variants": {
-    "16:9": {
-     "width": 5120,
-     "height": 2880,
-     "focal": [
-      0.4,
-      0.79
-     ],
-     "avif": {
-      "file": "classics-02-glass-petals-light-5120x2880.avif",
-      "bytes": 119008,
-      "sha256": "1004e381a61bc33e582818b92f31c2ce273cc5ac21bc814fe431db1609ed1e6b"
-     },
-     "jpg": {
-      "file": "classics-02-glass-petals-light-5120x2880.jpg",
-      "bytes": 1612595,
-      "sha256": "edc220f701e9c86e6100a99c2b89ba3b0e606dc10348ac13a0ad5b4d444dcbee"
-     }
-    },
-    "21:9": {
-     "width": 5120,
-     "height": 2194,
-     "focal": [
-      0.38,
-      0.74
-     ],
-     "avif": {
-      "file": "classics-02-glass-petals-light-5120x2194.avif",
-      "bytes": 109154,
-      "sha256": "7cd2887c9ab8cf93ca1a9a1d5513d7a3765a0d0061d0985f2340e8503f6cf157"
-     },
-     "jpg": {
-      "file": "classics-02-glass-petals-light-5120x2194.jpg",
-      "bytes": 1280864,
-      "sha256": "18b61607e743723e6a3ae54607b0ee4ba04f2dc6534fbd69c3424e6a07ac00dd"
-     }
-    }
-   }
-  },
-  {
-   "id": "classics/03",
-   "name": "Blue window",
-   "set": "classics",
-   "setName": "Windows classics",
-   "number": "03",
-   "tone": "dark",
-   "upscaled": true,
-   "variants": {
-    "16:9": {
-     "width": 5120,
-     "height": 2880,
-     "focal": [
-      0.21,
-      0.36
-     ],
-     "avif": {
-      "file": "classics-03-blue-window-5120x2880.avif",
-      "bytes": 192460,
-      "sha256": "f4ccca90dfeab364f116079d83ecfb9a32ceaa6ce473e602c330c4052fce4767"
-     },
-     "jpg": {
-      "file": "classics-03-blue-window-5120x2880.jpg",
-      "bytes": 1741054,
-      "sha256": "a71610f8cec0083c88e8bd70d898d2457c5ad5bc3b6b1d38d6b64ca6472514b3"
-     }
-    },
-    "21:9": {
-     "width": 5120,
-     "height": 2194,
-     "focal": [
-      0.2,
-      0.41
-     ],
-     "avif": {
-      "file": "classics-03-blue-window-5120x2194.avif",
-      "bytes": 140502,
-      "sha256": "2d2338f658ba6f6ec2812da4d9f9c689dc49a992c298033b8bbcb45211010fac"
-     },
-     "jpg": {
-      "file": "classics-03-blue-window-5120x2194.jpg",
-      "bytes": 1321294,
-      "sha256": "b813e1190b7cfa58c9ffe7af18bd60127f50fcf26145697a8a34d43656e6915f"
      }
     }
    }
