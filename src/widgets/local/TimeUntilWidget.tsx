@@ -3,7 +3,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Glyph } from "./Glyph";
 import type { Countdown, Countdowns } from "./countdowns";
 import { MOST_COUNTDOWNS, countdownStore, first, leftUntil, put, waited } from "./countdowns";
-import { fitted } from "./figure";
+import { fitted, letters } from "./figure";
 import { Bar, Chip, ChipButton, Field, Form, Head, Trio } from "./parts";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -129,7 +129,9 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
     const days = daysBetween(now, main.at);
     // Within the week the weekday says it; later, the date.
     const day = days >= 0 && days < 7 ? weekday(locale, main.at, "short") : dayMonth(locale, main.at, now);
-    const at = `${day} ${timeText(calendar, main.at)}`;
+    const both = `${day} ${timeText(calendar, main.at)}`;
+    // "2036年12月25日 上午9:00" has no room: a day that far off does without its time.
+    const at = letters(both) > 21 ? day : both;
     const name = nameOf(main);
     const span = here ? "Now" : spanText(untilMinute(main.at, now));
     return (
@@ -139,7 +141,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
           <span className={`kd-w-display-${fitted(span, 136, "l") ?? "s"} kl-digits`}>{span}</span>
           <Bar share={share} />
         </span>
-        {name.length + at.length > 21 ? (
+        {letters(name) + letters(at) > 21 ? (
           <span className="kl-foot kl-stack kl-gap-0 kd-w-label">
             <span className="kl-cut kl-most">{name}</span>
             <span>{at}</span>

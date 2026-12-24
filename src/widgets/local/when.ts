@@ -2,6 +2,7 @@
 // regional format.
 import type { CalendarView } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
+import { apart, runsLeft } from "../apart";
 import { dates } from "../../zone/dates";
 import type { Dates } from "../../zone/dates";
 
@@ -21,9 +22,9 @@ function format(locale: string, options: Intl.DateTimeFormatOptions): Dates {
   return made;
 }
 
-/** A date written with `options`, without the comma some formats put after the weekday. */
+/** A date written with `options`, without the comma some formats put after the weekday; it keeps apart from an English line it stands in. */
 export function written(locale: string, options: Intl.DateTimeFormatOptions, ms: number): string {
-  return format(locale, options).format(ms).replace(/^(\p{L}+\.?), /u, "$1 ");
+  return apart(format(locale, options).format(ms).replace(/^(\p{L}+\.?), /u, "$1 "));
 }
 
 /** The year too, for a date a year or more from `now`: without it, it reads as one of these months. */
@@ -32,12 +33,23 @@ const far = (ms: number, now: number): Intl.DateTimeFormatOptions => (Math.abs(m
 export const shortDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "short", day: "numeric", month: "short", ...far(ms, now) }, ms);
 export const longDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "long", day: "numeric", month: "long", ...far(ms, now) }, ms);
 export const dayMonth = (locale: string, ms: number, now = ms) => written(locale, { day: "numeric", month: "short", ...far(ms, now) }, ms);
-export const weekday = (locale: string, ms: number, width: "narrow" | "short" | "long" = "long") => written(locale, { weekday: width }, ms);
+export const weekday = (locale: string, ms: number, width: "short" | "long" = "long") => written(locale, { weekday: width }, ms);
+/** "M": a letter stands alone, on a button or over a bar. */
+export const weekdayLetter = (locale: string, ms: number) => format(locale, { weekday: "narrow" }).format(ms);
 
 type Clock = Pick<CalendarView, "locale" | "hour12">;
 
-/** A time as its figures and, on a 12 hour clock, its half of the day: {"9:27", "pm"}. */
-export function timeParts({ locale, hour12 }: Clock, ms: number, timeZone?: string): { clock: string; half: string } {
+/** A time as its figures and, on a 12 hour clock, its half of the day. */
+export interface TimeParts {
+  /** "9:27". */
+  clock: string;
+  /** "pm", or empty on a 24 hour clock. */
+  half: string;
+  /** The half stands before the figures, as in Chinese and Korean: "下午9:27". */
+  before?: boolean;
+}
+
+export function timeParts({ locale, hour12 }: Clock, ms: number, timeZone?: string): TimeParts {
   const parts = format(locale, {
     hour: hour12 ? "numeric" : "2-digit",
     minute: "2-digit",
@@ -50,12 +62,23 @@ export function timeParts({ locale, hour12 }: Clock, ms: number, timeZone?: stri
     .map((part) => part.value)
     .join("")
     .trim();
-  return { clock, half };
+  const before = parts.findIndex((part) => part.type === "dayPeriod") < parts.findIndex((part) => part.type === "hour");
+  return half !== "" && before ? { clock, half, before } : { clock, half };
 }
 
+/** A time in one line: "9:27 pm", "下午9:27", "오후 9:27". */
+export function timeWords({ clock, half, before }: TimeParts): string {
+  if (half === "") return clock;
+  // Chinese has no space there, Korean has.
+  if (before) return /\p{Script=Han}$/u.test(half) ? `${half}${clock}` : `${half} ${clock}`;
+  return apart(`${clock} ${half}`);
+}
+
+/** The half's side of the figures on screen: Arabic has it after them, which is to their left. */
+export const halfFirst = ({ half, before = false }: Omit<TimeParts, "clock">): boolean => before !== runsLeft(half);
+
 export function timeText(clock: Clock, ms: number, timeZone?: string): string {
-  const parts = timeParts(clock, ms, timeZone);
-  return parts.half === "" ? parts.clock : `${parts.clock} ${parts.half}`;
+  return timeWords(timeParts(clock, ms, timeZone));
 }
 
 /** "5d 11h", "9h 33m", "12m": the two largest units, rounded down to the minute. */

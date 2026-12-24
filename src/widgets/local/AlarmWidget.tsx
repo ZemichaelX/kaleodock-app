@@ -19,7 +19,8 @@ import type { LocalCore } from "./core";
 import { Chip, Field, Form, Head, TextButton, Time, Toggle } from "./parts";
 import { useAnswers, useRings } from "./rings";
 import { useTick } from "./ticker";
-import { daysBetween, spanText, timeParts, untilMinute, weekday, MINUTE } from "./when";
+import { daysBetween, spanText, timeParts, timeWords, untilMinute, weekday, weekdayLetter, MINUTE } from "./when";
+import type { TimeParts } from "./when";
 
 interface AlarmWidgetProps {
   id: number;
@@ -118,7 +119,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
       long: weekdays((ms) => weekday(locale, ms)),
       short: weekdays((ms) => weekday(locale, ms, "short")),
       // The calendar's own: in Arabic and Chinese every name starts the same.
-      letters: weekdays((ms) => weekday(locale, ms, "narrow")),
+      letters: weekdays((ms) => weekdayLetter(locale, ms)),
     }),
     [locale],
   );
@@ -130,10 +131,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     set((was, at) => replace(was, turn(alarm, on, at)));
   };
   const timeOf = (alarm: Alarm) => timeParts(calendar, alarm.at * MINUTE, "UTC");
-  const said = (alarm: Alarm) => {
-    const { clock, half } = timeOf(alarm);
-    return half === "" ? clock : `${clock} ${half}`;
-  };
+  const said = (alarm: Alarm) => timeWords(timeOf(alarm));
 
   const ringing = ringingNow(alarms, now);
   if (ringing) {
@@ -290,7 +288,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
 }
 
 /** While it rings (no Figma state): the time, Stop and Snooze. */
-function Ring({ size, ring, time, onStop, onSnooze }: { size: WidgetSize; ring: Ringing; time: { clock: string; half: string }; onStop: () => void; onSnooze: () => void }) {
+function Ring({ size, ring, time, onStop, onSnooze }: { size: WidgetSize; ring: Ringing; time: TimeParts; onStop: () => void; onSnooze: () => void }) {
   return (
     <div className="kl" data-size={size} role="alert">
       <Head icon="alarm" title={ring.alarm.name === "" ? "Alarm" : ring.alarm.name}>

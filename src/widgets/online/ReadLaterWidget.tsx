@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icon } from "../../design/Icon";
+import { apart } from "../apart";
 import { Editor, Start } from "./FeedParts";
 import type { FeedProps } from "./FeedParts";
 import { MOST_LINKS, NOTHING_SAVED, isSaved, linkOf, long, minutesOf } from "./feeds";
@@ -141,7 +142,7 @@ export function ReadLaterWidget({ id, size, core, takeKeyboard }: FeedProps) {
       {size !== "S" && <Chip>{saved}</Chip>}
     </Head>
   );
-  const byline = ({ site, minutes }: Link) => (minutes === null ? site : `${site}, ${long(minutes)} read`);
+  const byline = ({ site, minutes }: Link) => (minutes === null ? apart(site) : `${apart(site)}, ${long(minutes)} read`);
   const all = minutesOf(links);
   if (size === "S") {
     return (
