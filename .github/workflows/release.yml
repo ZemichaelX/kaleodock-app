@@ -3,8 +3,9 @@ name: Release
 # A version tag (v0.2.0), or by hand, makes the installer people download.
 # It is signed with the owner's certificate, and as an update, once the
 # owner has put the secrets in the `release` environment; until then it is
-# unsigned and says so (docs/code-signing.md, docs/updates.md). Nothing is
-# published: the owner uploads the files.
+# unsigned and says so (docs/code-signing.md, docs/updates.md). Anything
+# else that is missing stops it in its first minutes, by name. Nothing is
+# published: the owner uploads the files (docs/launch-day-app.md).
 on:
   push:
     tags: ["v*"]
@@ -18,11 +19,18 @@ jobs:
     name: Installer for release
     runs-on: windows-2025
     environment: release
-    timeout-minutes: 60
+    timeout-minutes: 120
     env:
       SIGNED: ${{ secrets.ES_USERNAME != '' }}
       KALEO_UPDATE_URL: ${{ vars.KALEO_UPDATE_URL }}
       KALEO_UPDATE_PUBLIC_KEY: ${{ vars.KALEO_UPDATE_PUBLIC_KEY }}
+      # The environment's own, the key the live site signs with. The
+      # repository's variable of this name is the test key of ci.yml.
+      KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
+      # Public IDs, not secrets.
+      KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
+      KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       # No caches: a release is built from nothing but its tag. The actions are
       # pinned to commits (the ones ci.yml ran on 22 Dec), since this job holds
@@ -36,15 +44,25 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --frozen-lockfile
+        id: install
+      # Both of these before anything is built, and the second also when the
+      # first found something, so one run names all that is missing.
+      - name: Everything a release needs is set, and fits
+        run: node scripts/release/check.mjs
+        env:
+          ES_USERNAME: ${{ secrets.ES_USERNAME }}
+          ES_PASSWORD: ${{ secrets.ES_PASSWORD }}
+          ES_CREDENTIAL_ID: ${{ secrets.ES_CREDENTIAL_ID }}
+          ES_TOTP_SECRET: ${{ secrets.ES_TOTP_SECRET }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
       - name: The owner's wallpapers (without them there is no release)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/release/wallpapers.mjs --must
       - name: Programs (no secrets here, since build scripts run)
         run: pnpm tauri build --no-bundle
-        env:
-          KALEO_LICENSE_PUBLIC_KEY: ${{ vars.KALEO_LICENSE_PUBLIC_KEY }}
-          # Public IDs, not secrets. Empty until the owner sets them.
-          KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
-          KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
+      - name: The app holds the keys, the address and the client IDs
+        run: node scripts/release/check.mjs --built
       - name: SSL.com's CodeSignTool
         if: ${{ env.SIGNED == 'true' }}
         shell: pwsh
@@ -57,7 +75,6 @@ jobs:
       - name: Installer, signed with what the owner has set up
         run: node scripts/release/bundle.mjs
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           CODE_SIGN_TOOL_DIR: ${{ runner.temp }}\codesigntool
           ES_USERNAME: ${{ secrets.ES_USERNAME }}
           ES_PASSWORD: ${{ secrets.ES_PASSWORD }}

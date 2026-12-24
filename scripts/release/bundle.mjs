@@ -102,13 +102,16 @@ mkdirSync(out);
 copyFileSync(join(nsis, name), join(out, download));
 
 const files = [download];
+// The version stays in this one's name: the update signature covers the
+// name, so an older installer can't be passed off as a newer one. Without
+// the space the bundler puts in it: GitHub turns one into a dot as the file
+// is uploaded, and latest.json would name a file that isn't there.
+const update = `KaleoDock_${version}_x64-setup.exe`;
 if (updates) {
-  // The version stays in this one's name: the update signature covers the
-  // name, so an older installer can't be passed off as a newer one. After
-  // the certificate, so it is the same file people download.
-  const installer = join(out, name);
+  // After the certificate, so it is the same file people download.
+  const installer = join(out, update);
   copyFileSync(join(nsis, name), installer);
-  files.push(name);
+  files.push(update);
   run("pnpm", ["tauri", "signer", "sign", installer]);
   const folder = new URL(".", env.KALEO_UPDATE_URL).href;
   run("node", ["scripts/release/update-manifest.mjs", installer, folder]);
@@ -124,7 +127,7 @@ const report = [
     : "- **Unsigned**: the certificate's secrets aren't set (docs/code-signing.md).",
   `- ${download} is the file for the site's download link.`,
   updates
-    ? `- Update: upload ${name} first, then latest.json.`
+    ? `- Updates: ${update} and latest.json. All the files go into one release, still a draft, and are published together (docs/launch-day-app.md).`
     : "- No update files: the update key or its address isn't set (docs/updates.md).",
   `- SHA-256 \`${sum}\``,
   "",
