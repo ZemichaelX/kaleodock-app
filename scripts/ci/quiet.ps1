@@ -715,6 +715,11 @@ if ($Stall -eq 'away') {
             $at = Get-LogLength
             $run = Start-Dock $script:BenchDock $script:AutoCue
             Wait-Until -TimeoutMs 30000 -What 'the start without Windows' -Condition { (Read-LogSince $at) -match 'quiet: ready windows=false' } | Out-Null
+            # The dock takes no click on a tile before its panels are ready
+            # ("panels: not ready yet"), about a second after it shows. Three
+            # of these cases clicked 0.4 s too early and waited for a Control
+            # Center that never opened (CI run 51529172648).
+            Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
             $since = Get-LogLength
             if ($case.Switch) {
                 & $case.Switch
