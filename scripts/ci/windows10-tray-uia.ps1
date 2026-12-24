@@ -35,6 +35,12 @@ public static class TrayWin {
         IntPtr at = (IntPtr)((y << 16) | (x & 0xFFFF));
         return PostMessageW(hwnd, down, (IntPtr)(down == 0x204 ? 2 : 1), at) && PostMessageW(hwnd, up, IntPtr.Zero, at);
     }
+    // WM_CONTEXTMENU in the window's queue, for a point on the screen
+    // (or -1, -1: asked for by the keyboard).
+    public static bool Context(IntPtr hwnd, int x, int y) {
+        IntPtr at = (x < 0) ? (IntPtr)(-1) : (IntPtr)((y << 16) | (x & 0xFFFF));
+        return PostMessageW(hwnd, 0x7B, hwnd, at);
+    }
     // A point on the screen, from the window's own corner.
     public static int[] FromCorner(IntPtr hwnd, int x, int y) { RECT window; GetWindowRect(hwnd, out window); return new int[] { x - window.Left, y - window.Top }; }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
@@ -116,6 +122,15 @@ public static class TrayUia {
         if (pattern == null) return "there, with no invoke pattern";
         ((IUIAutomationInvokePattern)pattern).Invoke();
         return "there, and invoked";
+    }
+    // UI Automation's own way to ask an element for its context menu.
+    public static string Menu(IntPtr hwnd, string name) {
+        IUIAutomationElement icon = uia.ElementFromHandle(hwnd).FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30005, name));
+        if (icon == null) return "not there";
+        IUIAutomationElement3 asked = icon as IUIAutomationElement3;
+        if (asked == null) return "there, with no such call";
+        asked.ShowContextMenu();
+        return "there, and asked";
     }
     // The middle of the element called `name`, on the screen; null if it
     // isn't there.
@@ -231,6 +246,16 @@ try {
         if ($null -eq $middle) { continue }
         $at = [KaleoCi.TrayWin]::FromCorner($bar.Hwnd, $middle[0], $middle[1])
         $before = (Get-Heard).Count
+        try { $asked = [KaleoCi.TrayUia]::Menu($bar.Hwnd, $Tip) } catch { $asked = "failed: $($_.Exception.Message)" }
+        Start-Sleep -Seconds 2
+        Write-Output "- hidden, UI Automation's ShowContextMenu on the test icon in $($bar.Name) ($asked): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+        foreach ($point in @(@($middle[0], $middle[1]), @(-1, -1))) {
+            $before = (Get-Heard).Count
+            $sent = [KaleoCi.TrayWin]::Context($bar.Hwnd, $point[0], $point[1])
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, WM_CONTEXTMENU to $($bar.Name) for $($point[0]),$($point[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+        }
+        $before = (Get-Heard).Count
         $sent = [KaleoCi.TrayWin]::Press($bar.Hwnd, 0x204, 0x205, $at[0], $at[1])
         Start-Sleep -Seconds 2
         Write-Output "- hidden, right button messages to $($bar.Name) at $($at[0]),$($at[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
@@ -241,4 +266,28 @@ try {
     }
 } finally {
     [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 4)  # SW_SHOWNOACTIVATE
+}
+
+# And with the taskbar shown again, to tell "never works" from "not while
+# hidden".
+Start-Sleep -Milliseconds 800
+foreach ($bar in $bars) {
+    if ($bar.Hwnd -eq [IntPtr]::Zero) { continue }
+    $middle = [KaleoCi.TrayUia]::Middle($bar.Hwnd, $Tip)
+    if ($null -eq $middle) { continue }
+    $at = [KaleoCi.TrayWin]::FromCorner($bar.Hwnd, $middle[0], $middle[1])
+    $before = (Get-Heard).Count
+    try { $asked = [KaleoCi.TrayUia]::Menu($bar.Hwnd, $Tip) } catch { $asked = "failed: $($_.Exception.Message)" }
+    Start-Sleep -Seconds 2
+    Write-Output "- shown, UI Automation's ShowContextMenu in $($bar.Name) ($asked): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    $before = (Get-Heard).Count
+    $sent = [KaleoCi.TrayWin]::Press($bar.Hwnd, 0x204, 0x205, $at[0], $at[1])
+    Start-Sleep -Seconds 2
+    Write-Output "- shown, right button messages to $($bar.Name) at $($at[0]),$($at[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    $before = (Get-Heard).Count
+    try {
+        $focus = [KaleoCi.TrayUia]::Focus($bar.Hwnd, $Tip)
+        if ($focus -like 'there*') { Start-Sleep -Milliseconds 300; [KaleoCi.TrayWin]::ShiftF10(); Start-Sleep -Seconds 2 }
+    } catch { $focus = "failed: $($_.Exception.Message)" }
+    Write-Output "- shown, the keyboard on the icon in $($bar.Name) ($focus) and Shift+F10: the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
 }
