@@ -320,13 +320,53 @@ Record 'Enter on the tile brings the taskbar up and hands it the keyboard' {
             Start-Sleep -Seconds 5
             Assert (Test-TaskbarUp) 'the taskbar should stay up while it has the keyboard'
             Assert ((Read-LogSince $at) -match 'windows taskbar tile: the taskbar is held up[^\n]*keyboard=true|keyboard=true[^\n]*windows taskbar tile: the taskbar is held up') 'the dock should log the hold as the keyboard''s'
-            # The keyboard goes elsewhere (a click on the desktop): it goes.
+            # Esc is the keyboard's way out: the taskbar hides at once and
+            # the dock has the keyboard again, where it was before Enter.
+            [KaleoCi.TileInput]::Key(0x1B) # Esc
+            Wait-Until -TimeoutMs 2000 -What 'the taskbar hidden after Esc' -Condition { -not (Test-TaskbarUp) } | Out-Null
+            Wait-Until -TimeoutMs 2000 -What 'the keyboard back in the dock after Esc' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
+            Assert ((Read-LogSince $at) -match 'windows taskbar tile: Esc, the keyboard goes back to the dock') 'the dock should log the Esc'
+            # Enter again, and this time the keyboard goes elsewhere (a
+            # click on the desktop): the taskbar goes within the grace.
+            [KaleoCi.TileInput]::Key(0x0D)
+            Wait-Until -TimeoutMs 2000 -What 'the taskbar up after a second Enter' -Condition { Test-TaskbarUp } | Out-Null
+            Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar again' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
             Send-PointerTo ($screenW / 2) ($screenH / 3)
             [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
             [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
             Wait-Until -TimeoutMs 4000 -What 'the taskbar hidden once the keyboard left it' -Condition { -not (Test-TaskbarUp) } | Out-Null
+            # Esc is given back with the hold: a press now is not ours.
+            Assert ((Read-LogSince $at) -notmatch 'Esc could not be held') 'Esc should have been held each time'
         }
     } finally { Stop-Dock $bench $run.Process }
+}
+
+Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard where it was' {
+    $run = Start-TileDock
+    $quit = $false
+    try {
+        $script:tile.SetFocus()
+        Start-Sleep -Milliseconds 500
+        if ([KaleoCi.Native]::GetForegroundWindow() -ne (Get-DockHwnd)) {
+            Write-Host '  NOT JUDGED: the dock could not be given the keyboard from the check, so Enter would go elsewhere'
+        } else {
+            [KaleoCi.TileInput]::Key(0x0D)
+            Wait-Until -TimeoutMs 2000 -What 'the taskbar up after Enter' -Condition { Test-TaskbarUp } | Out-Null
+            Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
+            $null = $run.Process.Handle
+            Start-Process -FilePath $bench -ArgumentList '--quit' -NoNewWindow
+            Wait-Until -TimeoutMs 15000 -What 'dock exit' -Condition { $run.Process.HasExited } | Out-Null
+            $quit = $true
+            Assert ($run.Process.ExitCode -eq 0) ('Quit ended the dock with 0x{0:x8}, not 0' -f $run.Process.ExitCode)
+            Start-Sleep -Seconds 2
+            Assert (Test-TaskbarUp) 'the taskbar should be back after Quit'
+            Assert ([KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar)) 'the keyboard should still be in the taskbar, where it was when the dock quit'
+            # Esc is Windows' own again: the dock's hold on it went with the dock.
+            [KaleoCi.TileInput]::Key(0x1B)
+            Start-Sleep -Milliseconds 500
+            Assert (Test-TaskbarUp) 'Esc after Quit should hide nothing: the taskbar is Windows'' own again'
+        }
+    } finally { if (-not $quit) { Stop-Dock $bench $run.Process } }
 }
 
 Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
