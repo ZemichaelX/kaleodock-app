@@ -6,6 +6,7 @@ import type { WidgetKind, WidgetSize } from "../../ipc/bindings";
 import { Widget } from "../Desktop";
 import { bareCore, bareDock } from "../fixtures/bare";
 import type { LocalCore } from "./core";
+import { ONLINE_NAMES } from "../online/kinds";
 import { LOCAL } from "./registry";
 import type { LocalKind } from "./tiles";
 import { LocalTile } from "./tiles";
@@ -16,7 +17,7 @@ import { LocalTile } from "./tiles";
 
 const calendar = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false } as const;
 const FIRST = ["analogClock", "battery", "cpu", "date", "focus", "keepAwake", "memory", "nowPlaying", "recycleBin", "stopwatch", "weekNumber"] as const;
-const KINDS = [...FIRST, ...Object.keys(LOCAL)] as WidgetKind[];
+const KINDS = [...FIRST, "weather", "nextEvent", ...Object.keys(LOCAL), ...Object.keys(ONLINE_NAMES)] as WidgetKind[];
 /** What is a picture: a dial, five colours, and the commands' own icons. */
 const PICTURES = new Set<string>(["analogClock", "palette", "commands"]);
 /** The File shelf's one button clears it: dropping a file is what it is for. */

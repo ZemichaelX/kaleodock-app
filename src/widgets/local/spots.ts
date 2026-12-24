@@ -28,6 +28,23 @@ export function forgetSpots(): void {
   found.clear();
 }
 
+/** Where one city is: null for none, undefined while it is looked up. */
+export function useSpot(name: string | null, search: CitySearch): Spot | null | undefined {
+  const [read, setRead] = useState<{ name: string; spot: Spot | null } | null>(null);
+  useEffect(() => {
+    if (name === null) return undefined;
+    let live = true;
+    void spotOf(name, search).then((spot) => {
+      if (live) setRead({ name, spot });
+    });
+    return () => {
+      live = false;
+    };
+  }, [name, search]);
+  if (name === null) return null;
+  return read?.name === name ? read.spot : undefined;
+}
+
 /** Where each of `names` is, as far as it is known yet. `search` keeps its identity between renders. */
 export function useSpots(names: readonly string[], search: CitySearch): ReadonlyMap<string, Spot> {
   const [spots, setSpots] = useState<ReadonlyMap<string, Spot>>(new Map());

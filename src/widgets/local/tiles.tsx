@@ -218,11 +218,11 @@ function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
 
 function SunTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const now = useTick("minute", fixedNow);
-  const { name, spot } = useHome(core.searchCities, undefined);
+  const { spot, looking } = useHome(core.searchCities, undefined);
   // Picked in the widget: the dock has no field to type a city in.
-  if (name === null) return frame({ label: "Sunrise and sunset. Set your city on the desktop widget", children: <Shown icon="sunrise" figure="No city yet" short={["None"]} /> });
+  if (!spot && !looking) return frame({ label: "Sunrise and sunset. Set your city on the desktop widget", children: <Shown icon="sunrise" figure="No city yet" short={["None"]} /> });
   const next = spot ? nextSun(now, spot) : null;
-  const time = next ? timeText(calendar, next.at) : "None";
+  const time = next ? timeText(calendar, next.at) : looking ? "–" : "None";
   const word = next?.kind === "set" ? "Sunset" : "Sunrise";
   return frame({ label: `${word}, ${time}`, children: <Shown icon={next?.kind === "set" ? "sunset" : "sunrise"} figure={time} /> });
 }
@@ -768,7 +768,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
     const [said, label] = !account || (on && mix === undefined)
       ? ["", "Mic level, looking for OBS"]
       : !on
-        ? ["Set up OBS", "Mic level. Set up OBS on a desktop widget"]
+        ? ["OBS not set up", "Mic level. Set up OBS on a desktop widget"]
         : mix
           ? ["No mic", "Mic level, no mic in OBS"]
           : ["OBS closed", "Mic level, OBS is not open"];
@@ -778,7 +778,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
         <>
           <Face name="microphone" />
           <span className="dock-w-label">{said}</span>
-          {said === "" ? null : <Small forms={[said]} />}
+          {said === "" ? null : <Small forms={[said, "Off"]} />}
         </>
       ),
     });

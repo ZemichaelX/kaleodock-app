@@ -2441,6 +2441,12 @@
   align-self: flex-end;
 }
 
+/* "Set city", at the foot like the other first steps. */
+.kd-weather-set {
+  align-self: flex-start;
+  margin-top: auto;
+}
+
 /* Next event (Figma 196:426). S 196:39, M 196:47, L 196:62, Add calendar
    1066:60406, 60435, 60471; the link form follows Calendar connect
    478:30087. */
