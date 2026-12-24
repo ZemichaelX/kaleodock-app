@@ -86,7 +86,7 @@ $dock = $null
 $run = $null
 $staged = $false
 try {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     Get-Process notepad, charmap -ErrorAction SilentlyContinue | Stop-Process -Force
     $env:KALEO_LOG = 'debug'
