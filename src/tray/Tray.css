@@ -39,7 +39,7 @@
   overflow: hidden;
   border: 1px solid var(--kd-rim-edge);
   border-radius: 20px;
-  background: var(--kd-glass-clear);
+  background-color: var(--kd-glass-clear);
   color: var(--kd-ink-primary);
   font-family: var(--kd-type-text-title-family);
   font-size: var(--kd-type-text-title-size);
@@ -53,16 +53,16 @@
 /* The user's glass (styles/glass.css): a tile has its fill as well, as
    Figma's Dock size does in each style. */
 [data-glass="prism"] .tile {
-  background: var(--kd-glass-prism);
+  background-color: var(--kd-glass-prism);
 }
 
 [data-glass="frost"] .tile {
-  background: var(--kd-glass-frost);
+  background-color: var(--kd-glass-frost);
 }
 
 /* Transparency effects off: the tiles are solid too (Figma 811:102608). */
 [data-surface="solid"] .tile {
-  background: var(--kd-surface-cover);
+  background-color: var(--kd-surface-cover);
 }
 
 button.tile,
@@ -333,7 +333,7 @@ button.tile,
   padding: 4px;
   border: 0;
   border-radius: 14px;
-  background: none;
+  background-color: transparent;
 }
 
 .sound-slider {
@@ -397,11 +397,11 @@ button.tile,
   gap: 8px;
   padding: 0 11.13px 0 11.29px;
   border: 0;
-  background: none;
+  background-color: transparent;
 }
 
 .tray .tile-clock:not([data-panel="open"]):hover {
-  background: color-mix(in srgb, var(--kd-fill-well) 42%, transparent);
+  background-color: color-mix(in srgb, var(--kd-fill-well) 42%, transparent);
 }
 
 /* The spec drops the padding by 2 px when open for a ring that takes
@@ -490,14 +490,14 @@ button.tile,
   width: 40px;
   padding: 0;
   border-color: transparent;
-  background: none;
+  background-color: transparent;
 }
 
 /* An open tile keeps its ring while the pointer is on it. */
 .tray[data-layout="icon"] .tile:not(.tile-clock, [data-panel="open"]):hover,
 .dock-band[data-edge="left"] .tile:not(.tile-clock, .dock-w, [data-panel="open"]):hover,
 .dock-band[data-edge="right"] .tile:not(.tile-clock, .dock-w, [data-panel="open"]):hover {
-  background: var(--kd-raised);
+  background-color: var(--kd-raised);
 }
 
 .tray[data-layout="icon"] :is(.battery-liquid, .battery-lens, .tile-text, .sound-slider),
@@ -685,20 +685,20 @@ button.tile,
 .tray[data-layout="icon"] .tile[data-dragging],
 .dock-band:is([data-edge="left"], [data-edge="right"]) .tray .tile[data-dragging] {
   border-color: var(--kd-rim-edge);
-  background: var(--kd-glass-clear);
+  background-color: var(--kd-glass-clear);
 }
 
 /* In the glass the user picked, as every other tile has it (below). */
 [data-glass="prism"] .tray .tile.tile[data-dragging] {
-  background: var(--kd-glass-prism);
+  background-color: var(--kd-glass-prism);
 }
 
 [data-glass="frost"] .tray .tile.tile[data-dragging] {
-  background: var(--kd-glass-frost);
+  background-color: var(--kd-glass-frost);
 }
 
 [data-surface="solid"] .tray .tile.tile[data-dragging] {
-  background: var(--kd-surface-cover);
+  background-color: var(--kd-surface-cover);
 }
 
 .tray[data-dragging] .tile:not([data-dragging]) {
@@ -725,7 +725,7 @@ button.tile,
 .tray[data-layout="icon"] .tile[data-panel="open"],
 .dock-band .tray .tile[data-panel="open"] {
   border-color: var(--kd-accent-tile);
-  background: var(--kd-page-raised);
+  background-color: var(--kd-page-raised);
   box-shadow: inset 0 0 0 1px var(--kd-accent-tile);
   color: var(--kd-ink-primary);
 }

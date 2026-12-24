@@ -180,6 +180,21 @@
     box-shadow: inset 0 0 0 2px var(--hc-hover) !important;
   }
 
+  /* A press, on anything that takes one (the shared look in base.css): a
+     line inside its edge, in the colour of what is chosen, drawn over what
+     it holds (a dock icon, a window's picture), so a press shows here as it
+     does in our own look. */
+  :is(button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="link"]):not(:disabled, [aria-disabled="true"]):active {
+    outline: 2px solid var(--hc-hover) !important;
+    outline-offset: -2px !important;
+  }
+
+  /* A dock app is all icon: the line goes round the icon. */
+  .app:active .app-icon {
+    outline: 2px solid var(--hc-hover);
+    outline-offset: 1px;
+  }
+
   .preview-close {
     background: var(--hc-ground) !important;
     box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
