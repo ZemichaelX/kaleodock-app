@@ -381,6 +381,8 @@ fn installer_errand() -> Option<ExitCode> {
 /// profile and loads the dock page in a hidden window, then exits. The first
 /// real start then finds a warm profile (creating it took seconds on CI).
 /// Touches nothing else: no instance lock, no watchdog, no taskbar.
+/// An installer run as administrator starts it as the user and waits for
+/// this window by its title (`KALEO_WARM_UP_AS_USER` in nsis/hooks.nsh).
 fn warm_up() -> ExitCode {
     // Never hold up the installer, whatever WebView2 does.
     let _ = std::thread::Builder::new()
