@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgendaView, CalendarView } from "../../ipc/bindings";
 import { eventsOf } from "../agenda";
 import type { AgendaEvent } from "../agenda";
-import { callOf, canJoin, countOf, dayWords, firstHour, initials, oldness, timeline, weekAhead } from "./agendaDays";
+import { callOf, canJoin, countOf, dayWords, firstHour, initials, timeline, weekAhead } from "./agendaDays";
 import type { MeetingsCore } from "./AgendaFrame";
 import { AGENDA_NOW as NOW, CALL, agenda, at } from "./fixtures/agenda";
 import { JoinWidget } from "./JoinWidget";
@@ -103,12 +103,6 @@ describe("the days", () => {
   it("shortens a name", () => {
     expect(["Alex Morgan", "daniel.park", "Cher", "Ana de la Cruz", "", "😀 b"].map(initials)).toEqual(["AM", "DP", "C", "AC", "", "😀B"]);
   });
-
-  it("says how old the calendar is only once it can't be read", () => {
-    const old = { ...agenda, updatedMs: NOW - 2 * 3_600_000 };
-    expect(oldness(old, NOW)).toBeNull();
-    expect(oldness({ ...old, failed: true }, NOW)).toBe("Offline, 2 h old");
-  });
 });
 
 describe("the widgets", () => {
@@ -159,7 +153,7 @@ describe("the widgets", () => {
     await show(<JoinWidget size="S" calendar={gb} core={core} now={at(0, 20, 50)} />);
     expect(screen.getByText("21:00, in 10 min")).toBeTruthy();
     cleanup();
-    await show(<JoinWidget size="M" calendar={gb} core={core} now={at(3, 9)} />);
+    await show(<JoinWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: at(3, 9), nextMs: at(3, 9, 15) })} now={at(3, 9)} />);
     expect(screen.getByText("No calls in the next seven days")).toBeTruthy();
   });
 
@@ -184,7 +178,7 @@ describe("the widgets", () => {
   });
 
   it("says when the calendar was never read", async () => {
-    await show(<TodayWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: 0, failed: true, events: [] })} now={NOW} />);
+    await show(<TodayWidget size="M" calendar={gb} core={meetings({ ...agenda, updatedMs: 0, failed: true, health: "offline", events: [] })} now={NOW} />);
     expect(screen.getByText("Calendar not reached. Trying again soon.")).toBeTruthy();
   });
 });

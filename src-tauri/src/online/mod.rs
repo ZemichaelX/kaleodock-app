@@ -3,11 +3,11 @@
 //! seen; with none out, nothing here runs or goes online.
 
 use kaleo_core::online::poll::Health;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 
 /// How the last try for a reading went.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OnlineHealth {
     /// The first is on its way.

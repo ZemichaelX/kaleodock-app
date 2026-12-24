@@ -15,7 +15,8 @@ const OFF: i64 = 10 * MINUTE;
 
 /// Services that answer with the time it is. Not a feed's site, whose own
 /// clock may be the wrong one, or a file that was stored on the way.
-const CLOCKS: [&str; 5] = [
+const CLOCKS: [&str; 6] = [
+    "calendar.google.com",
     "api.github.com",
     "github.com",
     "api.met.no",
@@ -24,7 +25,12 @@ const CLOCKS: [&str; 5] = [
 ];
 /// Services whose certificates are looked after: when Windows says that one
 /// is out of date, it is the PC's date that is.
-const WELL_KEPT: [&str; 2] = ["www.ecb.europa.eu", "en.wikipedia.org"];
+const WELL_KEPT: [&str; 4] = [
+    "www.ecb.europa.eu",
+    "en.wikipedia.org",
+    "outlook.live.com",
+    "outlook.office365.com",
+];
 
 /// What the last answer said about the time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

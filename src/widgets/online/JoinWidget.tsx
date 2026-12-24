@@ -38,7 +38,7 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
   if (!call) {
     return (
       <Quiet size={size} head={head()}>
-        {old ?? "No calls in the next seven days"}
+        {old ? `No calls in the next seven days. ${old}` : "No calls in the next seven days"}
       </Quiet>
     );
   }
@@ -67,10 +67,11 @@ function Join({ size, calendar, core, events, now, old, head }: AgendaProps & Ag
       <div className="kd-on" data-size={size} data-gap="8">
         {head(on && chip)}
         <div className="kd-on-call">
-          <span className="kd-w-title kd-on-lines" data-lines="2" title={call.title}>
+          <span className={old ? "kd-w-title kd-on-ink kd-on-clip" : "kd-w-title kd-on-lines"} data-lines="2" title={call.title}>
             {call.title}
           </span>
           <span className="kd-w-label kd-on-quiet kd-on-clip">{startWord(call, now, words)}</span>
+          {old && <span className="kd-w-caption kd-on-clip">{old}</span>}
         </div>
         {join}
       </div>

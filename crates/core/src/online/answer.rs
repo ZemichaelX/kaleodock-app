@@ -86,6 +86,28 @@ impl Answer {
         at_ms.saturating_sub(self.date_ms().unwrap_or(now_ms))
     }
 
+    /// Where a redirect from `from` leads: to another https address, or to
+    /// another path of the same host. Nowhere else, so nothing asked over
+    /// https is ever asked again in the clear.
+    #[must_use]
+    pub fn leads_to(&self, from: &str) -> Option<String> {
+        if !matches!(self.status, 301 | 302 | 303 | 307 | 308) {
+            return None;
+        }
+        let to = self.header("location")?;
+        if to.starts_with("https://") {
+            return Some(to.to_owned());
+        }
+        if let Some(rest) = to.strip_prefix("//") {
+            return Some(format!("https://{rest}"));
+        }
+        let host = from
+            .strip_prefix("https://")?
+            .split(['/', '?', '#'])
+            .next()?;
+        to.starts_with('/').then(|| format!("https://{host}{to}"))
+    }
+
     fn number(&self, name: &str) -> Option<i64> {
         self.header(name)?.parse().ok()
     }
@@ -216,6 +238,26 @@ mod tests {
         assert_eq!(sort(Some(&answer(304, &[])), NOW), Outcome::Same);
         assert_eq!(sort(Some(&answer(401, &[])), NOW), Outcome::SignedOut);
         assert_eq!(sort(Some(&answer(500, &[])), NOW), Outcome::Refused);
+    }
+
+    #[test]
+    fn a_redirect_stays_on_https() {
+        let to = |status, place| {
+            answer(status, &[("Location", place)]).leads_to("https://a.example/x/y.ics?z")
+        };
+        assert_eq!(
+            to(302, "https://b.example/c").as_deref(),
+            Some("https://b.example/c")
+        );
+        assert_eq!(to(301, "/c?d").as_deref(), Some("https://a.example/c?d"));
+        assert_eq!(
+            to(307, "//b.example/c").as_deref(),
+            Some("https://b.example/c")
+        );
+        assert_eq!(to(302, "http://b.example/c"), None);
+        assert_eq!(to(302, "file:///c"), None);
+        assert_eq!(to(200, "https://b.example/c"), None);
+        assert_eq!(answer(302, &[]).leads_to("https://a.example/"), None);
     }
 
     #[test]

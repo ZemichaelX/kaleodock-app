@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type { AgendaView, CalendarView, LinkAnswer, LinkLeft, WidgetSize } from "../ipc/bindings";
-import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent, LinkProblem, Words } from "./agenda";
+import { calendarOld, calendarWait, linkGone, useCalendar } from "./online/calendarState";
 import { useMinute } from "./useMinute";
 import {
   dayWord,
   eventsOf,
   freeAfter,
+  isProblem,
   laterEvents,
   leftText,
   linkProblem,
@@ -83,7 +84,7 @@ export function LinkForm({
     let live = true;
     void core.connect(first).then((answer) => {
       if (!live) return;
-      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      if (isProblem(answer)) setState(answer);
       else onDone();
     });
     return () => {
@@ -95,7 +96,7 @@ export function LinkForm({
     setState("reading");
     void core.connect(asked).then((answer) => {
       if (!mounted.current) return;
-      if (answer === "notLoaded" || answer === "notSaved") setState(answer);
+      if (isProblem(answer)) setState(answer);
       else onDone();
     });
   };
@@ -176,6 +177,7 @@ export function AddCalendar({
   icon,
   head,
   left,
+  gone,
   onPaste,
 }: {
   size: WidgetSize;
@@ -183,15 +185,17 @@ export function AddCalendar({
   head: string;
   /** Why there may be a link on the PC although none is connected. */
   left: LinkLeft | null | undefined;
+  /** The link there is stopped working: why it is asked for again. */
+  gone?: string | null;
   onPaste: () => void;
 }) {
-  const body = left
-    ? leftText(left, size)
-    : size === "S"
+  const plain =
+    size === "S"
       ? "Paste your secret iCal link from Google or Outlook."
       : size === "M"
         ? "Paste the secret iCal address from your Google Calendar or Outlook settings."
         : "Google Calendar and Outlook both have a secret iCal address in their settings. It stays on this PC.";
+  const body = gone ?? (left ? leftText(left, size) : plain);
   return (
     <>
       <div className="kd-agenda-head">
@@ -204,13 +208,13 @@ export function AddCalendar({
             <span className="kd-agenda-well">
               <Icon name={icon} size={20} />
             </span>
-            {left !== "unread" && (
+            {left !== "unread" && !gone && (
               <span className="kd-w-title">Add your calendar</span>
             )}
           </>
         )}
         <span
-          role={left ? "status" : undefined}
+          role={left || gone ? "status" : undefined}
           className={
             size === "L"
               ? "kd-w-body kd-agenda-quiet"
@@ -314,6 +318,7 @@ function EventFace({
   name,
   event,
   now,
+  old,
   onChange,
 }: {
   size: WidgetSize;
@@ -322,10 +327,12 @@ function EventFace({
   name: string | null;
   event: AgendaEvent;
   now: number;
+  /** What is wrong with the calendar, in place of the last line. */
+  old: string | null;
   onChange: () => void;
 }) {
   const until = untilWord(words, event, now);
-  const free = freeAfter(words, events, event);
+  const free = old ?? freeAfter(words, events, event);
   if (size === "S") {
     const day = dayWord(words, event.startMs, now);
     const time = words.time(new Date(event.startMs));
@@ -437,7 +444,7 @@ export function NextEventWidget({
   agenda: fixed,
   now: fixedNow,
 }: NextEventWidgetProps) {
-  const heard = useCoreValue(core.read, core.listen);
+  const heard = useCalendar(core.read, core.listen);
   const view = fixed ?? heard;
   const events = useMemo(() => eventsOf(view), [view]);
   const now = useMinute(fixedNow);
@@ -469,7 +476,8 @@ export function NextEventWidget({
 
   // Not known yet: at the start the link's file can take a moment.
   if (!view) return <div className="kd-agenda" data-size={size} />;
-  if (!view.connected) {
+  const gone = linkGone(view);
+  if (!view.connected || gone) {
     const paste = () => {
       void core.paste().then((link) => {
         setForm(link ?? "");
@@ -482,6 +490,7 @@ export function NextEventWidget({
           icon="calendar-clock"
           head={size === "S" ? "Next" : "Next event"}
           left={view.linkLeft}
+          gone={gone ? calendarWait(view) : null}
           onPaste={paste}
         />
       </div>
@@ -489,19 +498,16 @@ export function NextEventWidget({
   }
 
   const event = nextEvent(events, now);
+  const old = calendarOld(view, now);
   if (!event) {
-    const quiet =
-      view.updatedMs === 0
-        ? view.failed
-          ? "Calendar not reached. Trying again soon."
-          : "Reading the calendar"
-        : "Nothing on the calendar this week";
+    const quiet = view.updatedMs === 0 ? calendarWait(view) : "Nothing on the calendar this week";
     return (
       <div className="kd-agenda" data-size={size}>
         <Head size={size} onChange={change} />
         <span className="kd-w-label kd-agenda-wrap kd-agenda-grow">
           {quiet}
         </span>
+        {view.updatedMs !== 0 && old && <span className="kd-w-caption">{old}</span>}
       </div>
     );
   }
@@ -515,6 +521,7 @@ export function NextEventWidget({
         name={view.name ?? null}
         event={event}
         now={now}
+        old={old}
         onChange={change}
       />
     </div>

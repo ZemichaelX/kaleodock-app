@@ -38,13 +38,14 @@ function Week({ size, events, now, time, days, old, head }: AgendaProps & Agenda
     return (
       <div className="kd-on" data-size={size}>
         {head(<span className="kd-w-title kd-on-ink">{count}</span>)}
-        <div className="kd-on-week-s" title={old ?? undefined}>
+        <div className="kd-on-week-s">
           {busy.length === 0 ? (
             <span className="kd-w-label kd-on-wrap">Nothing in the next seven days</span>
           ) : (
-            busy.slice(0, 2).map((day) => next(day, 2))
+            busy.slice(0, old ? 1 : 2).map((day) => next(day, 2))
           )}
         </div>
+        {old && <span className="kd-w-caption">{old}</span>}
       </div>
     );
   }

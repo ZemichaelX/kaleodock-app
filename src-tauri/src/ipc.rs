@@ -3075,8 +3075,10 @@ pub enum AgendaReply {
 #[serde(rename_all = "camelCase")]
 pub enum LinkAnswer {
     Connected,
-    /// Not a link, not reached, or no calendar there.
+    /// Not a link, or no calendar there.
     NotLoaded,
+    /// Its server wasn't reached, so nobody can say whether the link is good.
+    NotReached,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one
@@ -3111,6 +3113,12 @@ pub struct AgendaView {
     pub updated_ms: f64,
     /// The last read failed; the events are the ones read before.
     pub failed: bool,
+    /// How that read went.
+    pub health: Option<crate::online::OnlineHealth>,
+    /// When it is read next, ms since 1970.
+    pub next_ms: Option<f64>,
+    /// This PC's clock is wrong, by what a service said.
+    pub clock_wrong: Option<bool>,
     pub events: Vec<AgendaEvent>,
 }
 
