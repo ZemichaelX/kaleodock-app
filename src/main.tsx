@@ -33,6 +33,7 @@ import { followSolid } from "./styles/solid";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so
 // the dock's page doesn't carry it: Settings, the license window and the
