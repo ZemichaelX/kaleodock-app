@@ -198,6 +198,20 @@ describe("Session timer", () => {
     expect(screen.getByText("Counts from when you open a game.")).toBeTruthy();
   });
 
+  it("keeps the time in sight behind a name too long for the widget", () => {
+    const name = "Donaudampfschifffahrtsgesellschaftssimulator";
+    const long: Games = { games: [game(name)], sessions: [session(name, at(20, 10), NOW)], playing: name };
+    for (const [size, words] of [
+      ["S", "Since 20:10"],
+      ["L", ", since 20:10"],
+    ] as const) {
+      const { unmount } = render(<SessionWidget id={1} size={size} calendar={calendar} core={core(long).core} games={long} now={NOW} />);
+      expect(screen.getByText(name).className).toContain("kl-cut");
+      expect(screen.getByText(words, { normalizer: (text) => text }).className).not.toContain("kl-cut");
+      unmount();
+    }
+  });
+
   it("names each day of the week for a screen reader", () => {
     render(<SessionWidget id={1} size="L" calendar={calendar} core={{}} games={on} now={NOW} />);
     expect(screen.getAllByRole("listitem")).toHaveLength(7);
