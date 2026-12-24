@@ -130,11 +130,12 @@ key first, and says so if the key or its password is wrong.
 
 ### E. The two client IDs
 
-Two widgets sign people in to their own accounts, and need a public ID each. Both
+Some widgets sign people in to their own accounts, and need a public ID each. A
+build without one leaves its widgets out, and the release stops and names it. Both
 go under Settings > Secrets and variables > Actions > Variables, as **repository
 variables**, so test builds have them too. No client secret is needed. Don't make one.
 
-1. **`KALEO_GITHUB_CLIENT_ID`**, for the GitHub widgets. On github.com: your picture
+1. **`KALEO_GITHUB_CLIENT_ID`**, for GitHub PRs and GitHub CI. On github.com: your picture
    > Settings > Developer settings > GitHub Apps > New GitHub App.
    - Name: Kaleo Dock. Homepage: https://kaleodock.com.
    - Tick Enable Device Flow. Untick Active under Webhook.

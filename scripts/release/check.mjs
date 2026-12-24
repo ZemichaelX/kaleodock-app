@@ -22,7 +22,7 @@ const PUBLIC = {
   KALEO_LICENSE_PUBLIC_KEY: "Without it no license key can be turned on.",
   KALEO_UPDATE_URL: "Without it this version can never update itself.",
   KALEO_UPDATE_PUBLIC_KEY: "Without it this version can never update itself.",
-  KALEO_GITHUB_CLIENT_ID: "Without it GitHub PRs can't sign in.",
+  KALEO_GITHUB_CLIENT_ID: "Without it the GitHub PRs and GitHub CI widgets aren't there.",
   KALEO_NETLIFY_CLIENT_ID: "Without it the Netlify deploys widget isn't there.",
 };
 const SECRET = {
