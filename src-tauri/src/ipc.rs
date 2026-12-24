@@ -540,6 +540,11 @@ pub enum WifiView {
         /// The tray glyph's bars, 1 to 4.
         bars: u8,
     },
+    /// Online with neither: a phone network, or a connection of a kind of
+    /// its own.
+    Online {
+        cellular: bool,
+    },
 }
 
 /// How far a wired connection reaches.
@@ -984,6 +989,9 @@ pub enum SettingsTile {
     Settings,
     /// The wired connection, in place of Wi-Fi while it is in use.
     Ethernet,
+    /// Everything the PC is online with: a connection that is neither Wi-Fi
+    /// nor wired.
+    Network,
     /// Wi-Fi's networks, behind the tile's chevron: Windows' own network
     /// flyout.
     Wifi,
@@ -1013,6 +1021,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
             SettingsTile::Settings => SettingsPage::Home,
             SettingsTile::Ethernet => SettingsPage::Ethernet,
+            SettingsTile::Network => SettingsPage::Network,
             SettingsTile::Wifi => SettingsPage::Networks,
             SettingsTile::Display => SettingsPage::Display,
             SettingsTile::NightLight => SettingsPage::NightLight,

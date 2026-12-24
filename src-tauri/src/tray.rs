@@ -695,6 +695,8 @@ fn log_change(before: &TrayView, after: &TrayView) {
             WifiView::Disconnected => "disconnected",
             WifiView::Connecting => "connecting",
             WifiView::Connected { .. } => "connected",
+            WifiView::Online { cellular: true } => "off, online by cellular",
+            WifiView::Online { cellular: false } => "off, online another way",
         })
     };
     if wifi(before) != wifi(after) {
@@ -779,9 +781,13 @@ fn battery_view(battery: Battery) -> BatteryView {
     }
 }
 
-/// The network tile: Wi-Fi or wired, as Windows shows it.
+/// The network tile: what the PC is online with, as Windows shows it.
 fn network_view(wifi: Option<&WifiWatch>) -> WifiView {
-    wifi_view(network(wifi.and_then(WifiWatch::wifi), networks::wired()))
+    wifi_view(network(
+        wifi.and_then(WifiWatch::wifi),
+        networks::wired(),
+        networks::internet(),
+    ))
 }
 
 fn wifi_view(wifi: Wifi) -> WifiView {
@@ -800,6 +806,7 @@ fn wifi_view(wifi: Wifi) -> WifiView {
             name,
             bars: signal.bars(),
         },
+        Wifi::Online { cellular } => WifiView::Online { cellular },
     }
 }
 

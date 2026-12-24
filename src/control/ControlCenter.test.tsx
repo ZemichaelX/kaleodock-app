@@ -191,6 +191,16 @@ describe("ControlCenter", () => {
     expect(core.openSettings).toHaveBeenCalledWith("ethernet");
   });
 
+  it("shows a phone network in place of Wi-Fi on a PC without it", () => {
+    const core = shown({
+      tray: { ...tray, wifi: { state: "online", cellular: true } },
+      control: { ...control, wifi: null },
+    });
+    expect(screen.queryByText("Wi-Fi")).toBeNull();
+    fireEvent.click(screen.getByText("Cellular"));
+    expect(core.openSettings).toHaveBeenCalledWith("network");
+  });
+
   it("mutes, picks the playback device and mutes the microphone", () => {
     const core = shown();
     fireEvent.click(screen.getByRole("button", { name: "Mute" }));

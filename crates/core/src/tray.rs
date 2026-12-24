@@ -96,6 +96,9 @@ pub enum Wifi {
     Connecting,
     /// Connected to `name`.
     Connected { name: String, signal: Signal },
+    /// Online some other way: a phone network, or a connection Windows
+    /// counts as neither Wi-Fi nor Ethernet.
+    Online { cellular: bool },
 }
 
 /// How far a wired connection reaches.
@@ -119,12 +122,27 @@ pub struct Wired {
     pub preferred: bool,
 }
 
+/// What Windows' connection to the internet goes over, a cable aside
+/// ([`Wired`] is that).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Internet {
+    Wifi {
+        name: String,
+        bars: u8,
+    },
+    /// A SIM card or a phone network's modem.
+    Cellular,
+    Other,
+}
+
 /// What the network tile shows. Like Windows: the wired glyph when the
 /// internet goes over the cable (also with Wi-Fi connected too), the Wi-Fi
 /// states otherwise, and on a PC without Wi-Fi the wired glyph whatever
-/// the cable does. `wifi` is `None` on a PC without a Wi-Fi adapter.
+/// the cable does. While there is internet some other way it never says
+/// there is no connection. `wifi` is `None` on a PC without a Wi-Fi
+/// adapter, or while Windows' Wi-Fi service doesn't answer.
 #[must_use]
-pub fn network(wifi: Option<Wifi>, wired: Option<Wired>) -> Wifi {
+pub fn network(wifi: Option<Wifi>, wired: Option<Wired>, internet: Option<Internet>) -> Wifi {
     let link = |wired: Wired| Wifi::Wired {
         link: if wired.internet {
             Link::Internet
@@ -133,10 +151,20 @@ pub fn network(wifi: Option<Wifi>, wired: Option<Wired>) -> Wifi {
         },
     };
     let connected = matches!(wifi, Some(Wifi::Connected { .. }));
-    match (wifi, wired) {
-        (_, Some(wired)) if wired.preferred || !connected => link(wired),
-        (Some(wifi), _) => wifi,
-        (None, _) => Wifi::Wired { link: Link::None },
+    match (wifi, wired, internet) {
+        (_, Some(wired), _) if wired.preferred => link(wired),
+        (Some(wifi), _, _) if connected => wifi,
+        (_, Some(wired), _) if wired.internet => link(wired),
+        (_, _, Some(Internet::Cellular)) => Wifi::Online { cellular: true },
+        (_, _, Some(Internet::Other)) => Wifi::Online { cellular: false },
+        // The adapters say more about Wi-Fi: this is without their answer.
+        (None, _, Some(Internet::Wifi { name, bars })) => Wifi::Connected {
+            name,
+            signal: Signal::from_bars(bars),
+        },
+        (_, Some(wired), _) => link(wired),
+        (Some(wifi), _, _) => wifi,
+        (None, _, _) => Wifi::Wired { link: Link::None },
     }
 }
 
@@ -150,17 +178,31 @@ pub enum Adapter {
     State(i32),
 }
 
+impl Adapter {
+    const CONNECTED: i32 = 1;
+    const ASSOCIATING: i32 = 5;
+    const AUTHENTICATING: i32 = 7;
+
+    /// Of the PC's Wi-Fi adapters, the one the tile is about: connected
+    /// before joining, before one that is on, before one that is off.
+    pub fn in_use(adapters: impl IntoIterator<Item = Self>) -> Option<Self> {
+        adapters.into_iter().min_by_key(|adapter| match adapter {
+            Self::State(Self::CONNECTED) => 0,
+            Self::State(Self::ASSOCIATING | Self::AUTHENTICATING) => 1,
+            Self::State(_) => 2,
+            Self::RadioOff => 3,
+        })
+    }
+}
+
 impl Wifi {
     /// The tile's state. `network` is the connected Wi-Fi profile's name and
     /// signal bars, when Windows has one.
     #[must_use]
     pub fn from_adapter(adapter: Adapter, network: Option<(String, u8)>) -> Self {
-        const CONNECTED: i32 = 1;
-        const ASSOCIATING: i32 = 5;
-        const AUTHENTICATING: i32 = 7;
         match adapter {
             Adapter::RadioOff => Self::Off,
-            Adapter::State(CONNECTED) => {
+            Adapter::State(Adapter::CONNECTED) => {
                 let (name, bars) = network.unwrap_or_else(|| (String::new(), 3));
                 Self::Connected {
                     name,
@@ -169,7 +211,7 @@ impl Wifi {
             }
             // Discovering (6) also comes with the background scans of an
             // adapter that is not joining anything: not shown as joining.
-            Adapter::State(ASSOCIATING | AUTHENTICATING) => Self::Connecting,
+            Adapter::State(Adapter::ASSOCIATING | Adapter::AUTHENTICATING) => Self::Connecting,
             Adapter::State(_) => Self::Disconnected,
         }
     }
@@ -412,21 +454,91 @@ mod tests {
         let wired = |link| Wifi::Wired { link };
         // The internet over the cable wins, even with Wi-Fi connected.
         assert_eq!(
-            network(Some(home()), cable(true, true)),
+            network(Some(home()), cable(true, true), None),
             wired(Link::Internet)
         );
         // Wi-Fi carries the internet; the cable only reaches a local network.
-        assert_eq!(network(Some(home()), cable(false, false)), home());
+        assert_eq!(network(Some(home()), cable(false, false), None), home());
         // Wi-Fi off, a cable with the local network only: "No internet".
         assert_eq!(
-            network(Some(Wifi::Off), cable(false, false)),
+            network(Some(Wifi::Off), cable(false, false), None),
             wired(Link::Local)
         );
         // No cable: the Wi-Fi state.
-        assert_eq!(network(Some(Wifi::Disconnected), None), Wifi::Disconnected);
+        assert_eq!(
+            network(Some(Wifi::Disconnected), None, None),
+            Wifi::Disconnected
+        );
         // A desktop without Wi-Fi.
-        assert_eq!(network(None, cable(true, true)), wired(Link::Internet));
-        assert_eq!(network(None, None), wired(Link::None));
+        assert_eq!(
+            network(None, cable(true, true), None),
+            wired(Link::Internet)
+        );
+        assert_eq!(network(None, None, None), wired(Link::None));
+    }
+
+    /// KD-218: a SIM card, or a connection of a kind of its own.
+    #[test]
+    fn with_internet_the_network_tile_never_says_there_is_none() {
+        let home = || Internet::Wifi {
+            name: "Home".into(),
+            bars: 2,
+        };
+        // Virtual machines leave a cable with the local network only.
+        let local = Some(Wired {
+            internet: false,
+            preferred: false,
+        });
+        let adapters = [
+            None,
+            Some(Wifi::Off),
+            Some(Wifi::Disconnected),
+            Some(Wifi::Connecting),
+        ];
+        for wifi in &adapters {
+            for wired in [None, local] {
+                assert_eq!(
+                    network(wifi.clone(), wired, Some(Internet::Cellular)),
+                    Wifi::Online { cellular: true }
+                );
+                assert_eq!(
+                    network(wifi.clone(), wired, Some(Internet::Other)),
+                    Wifi::Online { cellular: false }
+                );
+            }
+        }
+        // The Wi-Fi service isn't there yet, the network is.
+        let connected = Wifi::Connected {
+            name: "Home".into(),
+            signal: Signal::from_bars(2),
+        };
+        assert_eq!(network(None, None, Some(home())), connected);
+        // Just switched off: Windows' network list is the last to know.
+        assert_eq!(network(Some(Wifi::Off), None, Some(home())), Wifi::Off);
+        // Wi-Fi connected beside it stays what is shown, as in Windows.
+        assert_eq!(
+            network(Some(connected.clone()), None, Some(Internet::Cellular)),
+            connected
+        );
+    }
+
+    #[test]
+    fn of_two_wifi_adapters_the_one_in_use_counts() {
+        let of = |adapters: &[Adapter]| Adapter::in_use(adapters.iter().copied());
+        let (off, on, joining, connected) = (
+            Adapter::RadioOff,
+            Adapter::State(4),
+            Adapter::State(5),
+            Adapter::State(1),
+        );
+        assert_eq!(of(&[]), None);
+        assert_eq!(of(&[off]), Some(off));
+        assert_eq!(of(&[off, connected]), Some(connected));
+        assert_eq!(of(&[connected, off]), Some(connected));
+        assert_eq!(of(&[on, joining]), Some(joining));
+        assert_eq!(of(&[off, on]), Some(on));
+        // Of two alike, Windows' first.
+        assert_eq!(of(&[on, Adapter::State(6)]), Some(on));
     }
 
     #[test]
