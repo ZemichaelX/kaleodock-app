@@ -1,0 +1,228 @@
+//! Wallpapers (docs/wallpapers.md): the launch library, the user's own
+//! folder and how it turns, and which of them is up. [`back`] is the one
+//! part that changes Windows' wallpaper, and the one that puts it back; it
+//! lives in `taskbar-guard`, as the watchdog needs it too.
+//!
+//! No Windows in these files, so they are tested on any OS.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub mod desk;
+pub mod fetch;
+pub mod folder;
+pub mod library;
+pub mod picks;
+
+pub use taskbar_guard::wallpaper as back;
+
+use folder::Every;
+use library::Library;
+
+/// Whose wallpaper it is: a Scene's, or the desktop's with no Scene on.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum Scene {
+    #[default]
+    Desktop,
+    Focus,
+    Game,
+    Stream,
+    Chill,
+    Night,
+    Code,
+    Create,
+}
+
+impl Scene {
+    pub const ALL: [Self; 8] = [
+        Self::Desktop,
+        Self::Focus,
+        Self::Game,
+        Self::Stream,
+        Self::Chill,
+        Self::Night,
+        Self::Code,
+        Self::Create,
+    ];
+
+    /// The seven, without the desktop.
+    pub const SCENES: [Self; 7] = [
+        Self::Focus,
+        Self::Game,
+        Self::Stream,
+        Self::Chill,
+        Self::Night,
+        Self::Code,
+        Self::Create,
+    ];
+}
+
+/// What the user picked for a Scene.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Pick {
+    /// One of the library's, by its id.
+    Library(String),
+    /// The picture that is up in the user's own folder.
+    Folder,
+}
+
+/// Whether a Scene may change the wallpaper.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InScenes {
+    /// Yes, but the user is asked first if what is there can't be put back
+    /// as it was ([`back::Trouble`]).
+    #[default]
+    Ask,
+    /// Asked, and it may.
+    Yes,
+    /// The user's own stays up in every Scene.
+    No,
+}
+
+impl InScenes {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "how serde calls skip_serializing_if"
+    )]
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The `wallpapers` part of settings.json.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WallpaperSettings {
+    /// A Scene that isn't here shows its own first wallpaper. Without the
+    /// desktop here, the user has whatever they chose in Windows.
+    pub picks: BTreeMap<Scene, Pick>,
+    /// The user's folder: one for every Scene that uses it.
+    pub folder: Option<String>,
+    pub every: Every,
+    pub shuffle: bool,
+    #[serde(default, skip_serializing_if = "InScenes::is_default")]
+    pub in_scenes: InScenes,
+}
+
+/// What a Scene shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown<'a> {
+    Library(&'a library::Wallpaper),
+    /// The user's folder.
+    Folder(&'a str),
+}
+
+impl WallpaperSettings {
+    /// What `scene` shows. A pick that can't be kept (a wallpaper an update
+    /// took away, a folder that was never chosen) counts as none. None for
+    /// the desktop is what the user has in Windows: Kaleo leaves it.
+    #[must_use]
+    pub fn shown<'a>(&'a self, library: &'a Library, scene: Scene) -> Option<Shown<'a>> {
+        let picked = match self.picks.get(&scene) {
+            Some(Pick::Library(id)) => library.find(id).map(Shown::Library),
+            Some(Pick::Folder) => self.folder.as_deref().map(Shown::Folder),
+            None => None,
+        };
+        if scene == Scene::Desktop {
+            return picked;
+        }
+        picked.or_else(|| library.own(scene).map(Shown::Library))
+    }
+
+    /// Picks for `scene`. Its own first wallpaper is kept as no pick, so a
+    /// Scene that shows its own follows an update that changes it.
+    pub fn pick(&mut self, library: &Library, scene: Scene, pick: Pick) {
+        let own = library.own(scene).map(|own| own.id.as_str());
+        if scene != Scene::Desktop && matches!(&pick, Pick::Library(id) if own == Some(id)) {
+            self.picks.remove(&scene);
+        } else {
+            self.picks.insert(scene, pick);
+        }
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use super::*;
+
+    fn library() -> Library {
+        library::test::library()
+    }
+
+    fn id(shown: Option<Shown>) -> String {
+        match shown {
+            Some(Shown::Library(one)) => one.id.clone(),
+            Some(Shown::Folder(path)) => format!("folder {path}"),
+            None => "none".into(),
+        }
+    }
+
+    #[test]
+    fn every_scene_starts_with_its_own() {
+        let (settings, library) = (WallpaperSettings::default(), library());
+        assert_eq!(settings.shown(&library, Scene::Desktop), None);
+        for scene in Scene::SCENES {
+            let own = library.own(scene).unwrap();
+            assert_eq!(id(settings.shown(&library, scene)), own.id);
+        }
+    }
+
+    #[test]
+    fn a_pick_is_one_scene_s_only() {
+        let (mut settings, library) = (WallpaperSettings::default(), library());
+        let game = library.own(Scene::Game).unwrap().id.clone();
+        settings.pick(&library, Scene::Focus, Pick::Library(game.clone()));
+        assert_eq!(id(settings.shown(&library, Scene::Focus)), game);
+        assert_ne!(id(settings.shown(&library, Scene::Code)), game);
+        // Its own again: nothing is kept for it.
+        let own = library.own(Scene::Focus).unwrap().id.clone();
+        settings.pick(&library, Scene::Focus, Pick::Library(own.clone()));
+        assert!(settings.picks.is_empty());
+        assert_eq!(id(settings.shown(&library, Scene::Focus)), own);
+    }
+
+    #[test]
+    fn a_pick_that_is_gone_counts_as_none() {
+        let (mut settings, library) = (WallpaperSettings::default(), library());
+        let own = library.own(Scene::Night).unwrap().id.clone();
+        settings.pick(&library, Scene::Night, Pick::Library("not-there".into()));
+        assert_eq!(id(settings.shown(&library, Scene::Night)), own);
+        settings.pick(&library, Scene::Night, Pick::Folder);
+        assert_eq!(id(settings.shown(&library, Scene::Night)), own);
+        settings.folder = Some(r"D:\Walls".into());
+        assert_eq!(
+            id(settings.shown(&library, Scene::Night)),
+            r"folder D:\Walls"
+        );
+    }
+
+    #[test]
+    fn settings_read_back_as_written() {
+        let mut settings = WallpaperSettings {
+            folder: Some(r"D:\Walls".into()),
+            every: Every::Hour,
+            shuffle: true,
+            ..Default::default()
+        };
+        settings.picks.insert(Scene::Desktop, Pick::Folder);
+        settings
+            .picks
+            .insert(Scene::Code, Pick::Library("a-1".into()));
+        let text = serde_json::to_string(&settings).unwrap();
+        assert_eq!(
+            text,
+            r#"{"picks":{"desktop":"folder","code":{"library":"a-1"}},"folder":"D:\\Walls","every":"hour","shuffle":true}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<WallpaperSettings>(&text).unwrap(),
+            settings
+        );
+    }
+}

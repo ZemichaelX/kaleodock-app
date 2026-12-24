@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use tracing::{debug, warn};
 use windows::Foundation::Uri;
+use windows::Networking::Connectivity::{NetworkConnectivityLevel, NetworkInformation};
 use windows::Storage::Streams::{Buffer, DataReader, IBuffer, InputStreamOptions, UnicodeEncoding};
 use windows::Web::Http::Filters::{
     HttpBaseProtocolFilter, HttpCacheReadBehavior, HttpCacheWriteBehavior, HttpCookieUsageBehavior,
@@ -21,18 +22,37 @@ use windows::Win32::Security::Credentials::{
     CredReadW, CredWriteW,
 };
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
-use windows::core::{AgileReference, HSTRING, Interface, PCWSTR, PWSTR};
+use windows::core::{AgileReference, HRESULT, HSTRING, Interface, PCWSTR, PWSTR};
 
 use super::answer::{Answer, Body, Request, text};
-use super::{Net, Vault};
+use super::{Net, Vault, time};
+use crate::wallpapers::fetch;
 
 /// The longest a service may take, to the end of its answer.
 const PATIENCE: Duration = Duration::from_secs(20);
 /// Reading stops here, and the answer is dropped: no widget needs one this
 /// long.
 const LONGEST: usize = 4 * 1024 * 1024;
+/// A calendar can hold years of events, and its server may be slow to
+/// write them all out.
+const CALENDAR: Limits = Limits {
+    patience: Duration::from_mins(1),
+    longest: 20 * 1024 * 1024,
+};
+/// A calendar's link may lead on to another this many times.
+const HOPS: usize = 5;
+/// `WININET_E_SEC_CERT_DATE_INVALID`: the certificate isn't valid on the
+/// PC's date.
+const OUT_OF_DATE: HRESULT = HRESULT(0x8007_2F05_u32.cast_signed());
 /// An answer is read in pieces of this size.
 const PIECE: u32 = 64 * 1024;
+
+/// How long an answer may take, and be.
+#[derive(Clone, Copy)]
+struct Limits {
+    patience: Duration,
+    longest: usize,
+}
 
 /// Waits for something Windows does, no longer than `until`: what `then`
 /// makes of its result, or `None` when it was called off.
@@ -59,15 +79,78 @@ pub struct WindowsNet;
 
 impl Net for WindowsNet {
     fn send(&self, request: &Request) -> Option<Answer> {
-        match send(request) {
-            Ok(answer) => answer,
+        let limits = Limits {
+            patience: PATIENCE,
+            longest: LONGEST,
+        };
+        match send(request, limits) {
+            Ok(answer) => {
+                if let Some(answer) = &answer {
+                    time::answered(host(&request.url), answer);
+                }
+                answer
+            }
             Err(err) => {
+                if err.code() == OUT_OF_DATE {
+                    time::out_of_date(host(&request.url), now_ms());
+                }
                 // The host only: a path can name a private repository.
                 debug!(host = host(&request.url), %err, "online: not reached");
                 None
             }
         }
     }
+}
+
+/// Asks for the user's calendar. Its link is a secret, the host too, so
+/// neither is logged. Its server may lead on to another address.
+#[must_use]
+pub fn calendar(link: &str, user_agent: &str) -> Option<Answer> {
+    let mut url = link.to_owned();
+    for _ in 0..=HOPS {
+        let request = Request {
+            url,
+            headers: vec![("User-Agent", user_agent.to_owned())],
+            body: Body::None,
+        };
+        let answer = match send(&request, CALENDAR) {
+            Ok(answer) => answer?,
+            Err(err) => {
+                if err.code() == OUT_OF_DATE {
+                    time::out_of_date(host(&request.url), now_ms());
+                }
+                // Its number only: Windows' words can hold the address.
+                debug!(code = err.code().0, "calendar: not reached");
+                return None;
+            }
+        };
+        time::answered(host(&request.url), &answer);
+        match answer.leads_to(&request.url) {
+            Some(next) => url = next,
+            None => return Some(answer),
+        }
+    }
+    warn!("calendar: led on without an end");
+    Some(Answer {
+        status: 508,
+        ..Answer::default()
+    })
+}
+
+/// Whether Windows has a connection to the internet now.
+#[must_use]
+pub fn is_connected() -> bool {
+    NetworkInformation::GetInternetConnectionProfile()
+        .and_then(|profile| profile.GetNetworkConnectivityLevel())
+        .is_ok_and(|level| level == NetworkConnectivityLevel::InternetAccess)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+        })
 }
 
 fn host(url: &str) -> &str {
@@ -99,16 +182,16 @@ fn content(body: &str, kind: &str) -> windows::core::Result<IHttpContent> {
     .cast()
 }
 
-fn send(request: &Request) -> windows::core::Result<Option<Answer>> {
+fn send(request: &Request, limits: Limits) -> windows::core::Result<Option<Answer>> {
     if !request.url.starts_with("https://") {
         warn!("online: only https addresses are asked");
         return Ok(None);
     }
-    ask(request, PATIENCE)
+    ask(request, limits)
 }
 
-/// The answer, or `None` when it took longer than `patience`.
-fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<Answer>> {
+/// The answer, or `None` when it took too long.
+fn ask(request: &Request, limits: Limits) -> windows::core::Result<Option<Answer>> {
     let url = Uri::CreateUri(&HSTRING::from(&request.url))?;
     let method = match request.body {
         Body::None => HttpMethod::Get()?,
@@ -126,14 +209,14 @@ fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<An
             message.SetContent(&content(body, "application/x-www-form-urlencoded")?)?;
         }
     }
-    let until = Instant::now() + patience;
+    let until = Instant::now() + limits.patience;
     let client = client()?;
     // Back once the headers are here: the body is read in pieces below, so
     // that one without an end is never held in memory.
     let asked =
         client.SendRequestWithOptionAsync(&message, HttpCompletionOption::ResponseHeadersRead)?;
     let answer = match finish!(asked, until, Ok) {
-        Some(response) => response.and_then(|response| read(&response, until)),
+        Some(response) => response.and_then(|response| read(&response, until, limits.longest)),
         None => Ok(None),
     };
     // Ends a body that wasn't read to its end, too.
@@ -142,7 +225,11 @@ fn ask(request: &Request, patience: Duration) -> windows::core::Result<Option<An
 }
 
 /// The answer, or `None` when it took too long.
-fn read(response: &HttpResponseMessage, until: Instant) -> windows::core::Result<Option<Answer>> {
+fn read(
+    response: &HttpResponseMessage,
+    until: Instant,
+    longest: usize,
+) -> windows::core::Result<Option<Answer>> {
     let status = u16::try_from(response.StatusCode()?.0).unwrap_or(0);
     let mut headers = Vec::new();
     for pair in response.Headers()? {
@@ -159,33 +246,106 @@ fn read(response: &HttpResponseMessage, until: Instant) -> windows::core::Result
             body,
         }))
     };
+    let mut body = Vec::new();
+    let mut long = false;
+    let whole = pieces(&content, || until, &mut |piece| {
+        long = body.len() + piece.len() > longest;
+        if !long {
+            body.extend_from_slice(piece);
+        }
+        !long
+    })?;
+    if !whole {
+        return Ok(None);
+    }
+    if long {
+        warn!("online: an answer too long to read");
+        return answer(String::new());
+    }
+    // Bytes, not a string from Windows: that one fails on a character set
+    // it doesn't know.
+    answer(text(body))
+}
+
+/// Hands a body to `take` as it comes, until its end or until `take` says
+/// no. False when a piece didn't come by `until`.
+fn pieces(
+    content: &IHttpContent,
+    until: impl Fn() -> Instant,
+    take: &mut dyn FnMut(&[u8]) -> bool,
+) -> windows::core::Result<bool> {
     // Handed over as Windows asks: a stream may belong to its thread.
     let asked = content.ReadAsInputStreamAsync()?;
-    let found = finish!(asked, until, |stream| AgileReference::new(&stream));
+    let found = finish!(asked, until(), |stream| AgileReference::new(&stream));
     let Some(stream) = found else {
-        return Ok(None);
+        return Ok(false);
     };
     let stream = stream?.resolve()?;
     let piece = Buffer::Create(PIECE)?;
-    let mut body = Vec::new();
     loop {
         // Whatever has come so far, instead of waiting for a whole piece.
         let asked = stream.ReadAsync(&piece, PIECE, InputStreamOptions::Partial)?;
-        let Some(got) = finish!(asked, until, |piece| bytes(&piece)) else {
-            return Ok(None);
+        let Some(got) = finish!(asked, until(), |piece| bytes(&piece)) else {
+            return Ok(false);
         };
         let got = got?;
-        if got.is_empty() {
-            // Bytes, not a string from Windows: that one fails on a
-            // character set it doesn't know.
-            return answer(text(body));
+        if got.is_empty() || !take(&got) {
+            return Ok(true);
         }
-        if body.len() + got.len() > LONGEST {
-            warn!("online: an answer too long to read");
-            return answer(String::new());
-        }
-        body.extend(got);
     }
+}
+
+/// Files, for the wallpapers: with the same client, so no cookie, no
+/// redirect followed by itself and nothing kept.
+impl fetch::Web for WindowsNet {
+    fn get(
+        &mut self,
+        url: &str,
+        take: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<fetch::Answer, fetch::Unreached> {
+        match file(url, take) {
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => Err(fetch::Unreached),
+            Err(err) => {
+                debug!(host = host(url), %err, "file: not reached");
+                Err(fetch::Unreached)
+            }
+        }
+    }
+}
+
+/// The answer, or `None` when nothing came for as long as `PATIENCE`. A
+/// large file may take longer than that in all.
+fn file(
+    url: &str,
+    take: &mut dyn FnMut(&[u8]) -> bool,
+) -> windows::core::Result<Option<fetch::Answer>> {
+    let soon = || Instant::now() + PATIENCE;
+    let message =
+        HttpRequestMessage::Create(&HttpMethod::Get()?, &Uri::CreateUri(&HSTRING::from(url))?)?;
+    let client = client()?;
+    let asked =
+        client.SendRequestWithOptionAsync(&message, HttpCompletionOption::ResponseHeadersRead)?;
+    let answer = match finish!(asked, soon(), Ok) {
+        Some(response) => response.and_then(|response| {
+            let status = u16::try_from(response.StatusCode()?.0).unwrap_or(0);
+            if status == 200 && !pieces(&response.Content()?, soon, take)? {
+                return Ok(None);
+            }
+            let name = HSTRING::from("Location");
+            let headers = response.Headers()?;
+            let location = headers
+                .HasKey(&name)?
+                .then(|| headers.Lookup(&name))
+                .transpose()?
+                .map(|location| location.to_string());
+            Ok(Some(fetch::Answer { status, location }))
+        }),
+        None => Ok(None),
+    };
+    // Ends a body that wasn't read to its end, too.
+    client.Close()?;
+    answer
 }
 
 fn bytes(buffer: &IBuffer) -> windows::core::Result<Vec<u8>> {
@@ -303,11 +463,8 @@ mod tests {
 
     use super::*;
 
-    /// Asks a server on this PC that answers with `serve`.
-    fn asked(
-        patience: Duration,
-        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
-    ) -> Option<Answer> {
+    /// The address of a server on this PC that answers once, with `serve`.
+    fn server(serve: impl FnOnce(&mut TcpStream) + Send + 'static) -> Option<String> {
         let server = TcpListener::bind("127.0.0.1:0").ok()?;
         let port = server.local_addr().ok()?.port();
         std::thread::spawn(move || {
@@ -316,12 +473,23 @@ mod tests {
                 serve(&mut page);
             }
         });
+        Some(format!("http://127.0.0.1:{port}/"))
+    }
+
+    fn asked(
+        patience: Duration,
+        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> Option<Answer> {
         let request = Request {
-            url: format!("http://127.0.0.1:{port}/"),
+            url: server(serve)?,
             headers: Vec::new(),
             body: Body::None,
         };
-        ask(&request, patience).ok().flatten()
+        let limits = Limits {
+            patience,
+            longest: LONGEST,
+        };
+        ask(&request, limits).ok().flatten()
     }
 
     #[test]
@@ -334,6 +502,31 @@ mod tests {
         assert_eq!(
             answer.map(|answer| (answer.status, answer.body)),
             Some((200, "én more".into()))
+        );
+    }
+
+    /// The headers that say when to ask again, as Windows hands them over.
+    #[test]
+    fn the_times_in_an_answer_read() {
+        let answer = asked(PATIENCE, |page| {
+            let _ = page.write_all(
+                b"HTTP/1.1 200 OK\r\nDate: Mon, 21 Dec 2026 21:00:00 GMT\r\n\
+                  Expires: Mon, 21 Dec 2026 21:32:00 GMT\r\nAge: 7\r\nContent-Length: 0\r\n\r\n",
+            );
+        });
+        let read = answer.map(|answer| {
+            let expires = answer
+                .header("expires")
+                .and_then(crate::weather::http_or_iso_ms);
+            (
+                expires.map(|at| answer.until(at, 0)),
+                answer.date_ms(),
+                answer.header("age").map(str::to_owned),
+            )
+        });
+        assert_eq!(
+            read,
+            Some((Some(32 * 60_000), Some(1_797_886_800_000), Some("7".into())))
         );
     }
 
@@ -352,6 +545,58 @@ mod tests {
         });
         assert_eq!(answer.map(|answer| answer.body), Some(String::new()));
         assert!(sent.load(Ordering::SeqCst) < 10 * LONGEST);
+    }
+
+    /// The answer to `file`, and the bytes it handed over.
+    fn got(
+        most: usize,
+        serve: impl FnOnce(&mut TcpStream) + Send + 'static,
+    ) -> (Option<fetch::Answer>, Vec<u8>) {
+        let mut bytes = Vec::new();
+        let url = server(serve).unwrap_or_default();
+        let answer = file(&url, &mut |piece| {
+            bytes.extend_from_slice(piece);
+            bytes.len() < most
+        });
+        (answer.ok().flatten(), bytes)
+    }
+
+    #[test]
+    fn a_file_comes_as_its_bytes() {
+        let picture: Vec<u8> = (0..=u8::MAX).cycle().take(300_000).collect();
+        let sent = picture.clone();
+        let (answer, bytes) = got(usize::MAX, move |page| {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", sent.len());
+            let _ = page.write_all(head.as_bytes());
+            let _ = page.write_all(&sent);
+        });
+        assert_eq!(answer.map(|answer| answer.status), Some(200));
+        assert!(bytes == picture, "{} bytes", bytes.len());
+    }
+
+    #[test]
+    fn a_file_s_redirect_is_told_and_not_followed() {
+        let (answer, bytes) = got(usize::MAX, |page| {
+            let _ = page.write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: https://example.com/a?b=c\r\nContent-Length: 4\r\n\r\nmove",
+            );
+        });
+        let expected = fetch::Answer {
+            status: 302,
+            location: Some("https://example.com/a?b=c".into()),
+        };
+        assert_eq!(answer, Some(expected));
+        assert!(bytes.is_empty());
+    }
+
+    #[test]
+    fn a_file_is_let_go_of_when_it_is_too_long() {
+        let (answer, bytes) = got(100_000, |page| {
+            let _ = page.write_all(b"HTTP/1.1 200 OK\r\n\r\n");
+            while page.write_all(&[b'a'; 4096]).is_ok() {}
+        });
+        assert_eq!(answer.map(|answer| answer.status), Some(200));
+        assert!(bytes.len() < 100_000 + PIECE as usize);
     }
 
     #[test]

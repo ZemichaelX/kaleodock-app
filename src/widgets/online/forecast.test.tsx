@@ -2,7 +2,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import type { WeatherCore } from "../WeatherWidget";
-import { NEW_YORK, savePlace } from "../weather";
+import type { Reading } from "./core";
+import { NEW_YORK, hourFormatter, savePlace } from "../weather";
 import { FORECAST_NOW, forecast } from "./fixtures/forecast";
 import {
   beaufort,
@@ -39,9 +40,17 @@ const changed = (change: Partial<WeatherHour>): WeatherView => ({
 const AMSTERDAM = { name: "Amsterdam", latitude: 52.37, longitude: 4.9 };
 const NAIROBI = { name: "Nairobi", latitude: -1.28, longitude: 36.82 };
 
-function fake(view: WeatherView | null = forecast) {
+function fake(view: WeatherView | null = forecast, answer: Partial<Reading<WeatherView>> = {}) {
+  const reading = {
+    value: view,
+    updatedMs: FORECAST_NOW,
+    health: "good",
+    nextMs: FORECAST_NOW + HOUR / 2,
+    ...answer,
+  } as const;
   const weather = {
-    read: vi.fn<WeatherCore["read"]>(() => Promise.resolve(view)),
+    read: vi.fn<WeatherCore["read"]>(() => Promise.resolve(reading)),
+    backOnline: vi.fn(() => Promise.resolve()),
     search: vi.fn<WeatherCore["search"]>(() => Promise.resolve([{ ...NAIROBI, country: "Kenya" }])),
     takeKeyboard: vi.fn(),
   };
@@ -95,13 +104,16 @@ describe("the widgets", () => {
   });
 
   it.each(EVERY)("%s at %s says when the weather isn't reached", async (kind, size) => {
-    draw(kind, size, fake(null));
-    expect(await screen.findByText("Weather not reached. Trying again soon.")).toBeTruthy();
+    draw(kind, size, fake(null, { updatedMs: 0, health: "offline" }));
+    expect(await screen.findByText("MET Norway not reached. Trying again soon.")).toBeTruthy();
   });
 
   it.each(EVERY)("%s at %s says how old an old forecast is", async (kind, size) => {
     draw(kind, size, fake(), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("Read at 21:10")).toBeTruthy();
+    expect(await screen.findByText("2 h old")).toBeTruthy();
+    cleanup();
+    draw(kind, size, fake(forecast, { health: "offline" }), FORECAST_NOW + 2 * HOUR);
+    expect(await screen.findByText("Offline, 2 h old")).toBeTruthy();
   });
 
   it("does without gusts, which MET seldom gives outside the Nordics", async () => {
@@ -190,7 +202,25 @@ describe("the dock's tiles", () => {
   });
 });
 
+describe("the hours", () => {
+  const when = (locale: string, hour12: boolean, minute = 0) =>
+    hourFormatter({ locale, hour12 })(new Date(2026, 11, 5, 22, minute)).replace(/\s/g, " ");
+
+  it("are short on a 12-hour clock, and keep minutes that say something", () => {
+    expect(when("en-US", true)).toBe("10 PM");
+    expect(when("en-US", true, 30)).toBe("10:30 PM");
+    expect(when("en-GB", false)).toBe("22:00");
+    expect(when("de-DE", false)).toBe("22:00");
+  });
+});
+
 describe("rain", () => {
+  it("keeps a day named in Arabic apart from the number after it", async () => {
+    const arabic = { ...calendar, locale: "ar-EG" };
+    render(<OnlineFace id={9} kind="fiveDayForecast" size="M" calendar={arabic} core={fake()} now={FORECAST_NOW} />);
+    expect(await screen.findByText("Rain \u2068الأحد\u2069, 60%")).toBeTruthy();
+  });
+
   it("says when it stops, and when there is none", () => {
     expect(nextRain(forecast, FORECAST_NOW + 5 * HOUR, time)).toBe("Drizzle until 05:00");
     expect(nextRain(changed({ rainMm: 0 }), FORECAST_NOW, time)).toBe("No rain in 12 hours");

@@ -86,7 +86,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
 
   if (size === "S") {
     return (
-      <div className="kd-on" data-size="S">
+      <div className="kd-on" data-live="" data-size="S">
         {heading(
           <span
             className="kd-on-rec"
@@ -113,7 +113,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
   );
   if (size === "M") {
     return (
-      <div className="kd-on" data-size="M">
+      <div className="kd-on" data-live="" data-size="M">
         {heading(chip)}
         <span className="kd-w-display-l kd-on-clock" role="timer">
           {time}
@@ -131,7 +131,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: ObsWidgetProps 
       ? Math.min(100, Math.max(0, (1 - recording.freeBytes / recording.diskBytes) * 100))
       : null;
   return (
-    <div className="kd-on" data-size="L">
+    <div className="kd-on" data-live="" data-size="L">
       {heading(chip)}
       <div className="kd-on-stack">
         <Figure value={time} big />

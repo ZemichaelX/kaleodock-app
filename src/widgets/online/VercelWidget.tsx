@@ -102,7 +102,7 @@ function Face({ id, size, core, now: fixed, openAccount }: DeployFaceProps<Verce
           about.by === null ? null : `by ${about.by}`,
         ];
         return (
-          <div className="kd-on" data-size="L">
+          <div className="kd-on" data-size="L" data-gap="12">
             {head(<Kind deploy={about} />)}
             <div className="kd-on-about">
               <div className="kd-on-foot">
@@ -111,7 +111,7 @@ function Face({ id, size, core, now: fixed, openAccount }: DeployFaceProps<Verce
                 </Chip>
                 <span className="kd-w-label">{old ?? ago(whenMs(about), now)}</span>
               </div>
-              <span className="kd-w-display-s kd-on-ink kd-on-clip" title={titleOf(about)}>
+              <span className="kd-w-display-s kd-on-ink kd-on-clip" dir="auto" title={titleOf(about)}>
                 {titleOf(about)}
               </span>
               <span className="kd-w-label kd-on-clip">{facts.filter(Boolean).join(", ")}</span>

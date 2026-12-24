@@ -4,47 +4,52 @@ import { loadRepo } from "./builds";
 import { useOnline } from "./core";
 import { CHECK_WORDS, CheckMark, useChecks } from "./github";
 import { GithubLogo } from "./logos";
-import { Figure, useGithub } from "./tile";
+import { Figure, labelled, useGithub } from "./tile";
 import type { TileProps } from "./tile";
-import { plural } from "./words";
+import { plural, told } from "./words";
+import { useMinute } from "../useMinute";
 
 const number = (value: number): string => new Intl.NumberFormat().format(value);
 
-export function StreakTile({ core: { github }, frame }: TileProps) {
+export function StreakTile({ core: { github }, frame, now: fixed }: TileProps) {
   const { on, instead } = useGithub(github);
-  const streak = useOnline(on ? github.streak : null, github.backOnline)?.value;
+  const reading = useOnline(on ? github.streak : null, github.backOnline);
+  const say = told(reading, useMinute(fixed));
+  const streak = reading?.value;
   if (!on) return frame(instead);
   const days = plural(streak?.current ?? 0, "day");
   return frame({
-    label: streak ? `GitHub streak, ${number(streak.current)} ${days}` : "GitHub streak",
+    label: labelled(streak ? `GitHub streak, ${number(streak.current)} ${days}` : "GitHub streak", say),
     children: (
       <>
         <GithubLogo size={20} />
-        {streak && <Figure value={number(streak.current)} unit={days} />}
+        <Figure value={streak && number(streak.current)} unit={days} say={say} />
       </>
     ),
   });
 }
 
-export function PullsTile({ core: { github }, frame }: TileProps) {
+export function PullsTile({ core: { github }, frame, now: fixed }: TileProps) {
   const { on, instead } = useGithub(github);
-  const pulls = useOnline(on ? github.pulls : null, github.backOnline)?.value;
+  const reading = useOnline(on ? github.pulls : null, github.backOnline);
+  const say = told(reading, useMinute(fixed));
+  const pulls = reading?.value;
   if (!on) return frame(instead);
   return frame({
-    label: pulls ? `Pull requests, ${number(pulls.reviewCount)} to review` : "Pull requests",
+    label: labelled(pulls ? `Pull requests, ${number(pulls.reviewCount)} to review` : "Pull requests", say),
     onPress: () => {
       github.open("https://github.com/pulls/review-requested");
     },
     children: (
       <>
         <GithubLogo size={20} />
-        {pulls && <Figure value={number(pulls.reviewCount)} unit="to review" />}
+        <Figure value={pulls && number(pulls.reviewCount)} unit="to review" say={say} />
       </>
     ),
   });
 }
 
-export function ChecksTile({ id, core: { github }, frame }: TileProps) {
+export function ChecksTile({ id, core: { github }, frame, now: fixed }: TileProps) {
   const { on, instead } = useGithub(github);
   // The repository is picked on the desktop widget, in another window.
   const [picked, setPicked] = useState(() => loadRepo(id));
@@ -57,11 +62,12 @@ export function ChecksTile({ id, core: { github }, frame }: TileProps) {
       window.removeEventListener("storage", again);
     };
   }, [id]);
-  const { repo, checks } = useChecks(github, picked, on);
+  const { repo, repos, checks } = useChecks(github, picked, on);
+  const say = told(checks ?? repos, useMinute(fixed));
   if (!on) return frame(instead);
-  const run = checks?.value?.runs[0];
+  const run = checks?.health === "missing" ? undefined : checks?.value?.runs[0];
   return frame({
-    label: run && repo ? `${repo.name}, ${repo.branch}: ${CHECK_WORDS[run.check]}` : "GitHub CI",
+    label: labelled(run && repo ? `${repo.name}, ${repo.branch}: ${CHECK_WORDS[run.check]}` : "GitHub CI", say),
     ...(run
       ? {
           onPress: () => {
@@ -78,21 +84,24 @@ export function ChecksTile({ id, core: { github }, frame }: TileProps) {
             <span className="dock-w-figure kd-on-dock-word">{CHECK_WORDS[run.check]}</span>
           </>
         )}
+        <Figure say={say} />
       </>
     ),
   });
 }
 
-export function StarsTile({ core: { github }, frame }: TileProps) {
+export function StarsTile({ core: { github }, frame, now: fixed }: TileProps) {
   const { on, instead } = useGithub(github);
-  const first = useOnline(on ? github.stars : null, github.backOnline)?.value?.repos[0];
+  const reading = useOnline(on ? github.stars : null, github.backOnline);
+  const say = told(reading, useMinute(fixed));
+  const first = reading?.value?.repos[0];
   if (!on) return frame(instead);
   return frame({
-    label: first ? `${first.name}, ${number(first.count)} ${plural(first.count, "star")}` : "GitHub stars",
+    label: labelled(first ? `${first.name}, ${number(first.count)} ${plural(first.count, "star")}` : "GitHub stars", say),
     children: (
       <>
         <Icon name="star" size={20} />
-        {first && <Figure value={number(first.count)} />}
+        <Figure value={first && number(first.count)} say={say} />
       </>
     ),
   });

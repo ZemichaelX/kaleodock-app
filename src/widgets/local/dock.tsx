@@ -75,6 +75,7 @@ const KINDS: Record<LocalKind, true> = {
   exportProgress: true,
   micLevel: true,
   notifications: true,
+  fileShelf: true,
 };
 
 export function isLocal(kind: string): kind is LocalKind {

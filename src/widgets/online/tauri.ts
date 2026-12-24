@@ -102,6 +102,7 @@ export const tauriOnlineCore: OnlineCore = {
   },
   weather: {
     read: (latitude, longitude) => commands.readWeather(latitude, longitude),
+    backOnline: () => commands.weatherBackOnline(),
     search: (query) => commands.searchCities(query),
     takeKeyboard: () => {
       void commands.widgetsTakeKeyboard();
