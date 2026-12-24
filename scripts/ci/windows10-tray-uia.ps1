@@ -27,6 +27,16 @@ public static class TrayWin {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowExW(IntPtr parent, IntPtr after, string cls, string title);
     [DllImport("user32.dll")] public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int how);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    // A press and release of one mouse button at a point of the window's
+    // client area, as messages put in its queue: 0x204/0x205 the right
+    // button, 0x201/0x202 the left.
+    public static bool Press(IntPtr hwnd, uint down, uint up, int x, int y) {
+        IntPtr at = (IntPtr)((y << 16) | (x & 0xFFFF));
+        return PostMessageW(hwnd, down, (IntPtr)(down == 0x204 ? 2 : 1), at) && PostMessageW(hwnd, up, IntPtr.Zero, at);
+    }
+    // A point on the screen, from the window's own corner.
+    public static int[] FromCorner(IntPtr hwnd, int x, int y) { RECT window; GetWindowRect(hwnd, out window); return new int[] { x - window.Left, y - window.Top }; }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
@@ -107,6 +117,14 @@ public static class TrayUia {
         ((IUIAutomationInvokePattern)pattern).Invoke();
         return "there, and invoked";
     }
+    // The middle of the element called `name`, on the screen; null if it
+    // isn't there.
+    public static int[] Middle(IntPtr hwnd, string name) {
+        IUIAutomationElement icon = uia.ElementFromHandle(hwnd).FindFirst(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30005, name));
+        if (icon == null) return null;
+        tagRECT r = icon.CurrentBoundingRectangle;
+        return new int[] { (r.left + r.right) / 2, (r.top + r.bottom) / 2 };
+    }
     // Puts the keyboard on the element called `name`, as the app does
     // before Shift+F10.
     public static string Focus(IntPtr hwnd, string name) {
@@ -179,7 +197,6 @@ function Show-Picture([IntPtr]$Hwnd, [string]$Name) {
 }
 $bars = @(@{ Hwnd = $user; Name = 'pager' }, @{ Hwnd = $system; Name = 'tray-own' }, @{ Hwnd = $overflowBar; Name = 'overflow' })
 foreach ($bar in $bars) { if ($bar.Hwnd -ne [IntPtr]::Zero) { Write-Output "- $($bar.Name), taskbar shown: $([KaleoCi.TrayWin]::Measures($bar.Hwnd))" } }
-foreach ($bar in $bars) { Show-Picture $bar.Hwnd "shown-$($bar.Name)" }
 [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 0)      # SW_HIDE
 try {
     Start-Sleep -Milliseconds 800
@@ -206,6 +223,22 @@ try {
     }
     Write-Output "- hidden, after Shift+F10 the test app heard: $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
     foreach ($bar in $bars) { Show-Picture $bar.Hwnd "hidden-$($bar.Name)" }
+    # A right click as mouse messages put in the toolbar's queue, at the
+    # icon's place: the toolbar is Explorer's, and it tells the icon's app.
+    foreach ($bar in $bars) {
+        if ($bar.Hwnd -eq [IntPtr]::Zero) { continue }
+        $middle = [KaleoCi.TrayUia]::Middle($bar.Hwnd, $Tip)
+        if ($null -eq $middle) { continue }
+        $at = [KaleoCi.TrayWin]::FromCorner($bar.Hwnd, $middle[0], $middle[1])
+        $before = (Get-Heard).Count
+        $sent = [KaleoCi.TrayWin]::Press($bar.Hwnd, 0x204, 0x205, $at[0], $at[1])
+        Start-Sleep -Seconds 2
+        Write-Output "- hidden, right button messages to $($bar.Name) at $($at[0]),$($at[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+        $before = (Get-Heard).Count
+        $sent = [KaleoCi.TrayWin]::Press($bar.Hwnd, 0x201, 0x202, $at[0], $at[1])
+        Start-Sleep -Seconds 2
+        Write-Output "- hidden, left button messages to $($bar.Name) at $($at[0]),$($at[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    }
 } finally {
     [void][KaleoCi.TrayWin]::ShowWindow($taskbar, 4)  # SW_SHOWNOACTIVATE
 }
