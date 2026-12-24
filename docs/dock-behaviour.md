@@ -564,6 +564,38 @@ Figma "Window previews" (464:27495).
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
 
+## A file dragged over the dock
+
+As on the Windows 11 taskbar: a file (or anything else another program
+drags) rested on a running app's icon brings the app forward, so it can
+be dropped in the app's window.
+
+| The file rests about 600 ms on | What happens |
+|---|---|
+| The icon of an app with one window | That window comes forward (restored if it was minimised). It is never minimised, also when it is in front already |
+| The icon of an app with several windows | Its previews open |
+| A preview | That window comes forward and the previews close |
+| The icon of an app that isn't running | Nothing. Opening the file with the app comes after launch |
+| Start, Search, "More apps", a widget, the glass | Nothing |
+| The File shelf's tile | Nothing while it rests; a drop there parks the file, as before |
+
+- Moving about on one icon doesn't start the wait over; moving to another
+  icon does. Leaving the dock cancels it. Once a rest has counted, staying
+  longer does nothing more.
+- A drop on an app's icon does nothing.
+- No icon grows, lights up or shows its name while a file is dragged over
+  it: the page hears no pointer while another program drags, and nothing
+  is drawn for the rest either.
+- Previews a drag opened follow the file as they follow the pointer: they
+  stay while it is on their icon or on them, and close soon after it has
+  left both.
+- How: the dock's window hears the drag from Tauri (`DragDropEvent` in
+  `app.rs`), the page says which app's icon the file is on, once per
+  change (`src/dock/useFileHold.ts`), and the core waits and acts
+  (`kaleo_core::drag_hold` is the rule, `src-tauri/src/drag_hold.rs` the
+  timer). Over the previews, their pointer hook says where the file is.
+  Nothing runs while no file is over the dock.
+
 ## Tooltip
 
 Figma "Dock tooltip" (682:56978), rules 683:69688.
