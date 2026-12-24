@@ -71,6 +71,18 @@ pub fn ordinary_maximised(maximised: bool, style: u32) -> bool {
     maximised && (style & TITLE_BAR == TITLE_BAR || style & RESIZE_FRAME != 0)
 }
 
+/// Whether Windows' own word that a full-screen app is in front counts for
+/// one screen. Windows says it for the whole PC: with one screen that is
+/// this one. With several it counts too, unless the dock's own look finds
+/// an app filling another screen, which is what Windows may be speaking of
+/// (a film over there leaves the dock here). Windows' word is the only one
+/// that sees a full-screen app keeping a small window of its own, or a
+/// window from the next screen hanging over the edge (KD-274).
+#[must_use]
+pub fn shell_word_counts(shell: bool, screens: u32, another_filled: bool) -> bool {
+    shell && (screens <= 1 || !another_filled)
+}
+
 /// Whether an app has the whole of `monitor`: the top window that reaches
 /// it fills all of it. A topmost one that doesn't fill it, or that is
 /// clear, is passed over: what is under it decides. Windows on other
@@ -704,5 +716,21 @@ mod tests {
         assert!(FullscreenWatch::Guarding.hears_windows());
         assert!(!FullscreenWatch::Off.hears_windows());
         assert!(!FullscreenWatch::Waiting(2).hears_windows());
+    }
+
+    #[test]
+    fn windows_word_counts_on_every_screen_unless_another_screen_is_filled() {
+        // One screen: Windows' word is this screen's.
+        assert!(shell_word_counts(true, 1, false));
+        assert!(shell_word_counts(true, 1, true));
+        // Two: a full-screen app with a small window, a maximised window
+        // without a title bar, a window of the next screen hanging over.
+        assert!(shell_word_counts(true, 2, false));
+        // A film only on the other screen: the dock stays here.
+        assert!(!shell_word_counts(true, 2, true));
+        assert!(!shell_word_counts(true, 3, true));
+        // Without Windows' word, nothing here.
+        assert!(!shell_word_counts(false, 1, false));
+        assert!(!shell_word_counts(false, 2, false));
     }
 }

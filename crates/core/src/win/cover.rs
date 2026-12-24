@@ -37,7 +37,9 @@ use super::apps;
 use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
-use crate::cover::{Cover, Looks, Seen, app_has_screen, hides, ordinary_maximised, seen_through};
+use crate::cover::{
+    Cover, Looks, Seen, app_has_screen, hides, ordinary_maximised, seen_through, shell_word_counts,
+};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -405,17 +407,26 @@ impl Fullscreen {
 #[must_use]
 pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
     Fullscreen {
-        shell: shell_counts(),
+        shell: shell_counts(Some(monitor)),
         window: app_fills(monitor),
     }
 }
 
-/// Windows' word, where it can say anything of one screen: it is for the
-/// whole PC, so with several screens a film on another one would keep the
-/// dock, the Island and the toasts away from this one. There, the look at
-/// the windows of that screen decides (KD-211, round 2B).
-fn shell_counts() -> bool {
-    screens() <= 1 && shell_sees_fullscreen()
+/// Windows' word, for the screen `here` (KD-274,
+/// [`shell_word_counts`]): it is for the whole PC, so
+/// with several screens it counts unless the dock's own look finds an app
+/// filling another screen.
+fn shell_counts(here: Option<Rect>) -> bool {
+    if !shell_sees_fullscreen() {
+        return false;
+    }
+    let screens = screens();
+    let another_filled = screens > 1
+        && monitor::all()
+            .into_iter()
+            .filter(|screen| Some(*screen) != here)
+            .any(app_fills);
+    shell_word_counts(true, screens, another_filled)
 }
 
 /// How many screens Windows shows the desktop on.
@@ -443,12 +454,15 @@ pub fn dock_stepped_back(back: bool) {
 /// up before the dock has heard anything.
 #[must_use]
 pub fn fullscreen_in_front() -> bool {
-    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) || shell_counts() {
+    if DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst) {
         return true;
     }
     // SAFETY: takes no arguments.
     let front = unsafe { GetForegroundWindow() };
-    !front.is_invalid() && monitor::bounds_for(front).is_some_and(app_fills)
+    let here = (!front.is_invalid())
+        .then(|| monitor::bounds_for(front))
+        .flatten();
+    shell_counts(here) || here.is_some_and(app_fills)
 }
 
 /// Whether an app's window, the top one there, fills all of `monitor`
