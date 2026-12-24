@@ -34,9 +34,12 @@ export async function drawn(folder) {
   try {
     // In one time zone, so a time is as wide on every computer.
     await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26, timeout: TESTS * 1000, killSignal: "SIGKILL" });
-  } catch ({ stdout, message, killed }) {
+  } catch ({ stdout, stderr, message, killed }) {
     if (killed) throw new Error(`the widgets' tests didn't end in ${TESTS} s, so their faces aren't here:\n${stdout}`);
-    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
+    // The dot reporter names the test that failed on the other stream:
+    // without it a red run said "1 failed" and not which (CI run
+    // 51547697671).
+    throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}\n${stderr ?? ""}`);
   }
   return new Set(readdirSync(out).flatMap((name) => readFileSync(join(out, name), "utf8").trim().split("\n")));
 }
