@@ -576,8 +576,7 @@ export function Panel({ core }: PanelProps) {
       aria-label={label}
       data-stage={panel.stage}
       // The room beside the dock: a list with more to show scrolls inside it.
-      style={panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : undefined}
-      {...lookAttributes(panel.look)}
+      {...lookAttributes(panel.look, panel.room ? ({ "--panel-room": `${String(panel.room)}px` } as CSSProperties) : {})}
     >
       {panel.kind === "clock" && <ClockFlyout clock={tray.clock} />}
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
