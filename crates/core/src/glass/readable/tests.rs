@@ -503,3 +503,88 @@ fn a_look_is_kept_until_its_widget_or_the_desk_changes() {
     looks.forget();
     assert_eq!(worked(&surfaces, &mut looks), 3);
 }
+
+/// The dock with nothing in it but its own tiles, over one flat colour.
+fn dock_over(colour: [u8; 3], style: GlassStyle) -> (Desk, Surface, TextLook) {
+    let ground = wallpaper(|_, _| colour);
+    let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+    let dock = docks().remove(0);
+    let look = desk.look(&dock);
+    (desk, dock, look)
+}
+
+const WHITE_GLYPH: [u8; 3] = [255, 255, 255];
+const BLACK_GLYPH: [u8; 3] = [0, 0, 0];
+
+#[test]
+fn a_white_tray_icon_on_a_light_dock_gets_the_dark_well() {
+    for style in [GlassStyle::Clear, GlassStyle::Prism, GlassStyle::Frost] {
+        let (desk, dock, look) = dock_over([214, 222, 232], style);
+        assert_eq!(look.tone, Tone::Light, "{style:?}");
+        assert_eq!(
+            desk.well_for(&dock, look, WHITE_GLYPH),
+            Some(Well::Dark),
+            "{style:?}"
+        );
+        // One drawn for a light taskbar is seen as it is.
+        assert_eq!(desk.well_for(&dock, look, BLACK_GLYPH), None, "{style:?}");
+    }
+}
+
+#[test]
+fn a_black_tray_icon_on_a_dark_dock_gets_the_light_well() {
+    let (desk, dock, look) = dock_over([24, 28, 40], GlassStyle::Clear);
+    assert_eq!(look.tone, Tone::Dark);
+    assert_eq!(desk.well_for(&dock, look, BLACK_GLYPH), Some(Well::Light));
+    assert_eq!(desk.well_for(&dock, look, WHITE_GLYPH), None);
+}
+
+/// Not light or dark alone: the glass as it is there decides.
+#[test]
+fn a_mid_grey_icon_on_mid_glass_gets_a_well_whatever_the_tone() {
+    let (desk, dock, look) = dock_over([128, 128, 128], GlassStyle::Clear);
+    let grey = [140, 140, 140];
+    let well = desk.well_for(&dock, look, grey);
+    assert!(well.is_some(), "tone {:?}", look.tone);
+    // And the well it gets sets it off by the glyph's 3:1.
+    let ground = match well {
+        Some(Well::Dark) => INK_LIGHT,
+        _ => INK_DARK,
+    };
+    assert!(contrast(flat(grey, ground), [0.0; 3]) >= GLYPH_CONTRAST);
+    // The same grey over a wallpaper far from it needs none.
+    let (desk, dock, look) = dock_over([8, 8, 12], GlassStyle::Clear);
+    assert_eq!(desk.well_for(&dock, look, grey), None);
+}
+
+#[test]
+fn the_well_is_the_neutral_with_the_most_contrast_and_always_enough() {
+    assert_eq!(Well::under(WHITE_GLYPH), Well::Dark);
+    assert_eq!(Well::under(BLACK_GLYPH), Well::Light);
+    // Every grey has 3:1 on one of the two.
+    for step in 0..=255_u8 {
+        let ink = [step; 3];
+        let ground = match Well::under(ink) {
+            Well::Dark => INK_LIGHT,
+            Well::Light => INK_DARK,
+        };
+        assert!(
+            contrast(flat(ink, ground), [0.0; 3]) >= GLYPH_CONTRAST,
+            "grey {step}"
+        );
+    }
+}
+
+#[test]
+fn a_solid_dock_judges_the_icon_against_its_own_colour() {
+    let (desk, dock, look) = dock_over([24, 28, 40], GlassStyle::Solid);
+    // Solid keeps the tone Clear would have had: dark here.
+    assert_eq!(
+        desk.well_for(&dock, look, BLACK_GLYPH).is_some(),
+        look.tone == Tone::Dark
+    );
+    assert_eq!(
+        desk.well_for(&dock, look, WHITE_GLYPH).is_some(),
+        look.tone == Tone::Light
+    );
+}

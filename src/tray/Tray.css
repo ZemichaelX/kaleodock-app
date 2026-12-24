@@ -134,6 +134,20 @@ button.tile,
   object-fit: contain;
 }
 
+/* A glyph in one ink that can't be seen on the dock's glass (under 3:1,
+   as the core measures it there): the neutral that sets it off, behind
+   it. The dark one under a light glyph, the light one under a dark glyph,
+   whatever the dock's own tone. Both are the palette's ink, each from
+   the tone it is dark or light in: the picture itself carries that tone
+   (data-tone), so ink/primary is ink/800 for the dark well and paper/100
+   for the light one. The picture keeps its 20 px box and draws 2 px in. */
+.mirror-picture[data-well] {
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--kd-ink-primary);
+}
+
 /* The chevron before the icons (Figma "Tray overflow", 834:41003): a
    40 px round tile with the Kitset chevron-up at 20, which opens Hidden
    icons. Open, it is page/raised with a 2 px accent/tile ring (Panel =

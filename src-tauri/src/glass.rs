@@ -26,8 +26,8 @@ use tauri_specta::Event;
 
 #[cfg(windows)]
 pub use win::{
-    ask_dark, choose_style, choose_tone, dock_tone, looked, scene, scene_on, settings, settle_dock,
-    start, tray_begins, widget_looks,
+    ask_dark, choose_style, choose_tone, dock_tone, dock_well, looked, scene, scene_on, settings,
+    settle_dock, start, tray_begins, widget_looks,
 };
 
 /// A glass style, as the pages name it.
@@ -180,7 +180,7 @@ mod win {
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
         Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
-        ToneChoice, desk_guard, fine_size, frost, screen_cells,
+        ToneChoice, Well, desk_guard, fine_size, frost, screen_cells,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
@@ -462,6 +462,23 @@ mod win {
     /// The tone the dock has for itself, once it was looked at.
     pub fn dock_tone() -> Option<Tone> {
         with(|state| state.dock_look.map(|look| look.tone))
+    }
+
+    /// The well another app's tray icon needs on the dock as it looks now,
+    /// when the icon is a glyph in one flat `ink`: none where it can be
+    /// seen on the dock's glass there (`Desk::well_for`), and none before
+    /// the dock was looked at.
+    pub fn dock_well(ink: [u8; 3]) -> Option<Well> {
+        with(|state| {
+            let (Some((desk, _)), Some(look)) = (&state.desk, state.dock_look) else {
+                return None;
+            };
+            let dock = Surface {
+                shows: Shows::Dock(state.docked.clone(), state.tray),
+                area: state.dock_area,
+            };
+            desk.well_for(&dock, look, ink)
+        })
     }
 
     /// The look of each widget, given what it is and where (physical

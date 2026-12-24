@@ -161,7 +161,12 @@ fn give(window: &WebviewWindow, tone: Tone) {
 /// (`None`: the ones it had). Its page and its shadow take its tone. Main
 /// thread.
 pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) {
-    if !crate::glass::settle_dock(app, docked) {
+    let toned = crate::glass::settle_dock(app, docked);
+    // Other apps' tray icons are judged against the dock's glass as it is
+    // now: a new wallpaper, style or guard can change that without the
+    // tone changing.
+    crate::tray_icons::look_changed();
+    if !toned {
         return;
     }
     if let Some(window) = app.get_webview_window(crate::dock::LABEL) {

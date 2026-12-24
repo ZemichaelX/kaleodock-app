@@ -206,6 +206,26 @@ The picture's order, by the orchestrator: Explorer's live picture, else
 Windows' record, else the program's own icon, else the first letter of
 the icon's name in a neutral well. Never a plain glyph.
 
+## An icon that can't be seen on the dock
+
+Many tray icons are a flat glyph in one ink, drawn for Windows' own
+taskbar: on Windows 10 that is dark, so they are light. On a light dock
+they could hardly be seen (CI run 51541323206: Windows' Safely Remove
+Hardware). The core finds a picture's one flat ink
+(`tray_pictures::flat_ink`: nine tenths of what can be seen within a few
+steps of one colour) and asks the dock's glass about it
+(`glass::readable::Desk::well_for`): the ink against the glass as it is
+where the tray is, its fill and guard over what is behind it, at 3:1 as
+for the dock's own glyphs. So it is not light against dark alone: a mid
+grey icon on mid glass is caught too. Under 3:1 the dock draws a neutral
+behind the picture, the dark one (ink/800) under a light glyph and the
+light one (paper/100) under a dark glyph, whichever sets the glyph off
+more. A picture in several colours carries its own contrast and gets
+none. The wells are asked again whenever the dock's look is settled (a
+new wallpaper, tone, style or guard) and told only if one changed. Hidden
+icons draws its own tile behind every icon. In Windows' high contrast the
+dock's ground is Windows' own and no well is drawn.
+
 ## The "Windows taskbar" tile: the net under the mirror
 
 Where the mirror finds no tray it can watch after its tries (half a

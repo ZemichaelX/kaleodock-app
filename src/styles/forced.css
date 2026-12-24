@@ -342,4 +342,13 @@
   .kd-on-logo path {
     fill: var(--hc-ink) !important;
   }
+
+  /* Another app's tray icon keeps its own colours here, and the dock's
+     ground is Windows' own: the well that was measured against the dock's
+     glass says nothing about it, and in the text colour it could hide a
+     light icon on a dark theme. No well. */
+  .mirror-picture[data-well] {
+    padding: 0 !important;
+    background: none !important;
+  }
 }

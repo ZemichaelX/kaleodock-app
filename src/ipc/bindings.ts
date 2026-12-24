@@ -3065,6 +3065,13 @@ export type IconSlot = {
 	index: number,
 };
 
+/**
+ *  The neutral behind a tray icon that can't be seen on the dock: the
+ *  dark one (ink/800) behind a light glyph, the light one (paper/100)
+ *  behind a dark glyph.
+ */
+export type IconWell = "dark" | "light";
+
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
@@ -3901,6 +3908,13 @@ export type MirroredIcon_Deserialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell | null,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -3918,6 +3932,13 @@ export type MirroredIcon_Serialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell,
 };
 
 /**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */

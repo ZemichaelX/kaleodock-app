@@ -35,10 +35,36 @@ function anchorOf(element: Element): PxRect {
 
 const vertical = (element: Element) => getComputedStyle(element).flexDirection === "column";
 
-/** An icon's still picture, or its tooltip's first letter in a well. */
-export function IconPicture({ icon, className }: { icon: MirroredIcon; className: string }) {
+/**
+ * An icon's still picture, or its tooltip's first letter in a well.
+ *
+ * `onDock`: the picture stands on the dock's own glass. A glyph in one ink
+ * that can't be seen there (a light icon made for Windows' dark taskbar,
+ * on a light dock) gets the neutral the core names behind it
+ * (`icon.well`). Hidden icons and the drag ghost draw their own tile
+ * behind every icon, so they pass nothing.
+ */
+export function IconPicture({
+  icon,
+  className,
+  onDock = false,
+}: {
+  icon: MirroredIcon;
+  className: string;
+  onDock?: boolean;
+}) {
+  const well = onDock ? (icon.well ?? undefined) : undefined;
   return icon.picture ? (
-    <img className={className} src={icon.picture} alt="" draggable={false} />
+    <img
+      className={className}
+      src={icon.picture}
+      alt=""
+      draggable={false}
+      data-well={well}
+      // The well is the ink of the tone it names the opposite of: the dark
+      // well is the light tone's ink, the light well the dark tone's.
+      data-tone={well === undefined ? undefined : well === "dark" ? "light" : "dark"}
+    />
   ) : (
     <span className={`${className} mirror-blank`} aria-hidden="true">
       {iconLabel(icon.name).slice(0, 1)}
@@ -116,7 +142,7 @@ function Icon({
         else onMove(event, icon);
       }}
     >
-      <IconPicture icon={icon} className="mirror-picture" />
+      <IconPicture icon={icon} className="mirror-picture" onDock />
     </button>
   );
 }

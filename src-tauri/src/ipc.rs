@@ -624,6 +624,23 @@ pub struct MirroredIcon {
     pub hidden: bool,
     /// In the dock, which has no room for it now: Hidden icons shows it.
     pub behind: bool,
+    /// The neutral the dock draws behind its picture, where the picture is
+    /// a glyph in one ink that can't be seen on the dock's glass as it is
+    /// now (under 3:1): a light icon made for Windows' dark taskbar on a
+    /// light dock, say. Left out where the picture can be seen as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub well: Option<IconWell>,
+}
+
+/// The neutral behind a tray icon that can't be seen on the dock: the
+/// dark one (ink/800) behind a light glyph, the light one (paper/100)
+/// behind a dark glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWell {
+    Dark,
+    Light,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
