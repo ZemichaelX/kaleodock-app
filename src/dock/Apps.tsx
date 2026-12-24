@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
 import { useApps } from "./useApps";
 import { useDrag } from "./useDrag";
+import { onSide } from "./glassLayout";
 import { fitApps } from "./fit";
 import { keysTo, ringUntilLeft, whenPageLeft } from "./keysTo";
 import type { Box } from "./raised";
@@ -289,7 +290,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
   const [room, setRoom] = useState(Infinity);
   /** Other programs' tray icons behind the Hidden icons arrow, by id. */
   const [iconsBehind, setIconsBehind] = useState<readonly number[]>([]);
-  const vertical = edge === "left" || edge === "right";
+  const vertical = onSide(edge);
   const reduced = useReducedMotion();
   useEffect(() => {
     void core.reportMotion(reduced);
@@ -393,11 +394,12 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
 
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
-  // whenever there is room"), then pinned widgets drop from the right, then
-  // the slots shrink to fit what is left, and at their smallest what still
-  // has no room goes behind "More apps" and the Hidden icons arrow (fit.ts):
-  // the arrow, the tray and the clock always stay, with the dots of a sensor
-  // in use, the input language and the bell, smaller if they must be.
+  // whenever there is room"; on a side edge they always are), then pinned
+  // widgets drop from the end, then the slots shrink to fit what is left,
+  // and at their smallest what still has no room goes behind "More apps" and
+  // the Hidden icons arrow (fit.ts): the arrow, the tray and the clock always
+  // stay, with the dots of a sensor in use, the input language and the bell,
+  // smaller if they must be.
   useLayoutEffect(() => {
     const element = list.current;
     const glass = element?.parentElement;
@@ -437,7 +439,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       const icons = tray ? [...tray.querySelectorAll<HTMLElement>("[data-icon-id]")] : [];
       for (const icon of icons) delete icon.dataset.dropped;
       let long = 0;
-      const widgetsNeed = () => (widgets && !vertical ? along(widgets) : 0);
+      const widgetsNeed = () => (widgets ? along(widgets) : 0);
       if (tray) {
         delete tray.dataset.layout;
         tray.style.removeProperty("--tray-fit");

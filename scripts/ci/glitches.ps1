@@ -17,7 +17,8 @@
 #              the tile and staying on it, and straight from one panel to
 #              another;
 #   tiles      in the dark tone with the tray down to its glyphs (as on the
-#              owner's PC), each tile opened with the pointer left on it.
+#              owner's PC), each tile opened with the pointer left on it;
+#   left edge  the dock on the left, 20 crossings of its side.
 # A frame fails when it shows a caption Windows drew on the dock (its title
 # or its close button, matched against the caption Windows draws on this
 # screen for a window of the old shape, or the red close button), a resize
@@ -186,7 +187,7 @@ function Test-OnDock($Shot) {
 
 $script:edgeCursors = [Collections.Generic.Dictionary[string, int]]::new()
 $script:captionPeak = [Collections.Generic.Dictionary[string, double]]::new()
-function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
+function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest, [double]$Floor = 0) {
     $box = @(($script:frame.Left - 8), ($script:frame.Top - 24), ($script:frame.Right + 8), ($script:frame.Bottom))
     $dock = (Get-DockHwnd).ToInt64()
     $peak = 0.0; $best = -1
@@ -210,7 +211,7 @@ function Test-DockFrames([string]$Scenario, $Rec, $Shots, $Rest) {
         # with what is behind, so it matches the reference less than fully:
         # 787ee74's, seen on the runner, matches 0.43. The glass's rim over
         # a light backdrop, the closest thing to it without one, 0.14.
-        if ($look.Score -ge 0.3 -or $red -gt 12) {
+        if ($look.Score -ge (0.3 + $Floor) -or $red -gt 12) {
             Found 'caption' $Scenario "the $($look.What) matches $($look.Score.ToString('0.00')), $red red pixels; region $($s.RegionKinds[0]) $($s.Regions[0].Left),$($s.Regions[0].Top)-$($s.Regions[0].Right),$($s.Regions[0].Bottom)" $Rec $Shots $i $box
         }
     }
@@ -420,6 +421,80 @@ function Watch-Crossing([string]$Scenario, [int]$X) {
         })
 }
 
+# One crossing of a side dock's edge at $Y, from the screen onto the glass
+# and back. Only the dock and the screen beside it are grabbed. Its window
+# is narrow, so a strip of a caption is too, and an icon at its top end
+# could match one by its shape alone: a frame is judged by how much more
+# it matches than the dock at rest ($Floor), and the crossings keep off
+# the icons there (the magnify would move them).
+function Watch-SideCrossing([string]$Scenario, [int]$Y, [bool]$Fast) {
+    $scale = $script:scale
+    $left = (Get-DockEdge) -eq 'left'
+    $out = if ($left) { $script:frame.Right + [int](30 * $scale) } else { $script:frame.Left - [int](30 * $scale) }
+    $in = if ($left) { $script:band.Right - [int](12 * $scale) } else { $script:band.Left + [int](12 * $scale) }
+    $step = [Math]::Sign($in - $out) * $(if ($Fast) { [int](8 * $scale) } else { 1 })
+    Send-PointerTo $out $Y
+    Start-Sleep -Milliseconds 300
+    $from = [Math]::Max(0, $script:frame.Left - [int](48 * $scale))
+    $to = [Math]::Min($script:screenW, $script:frame.Right + [int](48 * $scale))
+    $rec = New-Recorder $from 0 ($to - $from) $script:screenH 600
+    try {
+        $rest = Get-DockLook $rec $rec.Take()
+        $rec.Start()
+        for ($x = $out; ($in - $x) * $step -ge 0; $x += $step) {
+            Send-PointerTo $x $Y
+            if (-not $Fast) { [Threading.Thread]::Sleep(6) }
+        }
+        Start-Sleep -Milliseconds 200
+        for ($x = $in; ($x - $out) * $step -ge 0; $x -= $step) {
+            Send-PointerTo $x $Y
+            if (-not $Fast) { [Threading.Thread]::Sleep(6) }
+        }
+        Start-Sleep -Milliseconds 400
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        Test-DockFrames $Scenario $rec $shots $rest $rest.Score
+        return $rest.Score
+    } finally { $rec.Dispose() }
+}
+
+# The dock going to the opposite edge ("Position" in Settings) while a strip
+# across the middle of the screen is recorded, so both edges are in every
+# frame: it slides off the old edge, and nothing of it shows until it slides
+# in from the new one. An edge is compared with itself without the dock:
+# the new one in the first frame, the old one in the last.
+function Watch-EdgeChange([string]$From, [string]$To) {
+    $scenario = "edge change, $From to $To"
+    $sides = @{ left = 0; top = 1; right = 2; bottom = 3 }
+    $wide = [int](40 * $script:scale)
+    $rec = if ($From -in 'left', 'right') {
+        New-Recorder 0 ([int](($script:screenH - $wide) / 2)) $script:screenW $wide 600
+    } else {
+        New-Recorder ([int](($script:screenW - $wide) / 2)) 0 $wide $script:screenH 600
+    }
+    try {
+        $rec.Start()
+        Start-Sleep -Milliseconds 200
+        Set-DockEdge $To
+        Start-Sleep -Milliseconds 500
+        $shots = $rec.Finish()
+        $script:rates.Add($rec.Rate())
+        $first = $shots[0].Pixels; $last = $shots[$shots.Count - 1].Pixels
+        $depth = [int](200 * $script:scale)
+        $old = [int[]]@($shots | ForEach-Object { [KaleoCi.Watch]::Reach($_.Pixels, $last, $rec.Width, $rec.Height, $sides[$From], $depth) })
+        $now = [int[]]@($shots | ForEach-Object { [KaleoCi.Watch]::Reach($_.Pixels, $first, $rec.Width, $rec.Height, $sides[$To], $depth) })
+        if ($old[0] -eq 0 -or $now[-1] -eq 0) { throw "the dock was not seen on both edges (at first $($old[0]) px on the $From, at last $($now[-1]) px on the $To)" }
+        foreach ($wrong in [KaleoCi.Watch]::EdgeChange($old, $now, 2)) {
+            $at, $what = $wrong -split '\|', 2
+            Found 'edge change' $scenario $what $rec $shots ([int]$at) @(0, 0, $script:screenW, $script:screenH)
+        }
+        $off = @($old | Where-Object { $_ -gt 0 -and $_ -lt $old[0] }).Count
+        $in = @($now | Where-Object { $_ -gt 0 -and $_ -lt $now[-1] }).Count
+        $none = @(0..($old.Count - 1) | Where-Object { $old[$_] -eq 0 -and $now[$_] -eq 0 }).Count
+        Note "- ${scenario}: $($shots.Count) frames, $off sliding off, $none with no dock, $in sliding in"
+    } finally { $rec.Dispose() }
+}
+
 # --- Panels --------------------------------------------------------------
 
 $block = 8
@@ -589,14 +664,16 @@ function Watch-Tile([string]$Scenario, $Tile, [double]$ClosedInk) {
     } finally { $rec.Dispose() }
 }
 
-function Write-Settings([string]$Size, [string[]]$Pins = @()) {
+function Write-Settings([string]$Size, [string[]]$Pins = @(), [string]$Edge = '') {
     $pinned = @($Pins | ForEach-Object {
             @{ name = [IO.Path]::GetFileNameWithoutExtension($_); identity = @{ exe = $_ }; launch = @{ kind = 'exe'; path = $_ } }
         })
     $json = @{
         version = 4; taskbar = @{ mode = 'full' }; dock = @{ size = $Size; reserveSpace = $true }
         apps = @{ pinned = $pinned; importedTaskbarPins = $true }
-    } | ConvertTo-Json -Depth 6
+    }
+    if ($Edge) { $json.dock.edge = $Edge }
+    $json = $json | ConvertTo-Json -Depth 6
     New-Item -ItemType Directory -Force -Path $script:DataDir | Out-Null
     Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $json -Encoding utf8NoBOM
 }
@@ -1088,6 +1165,48 @@ try {
             $script:band = Get-DockWindowRect
         }
     } catch { Stopped 'surface corners' $_ }
+
+    # 8. The dock on the left edge: the same crossings of its side. The
+    # recorded build knows no other edge.
+    if ($Expect -eq 'clean') {
+        try {
+            Note ''
+            Note "### $Name, hover on the left edge"
+            Stop-Dock (Join-Path $BenchDir 'kaleo-dock-bench.exe') $run.Process
+            Write-Settings 'm' @('cmd', 'notepad', 'taskmgr', 'winver', 'charmap' | ForEach-Object { Join-Path $env:SystemRoot "System32\$_.exe" }) 'left'
+            $run = Start-Watched
+            if ((Get-DockEdge) -ne 'left') { throw "the dock is on the '$(Get-DockEdge)' edge" }
+            $script:frame = Get-DockWindowFrame
+            $script:band = Get-DockWindowRect
+            $script:captions = @([KaleoCi.Watch]::PaintCaptions([int]($screenW / 2), [int](40 * $scale), $frame.Right - $frame.Left, $frame.Bottom - $frame.Top, 'Kaleo Dock'))
+            if (-not $script:captions.Count) { throw 'Windows did not paint a reference caption' }
+            $last = Get-DockButton '^charmap'
+            $battery = Get-DockButton '^Battery '
+            $clock = Get-DockButton '^\d{1,2}:\d{2}, '
+            $ys = @($last.Y, [int](($last.Y + $battery.Y) / 2), $battery.Y, $clock.Y)
+            $most = 0.0
+            for ($n = 0; $n -lt 20; $n++) {
+                $score = Watch-SideCrossing "hover, left edge $(if ($n % 2) { 'fast' } else { 'slow' })" $ys[$n % $ys.Count] (($n % 2) -eq 1)
+                $most = [Math]::Max($most, $score)
+            }
+            Note "- the dock at rest on the left edge matches a caption by at most $($most.ToString('0.00')); frames are judged from there"
+        } catch { Stopped 'hover, left edge' $_ }
+
+        # 9. The dock going from edge to edge while it runs.
+        try {
+            Note ''
+            Note "### $Name, from edge to edge"
+            Move-Pointer 5 5
+            Start-Sleep -Milliseconds 500
+            foreach ($pair in @('left', 'right'), @('top', 'bottom')) {
+                if ((Get-DockEdge) -ne $pair[0]) { Set-DockEdge $pair[0]; Start-Sleep -Milliseconds 500 }
+                for ($n = 0; $n -lt 3; $n++) {
+                    Watch-EdgeChange $pair[0] $pair[1]
+                    Watch-EdgeChange $pair[1] $pair[0]
+                }
+            }
+        } catch { Stopped 'edge change' $_ }
+    }
     }
 } catch {
     Note "watcher stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"
@@ -1119,6 +1238,7 @@ $groups = [ordered]@{
     '4. open tile with no glyph' = { $_.Kind -eq 'tile glyph' }
     'open tile not in the open look (ring, ink glyph)' = { $_.Kind -eq 'tile look' }
     '5. pale bar at the top corners (KD-007)' = { $_.Kind -eq 'corner' }
+    '6. the dock on the wrong edge while it moves' = { $_.Kind -eq 'edge change' }
     'other' = { $_.Kind -eq 'watcher stopped' -or ($_.Kind -eq 'resize cursor' -and $_.Scenario -notlike 'hover*') }
 }
 $seen = @{}
@@ -1151,7 +1271,9 @@ if ($Expect -eq 'caught') {
     if ($seen[$two] -eq 0) { Write-Host "::warning::$Name`: the runner did not bring the caption back on switching or minimising" }
     $look = 'open tile not in the open look (ring, ink glyph)'
     $corners = '5. pale bar at the top corners (KD-007)'
-    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
+    # 787ee74 knows no edge but the bottom.
+    $edges = '6. the dock on the wrong edge while it moves'
+    $missed = @($groups.Keys | Where-Object { $_ -ne 'other' -and $_ -ne $edges -and $_ -ne $two -and $_ -ne $look -and $_ -ne $corners -and $seen[$_] -eq 0 })
     if ($missed.Count -or $seen['other']) {
         Write-Host "::error::the watcher did not see on $Name`: $($missed -join '; ')$(if ($seen['other']) { ' (and it stopped early)' })"
         exit 1

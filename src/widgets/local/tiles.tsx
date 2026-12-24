@@ -5,6 +5,7 @@ import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
+import { useFigure } from "../../dock/side";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
@@ -98,10 +99,11 @@ export interface TileProps {
 
 /** A tile's icon, figure and words, in the dock sheet's styles (dock/DockWidgets.css). */
 function Shown({ icon, figure, words }: { icon?: GlyphName; figure: string; words?: string | undefined }) {
+  const text = useFigure(figure);
   return (
     <>
       {icon ? <Glyph name={icon} size={20} /> : null}
-      <span className="dock-w-figure">{figure}</span>
+      <span className="dock-w-figure">{text}</span>
       {words ? <span className="dock-w-label">{words}</span> : null}
     </>
   );

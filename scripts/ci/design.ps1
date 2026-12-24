@@ -18,8 +18,10 @@
 # Hidden icons flyout holding a test app's tray icon, at both scales over
 # both wallpapers; Start search (empty, typing, keyboard selection, several
 # windows, no results, a calculation) likewise; Kaleo's Alt+Tab switcher
-# (default, filtering, no match) likewise; more apps than fit at 150%; and
-# the desktop widgets.
+# (default, filtering, no match) likewise; more apps than fit at 150%; the
+# desktop widgets; and the dock on the top, left and right edges with what
+# opens from it, at both scales over both wallpapers, then moved round
+# every edge while it runs.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -168,8 +170,16 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
     Assert-CardDrawn $p $Name
+    # Out to the dock it opened from, whichever edge that is on.
     $d = Get-DockWindowRect
-    Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+    $left, $top, $right, $bottom = ($p.Left - 32), ($p.Top - 24), ($p.Right + 32), ($p.Bottom + 24)
+    switch (Get-DockEdge) {
+        'top' { $top = $d.Top }
+        'left' { $left = $d.Left }
+        'right' { $right = $d.Right }
+        default { $bottom = $d.Bottom }
+    }
+    Save-Region $left $top $right $bottom "$script:prefix-$Name"
 }
 
 # One grabbed frame (KaleoCi.Frames: 4 bytes a pixel, B G R unused, top
@@ -3139,12 +3149,11 @@ function Test-Switcher {
 # without room are behind a "More apps" button at the end of the list, and
 # the tray and the clock are whole and inside the glass. 60 pins fill the
 # long edges (their slots used to stop shrinking at half size, and the
-# clock went off the end); on a side of a 1080 px screen 16 do. The side
-# edges join $edges with the dock.edge setting.
+# clock went off the end); on a side of a 1080 px screen 16 do.
 function Test-MoreApps {
     $file = Join-Path $script:DataDir 'settings.json'
     $was = Get-Content $file -Raw
-    $edges = [ordered]@{ bottom = 60 }
+    $edges = [ordered]@{ bottom = 60; left = 16; right = 16 }
     try {
         Set-Tone 'light'
         Set-DisplayScale 150
@@ -3161,6 +3170,7 @@ function Test-MoreApps {
             $settings = $was | ConvertFrom-Json
             $settings.apps | Add-Member -NotePropertyName pinned -NotePropertyValue $pins -Force
             $settings.apps | Add-Member -NotePropertyName importedTaskbarPins -NotePropertyValue $true -Force
+            $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue $edge -Force
             Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
             $at = Get-LogLength
             $run = Start-Dock $dock
@@ -3225,6 +3235,182 @@ function Test-MoreApps {
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Set-DisplayScale 100
     }
+}
+
+# The dock on the top, left and right edges (Figma 475:28474), from the
+# bench build's tray sample, with a Focus ring, the weather and CPU docked:
+# at rest, then with its previews, the app's menu, a tooltip, search and
+# the clock's panel open. Each opens toward the screen, the flyout gap off
+# the glass and 8 px inside the screen; windows keep clear of the dock on
+# its new edge; and quitting brings the taskbar back.
+function Assert-OpensFrom([string]$Edge, [IntPtr]$Hwnd, $Glass, [double]$Scale, [string]$What) {
+    $r = Get-WindowRect $Hwnd
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    $gap = Get-FlyoutGap $Scale
+    $away = Get-GapToGlass $Edge $Glass $r
+    Assert ([math]::Abs($away - $gap) -le 1) "$script:prefix $What opens $gap px off the glass ($away px; $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom))"
+    $side = [int][math]::Round(8 * $Scale) - 1
+    Assert ($r.Left -ge $screen.Left + $side -and $r.Top -ge $screen.Top + $side -and $r.Right -le $screen.Right - $side -and $r.Bottom -le $screen.Bottom - $side) "$script:prefix $What is all on the screen"
+}
+
+# Where windows may go beside the dock, against the glass's inner side.
+function Assert-KeptClear([string]$Edge, $Glass) {
+    $side = switch ($Edge) { 'bottom' { 'Bottom', 'Top' } 'top' { 'Top', 'Bottom' } 'left' { 'Left', 'Right' } 'right' { 'Right', 'Left' } }
+    $script:keptAt = $null
+    try {
+        Wait-Until -TimeoutMs 4000 -What 'the work area' -Condition {
+            $script:keptAt = (Get-WorkArea).($side[0])
+            [math]::Abs($script:keptAt - $Glass.($side[1])) -le 1
+        } | Out-Null
+    } catch { }
+    Assert ([math]::Abs($script:keptAt - $Glass.($side[1])) -le 1) "$script:prefix windows keep clear of the dock on the $Edge edge (work area $($side[0]) $script:keptAt, glass $($side[1]) $($Glass.($side[1])))"
+}
+
+function Test-DockEdges {
+    if (-not $BenchDir) { Write-Host '== Dock on other edges: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    try {
+        $settings = $was | ConvertFrom-Json
+        $settings.widgets = [pscustomobject]@{
+            items = @(
+                [pscustomobject]@{ id = 1; kind = 'focus'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'weather'; size = 'S'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'cpu'; size = 'S'; x = 384; y = 24 }
+            )
+            dock = @(1, 2, 3)
+        }
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                foreach ($edge in 'top', 'left', 'right') {
+                    $script:prefix = "$percent-$tone-edge-$edge"
+                    Write-Host "== Dock on the $edge edge at $percent%, $tone"
+                    Set-DockEdge $edge
+                    Save-DockOnEdge $bench $edge $percent
+                }
+            }
+        }
+        Set-Tone 'light'
+        Set-DisplayScale 100
+        Set-DockEdge 'bottom'
+        Test-EdgeChange $bench
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
+function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
+    $scale = $Percent / 100
+    $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+    $at = Get-LogLength
+    $run = Start-Dock $Exe 'renderer-limit'
+    Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+    $notepads = @()
+    try {
+        $dpi = [int]($Percent * 96 / 100)
+        Wait-Until -TimeoutMs 15000 -What "display scale $Percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+        Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        $notepads = @((Start-Process notepad -PassThru), (Start-Process notepad -PassThru))
+        [void](Wait-Button '^Notepad, 2 windows')
+        [void](Wait-Button '^Focus ')
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 800
+        Assert ((Get-DockEdge) -eq $Edge) "$script:prefix the dock starts on the $Edge edge ($(Get-DockEdge))"
+        Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar is hidden"
+        $glass = Get-DockWindowRect
+        $screen = Get-MonitorRect (Get-DockHwnd)
+        $deep = if ($Edge -eq 'top') { $glass.Bottom - $glass.Top } else { $glass.Right - $glass.Left }
+        Assert ([math]::Abs($deep - [math]::Round(62 * $scale)) -le 1) "$script:prefix the glass is 62 px deep ($deep px)"
+        $off = switch ($Edge) { 'top' { $glass.Top - $screen.Top } 'left' { $glass.Left - $screen.Left } 'right' { $screen.Right - $glass.Right } }
+        Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px)"
+        Assert-KeptClear $Edge $glass
+        Save-Region ($glass.Left - 24) ($glass.Top - 24) ($glass.Right + 24) ($glass.Bottom + 24) "$script:prefix-a-rest"
+
+        $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 4000 -What 'previews' -Condition { $p = Get-PreviewHwnd; $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p) } | Out-Null
+        Start-Sleep -Milliseconds 500
+        Assert-OpensFrom $Edge (Get-PreviewHwnd) $glass $scale 'the previews'
+        Save-Popup (Get-PreviewHwnd) 'b-previews'
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 700
+
+        $c = Get-Centre (Wait-Button '^Notepad, ')
+        [void](Open-ContextMenu $c.X $c.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-OpensFrom $Edge (Get-MenuWindow) $glass $scale "the app's menu"
+        Save-Popup (Get-MenuWindow) 'c-app-menu'
+        Send-Keys ([byte[]](0x1B))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+
+        $c = Get-Centre (Wait-Button '^Start$')
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 4000 -What 'the Start tooltip' -Condition { Test-FlyoutShown } | Out-Null
+        Start-Sleep -Milliseconds 300
+        Assert-OpensFrom $Edge (Get-FlyoutHwnd) $glass $scale 'the tooltip'
+        Save-Popup (Get-FlyoutHwnd) 'd-tooltip'
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+
+        try {
+            Open-Search "the $Edge edge"
+            Start-Sleep -Milliseconds 400
+            Assert-OpensFrom $Edge (Get-SearchHwnd) $glass $scale 'search'
+            Save-Search 'e-search'
+        } finally { Close-Search }
+        Start-Sleep -Milliseconds 400
+
+        $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}, ')
+        $since = Get-LogLength
+        Send-Click $c.X $c.Y
+        Wait-Until -TimeoutMs 5000 -What 'the clock panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+        Assert-OpensFrom $Edge (Get-PanelHwnd) $glass $scale "the clock's panel"
+        Save-Popup (Get-PanelHwnd) 'f-clock'
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+        (Read-LogSince $at) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+        Move-Pointer 0 0
+        Stop-Dock $Exe $run.Process
+    }
+    Wait-Until -TimeoutMs 5000 -What 'the taskbar back after a quit' -Condition { Test-TaskbarVisible } | Out-Null
+}
+
+# Moved while it runs, round every edge and back: the glass and the space
+# windows keep clear arrive together, and the old edge gives its space back.
+function Test-EdgeChange([string]$Exe) {
+    $script:prefix = 'edge-change'
+    Write-Host '== The dock moved to each edge while it runs'
+    $run = Start-Dock $Exe 'renderer-limit'
+    try {
+        [void](Wait-Button '^Start$')
+        $full = Get-MonitorRect (Get-DockHwnd)
+        foreach ($edge in 'left', 'top', 'right', 'bottom') {
+            Set-DockEdge $edge
+            Start-Sleep -Milliseconds 400
+            Assert-KeptClear $edge (Get-DockWindowRect)
+            $area = Get-WorkArea
+            $taken = @('Left', 'Top', 'Right', 'Bottom' | Where-Object { $area.$_ -ne $full.$_ })
+            Assert ($taken.Count -eq 1) "$script:prefix only the $edge edge keeps space for the dock (kept: $($taken -join ', '))"
+            Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar stays hidden on the $edge edge"
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally { Stop-Dock $Exe $run.Process }
+    Start-Sleep -Seconds 1
+    Assert (Test-TaskbarVisible) "$script:prefix the taskbar is back after a quit"
 }
 
 # --- Shots -----------------------------------------------------------------
@@ -3452,6 +3638,8 @@ try {
     Test-Widgets
     Save-Looks
     Test-License
+    Save-Looks
+    Test-DockEdges
     Save-Looks
     Test-LiveScale
     Save-Looks
