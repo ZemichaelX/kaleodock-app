@@ -116,7 +116,7 @@ pub fn start(app: &AppHandle, scene: Scene) {
     if scene == Scene::Desktop {
         show::left_over();
     } else {
-        show::scene(scene);
+        show::still_on(scene);
     }
     let turns = run()
         .as_ref()

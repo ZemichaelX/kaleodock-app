@@ -96,6 +96,15 @@ pub fn work_area_for(hwnd: HWND) -> Option<Rect> {
     bounds_of(monitor).map(|(_, work)| work)
 }
 
+/// The bounds of the monitor a window is on, in physical pixels.
+#[must_use]
+pub fn bounds_for(hwnd: HWND) -> Option<Rect> {
+    // SAFETY: any handle is accepted; with DEFAULTTONEAREST a monitor is
+    // always returned.
+    let monitor = unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) };
+    bounds_of(monitor).map(|(bounds, _)| bounds)
+}
+
 fn bounds_of(monitor: HMONITOR) -> Option<(Rect, Rect)> {
     let mut info = MONITORINFO {
         cbSize: u32::try_from(size_of::<MONITORINFO>()).ok()?,

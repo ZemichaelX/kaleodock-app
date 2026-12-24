@@ -1816,7 +1816,8 @@ function Test-Widgets {
             )
         }
         # Weather: New York (the run's time zone) from MET Norway, live; on
-        # light 100% M's city search finds Nairobi, and M then shows it.
+        # light 100% M's city search finds Nairobi, and M then shows it. So
+        # do S and L, which have no city of their own.
         [pscustomobject]@{
             Shot = 'k-weather'
             Names = @('Weather widget')
@@ -2429,7 +2430,7 @@ $Do
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
                             # Live from MET Norway. Light 100% then moves M
-                            # to Nairobi, which M keeps for the shots after.
+                            # to Nairobi, and S and L go with it.
                             Wait-Until -TimeoutMs 30000 -What 'MET Norway read in all three' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
                                 (& $named 'Weather: MET Norway').Count -eq 1 -and @($texts | Where-Object { $_ -match ('^-?\d+' + [char]0x00B0 + '$') }).Count -ge 10
@@ -2451,7 +2452,7 @@ $Do
                                 $pick = & $named 'Nairobi, Kenya' | Select-Object -First 1
                                 $box = $pick.Current.BoundingRectangle
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
-                                Wait-Until -TimeoutMs 30000 -What 'M showing Nairobi' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 1 } | Out-Null
+                                Wait-Until -TimeoutMs 30000 -What 'Nairobi in all three' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 3 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 600
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-nairobi"
@@ -2528,7 +2529,7 @@ $Do
                                 (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widgets' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $_" }
                                 throw
                             }
-                            $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'No battery')))
+                            $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'This PC has no battery.')))
                             Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }

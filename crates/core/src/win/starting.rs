@@ -222,12 +222,13 @@ impl Window {
     /// Makes and shows it. `None` where a full-screen app is in front: it
     /// stays out of its way.
     fn show(first: bool) -> windows::core::Result<Option<Self>> {
-        if cover::shell_sees_fullscreen() {
+        // SAFETY: this thread only: windows and screens are measured, and its
+        // own window is placed, in real pixels.
+        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        if cover::fullscreen_in_front() {
             info!("starting: slow, and a full-screen app is in front; nothing is shown");
             return Ok(None);
         }
-        // SAFETY: this thread only: its window is placed in real pixels.
-        unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         // SAFETY: no arguments; the module handle of our own exe.
         let instance = unsafe { GetModuleHandleW(None) }?;
         let class_name = w!("KaleoDockStarting");
