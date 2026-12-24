@@ -34,11 +34,11 @@ use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip}
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings, SettingsStore};
 use kaleo_core::shadow::ShadowSpec;
-use kaleo_core::taskbar::TaskbarState;
+use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
 use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
-use kaleo_core::win::rehide::RehideHook;
+use kaleo_core::win::rehide::{self, RehideHook};
 use kaleo_core::win::shadow::ShadowWindow;
 use kaleo_core::win::shell_window::{self, APPBAR_CALLBACK, ShellEvent};
 use kaleo_core::win::{shell_calls, startup, theme, watch, watchdog};
@@ -234,6 +234,9 @@ struct DockController {
     hide_sent: Option<Instant>,
     placements: u32,
     placement_window_start: Instant,
+    /// Until then the dock's own change is settling: the shell's "position
+    /// changed" that answer it aren't counted against a fight.
+    placements_settle_until: Option<Instant>,
     raised: Raised,
     /// The clip last given to the window, so an unchanged shape isn't set
     /// again.
@@ -565,6 +568,7 @@ pub fn start(
         hide_sent: None,
         placements: 0,
         placement_window_start: Instant::now(),
+        placements_settle_until: None,
         raised: Raised::default(),
         clipped: None,
         autohide: AutoHide::new(settings.hide),
@@ -859,6 +863,7 @@ impl DockController {
                 }
             }
             ShellEvent::DisplayChanged => {
+                self.own_change();
                 self.place();
                 // A screen that is back gets its own wallpaper.
                 crate::wallpapers::screens_changed();
@@ -996,7 +1001,27 @@ impl DockController {
         }
     }
 
+    /// The dock changes the screen's layout itself (its edge, its size or
+    /// band, or Windows' display scale): for [`ShowRate::SETTLE`] Windows'
+    /// answers are no fight. It shows its taskbar again many times as it
+    /// lays the screen out (each is still hidden at once), and each show
+    /// and hide moves every band; counted, they paused the hiding for 30 s
+    /// and the placing for 10 (Design shots, edge change and live scale).
+    fn own_change(&mut self) {
+        let now = Instant::now();
+        rehide::settling();
+        self.placements = 0;
+        self.placement_window_start = now;
+        self.placements_settle_until = Some(now + ShowRate::SETTLE);
+    }
+
     fn within_placement_budget(&mut self) -> bool {
+        if self
+            .placements_settle_until
+            .is_some_and(|until| Instant::now() < until)
+        {
+            return true;
+        }
         if self.placement_window_start.elapsed() > PLACEMENT_WINDOW {
             self.placement_window_start = Instant::now();
             self.placements = 0;
@@ -1172,6 +1197,7 @@ impl DockController {
         // A hidden dock comes straight to its new place as it slides back.
         let gap_only = settings.size == self.settings.size && !self.autohide.hidden();
         info!(?settings, "dock settings changed");
+        self.own_change();
         let edge_changed = settings.edge != self.settings.edge;
         self.settings = settings;
         self.auto_hide(Event::ModeChanged(settings.hide));
@@ -1710,6 +1736,7 @@ impl DockController {
     /// The glass is off the old edge: the window goes to `to`, showing
     /// nothing until the page has drawn the glass away past it.
     fn move_to_edge(&mut self, to: Edge) {
+        self.own_change();
         self.edge = to;
         self.slide_count += 1;
         let token = self.slide_count;

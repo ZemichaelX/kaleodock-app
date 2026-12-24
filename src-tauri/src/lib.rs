@@ -147,18 +147,11 @@ const EXIT_STEPS_AT_MOST: std::time::Duration = std::time::Duration::from_secs(1
 #[cfg(windows)]
 const EXIT_STALLED: u32 = 3;
 
-/// How long a quit waits for the user's own wallpaper to come back from a
-/// Scene's. Nothing is waited for when no Scene changed it.
-#[cfg(windows)]
-const WALLPAPER_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// Every quit goes through here.
 ///
-/// Do Not Disturb's exit rule runs first (Kaleo's own change put back, a
-/// switch by hand kept), on a thread of its own that waits at most 2 s for
-/// Windows, so the window keeps answering meanwhile and a slow
-/// Windows can't hold up the exit; the helper finishes the put-back on its
-/// own if Windows takes longer. Then the exit begins.
+/// The Windows taskbar comes back first on every way out: the exit's steps
+/// hand it back, and only then put back Do not disturb and a Scene's
+/// wallpaper, side by side and for at most 2 s (`app::put_back_the_rest`).
 ///
 /// A quit always ends the app, through its usual steps
 /// (`app::exit_steps`). The event loop runs them when it ends. It can be
@@ -177,8 +170,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
         let spawned = std::thread::Builder::new()
             .name("quit".into())
             .spawn(move || {
-                quiet::restore("quit");
-                wallpapers::put_back(WALLPAPER_WAIT);
+                wallpapers::ending();
                 local::sleep::settle();
                 local::clips::end();
                 let asked = std::time::Instant::now();

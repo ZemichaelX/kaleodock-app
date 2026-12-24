@@ -471,6 +471,17 @@ body:has(.kd-set) {
   gap: 10px;
 }
 
+/* "Release this PC?", where its button was. */
+.kd-set-release {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-set-release > .kd-set-actions {
+  margin-top: 8px;
+}
+
 .kd-set-chip {
   display: inline-flex;
   align-items: center;
