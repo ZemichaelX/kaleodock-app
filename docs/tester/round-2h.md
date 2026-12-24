@@ -15,7 +15,7 @@
 | [51620077045](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51620077045) | The owner's build, `next` a7edc704 | **59 of 60.** Install 6 ended after 1.3 s with 0xC0000005 and no program | **Crashed 2 of 2:** clean PC after 0.5 s, over a running dock after 2.2 s. Windows names System.dll, offset 0x1621 |
 | [51620093242](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51620093242) | [#326](https://github.com/ZemichaelX/kaleodock-app/pull/326) e1823b6f | **60 of 60** | **Worked 2 of 2,** exit code 0 |
 
-So yes: the old installer crashes and the mended one doesn't. The first run is red, as it should be. About 1 in 60 buyers of the present installer would see nothing happen.
+So yes: the old installer crashes and the mended one doesn't. The first run is red, as it should be. If that one run is typical, about 1 in 60 buyers of the present installer would see nothing happen.
 
 **Bugs**
 
