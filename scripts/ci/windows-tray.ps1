@@ -85,11 +85,27 @@ public static class TileInput {
 '@
 
 $failures = [System.Collections.Generic.List[string]]::new()
+# A case that could not be judged here is no pass: it says NOT JUDGED in
+# place of PASS, and the last line counts those and names them, so a green
+# job in which a case tested nothing can't be read as that case passing.
+$passed = [System.Collections.Generic.List[string]]::new()
+$unjudged = [System.Collections.Generic.List[string]]::new()
+function Skip-Case([string]$Why) {
+    Write-Host "  NOT JUDGED: $Why"
+    $script:judgedNothing = $true
+}
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
+    $script:judgedNothing = $false
     try {
         & $Body
-        Write-Host "PASS $Name"
+        if ($script:judgedNothing) {
+            $unjudged.Add($Name)
+            Write-Host "NOT JUDGED $Name"
+        } else {
+            $passed.Add($Name)
+            Write-Host "PASS $Name"
+        }
     } catch {
         $failures.Add("$Name : $_")
         Write-Host "::error::FAIL $Name : $_"
@@ -250,17 +266,37 @@ function Start-TileDock {
 # where that could not be done from here; the case then judges nothing.
 function Set-KeyboardOnTile {
     $focused = { try { [Windows.Automation.AutomationElement]::FocusedElement.Current.Name } catch { '' } }
+    $way = [System.Collections.Generic.List[string]]::new()
     [KaleoCi.TileInput]::Keys(@(0x5B, 0x54)) # Win+T
     try {
         Wait-Until -TimeoutMs 5000 -What 'the dock with the keyboard after Win+T' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
-        $script:tile.SetFocus()
-        Wait-Until -TimeoutMs 3000 -What 'the keyboard on the tile' -Condition { (& $focused) -like "$TileName*" } | Out-Null
+        # Tab, as a person presses it, until the tile has the keyboard. The
+        # tray is at the dock's end: back from the first item is shorter.
+        foreach ($keys in @(@(0x10, 0x09), @(0x09))) {
+            for ($press = 0; $press -lt 40 -and (& $focused) -notlike "$TileName*"; $press++) {
+                [KaleoCi.TileInput]::Keys([byte[]]$keys)
+                Start-Sleep -Milliseconds 120
+                $way.Add((& $focused))
+                if ([KaleoCi.Native]::GetForegroundWindow() -ne (Get-DockHwnd)) { break }
+            }
+            if ((& $focused) -like "$TileName*") { break }
+            # The keyboard left the dock on the way: once more from Win+T, the other way round.
+            [KaleoCi.TileInput]::Keys(@(0x5B, 0x54))
+            Start-Sleep -Milliseconds 500
+        }
+        if ((& $focused) -notlike "$TileName*") { throw 'Tab never reached the tile' }
     } catch {
-        Write-Host "  NOT JUDGED: the check could not put the keyboard on the tile ($($_.Exception.Message); focus is on '$(& $focused)')"
+        Skip-Case "the check could not put the keyboard on the tile ($($_.Exception.Message); focus is on '$(& $focused)'; the way: $(($way | Select-Object -Last 12) -join ' > '))"
         return $false
     }
-    Write-Host "  the keyboard is on '$(& $focused)'"
+    Write-Host "  the keyboard is on '$(& $focused)' after $($way.Count) press(es) of Tab"
     return $true
+}
+
+function Find-TaskbarMenu {
+    # Windows' own menus are windows of this class.
+    $menu = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
+    return ($menu -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($menu))
 }
 
 # What the dock logged of the tile since $Since, for a case that failed.
@@ -310,7 +346,7 @@ Record 'A tap on the tile brings the taskbar up' {
         $x, $y = Get-Middle $script:tile
         $sent = [KaleoCi.TileInput]::TouchTap($x, $y)
         if ($sent) {
-            Write-Host "  NOT JUDGED: this machine takes no injected touch ($sent)"
+            Skip-Case "this machine takes no injected touch ($sent)"
         } else {
             $timer = [Diagnostics.Stopwatch]::StartNew()
             Wait-Until -TimeoutMs 2000 -What 'the taskbar up after a tap' -Condition { Test-TaskbarUp } | Out-Null
@@ -398,6 +434,104 @@ Record 'A quit while Enter holds the taskbar up gives it back, with the keyboard
     } finally { if (-not $quit) { Stop-Dock $bench $run.Process } }
 }
 
+# Tester round 1Y, from reading: with the mouse resting on the tile while
+# Enter holds the taskbar up, nothing looked when to let go, so the
+# taskbar and Esc stayed held after the person had moved on by keyboard.
+# The keyboard's hold goes when the keyboard leaves the taskbar, whatever
+# the mouse does.
+Record 'Enter with the mouse resting on the tile: the taskbar goes once the keyboard has left it' {
+    $at = Get-LogLength
+    $run = Start-TileDock
+    try {
+        $x, $y = Get-Middle $script:tile
+        Send-PointerTo $x $y
+        Wait-Until -TimeoutMs 2000 -What 'the taskbar up under the mouse' -Condition { Test-TaskbarUp } | Out-Null
+        if (Set-KeyboardOnTile) {
+            [KaleoCi.TileInput]::Key(0x0D) # Enter
+            Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
+            Start-Sleep -Seconds 4
+            Assert (Test-TaskbarUp) 'the taskbar should stay up while it has the keyboard'
+            # On by keyboard: Win+T gives the dock the keyboard. The mouse
+            # has not moved, and is on the tile and on the taskbar.
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            [KaleoCi.TileInput]::Keys(@(0x5B, 0x54))
+            Wait-Until -TimeoutMs 4000 -What 'the taskbar hidden once the keyboard left it, with the mouse still on the tile' -Condition { -not (Test-TaskbarUp) } | Out-Null
+            Write-Host "  the taskbar went $($timer.ElapsedMilliseconds) ms after the keyboard left it"
+            Start-Sleep -Seconds 2
+            Assert (-not (Test-TaskbarUp)) 'the taskbar should stay hidden: the mouse has not moved'
+            # Esc went with the hold: a press now is not the tile's.
+            $escapes = [regex]::Matches((Read-LogSince $at), 'windows taskbar tile: Esc').Count
+            [KaleoCi.TileInput]::Key(0x1B)
+            Start-Sleep -Milliseconds 500
+            Assert ([regex]::Matches((Read-LogSince $at), 'windows taskbar tile: Esc').Count -eq $escapes) 'Esc should no longer be held by the tile'
+        }
+    } catch {
+        Write-TileLog $at
+        throw
+    } finally {
+        Send-PointerTo ($screenW / 2) ($screenH / 3)
+        Stop-Dock $bench $run.Process
+    }
+}
+
+# And while Enter holds it, Esc with a menu of the taskbar open closes that
+# menu first, as everywhere in Windows; only the next Esc leaves the
+# taskbar.
+Record 'Esc with a menu of the taskbar open closes the menu first, the next Esc leaves the taskbar' {
+    $at = Get-LogLength
+    $run = Start-TileDock
+    try {
+        if (Set-KeyboardOnTile) {
+            [KaleoCi.TileInput]::Key(0x0D) # Enter
+            Wait-Until -TimeoutMs 2000 -What 'the taskbar up after Enter' -Condition { Test-TaskbarUp } | Out-Null
+            Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
+            # The taskbar's own menu, by a right click on an empty part of it.
+            $bar = Get-TaskbarRect
+            $menuX = $bar.Left + [int](($bar.Right - $bar.Left) * 0.6)
+            $menuY = [int](($bar.Top + $bar.Bottom) / 2)
+            Send-PointerTo $menuX $menuY
+            Start-Sleep -Milliseconds 300
+            [KaleoCi.Native]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+            [KaleoCi.Native]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+            $menu = $true
+            try { Wait-Until -TimeoutMs 3000 -What 'a menu of the taskbar' -Condition { Find-TaskbarMenu } | Out-Null } catch { $menu = $false }
+            if (-not $menu) {
+                Skip-Case 'a right click on the taskbar opened no menu of Windows'' own kind on this Windows'
+            } else {
+                # Past a look of the dock (200 ms), and before one: both ways the menu gets it.
+                Start-Sleep -Milliseconds 600
+                [KaleoCi.TileInput]::Key(0x1B)
+                Wait-Until -TimeoutMs 2000 -What 'the menu closed by Esc' -Condition { -not (Find-TaskbarMenu) } | Out-Null
+                Start-Sleep -Milliseconds 800
+                Assert (Test-TaskbarUp) 'the taskbar should still be up after the Esc that closed its menu'
+                Assert ((Read-LogSince $at) -notmatch 'windows taskbar tile: Esc, the keyboard goes back to the dock') 'that Esc should not have left the taskbar'
+                # A second menu, and Esc at once, before the dock has looked.
+                [KaleoCi.Native]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+                [KaleoCi.Native]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+                Wait-Until -TimeoutMs 3000 -What 'a second menu of the taskbar' -Condition { Find-TaskbarMenu } | Out-Null
+                [KaleoCi.TileInput]::Key(0x1B)
+                Wait-Until -TimeoutMs 2000 -What 'the second menu closed by Esc' -Condition { -not (Find-TaskbarMenu) } | Out-Null
+                Start-Sleep -Milliseconds 800
+                Assert (Test-TaskbarUp) 'the taskbar should still be up after the Esc that closed its second menu'
+                # No menu now: this Esc is the tile's.
+                Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar again' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
+                Start-Sleep -Milliseconds 400
+                [KaleoCi.TileInput]::Key(0x1B)
+                Wait-Until -TimeoutMs 2000 -What 'the taskbar hidden after the next Esc' -Condition { -not (Test-TaskbarUp) } | Out-Null
+                Wait-Until -TimeoutMs 2000 -What 'the keyboard back in the dock' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-DockHwnd) } | Out-Null
+            }
+        }
+    } catch {
+        Write-TileLog $at
+        throw
+    } finally {
+        Send-PointerTo ($screenW / 2) ($screenH / 3)
+        Stop-Dock $bench $run.Process
+    }
+}
+
 Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -Wait
+$summary = "Windows taskbar tile: $($passed.Count) case(s) passed, $($failures.Count) failed, $($unjudged.Count) judged nothing"
+if ($unjudged.Count) { $summary += " ($($unjudged -join '; '))" }
+Write-Host $summary
 if ($failures.Count) { throw "$($failures.Count) failed:`n$($failures -join "`n")" }
-Write-Host 'All Windows taskbar tile cases passed.'
