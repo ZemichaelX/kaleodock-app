@@ -403,6 +403,25 @@ describe("F6 on the Island", () => {
     expect(readFileSync("src/island/Island.css", "utf8")).toMatch(/\.island\[data-keys\]:focus \.island-ring \{\s+display: block;/);
   });
 
+  it("loses the ring with the keyboard: a click in another app", async () => {
+    const fake = core();
+    render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);
+    await settle();
+    fake.keysHere();
+    expect(group().dataset.keys).toBe("");
+    const inFront = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    act(() => {
+      group().blur();
+      vi.advanceTimersByTime(1);
+    });
+    fake.clickElsewhere();
+    inFront.mockRestore();
+    expect(group().dataset.keys).toBeUndefined();
+    expect(level()).toBe("compact");
+    // The keyboard is where the click put it: nothing takes it back.
+    expect(fake.controls.keys.giveBack).not.toHaveBeenCalled();
+  });
+
   it("opens the panel with Enter, and F6 goes on from the panel too", async () => {
     const fake = core();
     render(<Island core={fake.island} fixedNow={NOW} fixedMusic={TRACK} />);

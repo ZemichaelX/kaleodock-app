@@ -582,13 +582,7 @@ pub fn watch_panel(closed: fn(&AppHandle)) {
 )]
 pub fn panel(open: bool) -> bool {
     if open {
-        let Some(Some(hwnd)) = with(|state| state.hwnd) else {
-            return false;
-        };
-        let took = popup::take_foreground(hwnd);
-        with(|state| {
-            state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
-        });
+        let took = take();
         info!(took, "island: panel opened");
         took
     } else {
@@ -603,6 +597,18 @@ pub fn panel(open: bool) -> bool {
     }
 }
 
+/// Brings the keyboard to the Island; returns whether Windows agreed.
+fn take() -> bool {
+    let Some(Some(hwnd)) = with(|state| state.hwnd) else {
+        return false;
+    };
+    let took = popup::take_foreground(hwnd);
+    with(|state| {
+        state.keys = if took { Keys::Panel } else { Keys::Elsewhere };
+    });
+    took
+}
+
 /// Whether the Island is on screen, for F6.
 pub fn in_sight() -> bool {
     with(|state| state.shown && state.hwnd.is_some()).unwrap_or(false)
@@ -611,7 +617,11 @@ pub fn in_sight() -> bool {
 /// F6 brought the keyboard here. It goes back as the panel's does: with
 /// Esc, or when the Island hides. Returns whether Windows agreed.
 pub fn take_keys(app: &AppHandle) -> bool {
-    if !panel(true) {
+    // The panel stays shut, and the log says so: CI tells an open one by
+    // its line.
+    let took = take();
+    info!(took, "island: keyboard here by F6");
+    if !took {
         return false;
     }
     let Some(window) = app.get_webview_window(LABEL) else {
