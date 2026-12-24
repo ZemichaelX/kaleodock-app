@@ -48,12 +48,27 @@ pub struct Seen {
     /// Over every window that isn't (a video in its own small window, an
     /// overlay, a game that keeps itself in front).
     pub topmost: bool,
-    /// Maximised with a title bar: an ordinary window, which fills the
-    /// whole screen only while the dock keeps no room for itself.
-    pub maximised_with_title: bool,
+    /// Maximised as an ordinary window is ([`ordinary_maximised`]): it
+    /// fills the whole screen only while the dock keeps no room for itself.
+    pub ordinary_maximised: bool,
     /// Something may be seen through it ([`seen_through`], less what
     /// can't tell: a browser drawing on its own surface is solid).
     pub clear: bool,
+}
+
+/// `WS_CAPTION` and `WS_THICKFRAME`, as Windows has them.
+const TITLE_BAR: u32 = 0x00C0_0000;
+const RESIZE_FRAME: u32 = 0x0004_0000;
+
+/// Whether a window with `style` (its `GWL_STYLE`) is maximised as an
+/// ordinary window is: with a title bar, or with a frame it can be resized
+/// by. Apps that draw their own title bar (Electron and CEF ones, such as
+/// Discord or Spotify) have only the frame. A game in borderless full screen
+/// has neither. Windows' own word still counts on its own
+/// ([`Fullscreen::any`]).
+#[must_use]
+pub fn ordinary_maximised(maximised: bool, style: u32) -> bool {
+    maximised && (style & TITLE_BAR == TITLE_BAR || style & RESIZE_FRAME != 0)
 }
 
 /// Whether an app has the whole of `monitor`: the top window that reaches
@@ -68,7 +83,7 @@ pub fn app_has_screen(windows: impl IntoIterator<Item = Seen>, monitor: Rect) ->
         }
         let fills = hides(seen.frame, monitor);
         if fills && !seen.clear {
-            return !seen.maximised_with_title;
+            return !seen.ordinary_maximised;
         }
         if !seen.topmost && !seen.clear {
             return false;
@@ -128,6 +143,10 @@ pub enum FullscreenHeard {
     Closed { filled: bool },
     /// A look that was asked for.
     Looked { seen: bool },
+    /// Asked again whatever the watch is doing: at a start, after Explorer
+    /// restarted (it may never say that the app closed meanwhile) and when
+    /// the screens changed (KD-216).
+    Asked { seen: bool },
 }
 
 impl FullscreenWatch {
@@ -135,11 +154,12 @@ impl FullscreenWatch {
     /// stepped back (`back`).
     #[must_use]
     pub fn step(self, heard: FullscreenHeard, back: bool) -> (Self, FullscreenStep) {
-        use FullscreenHeard::{Closed, Looked, Opened};
+        use FullscreenHeard::{Asked, Closed, Looked, Opened};
         use FullscreenStep::{LookIn, Nothing, Set, SetAndLookIn, StayOnTop};
         match (self, heard) {
             // An app has the screen: step back, and watch whether it keeps it.
-            (_, Opened { seen: true }) | (Self::Waiting(_), Looked { seen: true }) => {
+            (_, Opened { seen: true } | Asked { seen: true })
+            | (Self::Waiting(_), Looked { seen: true }) => {
                 (Self::Watching, SetAndLookIn(true, FULLSCREEN_WATCH_MS))
             }
             // Stepped back already: a notice that sees nothing, or a closing
@@ -150,7 +170,10 @@ impl FullscreenWatch {
                 LookIn(FULLSCREEN_RETRY_MS),
             ),
             // Gone, whether Windows said so or not.
-            (_, Closed { .. }) | (Self::Watching, Looked { seen: false }) if back => {
+            (_, Closed { .. } | Asked { seen: false })
+            | (Self::Watching, Looked { seen: false })
+                if back =>
+            {
                 (Self::Off, Set(false))
             }
             (Self::Waiting(left), Looked { seen: false }) if left > 1 => {
@@ -158,7 +181,7 @@ impl FullscreenWatch {
             }
             (Self::Waiting(_), Looked { seen: false }) => (Self::Off, StayOnTop),
             (Self::Watching, Looked { seen: true }) if back => (self, LookIn(FULLSCREEN_WATCH_MS)),
-            (Self::Off, Looked { .. }) => (self, Nothing),
+            (Self::Off, Looked { .. }) | (_, Asked { seen: false }) => (self, Nothing),
             // Not stepped back: a closing notice or a watch's look has
             // nothing left to do.
             (_, Closed { .. }) | (Self::Watching, Looked { .. }) => (Self::Off, Nothing),
@@ -313,7 +336,7 @@ mod tests {
         Seen {
             frame,
             topmost: false,
-            maximised_with_title: false,
+            ordinary_maximised: false,
             clear: false,
         }
     }
@@ -347,10 +370,30 @@ mod tests {
         // While the dock keeps no room, a maximised browser fills the
         // monitor too: the dock stays with it.
         let maximised = Seen {
-            maximised_with_title: true,
+            ordinary_maximised: true,
             ..seen(SCREEN)
         };
         assert!(!app_has_screen([maximised], SCREEN));
+    }
+
+    /// Discord, Spotify and other apps that draw their own title bar are
+    /// maximised with a resize frame and no caption: an ordinary window too.
+    /// A borderless game, maximised or not, has neither.
+    #[test]
+    fn a_maximised_app_that_draws_its_own_title_bar_is_an_ordinary_window() {
+        const WS_POPUP: u32 = 0x8000_0000;
+        const WS_VISIBLE: u32 = 0x1000_0000;
+        const WS_OVERLAPPEDWINDOW: u32 = 0x00CF_0000;
+        let own_title_bar = WS_POPUP | WS_VISIBLE | RESIZE_FRAME;
+        assert!(ordinary_maximised(true, own_title_bar));
+        assert!(ordinary_maximised(true, WS_OVERLAPPEDWINDOW | WS_VISIBLE));
+        assert!(!ordinary_maximised(true, WS_POPUP | WS_VISIBLE));
+        assert!(!ordinary_maximised(false, own_title_bar));
+        let discord = Seen {
+            ordinary_maximised: ordinary_maximised(true, own_title_bar),
+            ..seen(SCREEN)
+        };
+        assert!(!app_has_screen([discord], SCREEN));
     }
 
     #[test]
@@ -505,6 +548,43 @@ mod tests {
         assert_eq!(
             run_watch(&[Opened { seen: true }, Opened { seen: false }]),
             [SetAndLookIn(true, FULLSCREEN_WATCH_MS), Nothing]
+        );
+    }
+
+    /// KD-216: Explorer restarted under a full-screen app that closed
+    /// meanwhile, with no closing notice: asked again, the dock is back. And
+    /// a dock that starts under a full-screen app steps back without a
+    /// notice.
+    #[test]
+    fn asked_again_the_dock_follows_what_is_there_now() {
+        use FullscreenHeard::{Asked, Looked, Opened};
+        use FullscreenStep::{LookIn, Nothing, Set, SetAndLookIn};
+        assert_eq!(
+            run_watch(&[
+                Opened { seen: true },
+                Asked { seen: false },
+                Looked { seen: false }
+            ]),
+            [SetAndLookIn(true, FULLSCREEN_WATCH_MS), Set(false), Nothing]
+        );
+        assert_eq!(
+            run_watch(&[Asked { seen: true }, Looked { seen: true }]),
+            [
+                SetAndLookIn(true, FULLSCREEN_WATCH_MS),
+                LookIn(FULLSCREEN_WATCH_MS)
+            ]
+        );
+        assert_eq!(run_watch(&[Asked { seen: false }]), [Nothing]);
+    }
+
+    /// A notice that found nothing yet is not cut short by a start or a
+    /// screen change that sees nothing either.
+    #[test]
+    fn asked_with_nothing_there_leaves_a_waiting_notice_waiting() {
+        let watch = FullscreenWatch::Waiting(2);
+        assert_eq!(
+            watch.step(FullscreenHeard::Asked { seen: false }, false),
+            (watch, FullscreenStep::Nothing)
         );
     }
 }
