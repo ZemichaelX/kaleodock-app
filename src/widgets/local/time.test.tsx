@@ -76,6 +76,11 @@ describe("the Timer widget", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("sets ten hours and more smaller, so they stay inside the small ring", () => {
+    const { container } = render(<TimerWidget id={1} size="S" calendar={calendar} takeKeyboard={vi.fn()} timers={[make(1, "", 20 * 60 * MINUTE)]} now={now} />);
+    expect(container.querySelector(".kl-ring-value")?.getAttribute("data-long")).toBe("hours");
+  });
+
   it("starts one with a name and a length", async () => {
     const takeKeyboard = vi.fn();
     render(<TimerWidget id={1} size="M" calendar={calendar} takeKeyboard={takeKeyboard} />);
@@ -150,6 +155,22 @@ describe("world clock", () => {
     expect(sunOn(Date.UTC(2026, 11, 21, 12), 78.2, 15.6).kind).toBe("down");
     expect(sunOn(Date.UTC(2026, 5, 21, 12), 78.2, 15.6).kind).toBe("up");
     expect(lightThere(undefined, { minutes: 0, ahead: 0 }, now)).toBeNull();
+  });
+
+  it("S: a small plus while there is room for a city, and am and pm in small letters", () => {
+    const places = [{ name: "Los Angeles", zone: "America/Los_Angeles" }, { name: "Tokyo", zone: "Asia/Tokyo" }];
+    const home = { name: "New York", zone: "America/New_York" };
+    const draw = (cities: { name: string; zone: string }[], hour12: boolean) => (
+      <WorldClockWidget id={3} size="S" calendar={{ ...calendar, hour12 }} search={vi.fn(() => Promise.resolve([]))} takeKeyboard={vi.fn()} places={cities} home={home} now={now} />
+    );
+    const { container, rerender } = render(draw(places, true));
+    const time = container.querySelector(".kl-time");
+    expect([...(time?.children ?? [])].map((part) => [part.className, part.textContent])).toEqual([["kd-w-display-s", "6:27"], ["kd-w-caption", "pm"]]);
+    expect(container.querySelector(".kl-here")?.textContent).toBe("New York, Sat 9:27 pm");
+    expect(screen.getByLabelText("Add a city")).toBeTruthy();
+    rerender(draw([...places, ...places].map((place, at) => ({ ...place, name: `${place.name}${String(at)}` })), false));
+    expect(container.querySelector(".kl-time")?.textContent).toBe("18:27");
+    expect(screen.queryByLabelText("Add a city")).toBeNull();
   });
 
   it("changes a city and remembers it", async () => {

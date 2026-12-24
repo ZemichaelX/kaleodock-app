@@ -99,6 +99,12 @@ describe("Stopwatch widget", () => {
     expect(getByRole("button", { name: "Lap" })).toBeTruthy();
   });
 
+  it("S: from an hour up the time is set smaller, so it stays inside", () => {
+    const hours: Watch = { since: null, banked: 359_981_600, laps: [] };
+    const { getByText } = render(<StopwatchWidget id={1} size="S" watch={hours} now={now} />);
+    expect(getByText("99:59:41.6").className).toContain("kd-w-display-m");
+  });
+
   it("M: Running, and the last lap", () => {
     const { getByText } = render(<StopwatchWidget id={1} size="M" watch={figma} now={now} />);
     expect(getByText("Running")).toBeTruthy();

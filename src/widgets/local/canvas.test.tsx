@@ -156,6 +156,19 @@ describe("Ruler", () => {
     expect(screen.getByText("2.1:1")).toBeTruthy();
   });
 
+  it("writes a long measure smaller", () => {
+    const look = (size: "M" | "L", width: number, height: number) => {
+      const { container, unmount } = render(<RulerWidget size={size} core={{}} measure={{ width, height }} />);
+      const found = container.querySelector(".kl-pixels > :first-child")?.className.split(" ")[0];
+      unmount();
+      return found;
+    };
+    expect(look("M", 344, 164)).toBe("kd-w-display-l");
+    expect(look("M", 15_360, 8640)).toBe("kd-w-display-m");
+    expect(look("L", 344, 164)).toBe("kd-w-display-xl");
+    expect(look("L", 15_360, 8640)).toBe("kd-w-display-xl");
+  });
+
   it("holds the shortcut only once it is switched on, and lets it go with the last widget", async () => {
     const { core } = ruler({ width: 1, height: 1 });
     const { unmount } = render(

@@ -11,6 +11,9 @@ name: CI
 # a queue of their own, so a landing never cancels them and never waits
 # behind them. The update from an older build goes by hand too, with
 # update.
+# By hand only, with windows10: a finished run's installer on Windows 10's
+# kind of shell (the windows-2022 runner). It builds nothing and runs
+# nothing else, in a queue of its own, so it never holds a landing back.
 on:
   pull_request:
     # A draft PR gets the quality gates only; marking it ready runs the
@@ -34,6 +37,10 @@ on:
         description: "Also run a whole update from an older build (settings version steps, a release)"
         type: boolean
         default: false
+      windows10:
+        description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id"
+        type: string
+        default: ""
       build_only:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
@@ -42,7 +49,8 @@ on:
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}
+  # So has a run on Windows 10's kind of shell.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && '-windows10' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -65,6 +73,10 @@ env:
 
 jobs:
   checks:
+    # Not in a run on Windows 10's kind of shell: that one takes a finished
+    # run's installer and builds nothing. The same for the other three jobs
+    # that start by themselves; every job after them is skipped with them.
+    if: ${{ !inputs.windows10 }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -126,7 +138,7 @@ jobs:
         run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
 
   windows:
-    if: ${{ github.event_name != 'pull_request' || !github.event.pull_request.draft }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -235,7 +247,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -311,6 +323,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Logs
         if: always()
         shell: pwsh
@@ -626,7 +644,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        stall: [start, quit, uninstall, switch]
+        stall: [start, quit, uninstall, switch, away]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -686,6 +704,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/settings-opens.ps1 -Installer $installer
+      - name: The clock follows the time zone
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/time-zone.ps1 -Installer $installer
       - name: Other apps' tray icons, mirrored
         if: always()
         shell: pwsh
@@ -773,6 +797,50 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
+      - name: Did the dock end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/ui-stalls.ps1
+
+  windows-tray:
+    # Where the dock can't show other apps' tray icons (Windows 10), its
+    # tile holds the Windows taskbar up while the pointer is on it or on the
+    # taskbar. The bench build shows the tile here too.
+    name: The Windows taskbar tile (where other apps' icons can't show)
+    needs: windows
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Crash dumps for the dock (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
+      - name: The tile holds the taskbar up and lets it go
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows-tray.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
       - name: Did the dock end with an exception
         if: always()
         shell: pwsh
@@ -942,7 +1010,7 @@ jobs:
         run: ./scripts/ci/ui-stalls.ps1
 
   design:
-    name: Design shots (100% and 125%, light and dark)
+    name: Design shots (100% and 125%, light and dark; text size 150% and 200%)
     needs: windows
     if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
     runs-on: windows-2025
@@ -1172,6 +1240,37 @@ jobs:
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
 
+  starting:
+    # The measurement build holds the dock back 4 s (`start-slow`), as
+    # Windows' own web view does on its first start on a PC.
+    name: Starting card (a slow start by hand says so, the start with Windows never)
+    needs: windows
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') }}
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Start it slowly, by hand and with Windows, on every edge
+        shell: pwsh
+        run: ./scripts/ci/starting.ps1 -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/starting"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: starting
+          path: ${{ runner.temp }}/starting/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }; ./scripts/ci/exit-check.ps1
+
   update-path:
     # One whole update, as a user has it: a build from 23 Dec 2026 (settings
     # version 12) finds this one, installs it and keeps every setting; then
@@ -1245,6 +1344,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
+    if: ${{ !inputs.windows10 }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1565,3 +1665,118 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  # --- Windows 10's kind of shell, by hand only ---------------------------
+  # Every job above runs on windows-2025, which has Windows 11's shell. The
+  # site sells Windows 10 too. GitHub has no Windows 10 runner; windows-2022
+  # is Server 2022 (build 20348) with Windows 10's kind of taskbar, tray,
+  # Action Center and Focus assist: not Windows 10 itself, but far closer.
+  # Start the workflow by hand with windows10 = the id of a finished run:
+  # its installer is tried there, by the same scripts as a landing's jobs
+  # (scripts/ci/windows10.ps1). A red here is to be read and sorted: the
+  # check expects Windows 11, the app must do it another way there, or it
+  # can't be had on Windows 10.
+  windows10-image:
+    name: Windows 10 kind of shell, the image (windows-2022)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows10 != '' }}
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Which Windows this is
+        shell: pwsh
+        run: |
+          $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          $explorer = (Get-Item "$env:WINDIR\explorer.exe").VersionInfo.ProductVersion
+          $rows = @(
+            "| Product | $($v.ProductName) |",
+            "| Display version | $($v.DisplayVersion) |",
+            "| Build | $($v.CurrentBuildNumber).$($v.UBR) |",
+            "| Edition | $($v.EditionID) |",
+            "| Explorer | $explorer |",
+            "| PowerShell | $($PSVersionTable.PSVersion) |",
+            "| Runner image | $env:ImageOS $env:ImageVersion |",
+            "| Installer from run | ${{ inputs.windows10 }} |"
+          )
+          $rows | ForEach-Object { Write-Host $_ }
+          "### Windows 10 kind of shell: the image`n`n| What | Value |`n|---|---|`n$($rows -join "`n")`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          # Windows 11 starts at build 22000: on it this run would say
+          # nothing about Windows 10.
+          if ([int]$v.CurrentBuildNumber -ge 22000) { throw "this image is build $($v.CurrentBuildNumber): it has Windows 11's shell" }
+      - name: The C# the scripts load compiles, with this runner's PowerShell
+        shell: pwsh
+        run: ./scripts/ci/compile.ps1
+
+  windows10:
+    name: Windows 10 kind of shell, ${{ matrix.part }}
+    needs: windows10-image
+    runs-on: windows-2022
+    timeout-minutes: ${{ matrix.minutes }}
+    permissions:
+      contents: read
+      # The installer, from the run named in windows10.
+      actions: read
+    strategy:
+      fail-fast: false
+      # Six machines at most at once (the orchestrator, 24 Dec 2026): the
+      # Windows runners are shared with the landings.
+      max-parallel: 6
+      matrix:
+        include:
+          - { part: smoke, minutes: 30, asked: "" }
+          - { part: safety, minutes: 60, asked: "safety-asked-stalls.txt" }
+          - { part: safety-translucenttb, minutes: 60, asked: "safety-asked-stalls.txt" }
+          - { part: first-start, minutes: 30, asked: "" }
+          - { part: apps, minutes: 45, asked: "" }
+          - { part: tray, minutes: 30, asked: "" }
+          - { part: corners, minutes: 45, asked: "" }
+          - { part: island-pointer, minutes: 90, asked: "windows10/island-pointer/asked-stalls.txt" }
+          - { part: quiet, minutes: 60, asked: "" }
+          - { part: design, minutes: 120, asked: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+          run-id: ${{ inputs.windows10 }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.windows10 }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+          run-id: ${{ inputs.windows10 }}
+          github-token: ${{ github.token }}
+      - name: The part, by the scripts of a landing's job
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/windows10.ps1 -Part '${{ matrix.part }}' -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/windows10/${{ matrix.part }}"
+        env:
+          # Reads TranslucentTB's latest release without the API's anonymous limit.
+          GH_TOKEN: ${{ github.token }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows10-${{ matrix.part }}
+          path: |
+            ${{ runner.temp }}/windows10/
+            ${{ runner.temp }}/safety*.json
+            ${{ runner.temp }}/bands*.json
+          if-no-files-found: ignore
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 200 }; ./scripts/ci/exit-check.ps1
+      - name: UI stalls (fails on any over 1 s)
+        if: always()
+        shell: pwsh
+        run: |
+          $asked = '${{ matrix.asked }}'
+          if ($asked) { ./scripts/ci/ui-stalls.ps1 -Asked (Join-Path $env:RUNNER_TEMP $asked) } else { ./scripts/ci/ui-stalls.ps1 }

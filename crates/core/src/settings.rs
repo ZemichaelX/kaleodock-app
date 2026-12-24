@@ -71,7 +71,7 @@ pub struct Settings {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ShortcutSettings {
-    /// "Use Kaleo's Alt+Tab": the dock's switcher instead of Windows'.
+    /// "Use Kaleo Dock’s Alt+Tab": the dock's switcher instead of Windows'.
     /// Off by default; off, Alt+Tab is never touched.
     pub alt_tab: bool,
 }

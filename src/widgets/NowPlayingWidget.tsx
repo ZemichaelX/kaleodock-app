@@ -273,10 +273,10 @@ export function NowPlayingWidget({
           />
         </span>
         <span className="kd-np-text">
-          <span className="kd-w-title kd-np-title">{title}</span>
+          <span className="kd-w-title kd-np-title" dir="auto">{title}</span>
           <span className="kd-np-by">
             <AppIcon view={view} px={12} />
-            <span className="kd-w-label">{artist}</span>
+            <span className="kd-w-label" dir="auto">{artist}</span>
           </span>
           {view ? <Progress view={view} at={at} times={false} /> : null}
         </span>
@@ -287,8 +287,8 @@ export function NowPlayingWidget({
   const heading = (
     <span className="kd-np-heading">
       <span className="kd-np-names">
-        <span className="kd-w-display-s kd-np-title">{title}</span>
-        <span className="kd-w-label">{artist}</span>
+        <span className="kd-w-display-s kd-np-title" dir="auto">{title}</span>
+        <span className="kd-w-label" dir="auto">{artist}</span>
       </span>
       <AppIcon view={view} px={size === "L" ? 20 : 16} />
     </span>

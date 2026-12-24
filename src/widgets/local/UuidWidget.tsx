@@ -98,7 +98,7 @@ export function UuidWidget({ id, size, calendar, core, uuids: fixed, now: fixedN
                 }}
               >
                 <span>{one.id}</span>
-                <Glyph name={again === one.id ? "check" : "copy"} size={16} />
+                <Glyph name={again === one.id ? "check" : "copy"} className="kl-quiet" />
               </button>
             ))}
           </span>

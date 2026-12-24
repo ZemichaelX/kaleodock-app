@@ -541,25 +541,6 @@
   }
 }
 
-/* Windows high contrast: system colours. */
-@media (forced-colors: active) {
-  .island-round,
-  .island-pill-button {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    color: ButtonText;
-  }
-
-  .island-track > b {
-    background: Canvas;
-    outline: 1px solid CanvasText;
-  }
-
-  .island-track i {
-    background: Highlight;
-  }
-}
-
 /* Level=Compact, State=Timer done (742:32866): a check on the accent, the
    words, and Dismiss, 12 apart, 6 from every edge. */
 .island-content[data-level="compact"][data-kind="done"] {
@@ -788,26 +769,6 @@ button.island-tile:disabled::after {
 @media (prefers-reduced-motion: reduce) {
   .island-tile::after {
     transition: none;
-  }
-}
-
-@media (forced-colors: active) {
-  .island-card,
-  .island-tile {
-    border: 1px solid CanvasText;
-    background: Canvas;
-    color: CanvasText;
-  }
-
-  .island-tile[data-on="true"] {
-    background: Highlight;
-    color: HighlightText;
-  }
-
-  .island-choice {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    color: ButtonText;
   }
 }
 

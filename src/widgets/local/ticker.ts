@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { CLOCK_MOVED, lookAtZone, useZone } from "../../zone/zone";
 
 /**
  * One timer for every local widget that shows the time: it wakes at the
@@ -43,10 +44,18 @@ function tell(all: boolean): void {
   const now = Date.now();
   const minute = Math.floor(now / 60_000);
   const turned = minute !== lastMinute;
+  // Should Windows' word of a new time zone have been missed. It tells all.
+  if (turned && lookAtZone()) return;
   lastMinute = minute;
   for (const listener of [...listeners.values()]) {
     if (all || turned || listener.every === "second") listener.hear(now);
   }
+}
+
+/** The clock or the time zone was set: also a page out of sight tells the core its rings anew. */
+function moved(): void {
+  tell(true);
+  plan();
 }
 
 function wake(): void {
@@ -59,6 +68,7 @@ export function listen(every: Every, hear: (now: number) => void): () => void {
   if (listeners.size === 0) {
     lastMinute = Math.floor(Date.now() / 60_000);
     document.addEventListener("visibilitychange", wake);
+    window.addEventListener(CLOCK_MOVED, moved);
   }
   listeners.set(id, { every, hear });
   plan();
@@ -69,7 +79,10 @@ export function listen(every: Every, hear: (now: number) => void): () => void {
   return () => {
     window.clearTimeout(first);
     listeners.delete(id);
-    if (listeners.size === 0) document.removeEventListener("visibilitychange", wake);
+    if (listeners.size === 0) {
+      document.removeEventListener("visibilitychange", wake);
+      window.removeEventListener(CLOCK_MOVED, moved);
+    }
     plan();
   };
 }
@@ -81,6 +94,8 @@ export function listen(every: Every, hear: (now: number) => void): () => void {
  */
 export function useTick(every: Every | null | ((now: number) => Every | null), fixed: number | undefined): number {
   const [now, setNow] = useState(() => fixed ?? Date.now());
+  // One that stands still writes its times in the new zone too.
+  useZone();
   const wanted = typeof every === "function" ? every(now) : every;
   useEffect(() => {
     if (fixed !== undefined || wanted === null) return undefined;

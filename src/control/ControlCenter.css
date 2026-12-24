@@ -434,12 +434,3 @@
     transition: opacity var(--panel-out) linear;
   }
 }
-
-@media (forced-colors: active) {
-  .cc-tile[data-on],
-  .cc-output[data-on],
-  .cc-slider-fill {
-    background: Highlight;
-    color: HighlightText;
-  }
-}

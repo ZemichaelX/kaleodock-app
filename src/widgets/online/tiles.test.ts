@@ -20,7 +20,7 @@ function loaded(from: string, found = new Set<string>()): Set<string> {
 const names = (from: string) => [...loaded(`src/widgets/online/${from}`)].map((file) => file.replace("src/widgets/", ""));
 /** The full widgets, what frames them, their Connect cards and made-up readings. */
 const heavy = (file: string) =>
-  /^online\/(?:\w+(?:Widget|Frame|Parts)|parts|Connect|With\w+|sample)\.tsx?$|online\.css$|fixtures\//.test(file);
+  /^online\/(?:\w+(?:Widget|Frame|Parts)|parts|Connect|With\w+|sample)\.tsx?$|(?:online|styles)\.css$|fixtures\//.test(file);
 
 describe("tiles.tsx", () => {
   it("loads no online widget, so the dock stays small", () => {
@@ -31,7 +31,7 @@ describe("tiles.tsx", () => {
   });
 
   it("would see one", () => {
-    expect(names("registry.tsx").filter(heavy)).toEqual(expect.arrayContaining(["online/StreakWidget.tsx", "online/online.css"]));
+    expect(names("registry.tsx").filter(heavy)).toEqual(expect.arrayContaining(["online/StreakWidget.tsx", "styles.css"]));
   });
 });
 

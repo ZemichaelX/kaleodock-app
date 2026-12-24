@@ -5,7 +5,7 @@ import { Bar, Chip, Head, Tabs } from "./parts";
 import { useUnread } from "./unread";
 import { Unread } from "./UnreadFace";
 import type { AppTime } from "./usage";
-import { hoursText, todayTimes, useUsage, weekTimes } from "./usage";
+import { columnText, hoursText, todayTimes, useUsage, weekTimes } from "./usage";
 import { MINUTE, timeText } from "./when";
 
 interface ScreenTimeWidgetProps {
@@ -26,7 +26,7 @@ const SPANS = [
 ] as const;
 
 /** How much room the chip has for the day it compares with. */
-const WORDS = { S: "short", M: "yesterday", L: "long" } as const;
+const WORDS = { S: "short", M: "short", L: "long" } as const;
 
 /** The highest bar. */
 const TALL = 52;
@@ -42,7 +42,7 @@ function Rows({ apps }: { apps: readonly AppTime[] }) {
             {app.name}
           </span>
           <Bar share={app.ms / most} />
-          <span className="kd-w-label kl-ink kl-digits">{hoursText(app.ms)}</span>
+          <span className="kd-w-title kl-digits">{columnText(app.ms)}</span>
         </span>
       ))}
     </span>

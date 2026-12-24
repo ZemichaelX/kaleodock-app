@@ -10,7 +10,8 @@ import { useStore } from "./store";
 import { useTick } from "./ticker";
 import { HOUR, midnight, spanText, timeParts, timeText } from "./when";
 import type { ZonePlace } from "./zones";
-import { aheadText, homePlace, homeZone, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
+import { aheadText, homePlace, searchPlaces, weekdayFormatter, zoneTime } from "./zones";
+import { homeZone } from "../../zone/dates";
 
 interface TimeZonesWidgetProps {
   id: number;

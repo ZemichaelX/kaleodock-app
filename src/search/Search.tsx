@@ -624,7 +624,7 @@ function NoResults({ query }: { query: string }) {
       <span className="search-none-title">{`No results for “${query}”`}</span>
       <p className="search-none-text">
         Check the spelling, or try an app or window name. Search covers the apps
-        in your Start menu, the windows you have open and Kaleo’s commands.
+        in your Start menu, the windows you have open and Kaleo Dock’s commands.
       </p>
     </div>
   );

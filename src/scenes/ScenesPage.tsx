@@ -56,7 +56,7 @@ function SceneRow({
       ? "Your own apps and widgets, with no Scene on."
       : on && view.byItself
         ? "Turned on by itself, and goes off by itself."
-        : [`Starts with ${SCENES[scene].starts}.`, auto, quiet && "Turns Do Not Disturb on."].filter(Boolean).join(" ");
+        : [`Starts with ${SCENES[scene].starts}.`, auto, quiet && "Turns Do not disturb on."].filter(Boolean).join(" ");
   const key = keyText(view, numberOf(view, scene));
   return (
     <div className="kd-scene">
@@ -111,11 +111,11 @@ function SceneRow({
       {info && open && (
         <div className="kd-scene-options" id={`${id}-options`}>
           <ToggleRow
-            title="Do Not Disturb"
+            title="Do not disturb"
             text={
               quiet
                 ? `Comes on with ${name} and goes off when you leave it or quit. If you switch it off yourself, it stays off until you leave ${name}.`
-                : `${name} leaves Do Not Disturb as you set it.`
+                : `${name} leaves Do not disturb as you set it.`
             }
             on={quiet}
             onChange={(next) => {
