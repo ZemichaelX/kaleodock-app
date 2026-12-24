@@ -1,9 +1,8 @@
 //! Matching and ranking for Start search: which apps and windows a query
 //! finds, best first. Pure, so it is tested on any OS.
 //!
-//! Text is compared folded ([`fold`]): lower case, with the accents of
-//! Latin letters taken off, so `cafe` finds "Café" and `ZOOM` finds
-//! "Zoom". A name matches a query, best first:
+//! Text is compared folded ([`fold`]): lower case and without accents, so
+//! `cafe` finds "Café" and `ZOOM` finds "Zoom". A name matches a query, best first:
 //!
 //! 1. the whole name ([`Rank::Exact`]);
 //! 2. the name starts with it ([`Rank::Prefix`]);
@@ -16,6 +15,8 @@
 
 use std::cmp::Ordering;
 
+use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
+
 /// How well a name matches, best first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rank {
@@ -27,11 +28,26 @@ pub enum Rank {
     Substring,
 }
 
-/// `text` in lower case with the accents of Latin letters taken off.
-/// Letters without a plain form (ß, æ, ø) become their usual spelling.
+/// `text` as every search in Kaleo compares it, so what is typed finds a
+/// name however either is written: lower case; without the accents, points
+/// and vowel signs that a keyboard may not have; full-width and half-width
+/// letters as plain ones; Turkish i with and without its dot as i; and
+/// letters without a plain form (ß, æ, ø) in their usual spelling. It never
+/// depends on the PC's language. The pages have the same in
+/// `src/language/fold.ts`, and both are tested with one list.
 pub fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
+    let apart = DecomposingNormalizerBorrowed::new_nfkd();
+    let together = ComposingNormalizerBorrowed::new_nfc();
     let mut out = String::with_capacity(text.len());
-    for c in text.chars().flat_map(char::to_lowercase) {
+    let letters = apart
+        .normalize_iter(text.chars().filter(|c| *c != '™'))
+        .flat_map(char::to_lowercase)
+        .filter(|c| !is_left_out(*c));
+    // A Korean syllable or a Japanese ガ is one letter again.
+    for c in together.normalize_iter(letters) {
         match plain(c) {
             Some(plain) => out.push_str(plain),
             None => out.push(c),
@@ -40,32 +56,40 @@ pub fn fold(text: &str) -> String {
     out
 }
 
-/// The unaccented spelling of a lower-case Latin letter, if it has accents.
-fn plain(c: char) -> Option<&'static str> {
+/// Marks on a letter, once they stand apart from it: accents, Hebrew points,
+/// Arabic vowel signs and its stretched line. And what isn't seen: a soft
+/// hyphen, and the marks that turn a line's direction.
+const fn is_left_out(c: char) -> bool {
+    matches!(
+        c,
+        '\u{300}'..='\u{36f}'
+            | '\u{591}'..='\u{5bd}'
+            | '\u{5bf}' | '\u{5c1}' | '\u{5c2}' | '\u{5c4}' | '\u{5c5}' | '\u{5c7}'
+            | '\u{610}'..='\u{61a}'
+            | '\u{640}'
+            | '\u{64b}'..='\u{65f}'
+            | '\u{670}'
+            | '\u{ad}' | '\u{b7}' | '\u{61c}' | '\u{feff}'
+            | '\u{200b}'..='\u{200f}'
+            | '\u{202a}'..='\u{202e}'
+            | '\u{2060}'..='\u{2069}'
+    )
+}
+
+/// The usual spelling of a lower-case letter that isn't one with a mark.
+const fn plain(c: char) -> Option<&'static str> {
     Some(match c {
-        'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => "a",
-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
-        'ď' | 'đ' | 'ð' => "d",
-        'è' | 'é' | 'ê' | 'ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
-        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
-        'ĥ' | 'ħ' => "h",
-        'ì' | 'í' | 'î' | 'ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
-        'ĵ' => "j",
-        'ķ' => "k",
-        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
-        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
-        'ò' | 'ó' | 'ô' | 'õ' | 'ö' | 'ō' | 'ŏ' | 'ő' | 'ø' => "o",
-        'ŕ' | 'ŗ' | 'ř' => "r",
-        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
-        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
-        'ù' | 'ú' | 'û' | 'ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
-        'ŵ' => "w",
-        'ý' | 'ÿ' | 'ŷ' => "y",
-        'ź' | 'ż' | 'ž' => "z",
+        'đ' | 'ð' => "d",
+        'ħ' => "h",
+        'ı' => "i",
+        'ł' => "l",
+        'ø' => "o",
+        'ŧ' => "t",
         'ß' => "ss",
         'æ' => "ae",
         'œ' => "oe",
         'þ' => "th",
+        'ς' => "σ",
         _ => return None,
     })
 }
@@ -146,6 +170,7 @@ fn by_name<T: Named>(a: &T, b: &T) -> Ordering {
 }
 
 #[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
 mod tests {
     use super::*;
 
@@ -177,6 +202,46 @@ mod tests {
         assert_eq!(fold("Øresund Æble"), "oresund aeble");
         assert_eq!(fold("Пример"), "пример");
         assert_eq!(fold("微信"), "微信");
+    }
+
+    /// The pages' fold is tested with the same list
+    /// (`src/language/fold.test.ts`).
+    #[test]
+    fn folds_every_language_as_the_pages_do() {
+        let cases = include_str!("../../../src/language/fold.cases.json");
+        let cases: Vec<(String, String)> = serde_json::from_str(cases).unwrap();
+        assert!(cases.len() > 20);
+        for (text, folded) in cases {
+            assert_eq!(fold(&text), folded, "{text}");
+            assert_eq!(fold(&folded), folded, "{text}, twice");
+        }
+    }
+
+    /// KD-168.
+    #[test]
+    fn finds_a_name_however_it_is_written() {
+        let names = [
+            "İstanbul Kart",
+            "Ｓｐｏｔｉｆｙ",
+            "Mu\u{308}ller Rechner",
+            "Ölçer",
+            "Яндекс Музыка",
+        ];
+        for (query, name) in [
+            ("istanbul", 0),
+            ("ISTANBUL", 0),
+            ("ıstanbul", 0),
+            ("spotify", 1),
+            ("ｓｐｏ", 1),
+            ("müller", 2),
+            ("muller", 2),
+            ("mu\u{308}l", 2),
+            ("olcer", 3),
+            ("o\u{308}lc\u{327}er", 3),
+            ("музыка", 4),
+        ] {
+            assert_eq!(found(&names, query), [names[name]], "{query}");
+        }
     }
 
     #[test]
