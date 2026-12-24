@@ -17,9 +17,10 @@ const calendar = { locale: "en-US", hour12: false } as CalendarView;
 const SIZES: WidgetSize[] = ["S", "M", "L"];
 type Kind = "rssFeed" | "headlines" | "readLater";
 
+/** The next reading is an hour away, by the widget's clock and by the computer's. */
 function fake(answer: Reading<FeedStories> = blogs, found: FeedFound = { result: "notReached" }, page: FeedPage | null = null) {
   const feeds = {
-    stories: vi.fn<(urls: string[]) => Promise<Reading<FeedStories>>>(() => Promise.resolve({ ...answer, nextMs: Date.now() + HOUR })),
+    stories: vi.fn<(urls: string[]) => Promise<Reading<FeedStories>>>(() => Promise.resolve({ ...answer, nextMs: Math.max(Date.now(), NOW) + HOUR })),
     find: vi.fn<(address: string) => Promise<FeedFound>>(() => Promise.resolve(found)),
     page: vi.fn<(address: string) => Promise<FeedPage | null>>(() => Promise.resolve(page)),
     open: vi.fn(),

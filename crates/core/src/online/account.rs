@@ -5,8 +5,7 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::device::{
-    Asked, Code, Service, Standing, Tokens, ask_code, ask_renewal, ask_tokens, read_code,
-    read_tokens,
+    Asked, Code, Service, Tokens, ask_code, ask_renewal, ask_tokens, read_code, read_tokens,
 };
 use super::{Net, Vault};
 
@@ -224,10 +223,10 @@ impl<'a> Account<'a> {
             };
             match read_tokens(&answer, every, self.clock.now_ms()) {
                 Asked::Wait(next) => every = next,
-                Asked::Unread => {}
+                Asked::Later => {}
                 Asked::Denied => return Err(Some(Failure::Denied)),
                 Asked::Expired => return Err(Some(Failure::Expired)),
-                Asked::Failed => return Err(Some(Failure::Refused)),
+                Asked::Ended | Asked::Failed => return Err(Some(Failure::Refused)),
                 Asked::Tokens(tokens) => {
                     // Held from the check to the end, so that a Disconnect
                     // comes before both or after both, and never between.
@@ -256,6 +255,22 @@ impl<'a> Account<'a> {
         state.attempt += 1;
         state.phase = Phase::Out(None);
         self.vault.remove(self.name);
+    }
+
+    /// The service didn't take `token`. A PC whose clock ran behind takes an
+    /// ended one for good, so a new one is asked for before the next
+    /// request. False when there is nothing to renew it with.
+    pub fn doubt(&self, token: &str) -> bool {
+        let mut state = self.state();
+        let Phase::In(tokens) = &mut state.phase else {
+            return false;
+        };
+        // Another widget has a newer one already.
+        if tokens.access != token {
+            return true;
+        }
+        tokens.access_until_ms = Some(0);
+        tokens.refresh.is_some()
     }
 
     /// The service no longer takes `token`: the user signs in again. An
@@ -305,8 +320,9 @@ impl<'a> Account<'a> {
                 state.phase = Phase::In(tokens);
                 Ok(access)
             }
-            Asked::Unread | Asked::Wait(_) => Err(NoToken::Offline),
-            Asked::Denied | Asked::Expired | Asked::Failed => {
+            // The sign-in stays, and is renewed at the next request.
+            Asked::Later | Asked::Wait(_) | Asked::Failed => Err(NoToken::Offline),
+            Asked::Denied | Asked::Expired | Asked::Ended => {
                 self.end(attempt);
                 Err(NoToken::SignIn)
             }
@@ -315,19 +331,12 @@ impl<'a> Account<'a> {
 
     /// The token as it is, or `None` when it needs renewing.
     fn good(&self) -> Result<Option<String>, NoToken> {
-        let mut state = self.state();
+        let state = self.state();
         let Phase::In(tokens) = &state.phase else {
             return Err(NoToken::SignIn);
         };
-        match tokens.standing(self.clock.now_ms()) {
-            Standing::Good => Ok(Some(tokens.access.clone())),
-            Standing::Renew => Ok(None),
-            Standing::Ended => {
-                state.phase = Phase::Ended;
-                self.vault.remove(self.name);
-                Err(NoToken::SignIn)
-            }
-        }
+        let good = !tokens.needs_renewal(self.clock.now_ms());
+        Ok(good.then(|| tokens.access.clone()))
     }
 }
 
@@ -639,6 +648,82 @@ mod tests {
         assert!(!vault.has());
         account.connect(&|_| {}, &|| true);
         assert_eq!(account.token().as_deref(), Ok("two"));
+    }
+
+    /// KD-096: any word in `error` ended the sign-in, a server's fault too.
+    #[test]
+    fn a_fault_of_theirs_during_a_renewal_signs_nobody_out() {
+        let (net, vault, clock) = (
+            Tape::of(&[
+                CODE,
+                TOKENS,
+                r#"{"error":"server_error"}"#,
+                r#"{"error":"slow_down"}"#,
+                r#"{"error":"incorrect_client_credentials"}"#,
+                NEXT_TOKENS,
+            ]),
+            Safe::default(),
+            Hands::default(),
+        );
+        let account = account(&net, &vault, &clock);
+        account.connect(&|_| {}, &|| true);
+        clock.sleep_ms(28_800_000);
+        for _ in 0..3 {
+            assert_eq!(account.token(), Err(NoToken::Offline));
+            assert_eq!(account.view(), View::In);
+            assert!(vault.read("test").is_some_and(|kept| kept.contains("r1")));
+        }
+        assert_eq!(account.token().as_deref(), Ok("two"));
+    }
+
+    #[test]
+    fn a_wrong_clock_signs_nobody_out() {
+        const YEAR: i64 = 365 * 24 * 3_600_000;
+        // Two years ahead, past the end of everything by the PC's clock:
+        // the service still renews it.
+        let (net, vault, clock) = (
+            Tape::of(&[CODE, TOKENS, "", NEXT_TOKENS]),
+            Safe::default(),
+            Hands::default(),
+        );
+        let ahead = account(&net, &vault, &clock);
+        ahead.connect(&|_| {}, &|| true);
+        clock.sleep_ms(2 * YEAR);
+        assert_eq!(ahead.token(), Err(NoToken::Offline));
+        assert_eq!(ahead.view(), View::In);
+        assert!(vault.has());
+        assert_eq!(ahead.token().as_deref(), Ok("two"));
+
+        // Put back: by the PC's clock the token is good for two years more,
+        // and the service says it isn't.
+        let (net, vault, clock) = (
+            Tape::of(&[CODE, TOKENS, NEXT_TOKENS]),
+            Safe::default(),
+            Hands::default(),
+        );
+        clock.sleep_ms(2 * YEAR);
+        let behind = account(&net, &vault, &clock);
+        behind.connect(&|_| {}, &|| true);
+        clock.sleep_ms(-2 * YEAR);
+        assert_eq!(behind.token().as_deref(), Ok("one"));
+        assert!(behind.doubt("one"));
+        assert_eq!(behind.token().as_deref(), Ok("two"));
+        assert!(behind.doubt("one"), "another widget asked with the old one");
+        assert_eq!(behind.token().as_deref(), Ok("two"));
+        assert!(behind.refused("two"), "not even the new one");
+        assert!(!behind.doubt("two"));
+    }
+
+    #[test]
+    fn a_sign_in_kept_by_an_older_version_still_reads() {
+        let (net, vault, clock) = (Tape::of(&[]), Safe::default(), Hands::default());
+        vault.write(
+            "test",
+            r#"{"access":"one","access_until_ms":28800000,"refresh":"r1","refresh_until_ms":15897600000}"#,
+        );
+        let account = account(&net, &vault, &clock);
+        assert_eq!(account.view(), View::In);
+        assert_eq!(account.token().as_deref(), Ok("one"));
     }
 
     #[test]

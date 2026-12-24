@@ -505,9 +505,11 @@ export const commands = {
 	pressMediaButton: (button: MediaButton, options?: InvokeOptions) => __TAURI_INVOKE<void>("press_media_button", { button }, options),
 	/**
 	 *  The forecast for a place, from MET Norway. Goes online only for a
-	 *  Weather widget, and no more often than MET's answers allow.
+	 *  weather widget, and no more often than MET's answers allow.
 	 */
-	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherView_Serialize | null>("read_weather", { latitude, longitude }, options),
+	readWeather: (latitude: number | null, longitude: number | null, options?: InvokeOptions) => __TAURI_INVOKE<WeatherReading_Serialize>("read_weather", { latitude, longitude }, options),
+	/**  Windows is back on the network: the next question is asked at once. */
+	weatherBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("weather_back_online", undefined, options),
 	/**  The calendar as it stands; then it follows `AgendaChanged`. */
 	readAgenda: (options?: InvokeOptions) => __TAURI_INVOKE<AgendaView_Serialize>("read_agenda", undefined, options),
 	/**  The events around this month, for the Month widget. */
@@ -1729,6 +1731,8 @@ export type CurrencyReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type CurrencyReading_Serialize = {
@@ -1739,6 +1743,8 @@ export type CurrencyReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  A Vercel project or a Netlify site to watch. */
@@ -1770,6 +1776,8 @@ export type DeploySitesReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type DeploySitesReading_Serialize = {
@@ -1780,6 +1788,8 @@ export type DeploySitesReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  How far a deploy is. */
@@ -2070,6 +2080,8 @@ export type FeedReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type FeedReading_Serialize = {
@@ -2080,6 +2092,8 @@ export type FeedReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  The feeds of one widget, together. */
@@ -2474,6 +2488,8 @@ export type GithubBranchesReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubBranchesReading_Serialize = {
@@ -2484,6 +2500,8 @@ export type GithubBranchesReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  Where a pull request's or a run's checks stand. */
@@ -2502,6 +2520,8 @@ export type GithubChecksReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubChecksReading_Serialize = {
@@ -2512,6 +2532,8 @@ export type GithubChecksReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  A branch's workflow runs, newest first, and the lines of the newest. */
@@ -2582,6 +2604,8 @@ export type GithubPullsReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubPullsReading_Serialize = {
@@ -2592,6 +2616,8 @@ export type GithubPullsReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  A repository GitHub CI and Build status can watch, on its main branch. */
@@ -2612,6 +2638,8 @@ export type GithubReposReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubReposReading_Serialize = {
@@ -2622,6 +2650,8 @@ export type GithubReposReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubRun = GithubRun_Serialize | GithubRun_Deserialize;
@@ -2669,6 +2699,8 @@ export type GithubStarsReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubStarsReading_Serialize = {
@@ -2679,6 +2711,8 @@ export type GithubStarsReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  Stars on the user's own repositories. */
@@ -2737,6 +2771,8 @@ export type GithubStreakReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type GithubStreakReading_Serialize = {
@@ -2747,6 +2783,8 @@ export type GithubStreakReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  The glass changed. */
@@ -2901,6 +2939,8 @@ export type HistoryReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type HistoryReading_Serialize = {
@@ -2911,6 +2951,8 @@ export type HistoryReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**
@@ -3228,6 +3270,8 @@ export type LatencyReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type LatencyReading_Serialize = {
@@ -3238,6 +3282,8 @@ export type LatencyReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type LatencySample = LatencySample_Serialize | LatencySample_Deserialize;
@@ -4165,6 +4211,8 @@ export type ObsReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type ObsReading_Serialize = {
@@ -4175,6 +4223,8 @@ export type ObsReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type ObsRecording = ObsRecording_Serialize | ObsRecording_Deserialize;
@@ -5293,6 +5343,8 @@ export type SiteDeploysReading_Deserialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 export type SiteDeploysReading_Serialize = {
@@ -5303,6 +5355,8 @@ export type SiteDeploysReading_Serialize = {
 	health: OnlineHealth,
 	/**  ms since 1970; asking before it gives the same. */
 	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
 };
 
 /**  The battery's capacities, in thousandths of a watt-hour. */
@@ -5958,6 +6012,32 @@ export type WeatherHour_Serialize = {
 	uv: number | null,
 };
 
+export type WeatherReading = WeatherReading_Serialize | WeatherReading_Deserialize;
+
+export type WeatherReading_Deserialize = {
+	/**  The last one that came through, however old. */
+	value?: WeatherView_Deserialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
+export type WeatherReading_Serialize = {
+	/**  The last one that came through, however old. */
+	value: WeatherView_Serialize | null,
+	/**  ms since 1970; 0 never. */
+	updatedMs: number | null,
+	health: OnlineHealth,
+	/**  ms since 1970; asking before it gives the same. */
+	nextMs: number | null,
+	/**  This PC's clock is wrong, by what a service said. */
+	clockWrong: boolean,
+};
+
 /**  A place's forecast, and how to show it. */
 export type WeatherView = WeatherView_Serialize | WeatherView_Deserialize;
 
@@ -5965,8 +6045,6 @@ export type WeatherView = WeatherView_Serialize | WeatherView_Deserialize;
 export type WeatherView_Deserialize = {
 	/**  The user's region measures in US units. */
 	fahrenheit: boolean,
-	/**  When MET last answered, ms since 1970. */
-	updatedMs: number | null,
 	hours: WeatherHour_Deserialize[],
 	blocks: WeatherBlock_Deserialize[],
 	/**  Wind in miles an hour (the US and the UK), or else in km/h. */
@@ -5977,8 +6055,6 @@ export type WeatherView_Deserialize = {
 export type WeatherView_Serialize = {
 	/**  The user's region measures in US units. */
 	fahrenheit: boolean,
-	/**  When MET last answered, ms since 1970. */
-	updatedMs: number | null,
 	hours: WeatherHour_Serialize[],
 	blocks: WeatherBlock_Serialize[],
 	/**  Wind in miles an hour (the US and the UK), or else in km/h. */

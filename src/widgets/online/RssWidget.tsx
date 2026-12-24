@@ -88,7 +88,7 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
           <span className="kd-w-display-l">{fresh.length}</span>
           <span className="kd-w-title kd-on-quiet">new</span>
         </span>
-        <span className="kd-w-caption kd-on-quiet kd-on-last">{old ?? `From ${feeds} you follow`}</span>
+        <span className="kd-w-caption kd-on-quiet kd-on-last">{old ?? silent(reading.value.feeds, "feed") ?? `From ${feeds} you follow`}</span>
       </div>
     );
   }
@@ -136,7 +136,7 @@ export function RssWidget({ id, size, calendar, core, takeKeyboard, now: fixed }
       )}
       {size === "M" ? (
         <span className="kd-w-caption kd-on-quiet kd-on-last">
-          {old ?? (more > 0 ? `${String(more)} more from ${feeds}` : `From ${feeds}`)}
+          {old ?? silent(reading.value.feeds, "feed") ?? (more > 0 ? `${String(more)} more from ${feeds}` : `From ${feeds}`)}
         </span>
       ) : (
         <div className="kd-on-foot kd-on-last">

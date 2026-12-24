@@ -116,7 +116,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
         <button type="button" className="kd-on-top" title={first.title} aria-label={said(first)} onClick={open(first)}>
           <span className="kd-w-title kd-on-lines">{first.title}</span>
           <span className="kd-on-story-foot kd-on-last">
-            <span className="kd-w-caption kd-on-clip">{old ?? byline(first)}</span>
+            <span className="kd-w-caption kd-on-clip">{old ?? silent(reading.value.feeds, "source") ?? byline(first)}</span>
           </span>
         </button>
       </div>
@@ -139,11 +139,8 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
       </div>
       <span className="kd-w-caption kd-on-quiet kd-on-clip kd-on-last">
         {old ??
-          (size === "M"
-            ? more > 0
-              ? `${String(more)} more in Top stories`
-              : sources
-            : (silent(reading.value.feeds, "source") ?? sources))}
+          silent(reading.value.feeds, "source") ??
+          (size === "M" && more > 0 ? `${String(more)} more in Top stories` : sources)}
       </span>
     </div>
   );

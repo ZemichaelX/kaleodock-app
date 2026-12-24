@@ -8,6 +8,9 @@ import { useFocus } from "../widgets/FocusWidget";
 import { useListened } from "../widgets/NowPlayingWidget";
 import { useWatch } from "../widgets/StopwatchWidget";
 import { useWeather } from "../widgets/WeatherWidget";
+import { labelled } from "../widgets/online/tile";
+import { told } from "../widgets/online/words";
+import { useMinute } from "../widgets/useMinute";
 import {
   length,
   left,
@@ -384,10 +387,11 @@ function FocusTile({ id, core, now: fixedNow }: KindProps) {
 
 function WeatherTile({ id, core, now: fixedNow }: KindProps) {
   const place = useMemo(() => loadPlace(id), [id]);
-  const reading = useWeather(core.weather, place, undefined);
-  const view = reading?.view ?? null;
-  // This hour as of the last read; reads come every 10 minutes.
-  const hour = view && reading ? current(view, fixedNow ?? reading.at) : null;
+  const reading = useWeather(core.weather, place);
+  const now = useMinute(fixedNow);
+  const say = told(reading, now);
+  const view = reading?.value ?? null;
+  const hour = view ? current(view, now) : null;
   const look = hour ? sky(hour.symbol) : null;
   const shown =
     hour && view && typeof hour.temperature === "number"
@@ -397,14 +401,16 @@ function WeatherTile({ id, core, now: fixedNow }: KindProps) {
     <Tile
       id={id}
       core={core}
-      label={
+      label={labelled(
         hour && look
           ? `${place.name} ${shown}, ${look.words}`
-          : `Weather in ${place.name}`
-      }
+          : `Weather in ${place.name}`,
+        say,
+      )}
     >
       <Icon name={look?.icon ?? "cloud"} />
       <Figure value={shown.replace("°", "")} unit={shown ? "°" : undefined} />
+      {say && <span className="dock-w-label">{say.short}</span>}
     </Tile>
   );
 }

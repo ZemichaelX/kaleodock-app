@@ -6,6 +6,7 @@ import { useCoreValue } from "../../ipc/useCoreValue";
 import type { OnlineCore } from "./core";
 import type { GithubCore } from "./github";
 import { GithubLogo } from "./logos";
+import type { Told } from "./words";
 
 /** What a tile in the dock is given: the shell's own frame draws the pill, its menu and its press. */
 export type Frame = (tile: { label: string; onPress?: () => void; children: ReactNode }) => ReactNode;
@@ -20,15 +21,20 @@ export interface TileProps {
   now?: number | undefined;
 }
 
-export function Figure({ value, unit }: { value: string; unit?: string }) {
-  const text = useFigure(value);
+/** A tile's figure and its unit. What is wrong with it takes the unit's place, or the whole of it before there is a figure. */
+export function Figure({ value, unit, say }: { value?: string | null | undefined; unit?: string; say?: Told | null }) {
+  const text = useFigure(value ?? "");
+  const beside = say?.short ?? (value ? unit : undefined);
   return (
     <>
-      <span className="dock-w-figure">{text}</span>
-      {unit && <span className="dock-w-label">{unit}</span>}
+      {value && <span className="dock-w-figure">{text}</span>}
+      {beside && <span className="dock-w-label">{beside}</span>}
     </>
   );
 }
+
+/** What Narrator reads: the tile's words, and what is wrong. */
+export const labelled = (label: string, say: Told | null): string => (say ? `${label}, ${say.long}` : label);
 
 /**
  * The account in front of a tile. Not signed in, the tile offers to

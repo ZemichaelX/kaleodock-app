@@ -48,7 +48,6 @@ pub struct Tokens {
     /// When the access token ends, ms since 1970; `None` never.
     pub access_until_ms: Option<i64>,
     pub refresh: Option<String>,
-    pub refresh_until_ms: Option<i64>,
 }
 
 impl std::fmt::Debug for Tokens {
@@ -62,27 +61,16 @@ impl std::fmt::Debug for Tokens {
 /// A token this close to its end is renewed first.
 const MARGIN_MS: i64 = 5 * 60_000;
 
-/// What to do about the tokens before a request.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
-    Good,
-    /// Ask for a new pair first.
-    Renew,
-    /// Nothing left to renew with: the user signs in again.
-    Ended,
-}
-
 impl Tokens {
+    /// Whether to ask for a new pair before a request. Only the service
+    /// says that a sign-in is over: a PC whose clock runs ahead must not
+    /// throw one away that is still good.
     #[must_use]
-    pub fn standing(&self, now_ms: i64) -> Standing {
-        let ends = |until: Option<i64>, margin: i64| until.is_some_and(|at| at - margin <= now_ms);
-        if !ends(self.access_until_ms, MARGIN_MS) {
-            Standing::Good
-        } else if self.refresh.is_some() && !ends(self.refresh_until_ms, 0) {
-            Standing::Renew
-        } else {
-            Standing::Ended
-        }
+    pub fn needs_renewal(&self, now_ms: i64) -> bool {
+        self.refresh.is_some()
+            && self
+                .access_until_ms
+                .is_some_and(|at| at.saturating_sub(MARGIN_MS) <= now_ms)
     }
 }
 
@@ -96,10 +84,13 @@ pub enum Asked {
     Denied,
     /// The code ran out.
     Expired,
-    /// The service refused the app, or the refresh token.
+    /// The sign-in is over: the service doesn't take the refresh token.
+    Ended,
+    /// The service refuses the app. No new sign-in works, and one that is
+    /// there has not ended by it.
     Failed,
-    /// The answer wasn't one: a fault on their side, or something between.
-    Unread,
+    /// Nothing that counts: a fault on their side, or something between.
+    Later,
 }
 
 fn post(service: &Service, url: &str, fields: &[(&str, &str)]) -> Request {
@@ -178,44 +169,58 @@ pub fn ask_renewal(service: &Service, refresh: &str) -> Request {
     )
 }
 
-#[derive(Deserialize)]
+#[derive(Default, Deserialize)]
 struct TokenAnswer {
     access_token: Option<String>,
     expires_in: Option<i64>,
     refresh_token: Option<String>,
-    refresh_token_expires_in: Option<i64>,
     error: Option<String>,
     interval: Option<i64>,
 }
 
 /// Reads the answer to [`ask_tokens`] or [`ask_renewal`]. `every_ms` is
 /// how often we ask now. GitHub sends its refusals with status 200, so the
-/// words decide, not the status.
+/// words decide, and only the ones in its docs: an error it doesn't name
+/// says nothing about the sign-in (KD-096).
+///
+/// <https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app>
 #[must_use]
 pub fn read_tokens(answer: &Answer, every_ms: i64, now_ms: i64) -> Asked {
-    let Ok(read) = serde_json::from_str::<TokenAnswer>(&answer.body) else {
-        return Asked::Unread;
-    };
+    let read = serde_json::from_str::<TokenAnswer>(&answer.body).unwrap_or_default();
     if let Some(access) = read.access_token.filter(|token| !token.is_empty()) {
         let until = |seconds: Option<i64>| seconds.map(|s| now_ms.saturating_add(s * 1000));
         return Asked::Tokens(Tokens {
             access,
             access_until_ms: until(read.expires_in),
             refresh: read.refresh_token.filter(|token| !token.is_empty()),
-            refresh_until_ms: until(read.refresh_token_expires_in),
         });
+    }
+    let slower = Asked::Wait(
+        read.interval
+            .map_or(0, |seconds| seconds.clamp(1, 120) * 1000)
+            .max(every_ms + 5000),
+    );
+    // Asked too often, or a fault of theirs: whatever the words are.
+    match answer.status {
+        429 => return slower,
+        500.. => return Asked::Later,
+        _ => {}
     }
     match read.error.as_deref() {
         Some("authorization_pending") => Asked::Wait(every_ms),
-        Some("slow_down") => Asked::Wait(
-            read.interval
-                .map_or(0, |seconds| seconds.clamp(1, 120) * 1000)
-                .max(every_ms + 5000),
-        ),
+        Some("slow_down") => slower,
         Some("access_denied") => Asked::Denied,
         Some("expired_token") => Asked::Expired,
-        Some(_) => Asked::Failed,
-        None => Asked::Unread,
+        Some("bad_refresh_token" | "unauthorized") => Asked::Ended,
+        Some(
+            "incorrect_client_credentials"
+            | "incorrect_device_code"
+            | "bad_verification_code"
+            | "device_flow_disabled"
+            | "unsupported_grant_type"
+            | "unverified_user_email",
+        ) => Asked::Failed,
+        _ => Asked::Later,
     }
 }
 
@@ -302,8 +307,37 @@ mod tests {
             read(r#"{"error":"incorrect_client_credentials"}"#),
             Asked::Failed
         );
-        assert_eq!(read("<html>"), Asked::Unread);
-        assert_eq!(read("{}"), Asked::Unread);
+        assert_eq!(read("<html>"), Asked::Later);
+        assert_eq!(read("{}"), Asked::Later);
+    }
+
+    #[test]
+    fn only_words_from_the_docs_end_a_sign_in() {
+        let read = |status, text: &str| {
+            let answer = Answer {
+                status,
+                ..body(text)
+            };
+            read_tokens(&answer, 5000, NOW)
+        };
+        let ended = r#"{"error":"bad_refresh_token"}"#;
+        assert_eq!(read(200, ended), Asked::Ended);
+        assert_eq!(read(401, r#"{"error":"unauthorized"}"#), Asked::Ended);
+        for error in [
+            "server_error",
+            "temporarily_unavailable",
+            "Internal Server Error",
+            "",
+        ] {
+            let text = format!(r#"{{"error":"{error}"}}"#);
+            for status in [200, 400, 403, 500, 502, 503] {
+                assert_eq!(read(status, &text), Asked::Later, "{status} {error}");
+            }
+        }
+        // Whatever a fault of theirs says.
+        assert_eq!(read(500, ended), Asked::Later);
+        assert_eq!(read(503, ended), Asked::Later);
+        assert_eq!(read(429, ended), Asked::Wait(10_000));
     }
 
     #[test]
@@ -318,15 +352,13 @@ mod tests {
             unreachable!("the tokens read")
         };
         assert!(!format!("{tokens:?}").contains("gh"));
-        assert_eq!(tokens.standing(NOW), Standing::Good);
-        assert_eq!(tokens.standing(NOW + 28_600_000), Standing::Renew);
-        assert_eq!(tokens.standing(NOW + 15_897_600_000), Standing::Ended);
+        assert!(!tokens.needs_renewal(NOW));
+        assert!(tokens.needs_renewal(NOW + 28_600_000));
         let forever = Tokens {
             access: "a".into(),
             access_until_ms: None,
             refresh: None,
-            refresh_until_ms: None,
         };
-        assert_eq!(forever.standing(i64::MAX), Standing::Good);
+        assert!(!forever.needs_renewal(i64::MAX));
     }
 }

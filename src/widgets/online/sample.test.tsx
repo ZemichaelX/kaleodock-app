@@ -71,7 +71,7 @@ describe("the made-up readings, at any time of day", () => {
 
   it.each(HOURS)("has the sun up by day at %i:20", async (hour) => {
     vi.useFakeTimers({ now: new Date(2027, 2, 9, hour, 20), toFake: ["Date"] });
-    const view = await sampleOnlineCore.weather.read(0, 0);
+    const view = (await sampleOnlineCore.weather.read(0, 0)).value;
     expect(new Date(view?.hours[0]?.timeMs ?? 0).getHours()).toBe(hour);
     for (const one of view?.hours ?? []) {
       const clock = new Date(one.timeMs ?? 0).getHours();

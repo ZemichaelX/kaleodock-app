@@ -183,7 +183,7 @@ describe("Build status", () => {
     expect(screen.getAllByRole("option")).toHaveLength(2);
     cleanup();
     const core = await show("Dock", fake(reading(passing, "missing")));
-    await press("Build status, fieldnote-web");
+    await press("Build status, fieldnote-web, no access");
     expect(core.github.open).not.toHaveBeenCalled();
   });
 
