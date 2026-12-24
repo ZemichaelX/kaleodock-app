@@ -219,7 +219,10 @@ none of them. Enter and a tap on the tile bring it up too (KD-177): the
 tile is a button. Until the pointer has reached the taskbar it waits
 three seconds, not 700 ms, since the taskbar can be on another edge than
 the dock. After Enter the taskbar gets the keyboard and stays up while it
-has it. Nothing runs while the taskbar is hidden; while it is held
+has it. From then on the hold is the keyboard's: it goes when the keyboard
+leaves the taskbar, whatever the mouse does, even resting on the tile.
+Esc hides the taskbar and gives the dock the keyboard back; with a menu of
+the taskbar open (a tray icon's), Esc closes that menu first. Nothing runs while the taskbar is hidden; while it is held
 up the dock looks five times a second. Quit, crash and every other way out
 give the taskbar back as before. CI tries it on Windows 11 with the bench
 switch `windows-tray` (scripts/ci/windows-tray.ps1).

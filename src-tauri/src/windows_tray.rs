@@ -13,11 +13,14 @@
 use std::cell::Cell;
 use std::time::Instant;
 
-use kaleo_core::taskbar_hold::{Hold, LOOK_EVERY, Look};
+use kaleo_core::taskbar_hold::{Hold, Kept, LOOK_EVERY, Look};
 use kaleo_core::win::rehide;
 use tauri::{AppHandle, Runtime};
 use tracing::{info, warn};
 use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_ESCAPE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE, GUITHREADINFO,
     GetCursorPos, GetForegroundWindow, GetGUIThreadInfo, GetWindowRect, IsWindowVisible, KillTimer,
@@ -32,6 +35,19 @@ thread_local! {
     /// Enter on the tile handed the taskbar the keyboard, and Esc is held
     /// to let it go again: a keyboard has no other way out of the taskbar.
     static KEYBOARD: Cell<bool> = const { Cell::new(false) };
+    /// Where the pointer was when the keyboard's hold ended. The taskbar
+    /// hides from over the tile then, and Windows tells the tile under a
+    /// resting pointer that the pointer came onto it: that is no hover,
+    /// and must not bring the taskbar straight back.
+    static RESTED_AT: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+}
+
+fn pointer_at() -> Option<(i32, i32)> {
+    let mut at = POINT::default();
+    // SAFETY: `at` is a valid out-pointer for the call.
+    unsafe { GetCursorPos(&raw mut at) }
+        .is_ok()
+        .then_some((at.x, at.y))
 }
 
 /// Whether the dock shows the tile: the mirror found no tray it can watch
@@ -56,6 +72,14 @@ pub fn pointer<R: Runtime>(app: &AppHandle<R>, on: bool) {
 }
 
 fn entered() {
+    // The pointer has not moved since the keyboard's hold ended: it was
+    // the taskbar going from over the tile, not a hover.
+    if let Some(rested) = RESTED_AT.take()
+        && pointer_at() == Some(rested)
+    {
+        RESTED_AT.set(Some(rested));
+        return;
+    }
     let mut hold = HOLD.get();
     let show = hold.entered();
     stop_looking();
@@ -69,6 +93,8 @@ fn entered() {
 }
 
 fn left() {
+    // It really left: the next time on the tile is a hover again.
+    RESTED_AT.set(None);
     let mut hold = HOLD.get();
     let look = hold.left(Instant::now());
     HOLD.set(hold);
@@ -106,8 +132,15 @@ fn opened(keyboard: bool) {
     // lets it go again and brings the keyboard back to the dock.
     if keyboard && let Some(taskbar) = rehide::taskbar() {
         if kaleo_core::win::popup::take_foreground(taskbar) {
+            // The keyboard's hold from now on: only the keyboard in the
+            // taskbar keeps it, whatever the pointer does, so it is looked
+            // after even with the pointer resting on the tile.
+            let mut hold = HOLD.get();
+            hold.keyboard_took_it(Instant::now());
+            HOLD.set(hold);
             KEYBOARD.set(true);
             crate::dock::tile_escape(true);
+            start_looking();
         } else {
             warn!("windows taskbar tile: Windows kept the keyboard off the taskbar");
         }
@@ -122,6 +155,15 @@ fn opened(keyboard: bool) {
 pub fn escape(dock: HWND) -> bool {
     if !KEYBOARD.get() {
         return false;
+    }
+    if menu_open() {
+        // A tray icon's own menu is open: this Esc is the menu's. The dock
+        // gave Esc back before it called here, so the press sent on now
+        // reaches the menu; the next look takes Esc again once no menu is
+        // open (`look_now`).
+        info!("windows taskbar tile: Esc goes to the open menu, the taskbar stays");
+        send_escape();
+        return true;
     }
     info!("windows taskbar tile: Esc, the keyboard goes back to the dock");
     release();
@@ -158,6 +200,7 @@ fn release() {
     stop_looking();
     if KEYBOARD.replace(false) {
         crate::dock::tile_escape(false);
+        RESTED_AT.set(pointer_at());
     }
     let mut hold = HOLD.get();
     hold.drop_now();
@@ -172,12 +215,39 @@ unsafe extern "system" fn look_now(_hwnd: HWND, _msg: u32, _timer: usize, _time:
     HOLD.set(hold);
     if look == Look::Release {
         release();
+    } else if KEYBOARD.get() {
+        // Esc is the tile's only while no menu is open: with a tray icon's
+        // menu open it closes that menu, as everywhere in Windows.
+        crate::dock::tile_escape(!menu_open());
     }
 }
 
-/// The pointer is on the taskbar or on its hidden icons, or one of them
-/// has the keyboard, or a menu is open (a tray icon's).
-fn kept() -> bool {
+/// Esc, down and up, to whatever has the keyboard: the open menu.
+fn send_escape() {
+    let key = |up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_ESCAPE,
+                dwFlags: if up {
+                    KEYEVENTF_KEYUP
+                } else {
+                    windows::Win32::UI::Input::KeyboardAndMouse::KEYBD_EVENT_FLAGS(0)
+                },
+                ..KEYBDINPUT::default()
+            },
+        },
+    };
+    let size = i32::try_from(size_of::<INPUT>()).unwrap_or(0);
+    // SAFETY: two well-formed key events of our own; nothing is read back.
+    if unsafe { SendInput(&[key(false), key(true)], size) } != 2 {
+        warn!("windows taskbar tile: Esc could not be sent on to the menu");
+    }
+}
+
+/// What keeps the taskbar up now: the pointer on it or on its hidden
+/// icons; the keyboard in one of them, or a menu open (a tray icon's).
+fn kept() -> Kept {
     let mut at = POINT::default();
     // SAFETY: `at` is a valid out-pointer for the call.
     let pointer = unsafe { GetCursorPos(&raw mut at) }.is_ok();
@@ -187,7 +257,10 @@ fn kept() -> bool {
     // SAFETY: no arguments; it only reads which window is in front.
     let front = unsafe { GetForegroundWindow() };
     let keyboard = !front.is_invalid() && (taskbar == Some(front) || overflow == Some(front));
-    pointer && (on(taskbar, at) || on(overflow, at)) || keyboard || menu_open()
+    Kept {
+        pointer: pointer && (on(taskbar, at) || on(overflow, at)),
+        keyboard: keyboard || menu_open(),
+    }
 }
 
 fn on(window: Option<HWND>, at: POINT) -> bool {
