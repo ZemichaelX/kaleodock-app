@@ -3380,7 +3380,8 @@ function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
         $deep = if ($Edge -eq 'top') { $glass.Bottom - $glass.Top } else { $glass.Right - $glass.Left }
         Assert ([math]::Abs($deep - [math]::Round(62 * $scale)) -le 1) "$script:prefix the glass is 62 px deep ($deep px)"
         $off = switch ($Edge) { 'top' { $glass.Top - $screen.Top } 'left' { $glass.Left - $screen.Left } 'right' { $screen.Right - $glass.Right } }
-        Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px)"
+        $win = Get-WindowRect (Get-DockHwnd)
+        Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px; glass $($glass.Left),$($glass.Top)-$($glass.Right),$($glass.Bottom), dock window $($win.Left),$($win.Top)-$($win.Right),$($win.Bottom), screen $($screen.Left),$($screen.Top)-$($screen.Right),$($screen.Bottom))"
         Assert-KeptClear $Edge $glass
         Save-Region ($glass.Left - 24) ($glass.Top - 24) ($glass.Right + 24) ($glass.Bottom + 24) "$script:prefix-a-rest"
 
