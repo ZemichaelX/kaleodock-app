@@ -7,6 +7,8 @@ import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
 import { heldStates, hold } from "./held";
+import { laid, worded } from "./layout";
+import type { Fault } from "./layout";
 import { over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 import { nameOf, parts, states } from "./parts";
@@ -37,14 +39,14 @@ interface Standing {
 
 declare global {
   interface Window {
-    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[] };
+    readable: { draw: (faces: readonly Face[], scene: string) => void; read: () => Both[][]; stand: (ground: Rgba, theme?: Readonly<Record<string, string>>) => Standing[]; lay: () => Fault[][] };
   }
 }
 
 const still = document.createElement("style");
 still.textContent = `
   html, body { overflow: auto; }
-  * { pointer-events: auto !important; animation: none !important; transition: none !important; }
+  *, *::before, *::after { pointer-events: auto !important; animation: none !important; transition: none !important; }
   .face { position: relative !important; float: left; margin: 8px; color: var(--kd-ink-primary); }
   /* A window: what is fixed in it stays in it. */
   .face.page { width: 1000px; height: 700px; transform: translateZ(0); }
@@ -140,4 +142,7 @@ function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Stan
   });
 }
 
-window.readable = { draw, read, stand };
+/** What each face breaks of the rules it is laid out by. */
+const lay = () => drawn.map((face) => [...("size" in face.dataset ? laid(face) : []), ...worded(face)]);
+
+window.readable = { draw, read, stand, lay };
