@@ -8,12 +8,12 @@ use std::time::Duration;
 use serde::Serialize;
 use taskbar_guard::logfile::RotatingFile;
 use taskbar_guard::peek::shown_at;
-use taskbar_guard::quiet::{QuietHours, QuietRead};
+use taskbar_guard::quiet::{GARBLED_WAIT, QuietError, QuietHours, QuietRead, ask_or_saved};
 use taskbar_guard::wallpaper;
 use taskbar_guard::windows::instance::Claim;
 use taskbar_guard::windows::peek::{Peek, peek_primary, primary_bounds};
 use taskbar_guard::windows::process::{self, Settled, Waited, WatchedProcess};
-use taskbar_guard::windows::quiet::ShellQuietHours;
+use taskbar_guard::windows::quiet::{ShellQuietHours, saved};
 use taskbar_guard::windows::{RunOnceRecovery, WindowsShell, app_is_running, instance};
 use taskbar_guard::{
     COULD_NOT_START, JournalRead, JournalStore, QuietAnswer, QuietCall, QuietGuard, QuietStore,
@@ -94,7 +94,7 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     // A put-back that owes nothing (no journal, or the last change was the
     // user's) never reaches Windows.
     if !call.is_restore() || store.read().may_owe() {
-        if ci_away("KALEO_CI_QUIET_STALL") {
+        if ci_word("KALEO_CI_QUIET_STALL", "away") {
             return away();
         }
         ci_stall("KALEO_CI_QUIET_STALL");
@@ -105,7 +105,12 @@ fn quiet_call(call: QuietCall) -> ExitCode {
         }
     }
     let dropped = matches!(call, QuietCall::Set(..)) && !app_is_running();
-    let quiet = QuietGuard::new(ShellQuietHours, store);
+    let hours: &dyn QuietHours = if ci_word("KALEO_CI_QUIET_STALL", "garbled") {
+        &Garbled
+    } else {
+        &ShellQuietHours
+    };
+    let quiet = QuietGuard::new(hours, store);
     let answer = if dropped {
         let mut answer = QuietAnswer::of(&quiet, QuietCall::Restore);
         answer.set_error = Some("Kaleo Dock has ended; the switch was dropped".to_owned());
@@ -171,12 +176,33 @@ pub(crate) fn ci_stall(variable: &str) {
     }
 }
 
-/// The same file's other word (scripts/ci/quiet.ps1): while it holds
-/// "away", Windows can't be reached at all, as after a slow sign-in.
-fn ci_away(variable: &str) -> bool {
+/// The same file's other words (scripts/ci/quiet.ps1): while it holds
+/// "away", Windows can't be reached at all, as after a slow sign-in; while
+/// it holds "garbled", it says garbage for the profile ([`Garbled`]).
+fn ci_word(variable: &str, word: &str) -> bool {
     std::env::var_os(variable)
         .and_then(|path| std::fs::read_to_string(path).ok())
-        .is_some_and(|text| text.trim() == "away")
+        .is_some_and(|text| text.trim() == word)
+}
+
+/// Windows as CI run 51529172648 found it: it takes a switch, but says a
+/// few stray characters for the profile, so only what it saved is left.
+struct Garbled;
+
+impl QuietHours for Garbled {
+    fn profile(&self) -> Result<String, QuietError> {
+        ask_or_saved(
+            || Ok("stray".to_owned()),
+            saved,
+            || {
+                std::thread::sleep(GARBLED_WAIT);
+            },
+        )
+    }
+
+    fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+        ShellQuietHours.set_profile(profile)
+    }
 }
 
 pub(crate) fn log(message: &str) {

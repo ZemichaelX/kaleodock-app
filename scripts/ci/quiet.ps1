@@ -501,6 +501,40 @@ if (-not $Stall) {
         Stop-Dock $dock $run.Process
     }
 
+    # Windows' object can go on saying a few stray characters for the
+    # profile (seen in the case above, run 51529172648). Staged here: the
+    # helpers read garbage, so only the name Windows saved is left.
+    Record 'Do Not Disturb: while Windows says garbage, the name it saved still puts Kaleo''s own on back' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Stop-Everything $run
+            Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $run = Start-QuietDock
+            Wait-Quiet 'off again, the journal gone' 30000 {
+                ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+            }
+            # A switch by hand lands too, and is read back as what it is.
+            Open-ControlCenter
+            Wait-TileSettled 'off'
+            Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+            Wait-Quiet 'on by hand' 30000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says the user''s' 30000 { (Get-QuietOrigin) -eq 'manual' }
+            Close-Panel
+            Stop-Dock $dock $run.Process
+            [KaleoCi.Quiet]::Set($Off)
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
+    }
+
     Record 'Do Not Disturb: when the watchdog dies too, the next start keeps a switch by hand' {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock

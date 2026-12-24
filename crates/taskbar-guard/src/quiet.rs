@@ -59,6 +59,62 @@ pub fn is_profile_name(profile: &str) -> bool {
     })
 }
 
+/// The profiles Windows has, the only names taken from its saved setting.
+const PROFILES: [&str; 3] = [
+    UNRESTRICTED,
+    PRIORITY_ONLY,
+    "Microsoft.QuietHoursProfile.AlarmsOnly",
+];
+
+/// How often a garbled name is asked for again, and how long after the
+/// last answer. By then Windows has also saved a switch made just before.
+const GARBLED_TRIES: u32 = 3;
+pub const GARBLED_WAIT: Duration = Duration::from_secs(1);
+
+/// The profile as Windows says it (`ask`), or as it saved it (`saved`)
+/// while it only says garbage. Windows' object can keep answering with a
+/// few stray characters until the setting is switched in Windows again (CI
+/// run 51529172648: four reads over two and a half minutes), and until then
+/// Kaleo could neither switch nor put its own change back. With no saved
+/// name either, the garbage is the answer, and [`QuietGuard`] refuses it.
+pub fn ask_or_saved(
+    ask: impl Fn() -> Result<String, QuietError>,
+    saved: impl FnOnce() -> Option<String>,
+    wait: impl Fn(),
+) -> Result<String, QuietError> {
+    let mut said = ask()?;
+    for _ in 0..GARBLED_TRIES {
+        if is_profile_name(&said) {
+            return Ok(said);
+        }
+        wait();
+        said = ask()?;
+    }
+    if is_profile_name(&said) {
+        return Ok(said);
+    }
+    Ok(saved().unwrap_or(said))
+}
+
+/// The profile in the bytes Windows saves its quiet-hours setting as: the
+/// name stands in them as UTF-16, between bytes nobody documents. Only one
+/// of [`PROFILES`], and only if no other name stands there too.
+#[must_use]
+pub fn saved_profile(bytes: &[u8]) -> Option<String> {
+    let utf16 =
+        |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
+    let count = |name: &str| {
+        let name = utf16(name);
+        bytes
+            .windows(name.len())
+            .filter(|part| *part == name)
+            .count()
+    };
+    let mut there = PROFILES.into_iter().filter(|name| count(name) > 0);
+    let name = there.next()?;
+    (there.next().is_none() && count(name) == count(PROFILE_PREFIX)).then(|| name.to_owned())
+}
+
 /// Whether a profile is a quiet one: anything but Unrestricted (priority
 /// only, alarms only, and any profile a later Windows adds).
 #[must_use]
@@ -1130,6 +1186,86 @@ mod tests {
         hours.user_sets(PRIORITY_ONLY);
         guard.set(false, Manual)?;
         assert_eq!(hours.now(), UNRESTRICTED);
+        Ok(())
+    }
+
+    /// Bytes shaped like the ones Windows saves: the name as UTF-16 in the
+    /// middle, at an odd place.
+    fn blob(names: &[&str]) -> Vec<u8> {
+        let mut bytes = vec![0x02, 0, 0, 0, 0x43, 0x42, 0x01, 0, 0xc2, 0x0a, 0x28];
+        for name in names {
+            bytes.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+            bytes.extend([0xca, 0x28, 0xd0]);
+        }
+        bytes
+    }
+
+    #[test]
+    fn the_saved_setting_names_its_profile() {
+        for name in PROFILES {
+            assert_eq!(saved_profile(&blob(&[name])).as_deref(), Some(name));
+        }
+        // Nothing, cut short, a name Kaleo doesn't know, or two of them: no
+        // guess.
+        let whole = blob(&[PRIORITY_ONLY]);
+        assert_eq!(saved_profile(&[]), None);
+        assert_eq!(saved_profile(&blob(&[])), None);
+        assert_eq!(saved_profile(&whole[..whole.len() - 6]), None);
+        assert_eq!(
+            saved_profile(&blob(&["Microsoft.QuietHoursProfile.Later"])),
+            None
+        );
+        assert_eq!(saved_profile(&blob(&[UNRESTRICTED, PRIORITY_ONLY])), None);
+        assert_eq!(
+            saved_profile(&blob(&[UNRESTRICTED, "Microsoft.QuietHoursProfile.Later"])),
+            None
+        );
+    }
+
+    #[test]
+    fn the_saved_name_stands_in_only_while_windows_says_garbage() -> TestResult {
+        let ask = |answers: &[&str], saved: Option<&str>| {
+            let answers = RefCell::new(answers.to_vec());
+            let waits = Cell::new(0);
+            let said = ask_or_saved(
+                || {
+                    let mut answers = answers.borrow_mut();
+                    Ok(if answers.len() > 1 {
+                        answers.remove(0)
+                    } else {
+                        answers[0]
+                    }
+                    .to_owned())
+                },
+                || saved.map(str::to_owned),
+                || waits.set(waits.get() + 1),
+            );
+            said.map(|said| (said, waits.get()))
+        };
+        let stray = "\u{3f2d}\u{36db}\u{29e2}\u{2ab6}\u{11}";
+        // Windows' own word counts, at once or on a later try.
+        assert_eq!(
+            ask(&[PRIORITY_ONLY], Some(UNRESTRICTED))?,
+            (PRIORITY_ONLY.to_owned(), 0)
+        );
+        assert_eq!(
+            ask(&[stray, stray, stray, PRIORITY_ONLY], Some(UNRESTRICTED))?,
+            (PRIORITY_ONLY.to_owned(), 3)
+        );
+        // It keeps saying garbage: what it saved.
+        assert_eq!(
+            ask(&[stray], Some(PRIORITY_ONLY))?,
+            (PRIORITY_ONLY.to_owned(), 3)
+        );
+        // Neither: the garbage, which the guard refuses.
+        assert_eq!(ask(&[stray], None)?, (stray.to_owned(), 3));
+        // Out of reach is no garbage: no waiting, nothing saved is read.
+        let away = ask_or_saved(
+            || Err(QuietError::Unavailable("away".to_owned())),
+            || Some(UNRESTRICTED.to_owned()),
+            || (),
+        );
+        assert!(matches!(away, Err(QuietError::Unavailable(_))));
         Ok(())
     }
 
