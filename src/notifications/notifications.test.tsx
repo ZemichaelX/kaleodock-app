@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { NotificationList, type ListActions } from "./NotificationList";
 import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
-import { missedLines, Toast, TOAST_MS } from "./Toast";
+import { missedLines, Toast, TOAST_MS, TWO_QUESTIONS_MS } from "./Toast";
 import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
 import type { ListView, Note } from "./types";
 
@@ -524,6 +524,22 @@ describe("Kaleo's toast", () => {
       fireEvent.click(screen.getByRole("button", { name: "Go back" }));
       expect(calls.act).toHaveBeenLastCalledWith(7, "scene-back");
       expect(calls.dismiss).not.toHaveBeenCalled();
+    });
+
+    it("has the time for both: at least 12 seconds, and its line runs as long", () => {
+      const calls = told();
+      const { container } = render(<Toast note={BOTH} actions={calls} />);
+      expect(container.querySelector<HTMLElement>(".note-toast-time i")?.style.animationDuration).toBe(
+        `${String(TWO_QUESTIONS_MS)}ms`,
+      );
+      act(() => {
+        vi.advanceTimersByTime(12_000);
+      });
+      expect(calls.done).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(TWO_QUESTIONS_MS - 12_000);
+      });
+      expect(calls.done).toHaveBeenCalledWith(7);
     });
 
     it("a toast without one has no second part", () => {

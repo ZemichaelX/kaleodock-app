@@ -176,6 +176,12 @@ impl WallpaperSettings {
         }
     }
 
+    /// The user went back to the desktop from the toast that also had the
+    /// question, so they answered something else: the next Scene asks again.
+    pub fn ask_again(&mut self) {
+        self.asked = false;
+    }
+
     /// Whether the question still waits for the user's answer. It stays on
     /// the pages until then, with a Scene on or not.
     #[must_use]
@@ -259,6 +265,20 @@ mod tests {
             settings.in_scenes = answer;
             assert!(!settings.unanswered(), "{answer:?}");
         }
+    }
+
+    #[test]
+    fn a_question_left_for_the_desktop_comes_again_once() {
+        use back::{Shown, Trouble};
+        let asks = Shown::Asks(Trouble::FileGone);
+        let mut settings = WallpaperSettings::default();
+        assert!(settings.asks_now(asks));
+        settings.ask_again();
+        // After a restart too.
+        let text = serde_json::to_string(&settings).unwrap();
+        let mut settings: WallpaperSettings = serde_json::from_str(&text).unwrap();
+        assert!(settings.asks_now(asks));
+        assert!(!settings.asks_now(asks));
     }
 
     #[test]

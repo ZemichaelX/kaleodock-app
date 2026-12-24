@@ -58,6 +58,8 @@ const TURN_WAIT: Duration = Duration::from_mins(2);
 /// What the question's two buttons send back.
 const KEEP_MINE: &str = "wallpaper-keep";
 const CHANGE_IT: &str = "wallpaper-change";
+/// The question came in the toast of the first Scene by key.
+static WITH_HINT: AtomicBool = AtomicBool::new(false);
 
 pub(super) fn ask(what: Do) {
     if matches!(what, Do::Scene) && SCENE_WAITS.swap(true, Ordering::SeqCst) {
@@ -376,14 +378,18 @@ fn still_asks(keeper: &Walls) {
         let Some(run) = guard.as_ref() else {
             return;
         };
-        (run.desk.picks.settings.unanswered(), run.asks)
+        let settings = &run.desk.picks.settings;
+        // Left for the desktop from its toast, it comes again with the next
+        // Scene: the pages have it meanwhile.
+        let left = settings.in_scenes == InScenes::Ask && run.asks.is_some();
+        (settings.unanswered() || left, run.asks)
     };
     let asks = unanswered
         .then(|| known.or_else(|| keeper.trouble().ok().flatten()))
         .flatten();
     with_run(|run| {
         // One that was answered meanwhile is over.
-        run.asks = asks.filter(|_| run.desk.picks.settings.unanswered());
+        run.asks = asks.filter(|_| run.desk.picks.settings.in_scenes == InScenes::Ask);
     });
 }
 
@@ -404,6 +410,7 @@ fn ask_user(trouble: Trouble, hint: bool) {
         button("Keep mine", KEEP_MINE),
         button("Let Scenes change it", CHANGE_IT),
     ];
+    WITH_HINT.store(hint, Ordering::SeqCst);
     if hint {
         // Both at one moment are one toast: how to go back, and under it
         // the question.
@@ -424,6 +431,15 @@ const SPOTLIGHT: &str =
     "Windows Spotlight won\u{2019}t come back after a Scene, only its last picture.";
 const FILE_GONE: &str =
     "Your wallpaper\u{2019}s file is gone, so it can\u{2019}t come back after a Scene.";
+
+/// A button of the way back's half was pressed, which says nothing about the
+/// question under it: that comes again with the next Scene.
+pub fn went_back() {
+    if WITH_HINT.swap(false, Ordering::SeqCst) {
+        info!("wallpapers: went back without an answer; the next Scene asks again");
+        with_run(|run| run.desk.picks.settings.ask_again());
+    }
+}
 
 /// A button of one of Kaleo's toasts: whether it was the question's.
 pub fn answered(button: &str) -> bool {

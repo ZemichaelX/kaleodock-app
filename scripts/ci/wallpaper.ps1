@@ -17,6 +17,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\Toast.ps1"
 Add-Type -AssemblyName System.Drawing
 Add-Type -Path (Join-Path $PSScriptRoot 'Walls.cs')
 Add-Type -Namespace KaleoCi -Name WallKeys -MemberDefinition @'
@@ -445,10 +446,11 @@ Record 'Explorer takes 12 s to answer about the wallpaper: the taskbar does not 
 # then reads as a colour alone. That is no answer to the question.
 # It is also the first Scene by its key here, whose toast says how to go
 # back: both come in one.
-Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
+function Start-WithQuestion {
     Set-SceneOn $null
     $now = Read-Settings
     $now.scenes.PSObject.Properties.Remove('keyHint')
+    if ($now.wallpapers) { $now.wallpapers.PSObject.Properties.Remove('asked') }
     Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     New-Picture $Gone '#405A5A'
     [KaleoCi.Walls]::Set($Gone, $Fit)
@@ -456,10 +458,18 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     Remove-Item $Gone
     # By then Windows may name it no more, as on a PC whose file went long ago.
     Watch-Named 'before Kaleo' 4000
-    $run = Start-SceneDock
-    $at = Get-LogLength
+    # Away from where the toast comes: the pointer on it keeps it open.
+    Move-Pointer 5 5
+    $script:QuestionRun = Start-SceneDock
+    $script:QuestionAt = Get-LogLength
     Send-SceneKey $Numbers.chill
-    Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $at) -match 'wallpapers: asks first' } | Out-Null
+    Wait-Until -TimeoutMs 15000 -What 'the question' -Condition { (Read-LogSince $script:QuestionAt) -match 'wallpapers: asks first' } | Out-Null
+}
+function Get-Questions([long]$At) { [regex]::Matches((Read-LogSince $At), 'wallpapers: asks first').Count }
+
+Record 'A picture whose file is gone: one question, and nothing changes until it is answered' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
     Watch-Named 'the question is up' 2000
     $screen = Get-MonitorRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock'))
     $bitmap = Get-ScreenBitmap $screen.Left $screen.Top ($screen.Right - $screen.Left) ($screen.Bottom - $screen.Top)
@@ -475,12 +485,38 @@ Record 'A picture whose file is gone: one question, and nothing changes until it
     Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
     Assert ((Read-LogSince $at) -match 'toast: shown') 'the question should have been on screen'
     Assert (-not (Get-Owed)) 'there should be no journal'
-    $asked = ([regex]::Matches((Read-LogSince $at), 'wallpapers: asks first')).Count
+    $asked = Get-Questions $at
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
     Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=true') 'the way back should be in the same toast'
     Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
-    $toasts = ([regex]::Matches((Read-LogSince $at), 'toast: shown(?! without)')).Count
-    Assert ($toasts -eq 1) "one toast for both, there were $toasts"
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast for both, there were $(Get-ToastsSince $at)"
+    # Two things to read take their time: 12 seconds at least.
+    Wait-Until -TimeoutMs 30000 -What 'the toast gone by itself' -Condition { $null -ne (Get-ToastSeconds $at) } | Out-Null
+    $seconds = Get-ToastSeconds $at
+    Write-Host "  the toast with both was up for $seconds s"
+    Assert ($seconds -ge 12) "two questions should stay for 12 s at least, they were up for $seconds s"
+    Stop-Dock $script:Dock $run.Process
+}
+
+# Go back says nothing about the wallpaper: the question isn't lost with it.
+Record 'Go back leaves the question open: the next Scene asks again, once' {
+    Start-WithQuestion
+    $run = $script:QuestionRun; $at = $script:QuestionAt
+    Send-ToastClick 'Go back'
+    Wait-Until -TimeoutMs 10000 -What 'the Desktop, by Go back' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on } | Out-Null
+    Wait-Until -TimeoutMs 5000 -What 'the toast gone' -Condition { (Get-Toast) -eq [IntPtr]::Zero } | Out-Null
+    Move-Pointer 5 5
+    Assert ((Get-Questions $at) -eq 1) 'going back should ask nothing'
+    Send-SceneKey $Numbers.code
+    Wait-Until -TimeoutMs 15000 -What 'the question again' -Condition { (Get-Questions $at) -eq 2 } | Out-Null
+    $script:names = @()
+    Wait-Until -TimeoutMs 10000 -What 'its words' -Condition { $script:names = @(Get-ToastNames | ForEach-Object { $_.Current.Name }); $script:names -contains 'Keep mine' } | Out-Null
+    Assert ($script:names -notcontains 'Go back') 'the way back should be said once'
+    Send-SceneKey $Numbers.game
+    Wait-Until -TimeoutMs 10000 -What 'game on' -Condition { (Read-Settings).scenes.on -eq 'game' } | Out-Null
+    Watch-Named 'game on' 1500
+    Assert ((Get-Questions $at) -eq 2) "it should ask once more, it asked $(Get-Questions $at) times in all"
+    Assert ((Read-LogSince $at) -notmatch 'shown=Yes') "no Scene's should have come up"
     Stop-Dock $script:Dock $run.Process
 }
 

@@ -17,6 +17,7 @@ param(
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
+. "$PSScriptRoot\Toast.ps1"
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
@@ -123,34 +124,7 @@ $settings = Read-Settings
 $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'stickyNote'; size = 'M'; x = 24; y = 24 })
 Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
 
-# The dock's own toast: its window while it is up, and the place of one of
-# its buttons, as UI Automation has it.
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
-function Get-Toast {
-    $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
-    if ($toast -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($toast)) { $toast } else { [IntPtr]::Zero }
-}
-function Get-ToastNames {
-    $toast = Get-Toast
-    if ($toast -eq [IntPtr]::Zero) { return @() }
-    $all = [Windows.Automation.AutomationElement]::FromHandle($toast).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    return @($all | Where-Object { $_.Current.Name })
-}
-function Send-ToastClick([string]$Name) {
-    $script:button = $null
-    Wait-Until -TimeoutMs 5000 -What "the toast's $Name" -Condition {
-        $script:button = Get-ToastNames | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
-        $null -ne $script:button
-    } | Out-Null
-    $r = $script:button.Current.BoundingRectangle
-    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
-    Move-Pointer $x $y
-    Start-Sleep -Milliseconds 200
-    Send-Click $x $y
-}
 $WayBack = 'Alt+0 goes back to your desktop.'
-function Get-ToastsSince([long]$At) { [regex]::Matches((Read-LogSince $At), 'toast: shown(?! without)').Count }
 
 # Tester round 1W: someone who hits Alt+1 by accident finds another desktop.
 Record 'The first Scene by its key says how to go back, once' {

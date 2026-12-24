@@ -29,6 +29,8 @@ export interface ToastActions {
 
 /** How long a toast shows (crates/core/src/notifications.rs, TOAST_MS). */
 export const TOAST_MS = 6000;
+/** The same for one that asks two things (TWO_QUESTIONS_MS there). */
+export const TWO_QUESTIONS_MS = 13_000;
 
 type Clock = Pick<Note, "locale" | "hour12">;
 
@@ -85,7 +87,7 @@ export function missedLines(rows: Note["rows"], clock: Clock): string[] {
 export function Toast({
   note,
   actions,
-  ms = TOAST_MS,
+  ms = note.more ? TWO_QUESTIONS_MS : TOAST_MS,
   held,
 }: {
   note: Note;

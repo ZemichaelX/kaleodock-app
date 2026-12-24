@@ -19,7 +19,7 @@ mod show;
 #[cfg(windows)]
 mod win;
 #[cfg(windows)]
-pub use show::{answered, ending, left_over, put_back, scene, screens_changed};
+pub use show::{answered, ending, left_over, put_back, scene, screens_changed, went_back};
 #[cfg(windows)]
 pub use win::{configure, start, woke};
 

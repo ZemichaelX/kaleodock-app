@@ -163,11 +163,15 @@ pub fn say_hint(more: Option<Part>) {
 /// A button of one of Kaleo's toasts: whether it was that toast's.
 pub fn answered(button: &str) -> bool {
     match button {
-        GO_BACK => switch(None, "the toast's Go back"),
+        GO_BACK => {
+            crate::wallpapers::went_back();
+            switch(None, "the toast's Go back");
+        }
         // Alt+0 goes with the other keys: left in the Scene, they would have
         // no key out of it, and most likely pressed one by accident.
         KEYS_OFF => {
             info!("scenes: their keys are turned off from the toast");
+            crate::wallpapers::went_back();
             switch(None, "the toast's Turn these keys off");
             set_keys(false);
         }
