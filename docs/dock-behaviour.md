@@ -462,8 +462,21 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   never a wrong one: an unknown `DestList` version gives no Pinned, and an
   entry in a custom category that isn't a shortcut (its length can't be
   known) ends the reading of that file there, with Recent added in case it
-  was further on. It all runs on the apps thread with a 250 ms budget per
-  menu; the log gets counts only, never names, paths or addresses.
+  was further on. The log gets counts only, never names, paths or
+  addresses.
+- The menu never waits on the jump list for more than 250 ms (KD-281).
+  Windows reads the list and can take as long as it likes: a recent file
+  on a network share that no longer answers held the read, which ran on
+  the apps thread, so the menu never opened and every other click on the
+  dock waited behind it. Now the list is read on a thread of its own
+  (`jumplist::read_within`, `kaleo_core::one_read`); after 250 ms the menu
+  opens without it, with the app's own rows (New window, Pin, Close). A
+  read that is still going for an app is waited on by the next
+  right-click, and a second one is never started beside it. Nothing is
+  asked about an item on a network share (a UNC path, or a drive Windows
+  has as a network drive): its name and its icon come from its path, and
+  a shortcut's from what the shortcut keeps. Opening it is the user's own
+  click and goes to the share as it would from File Explorer.
 - **End task**, as on the Windows 11 taskbar: shown only while the app is
   running and Windows' own setting is on (Settings, System, For
   developers, End task; read from

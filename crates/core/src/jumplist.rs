@@ -348,6 +348,57 @@ pub enum ItemKind {
     Private,
 }
 
+/// Whether `path` names a place on another computer by its form alone: a
+/// UNC path (`\\server\share\...`, also as `\\?\UNC\server\...`). A
+/// drive letter may be a network drive too; only Windows knows that
+/// (`GetDriveTypeW`, which asks the PC, not the network).
+///
+/// Asking Windows anything about a file there can wait for as long as the
+/// other computer stays silent, so nothing is asked about one (KD-281).
+#[must_use]
+pub fn is_unc(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    if lower.starts_with(r"\\?\unc\") {
+        return true;
+    }
+    // `\\?\C:\...` and `\\.\...` are this PC's own.
+    lower.starts_with(r"\\") && !lower.starts_with(r"\\?\") && !lower.starts_with(r"\\.\")
+}
+
+/// The drive of a path that starts with one (`C:\`), as its root: what
+/// `GetDriveTypeW` takes.
+#[must_use]
+pub fn drive_root(path: &str) -> Option<String> {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    let mut letters = path.chars();
+    let drive = letters.next().filter(char::is_ascii_alphabetic)?;
+    (letters.next() == Some(':')).then(|| format!("{drive}:\\"))
+}
+
+/// A guess at whether `path` is a folder, from its name alone: the last
+/// part has no extension. For an item on a network share, where Windows
+/// is not asked. A wrong guess only shows the other icon; the item opens
+/// the same.
+#[must_use]
+pub fn looks_like_folder(path: &str) -> bool {
+    let last = path
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default();
+    !last.is_empty() && !last.trim_start_matches('.').contains('.')
+}
+
+/// The last part of a path: the name shown for an item Windows is not
+/// asked about.
+#[must_use]
+pub fn last_part(path: &str) -> &str {
+    path.trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or(path)
+}
+
 /// The kind of an item that opens `file` with `arguments`: a task, a web
 /// page, a folder or a file.
 #[must_use]
@@ -637,5 +688,42 @@ mod tests {
             ItemKind::Private
         );
         assert_eq!(item_kind("C:\\chrome.exe", "", false, true), ItemKind::Task);
+    }
+
+    #[test]
+    fn a_path_on_another_computer_is_known_by_its_form() {
+        assert!(is_unc(r"\\nas\films\holiday.mp4"));
+        assert!(is_unc(r"\\NAS"));
+        assert!(is_unc(r"\\?\UNC\nas\films\holiday.mp4"));
+        assert!(is_unc(r"\\10.0.0.5\share\a.txt"));
+        // This PC's own, in the long form and as a device.
+        assert!(!is_unc(r"\\?\C:\Users\me\a.txt"));
+        assert!(!is_unc(r"\\.\pipe\name"));
+        assert!(!is_unc(r"C:\Users\me\a.txt"));
+        assert!(!is_unc("https://example.com/a"));
+        assert!(!is_unc(""));
+    }
+
+    #[test]
+    fn the_drive_of_a_path_is_what_windows_is_asked_about() {
+        assert_eq!(drive_root(r"Z:\work\plan.docx").as_deref(), Some(r"Z:\"));
+        assert_eq!(drive_root(r"c:\a").as_deref(), Some(r"c:\"));
+        assert_eq!(drive_root(r"\\?\D:\a").as_deref(), Some(r"D:\"));
+        assert_eq!(drive_root(r"\\nas\films"), None);
+        assert_eq!(drive_root("notes.txt"), None);
+        assert_eq!(drive_root(""), None);
+    }
+
+    #[test]
+    fn a_network_item_is_named_and_judged_from_its_path_alone() {
+        assert_eq!(last_part(r"\\nas\films\holiday.mp4"), "holiday.mp4");
+        assert_eq!(last_part(r"\\nas\films\"), "films");
+        assert_eq!(last_part("notes.txt"), "notes.txt");
+        assert!(looks_like_folder(r"\\nas\films"));
+        assert!(looks_like_folder(r"\\nas\films\"));
+        assert!(looks_like_folder(r"Z:\work\.git"));
+        assert!(!looks_like_folder(r"\\nas\films\holiday.mp4"));
+        assert!(!looks_like_folder(r"Z:\work\plan.v2.docx"));
+        assert!(!looks_like_folder(""));
     }
 }
