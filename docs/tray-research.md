@@ -230,8 +230,17 @@ light tile 1.21:1, a dark one on the dark tile 1.63:1), and most tray
 icons live there. The core says on which tone of list a glyph is faint
 (`FaintOn::of`: its ink against the panel's own ground in each tone), and
 the list backs it with that tone's ink, by the tone its panel was given
-as it opened. No grey is faint on both. In Windows' high contrast the
-dock's ground is Windows' own and no well is drawn.
+as it opened. No grey is faint on both.
+
+In Windows' high contrast the ground is Windows' own, light or dark by
+its theme and not by our tone, so the well measured against our glass
+says nothing there. A backed icon keeps an edge in Windows' text colour,
+and is filled with that colour only where the icon is as light, or as
+dark, as the theme's ground (`src/styles/forced.css`: the ground's own
+lightness decides, in the stylesheet). Without that a light icon on a
+dark theme would sit on a light plate and be hidden. The first try drew
+nothing in high contrast, and `scripts/forced.mjs` caught it: a part that
+shows as we draw it must show there too.
 
 ## The "Windows taskbar" tile: the net under the mirror
 
