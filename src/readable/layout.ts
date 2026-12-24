@@ -2,8 +2,10 @@
 // of its lines, read from the page as the browser draws it. The rules are
 // docs/widget-layout-rules.md's; scripts/layout.mjs says which face breaks one.
 
+import { parse } from "./measure";
+
 /** One rule broken: which, and what is there. */
-export type Fault = readonly [rule: "header" | "number" | "chip" | "lone", what: string];
+export type Fault = readonly [rule: "header" | "number" | "chip" | "gap" | "tabs" | "lone", what: string];
 
 /** Words of someone else's: a song, a file, a city. Those break as they break. */
 const THEIRS = "[dir='auto'], [title]";
@@ -88,6 +90,18 @@ export function laid(face: Element): Fault[] {
       const [top, left] = [box.top - corner.top, box.left - corner.left];
       if (Math.abs(left - number.left) < 4 && top > number.top && top < number.bottom + 7 && shown(chip, face)) faults.push(["chip", `"${chip.textContent}" is ${px(top - number.bottom)} under "${number.words}", not 8`]);
     }
+  }
+  for (const list of face.querySelectorAll("ul, ol")) {
+    const boxes = [...list.children].filter((row) => shown(row, face)).map((row) => row.getBoundingClientRect());
+    const near = boxes.map((box, at) => (at === 0 ? 0 : box.top - (boxes[at - 1]?.bottom ?? 0))).find((gap) => gap > 0.1 && gap < 3.9);
+    if (near !== undefined) faults.push(["gap", `the rows of .${list.className.replaceAll(" ", ".")} are ${px(near)} apart, and the scale is 0, 4, 8`]);
+  }
+  for (const bar of face.querySelectorAll("[role='group'], [role='tablist'], [role='radiogroup']")) {
+    const [box, end, first] = [bar.getBoundingClientRect(), bar.lastElementChild?.getBoundingClientRect(), bar.firstElementChild?.getBoundingClientRect()];
+    // Only a bar that is drawn as one.
+    if (!end || !first || parse(getComputedStyle(bar).backgroundColor)[3] === 0) continue;
+    const [before, after] = [first.left - box.left, box.right - end.right];
+    if (after - before > 4 && shown(bar, face)) faults.push(["tabs", `"${bar.getAttribute("aria-label") ?? bar.textContent}" ends ${px(after)} before its bar does`]);
   }
   return faults;
 }

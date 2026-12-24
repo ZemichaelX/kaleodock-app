@@ -4458,6 +4458,16 @@ button.kl-swatch:focus-visible {
   gap: 4px;
 }
 
+/* Three rows, 4 apart, end 16 from the edge under a header (KD-250, KD-257). */
+.kl[data-size="M"] > .kl-containers {
+  gap: 4px;
+}
+
+.kl[data-size="M"] > .kl-clips > .kl-file,
+.kl[data-size="M"] > .kl-containers > .kl-container {
+  height: 30px;
+}
+
 .kl[data-size="M"] > .kl-clips .kl-file-tile {
   width: 28px;
   height: 28px;

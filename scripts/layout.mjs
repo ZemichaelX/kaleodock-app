@@ -5,12 +5,23 @@
 // - A widget with a title at one size has it at every size (KD-250, KD-256).
 // - The big number stands right under it, a chip 8 px under the number
 //   (KD-235, KD-237).
+// - Rows are 0, 4 or more px apart, and tabs fill their bar (KD-251, KD-257).
 // - No word of ours alone on a last line (KD-245).
 //
 // Run by scripts/readable.mjs, on the same faces.
 
 /** Faces that say what they are without a title, and how. */
-const UNTITLED = {};
+const UNTITLED = {
+  "calculator.L": "its keys",
+  "month.S": "the month's own name",
+  "quoteOfTheDay.S": "the quote",
+  "search.L": "its field",
+  "search.M": "its field",
+  "stickyNote.M": "it is a piece of paper",
+  "stickyNote.S": "it is a piece of paper",
+  "waveform.L": "the song",
+  "waveform.M": "the song",
+};
 
 export async function crooked(lines, chrome, url) {
   const faces = [...lines].sort().map((line) => JSON.parse(line));
