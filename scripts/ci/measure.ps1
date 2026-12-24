@@ -138,15 +138,18 @@ $warmedBy = 'the installer'
 # it started, and read again. The budget is 150 MB.
 $MemoryBudgetMB = 150
 # $Prefix names the run in the table; $EndSeconds is when the second
-# reading is taken (after start).
-function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
+# reading is taken (after start). With $RowUntil every process is also read
+# each 5 s from the first reading until then, into $script:memoryRow.
+function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600, [int]$RowUntil = 0) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
     $offset = Get-LogLength
     $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $row = $null
     try {
         Start-Sleep -Seconds 45
         $samples = @(Get-MemorySample "$($Prefix)Idle after start-up" $run.Process.Id $clock.Elapsed.TotalSeconds)
+        if ($RowUntil) { $row = Start-MemoryRow $samples[0].Breakdown $clock $RowUntil }
         # Used: the pointer rests on each slot along the dock, then a menu.
         $win = Get-DockWindowRect
         $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
@@ -173,8 +176,13 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
             }
             Write-Host "KALEO_MEMORY_PARTS $($Prefix)$parts"
         }
+        if ($row) {
+            $script:memoryRow = @(Receive-MemoryRow $Prefix.TrimEnd(' ') $row)
+            $row = $null
+        }
         return $samples
     } finally {
+        if ($row) { Remove-Job $row -Force }
         Stop-Dock $Exe $run.Process
         $opened | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
@@ -387,7 +395,11 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the reading is
 # the one that tracks what the popups, pages and renderers cost, so it is
 # the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120)
+# Windows takes pages back at its own moment, so beside it every process is
+# read each 5 s until 200 s: a high reading with a fall right after it says
+# "too early", one that stays high says "grew". The row judges nothing.
+$memoryRow = @()
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120 200)
 $memory += $normal
 $memory += $inUseMemory
 
@@ -616,6 +628,11 @@ $memoryLines = $memory | ForEach-Object {
     $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name) $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
     "| $($_.When) | $($_.AtSeconds) | $($_.Processes) | $($_.PrivateWsMB) | $($_.CommitMB) | $roles |"
 }
+$rowLines = $memoryRow | ForEach-Object {
+    $reading = $_
+    $by = ($reading.ByProcess.Keys | ForEach-Object { "$($_ -replace ' \d+$', '') $($reading.ByProcess[$_])" }) -join ', '
+    "| $($reading.AtSeconds) | $($reading.PrivateWsMB) | $($reading.CommitMB) | $($reading.FreeRamMB) | $by |"
+}
 $summary += @"
 
 
@@ -626,6 +643,12 @@ Memory = Task Manager's Memory column (private working set), summed over every K
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
 $($memoryLines -join "`n")
+
+Kept at Normal, every 5 s (reported, not judged): where memory falls while commit stays, Windows is taking pages back.
+
+| s after start | Memory MB | Commit MB | Free RAM MB | Memory MB by process |
+|---|---|---|---|---|
+$($rowLines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
     "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"
