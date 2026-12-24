@@ -241,7 +241,7 @@ export function SmartMoments({
         <Row
           icon="calendar"
           title="Focus when a meeting starts"
-          words="Turns on Do not disturb for the length of the event, then turns it off."
+          words="Turns on Do Not Disturb for the length of the event, then turns it off."
           tag={
             <span className="moment-tag">
               {calendar ? "From your calendar" : "Needs a calendar: add one in the Next event widget"}
