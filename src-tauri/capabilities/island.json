@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-page-fault",
     "allow-get-app-icons",
     "allow-get-apps",
     "allow-get-solid",

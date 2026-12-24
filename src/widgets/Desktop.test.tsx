@@ -1,14 +1,32 @@
 import { readFileSync } from "node:fs";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { WidgetsView } from "../ipc/bindings";
+import { sendFaults } from "../fault/tell";
+import type { CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
+import { sampleCore } from "../library/sample";
 import { Desktop } from "./Desktop";
 import newer from "./fixtures/newer-settings.json";
 import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
+import { ONLINE_NAMES } from "./online/kinds";
 import { quietOnlineCore } from "./online/quiet";
+
+const cpuView: CpuView = {
+  percent: 24,
+  cores: [42, 18],
+  coresPerBar: 1,
+  coreCount: 2,
+  peak: { percent: 42, core: 0 },
+  mhz: 3600,
+  gpu: null,
+  top: null,
+  memoryInUseMb: 10035,
+  memoryInstalledMb: 16384,
+  memoryPercent: 61,
+  history: [10, 20],
+};
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
@@ -187,6 +205,48 @@ describe("Desktop widgets", () => {
     const { core } = await mounted();
     fireEvent.contextMenu(screen.getByRole("group", { name: "Date widget" }));
     expect(core.openMenu).toHaveBeenCalledWith(1, false);
+  });
+
+  it("one widget that can't be drawn says so on its card, and the others stay", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.fn();
+    sendFaults(log);
+    const [date] = base.items;
+    if (!date) throw new Error("no widget");
+    const fake = fakeCore({ ...base, items: [date, { id: 2, kind: "cpu", size: "S", x: 0, y: 0 }] });
+    // Nothing a page can write.
+    const odd = { ...cpuView, percent: Object.create(null) as number };
+    fake.core.readCpu.mockResolvedValue(odd as never);
+    render(<Desktop core={fake.core} />);
+    const card = await screen.findByRole("group", { name: "CPU widget" });
+    await within(card).findByText("This widget couldn’t be shown.");
+    expect(within(card).getByText("CPU")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
+    expect(log).toHaveBeenCalledWith("cpu widget S", expect.stringMatching(/^TypeError: /));
+    // It still moves and has its menu.
+    fireEvent.contextMenu(card);
+    expect(fake.core.openMenu).toHaveBeenCalledWith(2, false);
+    fake.core.readCpu.mockResolvedValue(cpuView as never);
+    fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(card.textContent).toContain("24");
+    });
+    sendFaults(null);
+  });
+
+  it("no kind can empty the desktop, not even with a region Intl refuses", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const kinds = [...Object.keys(LOCAL), ...Object.keys(ONLINE_NAMES), "date", "memory", "cpu", "recycleBin", "weather"] as WidgetKind[];
+    const items = kinds.map((kind, at) => ({ id: at + 1, kind, size: "M" as const, x: 0, y: 0 }));
+    const fake = fakeCore({ ...base, items, calendar: { ...base.calendar, locale: "de-DE_phoneb-u-ca-gregory" } });
+    // With readings to write, as the library shows them.
+    render(<Desktop core={{ ...fake.core, ...sampleCore, getWidgets: fake.core.getWidgets, onWidgets: fake.core.onWidgets, onKeysToWidget: fake.core.onKeysToWidget }} />);
+    // The one that writes tokens gets no further.
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
+    });
+    expect(document.querySelectorAll(".kd-widget")).toHaveLength(kinds.length);
+    expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
   });
 
   it("draws every size", async () => {

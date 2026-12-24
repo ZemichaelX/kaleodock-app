@@ -75,6 +75,30 @@
   outline-offset: 1px;
 }
 
+/* A face that couldn't be drawn (Desktop.tsx): its name, what happened, and
+   another try. */
+.kd-fault {
+  display: flex;
+  flex: 1 0 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.kd-fault > .kd-w-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kd-fault-words {
+  flex: 1 0 0;
+  min-height: 0;
+  color: var(--kd-ink-primary);
+}
+
 /* Type styles (tokens.css). */
 .kd-w-label {
   font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)

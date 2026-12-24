@@ -1,6 +1,7 @@
 import "../design/allIcons";
 import { useEffect, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { Guard, Later } from "../fault/Guard";
 import { frostAt, guardOf } from "../glass/place";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
@@ -62,6 +63,21 @@ export function Widget({ item, calendar, core }: { item: WidgetView; calendar: C
     case "nextEvent":
       return <NextEventWidget size={item.size} calendar={calendar} core={core.agenda} />;
   }
+}
+
+/** What stands on a widget's glass when its face can't be drawn. The others go on. */
+function CouldNotShow({ name, onRetry }: { name: string; onRetry: () => void }) {
+  return (
+    <div className="kd-fault">
+      <span className="kd-w-label">{name}</span>
+      <span className="kd-w-body kd-fault-words" role="status">
+        This widget couldn’t be shown.
+      </span>
+      <button type="button" className="kd-wbtn kd-w-title" onClick={onRetry}>
+        Try again
+      </button>
+    </div>
+  );
 }
 
 /** How far a press moves before it is a drag, DIP. */
@@ -230,7 +246,13 @@ export function Desktop({ core }: { core: WidgetsCore }) {
               keys.onKeyDown(item.id, event);
             }}
           >
-            <Widget item={item} calendar={view.calendar} core={core} />
+            <Guard
+              what={`${item.kind} widget ${item.size}`}
+              again={view}
+              instead={(retry) => <CouldNotShow name={nameOf(item.kind)} onRetry={retry} />}
+            >
+              <Widget item={item} calendar={view.calendar} core={core} />
+            </Guard>
           </div>
         );
       })}
@@ -239,7 +261,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
         // but its alarms still ring.
         isLocal(item.kind) && worksUnseen(item.kind) ? (
           <div key={item.id} hidden>
-            <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+            <Guard what={`${item.kind} unseen`} again={view} instead={(retry, times) => <Later retry={retry} times={times} />}>
+              <Widget item={{ ...item, x: 0, y: 0 }} calendar={view.calendar} core={core} />
+            </Guard>
           </div>
         ) : null,
       )}

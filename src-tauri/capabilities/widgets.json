@@ -8,6 +8,7 @@
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
+    "allow-page-fault",
     "allow-drag-widget",
     "allow-get-solid",
     "allow-read-glass",

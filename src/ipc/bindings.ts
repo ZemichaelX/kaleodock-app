@@ -374,6 +374,8 @@ export const commands = {
 	 *  go, so the UI thread goes on answering. One drag at a time.
 	 */
 	shelfDrag: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("shelf_drag", { path }, options),
+	/**  A part of a page couldn't be drawn: `what` it was and `why`, for the log. */
+	pageFault: (what: string, why: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("page_fault", { what, why }, options),
 	/**  The widgets' page drew `items`: the window can show. */
 	widgetsDrawn: (options?: InvokeOptions) => __TAURI_INVOKE<void>("widgets_drawn", undefined, options),
 	/**

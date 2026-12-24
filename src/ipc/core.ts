@@ -721,6 +721,11 @@ export const tauriControlCore: ControlCore = {
 };
 
 /** What the desktop widgets' page asks of the core. */
+/** For the log: this part of a page couldn't be drawn. */
+export const tauriFault = (what: string, why: string): void => {
+  void commands.pageFault(what, why);
+};
+
 export interface WidgetsCore {
   getWidgets: () => Promise<WidgetsView | null>;
   onWidgets: (listener: (view: WidgetsView | null) => void) => Promise<() => void>;

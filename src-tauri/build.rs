@@ -19,6 +19,7 @@ const COMMANDS: &[&str] = &[
     "shelf_remove",
     "shelf_clear",
     "shelf_drag",
+    "page_fault",
     "widgets_drawn",
     "move_widget",
     "place_waiting",

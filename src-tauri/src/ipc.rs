@@ -2790,6 +2790,19 @@ fn read_minutes_to_full() -> Option<u32> {
     None
 }
 
+/// A part of a page couldn't be drawn: `what` it was and `why`, for the log.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments.
+fn page_fault(window: tauri::WebviewWindow, what: String, why: String) {
+    tracing::warn!(
+        window = window.label(),
+        what = kaleo_core::fault::part(&what),
+        why = kaleo_core::fault::reason(&why),
+        "page: a part could not be shown"
+    );
+}
+
 /// The widgets' page drew `items`: the window can show.
 #[tauri::command]
 #[specta::specta]
@@ -7719,6 +7732,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_remove,
         shelf_clear,
         shelf_drag,
+        page_fault,
         widgets_drawn,
         island_live,
         island_look_drawn,

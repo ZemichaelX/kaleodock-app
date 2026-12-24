@@ -3,12 +3,15 @@ import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
+import { PageGuard } from "./fault/Guard";
+import { sendFaults } from "./fault/tell";
 import { Flyout } from "./flyout/Flyout";
 import { followGlass } from "./glass/follow";
 import {
   tauriControlCore,
   tauriCore,
   tauriDockWidgetsCore,
+  tauriFault,
   tauriFlyoutCore,
   tauriGlass,
   tauriIslandCore,
@@ -103,24 +106,40 @@ function surface() {
   if (popups) {
     return (
       <>
-        <Previews core={tauriPreviewCore} />
-        <Menu core={tauriMenuCore} />
-        <Flyout core={tauriFlyoutCore} />
-        <Panel core={tauriControlCore} />
-        <Search core={tauriSearchCore} />
-        <SwitcherPopup core={tauriSwitcherCore} />
+        <PageGuard what="previews">
+          <Previews core={tauriPreviewCore} />
+        </PageGuard>
+        <PageGuard what="menu">
+          <Menu core={tauriMenuCore} />
+        </PageGuard>
+        <PageGuard what="flyout">
+          <Flyout core={tauriFlyoutCore} />
+        </PageGuard>
+        <PageGuard what="panel">
+          <Panel core={tauriControlCore} />
+        </PageGuard>
+        <PageGuard what="search">
+          <Search core={tauriSearchCore} />
+        </PageGuard>
+        <PageGuard what="switcher">
+          <SwitcherPopup core={tauriSwitcherCore} />
+        </PageGuard>
       </>
     );
   }
   return <Dock core={tauriCore} tray={tauriTray} widgets={tauriDockWidgetsCore} probe={probe} />;
 }
 
+sendFaults(tauriFault);
+
 function render() {
   const root = document.getElementById("root");
   if (root) {
     createRoot(root).render(
       <StrictMode>
-        <Suspense fallback={null}>{surface()}</Suspense>
+        <PageGuard what="page">
+          <Suspense fallback={null}>{surface()}</Suspense>
+        </PageGuard>
       </StrictMode>,
     );
   }

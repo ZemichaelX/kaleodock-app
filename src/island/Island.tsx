@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
+import { Guard, Later } from "../fault/Guard";
 import { lookAttributes } from "../design/look";
 import type { GlassLook, MediaButton, NowPlayingView } from "../ipc/bindings";
 import type { AgendaEvent } from "../widgets/agenda";
@@ -815,6 +816,26 @@ function everyTrack(state: Engine): Track[] {
     ...KINDS.map((kind) => state.secondContent[kind]),
     ...LEVELS.flatMap((level) => KINDS.map((kind) => state.content[level][kind])),
   ];
+}
+
+/** One live state's content: what can't be drawn says so, tries again by itself, and leaves the others. */
+function Guarded({ what, children }: { what: string; children: ReactNode }) {
+  return (
+    <Guard
+      what={`island ${what}`}
+      instead={(retry, times) => (
+        <>
+          <span className="island-badge">
+            <Icon name="alert-triangle" size={16} />
+          </span>
+          <span className="island-title">Couldn’t be shown</span>
+          <Later retry={retry} times={times} />
+        </>
+      )}
+    >
+      {children}
+    </Guard>
+  );
 }
 
 export function Island({
@@ -2010,7 +2031,7 @@ export function Island({
                 secondLayers.current[kindOf] = element;
               }}
             >
-              {split[kindOf]}
+              <Guarded what={`split ${kindOf}`}>{split[kindOf]}</Guarded>
             </div>
           ),
         )}
@@ -2084,7 +2105,7 @@ export function Island({
                           layers.current[each][kindOf] = element;
                         }}
                       >
-                        {contents[each][kindOf]}
+                        <Guarded what={`${each} ${kindOf}`}>{contents[each][kindOf]}</Guarded>
                         {each === "compact" && kindOf === kind && several >= 3 ? (
                           <span className="island-more">{`+${String(several - 1)}`}</span>
                         ) : null}
@@ -2102,18 +2123,20 @@ export function Island({
                   tabIndex={-1}
                   ref={panelLayer}
                 >
-                  <PanelContent
-                    music={liveMusic}
-                    now={second}
-                    sound={sound}
-                    timer={liveTimer}
-                    event={next.event}
-                    eventWords={eventWords}
-                    quiet={quietView ? { on: quietView.on, pending: quietView.pending } : null}
-                    scene={scene}
-                    shown={level === "panel"}
-                    actions={actions}
-                  />
+                  <Guarded what="panel">
+                    <PanelContent
+                      music={liveMusic}
+                      now={second}
+                      sound={sound}
+                      timer={liveTimer}
+                      event={next.event}
+                      eventWords={eventWords}
+                      quiet={quietView ? { on: quietView.on, pending: quietView.pending } : null}
+                      scene={scene}
+                      shown={level === "panel"}
+                      actions={actions}
+                    />
+                  </Guarded>
                 </div>
               </div>
             </div>
