@@ -131,6 +131,10 @@ pub struct Scenario {
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
     pub start_hang: bool,
+    /// Fault put back: the dock takes no notice when Windows says a
+    /// full-screen app opened, and stays on top of it, so CI can check that
+    /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
+    pub fullscreen_ignored: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -206,6 +210,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
+            None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -311,6 +316,10 @@ pub fn no_tray_icons() -> bool {
 
 pub fn no_clip() -> bool {
     scenario().no_clip
+}
+
+pub fn fullscreen_ignored() -> bool {
+    scenario().fullscreen_ignored
 }
 
 /// The dock page, with the hover probe and the storms when asked.
@@ -1144,7 +1153,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,fullscreen-ignored"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1174,6 +1183,7 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 start_hang: true,
+                fullscreen_ignored: true,
             }
         );
         assert_eq!(

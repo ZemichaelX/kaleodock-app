@@ -882,6 +882,15 @@ impl DockController {
                     self.keep_on_top();
                 }
             }
+            #[cfg(all(windows, feature = "bench"))]
+            ShellEvent::FullscreenApp(open) if crate::bench::fullscreen_ignored() => {
+                // The fault put back, for CI: the dock stays over the game.
+                warn!(
+                    open,
+                    "dock: a full-screen app opened or closed, and the test build takes no notice"
+                );
+                self.keep_on_top();
+            }
             ShellEvent::FullscreenApp(open) => {
                 info!(open, "dock: a full-screen app opened or closed");
                 self.fullscreen = open;
