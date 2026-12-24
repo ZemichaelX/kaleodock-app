@@ -128,14 +128,14 @@ for (const [what, spoil, error] of [
 test("a release names every wallpaper that wasn't uploaded, or not whole", async () => {
   const { root, release, get } = bench();
   const size = async (file) => (await get(file)).length;
-  assert.equal(await uploaded(root, size), 8);
+  assert.equal(await uploaded(root, size), 9);
   release.set("night-01.jpg", Buffer.from("the"));
   await assert.rejects(uploaded(root, size), /night-01\.jpg .*3 bytes/);
   release.delete("night-01.jpg");
   release.delete("code-01.jpg");
   await assert.rejects(uploaded(root, size), /wallpapers-v1 .*has no code-01\.jpg, night-01\.jpg/);
   release.clear();
-  await assert.rejects(uploaded(root, size), /missing 8 files/);
+  await assert.rejects(uploaded(root, size), /missing 9 files/);
 });
 
 test("what isn't a zip is not read", () => {

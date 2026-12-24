@@ -121,10 +121,11 @@ async function all(files, get) {
   return got;
 }
 
-/** Whether the release has every picture the app downloads later, whole. */
+/** Whether the release has all of the pack: the zip, and every picture the app downloads later, whole. */
 export async function uploaded(root, get = size) {
   const { wallpapers } = json(join(root, "scripts/release/wallpapers/manifest.json"));
-  const later = wallpapers.flatMap((one) => Object.values(one.variants).map(({ jpg }) => jpg));
+  const { zip } = json(join(root, "scripts/release/wallpapers/small.json"));
+  const later = [zip, ...wallpapers.flatMap((one) => Object.values(one.variants).map(({ jpg }) => jpg))];
   const sizes = await all(later.map(({ file }) => file), get);
   for (const { file, bytes } of later) {
     if (sizes.get(file) !== bytes) {
@@ -172,10 +173,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const must = process.argv.includes("--must");
   const root = resolve(import.meta.dirname, "../..");
   try {
-    if (must) console.log(`wallpapers: ${await uploaded(root)} are there for the app to download`);
+    if (must) console.log(`wallpapers: all ${await uploaded(root)} files of the pack are uploaded`);
     console.log(`wallpapers: the owner's, ${await fill(root)} pictures`);
   } catch (err) {
     if (must || !(err instanceof NotThere)) {
+      // Each by name, for whoever uploads them.
+      if (err instanceof NotThere) console.log(`Not there:\n${err.files.join("\n")}\n`);
       console.error(`${must ? "::error title=Wallpapers::" : ""}wallpapers: ${err.message} (docs/wallpapers.md)`);
       process.exit(1);
     }
