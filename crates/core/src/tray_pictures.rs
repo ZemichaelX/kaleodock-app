@@ -21,6 +21,22 @@ pub struct Record {
     pub promoted: bool,
 }
 
+/// Whether a tray icon on Windows 10 is one of Windows' own that the dock
+/// has a tile for: volume, network and battery. Windows 10 keeps them in
+/// the same toolbars as other apps' icons, each with a fixed id of its
+/// own. "Safely Remove Hardware" is Windows' too, but the dock has
+/// nothing in its place, so it stays.
+#[must_use]
+pub fn windows_own_icon(automation_id: &str) -> bool {
+    const OWN: [&str; 3] = [
+        "{7820AE73-23E3-4229-82C1-E41CB67D5B9C}", // volume
+        "{7820AE74-23E3-4229-82C1-E41CB67D5B9C}", // network
+        "{7820AE75-23E3-4229-82C1-E41CB67D5B9C}", // battery
+    ];
+    OWN.iter()
+        .any(|own| own.eq_ignore_ascii_case(automation_id.trim()))
+}
+
 /// For each tooltip in `names`, the index of its record in `records`.
 pub fn pair(names: &[&str], records: &[Record]) -> Vec<Option<usize>> {
     let mut taken = vec![false; records.len()];
@@ -173,6 +189,20 @@ pub fn known_folder(executable: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Seen on build 20348 (CI run 51518151873): Network and the audio
+    /// icon carry these ids; Safely Remove Hardware, an app with an id of
+    /// its own and one with none stay.
+    #[test]
+    fn only_windows_own_volume_network_and_battery_are_left_out() {
+        assert!(windows_own_icon("{7820AE74-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(windows_own_icon("{7820AE73-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(windows_own_icon("{7820ae75-23e3-4229-82c1-e41cb67d5b9c}"));
+        assert!(!windows_own_icon("{7820AE78-23E3-4229-82C1-E41CB67D5B9C}"));
+        assert!(!windows_own_icon("{1EEFBA33-6DA2-48A1-BEDF-4B10F9A104A6}"));
+        assert!(!windows_own_icon(""));
+        assert!(!windows_own_icon("NotifyItemIcon"));
+    }
 
     fn record(executable: &str, tooltip: &str, promoted: bool) -> Record {
         Record {

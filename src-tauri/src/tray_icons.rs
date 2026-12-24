@@ -389,7 +389,11 @@ impl Plan {
         let fresh = matches!(bind, Bind::Fresh(_));
         match (client.bind(fresh), bind) {
             (Ok(()), Bind::Fresh(attempt)) => {
-                info!(attempt, "tray icons: watching Explorer's notification area");
+                info!(
+                    attempt,
+                    windows_10_toolbars = client.on_toolbars(),
+                    "tray icons: watching Explorer's notification area"
+                );
                 self.plan(REBIND_AFTER.first(), now, Bind::Again(0));
             }
             (Ok(()), Bind::Again(nth)) => {
