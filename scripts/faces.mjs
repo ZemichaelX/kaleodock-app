@@ -31,8 +31,8 @@ export async function browser(folder) {
     });
     chrome.once("exit", () => fail(new Error(`the browser ended: ${said}`)));
   });
-  /** A page at `url`, ready once `until` holds in it; `first` runs before its own scripts. */
-  const open = async (url, until, first = "") => {
+  /** A page at `url`, ready once `until` holds in it; `first` runs before its own scripts, and `forced` is Windows' high contrast. */
+  const open = async (url, until, { first = "", forced = false } = {}) => {
     const { webSocketDebuggerUrl } = await (await fetch(`http://${address}/json/new?about:blank`, { method: "PUT" })).json();
     const socket = new WebSocket(webSocketDebuggerUrl);
     await new Promise((done, fail) => { socket.onopen = done; socket.onerror = fail; });
@@ -53,6 +53,7 @@ export async function browser(folder) {
       return result.value;
     };
     await send("Emulation.setDeviceMetricsOverride", { width: 1500, height: 2400, deviceScaleFactor: 1, mobile: false });
+    if (forced) await send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
     if (first) {
       await send("Page.enable", {});
       await send("Page.addScriptToEvaluateOnNewDocument", { source: first });

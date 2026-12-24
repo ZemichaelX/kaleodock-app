@@ -1,0 +1,331 @@
+/* Windows' high contrast (its contrast themes), for the whole app and in this
+   one place (KD-146). The browser would put its own colours over ours one
+   property at a time: it drops bars, swatches and rings, and lays a plate
+   behind each text that hides the line above. So it is told to keep off, and
+   every colour of the app becomes one of Windows' own here instead.
+
+   A new colour token needs its line here (forced.test.ts), and what a face
+   shows only by a tint needs an edge. scripts/forced.mjs draws every face
+   in Windows' four themes and measures it. */
+@media (forced-colors: active) {
+  :root {
+    --hc-ground: Canvas;
+    --hc-ink: CanvasText;
+    --hc-link: LinkText;
+    --hc-off: GrayText;
+    --hc-pick: Highlight;
+    --hc-on-pick: HighlightText;
+    /* What only stands back from its ground: a well, and the rest of a bar. */
+    --hc-well: color-mix(in srgb, var(--hc-ink) 13%, var(--hc-ground));
+    --hc-press: color-mix(in srgb, var(--hc-ink) 18%, var(--hc-ground));
+    --hc-track: color-mix(in srgb, var(--hc-ink) 24%, var(--hc-ground));
+    color: var(--hc-ink);
+    forced-color-adjust: none;
+  }
+
+  :root,
+  [data-tone],
+  [data-scene],
+  [data-surface],
+  [data-context],
+  .kd-glass {
+    --kd-ink-primary: var(--hc-ink) !important;
+    --kd-ink-secondary: var(--hc-ink) !important;
+    --kd-ink-tertiary: var(--hc-ink) !important;
+    --kd-accent-base: var(--hc-pick) !important;
+    --kd-accent-hi: var(--hc-pick) !important;
+    --kd-accent-chip: var(--hc-pick) !important;
+    --kd-accent-mark: var(--hc-pick) !important;
+    --kd-accent-tile: var(--hc-pick) !important;
+    --kd-accent-on: var(--hc-on-pick) !important;
+    --kd-accent-on-chip: var(--hc-on-pick) !important;
+    --kd-accent-on-mark: var(--hc-on-pick) !important;
+    --kd-accent-on-tile: var(--hc-on-pick) !important;
+    --kd-accent-text: var(--hc-link) !important;
+    --kd-accent-soft: var(--hc-track) !important;
+    --kd-accent-glow: transparent !important;
+    --kd-action-fill: var(--hc-pick) !important;
+    --kd-action-on: var(--hc-on-pick) !important;
+    --kd-badge-fill: var(--hc-pick) !important;
+    --kd-badge-text: var(--hc-on-pick) !important;
+    --kd-brand-claude: var(--hc-pick) !important;
+    --kd-brand-spotify: var(--hc-pick) !important;
+    --kd-state-up: var(--hc-ink) !important;
+    --kd-state-down: var(--hc-ink) !important;
+    --kd-state-warn: var(--hc-ink) !important;
+    --kd-paper-50: var(--hc-ink) !important;
+    --kd-fill-well: var(--hc-well) !important;
+    --kd-fill-well-strong: var(--hc-press) !important;
+    --kd-fill-track: var(--hc-track) !important;
+    --kd-chip-base: var(--hc-ground) !important;
+    --kd-control-knob: var(--hc-ink) !important;
+    --kd-control-selected: var(--hc-pick) !important;
+    --kd-nav-active: var(--hc-well) !important;
+    --kd-nav-active-rim: var(--hc-ink) !important;
+    --kd-page-base: var(--hc-ground) !important;
+    --kd-page-raised: var(--hc-ground) !important;
+    --kd-page-line: var(--hc-ink) !important;
+    --kd-line-divider: var(--hc-ink) !important;
+    --kd-surface-cover: var(--hc-ground) !important;
+    --kd-glass-clear: var(--hc-ground) !important;
+    --kd-glass-prism: var(--hc-ground) !important;
+    --kd-glass-frost: var(--hc-ground) !important;
+    --kd-glass-guard: var(--hc-ground) !important;
+    --kd-glass-solid: var(--hc-ground) !important;
+    --kd-glass-fill: var(--hc-ground) !important;
+    --kd-glass-under: var(--hc-ground) !important;
+    --kd-rim-top: var(--hc-ink) !important;
+    --kd-rim-side: var(--hc-ink) !important;
+    --kd-rim-bottom: var(--hc-ink) !important;
+    --kd-rim-edge: var(--hc-ink) !important;
+    --kd-rim-highlight: transparent !important;
+    --kd-rim-shade: transparent !important;
+    --kd-shadow-drop: transparent !important;
+    --kd-shadow-clear: none !important;
+    --kd-github-level-0: var(--hc-well) !important;
+    --kd-github-level-1: color-mix(in srgb, var(--hc-pick) 45%, var(--hc-ground)) !important;
+    --kd-github-level-2: color-mix(in srgb, var(--hc-pick) 65%, var(--hc-ground)) !important;
+    --kd-github-level-3: color-mix(in srgb, var(--hc-pick) 82%, var(--hc-ground)) !important;
+    --kd-github-level-4: var(--hc-pick) !important;
+    --level-charge: var(--hc-pick) !important;
+    --level-low: var(--hc-ink) !important;
+    --level-critical: var(--hc-ink) !important;
+  }
+
+  /* The colours of what stands on a chosen ground: the texts, icons and
+     lines in it name inks of their own, and those would be one with it. */
+  .cc-tile[data-on],
+  .cc-output[data-on],
+  .cf-grid td[aria-current="date"] .cf-day,
+  .island-tile[data-on="true"],
+  .search-row[data-selected],
+  .search-tile[data-selected],
+  .switcher-card[aria-selected="true"],
+  .kd-set-chip[data-accent],
+  .kd-set-segment:has(:checked),
+  .kd-chip[data-accent],
+  .kd-on-block[data-state="on"],
+  .kl-key[data-equals],
+  .kl-launch:is([aria-pressed="true"], [data-asks]) .kl-launch-tile,
+  .dock-w-awake[data-on],
+  .kl-device-icon[data-on],
+  .kl-unpin[aria-pressed="true"],
+  .kl-code-line[data-mark],
+  .kd-wbtn[data-danger],
+  .kl-found-row[data-active] {
+    --kd-fill-well: color-mix(in srgb, var(--hc-on-pick) 12%, var(--hc-pick)) !important;
+    --kd-fill-well-strong: color-mix(in srgb, var(--hc-on-pick) 18%, var(--hc-pick)) !important;
+    --kd-ink-primary: var(--hc-on-pick) !important;
+    --kd-ink-secondary: var(--hc-on-pick) !important;
+    --kd-ink-tertiary: var(--hc-on-pick) !important;
+    --kd-accent-text: var(--hc-on-pick) !important;
+    --kd-accent-mark: var(--hc-on-pick) !important;
+    --kd-line-divider: var(--hc-on-pick) !important;
+    background-color: var(--hc-pick) !important;
+    color: var(--hc-on-pick) !important;
+  }
+
+  .kd-on-block[data-state="on"] .kd-wbtn {
+    background: var(--hc-on-pick) !important;
+    color: var(--hc-pick) !important;
+  }
+
+  /* An edge for every button, field and switch we draw with a tint. */
+  .kd-wbtn,
+  .kd-ibtn,
+  .kd-toggle,
+  .kd-chip.kl-chip-button,
+  .kd-on-stat-press,
+  .kl-clip-do[data-asks],
+  .kl-dial[data-night],
+  .kl-key,
+  .kl-out,
+  .kl-shot,
+  .kl-sticky,
+  .kl-weekday,
+  button:is(.kd-on-sum, .kl-export, .kl-file-top, .kl-keycap, .kl-net, .kl-pin, .kl-reference),
+  .cf-step,
+  .hidden-icon,
+  .kd-lic-close,
+  .language-row[aria-checked="true"],
+  .cc-tile,
+  .cc-button,
+  .island-round,
+  .island-pill-button,
+  .island-choice,
+  .island-tile,
+  .kd-lic-action,
+  .kd-lic-secondary,
+  .kd-lib-request,
+  .kd-scene-field,
+  .kd-set-button,
+  .kd-set-round,
+  .kd-set-segments,
+  .kd-set-track,
+  .moment-switch,
+  .moment-tag-button,
+  .note-switch,
+  .note-action,
+  .note-clear,
+  .note-toast-button,
+  .search-action,
+  .shelf-button,
+  .shelf-remove {
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* And for what shows a colour or a picture, whatever that is. */
+  .kl-swatch,
+  .switcher-thumb,
+  .kd-wall-tile:not([aria-pressed="true"]) .kd-wall-picture,
+  .kd-set-edge > :not(:checked) + .kd-set-screen {
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* A switch: hollow and off, full and on. Its knob stands out from both. */
+  :is(.kd-toggle, .moment-switch, .note-switch)[aria-checked="false"],
+  .kd-set-toggle:not([aria-checked="true"]) .kd-set-track {
+    background: var(--hc-ground) !important;
+  }
+
+  .kd-toggle-knob,
+  .moment-switch-knob,
+  .note-switch-knob,
+  .kd-set-knob {
+    background: var(--hc-ink) !important;
+    box-shadow: none !important;
+  }
+
+  [aria-checked="true"] > :is(.kd-toggle-knob, .moment-switch-knob, .note-switch-knob),
+  .kd-set-toggle[aria-checked="true"] .kd-set-knob {
+    background: var(--hc-on-pick) !important;
+  }
+
+  /* A slider's knob has a gap around it, or it is one with the bar. */
+  .cc-slider-knob,
+  .sound-knob,
+  .kl-slider-knob,
+  .kl-scrub-knob {
+    background: var(--hc-ink) !important;
+    box-shadow: 0 0 0 2px var(--hc-ground) !important;
+  }
+
+  /* Off, over, or of another month: as Windows shows what is off. */
+  .cf-grid td[data-outside] .cf-day,
+  .kd-date-cell[data-outside],
+  .kl-month-day[data-outside],
+  .kl-alarm-row[data-off],
+  .kl[data-off],
+  .kl-between[data-gone],
+  .kl-stack[data-away] {
+    --kd-ink-primary: var(--hc-off) !important;
+    --kd-ink-secondary: var(--hc-off) !important;
+    --kd-fill-well: var(--hc-ground) !important;
+    color: var(--hc-off) !important;
+  }
+
+  :is(button, input, textarea, [role]):is(:disabled, [aria-disabled="true"]):not(.kl-unpin) {
+    --kd-ink-primary: var(--hc-off) !important;
+    --kd-ink-secondary: var(--hc-off) !important;
+    --kd-ink-tertiary: var(--hc-off) !important;
+    --hc-ink: var(--hc-off);
+    opacity: 1 !important;
+    background: none !important;
+    color: var(--hc-off) !important;
+  }
+
+  button[role][aria-checked="true"]:is(:disabled, [aria-disabled="true"]) {
+    --hc-on-pick: var(--hc-ground);
+    background: var(--hc-off) !important;
+  }
+
+  .cc-slider[data-muted] .cc-slider-fill,
+  .tile-sound[data-muted] .sound-fill {
+    background: var(--hc-ground) !important;
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  .tile-sound[data-muted] .sound-knob {
+    opacity: 1 !important;
+  }
+
+  /* An icon's lighter half, and the battery's wave. */
+  .kd-icon path[opacity] {
+    opacity: 0.7 !important;
+  }
+
+  .kd-batt-wave {
+    opacity: 1 !important;
+  }
+
+  /* It would cover the window's own edge. */
+  .kd-lic-foot {
+    background: none !important;
+  }
+
+  /* The kind it is, which its icon says too. */
+  .privacy-dot {
+    background: var(--hc-pick) !important;
+  }
+
+  .menu-dot[data-attention] {
+    box-shadow: 0 0 0 2px var(--hc-pick) !important;
+  }
+
+  .kd-lic-field[data-error="true"] {
+    box-shadow: inset 0 0 0 2px var(--hc-ink) !important;
+  }
+
+  .search-row[data-selected][data-keyed],
+  .search-tile[data-selected][data-keyed] {
+    border-color: var(--hc-ink) !important;
+  }
+
+  [data-selected] .search-well {
+    box-shadow: inset 0 0 0 1px var(--hc-on-pick) !important;
+  }
+
+  .kd-set-edge > :checked + .kd-set-screen {
+    --kd-ink-primary: var(--hc-on-pick) !important;
+    background: var(--hc-pick) !important;
+  }
+
+  /* Its rings lie on each other: lines, or they are one. */
+  .kl-breath > span:not(:nth-child(3)) {
+    background: none !important;
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* The part of the memory that is kept but free to take. */
+  .kd-mem [data-part="cache"],
+  [data-part="rest"] {
+    background: var(--hc-ink) !important;
+  }
+
+  /* What we draw green, amber and red: full, faint and in the one colour a
+     theme has. Beside each a word or an icon says it. */
+  .kd-on-bars > [data-check="failed"],
+  .kd-on-track > [data-check="failed"],
+  .kd-on-recent > [data-check="failed"],
+  .kd-on-uv-gauge > [data-tone="down"],
+  .kd-on-reply[data-tone-ink="down"],
+  .kd-on-stage[data-tone="down"],
+  .kd-on-way-bars > [data-step="now"],
+  .kd-on-drops > [data-bad] {
+    background: var(--hc-pick) !important;
+  }
+
+  .kd-on-bars > [data-check="running"],
+  .kd-on-track > :is([data-check="running"], [data-check="stopped"], [data-check="none"]),
+  .kd-on-uv-gauge > [data-tone="warn"],
+  .kd-on-reply[data-tone-ink="warn"],
+  .kd-on-stage[data-tone="warn"] {
+    background: var(--hc-off) !important;
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  .start-icon,
+  .kd-on-logo path {
+    fill: var(--hc-ink) !important;
+  }
+}

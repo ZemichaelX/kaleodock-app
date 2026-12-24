@@ -12,7 +12,8 @@
 //                                       line's box can fall one 4 px cell over.
 //
 // Without --write it also fails if a face isn't drawn alike on every page of
-// the app as it is built (orders.mjs).
+// the app as it is built (orders.mjs), or can't be made out in Windows' high
+// contrast (forced.mjs).
 //
 // The widgets' own tests draw every face in every state; each is written down
 // (src/readable/states.setup.ts) and drawn again by a real browser with the
@@ -23,6 +24,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "vite";
 import { browser, drawn } from "./faces.mjs";
+import { hidden } from "./forced.mjs";
 import { unalike } from "./orders.mjs";
 
 const FILE = "crates/core/src/glass/texts.rs";
@@ -280,6 +282,7 @@ try {
   const write = process.argv.includes("--write");
   const first = drawn(folder);
   const alike = write ? null : unalike(first, chrome, folder);
+  const plain = write ? null : hidden(first, chrome, url);
   let now = write ? null : await made(first);
   const old = existsSync(FILE) ? readFileSync(FILE, "utf8") : "";
   if (now?.source !== old) {
@@ -300,6 +303,11 @@ try {
     }
   }
   ({ wrong } = now);
+  if (plain) {
+    const { lines, said } = await plain;
+    wrong.push(...lines.map((line) => `high contrast: ${line}`));
+    console.log(said);
+  }
   if (alike) {
     const { lines, said } = await alike;
     wrong.push(...lines.map((line) => `not drawn alike ${line}`));

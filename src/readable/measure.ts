@@ -40,7 +40,7 @@ const canvas = document.createElement("canvas").getContext("2d", { willReadFrequ
 const known = new Map<string, Rgba>();
 
 /** Any CSS colour, `color-mix()` included. */
-function parse(css: string): Rgba {
+export function parse(css: string): Rgba {
   const plain = /^rgba?\((\d+), (\d+), (\d+)(?:, ([\d.]+))?\)$/.exec(css);
   if (plain) return [Number(plain[1]), Number(plain[2]), Number(plain[3]), plain[4] === undefined ? 1 : Number(plain[4])];
   const srgb = /^color\(srgb ([\d.e-]+) ([\d.e-]+) ([\d.e-]+)(?: \/ ([\d.e-]+))?\)$/.exec(css);

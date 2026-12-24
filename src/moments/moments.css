@@ -227,26 +227,3 @@
     transition: none;
   }
 }
-
-@media (forced-colors: active) {
-  .moment-switch {
-    border: 1px solid ButtonText;
-    background: ButtonFace;
-    box-shadow: none;
-  }
-
-  .moment-switch[aria-checked="true"] {
-    background: Highlight;
-  }
-
-  .moment-switch-knob {
-    background: ButtonText;
-  }
-
-  .moments-list,
-  .moment-icon,
-  .moment-tag {
-    border: 1px solid CanvasText;
-    background: Canvas;
-  }
-}
