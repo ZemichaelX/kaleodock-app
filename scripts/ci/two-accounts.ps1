@@ -54,7 +54,9 @@ function Invoke-AsSecond([string]$What, [string]$Command, [int]$TimeoutMs = 1200
     $task = "kaleo-two-accounts-$script:tasks"
     $script = Join-Path $shared "$task.cmd"
     $done = Join-Path $shared "$task.done"
-    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`necho %errorlevel%> `"$done`""
+    # The file first: in `echo 0> file` cmd takes the 0 for the handle to send
+    # there, and the file stays empty for good (run 51580033475).
+    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`n> `"$done`" echo %errorlevel%"
     $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
     $who = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive
     Register-ScheduledTask -TaskName $task -Action $action -Principal $who -Force | Out-Null
