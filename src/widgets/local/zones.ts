@@ -1,6 +1,7 @@
 // Time zones for World clock and the widgets that name a place: everything
 // comes from the time zones the page already knows, so nothing goes online.
 import { zoneCity } from "../AnalogClock";
+import { apart } from "../apart";
 import { localesOf } from "../../tray/clock";
 import { dates, homeZone } from "../../zone/dates";
 import type { Dates } from "../../zone/dates";
@@ -166,7 +167,7 @@ export function homePlace(): ZonePlace | null {
 /** The weekday there: "Sun". */
 export function weekdayFormatter(locale: string, zone: string): (now: number) => string {
   const format = dates(localesOf(locale), { weekday: "short", timeZone: zone });
-  return (now) => format.format(now);
+  return (now) => apart(format.format(now));
 }
 
 /** The time there, in the user's format. */
@@ -177,5 +178,5 @@ export function timeFormatter(locale: string, hour12: boolean, zone: string): (n
     hour12,
     timeZone: zone,
   });
-  return (now) => format.format(now);
+  return (now) => apart(format.format(now));
 }

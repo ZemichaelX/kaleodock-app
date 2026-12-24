@@ -51,6 +51,13 @@ describe("the File shelf widget", () => {
     expect(screen.queryByText("fifth.txt")).toBeNull();
   });
 
+  it("M says a file's drive is away, not that the file is gone", () => {
+    const items = FULL.items.map((item) => (item.missing ? { ...item, detail: "Drive not connected" } : item));
+    render(<ShelfFace size="M" view={{ ...FULL, items }} actions={actions()} />);
+    expect(screen.getByText("Drive not connected")).toBeTruthy();
+    expect(screen.queryByText("Moved or deleted")).toBeNull();
+  });
+
   it("L lists size and where each came from, with Clear all", () => {
     const told = actions();
     render(<ShelfFace size="L" view={FULL} actions={told} />);

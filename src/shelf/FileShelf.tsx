@@ -148,7 +148,7 @@ export function ShelfFace({
               <Row
                 key={item.path}
                 item={item}
-                detail={item.missing ? "Moved or deleted" : item.size || item.detail}
+                detail={item.missing ? item.detail : item.size || item.detail}
                 actions={actions}
               />
             ))}
