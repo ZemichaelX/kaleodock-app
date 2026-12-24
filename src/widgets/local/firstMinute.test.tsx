@@ -62,9 +62,11 @@ describe.each(KINDS)("%s, just added", (kind) => {
     const words = texts(container);
     // A dash needs a word that says why.
     expect(words).not.toContain("–");
-    // One control at least that works, where there are any.
-    const controls = [...container.querySelectorAll("button, input, [tabindex='0']")];
-    if (controls.length > 0 && !DROPS.has(kind)) expect(controls.some((control) => !control.hasAttribute("disabled"))).toBe(true);
+    // One control at least that works, where there are any: "Another quote" once its list has loaded.
+    await vi.waitFor(() => {
+      const controls = [...container.querySelectorAll("button, input, [tabindex='0']")];
+      if (controls.length > 0 && !DROPS.has(kind)) expect(controls.some((control) => !control.hasAttribute("disabled"))).toBe(true);
+    });
     // No frame with nothing in it.
     expect([...container.querySelectorAll(".kl-sticky")].filter((cell) => cell.childNodes.length === 0)).toEqual([]);
   });
