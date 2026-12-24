@@ -572,13 +572,15 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
             # Do not disturb has been switched, and Kaleo sends a switch
             # only after Windows has answered the one before, which on a
             # runner takes seconds. The window is not closed before the
-            # dock says the switch is done; where it never is, the Island
-            # after this window is not judged.
+            # dock says the switch is done. Where it is not done within a
+            # minute the case fails: that is a fault of its own, which a
+            # person would see, and the Island after this window can't be
+            # judged at all.
             $cue = Get-LogLength
             Send-Cue 'KaleoBench.QuietAuto.On'
             $due = Wait-Switch $cue $true
             if ($due) { Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500 }
-            else { Skip-Case "the Island after $what" 'Do not disturb was not switched on in 60 s, so no moment of the Island was due.' }
+            else { Fail "$what`: Do not disturb was not switched on within 60 s of being asked for, so no moment of the Island was due and the Island after this window is not judged" }
         }
     } finally {
         $clock = Stop-Full $full $Kill
@@ -588,7 +590,7 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
         $cue = Get-LogLength
         Send-Cue 'KaleoBench.QuietAuto.Off'
         # Off before the next case asks for on: switches don't queue up.
-        [void](Wait-Switch $cue $false)
+        if (-not (Wait-Switch $cue $false)) { Fail "$what`: Do not disturb was not switched off within 60 s of being asked for" }
         try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" }
     }
     Start-Sleep -Milliseconds 800
