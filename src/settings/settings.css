@@ -37,19 +37,27 @@ body:has(.kd-set) {
   color: var(--kd-ink-primary);
 }
 
-.kd-set p,
-.kd-set h1,
-.kd-set dl,
-.kd-set dd {
-  margin: 0;
+/* Not in the library's previews: a widget there is drawn by its own rules
+   alone, as on the desktop and in the dock. */
+@scope (.kd-set) to (.kd-lib-preview, .kd-lib-dock) {
+  :scope p,
+  :scope h1,
+  :scope dl,
+  :scope dd {
+    margin: 0;
+  }
+
+  :scope button {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  :scope button:focus-visible {
+    outline: 2px solid var(--kd-accent-mark);
+    outline-offset: 2px;
+  }
 }
 
-.kd-set button {
-  font-family: inherit;
-  color: inherit;
-}
-
-.kd-set button:focus-visible,
 .kd-set-segment:has(:focus-visible) {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;

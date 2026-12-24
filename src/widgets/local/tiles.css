@@ -18,7 +18,9 @@
   font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
 }
 
-.kl-swatch {
+/* As weak as can be: this sheet is the dock's too, so it can come before or
+   after the widgets' own (../styles.css), whose rules for one swatch win. */
+:where(.kl-swatch) {
   flex: none;
   padding: 0;
   border: none;
@@ -122,7 +124,7 @@
   object-fit: contain;
 }
 
-.kl-app-letter {
+.kl-app-face.kl-app-letter {
   display: inline-flex;
   align-items: center;
   justify-content: center;

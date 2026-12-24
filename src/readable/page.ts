@@ -9,8 +9,9 @@ import { texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 
 // Every other stylesheet of the app, so a new one can't be forgotten. The
-// bench's belong to a page of its own.
-import.meta.glob(["../**/*.css", "!../bench/**"], { eager: true });
+// widgets' own come with widgets/styles.css, in its order. The bench's belong
+// to a page of its own.
+import.meta.glob(["../**/*.css", "!../bench/**", "!../widgets/widgets.css", "!../widgets/local/local.css", "!../widgets/online/online.css", "!../notifications/widget.css"], { eager: true });
 
 interface Face {
   place: "S" | "M" | "L" | "dock" | "popup";

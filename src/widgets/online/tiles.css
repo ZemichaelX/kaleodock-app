@@ -1,5 +1,6 @@
-/* What the online widgets' tiles in the dock need (tiles.tsx); the widgets
-   load it before online.css. */
+/* What the online widgets' tiles in the dock need (tiles.tsx), and the
+   widgets too: a page can load it before or after ../styles.css, so no rule
+   here sets what one there does. */
 
 .kd-on-logo {
   display: block;

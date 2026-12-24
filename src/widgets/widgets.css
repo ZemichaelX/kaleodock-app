@@ -75,6 +75,18 @@
   outline-offset: 1px;
 }
 
+/* A widget's own buttons and fields are written in its font and ink, not the
+   browser's Arial on black, and its texts have no space of their own. As weak
+   as can be: any rule of a widget's wins. */
+:where(.kd-widget) :where(button, input, textarea) {
+  font-family: inherit;
+  color: inherit;
+}
+
+:where(.kd-widget) :where(p, h1, h2, h3, dl, dd) {
+  margin: 0;
+}
+
 /* Type styles (tokens.css). */
 .kd-w-label {
   font: var(--kd-type-text-label-weight) var(--kd-type-text-label-size) / var(--kd-type-text-label-line)

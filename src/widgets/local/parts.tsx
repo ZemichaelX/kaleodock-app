@@ -2,11 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "react";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
-// The sheet local.css builds on comes first: they are equal in weight, so
-// the later one wins, whichever window loads them.
-import "../widgets.css";
+// All the widgets' styles, in one order (KD-145).
+import "../styles.css";
 import "./tiles.css";
-import "./local.css";
 
 /** The widget's header (docs/widget-layout-rules.md): icon and title, and at most one thing on the right. */
 export function Head({ icon, title, big, children }: { icon: GlyphName; title: string; big?: boolean; children?: ReactNode }) {
