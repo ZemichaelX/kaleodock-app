@@ -1127,7 +1127,9 @@ the rest in the tile's tooltip. Every pinned widget has one, so a dock moved
 to a side leaves none out (`sideTiles.test.tsx`). A tile that is words on a
 wide dock gives a short value for it (`Small` and `Fit` in `Small.tsx`), as
 several forms, longest first: the first that fits is written, measured in the
-tile, and none is ever cut. Buttons stand in a column. A new kind that says
+tile, and none is ever cut. A test that draws a tile, on any edge, fails if
+none of its forms fits a small one (`src/test/smallTile.ts`). Buttons stand in
+a column. A new kind that says
 nothing of the small tile still gets its glyph, with its figure if it has one.
 On every edge the last pinned widgets go behind the "+3" tile
 (`MoreWidgets.tsx`) when the dock is too short. They stay in the page, not
