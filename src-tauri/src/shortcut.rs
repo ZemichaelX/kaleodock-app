@@ -48,8 +48,6 @@ use crate::ipc::{APPS, FocusApps, KeysTo, KeysToDock};
 static APP: OnceLock<AppHandle> = OnceLock::new();
 /// The keyboard hook, while the dock has the taskbar's shortcuts.
 static KEYS: Mutex<Option<KeyHook>> = Mutex::new(None);
-/// The F6 presses on their way to a page, for [`keys_on`].
-static F6: Mutex<Option<Presses>> = Mutex::new(None);
 /// "Use Kaleo's Alt+Tab", as saved.
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 
@@ -304,6 +302,9 @@ fn dock_in_front(app: &AppHandle) -> bool {
     // SAFETY: takes nothing; only reads which window is in front.
     unsafe { GetForegroundWindow() == hwnd }
 }
+
+/// The F6 presses on their way to a page, for [`keys_on`].
+static F6: Mutex<Option<Presses>> = Mutex::new(None);
 
 /// The hook saw F6 go down with `front` in front. Noted if that is one of
 /// the windows whose pages answer it ([`keys_on`]); Settings has none of it.
