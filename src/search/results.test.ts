@@ -148,6 +148,18 @@ describe("Kaleo's commands", () => {
     small.mockRestore();
   });
 
+  // KD-252: "Enter does it. The whole PC."
+  it("says what Enter does for a command in one sentence", () => {
+    const [sound] = found("mute sound", still);
+    if (!sound) throw new Error("no command");
+    expect(hintOf({ kind: "command", id: "x", found: sound })).toBe("Enter mutes the whole PC.");
+    for (const command of ALL_COMMANDS) {
+      const hint = hintOf({ kind: "command", id: "x", found: { command, state: still } });
+      expect(hint, command.key).toMatch(/^Enter [a-z][^.!]*\.$/);
+      expect(hint, command.key).not.toContain("does it");
+    }
+  });
+
   it("says how it stands and what Enter does", () => {
     const [mic] = found("mute mic", { ...still, on: true });
     const [bin] = found("empty bin", { ...still, asks: true });

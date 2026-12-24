@@ -614,6 +614,8 @@ describe("Island hover words", () => {
   it("says when the battery is full and how long that is", () => {
     const charge = { percent: 82, minutesToFull: 48, at: Date.parse("2026-12-22T22:22:00") };
     expect(chargeDetail(charge, tray())).toBe("Full at 23:10, in 48 min");
+    // KD-255: from an hour it is written as the Battery widget writes it.
+    expect(chargeDetail({ ...charge, minutesToFull: 74 }, tray())).toMatch(/, in 1h 14m$/);
     expect(chargeDetail({ ...charge, minutesToFull: null }, tray())).toBe("Charging");
   });
 });

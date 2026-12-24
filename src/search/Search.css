@@ -123,6 +123,22 @@
   min-height: 24px;
 }
 
+/* The way back to Pinned, above the list (KD-253). It has the air a
+   group's heading has, not 2px, and one left edge with the headings
+   under it: the link's box starts where the rows' do, and its arrow is
+   drawn 5px into its own box, so the box is moved back by that much. */
+.search-list > .search-heading {
+  padding-left: 0;
+}
+
+.search-list > .search-heading + .search-group {
+  margin-top: 8px;
+}
+
+.search-list > .search-heading > .search-link > svg:first-child {
+  margin-left: -5px;
+}
+
 .search-link {
   display: flex;
   align-items: center;
@@ -261,14 +277,22 @@
   justify-content: center;
   gap: 8px;
   height: 80px;
-  padding: 0 6px;
+  padding: 0 2px;
   border: 2px solid transparent;
   border-radius: 12px;
 }
 
+/* A name takes a second line before it is cut (KD-253: "Visual Studio
+   C…" with room under it), and the tile's sides are 2px, so most names
+   stay on one. */
 .search-tile-name {
+  display: -webkit-box;
   max-width: 100%;
+  overflow-wrap: anywhere;
   text-align: center;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .search-empty {

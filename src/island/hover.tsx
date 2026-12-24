@@ -8,6 +8,7 @@ import { clock, positionAt, speaker } from "../widgets/nowPlaying";
 import { shortTimeFormatter } from "../tray/clock";
 import type { Charge, Launch } from "./sources";
 import type { IslandTimer } from "./timer";
+import { lengthText } from "./length";
 
 // The Island's hover level (Figma "Island 2.0" Level=Hover, 728:113228 to
 // 728:113315): each live state with its controls, or with more detail for
@@ -317,11 +318,11 @@ export function TimerHover({
   );
 }
 
-/** "Full at 23:10, in 48 min", or "Charging" while Windows doesn't know the rate. */
+/** "Full at 23:10, in 48 min" ("in 1h 14m" from an hour), or "Charging" while Windows doesn't know the rate. */
 export function chargeDetail(charge: Charge, tray: TrayView | null): string {
   if (charge.minutesToFull === null || !tray) return "Charging";
   const full = new Date(charge.at + charge.minutesToFull * 60_000);
-  return `Full at ${shortTimeFormatter(tray.clock)(full)}, in ${String(charge.minutesToFull)} min`;
+  return `Full at ${shortTimeFormatter(tray.clock)(full)}, in ${lengthText(charge.minutesToFull)}`;
 }
 
 /** Level=Hover, State=Charging (728:113289). */

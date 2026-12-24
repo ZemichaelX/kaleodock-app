@@ -247,7 +247,8 @@ export function PanelContent({
       ) : null}
       <div className="island-tiles">
         <Tile
-          icon="bell-off"
+          // Crossed out only while it is on (round 2C): off, it is a bell.
+          icon={quiet?.on === true ? "bell-off" : "bell"}
           title="Do not disturb"
           caption={quiet?.pending ? "Waiting for Windows" : quiet?.on ? "On" : "Off"}
           on={quiet?.on === true && !quiet.pending}
