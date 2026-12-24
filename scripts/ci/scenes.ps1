@@ -129,6 +129,7 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         code   = 'Visual Studio Code', 'Google Chrome', 'Notion', 'Spotify'
         create = 'Figma', 'Google Chrome', 'Spotify', 'Notion'
     }
+    $since = Get-LogLength
     foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock,githubPulls,githubChecks'), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
         Switch-Scene $scene[0] $scene[1]
         $kinds = @((Read-Settings).widgets.items | ForEach-Object kind) -join ','
@@ -144,6 +145,9 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         Start-Sleep -Milliseconds 1500
         Save-Screen $scene[1]
     }
+    # Focus and Create, each for its own Focus widget; no other Scene.
+    $timers = @([regex]::Matches((Read-LogSince $since), 'scenes: asks for its timer minutes=25 focus_widget=Some\(\d+\)'))
+    Assert ($timers.Count -eq 2) "Focus and Create should each ask for their timer once, it was $($timers.Count) times"
     Switch-Scene 0 $null
     Start-Sleep -Milliseconds 1500
     Save-Screen 'desktop-again'

@@ -869,6 +869,13 @@ export const commands = {
 	 */
 	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
 	/**
+	 *  The Island's page takes the timer a Scene asked for, if one waits:
+	 *  once. It asks when it is told ([`IslandStartTimer`]) and when it
+	 *  loads, so an ask made before the page was there is not lost, and none
+	 *  starts a timer twice.
+	 */
+	islandTakeTimer: (options?: InvokeOptions) => __TAURI_INVOKE<IslandStartTimer_Serialize | null>("island_take_timer", undefined, options),
+	/**
 	 *  "Next event on the Island" was switched: kept, the Island and the
 	 *  Settings page hear it, and the calendar is no longer read for the
 	 *  Island while it is off.
@@ -991,6 +998,7 @@ export const events = {
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
+	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
 	keysToDock: makeEvent<KeysToDock, KeysToDock>("keys-to-dock"),
 	licenseChanged: makeEvent<LicenseChanged_Serialize, LicenseChanged_Deserialize>("license-changed"),
@@ -2903,6 +2911,50 @@ export type IslandPanelClosed = null;
  *  hidden.
  */
 export type IslandShown = boolean;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer = IslandStartTimer_Serialize | IslandStartTimer_Deserialize;
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer_Deserialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget?: number | null,
+};
+
+/**
+ *  A Scene that starts with a timer came on (Focus and Create). The
+ *  Island's page hears it and starts the timer (src/island/startTimer.ts):
+ *  that Scene's Focus widget's when `focus_widget` names one, so the
+ *  widget on the desk and the Island count the same timer, else the
+ *  Island's own, `minutes` long. A timer that already runs is left alone.
+ *  Sent by `island::start_timer`, which is what a Scene calls: the event
+ *  only says that an ask waits, and the page takes it with
+ *  `island_take_timer`.
+ */
+export type IslandStartTimer_Serialize = {
+	minutes: number,
+	/**  The id of the Scene's Focus widget; `None` when the user took it off. */
+	focusWidget: number | null,
+};
 
 /**  Keep awake changed: started, stopped, ran out, an option, the charger. */
 export type KeepAwakeChanged = KeepAwakeChanged_Serialize | KeepAwakeChanged_Deserialize;

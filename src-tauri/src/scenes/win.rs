@@ -243,6 +243,7 @@ fn change(
                     if made {
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
                         show(settings);
+                        start_timer(settings);
                     } else {
                         took(settings);
                     }
@@ -410,6 +411,20 @@ fn show(settings: &Settings) {
     took(settings);
     want_quiet();
     list_apps_if_waited_for(settings);
+}
+
+/// Focus and Create run a focus timer: the Island's page starts it
+/// (`docs/island-scene-timer.md`). Only as the Scene comes on: one that was
+/// on when Kaleo quit starts nothing at the next start, and leaving it stops
+/// nothing.
+fn start_timer(settings: &Settings) {
+    let Some((minutes, focus_widget)) = settings.scene_timer() else {
+        return;
+    };
+    if let Some(app) = APP.get() {
+        info!(minutes, ?focus_widget, "scenes: asks for its timer");
+        crate::island::start_timer(app, minutes, focus_widget);
+    }
 }
 
 /// settings.json changed, maybe by hand: the dock shows the pins it has for

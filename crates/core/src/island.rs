@@ -199,6 +199,47 @@ pub fn meeting_link(link: &str) -> Option<&str> {
     (plain && named).then_some(link)
 }
 
+/// The timer a Scene asks the Island for as it comes on (Focus and
+/// Create): how long, and that Scene's Focus widget if it has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TimerAsk {
+    pub minutes: u32,
+    pub focus_widget: Option<u32>,
+}
+
+/// How long an ask waits for the Island's page. A Scene can come on as
+/// the app starts, before the page has loaded; the page then takes the
+/// ask when it loads, some seconds later. An ask nobody took in this
+/// long is dropped: a timer that starts minutes late is not what the
+/// Scene asked for.
+pub const TIMER_ASK_WAITS_MS: u64 = 120_000;
+
+/// The last ask, kept until the Island's page has taken it once.
+#[derive(Debug, Default)]
+pub struct WaitingTimer(Option<(TimerAsk, u64)>);
+
+impl WaitingTimer {
+    /// Nothing waits.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self(None)
+    }
+
+    /// A Scene asks, at `now_ms`. It takes the place of one still waiting.
+    pub fn ask(&mut self, ask: TimerAsk, now_ms: u64) {
+        self.0 = Some((ask, now_ms));
+    }
+
+    /// The page takes what waits, at `now_ms`: once, and only an ask made
+    /// in the last [`TIMER_ASK_WAITS_MS`]. The page asks both when it is
+    /// told and when it loads, so whichever comes first starts the timer
+    /// and the other finds nothing.
+    pub fn take(&mut self, now_ms: u64) -> Option<TimerAsk> {
+        let (ask, asked) = self.0.take()?;
+        (now_ms.saturating_sub(asked) <= TIMER_ASK_WAITS_MS).then_some(ask)
+    }
+}
+
 /// The pill's top below the work area's top edge, in DIP (Figma's
 /// boards).
 pub const TOP_DIP: f64 = 16.0;
@@ -522,6 +563,41 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_scenes_timer_ask_is_taken_once_by_whichever_comes_first() {
+        let ask = TimerAsk {
+            minutes: 25,
+            focus_widget: Some(4),
+        };
+        let mut waiting = WaitingTimer::default();
+        assert_eq!(waiting.take(0), None);
+        // The Scene came on as the app started; the page loads 3 s later.
+        waiting.ask(ask, 1_000);
+        assert_eq!(waiting.take(4_000), Some(ask));
+        // Told as well: it finds nothing, so the timer starts once.
+        assert_eq!(waiting.take(4_001), None);
+    }
+
+    #[test]
+    fn an_ask_nobody_took_in_time_is_dropped_and_a_newer_one_takes_its_place() {
+        let first = TimerAsk {
+            minutes: 25,
+            focus_widget: None,
+        };
+        let mut waiting = WaitingTimer::default();
+        waiting.ask(first, 0);
+        assert_eq!(waiting.take(TIMER_ASK_WAITS_MS + 1), None);
+        // Dropped for good, not kept for a later look.
+        assert_eq!(waiting.take(10), None);
+        let second = TimerAsk {
+            minutes: 25,
+            focus_widget: Some(7),
+        };
+        waiting.ask(first, 0);
+        waiting.ask(second, 500);
+        assert_eq!(waiting.take(TIMER_ASK_WAITS_MS), Some(second));
     }
 
     #[test]

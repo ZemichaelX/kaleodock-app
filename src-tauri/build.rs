@@ -214,6 +214,7 @@ const COMMANDS: &[&str] = &[
     "moments_switches",
     "set_moments_switches",
     "island_next_event",
+    "island_take_timer",
     "set_island_next_event",
     "end_tray_icon_drag",
     "flyout_drawn",

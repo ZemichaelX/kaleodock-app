@@ -30,7 +30,8 @@ use std::sync::{Mutex, PoisonError};
 
 use kaleo_core::appbar::{Edge, Rect};
 use kaleo_core::island::{
-    Beside, Choices, Input, Part, Sensor, Surface, meeting_link, on_screen, spans,
+    Beside, Choices, Input, Part, Sensor, Surface, TimerAsk, WaitingTimer, meeting_link, on_screen,
+    spans,
 };
 use kaleo_core::win::behind::BehindWatch;
 use kaleo_core::win::{apps::shell, popup};
@@ -188,6 +189,54 @@ pub fn start(app: &AppHandle) {
     // The calendar is read for the Island only while its Next event is
     // on (and a link is set, which the reader knows).
     crate::calendar::needed(crate::calendar::For::Island, choices.next_event);
+}
+
+static TIMER: Mutex<WaitingTimer> = Mutex::new(WaitingTimer::new());
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| {
+            u64::try_from(since.as_millis()).unwrap_or(u64::MAX)
+        })
+}
+
+/// A Scene that starts with a timer came on (Focus and Create): the
+/// Island starts it (src/island/startTimer.ts). Call this where the Scene
+/// comes on, by hand or by itself, also as the app starts: the ask is
+/// kept until the Island's page has taken it once, so one made before
+/// the page has loaded is not lost. `focus_widget` is the id of the
+/// Scene's Focus widget, `None` when the user took it off. Any thread.
+pub fn start_timer(app: &AppHandle, minutes: u32, focus_widget: Option<u32>) {
+    TIMER.lock().unwrap_or_else(PoisonError::into_inner).ask(
+        TimerAsk {
+            minutes,
+            focus_widget,
+        },
+        now_ms(),
+    );
+    info!(
+        minutes,
+        widget = focus_widget.is_some(),
+        "island: a Scene asks for its timer"
+    );
+    // The page takes the ask itself (`take_timer`), when it is told and
+    // when it loads; a page that is not there yet hears nothing here.
+    let told = crate::ipc::IslandStartTimer {
+        minutes,
+        focus_widget,
+    };
+    if let Err(err) = told.emit(app) {
+        warn!(%err, "island: the page was not told of the Scene's timer; it takes it when it loads");
+    }
+}
+
+/// The Island's page takes the Scene's ask, if one waits: once.
+pub fn take_timer() -> Option<TimerAsk> {
+    TIMER
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .take(now_ms())
 }
 
 /// The Island's choices and the file they are kept in.
