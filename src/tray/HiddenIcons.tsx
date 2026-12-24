@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent } from "react";
 import type { IconCore, IconSlot, MirroredIcon } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { useHalfRow } from "../notifications/halfRow";
+import { keepLastSize, lastSize } from "../notifications/lastSize";
 import { cells, gridIndex, placedLabel, shortName, step } from "./iconPlaces";
 import { IconGhost, IconPicture, iconLabel } from "./MirroredIcons";
 import { useIconDrag } from "./useIconDrag";
@@ -14,6 +16,9 @@ export function hiddenCaption(count: number, dragging: { name: string; out: bool
   return count === 0 ? "Drag an icon here to hide it" : "Drag an icon onto the dock to pin it";
 }
 
+/** The name the icons' last size is kept under (notifications/lastSize.ts). */
+const LAST = "hidden-icons";
+
 /**
  * Hidden icons (Figma 462:27334), in the tray's panel: other apps' icons
  * the dock has no room for, then the ones the user keeps out of it, in rows
@@ -21,11 +26,21 @@ export function hiddenCaption(count: number, dragging: { name: string; out: bool
  * Drag an icon onto the dock to put it back, or in here from the dock to
  * hide it; Alt+Shift and an arrow moves it one place, and on from the
  * last place back into the dock.
+ *
+ * With more rows than the room beside the dock holds, the icons scroll
+ * inside the panel and half of the next row shows (KD-115). Until the
+ * icons have answered, their place is as tall as it was the last time and
+ * no count is shown, so the panel doesn't open small and then jump.
  */
 export function HiddenIcons({ core }: { core: IconCore }) {
   const icons = useCoreValue(core.getTrayIcons, core.onTrayIcons);
   const grid = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
   const [announcement, setAnnouncement] = useState("");
+  const reading = icons === null;
+  // What it looked like the last time, read once as the panel opens.
+  const [last] = useState(() => lastSize(LAST));
+  useHalfRow(rows, ".hidden-icon, .hidden-place");
   const hidden = (icons ?? []).filter((icon) => icon.hidden);
   /** In the dock's own order, at its end: no room for them there now. */
   const behind = (icons ?? []).filter((icon) => icon.behind);
@@ -69,8 +84,27 @@ export function HiddenIcons({ core }: { core: IconCore }) {
   const at = drag.slot?.hidden ? before(drag.dragged) + drag.slot.index : drag.own ? from : null;
   const drawn = cells(list, drag.dragged, at);
   const dragged = (icons ?? []).find((icon) => icon.id === drag.dragged);
+  const count = list.length;
+  const dragging = drag.dragged !== null;
+  useEffect(() => {
+    // Kept as it settles: after the icons came, and not mid-drag, when a
+    // place may be added or gone.
+    const element = rows.current;
+    if (reading || dragging || !element) return undefined;
+    const keep = () => {
+      // Its laid-out height, without the rise and scale the panel opens with.
+      const height = element.offsetHeight;
+      if (height > 0 || count === 0) keepLastSize(LAST, { height: Math.max(height, 1), count });
+    };
+    keep();
+    const observer = new ResizeObserver(keep);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+    };
+  }, [reading, dragging, count]);
   const caption = hiddenCaption(
-    list.length,
+    reading ? (last?.count ?? 0) : count,
     dragged ? { name: shortName(dragged), out: drag.own } : null,
   );
 
@@ -78,46 +112,53 @@ export function HiddenIcons({ core }: { core: IconCore }) {
     <div className="hidden-icons">
       <div className="hidden-head">
         <span className="hidden-title">Hidden icons</span>
-        <span className="hidden-count">{drawn.length}</span>
+        {reading ? null : <span className="hidden-count">{drawn.length}</span>}
       </div>
       <div
-        ref={grid}
-        className="hidden-grid"
-        role="group"
-        aria-label="Hidden icons"
-        data-dragging={drag.dragged !== null ? "" : undefined}
-        {...drag.handlers}
+        ref={rows}
+        className="hidden-rows half-row-list"
+        aria-busy={reading || undefined}
+        style={reading && last && last.count > 0 ? { height: `${String(last.height)}px` } : undefined}
       >
-        {drawn.map((cell) =>
-          cell.kind === "icon" ? (
-            <button
-              key={cell.icon.id}
-              type="button"
-              className="hidden-icon"
-              data-icon-id={cell.icon.id}
-              aria-label={iconLabel(cell.icon.name) || "App icon"}
-              onClick={() => {
-                void core.clickTrayIcon(cell.icon.id, false);
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault();
-                void core.clickTrayIcon(cell.icon.id, true);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+        <div
+          ref={grid}
+          className="hidden-grid"
+          role="group"
+          aria-label="Hidden icons"
+          data-dragging={drag.dragged !== null ? "" : undefined}
+          {...drag.handlers}
+        >
+          {drawn.map((cell) =>
+            cell.kind === "icon" ? (
+              <button
+                key={cell.icon.id}
+                type="button"
+                className="hidden-icon"
+                data-icon-id={cell.icon.id}
+                aria-label={iconLabel(cell.icon.name) || "App icon"}
+                onClick={() => {
+                  void core.clickTrayIcon(cell.icon.id, false);
+                }}
+                onContextMenu={(event) => {
                   event.preventDefault();
                   void core.clickTrayIcon(cell.icon.id, true);
-                } else {
-                  move(event, cell.icon);
-                }
-              }}
-            >
-              <IconPicture icon={cell.icon} className="hidden-picture" />
-            </button>
-          ) : (
-            <span key={`place-${String(cell.id)}`} className="hidden-place" aria-hidden="true" />
-          ),
-        )}
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+                    event.preventDefault();
+                    void core.clickTrayIcon(cell.icon.id, true);
+                  } else {
+                    move(event, cell.icon);
+                  }
+                }}
+              >
+                <IconPicture icon={cell.icon} className="hidden-picture" />
+              </button>
+            ) : (
+              <span key={`place-${String(cell.id)}`} className="hidden-place" aria-hidden="true" />
+            ),
+          )}
+        </div>
       </div>
       <p className="hidden-caption">{caption}</p>
       <IconGhost icon={dragged} at={drag.ghost} />

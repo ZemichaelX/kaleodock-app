@@ -4,8 +4,8 @@ Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
 wallpaper downloads, where a build gets them and how one reaches Windows.
 The library, the user's own folder and the page are built; the pack is not
 in the release yet. Until it is, a build has no library: the page says so and
-offers the user's own folder. No Scene changes the wallpaper until the
-watchdog can put it back.
+offers the user's own folder, and a Scene without a picture changes nothing
+and says nothing.
 
 ## What Kaleo changes in Windows, and what goes back
 
@@ -27,8 +27,18 @@ for the user's.
   (`%LOCALAPPDATA%\KaleoDock\wallpapers\wallpaper-journal.json`) keeps each
   connected screen's file, the position, the background colour and the
   slideshow. It goes back at Alt+0, at quit and at the next start; after a
-  crash and at uninstall by the watchdog. Kaleo never changes the
-  background colour, so that is kept but never written back.
+  crash, End task, a start that hung and at uninstall by the watchdog. Kaleo
+  never changes the background colour, so that is kept but never written
+  back.
+- **From a Scene to a Scene** the user's own is never seen in between, and
+  switching fast ends on the last one. A Scene that is still on when Kaleo
+  starts again shows its picture again; the journal keeps the user's.
+- **The taskbar never waits for it.** The watchdog brings that back first, then
+  Do Not Disturb and the wallpaper side by side, each in a helper of its own
+  that Explorer may keep waiting. The helper tries for a minute, and leaves
+  it to a dock that started meanwhile. Each change holds a named turn
+  (`Local\KaleoDock.WallpaperTurn`), so an old put-back never meets a new
+  dock's change.
 - **A screen that isn't connected** when the others get theirs back holds up
   nothing: its own entry stays in the journal, and only that. When it is
   back (two seconds after Windows' last display change, or at the next
@@ -58,7 +68,9 @@ for the user's.
 - **What can't go back**: Windows Spotlight, which `IDesktopWallpaper` has no
   call for (the slideshow has one), and a picture whose file is gone. Kaleo
   asks before the first Scene; "Keep mine" leaves the wallpaper out of all
-  Scenes. If the user goes on, the last Spotlight picture comes back, or for
+  Scenes. It asks once, in a toast that also shows through Do Not Disturb,
+  and the question stays on the Scenes and Wallpapers pages until it is
+  answered; until then Scenes leave the wallpaper alone. If the user goes on, the last Spotlight picture comes back, or for
   a file that is gone another screen's picture or the background colour.
   Windows documents no way to ask whether Spotlight is on, so Kaleo reads
   the choice Settings keeps (`BackgroundType` 3, in the user's
@@ -79,7 +91,10 @@ The eight are the 16:9 JPEGs, 10.7 MB.
 ## Where a build gets them
 
 This repository is public, so it has none: its list is empty, and its tests
-have made-up pictures of their own (`scripts/gen-test-wallpapers.py`).
+have made-up pictures of their own (`scripts/gen-test-wallpapers.py`). The
+measurement build reads a list beside its pictures if there is one, which is
+how `scripts/ci/wallpaper.ps1` has Scenes show the made-up ones on a real
+Windows.
 `scripts/release/wallpapers.mjs` fills the build, and the app's list, from
 the release below: the eight and `wallpapers-small.zip`. Each is kept only if
 its size and SHA-256 fit the owner's lists in `scripts/release/wallpapers/`.

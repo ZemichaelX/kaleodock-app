@@ -109,6 +109,11 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
+      - name: Every text on glass is readable, and the core's list of them is current
+        # scripts/readable.mjs measures each face the widgets, tiles and popups
+        # draw (KD-069) with the runner's Chrome. After a change to a text or
+        # its colours: node scripts/readable.mjs --write, and commit texts.rs.
+        run: node scripts/readable.mjs
       - name: The release scripts, with stand-ins for the tools
         run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
 
@@ -422,6 +427,43 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  wallpaper:
+    # A Scene's wallpaper, with the made-up pictures: the user's own is back
+    # at Alt+0 and after every way out, uninstall included (wallpaper.ps1).
+    name: A Scene's wallpaper (the user's own back after every way out)
+    needs: windows
+    if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next' }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-symbols
+          path: symbols
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
+      - name: Switch Scenes, then end the dock every way
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/wallpaper.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/wallpaper"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wallpaper
+          path: ${{ runner.temp }}/wallpaper/
+      - name: Logs
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 120 }
 
   scenes:
     # The real keys switch, Alt+0 brings the Desktop back exactly, and Do

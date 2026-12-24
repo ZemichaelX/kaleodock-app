@@ -232,6 +232,16 @@ describe("the File shelf flyout", () => {
     expect(rows).toContain("overflow-y: auto");
   });
 
+  it("shows half of the next file where the list is cut, with the bar of the other lists (KD-115)", () => {
+    const { container } = render(<ShelfFlyout view={FULL} actions={actions()} />);
+    // The shared rule for lists that grow (src/notifications/halfRow.ts), by file.
+    const rows = container.querySelector(".shelf-rows");
+    expect(rows?.classList.contains("half-row-list")).toBe(true);
+    expect(rows?.querySelectorAll(".shelf-flyout-row")).toHaveLength(5);
+    const css = readFileSync("src/shelf/shelf.css", "utf8");
+    expect(css).not.toContain("scrollbar-width");
+  });
+
   it("empty, it says how files get here", () => {
     render(<ShelfFlyout view={NONE} actions={actions()} />);
     expect(screen.getByText(/Drop files on the shelf's tile in the dock/)).toBeTruthy();
