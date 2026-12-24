@@ -505,10 +505,8 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
     try {
         Wait-Until -TimeoutMs 6000 -What "the dock at rest on the $Edge edge" -Condition {
             $r = Get-DockWindowRect
-            if ($null -eq $r) {
-                Write-Host "  the dock's window went while it was to move to the $Edge edge; it was $window"
-                return $true
-            }
+            # A running dock that vanishes on its way is a finding of its own.
+            if ($null -eq $r) { throw "the dock's window went while moving to the $Edge edge: $window" }
             $now = "$($r.Left),$($r.Top),$($r.Right),$($r.Bottom)"
             $still = $now -eq $script:edgeRect
             $script:edgeRect = $now
@@ -516,7 +514,8 @@ function Set-DockEdge([ValidateSet('bottom', 'top', 'left', 'right')] [string]$E
             $still -and (Get-DockEdge) -eq $Edge
         } | Out-Null
     } catch {
-        Write-Host "  the window titled 'Kaleo Dock' is $(Get-DockWindowOwner), at $script:edgeRect"
+        $now = Get-DockWindowOwner
+        Write-Host "  the window titled 'Kaleo Dock': $(if ($now) { "$now, at $script:edgeRect" } else { 'none' })"
         throw
     }
 }
