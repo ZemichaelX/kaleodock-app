@@ -33,16 +33,17 @@ use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
 };
-use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use ::windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    GetForegroundWindow, GetMessageW, HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG,
-    OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterClassW, RegisterShellHookWindow,
-    RegisterWindowMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer,
-    ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
-    WM_POWERBROADCAST, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW,
+    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
+    PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, TranslateMessage,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST, WM_SYSCOMMAND,
+    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use ::windows::core::w;
 use tracing::{debug, info, warn};
@@ -70,6 +71,8 @@ const ATTENTION_TIMER: usize = 3;
 const ATTENTION_RECHECK_MS: u32 = 300;
 /// Posted to the thread's window when a command is waiting.
 const COMMAND: u32 = WM_APP + 0x41;
+/// Posted to the thread's window when the full-screen watch turns on or off.
+const FULLSCREEN_WATCH: u32 = WM_APP + 0x42;
 /// Shell hook codes missing from the bindings (`winuser.h`).
 const HSHELL_RUDEAPPACTIVATED: u32 = 0x8004;
 const HSHELL_FLASH: u32 = 0x8006;
@@ -329,6 +332,7 @@ fn run(
     // SAFETY: a static string.
     let shell_hook = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
     install_hooks();
+    APPS_WINDOW.store(hwnd.0 as isize, std::sync::atomic::Ordering::SeqCst);
     STATE.set(Some(State {
         hwnd,
         own_pid: std::process::id(),
@@ -486,8 +490,9 @@ fn install_hooks() {
 pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
 
 /// Who else wants to know when another program's window closes.
-/// Set while the dock has stepped back for a full-screen app (KD-211):
-/// a window that goes, hides or gives up the front makes it look again.
+/// Set while the dock has stepped back for a full-screen app, or guards
+/// for one (KD-211): a window that goes, hides, gives up the front or
+/// changes its size there makes it look again.
 static FULLSCREEN_WATCHED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// A look asked for and not yet taken: one at a time, however many windows
@@ -496,9 +501,98 @@ static FULLSCREEN_STIRRED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Has the dock hear [`super::shell_window::ShellEvent::FullscreenStirred`]
-/// while a full-screen app has the screen (`on`), and not otherwise.
+/// while a full-screen app has the screen, or while it guards for one
+/// (`on`), and not otherwise.
 pub fn watch_fullscreen(on: bool) {
-    FULLSCREEN_WATCHED.store(on, std::sync::atomic::Ordering::SeqCst);
+    use std::sync::atomic::Ordering::SeqCst;
+    if FULLSCREEN_WATCHED.swap(on, SeqCst) != on {
+        let window = APPS_WINDOW.load(SeqCst);
+        if window != 0 {
+            // SAFETY: posting to the apps thread's own window; a stale
+            // handle just fails.
+            let _ = unsafe {
+                PostMessageW(
+                    Some(HWND(window as _)),
+                    FULLSCREEN_WATCH,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            };
+        }
+    }
+}
+
+/// The apps thread's window, so a watch turned on elsewhere reaches it.
+static APPS_WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+thread_local! {
+    /// The hook on the size and place of the windows of the app in front,
+    /// with that app's process id: only while the dock watches, and only
+    /// for that one app, so a pointer that moves wakes nothing.
+    static FRONT_MOVES: std::cell::Cell<Option<(isize, u32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// On the apps thread: hooks the moves of the app in front while the dock
+/// watches for a full-screen app, and of no other. A game that fills the
+/// screen only after a while says so by growing, which no other event
+/// tells (KD-211, round 2B).
+fn follow_front() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let want = if FULLSCREEN_WATCHED.load(SeqCst) {
+        // SAFETY: takes no arguments.
+        let front = unsafe { GetForegroundWindow() };
+        let mut pid = 0u32;
+        if !front.is_invalid() {
+            // SAFETY: plain query on a window handle; a stale one reads 0.
+            unsafe { GetWindowThreadProcessId(front, Some(&raw mut pid)) };
+        }
+        (pid != 0 && pid != std::process::id()).then_some(pid)
+    } else {
+        None
+    };
+    let now = FRONT_MOVES.get();
+    if now.map(|(_, pid)| pid) == want {
+        return;
+    }
+    if let Some((hook, _)) = now {
+        // SAFETY: a hook this thread set; unhooked once.
+        let _ = unsafe { UnhookWinEvent(HWINEVENTHOOK(hook as _)) };
+    }
+    let hooked = want.and_then(|pid| {
+        // SAFETY: `on_front_moved` matches WINEVENTPROC and lives for the
+        // program; out of context, it is called back on this thread.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_front_moved),
+                pid,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        (!hook.is_invalid()).then_some((hook.0 as isize, pid))
+    });
+    FRONT_MOVES.set(hooked);
+}
+
+unsafe extern "system" fn on_front_moved(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
+        return;
+    }
+    // SAFETY: takes no arguments.
+    if hwnd == unsafe { GetForegroundWindow() } {
+        stir_fullscreen(EVENT_OBJECT_LOCATIONCHANGE);
+    }
 }
 
 /// The dock took the look it was told of: the next change tells it again.
@@ -511,6 +605,7 @@ fn stir_fullscreen(event: u32) {
     let telling = matches!(
         event,
         EVENT_SYSTEM_FOREGROUND
+            | EVENT_OBJECT_LOCATIONCHANGE
             | EVENT_SYSTEM_MINIMIZESTART
             | EVENT_OBJECT_DESTROY
             | EVENT_OBJECT_HIDE
@@ -582,6 +677,9 @@ unsafe extern "system" fn on_event(
         return;
     }
     stir_fullscreen(event);
+    if event == EVENT_SYSTEM_FOREGROUND {
+        follow_front();
+    }
     if event == EVENT_OBJECT_DESTROY {
         // A copy, so a listener never runs under the lock.
         let listeners = WINDOW_CLOSED
@@ -692,6 +790,9 @@ unsafe extern "system" fn window_proc(
             // SAFETY: our own timer on our own window.
             let _ = unsafe { KillTimer(Some(hwnd), wparam.0) };
             publish(state);
+        } else if msg == FULLSCREEN_WATCH {
+            handled = true;
+            follow_front();
         } else if msg == COMMAND {
             handled = true;
             while let Ok(command) = state.commands.try_recv() {

@@ -71,6 +71,18 @@ pub fn ordinary_maximised(maximised: bool, style: u32) -> bool {
     maximised && (style & TITLE_BAR == TITLE_BAR || style & RESIZE_FRAME != 0)
 }
 
+/// Whether Windows' own word that a full-screen app is in front counts for
+/// one screen. Windows says it for the whole PC: with one screen that is
+/// this one. With several it counts too, unless the dock's own look finds
+/// an app filling another screen, which is what Windows may be speaking of
+/// (a film over there leaves the dock here). Windows' word is the only one
+/// that sees a full-screen app keeping a small window of its own, or a
+/// window from the next screen hanging over the edge (KD-274).
+#[must_use]
+pub fn shell_word_counts(shell: bool, screens: u32, another_filled: bool) -> bool {
+    shell && (screens <= 1 || !another_filled)
+}
+
 /// Whether an app has the whole of `monitor`: the top window that reaches
 /// it fills all of it. A topmost one that doesn't fill it, or that is
 /// clear, is passed over: what is under it decides. Windows on other
@@ -107,6 +119,13 @@ pub enum FullscreenWatch {
     /// The dock has stepped back: looks now and then whether the app
     /// still has the screen, since Windows may never say it closed.
     Watching,
+    /// The dock is on top while Windows' notice of a full-screen app is
+    /// still open: it came back over a game that a small window had come in
+    /// front of, or the game has not filled the screen yet. It looks again
+    /// at every change of the window in front, its size too, and steps back
+    /// the moment an app has the screen; Windows' closing notice ends it
+    /// (KD-211, round 2B). No timer: only windows that change wake it.
+    Guarding,
 }
 
 /// Looks again this long after a notice with nothing to show for it, this
@@ -159,7 +178,7 @@ impl FullscreenWatch {
         match (self, heard) {
             // An app has the screen: step back, and watch whether it keeps it.
             (_, Opened { seen: true } | Asked { seen: true })
-            | (Self::Waiting(_), Looked { seen: true }) => {
+            | (Self::Waiting(_) | Self::Guarding, Looked { seen: true }) => {
                 (Self::Watching, SetAndLookIn(true, FULLSCREEN_WATCH_MS))
             }
             // Stepped back already: a notice that sees nothing, or a closing
@@ -169,23 +188,32 @@ impl FullscreenWatch {
                 Self::Waiting(FULLSCREEN_RETRIES),
                 LookIn(FULLSCREEN_RETRY_MS),
             ),
-            // Gone, whether Windows said so or not.
-            (_, Closed { .. } | Asked { seen: false })
-            | (Self::Watching, Looked { seen: false })
-                if back =>
-            {
-                (Self::Off, Set(false))
+            // Windows said it closed: back, and nothing more to watch.
+            (_, Closed { .. }) if back => (Self::Off, Set(false)),
+            // Gone by the dock's own look, with Windows' notice still open:
+            // back, and look again whenever the window in front changes.
+            (_, Asked { seen: false }) | (Self::Watching, Looked { seen: false }) if back => {
+                (Self::Guarding, Set(false))
             }
             (Self::Waiting(left), Looked { seen: false }) if left > 1 => {
                 (Self::Waiting(left - 1), LookIn(FULLSCREEN_RETRY_MS))
             }
-            (Self::Waiting(_), Looked { seen: false }) => (Self::Off, StayOnTop),
+            (Self::Waiting(_), Looked { seen: false }) => (Self::Guarding, StayOnTop),
             (Self::Watching, Looked { seen: true }) if back => (self, LookIn(FULLSCREEN_WATCH_MS)),
-            (Self::Off, Looked { .. }) | (_, Asked { seen: false }) => (self, Nothing),
+            (Self::Off | Self::Guarding, Looked { .. }) | (_, Asked { seen: false }) => {
+                (self, Nothing)
+            }
             // Not stepped back: a closing notice or a watch's look has
             // nothing left to do.
             (_, Closed { .. }) | (Self::Watching, Looked { .. }) => (Self::Off, Nothing),
         }
+    }
+
+    /// Whether the dock looks again when a window changes: while it has
+    /// stepped back, and while it guards.
+    #[must_use]
+    pub fn hears_windows(self) -> bool {
+        matches!(self, Self::Watching | Self::Guarding)
     }
 }
 
@@ -753,5 +781,123 @@ mod tests {
         assert_eq!(ShellState::from_name("Busy"), None);
         assert_eq!(ShellState::from_code(0), None);
         assert_eq!(ShellState::from_code(10), None);
+    }
+
+    /// Round 2B, 1: a small window comes in front of the game and goes
+    /// again. The dock comes back while it is there, and steps back again
+    /// the moment the game is in front, with no word from Windows.
+    #[test]
+    fn a_small_window_in_front_of_a_game_and_gone_again_steps_back_again() {
+        use FullscreenHeard::{Closed, Looked, Opened};
+        use FullscreenStep::{Nothing, Set, SetAndLookIn};
+        assert_eq!(
+            run_watch(&[
+                Opened { seen: true },
+                Looked { seen: false },
+                Looked { seen: false },
+                Looked { seen: true },
+                Closed { filled: false },
+                Looked { seen: true },
+            ]),
+            [
+                SetAndLookIn(true, FULLSCREEN_WATCH_MS),
+                Set(false),
+                Nothing,
+                SetAndLookIn(true, FULLSCREEN_WATCH_MS),
+                Set(false),
+                Nothing,
+            ]
+        );
+    }
+
+    /// Round 2B, 2: a game that fills the screen long after Windows'
+    /// notice (a launcher, a slow change of resolution). The dock stays on
+    /// top after a second, and steps back when a change of the window in
+    /// front shows the game has the screen, however late.
+    #[test]
+    fn a_game_that_fills_the_screen_late_still_gets_it() {
+        use FullscreenHeard::{Looked, Opened};
+        use FullscreenStep::{LookIn, Nothing, SetAndLookIn, StayOnTop};
+        let mut heard = vec![Opened { seen: false }];
+        heard.extend([Looked { seen: false }; FULLSCREEN_RETRIES as usize + 3]);
+        heard.push(Looked { seen: true });
+        let mut want = vec![LookIn(FULLSCREEN_RETRY_MS); FULLSCREEN_RETRIES as usize];
+        want.push(StayOnTop);
+        want.extend([Nothing; 3]);
+        want.push(SetAndLookIn(true, FULLSCREEN_WATCH_MS));
+        assert_eq!(run_watch(&heard), want);
+    }
+
+    /// A game that changes the resolution slowly: the dock comes up at the
+    /// screen change, and goes back once the game fills the new size.
+    #[test]
+    fn a_slow_change_of_resolution_gives_the_screen_back_to_the_game() {
+        use FullscreenHeard::{Asked, Looked, Opened};
+        use FullscreenStep::{Nothing, Set, SetAndLookIn};
+        assert_eq!(
+            run_watch(&[
+                Opened { seen: true },
+                Asked { seen: false },
+                Looked { seen: false },
+                Looked { seen: true },
+            ]),
+            [
+                SetAndLookIn(true, FULLSCREEN_WATCH_MS),
+                Set(false),
+                Nothing,
+                SetAndLookIn(true, FULLSCREEN_WATCH_MS),
+            ]
+        );
+    }
+
+    /// Windows' closing notice ends the guard: after it, a window that
+    /// fills the screen (a maximised editor, a borderless browser) is no
+    /// reason to step back by the dock's look alone.
+    #[test]
+    fn windows_closing_notice_ends_the_guard() {
+        use FullscreenHeard::{Closed, Looked, Opened};
+        let mut watch = FullscreenWatch::Off;
+        for heard in [Opened { seen: false }]
+            .into_iter()
+            .chain([Looked { seen: false }; FULLSCREEN_RETRIES as usize])
+        {
+            watch = watch.step(heard, false).0;
+        }
+        assert_eq!(watch, FullscreenWatch::Guarding);
+        assert!(watch.hears_windows());
+        let (watch, step) = watch.step(Closed { filled: false }, false);
+        assert_eq!(
+            (watch, step),
+            (FullscreenWatch::Off, FullscreenStep::Nothing)
+        );
+        assert!(!watch.hears_windows());
+        assert_eq!(
+            watch.step(Looked { seen: true }, false),
+            (FullscreenWatch::Off, FullscreenStep::Nothing)
+        );
+    }
+
+    #[test]
+    fn the_dock_hears_windows_only_while_back_or_guarding() {
+        assert!(FullscreenWatch::Watching.hears_windows());
+        assert!(FullscreenWatch::Guarding.hears_windows());
+        assert!(!FullscreenWatch::Off.hears_windows());
+        assert!(!FullscreenWatch::Waiting(2).hears_windows());
+    }
+
+    #[test]
+    fn windows_word_counts_on_every_screen_unless_another_screen_is_filled() {
+        // One screen: Windows' word is this screen's.
+        assert!(shell_word_counts(true, 1, false));
+        assert!(shell_word_counts(true, 1, true));
+        // Two: a full-screen app with a small window, a maximised window
+        // without a title bar, a window of the next screen hanging over.
+        assert!(shell_word_counts(true, 2, false));
+        // A film only on the other screen: the dock stays here.
+        assert!(!shell_word_counts(true, 2, true));
+        assert!(!shell_word_counts(true, 3, true));
+        // Without Windows' word, nothing here.
+        assert!(!shell_word_counts(false, 1, false));
+        assert!(!shell_word_counts(false, 2, false));
     }
 }

@@ -1033,7 +1033,7 @@ impl DockController {
     fn fullscreen_step(&mut self, heard: FullscreenHeard) {
         let (watch, step) = self.fullscreen_watch.step(heard, self.fullscreen);
         self.fullscreen_watch = watch;
-        kaleo_core::win::apps::watch_fullscreen(watch == FullscreenWatch::Watching);
+        kaleo_core::win::apps::watch_fullscreen(watch.hears_windows());
         match step {
             FullscreenStep::Set(open) => self.set_fullscreen(open),
             FullscreenStep::LookIn(ms) => self.look_for_fullscreen(ms),
@@ -1042,6 +1042,8 @@ impl DockController {
                 self.look_for_fullscreen(ms);
             }
             FullscreenStep::StayOnTop => {
+                // It keeps guarding: a game that fills the screen later
+                // still gets it (KD-211, round 2B).
                 // Owner's PC on 5b3b640: after Windows took a Win+T, a
                 // plain window covered the dock until a display change
                 // put it back on top, with nothing logged.
@@ -1143,7 +1145,7 @@ impl DockController {
             }
             ShellEvent::FullscreenStirred => {
                 kaleo_core::win::apps::fullscreen_looked();
-                if self.fullscreen_watch == FullscreenWatch::Watching {
+                if self.fullscreen_watch.hears_windows() {
                     self.fullscreen_look();
                 }
             }
