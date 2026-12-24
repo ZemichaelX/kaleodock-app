@@ -577,46 +577,19 @@ try {
         # Brighter than the dock's own glass, so only the icon counts.
         Assert ($white -ge 40) "the white icon itself shows on it ($white pixel(s) of its tile brighter than the dock)"
 
-        # The same at 125%: the well and the icon keep their box at a
-        # scale that is no whole number.
-        try {
-            Set-DisplayScale 125
-            Start-Sleep -Seconds 4
-            Move-Pointer 0 0
-            Save-TrayEnd 'q-white-icon-125'
-            $at125 = Find-MirrorButton $Renamed
-            if ($null -eq $at125) { $at125 = Find-MirrorButton $Tip }
-            if ($at125) {
-                $r = $at125.Current.BoundingRectangle
-                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
-                $dark = 0
-                for ($y = 0; $y -lt $now.Height; $y++) {
-                    for ($x = 0; $x -lt $now.Width; $x++) {
-                        $p = $now.GetPixel($x, $y)
-                        if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
-                    }
-                }
-                $now.Dispose()
-                Assert ($dark -ge 60) "at 125% the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
-            } else {
-                Skip-Check 'the white icon at 125%. The dock does not show it after the scale change.'
-            }
-        } finally {
-            Set-DisplayScale 100
-            Start-Sleep -Seconds 4
-        }
-
         # And in Hidden icons, where most tray icons live (KD-192): its
         # tile is almost the panel's tone, so the same icon was as faint
         # there (1.21:1). Dragged in as before, looked at, dragged out.
+        # Before the scale changes below, not after: in runs 51578048716,
+        # 51579934201 and 51582017615 the icon's place could not be read
+        # once the scale had gone to 125% and back (its box came back
+        # empty), so the press for the drag went nowhere.
         $name = if (Find-MirrorButton $Renamed) { $Renamed } else { $Tip }
         $inList = $null
-        # The scale has just gone back to 100%. In run 51578048716 the drag
-        # right after it opened the list and then dropped nothing in it, so
-        # the look of the list was not judged. What is judged here is that
-        # look, not the drag (which has its own checks above): the drag
-        # waits for the icon to stand still, and is tried up to three
-        # times, each miss said.
+        # What is judged here is the look of the list, not the drag
+        # (which has its own checks above): the drag waits until the icon
+        # has a place that can be read and stands still, and is tried up
+        # to three times, each miss said.
         for ($try = 1; $try -le 3 -and -not $inList; $try++) {
             $script:stoodAt = ''
             try {
@@ -624,6 +597,8 @@ try {
                     $now = Find-MirrorButton $name
                     if ($null -eq $now) { return $false }
                     $at = $now.Current.BoundingRectangle
+                    # An element with no place on screen has an empty box.
+                    if ($at.IsEmpty -or $at.Width -le 0) { $script:stoodAt = ''; return $false }
                     $place = "$($at.X),$($at.Y),$($at.Width)"
                     $still = $script:stoodAt -eq $place
                     $script:stoodAt = $place
@@ -634,6 +609,11 @@ try {
             $mirror = Find-MirrorButton $name
             $chevron = Find-Chevron
             if (-not ($mirror -and $chevron)) { Write-Host "  try $try`: no icon or no chevron on the dock; it shows: $(Get-MirrorNames)"; break }
+            if ($mirror.Current.BoundingRectangle.IsEmpty) {
+                Write-Host "  try $try`: the icon is on the dock by name, but its place can't be read (an empty box); nothing is pressed"
+                Start-Sleep -Milliseconds 1000
+                continue
+            }
             $dragLog = Get-LogLength
             $from = Get-Centre $mirror
             $over = Get-Centre $chevron
@@ -659,7 +639,7 @@ try {
                 # Where the pointer went, and what the dock made of it.
                 $r = $mirror.Current.BoundingRectangle
                 $d = Get-WindowRect (Get-DockHwnd)
-                Write-Host ("    pressed at {0},{1} (the icon at {2},{3} {4}x{5}; the dock's window {6},{7}-{8},{9}), over the chevron at {10},{11}, let go at {12}" -f $from.X, $from.Y, [int]$r.X, [int]$r.Y, [int]$r.Width, [int]$r.Height, $d.Left, $d.Top, $d.Right, $d.Bottom, $over.X, $over.Y, $(if ($into) { "$($into.X),$($into.Y)" } else { 'no place: the list did not open' }))
+                Write-Host ("    pressed at {0},{1} (the icon's box: {2}; the dock's window {3},{4}-{5},{6}), over the chevron at {7},{8}, let go at {9}" -f $from.X, $from.Y, "$r", $d.Left, $d.Top, $d.Right, $d.Bottom, $over.X, $over.Y, $(if ($into) { "$($into.X),$($into.Y)" } else { 'no place: the list did not open' }))
                 (Read-LogSince $dragLog) -split "`n" | Where-Object { $_ -match 'icon drag|tray icons: moved|scale|dock placed|WARN|ERROR' } | Select-Object -Last 12 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
                 if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
                 Start-Sleep -Milliseconds 1000
@@ -714,6 +694,35 @@ try {
             if (Test-HiddenShown) { [void](Set-HiddenOpen $false) }
         } else {
             Skip-Check 'the white icon in Hidden icons. The drag into the list did not put it there.'
+        }
+
+        # The same at 125%: the well and the icon keep their box at a
+        # scale that is no whole number.
+        try {
+            Set-DisplayScale 125
+            Start-Sleep -Seconds 4
+            Move-Pointer 0 0
+            Save-TrayEnd 'q-white-icon-125'
+            $at125 = Find-MirrorButton $Renamed
+            if ($null -eq $at125) { $at125 = Find-MirrorButton $Tip }
+            if ($at125) {
+                $r = $at125.Current.BoundingRectangle
+                $now = Get-ScreenBitmap ([int]$r.X) ([int]$r.Y) ([int]$r.Width) ([int]$r.Height)
+                $dark = 0
+                for ($y = 0; $y -lt $now.Height; $y++) {
+                    for ($x = 0; $x -lt $now.Width; $x++) {
+                        $p = $now.GetPixel($x, $y)
+                        if ($p.R + $p.G + $p.B -lt 150) { $dark++ }
+                    }
+                }
+                $now.Dispose()
+                Assert ($dark -ge 60) "at 125% the well's dark neutral shows behind the icon ($dark dark pixel(s) in its tile)"
+            } else {
+                Skip-Check 'the white icon at 125%. The dock does not show it after the scale change.'
+            }
+        } finally {
+            Set-DisplayScale 100
+            Start-Sleep -Seconds 4
         }
     } else {
         Skip-Check "a white icon's well. $(if (-not $live) { 'This Windows tells of no change of picture.' } elseif (-not $shown) { 'The icon is not on the dock.' } else { "The dock's tone is '$dockTone' here, where a white icon is seen as it is." })"
