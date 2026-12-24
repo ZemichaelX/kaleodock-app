@@ -486,6 +486,41 @@ fn install_hooks() {
 pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
 
 /// Who else wants to know when another program's window closes.
+/// Set while the dock has stepped back for a full-screen app (KD-211):
+/// a window that goes, hides or gives up the front makes it look again.
+static FULLSCREEN_WATCHED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+/// A look asked for and not yet taken: one at a time, however many windows
+/// a closing app takes down with it.
+static FULLSCREEN_STIRRED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Has the dock hear [`super::shell_window::ShellEvent::FullscreenStirred`]
+/// while a full-screen app has the screen (`on`), and not otherwise.
+pub fn watch_fullscreen(on: bool) {
+    FULLSCREEN_WATCHED.store(on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The dock took the look it was told of: the next change tells it again.
+pub fn fullscreen_looked() {
+    FULLSCREEN_STIRRED.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn stir_fullscreen(event: u32) {
+    use std::sync::atomic::Ordering::SeqCst;
+    let telling = matches!(
+        event,
+        EVENT_SYSTEM_FOREGROUND
+            | EVENT_SYSTEM_MINIMIZESTART
+            | EVENT_OBJECT_DESTROY
+            | EVENT_OBJECT_HIDE
+            | EVENT_OBJECT_CLOAKED
+    );
+    if telling && FULLSCREEN_WATCHED.load(SeqCst) && !FULLSCREEN_STIRRED.swap(true, SeqCst) {
+        super::shell_window::tell(super::shell_window::ShellEvent::FullscreenStirred);
+    }
+}
+
 static WINDOW_CLOSED: std::sync::Mutex<Vec<WindowClosed>> = std::sync::Mutex::new(Vec::new());
 
 /// `closed` runs, on the apps thread, each time a window of another
@@ -508,6 +543,12 @@ pub(crate) fn seen_windows(own_pid: u32) -> Vec<HWND> {
 /// Those that can be in the dock's way (see `windows::windows_in_the_way`).
 pub(crate) fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     windows::windows_in_the_way(own_pid)
+}
+
+/// Whether `hwnd` is one of Windows' own panes (see
+/// `windows::is_shell_pane_window`).
+pub(crate) fn is_shell_pane_window(hwnd: HWND) -> bool {
+    windows::is_shell_pane_window(hwnd)
 }
 
 /// Whether `hwnd` is a window the taskbar shows, and not minimised.
@@ -540,6 +581,7 @@ unsafe extern "system" fn on_event(
     if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
         return;
     }
+    stir_fullscreen(event);
     if event == EVENT_OBJECT_DESTROY {
         // A copy, so a listener never runs under the lock.
         let listeners = WINDOW_CLOSED
@@ -860,7 +902,8 @@ fn open_window(
                     .and_then(std::path::Path::file_stem)
                     .map(|stem| stem.to_string_lossy().into_owned())
             })
-            .unwrap_or_else(|| window.title.clone()),
+            .or_else(|| (!window.title.is_empty()).then(|| window.title.clone()))
+            .unwrap_or_else(|| "Window".to_owned()),
     };
     let launch = entry
         .map(|entry| Launch::AppsFolder {
@@ -899,7 +942,12 @@ fn view(state: &State, app: &DockApp) -> AppView {
             .map(|window| WindowView {
                 id: window.id,
                 identity: window.identity.clone(),
-                title: window.title.clone(),
+                // One without a title goes by its app's name, everywhere.
+                title: if window.title.is_empty() {
+                    app.name.clone()
+                } else {
+                    window.title.clone()
+                },
                 minimized: window.minimized,
             })
             .collect(),

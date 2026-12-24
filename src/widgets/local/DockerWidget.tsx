@@ -2,12 +2,13 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Container, Docker, LocalCore } from "./core";
 import { busiest, cpuText, imageText, nameOf, portsText, projectOf, useDocker } from "./docker";
 import { sizeText } from "./files";
+import { OpenApp } from "./OpenAppButton";
 import { Bar, Chip, Head } from "./parts";
 
 interface DockerWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "readDocker">;
+  core: Pick<LocalCore, "readDocker" | "apps">;
   /** For tests and the design shots. */
   docker?: Docker;
 }
@@ -57,9 +58,16 @@ export function DockerWidget({ size, calendar, core, docker: fixed }: DockerWidg
       <div className="kl" data-size={size}>
         <Head icon="package" title={size === "S" ? "Docker" : "Docker containers"} />
         {docker ? (
-          <span className="kd-w-label kl-say">
-            {all ? "No containers yet." : size === "S" ? "Docker isn't running." : "Docker isn't running. Start it to see its containers here."}
-          </span>
+          <>
+            <span className="kd-w-label kl-say">
+              {all ? "No containers yet." : size === "S" ? "Docker isn’t running." : "Docker isn’t running. Start it to see its containers here."}
+            </span>
+            {all ? null : (
+              <span className="kl-foot">
+                <OpenApp core={core.apps} wanted="docker" />
+              </span>
+            )}
+          </>
         ) : null}
       </div>
     );

@@ -1,5 +1,5 @@
 import { act, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView } from "../ipc/bindings";
 import { WeatherWidget } from "./WeatherWidget";
 import type { WeatherCore } from "./WeatherWidget";
@@ -179,20 +179,25 @@ describe("Weather readings", () => {
   });
 
   it("keeps each widget's city", () => {
-    expect(loadPlace(4)).toEqual(NEW_YORK);
+    expect(loadPlace(4)).toBeNull();
     savePlace(4, { name: "Nairobi", latitude: -1.2833, longitude: 36.8167 });
-    expect(loadPlace(4).name).toBe("Nairobi");
+    expect(loadPlace(4)?.name).toBe("Nairobi");
     window.localStorage.setItem(
       "kaleo.weather.5",
       '{"name":"Nowhere","latitude":300,"longitude":0}',
     );
-    expect(loadPlace(5)).toEqual(NEW_YORK);
+    expect(loadPlace(5)).toBeNull();
     prune([5]);
-    expect(loadPlace(4)).toEqual(NEW_YORK);
+    expect(loadPlace(4)).toBeNull();
   });
 });
 
 describe("Weather widget", () => {
+  beforeEach(() => {
+    // Another widget's city, picked last.
+    savePlace(30, NEW_YORK);
+  });
+
   it("S: the temperature, the sky and today's high and low", async () => {
     const { getByText, container } = render(
       <WeatherWidget
@@ -270,7 +275,7 @@ describe("Weather widget", () => {
     expect(getByText("Reading the weather")).toBeTruthy();
     expect(core.read).toHaveBeenCalledWith(40.7143, -74.006);
     await settled();
-    expect(getByText("MET Norway not reached. Trying again soon.")).toBeTruthy();
+    expect(getByText("Can’t reach MET Norway. Trying again soon.")).toBeTruthy();
   });
 
   it.each(["S", "M", "L"] as const)("%s: says why there is no weather", async (size) => {
@@ -305,7 +310,7 @@ describe("Weather widget", () => {
       unmount();
     };
     const old = { updatedMs: now - 2 * HOUR };
-    await says("Offline, 2 h old", { ...old, health: "offline" });
+    await says("No answer, 2 h old", { ...old, health: "offline" });
     await says("No answer, 2 h old", { ...old, health: "refused" });
     await says("On hold, 2 h old", { ...old, health: "limited" });
     // Nothing failed yet, but nobody answered since it ran out.
@@ -335,7 +340,7 @@ describe("Weather widget", () => {
     expect(core.search).toHaveBeenCalledWith("nairo");
     fireEvent.click(getByText("Nairobi"));
     expect(getByText("Nairobi")).toBeTruthy();
-    expect(loadPlace(3).latitude).toBe(-1.2833);
+    expect(loadPlace(3)?.latitude).toBe(-1.2833);
   });
 
   it("Escape leaves the search without a change", async () => {
@@ -356,6 +361,6 @@ describe("Weather widget", () => {
       key: "Escape",
     });
     expect(getByText("New York")).toBeTruthy();
-    expect(loadPlace(3)).toEqual(NEW_YORK);
+    expect(loadPlace(3)).toBeNull();
   });
 });

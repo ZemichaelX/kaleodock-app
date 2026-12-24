@@ -143,15 +143,24 @@ describe("Now playing widget", () => {
     ).toBe(false);
   });
 
-  it("nothing playing says so, with every button disabled", () => {
-    const { getByText, getAllByRole, queryByRole } = render(
-      <NowPlayingWidget size="M" core={fakeCore()} playing={null} now={now} />,
-    );
+  it.each(["S", "M", "L"] as const)("nothing playing says so at %s, with a button that opens a player in place of grey ones", async (size) => {
+    const open = vi.fn();
+    const apps = { list: () => Promise.resolve([{ id: "aumid:x!microsoft.zunemusic", name: "Media Player", pinned: false }]), open };
+    const { getByText, getByRole, queryByRole } = render(<NowPlayingWidget size={size} core={{ ...fakeCore(), apps }} playing={null} now={now} />);
+    expect(getByText("Nothing playing")).toBeTruthy();
+    expect(queryByRole("button", { name: "Play" })).toBeNull();
+    fireEvent.click(getByRole("button", { name: /^Open music/ }));
+    await vi.waitFor(() => {
+      expect(open).toHaveBeenCalledWith("aumid:x!microsoft.zunemusic");
+    });
+  });
+
+  it("without the Start menu's list it has words and no button", () => {
+    const { getByText, queryByRole } = render(<NowPlayingWidget size="M" core={fakeCore()} playing={null} now={now} />);
     expect(getByText("Nothing playing")).toBeTruthy();
     expect(getByText("Play music in any app")).toBeTruthy();
     expect(queryByRole("progressbar")).toBeNull();
-    for (const button of getAllByRole("button"))
-      expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(queryByRole("button")).toBeNull();
   });
 
   it("a live stream with no length has no bar", () => {

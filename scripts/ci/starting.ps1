@@ -14,6 +14,7 @@ param(
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+. $PSScriptRoot/FullWindow.ps1
 Add-Type -AssemblyName System.Drawing
 # Reads the card in its picture: the box of its own paper, and in it how
 # many pixels are ink and how many pure white. In C#, as PowerShell takes
@@ -47,7 +48,9 @@ namespace KaleoCi {
 # Real pixels at every scale.
 [void][KaleoCi.Native]::SetProcessDpiAwarenessContext([IntPtr]-4)
 
-$bench = (Resolve-Path (Join-Path $BenchDir 'kaleo-dock-bench.exe')).Path
+# Not $bench: inside Watch-Start that is its parameter, as PowerShell reads
+# $bench and $Bench as one name.
+$program = (Resolve-Path (Join-Path $BenchDir 'kaleo-dock-bench.exe')).Path
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $slow = 'start-slow=4000'
 $both = 'Starting Kaleo Dock. The first start takes a few seconds.'
@@ -100,7 +103,7 @@ function Watch-Start([string]$Arguments = '', [string]$Bench = $slow, [scriptblo
     $script:offset = Get-LogLength
     $env:KALEO_BENCH = $Bench
     $before = [KaleoCi.Native]::GetForegroundWindow()
-    $process = if ($Arguments) { Start-Process -FilePath $bench -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $bench -PassThru }
+    $process = if ($Arguments) { Start-Process -FilePath $program -ArgumentList $Arguments -PassThru } else { Start-Process -FilePath $program -PassThru }
     $null = $process.Handle
     $seen = [pscustomobject]@{
         Process = $process; First = -1; Last = -1; TaskbarDown = -1; ClickedAt = -1; Second = $null
@@ -124,7 +127,7 @@ function Watch-Start([string]$Arguments = '', [string]$Bench = $slow, [scriptblo
         if (-not $taskbar -and $seen.TaskbarDown -lt 0) { $seen.TaskbarDown = $ms }
         if ($ClickAgainAt -and $seen.ClickedAt -lt 0 -and $ms -ge $ClickAgainAt) {
             $seen.ClickedAt = $ms
-            $seen.Second = Start-Process -FilePath $bench -PassThru
+            $seen.Second = Start-Process -FilePath $program -PassThru
         }
         if ($process.HasExited -or $ms -gt $ForMs) { break }
         # The dock is there, and has been for a second.
@@ -213,7 +216,7 @@ try {
         $seen = Watch-Start -During { Test-Card 'first-light' $both 'bottom' $false (Get-DisplayScale) }
         Assert-CardInTime $seen
         Assert ($seen.Log -match 'font="Funnel Sans"') 'the card is not in Funnel Sans'
-        Stop-Dock $bench $seen.Process
+        Stop-Dock $program $seen.Process
     }
 
     foreach ($edge in 'left', 'top', 'right') {
@@ -223,7 +226,7 @@ try {
             try {
                 $seen = Watch-Start -During { Test-Card "later-dark-$edge" $one $edge $true (Get-DisplayScale) }
                 Assert-CardInTime $seen
-                Stop-Dock $bench $seen.Process
+                Stop-Dock $program $seen.Process
             } finally {
                 Set-Theme $false
                 Set-DockEdge 'bottom'
@@ -233,8 +236,13 @@ try {
 
     foreach ($percent in 125, 150) {
         Test-Case "At $percent%" {
-            Set-DisplayScale $percent
+            # Windows shows 150% only on a screen with room for it: the
+            # runner's own 1024 x 768 stops at 125%.
+            $was = Get-DisplayResolution
+            $changed = Set-DisplayResolution 1920 1080
+            Assert ($changed -eq 0) "the runner didn't take 1920 x 1080 ($changed)"
             try {
+                Set-DisplayScale $percent
                 Start-Sleep -Seconds 2
                 $script:scaleNow = 0
                 $seen = Watch-Start -During {
@@ -243,9 +251,10 @@ try {
                 }
                 Assert-CardInTime $seen
                 Assert ([math]::Abs($script:scaleNow * 100 - $percent) -lt 1) "the runner showed $($script:scaleNow * 100)%, not $percent%"
-                Stop-Dock $bench $seen.Process
+                Stop-Dock $program $seen.Process
             } finally {
                 Set-DisplayScale 100
+                [void](Set-DisplayResolution $was.Width $was.Height)
                 Start-Sleep -Seconds 2
             }
         }
@@ -255,7 +264,7 @@ try {
         $seen = Watch-Start -Arguments '--at-sign-in'
         Assert ($seen.First -lt 0) "the card showed at $($seen.First) ms"
         Assert-Dock $seen
-        Stop-Dock $bench $seen.Process
+        Stop-Dock $program $seen.Process
     }
 
     Test-Case 'A click while it starts with Windows: the card 2 s after that click, one dock' {
@@ -263,7 +272,32 @@ try {
         Assert-CardInTime $seen $seen.ClickedAt
         Wait-Until -TimeoutMs 10000 -What 'the second copy ended' -Condition { $seen.Second.HasExited } | Out-Null
         Assert (@(Get-Process -Name 'kaleo-dock-bench').Count -eq 1) 'more than one dock runs'
-        Stop-Dock $bench $seen.Process
+        Stop-Dock $program $seen.Process
+    }
+
+    # KD-211: with a game in front the card would come over it.
+    Test-Case 'Behind a full-screen app a slow start shows no card' {
+        $full = Start-FullWindow
+        try {
+            $script:offset = Get-LogLength
+            $env:KALEO_BENCH = $slow
+            $process = Start-Process -FilePath $program -PassThru
+            $null = $process.Handle
+            $shown = $false
+            while (([DateTime]::Now - $process.StartTime).TotalMilliseconds -lt 5000) {
+                if (Test-CardShown) { $shown = $true }
+                Start-Sleep -Milliseconds 20
+            }
+            Assert (Test-FullWindowInFront $full) 'the full-screen window lost the screen: nothing was judged'
+            Assert (-not $shown) 'the card came over the full-screen app'
+            # It was slow enough for one, and this is why there was none.
+            Assert ((Read-LogSince $script:offset) -match 'starting: slow, and a full-screen app is in front') 'the log should say why there was no card'
+        } finally {
+            Remove-Item Env:\KALEO_BENCH -ErrorAction SilentlyContinue
+            Stop-FullWindow $full
+        }
+        Wait-Until -TimeoutMs 20000 -What 'the dock' -Condition { -not (Test-TaskbarVisible) } | Out-Null
+        Stop-Dock $program $process
     }
 
     Test-Case 'A quick start says nothing' {
@@ -272,7 +306,7 @@ try {
         # The runner decides how quick: over two seconds the card is right.
         if ($seen.TaskbarDown -lt 1900) { Assert ($seen.First -lt 0) "the card showed in a start of $($seen.TaskbarDown) ms" }
         else { Write-Host "  this start took $($seen.TaskbarDown) ms, so nothing is judged" }
-        Stop-Dock $bench $seen.Process
+        Stop-Dock $program $seen.Process
     }
 
     Test-Case 'End task while the card shows: the card goes, the taskbar stays' {
@@ -283,7 +317,7 @@ try {
     }
 
     Test-Case 'Quit while the card shows: the card goes, the taskbar stays' {
-        $seen = Watch-Start -During { Start-Process -FilePath $bench -ArgumentList '--quit' -Wait } -ForMs 30000
+        $seen = Watch-Start -During { Start-Process -FilePath $program -ArgumentList '--quit' -Wait } -ForMs 30000
         Assert ($seen.First -ge 0) 'the card never showed'
         Wait-Until -TimeoutMs 20000 -What 'the dock quit' -Condition { $seen.Process.HasExited } | Out-Null
         Assert (-not (Test-CardShown)) 'the card outlived the dock'
@@ -295,15 +329,15 @@ try {
         # A fresh runner profile may not have the key yet.
         if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
         foreach ($case in @(
-                @{ Was = "`"$bench`""; Then = "`"$bench`" --at-sign-in"; What = 'an earlier build''s entry' },
+                @{ Was = "`"$program`""; Then = "`"$program`" --at-sign-in"; What = 'an earlier build''s entry' },
                 @{ Was = '"C:\Elsewhere\kaleo-dock.exe"'; Then = '"C:\Elsewhere\kaleo-dock.exe"'; What = 'an entry of another copy' },
                 @{ Was = $null; Then = $null; What = 'no entry' })) {
             Remove-ItemProperty -Path $runKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue
             if ($case.Was) { Set-ItemProperty -Path $runKey -Name 'Kaleo Dock' -Value $case.Was }
             $script:offset = Get-LogLength
-            $run = Start-Dock $bench
+            $run = Start-Dock $program
             $now = Get-Entry
-            Stop-Dock $bench $run.Process
+            Stop-Dock $program $run.Process
             Assert ($now -eq $case.Then) "$($case.What) reads '$now', not '$($case.Then)'"
         }
     }

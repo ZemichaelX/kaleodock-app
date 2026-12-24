@@ -35,10 +35,31 @@ param(
     [string]$BenchDir = '',
     # The scale shot beside 100%. 125 in every landing's run; the run on
     # Windows 10's kind of shell asks for 150.
-    [ValidateSet(125, 150)] [int]$Zoom = 125
+    [ValidateSet(125, 150)] [int]$Zoom = 125,
+    # For a machine where the app goes solid by its own rule (only
+    # Microsoft's basic graphics adapters, KD-071) although Windows draws
+    # the blur there, as Windows 10's kind of shell does on a CI runner:
+    # every dock here is the test build, asked for glass anyway, so the
+    # glass is still what these shots measure. Needs -BenchDir.
+    [switch]$GlassAnyway
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
+if ($GlassAnyway) {
+    if (-not $BenchDir) { throw '-GlassAnyway needs -BenchDir: the switch belongs to the test build' }
+    $script:glassDock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $script:plainStart = ${function:Start-Dock}
+    $script:plainStop = ${function:Stop-Dock}
+    # The installed dock's place is taken by the test build, which gets
+    # the shipped renderer switch with it; a test build asked for by a
+    # section keeps its own words and gains this one.
+    function Start-Dock([string]$Exe, [string]$Bench = '') {
+        $words = @(if ($Bench) { $Bench -split ',' } else { 'renderer-limit' }) + 'glass-anyway' | Select-Object -Unique
+        & $script:plainStart $script:glassDock ($words -join ',')
+    }
+    function Stop-Dock([string]$Exe, $Process) { & $script:plainStop $script:glassDock $Process }
+    Write-Host "glass anyway: every dock in this run is the test build ($script:glassDock)"
+}
 Add-Type -AssemblyName System.Drawing
 Add-Type -Namespace KaleoCi -Name Design -MemberDefinition @'
 [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint action, uint param, string value, uint flags);
@@ -131,8 +152,10 @@ function Get-Centre($Element) {
 function Send-Keys([byte[]]$Keys) {
     $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Design]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
 }
 
 # Types letters and spaces into whatever has the keyboard.
@@ -1016,12 +1039,13 @@ function Test-IslandTone {
         Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
         Start-Sleep -Seconds 2
         $at = Get-LogLength
-        $run = Start-Dock $bench 'renderer-limit,quiet-auto'
+        $run = Start-Dock $bench 'renderer-limit,quiet-auto,quiet-here'
         $backdrop = $null
         try {
-            # The dock drops a switch made before Windows has said how Do
-            # Not Disturb stands.
-            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            # Kaleo's own quiet, without Windows' (`quiet-here`): this is
+            # about the Island's tone, and the runner's service can leave a
+            # switch unanswered for minutes.
+            Wait-Until -TimeoutMs 120000 -What "Kaleo's own quiet ready" -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
             foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
                 $backdrop = Start-Backdrop $step.Colour
                 Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
@@ -1791,8 +1815,9 @@ function Test-Widgets {
                 [pscustomobject]@{ id = 3; kind = 'focus'; size = 'L'; x = 564; y = 24 }
             )
         }
-        # Weather: New York from MET Norway, live; on light 100% L's city
-        # search finds Nairobi and M then shows it.
+        # Weather: New York (the run's time zone) from MET Norway, live; on
+        # light 100% M's city search finds Nairobi, and M then shows it. So
+        # do S and L, which have no city of their own.
         [pscustomobject]@{
             Shot = 'k-weather'
             Names = @('Weather widget')
@@ -2405,7 +2430,7 @@ $Do
                         } elseif ($set.Shot -eq 'k-weather') {
                             $named = { param([string]$Name) @($root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name)))) }
                             # Live from MET Norway. Light 100% then moves M
-                            # to Nairobi, which M keeps for the shots after.
+                            # to Nairobi, and S and L go with it.
                             Wait-Until -TimeoutMs 30000 -What 'MET Norway read in all three' -Condition {
                                 $texts = $root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
                                 (& $named 'Weather: MET Norway').Count -eq 1 -and @($texts | Where-Object { $_ -match ('^-?\d+' + [char]0x00B0 + '$') }).Count -ge 10
@@ -2427,7 +2452,7 @@ $Do
                                 $pick = & $named 'Nairobi, Kenya' | Select-Object -First 1
                                 $box = $pick.Current.BoundingRectangle
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
-                                Wait-Until -TimeoutMs 30000 -What 'M showing Nairobi' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 1 } | Out-Null
+                                Wait-Until -TimeoutMs 30000 -What 'Nairobi in all three' -Condition { (& $named 'Nairobi. Choose another city').Count -eq 3 } | Out-Null
                                 Move-Pointer ($area.Right - 8) ($area.Bottom - 8)
                                 Start-Sleep -Milliseconds 600
                                 Save-Region $area.Left $area.Top ($area.Left + [int](930 * $scale)) ($area.Top + [int](390 * $scale)) "$script:prefix-$($set.Shot)-nairobi"
@@ -2504,7 +2529,7 @@ $Do
                                 (Read-LogSince $logAt) -split "`n" | Where-Object { $_ -match 'widgets' } | Select-Object -Last 15 | ForEach-Object { Write-Host "    log | $_" }
                                 throw
                             }
-                            $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'No battery')))
+                            $none = $root.FindAll($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'This PC has no battery.')))
                             Assert ($none.Count -eq 1) "$script:prefix the Battery widget says the runner has no battery ($($none.Count))"
                             Save-Region $area.Left $area.Top ($area.Left + [int](1300 * $scale)) ($area.Top + [int](590 * $scale)) "$script:prefix-$($set.Shot)"
                         }
@@ -3312,8 +3337,11 @@ function Test-DockEdges {
                 foreach ($edge in 'top', 'left', 'right') {
                     $script:prefix = "$percent-$tone-edge-$edge"
                     Write-Host "== Dock on the $edge edge at $percent%, $tone"
-                    Set-DockEdge $edge
-                    Save-DockOnEdge $bench $edge $percent
+                    # One edge that fails is one FAIL; the others still run.
+                    try {
+                        Set-DockEdge $edge
+                        Save-DockOnEdge $bench $edge $percent
+                    } catch { Assert $false "$script:prefix`: $($_.Exception.Message)" }
                 }
             }
         }
@@ -3674,6 +3702,11 @@ Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
+# The weather starts in the city the PC's time zone is named after. The
+# runner is in UTC, which names none: New York's.
+$zoneWas = "$(tzutil /g)".Trim()
+tzutil /s 'Eastern Standard Time'
+if ($LASTEXITCODE) { throw 'tzutil could not set Eastern Standard Time' }
 $logStart = Get-LogLength
 # The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
 # rolls over more than once: the popups' looks are gathered after every
@@ -3914,6 +3947,7 @@ try {
     Set-TextSize 100
     Set-DisplayScale 100
     [void](Set-DisplayResolution $original.Width $original.Height)
+    tzutil /s $zoneWas
     Set-Tone 'light'
     Start-Sleep -Seconds 2
     Assert (Test-TaskbarVisible) 'the taskbar is back'

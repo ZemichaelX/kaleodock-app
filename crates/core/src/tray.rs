@@ -228,6 +228,44 @@ pub struct ClockFormat {
     pub hour12: bool,
 }
 
+/// The language tag in a Windows locale name, as the pages' `Intl` takes it.
+/// Windows' name can carry a sort order ("es-ES_tradnl", "de-DE_phoneb"),
+/// and a region of the user's own making any name at all; `Intl` throws at
+/// both. "en-US" for a name with no language in it.
+#[must_use]
+pub fn language_tag(name: &str) -> String {
+    let name = name.split('_').next().unwrap_or_default();
+    let letters = |part: &str| part.chars().all(|ch| ch.is_ascii_alphabetic());
+    let plain = |part: &str| part.chars().all(|ch| ch.is_ascii_alphanumeric());
+    let mut parts = name.split('-');
+    let language = parts.next().unwrap_or_default();
+    if !(letters(language) && matches!(language.len(), 2 | 3 | 5..=8)) {
+        return "en-US".into();
+    }
+    let mut tag = vec![language];
+    // What may still come: a script, a region, then variants, each once. An
+    // extension ("-u-co-phonebk") ends it: the pages add their own.
+    let (mut script, mut region) = (false, false);
+    for part in parts {
+        let first_is_digit = part.starts_with(|ch: char| ch.is_ascii_digit());
+        let is_script = part.len() == 4 && letters(part) && !script && !region && tag.len() == 1;
+        let is_region = (part.len() == 2 && letters(part)
+            || part.len() == 3 && part.chars().all(|ch| ch.is_ascii_digit()))
+            && !region
+            && tag.len() == 1 + usize::from(script);
+        let is_variant = plain(part)
+            && (matches!(part.len(), 5..=8) || part.len() == 4 && first_is_digit)
+            && !tag.iter().any(|one| one.eq_ignore_ascii_case(part));
+        if !(is_script || is_region || is_variant) {
+            break;
+        }
+        script |= is_script;
+        region |= is_region;
+        tag.push(part);
+    }
+    tag.join("-")
+}
+
 impl ClockFormat {
     /// The locale the pages write dates with: the region's words, and always
     /// the calendar every widget counts its days in. With its name alone a
@@ -409,6 +447,46 @@ mod tests {
         assert!(is_12_hour("h:mm tt"));
         assert!(is_12_hour("tt hh:mm"));
         assert!(!is_12_hour("HH'h'mm"));
+    }
+
+    #[test]
+    fn a_page_gets_a_tag_its_intl_takes() {
+        let same = [
+            "en-US",
+            "sr-Latn-RS",
+            "ca-ES-valencia",
+            "es-419",
+            "haw-US",
+            "qps-ploc",
+            "de",
+            "en-DE",
+        ];
+        for name in same {
+            assert_eq!(language_tag(name), name);
+        }
+        for (name, tag) in [
+            ("es-ES_tradnl", "es-ES"),
+            ("de-DE_phoneb", "de-DE"),
+            ("hu-HU_technl", "hu-HU"),
+            ("ka-GE_modern", "ka-GE"),
+            ("zh-CN_stroke", "zh-CN"),
+            ("zh-TW_pronun", "zh-TW"),
+            ("ja-JP_radstr", "ja-JP"),
+            ("de-DE-u-co-phonebk", "de-DE"),
+            ("qps-Latn-x-sh", "qps-Latn"),
+            // No language, or none Intl would take.
+            ("x-IV_mathan", "en-US"),
+            ("", "en-US"),
+            ("My own region", "en-US"),
+            ("_tradnl", "en-US"),
+            ("root", "en-US"),
+            // Made by the user, around a real one.
+            ("en-US-home office", "en-US"),
+            ("ca-valencia-valencia", "ca-valencia"),
+            ("en-US-GB", "en-US"),
+        ] {
+            assert_eq!(language_tag(name), tag, "{name}");
+        }
     }
 
     #[test]

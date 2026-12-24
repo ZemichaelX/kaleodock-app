@@ -60,6 +60,28 @@ impl Picks {
         }
     }
 
+    /// `scene` is on, and its pick may be gone from the PC: an uninstall
+    /// takes the downloads and keeps the settings, and a damaged one is
+    /// deleted. It is queued once more. Whether it was: not if it is here or
+    /// already on its way, nor if the Scene waits for a newer pick, nor if it
+    /// failed since the app started. A failed one is the user's to try again.
+    pub fn again(
+        &mut self,
+        library: &Library,
+        scene: Scene,
+        here: impl FnOnce(&str) -> bool,
+    ) -> bool {
+        let Some(Pick::Library(id)) = self.settings.picks.get(&scene).cloned() else {
+            return false;
+        };
+        let tried = matches!(self.coming.get(&id), Some(Coming::Failed(_)));
+        if tried || self.waiting.contains_key(&scene) || library.find(&id).is_none() || here(&id) {
+            return false;
+        }
+        self.pick(library, scene, Pick::Library(id), |_| false);
+        true
+    }
+
     /// The next one to download. One no Scene waits for any more is let go.
     pub fn next_id(&mut self) -> Option<String> {
         while let Some(id) = self.queue.pop_front() {
@@ -173,6 +195,37 @@ mod tests {
         pick(&mut picks, &library, Scene::Focus, A, false);
         assert_eq!(picks.coming(A), Some(Coming::Bytes(0)));
         assert_eq!(picks.next_id().as_deref(), Some(A));
+    }
+
+    #[test]
+    fn a_pick_that_is_gone_from_the_pc_comes_again() {
+        let library = test::library();
+        let mut kept = WallpaperSettings::default();
+        kept.pick(&library, Scene::Focus, Pick::Library(A.into()));
+        let mut picks = Picks::new(kept.clone());
+        assert!(!picks.again(&library, Scene::Focus, |_| true), "it is here");
+        assert!(!picks.again(&library, Scene::Game, |_| false), "no pick");
+        assert!(picks.again(&library, Scene::Focus, |_| false));
+        assert_eq!(picks.settings, kept, "still the pick meanwhile");
+        assert!(
+            !picks.again(&library, Scene::Focus, |_| false),
+            "on its way"
+        );
+        assert_eq!(picks.next_id().as_deref(), Some(A));
+        assert_eq!(picks.next_id(), None);
+        // With no connection: once more at the next start, not at every Scene.
+        picks.ended(&library, A, Err(Failure::Offline));
+        assert_eq!(picks.settings, kept, "a failure keeps the pick");
+        assert!(!picks.again(&library, Scene::Focus, |_| false), "tried");
+        let mut picks = Picks::new(kept.clone());
+        assert!(picks.again(&library, Scene::Focus, |_| false));
+        assert_eq!(picks.next_id().as_deref(), Some(A));
+        picks.ended(&library, A, Ok(()));
+        assert_eq!(shown(&picks, &library, Scene::Focus), A);
+        // A newer pick on its way is the one that counts.
+        pick(&mut picks, &library, Scene::Focus, B, false);
+        assert!(!picks.again(&library, Scene::Focus, |_| false));
+        assert_eq!(picks.waits_for(Scene::Focus), Some(B));
     }
 
     #[test]

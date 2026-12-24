@@ -8,6 +8,14 @@
 //! context menu. Nothing about the taskbar changes: no showing it, no
 //! settings, no registry.
 //!
+//! Windows 10 has no such notification area to read. Its tray is three
+//! classic toolbars, two under the taskbar's `TrayNotifyWnd` and one in
+//! the overflow window, and UI Automation sees each icon in them as a
+//! button with its tooltip that can be invoked (CI run 51518151873, on
+//! build 20348). Where Windows 11's is missing, those are watched instead
+//! ([`TrayIcons::bind`]), the overflow's icons included: with the taskbar
+//! hidden there is no other way to them.
+//!
 //! UI Automation calls into Explorer, which can hang, so every call here
 //! has Windows' own two-second limits (`SetConnectionTimeout`,
 //! `SetTransactionTimeout`) and the whole client lives on a thread of its
@@ -15,9 +23,9 @@
 //! on it. Windows' events arrive on its threads and only wake that thread.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
-use windows::Win32::Foundation::{ERROR_NOT_FOUND, ERROR_SUCCESS, HWND};
+use windows::Win32::Foundation::{ERROR_NOT_FOUND, ERROR_SUCCESS, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_ROUTINE_FLAGS, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
@@ -27,21 +35,25 @@ use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation8, IUIAutomation, IUIAutomation2, IUIAutomationCacheRequest,
     IUIAutomationCondition, IUIAutomationElement, IUIAutomationInvokePattern,
-    IUIAutomationPropertyChangedEventHandler, IUIAutomationStructureChangedEventHandler,
-    TreeScope_Descendants, TreeScope_Subtree, UIA_AutomationIdPropertyId, UIA_InvokePatternId,
-    UIA_NamePropertyId,
+    IUIAutomationLegacyIAccessiblePattern, IUIAutomationPropertyChangedEventHandler,
+    IUIAutomationStructureChangedEventHandler, TreeScope_Descendants, TreeScope_Subtree,
+    UIA_AutomationIdPropertyId, UIA_ButtonControlTypeId, UIA_ControlTypePropertyId,
+    UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId, UIA_NamePropertyId,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput,
     VIRTUAL_KEY, VK_F10, VK_SHIFT,
 };
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowExW, FindWindowW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    FindWindowExW, FindWindowW, PostMessageW, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_CONTEXTMENU,
+};
 use windows::core::{BSTR, Error, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param, Result, w};
 
 use super::apps::shell::{icon_png, take_string};
+use super::tray_notify;
 use crate::tray::Wake;
-use crate::tray_pictures::{Record, known_folder, plain};
+use crate::tray_pictures::{Record, icon_streams, known_folder, plain, windows_own_icon};
 
 /// Windows' limit on each call into Explorer, in milliseconds.
 const CALL_LIMIT_MS: u32 = 2000;
@@ -49,10 +61,17 @@ const CALL_LIMIT_MS: u32 = 2000;
 /// The icons' `AutomationId` on Windows 11's taskbar.
 const ICON_ID: &str = "NotifyItemIcon";
 
+/// Windows 10's toolbars are watched: everything under them is an icon, so
+/// every event from them counts. One client a process, so one flag.
+static TOOLBARS: AtomicBool = AtomicBool::new(false);
+
 /// Whether Windows' event came from a tray icon. The sender carries its
 /// `AutomationId` (the handlers' cache request), so this asks Explorer
 /// nothing.
 fn from_icon(sender: Option<&IUIAutomationElement>) -> bool {
+    if TOOLBARS.load(Ordering::Relaxed) {
+        return true;
+    }
     sender.is_some_and(|sender| {
         // SAFETY: reads the value cached with the event.
         unsafe { sender.CachedAutomationId() }.is_ok_and(|id| id == ICON_ID)
@@ -269,6 +288,9 @@ struct Known {
     id: u32,
     element: IUIAutomationElement,
     name: String,
+    /// On Windows 10: the toolbar it is in and its place there, counted
+    /// over every button of that toolbar, for the right click.
+    place: Option<(HWND, usize)>,
 }
 
 /// The client. Create, use and drop it on one thread, which has COM
@@ -276,7 +298,18 @@ struct Known {
 pub struct TrayIcons {
     automation: IUIAutomation,
     condition: IUIAutomationCondition,
-    root: Option<IUIAutomationElement>,
+    /// Windows 10: every button in a toolbar of the tray is an icon.
+    buttons: IUIAutomationCondition,
+    /// What is watched: Windows 11's notification area, or Windows 10's
+    /// toolbars in Explorer's order (`toolbars`). Empty until bound.
+    roots: Vec<IUIAutomationElement>,
+    /// The windows of `roots`, one each.
+    windows: Vec<HWND>,
+    /// The roots are Windows 10's toolbars.
+    toolbars: bool,
+    /// For Explorer's own tray interface, which Windows 10's icons need
+    /// for their pictures (`tray_notify`).
+    wake: Wake,
     icons: Vec<Known>,
     next_id: u32,
     /// The icons were dropped (Explorer restarted): the next read reports
@@ -316,6 +349,10 @@ impl TrayIcons {
         // SAFETY: a valid property id and VARIANT.
         let condition =
             unsafe { automation.CreatePropertyCondition(UIA_AutomationIdPropertyId, &id) }?;
+        let button = VARIANT::from(UIA_ButtonControlTypeId.0);
+        // SAFETY: a valid property id and VARIANT.
+        let buttons =
+            unsafe { automation.CreatePropertyCondition(UIA_ControlTypePropertyId, &button) }?;
         // SAFETY: plain factory call.
         let cache = unsafe { automation.CreateCacheRequest() }?;
         // SAFETY: a valid property id.
@@ -325,7 +362,11 @@ impl TrayIcons {
         Ok(Self {
             automation,
             condition,
-            root: None,
+            buttons,
+            roots: Vec::new(),
+            windows: Vec::new(),
+            toolbars: false,
+            wake: wake.clone(),
             icons: Vec::new(),
             next_id: 1,
             stale: false,
@@ -356,6 +397,10 @@ impl TrayIcons {
     /// Explorer makes it a moment after the taskbar): try again later.
     /// `fresh` is a new Explorer, whose icons are all new; otherwise the
     /// same Explorer is watched again and its icons keep their ids.
+    ///
+    /// A taskbar without that bridge window is Windows 10's: its tray's
+    /// toolbars are watched instead, and this fails only while none of
+    /// them exists.
     pub fn bind(&mut self, fresh: bool) -> Result<()> {
         self.unbind();
         // The old Explorer's icons are gone with it.
@@ -373,30 +418,55 @@ impl TrayIcons {
                 w!("Windows.UI.Composition.DesktopWindowContentBridge"),
                 None,
             )
+        };
+        let (windows, toolbars) = match bridge {
+            Ok(bridge) => (vec![bridge], false),
+            Err(_) => (tray_toolbars(taskbar), true),
+        };
+        if windows.is_empty() {
+            return Err(Error::from(ERROR_NOT_FOUND.to_hresult()));
         }
-        .map_err(|_| Error::from(ERROR_NOT_FOUND.to_hresult()))?;
-        let root = self.element(bridge)?;
-        // SAFETY: our handlers stay alive in `self` until `unbind`.
-        unsafe {
-            self.automation.AddStructureChangedEventHandler(
-                &root,
-                TreeScope_Subtree,
-                &self.cache,
-                &self.structure,
-            )
-        }?;
-        // SAFETY: as above.
-        unsafe {
-            self.automation.AddPropertyChangedEventHandlerNativeArray(
-                &root,
-                TreeScope_Subtree,
-                &self.cache,
-                &self.property,
-                &[UIA_NamePropertyId],
-            )
-        }?;
-        self.root = Some(root);
+        // Before the first event can arrive from them.
+        TOOLBARS.store(toolbars, Ordering::Relaxed);
+        self.toolbars = toolbars;
+        // Windows 10's icons get their pictures, their programs and word
+        // of an app that ended from Explorer itself. A new Explorer needs
+        // a new registration; the same one keeps its own.
+        if toolbars && (fresh || !tray_notify::listening()) {
+            tray_notify::stop();
+            tray_notify::start(self.wake.clone());
+        }
+        for window in windows {
+            let root = self.element(window)?;
+            // Kept first, so a failure below still removes the handlers.
+            self.roots.push(root.clone());
+            self.windows.push(window);
+            // SAFETY: our handlers stay alive in `self` until `unbind`.
+            unsafe {
+                self.automation.AddStructureChangedEventHandler(
+                    &root,
+                    TreeScope_Subtree,
+                    &self.cache,
+                    &self.structure,
+                )
+            }?;
+            // SAFETY: as above.
+            unsafe {
+                self.automation.AddPropertyChangedEventHandlerNativeArray(
+                    &root,
+                    TreeScope_Subtree,
+                    &self.cache,
+                    &self.property,
+                    &[UIA_NamePropertyId],
+                )
+            }?;
+        }
         Ok(())
+    }
+
+    /// Whether Windows 10's toolbars are what is watched, for the log.
+    pub fn on_toolbars(&self) -> bool {
+        self.toolbars && !self.roots.is_empty()
     }
 
     fn element(&self, hwnd: HWND) -> Result<IUIAutomationElement> {
@@ -405,7 +475,9 @@ impl TrayIcons {
     }
 
     fn unbind(&mut self) {
-        if self.root.take().is_some() {
+        if !self.roots.is_empty() {
+            self.roots.clear();
+            self.windows.clear();
             // SAFETY: removes only our own handlers.
             let _ = unsafe { self.automation.RemoveAllEventHandlers() };
         }
@@ -414,27 +486,68 @@ impl TrayIcons {
     /// The icons now, in Explorer's order, or `None` if nothing changed
     /// since the last read. An icon keeps its id while Explorer keeps it.
     pub fn read(&mut self) -> Result<Option<Vec<TrayIcon>>> {
-        let Some(root) = &self.root else {
+        if self.roots.is_empty() {
             return Ok(std::mem::take(&mut self.stale).then(Vec::new));
+        }
+        let condition = if self.toolbars {
+            &self.buttons
+        } else {
+            &self.condition
         };
-        // SAFETY: a search under our root with our condition.
-        let found = unsafe { root.FindAll(TreeScope_Descendants, &self.condition) }?;
-        // SAFETY: plain getter.
-        let count = unsafe { found.Length() }?;
+        let mut elements = Vec::new();
+        for (root, window) in self.roots.iter().zip(&self.windows) {
+            // SAFETY: a search under our root with our condition.
+            let found = unsafe { root.FindAll(TreeScope_Descendants, condition) }?;
+            // SAFETY: plain getter.
+            let count = unsafe { found.Length() }?;
+            for at in 0..count {
+                // SAFETY: `at` is below the array's length.
+                if let Ok(element) = unsafe { found.GetElement(at) } {
+                    let place = self
+                        .toolbars
+                        .then(|| place_in_toolbar(&element, at).map(|at| (*window, at)))
+                        .flatten();
+                    elements.push((element, place));
+                }
+            }
+        }
         let mut icons = Vec::new();
-        for at in 0..count {
-            // SAFETY: `at` is below the array's length.
-            let Ok(element) = (unsafe { found.GetElement(at) }) else {
-                continue;
+        for (element, place) in elements {
+            // Windows 10 keeps its own network, volume and battery icons
+            // in the same toolbars; the dock has tiles for those.
+            let own_id = if self.toolbars {
+                // SAFETY: plain getter; an icon that went away just fails.
+                unsafe { element.CurrentAutomationId() }
+                    .map(|id| id.to_string())
+                    .unwrap_or_default()
+            } else {
+                String::new()
             };
+            if self.toolbars && windows_own_icon(&own_id) {
+                continue;
+            }
             // SAFETY: plain getter; an icon that went away just fails.
             let name = unsafe { element.CurrentName() }
                 .map(|name| plain(&name.to_string()))
                 .unwrap_or_default();
+            // An app that ended without taking its icon away: Explorer
+            // keeps the icon until the pointer is on it, which a hidden
+            // taskbar never has.
+            if self.toolbars && tray_notify::left_behind(&name, &own_id) {
+                continue;
+            }
             let id = self.id_of(&element);
-            icons.push(Known { id, element, name });
+            icons.push(Known {
+                id,
+                element,
+                name,
+                place,
+            });
         }
+        // A picture, a program or an app's end, which no name shows.
+        let told = self.toolbars && tray_notify::changed();
         let changed = std::mem::take(&mut self.stale)
+            || told
             || icons.len() != self.icons.len()
             || icons
                 .iter()
@@ -467,11 +580,12 @@ impl TrayIcons {
         id
     }
 
+    fn known(&self, id: u32) -> Option<&Known> {
+        self.icons.iter().find(|icon| icon.id == id)
+    }
+
     fn icon(&self, id: u32) -> Option<&IUIAutomationElement> {
-        self.icons
-            .iter()
-            .find(|icon| icon.id == id)
-            .map(|icon| &icon.element)
+        self.known(id).map(|icon| &icon.element)
     }
 
     /// A left click: the app gets the click and may come to the front.
@@ -489,10 +603,21 @@ impl TrayIcons {
 
     /// A right click: the focus on the icon, then Shift+F10, which the app
     /// gets as its context menu, and opens it with the foreground.
+    ///
+    /// On Windows 10 a hidden taskbar's toolbar takes no focus, and neither
+    /// that, nor mouse messages in its queue, nor UI Automation's own
+    /// `ShowContextMenu` reached a test icon's app. What did: the icon made
+    /// the toolbar's hot one, then the context-menu message as the
+    /// keyboard sends it (CI run 51522026287). Both go to the toolbar's
+    /// window and carry plain numbers only.
     pub fn open_menu(&self, id: u32) -> Result<bool> {
-        let Some(element) = self.icon(id) else {
+        let Some(known) = self.known(id) else {
             return Ok(false);
         };
+        if let Some((toolbar, at)) = known.place {
+            return Ok(menu_by_hot_item(toolbar, at));
+        }
+        let element = &known.element;
         // SAFETY: plain call on an element of this client.
         unsafe { element.SetFocus() }?;
         Ok(send_keys(&[VK_SHIFT, VK_F10]))
@@ -502,7 +627,90 @@ impl TrayIcons {
 impl Drop for TrayIcons {
     fn drop(&mut self) {
         self.unbind();
+        tray_notify::stop();
     }
+}
+
+/// A button's place in its Windows 10 tray toolbar, counted from 0 over
+/// every button there. Accessibility numbers a toolbar's buttons from 1
+/// in that order (CI run 51522335093); where it gives no number, `found`
+/// stands in: the button's place among those UI Automation listed.
+fn place_in_toolbar(button: &IUIAutomationElement, found: i32) -> Option<usize> {
+    // SAFETY: a pattern of an element of this client; a button that went
+    // away just fails.
+    let numbered = unsafe {
+        button.GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+            UIA_LegacyIAccessiblePatternId,
+        )
+    }
+    // SAFETY: plain getter on that pattern.
+    .and_then(|old| unsafe { old.CurrentChildId() })
+    .ok()
+    .filter(|child| *child >= 1)
+    .map(|child| child - 1);
+    usize::try_from(numbered.unwrap_or(found)).ok()
+}
+
+/// Asks a Windows 10 tray toolbar for the context menu of its button `at`.
+/// Explorer may be busy or hung: the first message waits at most
+/// [`CALL_LIMIT_MS`], the second is only put in its queue.
+fn menu_by_hot_item(toolbar: HWND, at: usize) -> bool {
+    /// `TB_SETHOTITEM`: `wParam` is the button's index.
+    const TB_SETHOTITEM: u32 = 0x0448;
+    let mut was = 0usize;
+    // SAFETY: a message with plain numbers to a window that may be gone,
+    // which fails; `was` outlives the call.
+    let hot = unsafe {
+        SendMessageTimeoutW(
+            toolbar,
+            TB_SETHOTITEM,
+            WPARAM(at),
+            LPARAM(0),
+            SMTO_ABORTIFHUNG,
+            CALL_LIMIT_MS,
+            Some(&raw mut was),
+        )
+    };
+    if hot.0 == 0 {
+        return false;
+    }
+    // "Asked for by the keyboard" is -1 for the place; the toolbar itself
+    // is the window it is for.
+    // SAFETY: as above, and only queued.
+    unsafe {
+        PostMessageW(
+            Some(toolbar),
+            WM_CONTEXTMENU,
+            WPARAM(toolbar.0 as usize),
+            LPARAM(-1),
+        )
+    }
+    .is_ok()
+}
+
+/// Windows 10's tray under `taskbar`, as the windows that hold its icons,
+/// in the order Explorer shows them: the toolbar in the tray's pager, the
+/// tray's own toolbar (icons Windows shows for a while), then the overflow
+/// window's. Empty where the taskbar has no such tray.
+fn tray_toolbars(taskbar: HWND) -> Vec<HWND> {
+    let child = |parent: HWND, class: PCWSTR| {
+        // SAFETY: a plain window lookup by class under `parent`.
+        unsafe { FindWindowExW(Some(parent), None, class, None) }.ok()
+    };
+    let Some(tray) = child(taskbar, w!("TrayNotifyWnd")) else {
+        return Vec::new();
+    };
+    let mut toolbars = Vec::new();
+    toolbars
+        .extend(child(tray, w!("SysPager")).and_then(|pager| child(pager, w!("ToolbarWindow32"))));
+    toolbars.extend(child(tray, w!("ToolbarWindow32")));
+    // SAFETY: a plain window lookup by class.
+    toolbars.extend(
+        unsafe { FindWindowW(w!("NotifyIconOverflowWindow"), None) }
+            .ok()
+            .and_then(|overflow| child(overflow, w!("ToolbarWindow32"))),
+    );
+    toolbars
 }
 
 /// Presses `keys` in order, then lets them go in reverse.
@@ -532,11 +740,46 @@ fn send_keys(keys: &[VIRTUAL_KEY]) -> bool {
     usize::try_from(sent).is_ok_and(|sent| sent == inputs.len())
 }
 
+/// Whether an icon's name is its tooltip and nothing else. So it is in
+/// Windows 10's toolbars. Windows 11 puts the tooltip an icon came with
+/// before a new one (`tray_pictures::tooltip` takes that off again); done
+/// to a Windows 10 name, that cut "Kaleo test icon renamed" down to
+/// "renamed" (CI run 51533982477).
+pub fn names_whole() -> bool {
+    TOOLBARS.load(Ordering::Relaxed)
+}
+
+/// Whether [`records`] is every icon as it is at this moment, pictures
+/// included (Windows 10, from Explorer itself): then a picture can change
+/// while its icon stays, and is worth reading again.
+pub fn pictures_live() -> bool {
+    tray_notify::live()
+}
+
 /// Windows' records of the tray icons it has seen, each with the still
-/// picture it kept, if any. Read only.
+/// picture it kept, if any. Read only. Windows 10 keeps them in one value
+/// and without pictures ([`icon_streams`]): an icon there shows its
+/// program's own, unless Explorer itself tells of its icons
+/// (`tray_notify`), which is the picture each has now.
 pub fn records() -> Vec<(Record, Option<Vec<u8>>)> {
     let Some(key) = Key::open(HKEY_CURRENT_USER, w!("Control Panel\\NotifyIconSettings")) else {
-        return Vec::new();
+        // Explorer's own word first: every icon as it is now, with its
+        // picture. Windows 10's saved record only where that is silent.
+        if tray_notify::live() {
+            return tray_notify::records();
+        }
+        return Key::open(
+            HKEY_CURRENT_USER,
+            w!(
+                "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify"
+            ),
+        )
+        .and_then(|key| key.value_up_to(w!("IconStreams"), RRF_RT_REG_BINARY, MAX_STREAMS))
+        .map(|bytes| icon_streams(&bytes))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| (record, None))
+        .collect();
     };
     let mut records = Vec::new();
     for index in 0.. {
@@ -604,11 +847,16 @@ impl Key {
 
     /// A value's bytes, of the kinds `flags` allows.
     fn value(&self, name: PCWSTR, flags: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+        self.value_up_to(name, flags, MAX_VALUE)
+    }
+
+    /// As [`Key::value`], for a value of up to `most` bytes.
+    fn value_up_to(&self, name: PCWSTR, flags: REG_ROUTINE_FLAGS, most: u32) -> Option<Vec<u8>> {
         let mut size = 0u32;
         // SAFETY: asks for the size only; `size` outlives the call.
         let status =
             unsafe { RegGetValueW(self.0, None, name, flags, None, None, Some(&raw mut size)) };
-        if status != ERROR_SUCCESS || size == 0 || size > MAX_VALUE {
+        if status != ERROR_SUCCESS || size == 0 || size > most {
             return None;
         }
         let mut bytes = vec![0u8; usize::try_from(size).ok()?];
@@ -661,3 +909,7 @@ impl Drop for Key {
 /// The most a value may hold before we stop reading it (pictures are a
 /// few kilobytes).
 const MAX_VALUE: u32 = 256 * 1024;
+
+/// The most Windows 10's one record of every tray icon may hold: 1640
+/// bytes an icon, so a few thousand icons.
+const MAX_STREAMS: u32 = 4 * 1024 * 1024;

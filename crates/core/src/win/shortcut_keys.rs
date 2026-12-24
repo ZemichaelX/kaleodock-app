@@ -21,9 +21,9 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS, KEYBDINPUT,
-    KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU,
-    VK_RWIN, VK_SHIFT,
+    GetAsyncKeyState, GetKeyboardLayout, HKL, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBD_EVENT_FLAGS,
+    KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput, ToUnicodeEx, VIRTUAL_KEY,
+    VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
@@ -366,7 +366,7 @@ unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARA
             }
             handover.passed(event.vkCode);
             HANDOVER.with(|cell| cell.set(handover));
-            if let Some(result) = alt_tab(event.vkCode, up) {
+            if let Some(result) = alt_tab(event, up) {
                 return result;
             }
             if event.vkCode == VK_F6
@@ -428,7 +428,8 @@ fn press(pressed: Pressed) {
 
 /// Kaleo's Alt+Tab, while it is on: `Some` with the hook's answer for a
 /// key it took, `None` to go on as before.
-fn alt_tab(vk: u32, up: bool) -> Option<LRESULT> {
+fn alt_tab(event: &KBDLLHOOKSTRUCT, up: bool) -> Option<LRESULT> {
+    let vk = event.vkCode;
     let mut alt = ALT.with(Cell::get);
     if !ALT_TAB.load(Ordering::SeqCst) {
         if alt != AltKeys::default() {
@@ -440,7 +441,7 @@ fn alt_tab(vk: u32, up: bool) -> Option<LRESULT> {
         alt.answered();
     }
     let was_open = alt.is_open();
-    let verdict = alt.key(vk, up, Instant::now(), held);
+    let verdict = alt.key(vk, up, Instant::now(), held, || letter(event));
     ALT.with(|cell| cell.set(alt));
     if was_open && !alt.is_open() && matches!(verdict, AltVerdict::Pass) {
         // Unanswered, and seen before the timer: Windows has Alt+Tab now.
@@ -468,6 +469,34 @@ fn alt_tab(vk: u32, up: bool) -> Option<LRESULT> {
             None
         }
     }
+}
+
+/// What the key types on the keyboard of the window in front, with Shift
+/// but without Alt. `None` for nothing, or an accent that waits for its
+/// letter.
+fn letter(event: &KBDLLHOOKSTRUCT) -> Option<char> {
+    // SAFETY: plain call; none in front is a null window.
+    let front = unsafe { GetForegroundWindow() };
+    // SAFETY: plain query; a window that closed has thread 0, which is this
+    // one, with the user's default keyboard.
+    let thread = unsafe { GetWindowThreadProcessId(front, None) };
+    // SAFETY: plain query.
+    let layout = unsafe { GetKeyboardLayout(thread) };
+    typed_on(layout, event.vkCode, event.scanCode, held().shift)
+}
+
+/// What the key types on the keyboard `layout`.
+fn typed_on(layout: HKL, vk: u32, scan: u32, shift: bool) -> Option<char> {
+    let mut state = [0u8; 256];
+    if shift && let Some(key) = state.get_mut(usize::from(VK_SHIFT.0)) {
+        *key = 0x80;
+    }
+    let mut typed = [0u16; 8];
+    // Bit 2: the user's own dead keys stay as they are.
+    // SAFETY: arrays that outlive the call, and a layout Windows just gave.
+    let count = unsafe { ToUnicodeEx(vk, scan, &state, &mut typed, 1 << 2, Some(layout)) };
+    let typed = typed.get(..usize::try_from(count).ok()?)?;
+    char::decode_utf16(typed.iter().copied()).next()?.ok()
 }
 
 /// Starts the timer that gives Alt+Tab to Windows if the switcher isn't
@@ -651,5 +680,69 @@ fn send_keys(vk: VIRTUAL_KEY) {
     };
     if sent != 2 {
         warn!("shortcuts: Windows refused a key the hook sent");
+    }
+}
+
+#[cfg(test)]
+#[expect(clippy::unwrap_used, reason = "tests")]
+mod tests {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        ACTIVATE_KEYBOARD_LAYOUT_FLAGS, GetKeyboardLayoutList, LoadKeyboardLayoutW,
+        UnloadKeyboardLayout,
+    };
+    use windows::core::{PCWSTR, w};
+
+    use super::*;
+
+    /// KD-165: what a key types, on Windows' own keyboards.
+    #[test]
+    fn a_key_types_what_the_keyboard_says() {
+        const SEMICOLON: (u32, u32) = (0xBA, 0x27);
+        let mut before = [HKL::default(); 64];
+        // SAFETY: an array to fill, of the length Windows is told.
+        let count = unsafe { GetKeyboardLayoutList(Some(&mut before)) };
+        let before = before.get(..usize::try_from(count).unwrap()).unwrap();
+        let keyboards: [(PCWSTR, &[_]); 5] = [
+            (w!("00000409"), &[((0x43, 0x2E), false, Some('c'))]),
+            // German: ö, and the accent key, which waits for its letter.
+            (
+                w!("00000407"),
+                &[
+                    ((0xC0, 0x27), false, Some('ö')),
+                    ((0xC0, 0x27), true, Some('Ö')),
+                    ((0xDD, 0x0D), false, None),
+                ],
+            ),
+            // Russian: the English C, and ж.
+            (
+                w!("00000419"),
+                &[
+                    ((0x43, 0x2E), false, Some('с')),
+                    (SEMICOLON, false, Some('ж')),
+                ],
+            ),
+            // Turkish Q.
+            (w!("0000041F"), &[(SEMICOLON, false, Some('ş'))]),
+            // French: digits are with Shift.
+            (
+                w!("0000040C"),
+                &[
+                    ((0x32, 0x03), false, Some('é')),
+                    ((0x32, 0x03), true, Some('2')),
+                ],
+            ),
+        ];
+        for (name, keys) in keyboards {
+            // SAFETY: a name that ends in a zero; not made the active one.
+            let layout =
+                unsafe { LoadKeyboardLayoutW(name, ACTIVATE_KEYBOARD_LAYOUT_FLAGS(0)) }.unwrap();
+            for &((vk, scan), shift, want) in keys {
+                assert_eq!(typed_on(layout, vk, scan, shift), want, "{vk:#x} {shift}");
+            }
+            if !before.contains(&layout) {
+                // SAFETY: the one just loaded, which was not there before.
+                let _ = unsafe { UnloadKeyboardLayout(layout) };
+            }
+        }
     }
 }

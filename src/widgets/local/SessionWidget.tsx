@@ -2,6 +2,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Games, LocalCore } from "./core";
 import type { BreakAfter } from "./games";
 import { clockOf, lastSession, lengthOf, nextAfter, sessionStore, sinceDay, useGames, weekOf } from "./games";
+import { OpenApp } from "./OpenAppButton";
 import { ChipButton, Head, Ring, Well } from "./parts";
 import { useStore } from "./store";
 import { useUnread } from "./unread";
@@ -12,7 +13,7 @@ interface SessionWidgetProps {
   id: number;
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "unread">;
+  core: Pick<LocalCore, "games" | "unread" | "apps">;
   /** For tests and the design shots. */
   unread?: boolean;
   games?: Games;
@@ -41,7 +42,14 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
     return (
       <div className="kl" data-size={size}>
         <Head icon={size === "M" ? "gamepad" : "timer"} title={title} />
-        {unread ? <UnreadWords list="games" size={size} /> : games ? <span className="kd-w-label kl-say">{size === "S" ? "Counts from when you open a game." : "Open a game and its time shows up here. The times stay on this PC."}</span> : null}
+        {unread ? <UnreadWords list="games" size={size} /> : games ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "Counts from when you open a game." : "Open a game and its time shows up here. The times stay on this PC."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="store" short={size === "S"} />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }

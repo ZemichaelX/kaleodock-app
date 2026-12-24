@@ -29,6 +29,9 @@ minisign-verify = "0.3"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # RSS and Atom feeds (`online::feed`). Already in the tree through Tauri.
 quick-xml = "0.42"
+# Accents and full-width letters apart from their letters, for search
+# (`search::fold`). Already in the tree through `url`.
+icu_normalizer = { version = "2.4", default-features = false, features = ["compiled_data"] }
 
 [features]
 # `license::sign`, for tests and tools that need a token the way the site

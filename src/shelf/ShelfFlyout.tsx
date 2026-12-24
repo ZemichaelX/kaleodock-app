@@ -123,13 +123,19 @@ export function ShelfFlyout({
         </ul>
       )}
       {view.notKept ? <NotKept /> : null}
-      <hr className="shelf-divider" />
-      <div className="shelf-foot">
-        <span className="shelf-label shelf-total">{empty ? "No files" : view.summary}</span>
-        <button type="button" className="shelf-button" disabled={empty} onClick={actions.clearAll}>
-          Clear all
-        </button>
-      </div>
+      {/* An empty shelf has no foot: its head says "No files" already, and
+          there is nothing to clear. */}
+      {empty ? null : (
+        <>
+          <hr className="shelf-divider" />
+          <div className="shelf-foot">
+            <span className="shelf-label shelf-total">{view.summary}</span>
+            <button type="button" className="shelf-button" onClick={actions.clearAll}>
+              Clear all
+            </button>
+          </div>
+        </>
+      )}
     </div>
   );
 }

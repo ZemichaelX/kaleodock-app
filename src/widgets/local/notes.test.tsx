@@ -83,7 +83,7 @@ describe("to-dos", () => {
     expect(container.textContent).toContain("1 of 1 done");
     fireEvent.click(screen.getByRole("button", { name: "Change Water the plants" }));
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
-    expect(container.textContent).toContain("Nothing to do yet");
+    expect(container.textContent).toContain("No to-dos yet");
   });
 
   it("count as more what is still to do, not what is ticked", () => {

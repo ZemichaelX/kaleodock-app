@@ -1679,9 +1679,19 @@ Record 'Uninstall while running restores the taskbar and keeps settings' {
     Assert (Test-TestAccount) 'the test account should be in Credential Manager'
     Test-UninstallWhileRunning '/S'
     Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'
-    Wait-Until -What 'WebView2 profile and logs removed' -Condition {
-        -not (Test-Path (Join-Path $script:DataDir 'WebView2')) -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
-    } | Out-Null
+    # What the widgets hold is kept for a reinstall, and is all that is kept of
+    # the web profile (license-uninstall.ps1 reinstalls and reads it again).
+    $webProfile = Join-Path $script:DataDir 'WebView2'
+    $script:leftOver = @()
+    try {
+        Wait-Until -What 'the logs and the rest of the web profile removed' -Condition {
+            $script:leftOver = @(Get-ChildItem $webProfile, (Join-Path $script:DataDir 'logs') -Recurse -File -Force -ErrorAction SilentlyContinue |
+                    Where-Object { -not $_.FullName.StartsWith((Join-Path $webProfile 'EBWebView\Default\Local Storage\')) })
+            $script:leftOver.Count -eq 0 -and -not (Test-Path (Join-Path $script:DataDir 'logs'))
+        } | Out-Null
+    } catch {
+        throw "$($_.Exception.Message); still there: $(($script:leftOver | Select-Object -First 5 | ForEach-Object FullName) -join ', ')"
+    }
     Assert (Test-Path (Join-Path $script:DataDir 'settings.json')) 'settings are kept for a reinstall'
 }
 
@@ -1719,7 +1729,13 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
     try {
         [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -PassThru
+        # Not through the shell: Start-Process asks the shell to start it,
+        # and on Windows 10's kind of shell that waits for Explorer, which
+        # wakes only after this line. The case then never ended (both
+        # safety parts of CI run 51508815439 stood here for 49 minutes).
+        $start = New-Object Diagnostics.ProcessStartInfo (Join-Path $installDir 'uninstall.exe'), '/S'
+        $start.UseShellExecute = $false
+        $uninstall = [Diagnostics.Process]::Start($start)
         while ($clock.ElapsedMilliseconds -lt 15000) {
             # uninstall.exe copies itself to the temp folder (Un.exe) and
             # its first process ends at once: the copy is the uninstaller.

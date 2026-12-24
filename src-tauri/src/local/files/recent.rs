@@ -9,12 +9,12 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, IPersistFile, STGM_READ,
 };
 use windows::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, FOLDERID_Profile, FOLDERID_Recent,
-    IShellLinkW, SLGP_RAWPATH, ShellLink,
+    ASSOCF_NONE, ASSOCSTR_FRIENDLYAPPNAME, AssocQueryStringW, FOLDERID_OneDrive, FOLDERID_Profile,
+    FOLDERID_Recent, IShellLinkW, SLGP_RAWPATH, ShellLink,
 };
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR};
 
-use super::found::known;
+use super::found::{is_away, known, own_folders};
 use super::{File, Files, ROWS, is_own, ms};
 use crate::local::com::Com;
 use crate::local::registry::{HKEY_CURRENT_USER, number};
@@ -32,6 +32,11 @@ pub fn read() -> Files {
     let (Some(dir), Some(profile)) = (folder(), known(&FOLDERID_Profile)) else {
         return Files::default();
     };
+    // Those moved to another drive or into OneDrive (KD-167). One on the
+    // network is left out: nothing here waits for another PC.
+    let mut own = own_folders();
+    own.extend(known(&FOLDERID_OneDrive));
+    own.retain(|folder| !is_away(folder));
     let mut links: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
@@ -44,8 +49,7 @@ pub fn read() -> Files {
     let mut files: Vec<File> = Vec::new();
     for (at, link) in links.into_iter().take(LOOKED) {
         let Some(path) = target(&link) else { continue };
-        // Its own folder is on this PC: nothing waits for a network.
-        if !is_own(&path, &profile) || files.iter().any(|one| one.path == path) {
+        if !is_own(&path, &profile, &own) || files.iter().any(|one| one.path == path) {
             continue;
         }
         let Ok(data) = path.metadata() else { continue };

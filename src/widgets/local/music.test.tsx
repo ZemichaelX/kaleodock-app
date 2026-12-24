@@ -123,7 +123,7 @@ describe("Mini player", () => {
     expect(screen.queryByRole("slider")).toBeNull();
     rerender(<MiniPlayerWidget size="M" core={{}} playing={null} now={NOW} />);
     expect(text()).toContain("Nothing playing");
-    expect(screen.getByRole("button", { name: "Play" }).hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("has its buttons in the dock", async () => {

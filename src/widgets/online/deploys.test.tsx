@@ -292,7 +292,7 @@ describe.each(["vercel", "netlify"] as const)("%s, when a reading didn't come", 
 
   it.each(SIZES)("keeps the old one at %s and says how old", async (size) => {
     await show(service, size, fake({ deploys: reading(own, "offline", NOW - 2 * HOUR) }));
-    expect(text()).toContain("Offline, 2 h old");
+    expect(text()).toContain("No answer, 2 h old");
   });
 
   it.each(SIZES)("says why there is none at %s", async (size) => {
@@ -300,7 +300,7 @@ describe.each(["vercel", "netlify"] as const)("%s, when a reading didn't come", 
     expect(text()).toContain("asked us to slow down");
     cleanup();
     await show(service, size, fake({ sites: reading<Site[]>(null, "offline") }));
-    expect(text()).toContain("not reached");
+    expect(text()).toContain("Can’t reach");
     cleanup();
     await show(service, size, fake({ sites: reading<Site[]>([]) }));
     expect(text()).toMatch(/No (project|site)s in this account yet/);
