@@ -78,17 +78,17 @@
 /* One header for every widget: its title's line is 3 px under the inset, as
    beside a chip, whether there is one or not. A chip (22) starts at the inset,
    a button (28) or tabs reach over the line and move nothing (KD-227). */
-.kl-head,
-.kd-on-head,
-.kd-mem-head,
-.kd-cpu-head,
-.kd-batt-head,
-.kd-awake-head,
-.kd-watch-head,
-.kd-agenda-head,
-.kd-weather-head,
-.kd-week-head,
-.kd-date-head {
+:where(.kd-widget) .kl-head,
+:where(.kd-widget) .kd-on-head,
+:where(.kd-widget) .kd-mem-head,
+:where(.kd-widget) .kd-cpu-head,
+:where(.kd-widget) .kd-batt-head,
+:where(.kd-widget) .kd-awake-head,
+:where(.kd-widget) .kd-watch-head,
+:where(.kd-widget) .kd-agenda-head,
+:where(.kd-widget) .kd-weather-head,
+:where(.kd-widget) .kd-week-head,
+:where(.kd-widget) .kd-date-head {
   height: 16px;
   margin-top: 3px;
 }
