@@ -88,10 +88,20 @@ const EVERY_WRONG: [Wrong; 27] = [
     Wrong::Says(200, "<html>Sign in to the hotel wifi</html>"),
 ];
 
+/// "This PC has no spot", where it has one. Only a check hears it.
+const NO_SPOT: Wrong = Wrong::Says(404, r#"{"ok":false,"error":"not_activated"}"#);
+
+/// Every wrong answer a check of the key can get.
+fn every_wrong_check() -> impl Iterator<Item = Wrong> {
+    EVERY_WRONG.into_iter().chain([NO_SPOT])
+}
+
 /// The site as src/lib/server/licenseStore.ts has it, for one key.
 #[derive(Default)]
 struct Site {
     revoked: bool,
+    /// Support took this PC off the key, and it was not typed since.
+    by_support: bool,
     /// The PCs on the key.
     spots: BTreeSet<String>,
 }
@@ -128,6 +138,10 @@ impl Site {
         if self.revoked {
             return refusal(403, "revoked");
         }
+        if action == "validate" && !here && self.by_support {
+            let body = r#"{"ok":false,"error":"not_activated","reason":"support"}"#;
+            return (404, body.to_owned());
+        }
         if action == "validate" && !here {
             return refusal(404, "not_activated");
         }
@@ -135,6 +149,7 @@ impl Site {
             return refusal(409, "device_limit");
         }
         self.spots.insert(device.to_owned());
+        self.by_support = false;
         (200, with_token(&token(device, "live", now_ms, &SECRET)))
     }
 }
@@ -173,7 +188,7 @@ enum Word {
     Works,
     /// The site turned it off.
     Off,
-    /// The site took this PC off it, or the user released this PC.
+    /// Support took this PC off it, or the user released this PC.
     Gone,
 }
 
@@ -295,18 +310,22 @@ impl Pc {
 
     /// The saved key is checked, as `check` in the app does it.
     fn check(&mut self, key: &str) {
-        let back = self.held.stored.uninstalled;
         let wrong = self.wrong();
-        let reply = self.answers(if back { "activate" } else { "validate" });
+        let mut reply = self.answers("validate");
+        let back = reply.as_ref().is_some_and(Reply::may_take_back);
+        if back {
+            reply = self.answers("activate");
+        }
         let said = |refusal: Refusal| matches!(&reply, Some(reply) if reply.answer == Answer::Refused(refusal));
         let revoked = said(Refusal::Revoked);
-        let ends = said(Refusal::NotActivated);
+        let ends = matches!(&reply, Some(reply) if reply.by_support);
         // True or not: the site speaks of a key that works.
         let full = back && said(Refusal::DeviceLimit);
+        let was_off = self.word == Word::Off;
         let good = matches!(&reply, Some(reply) if matches!(reply.answer, Answer::Token(_)));
         self.asked.push(self.now.ms);
         self.held.settle(key, back, reply, self.now);
-        if full && self.word == Word::Off {
+        if full && was_off {
             self.word = Word::Works;
         }
         if wrong.is_none() {
@@ -317,7 +336,7 @@ impl Pc {
             } else if good {
                 self.word = Word::Works;
             }
-            if revoked {
+            if revoked || full {
                 // Its token went with it.
                 self.good_ms = self.good_ms.map(|ms| ms.min(self.now.ms - 30 * DAY_MS));
             }
@@ -441,7 +460,7 @@ fn customer() -> Pc {
 
 #[test]
 fn one_wrong_answer_of_any_kind_changes_nothing() {
-    for wrong in EVERY_WRONG {
+    for wrong in every_wrong_check() {
         let mut pc = customer();
         let asked = pc.asked.len();
         // Until the next check has heard it, and no longer.
@@ -463,7 +482,7 @@ fn one_wrong_answer_of_any_kind_changes_nothing() {
 
 #[test]
 fn a_day_of_wrong_answers_never_stops_the_dock() {
-    for wrong in EVERY_WRONG {
+    for wrong in every_wrong_check() {
         let mut pc = customer();
         pc.fault = Some((wrong, pc.now.ms + DAY_MS));
         for _ in 0..30 {
@@ -483,7 +502,7 @@ fn a_day_of_wrong_answers_never_stops_the_dock() {
 /// still here, and comes back by itself on the day the site is right again.
 #[test]
 fn forty_days_of_wrong_answers_never_cost_the_key() {
-    for wrong in EVERY_WRONG {
+    for wrong in every_wrong_check() {
         let mut pc = customer();
         let last_good = pc.good_ms.unwrap_or_default();
         let right_again = pc.now.ms + 40 * DAY_MS;
@@ -500,7 +519,8 @@ fn forty_days_of_wrong_answers_never_cost_the_key() {
         assert_eq!(pc.held.stored.key.as_deref(), Some(KEY), "{wrong:?}");
         assert_eq!(
             pc.held.trouble == Some(Trouble::Unconfirmed),
-            matches!(wrong, Wrong::Says(_, body) if body.contains("invalid_key")),
+            matches!(wrong, Wrong::Says(_, body) if body.contains("invalid_key"))
+                || wrong == NO_SPOT,
             "{wrong:?}"
         );
         pc.run(right_again + DAY_MS + HOUR_MS);
@@ -525,12 +545,62 @@ fn a_wrong_answer_never_releases_this_pc() {
     }
 }
 
-/// This PC taken off the key ends it at the next check: the key goes, and
-/// only typing it brings the dock back.
+/// Another Windows account on this PC uninstalled, or released it: both
+/// have one device ID, so this account's spot went with it. It released
+/// nothing itself, and takes a spot again at its next check with the dock
+/// running all along (KD-161).
 #[test]
-fn a_pc_taken_off_its_key_types_it_again() {
+fn another_account_that_releases_this_pc_changes_nothing_here() {
+    for reinstalled in [false, true] {
+        let mut pc = customer();
+        assert!(pc.answers("deactivate").is_some_and(|reply| reply.released));
+        pc.held.stored.uninstalled = reinstalled;
+        for _ in 0..26 {
+            pc.run(pc.now.ms + HOUR_MS);
+            assert!(!pc.held.gated);
+            assert_eq!(pc.held.standing(pc.now.ms), Standing::Licensed);
+        }
+        assert_eq!(pc.held.stored.key.as_deref(), Some(KEY));
+        assert_eq!(pc.site.spots.len(), 1, "it asked for no spot");
+        assert_eq!((pc.held.trouble, pc.held.stored.gone), (None, None));
+    }
+}
+
+/// The same, and other PCs took every spot meanwhile: the dock goes off, the
+/// window says why, the key stays, and a free spot brings the dock back with
+/// nothing typed.
+#[test]
+fn without_a_free_spot_the_window_says_so_and_the_key_stays() {
     let mut pc = customer();
-    pc.site.spots.clear();
+    pc.site.spots = ["a", "b", "c"].map(str::to_owned).into();
+    pc.run(pc.now.ms + DAY_MS + HOUR_MS);
+    assert!(pc.held.gated && pc.held.rechecking);
+    assert_eq!(pc.held.standing(pc.now.ms), Standing::KeyToCheck);
+    // The window is open, and the site is asked again.
+    pc.run(pc.now.ms + 60_000);
+    assert_eq!(pc.held.trouble, Some(Trouble::DeviceLimit));
+    assert_eq!(pc.held.stored.key.as_deref(), Some(KEY));
+    pc.site.spots.remove("b");
+    pc.run(pc.now.ms + DAY_MS + HOUR_MS);
+    assert!(!pc.held.gated);
+    assert_eq!(pc.held.standing(pc.now.ms), Standing::Licensed);
+}
+
+/// Support took this PC off the key (a lost PC): the key goes at the next
+/// check, also after a reinstall, no spot is taken back, and only typing the
+/// key brings the dock back.
+#[test]
+fn a_pc_support_took_off_its_key_types_it_again() {
+    for reinstalled in [false, true] {
+        let mut pc = customer();
+        pc.site.spots.clear();
+        pc.site.by_support = true;
+        pc.held.stored.uninstalled = reinstalled;
+        taken_off_for_good(pc);
+    }
+}
+
+fn taken_off_for_good(mut pc: Pc) {
     pc.run(pc.now.ms + DAY_MS + HOUR_MS);
     assert!(pc.held.gated && !pc.held.rechecking);
     assert_eq!(pc.held.stored.key, None);
@@ -538,6 +608,7 @@ fn a_pc_taken_off_its_key_types_it_again() {
     assert!(pc.held.paid());
     pc.run(pc.now.ms + 3 * DAY_MS);
     assert!(pc.asked.is_empty(), "asked with no key");
+    assert!(pc.site.spots.is_empty(), "it took a spot by itself");
     assert!(pc.type_key());
     assert!(!pc.held.gated);
 }
@@ -630,7 +701,7 @@ fn a_key_that_is_off_is_asked_about_once_a_day_then_once_a_week() {
 /// key, and the true one still does its work after them.
 #[test]
 fn a_wrong_answer_about_a_key_that_is_off_changes_nothing() {
-    for wrong in EVERY_WRONG {
+    for wrong in every_wrong_check() {
         let mut pc = turned_off();
         pc.fault = Some((wrong, pc.now.ms + 3 * DAY_MS));
         pc.run(pc.now.ms + 3 * DAY_MS);
@@ -733,9 +804,12 @@ fn live(seed: u64) {
             }
             10 if dice.below(2) == 0 => match dice.below(5) {
                 0 | 1 => pc.site.revoked = !pc.site.revoked,
+                // Another account of this PC, or support.
                 2 => {
                     let device = pc.held.device.clone();
-                    pc.site.spots.remove(&device);
+                    if pc.site.spots.remove(&device) {
+                        pc.site.by_support = dice.below(2) == 0;
+                    }
                 }
                 _ => {
                     pc.release();

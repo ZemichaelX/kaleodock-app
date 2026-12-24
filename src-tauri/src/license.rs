@@ -670,14 +670,19 @@ pub fn free() -> FreeOutcome {
 }
 
 /// The daily check of a held key, and the check of a saved key whose
-/// token can't be used or that is off. The key goes only when the site took
+/// token can't be used or that is off. The key goes only when support took
 /// this PC off it; then the user types a key to come back.
-/// Only a key our own uninstaller marked is activated again by itself: that
-/// takes back the spot the uninstall freed. After any other answer, or
-/// none, the key stays and the site is asked again later.
+/// A PC that has no spot and that support didn't take off asks for one
+/// again: an uninstall freed it, or another Windows account of this PC, which
+/// has the same device ID (KD-161). After any other answer, or none, the key
+/// stays and the site is asked again later.
 fn check(key: &str) {
-    let back = state().is_some_and(|state| state.held.stored.uninstalled);
-    let reply = ask(if back { "activate" } else { "validate" }, key);
+    let mut reply = ask("validate", key);
+    let back = reply.as_ref().is_some_and(Reply::may_take_back);
+    if back {
+        info!("license: this PC has no spot on the key; asking for one");
+        reply = ask("activate", key);
+    }
     if let Some(mut state) = state()
         && state.held.settle(key, back, reply, now()) == Settled::Save
     {

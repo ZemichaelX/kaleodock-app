@@ -1647,8 +1647,8 @@ reached. With neither file readable, nothing in the app counts trial days,
 says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key** (`kaleo_core::license::held`). Only the site's
-`revoked`, or `not_activated` on a check: this PC was taken off the key, so
-the user types it again (KD-040). `revoked` turns the key off and leaves it
+`revoked`, or `not_activated` with `"reason": "support"` beside it: support took
+this PC off the key, so the user types it again (KD-040). `revoked` turns the key off and leaves it
 here without its token, because a payment that was disputed can end well: the
 site is asked once a day, after 90 days once a week, and once it sends a token
 the dock starts by itself. Why it went is kept (`Gone`) and said until
@@ -1657,15 +1657,19 @@ too (KD-137): the key worked here, and a site with a restored backup or a
 wrong database would say that to every customer at once. The site is asked
 again after the usual pause and the token's 30 days run. If they run out, the
 dock goes off as after 30 days offline, and the key is asked for again by
-itself. For a key that is being typed, `invalid_key` means a wrong key. Only
-the mark our own uninstaller leaves makes the app activate again by itself. A
-second Windows account on the same PC types the key again.
+itself. For a key that is being typed, `invalid_key` means a wrong key. `not_activated` alone means that this PC has no spot, and not why: an uninstall
+freed it, or another Windows account of this PC did, which has the same device
+ID (KD-161). The app then sends `activate` in the same check. With a spot free,
+nothing is seen of it. With none, the token goes, the key stays, and the window
+says that the key is on 3 other PCs until one is free. Every check starts with
+`validate`, also after a reinstall, so a PC that support took off never takes
+its spot back by itself.
 
 "Release this PC", and the uninstaller, take the spot for free only when the
 answer has `released`, `true` or `false` (this PC had no spot any more). An
 empty 200 frees nothing: the key stays.
 
-`license/held/lives.rs` plays whole customer lives against 27 kinds of wrong
+`license/held/lives.rs` plays whole customer lives against 28 kinds of wrong
 answers, each once, for a day and for 40 days.
 
 **The file** (`kaleo_core::license::store`). `license.json` and a second copy,
