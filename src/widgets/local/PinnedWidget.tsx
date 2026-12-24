@@ -118,7 +118,7 @@ export function PinnedWidget({ size, calendar, core, files: fixed, unread: fixed
         ))}
       </ul>
       <span className="kl-between kl-foot">
-        <span className="kd-w-caption kl-cut">Drag a file here to pin it</span>
+        <span className="kd-w-label kl-cut">Drag a file here to pin it</span>
         <TextButton icon="add" onClick={pick}>
           Pin a file
         </TextButton>

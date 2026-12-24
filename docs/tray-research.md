@@ -168,3 +168,54 @@ as a step of its own with full exit-path tests.
 
 > Icons Windows keeps in its own overflow show here once you turn them on
 > in Windows Settings > Taskbar > Other system tray icons.
+
+## Windows 10: its tray is mirrored too
+
+Windows 10 has no notification area of the kind above. Its tray is three
+classic toolbars: one in the tray's pager, the tray's own (icons Windows
+shows for a while) and the overflow window's. Found on Windows 10's kind
+of shell (windows-2022, build 20348) by a facts job, with the taskbar
+hidden the way Kaleo hides it:
+
+- **The icons and their tooltips**: UI Automation sees each as a button
+  in those toolbars. The dock mirrors all three, the overflow's too: with
+  the taskbar hidden there is no other way to them. Windows' own volume,
+  network and battery icons sit in the same toolbars with fixed ids and
+  are left out; the dock has tiles for them.
+- **Left click**: UI Automation's Invoke, as on Windows 11.
+- **Right click**: the keyboard on the icon and Shift+F10 reach nothing
+  while the taskbar is hidden, and neither do mouse messages, UI
+  Automation's own `ShowContextMenu` or a context-menu message for the
+  icon's place. What does: the icon made its toolbar's hot item
+  (`TB_SETHOTITEM` with its index), then the context-menu message as the
+  keyboard sends it. Plain numbers to the toolbar's window.
+- **Picture, program, and an app that ended**: Windows draws a hidden
+  toolbar blank, writes its record of icons late (`IconStreams`, one
+  value for all icons, so a fresh icon has none), and keeps the icon of
+  an app that ended without taking it away. Explorer's own tray interface
+  (`ITrayNotify`) tells all three: it calls back for every icon with
+  tooltip, program, picture and the app's window, and again when one
+  changes. It is not documented; Windows' old Notification Area Icons
+  page used it and Chrome does. The orchestrator ruled it in (24 Dec
+  2026). It reads only. `crates/core/src/win/tray_notify.rs` listens on a
+  thread of its own and sleeps on the icons' processes, so nothing polls.
+  On Windows 11's shell it registers and never calls back (build 26100),
+  so Windows 11 stays on its records.
+
+The picture's order, by the orchestrator: Explorer's live picture, else
+Windows' record, else the program's own icon, else the first letter of
+the icon's name in a neutral well. Never a plain glyph.
+
+## The "Windows taskbar" tile: the net under the mirror
+
+Where the mirror finds no tray it can watch after its tries (half a
+minute), on a Windows whose tray is neither of the two above, the dock
+shows one tile in place of other apps' icons. It began as Windows 10's
+stand-in before its tray was mirrored. The
+pointer on the tile brings the Windows taskbar up in front of the dock;
+it stays while the pointer is on the tile, on the taskbar or on its hidden
+icons, or while a menu is open, and goes 700 ms after the pointer is on
+none of them. Nothing runs while the taskbar is hidden; while it is held
+up the dock looks five times a second. Quit, crash and every other way out
+give the taskbar back as before. CI tries it on Windows 11 with the bench
+switch `windows-tray` (scripts/ci/windows-tray.ps1).

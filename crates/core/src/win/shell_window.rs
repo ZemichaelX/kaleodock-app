@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     PostMessageW, RegisterWindowMessageW, SET_WINDOW_POS_FLAGS, SM_CXDRAG, SM_CYDRAG,
     SWP_HIDEWINDOW, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, WINDOWPOS, WM_ACTIVATE,
     WM_APP, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY,
-    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_WINDOWPOSCHANGED,
+    WM_POWERBROADCAST, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_TIMECHANGE, WM_WINDOWPOSCHANGED,
     WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::w;
@@ -91,6 +91,8 @@ pub enum ShellEvent {
     /// Explorer answered a band request with a band other than the one the
     /// dock was placed by (`appbar::AppBar::reserve`): place it again.
     BandAnswered,
+    /// The PC's clock or its time zone was set, by the user or by Windows.
+    TimeSet,
 }
 
 impl ShellEvent {
@@ -114,6 +116,7 @@ impl ShellEvent {
             Self::QuitNow => 16,
             Self::TaskbarInFront => 17,
             Self::BandAnswered => 18,
+            Self::TimeSet => 19,
         }
     }
 
@@ -137,6 +140,7 @@ impl ShellEvent {
             16 => Self::QuitNow,
             17 => Self::TaskbarInFront,
             18 => Self::BandAnswered,
+            19 => Self::TimeSet,
             _ => return None,
         })
     }
@@ -344,6 +348,7 @@ fn classify(msg: u32, wparam: usize, lparam: isize) -> Option<ShellEvent> {
         },
         WM_DISPLAYCHANGE | WM_DPICHANGED => Some(ShellEvent::DisplayChanged),
         WM_POWERBROADCAST if wparam == PBT_APMRESUMEAUTOMATIC as usize => Some(ShellEvent::Resumed),
+        WM_TIMECHANGE => Some(ShellEvent::TimeSet),
         WM_SETTINGCHANGE | WM_SYSCOLORCHANGE => Some(ShellEvent::SettingsChanged),
         WM_HOTKEY if wparam == DRAG_ESCAPE_HOTKEY => Some(ShellEvent::DragEscape),
         WM_WTSSESSION_CHANGE if wparam == WTS_SESSION_LOCK as usize => {
@@ -439,6 +444,7 @@ mod tests {
             ShellEvent::QuitNow,
             ShellEvent::TaskbarInFront,
             ShellEvent::BandAnswered,
+            ShellEvent::TimeSet,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }
@@ -456,6 +462,7 @@ mod tests {
             Some(ShellEvent::AppBarPositionChanged)
         );
         assert_eq!(classify(APPBAR_CALLBACK, 0, 0), None);
+        assert_eq!(classify(WM_TIMECHANGE, 0, 0), Some(ShellEvent::TimeSet));
         assert_eq!(
             classify(WM_DPICHANGED, 0, 0),
             Some(ShellEvent::DisplayChanged)

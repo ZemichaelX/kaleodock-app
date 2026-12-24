@@ -52,7 +52,8 @@ export function connectedWords(devices: readonly Device[]): string {
   }
   const words = [...kinds].map(([word, count]) => (count === 1 ? word : `${String(count)} ${word === "mouse" ? "mice" : word.replace(/s?$/, "s")}`));
   const [one = "", two] = words;
-  if (words.length > 2) return capital(`${one} and ${String(devices.length - 1)} more`);
+  const [ofIt = 0] = kinds.values();
+  if (words.length > 2) return capital(`${one} and ${String(devices.length - ofIt)} more`);
   return capital(two === undefined ? one : `${one} and ${two}`);
 }
 

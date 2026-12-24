@@ -1,4 +1,4 @@
-//! Kaleo's Alt+Tab, opt-in ("Use Kaleo's Alt+Tab" in the dock's menu, off
+//! Kaleo's Alt+Tab, opt-in ("Use Kaleo Dock’s Alt+Tab" in the dock's menu, off
 //! by default): Alt held and Tab opens a switcher over the open windows,
 //! most recent first, with the second one chosen, as Windows does. Pure
 //! logic, for the keyboard hook (`win::shortcut_keys`) to hand each key
@@ -12,6 +12,7 @@
 
 use std::time::{Duration, Instant};
 
+use crate::search::fold;
 use crate::shortcuts::Held;
 
 /// Alt+Tab released sooner than this, before the switcher shows, switches
@@ -30,12 +31,21 @@ const VK_LEFT: u32 = 0x25;
 const VK_UP: u32 = 0x26;
 const VK_RIGHT: u32 = 0x27;
 const VK_DOWN: u32 = 0x28;
+const VK_SPACE: u32 = 0x20;
 const VK_0: u32 = 0x30;
 const VK_9: u32 = 0x39;
 const VK_A: u32 = 0x41;
 const VK_Z: u32 = 0x5A;
+const VK_NUMPAD0: u32 = 0x60;
+const VK_DIVIDE: u32 = 0x6F;
 const VK_LMENU: u32 = 0xA4;
 const VK_RMENU: u32 = 0xA5;
+/// To `VK_OEM_3`, and the two that only Brazilian and Japanese keyboards have.
+const VK_OEM_1: u32 = 0xBA;
+const VK_ABNT_C2: u32 = 0xC2;
+const VK_OEM_4: u32 = 0xDB;
+const VK_OEM_8: u32 = 0xDF;
+const VK_OEM_102: u32 = 0xE2;
 
 /// Which way the selection moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +56,16 @@ pub enum Step {
     Back,
 }
 
+/// A key that types something, as the switcher's filter has it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Typed {
+    /// What it types on the user's keyboard, Alt aside: "ü", "ж", "7".
+    pub letter: char,
+    /// What the key is on an English one, if a letter or digit. A window
+    /// with a Latin name is found while a Russian keyboard is on, too.
+    pub key: Option<char>,
+}
+
 /// What a key does to the switcher.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SwitchKey {
@@ -54,8 +74,8 @@ pub enum SwitchKey {
         back: bool,
     },
     Move(Step),
-    /// A letter or digit typed while Alt is held: the list is filtered.
-    Type(char),
+    /// A letter typed while Alt is held: the list is filtered.
+    Type(Typed),
     /// Backspace: the filter's last character goes.
     Erase,
     /// Esc: nothing changes.
@@ -107,13 +127,16 @@ pub struct AltKeys {
 
 impl AltKeys {
     /// One key event at `now`: virtual key `vk`, `up` for a release.
-    /// `held` reads the keys Windows has down, asked only for a Tab.
+    /// `held` reads the keys Windows has down, asked only for a Tab;
+    /// `letter` what the key types on the user's keyboard, asked only while
+    /// the switcher is open.
     pub fn key(
         &mut self,
         vk: u32,
         up: bool,
         now: Instant,
         held: impl FnOnce() -> Held,
+        letter: impl FnOnce() -> Option<char>,
     ) -> AltVerdict {
         if matches!(vk, VK_MENU | VK_LMENU | VK_RMENU) {
             return self.alt_key(vk != VK_RMENU, up);
@@ -148,12 +171,15 @@ impl AltKeys {
         if !self.is_open() {
             return self.closed_key(vk, now, held);
         }
-        let Some(key) = open_key(vk, held) else {
+        let Some(bit) = bit else {
             return AltVerdict::Pass;
         };
-        if let Some(bit) = bit {
-            self.taken |= bit;
-        }
+        self.taken |= bit;
+        let Some(key) = open_key(vk, held, letter) else {
+            // An accent that waits for its letter: the filter does without,
+            // and the app behind never sees it.
+            return AltVerdict::Swallow;
+        };
         if key == SwitchKey::Cancel {
             self.phase = Phase::Shut;
         }
@@ -266,7 +292,7 @@ impl AltKeys {
 const TAB: u8 = 1;
 
 /// The bit of a key the switcher may take: Tab, Esc, Enter, Backspace, the
-/// arrows, then letters and digits together (one press each, never held).
+/// arrows, then all that type together (one press each, never held).
 fn bit(vk: u32) -> Option<u8> {
     match vk {
         VK_TAB => Some(TAB),
@@ -274,13 +300,28 @@ fn bit(vk: u32) -> Option<u8> {
         VK_RETURN => Some(1 << 2),
         VK_BACK => Some(1 << 3),
         VK_LEFT..=VK_DOWN => Some(1 << 4),
-        VK_0..=VK_9 | VK_A..=VK_Z => Some(1 << 5),
+        _ if types(vk) => Some(1 << 5),
         _ => None,
     }
 }
 
+/// Whether the key types something on some keyboard: the letters, digits,
+/// Space and the number pad, and the keys that are ö, ş or ж on one and a
+/// bracket on another. Never Shift or another key that is held.
+const fn types(vk: u32) -> bool {
+    matches!(
+        vk,
+        VK_SPACE | VK_0..=VK_9 | VK_A..=VK_Z | VK_NUMPAD0..=VK_DIVIDE | VK_OEM_1..=VK_ABNT_C2
+            | VK_OEM_4..=VK_OEM_8 | VK_OEM_102
+    )
+}
+
 /// What `vk` does while the switcher is open.
-fn open_key(vk: u32, held: impl FnOnce() -> Held) -> Option<SwitchKey> {
+fn open_key(
+    vk: u32,
+    held: impl FnOnce() -> Held,
+    letter: impl FnOnce() -> Option<char>,
+) -> Option<SwitchKey> {
     let key = match vk {
         VK_TAB => SwitchKey::Move(if held().shift { Step::Back } else { Step::Next }),
         VK_RIGHT | VK_DOWN => SwitchKey::Move(Step::Next),
@@ -288,8 +329,14 @@ fn open_key(vk: u32, held: impl FnOnce() -> Held) -> Option<SwitchKey> {
         VK_ESCAPE => SwitchKey::Cancel,
         VK_RETURN => SwitchKey::Choose,
         VK_BACK => SwitchKey::Erase,
-        VK_0..=VK_9 | VK_A..=VK_Z => SwitchKey::Type(char::from_u32(vk)?.to_ascii_lowercase()),
-        _ => return None,
+        _ => {
+            let key = matches!(vk, VK_0..=VK_9 | VK_A..=VK_Z)
+                .then(|| char::from_u32(vk))
+                .flatten()
+                .map(|key| key.to_ascii_lowercase());
+            let letter = letter().filter(|letter| !letter.is_control()).or(key)?;
+            SwitchKey::Type(Typed { letter, key })
+        }
     };
     Some(key)
 }
@@ -314,6 +361,8 @@ pub struct SwitchWindow {
 pub struct SwitchList {
     all: Vec<SwitchWindow>,
     filter: String,
+    /// The same keys on an English keyboard.
+    keys: String,
     /// Into [`Self::shown`].
     selected: usize,
 }
@@ -336,6 +385,7 @@ impl SwitchList {
         Self {
             all: windows,
             filter: String::new(),
+            keys: String::new(),
             selected,
         }
     }
@@ -343,14 +393,20 @@ impl SwitchList {
     /// The windows the filter lets through, in order.
     #[must_use]
     pub fn shown(&self) -> Vec<&SwitchWindow> {
-        let filter = self.filter.to_lowercase();
+        let mut filters = vec![fold(&self.filter)];
+        // Typed in another script.
+        if filters.iter().any(|filter| !filter.is_ascii()) {
+            filters.push(fold(&self.keys));
+        }
+        let fits = |name: &str| {
+            let name = fold(name);
+            filters
+                .iter()
+                .any(|filter| name.contains(filter.trim_start()))
+        };
         self.all
             .iter()
-            .filter(|w| {
-                filter.is_empty()
-                    || w.title.to_lowercase().contains(&filter)
-                    || w.app.to_lowercase().contains(&filter)
-            })
+            .filter(|w| self.filter.is_empty() || fits(&w.title) || fits(&w.app))
             .collect()
     }
 
@@ -385,13 +441,15 @@ impl SwitchList {
 
     /// A character typed: the filter narrows and the selection goes to
     /// the first match.
-    pub fn type_char(&mut self, typed: char) {
-        self.filter.push(typed);
+    pub fn type_char(&mut self, typed: Typed) {
+        self.filter.push(typed.letter);
+        self.keys.push(typed.key.unwrap_or(typed.letter));
         self.selected = 0;
     }
 
     /// Backspace: the filter widens and the selection goes to the first.
     pub fn erase(&mut self) {
+        self.keys.pop();
         if self.filter.pop().is_some() {
             self.selected = 0;
         }
@@ -427,11 +485,19 @@ mod tests {
     };
 
     fn down(keys: &mut AltKeys, vk: u32) -> AltVerdict {
-        keys.key(vk, false, Instant::now(), || ALT)
+        keys.key(vk, false, Instant::now(), || ALT, || None)
     }
 
     fn up(keys: &mut AltKeys, vk: u32) -> AltVerdict {
-        keys.key(vk, true, Instant::now(), || ALT)
+        keys.key(vk, true, Instant::now(), || ALT, || None)
+    }
+
+    /// A letter that is the same on an English keyboard.
+    fn typed(letter: char) -> SwitchKey {
+        SwitchKey::Type(Typed {
+            letter,
+            key: Some(letter),
+        })
     }
 
     fn opened(keys: &mut AltKeys) {
@@ -453,7 +519,7 @@ mod tests {
             AltVerdict::Take(SwitchKey::Move(Step::Next))
         );
         assert_eq!(
-            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT),
+            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT, || None),
             AltVerdict::Take(SwitchKey::Move(Step::Back))
         );
         assert_eq!(up(&mut keys, VK_TAB), AltVerdict::Swallow);
@@ -469,7 +535,7 @@ mod tests {
         let mut keys = AltKeys::default();
         down(&mut keys, VK_LMENU);
         assert_eq!(
-            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT),
+            keys.key(VK_TAB, false, Instant::now(), || SHIFT_ALT, || None),
             AltVerdict::Take(SwitchKey::Open { back: true })
         );
     }
@@ -483,8 +549,8 @@ mod tests {
             (VK_DOWN, SwitchKey::Move(Step::Next)),
             (VK_LEFT, SwitchKey::Move(Step::Back)),
             (VK_UP, SwitchKey::Move(Step::Back)),
-            (0x43, SwitchKey::Type('c')),
-            (0x37, SwitchKey::Type('7')),
+            (0x43, typed('c')),
+            (0x37, typed('7')),
             (VK_BACK, SwitchKey::Erase),
             (VK_RETURN, SwitchKey::Choose),
         ];
@@ -494,6 +560,36 @@ mod tests {
         }
         // Not the switcher's: F4 passes.
         assert_eq!(down(&mut keys, 0x73), AltVerdict::Pass);
+    }
+
+    /// KD-165: the ö key and its neighbours went to the app behind.
+    #[test]
+    fn letters_of_every_keyboard_are_typed() {
+        const O_UMLAUT: u32 = 0xC0;
+        let mut keys = AltKeys::default();
+        opened(&mut keys);
+        for (vk, letter, key) in [
+            (O_UMLAUT, 'ö', None),
+            (0x43, 'с', Some('c')),
+            (0x32, 'é', Some('2')),
+            (VK_SPACE, ' ', None),
+            (0x67, '7', None),
+        ] {
+            let verdict = keys.key(vk, false, Instant::now(), || ALT, || Some(letter));
+            let want = SwitchKey::Type(Typed { letter, key });
+            assert_eq!(verdict, AltVerdict::Take(want), "{letter}");
+            assert_eq!(up(&mut keys, vk), AltVerdict::Swallow, "{letter}");
+        }
+        // An accent before its letter types nothing yet, and stays here.
+        assert_eq!(down(&mut keys, 0xDD), AltVerdict::Swallow);
+        assert_eq!(up(&mut keys, 0xDD), AltVerdict::Swallow);
+        // Shift is never taken, down or up, whatever else is held.
+        assert!(matches!(down(&mut keys, 0x41), AltVerdict::Take(_)));
+        for shift in [0x10, 0xA0, 0xA1] {
+            assert_eq!(down(&mut keys, shift), AltVerdict::Pass);
+            assert_eq!(up(&mut keys, shift), AltVerdict::Pass);
+        }
+        assert_eq!(up(&mut keys, 0x41), AltVerdict::Swallow);
     }
 
     #[test]
@@ -542,12 +638,12 @@ mod tests {
         down(&mut keys, VK_LMENU);
         let ctrl = Held { ctrl: true, ..ALT };
         assert_eq!(
-            keys.key(VK_TAB, false, Instant::now(), || ctrl),
+            keys.key(VK_TAB, false, Instant::now(), || ctrl, || None),
             AltVerdict::Pass
         );
         let win = Held { win: true, ..ALT };
         assert_eq!(
-            keys.key(VK_TAB, false, Instant::now(), || win),
+            keys.key(VK_TAB, false, Instant::now(), || win, || None),
             AltVerdict::Pass
         );
     }
@@ -558,14 +654,20 @@ mod tests {
         down(&mut keys, VK_LMENU);
         let start = Instant::now();
         assert!(matches!(
-            keys.key(VK_TAB, false, start, || ALT),
+            keys.key(VK_TAB, false, start, || ALT, || None),
             AltVerdict::Take(_)
         ));
-        keys.key(VK_TAB, true, start, || ALT);
+        keys.key(VK_TAB, true, start, || ALT, || None);
         let late = start + ANSWER_WITHIN;
-        assert_eq!(keys.key(VK_TAB, false, late, || ALT), AltVerdict::Pass);
+        assert_eq!(
+            keys.key(VK_TAB, false, late, || ALT, || None),
+            AltVerdict::Pass
+        );
         assert!(!keys.is_open());
-        assert_eq!(keys.key(VK_TAB, true, late, || ALT), AltVerdict::Pass);
+        assert_eq!(
+            keys.key(VK_TAB, true, late, || ALT, || None),
+            AltVerdict::Pass
+        );
         // Windows' switcher is up: Alt's release goes to it as it is.
         assert_eq!(up(&mut keys, VK_LMENU), AltVerdict::Pass);
     }
@@ -592,7 +694,7 @@ mod tests {
         opened(&mut keys);
         let late = Instant::now() + ANSWER_WITHIN * 4;
         assert_eq!(
-            keys.key(VK_TAB, false, late, || ALT),
+            keys.key(VK_TAB, false, late, || ALT, || None),
             AltVerdict::Take(SwitchKey::Move(Step::Next))
         );
     }
@@ -602,7 +704,7 @@ mod tests {
         let mut keys = AltKeys::default();
         down(&mut keys, VK_LMENU);
         assert_eq!(
-            keys.key(VK_TAB, false, Instant::now(), Held::default),
+            keys.key(VK_TAB, false, Instant::now(), Held::default, || None),
             AltVerdict::Pass
         );
         assert_eq!(keys, AltKeys::default());
@@ -675,23 +777,55 @@ mod tests {
     #[test]
     fn typing_filters_by_title_or_app() {
         let mut list = SwitchList::new(three(), None, false);
-        list.apply(SwitchKey::Type('n'));
-        list.apply(SwitchKey::Type('o'));
+        list.apply(typed('n'));
+        list.apply(typed('o'));
         assert_eq!(list.filter(), "no");
         assert_eq!(ids(&list), ["2"]);
         assert_eq!(list.selected_at(), 0);
         list.apply(SwitchKey::Erase);
         assert_eq!(ids(&list), ["1", "2"]);
         list.apply(SwitchKey::Erase);
-        list.apply(SwitchKey::Type('x'));
-        list.apply(SwitchKey::Type('c'));
+        list.apply(typed('x'));
+        list.apply(typed('c'));
         assert_eq!(ids(&list), ["3"]);
+    }
+
+    /// KD-165: names in the user's own language, and Latin ones while a
+    /// Russian keyboard is on.
+    #[test]
+    fn typing_finds_names_in_every_language() {
+        let windows = vec![
+            window("1", "Übersicht - Müller", "Tabellen"),
+            window("2", "Без имени", "Блокнот"),
+            window("3", "New Tab", "Google Chrome"),
+            window("4", "İstanbul Kart", "Ödeme"),
+        ];
+        let find = |keys: &[(char, Option<char>)]| {
+            let mut list = SwitchList::new(windows.clone(), None, false);
+            for &(letter, key) in keys {
+                list.apply(SwitchKey::Type(Typed { letter, key }));
+            }
+            ids(&list).join(" ")
+        };
+        let plain = |text: &str| -> Vec<(char, Option<char>)> {
+            text.chars().map(|one| (one, Some(one))).collect()
+        };
+        assert_eq!(find(&plain("mull")), "1");
+        assert_eq!(find(&plain("istanb")), "4");
+        assert_eq!(find(&plain("new t")), "3");
+        assert_eq!(find(&[('ü', None), ('b', Some('b'))]), "1");
+        assert_eq!(find(&[('ö', None), ('d', Some('d'))]), "4");
+        let bloknot = [('б', None), ('л', Some('k')), ('о', Some('j'))];
+        assert_eq!(find(&bloknot), "2");
+        let chrome = [('с', Some('c')), ('р', Some('h')), ('к', Some('r'))];
+        assert_eq!(find(&chrome), "3");
+        assert_eq!(find(&[('ж', None), ('ж', None)]), "");
     }
 
     #[test]
     fn no_match_chooses_nothing() {
         let mut list = SwitchList::new(three(), None, false);
-        list.type_char('q');
+        list.apply(typed('q'));
         assert!(list.shown().is_empty());
         list.step(Step::Next);
         assert_eq!(list.selected(), None);

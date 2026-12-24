@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { letters } from "./figure";
 import { Picker } from "./Picker";
 import type { Holiday, HolidayTable } from "./holidays";
 import { comingHolidays, inDays, regionChoices, regionName, regionOf, regionStore, useHolidays } from "./holidays";
@@ -97,16 +98,17 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
   }
 
   const away = inDays(daysBetween(now, next.at));
+  const day = shortDay(locale, next.at);
 
   if (size === "S") {
     return (
       <div className="kl" data-size="S">
         {title("Next holiday")}
-        <span className="kl-stack kl-gap-8 kl-fill">
+        <span className="kl-stack kl-fill">
           <span className={next.name.length > 14 ? "kd-w-title kl-two" : "kd-w-display-s"} title={next.name}>
             {next.name}
           </span>
-          <span className="kd-w-label">{`${shortDay(locale, next.at)}, ${away}`}</span>
+          <span className="kd-w-label">{`${letters(day) + letters(away) > 24 ? dayMonth(locale, next.at) : day}, ${away}`}</span>
         </span>
         {then ? (
           <span className="kl-foot kl-holiday-then kd-w-caption">
@@ -125,7 +127,7 @@ export function HolidaysWidget({ id, size, calendar, takeKeyboard, region: fixed
         <span className="kl-beside kl-fill kl-holiday-m">
           <DayBlock holiday={next} locale={locale} big />
           <span className="kl-stack kl-gap-8">
-            <span className="kl-stack kl-gap-8 kl-most">
+            <span className="kl-stack kl-most">
               <span className={next.name.length > 21 ? "kd-w-title kl-two" : "kd-w-display-s"} title={next.name}>
                 {next.name}
               </span>

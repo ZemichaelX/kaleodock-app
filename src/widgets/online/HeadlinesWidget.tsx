@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Icon } from "../../design/Icon";
+import { apart } from "../apart";
 import { localesOf } from "../../tray/clock";
 import { FeedEditor, Start, troubles } from "./FeedParts";
 import type { FeedProps } from "./FeedParts";
@@ -96,7 +97,7 @@ export function HeadlinesWidget({ id, size, calendar, core, takeKeyboard, now: f
   }
   const old = stale(reading, now);
   const byline = (story: FeedStory) =>
-    story.at === null ? story.source : `${story.source}, ${since(story.at, now, locales, true)}`;
+    story.at === null ? apart(story.source) : `${apart(story.source)}, ${since(story.at, now, locales, true)}`;
   const said = (story: FeedStory) => `${story.title}. ${byline(story)}`;
   const [first] = stories;
   if (!first) {

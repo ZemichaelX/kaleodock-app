@@ -50,7 +50,7 @@ export function dayOrTime(clock: Clock, at: number, now: number): string {
   const days = daysBetween(at, now);
   if (days <= 0) return timeText(clock, at);
   if (days === 1) return "Yesterday";
-  return days < 7 ? weekday(clock.locale, at, "short") : dayMonth(clock.locale, at);
+  return days < 7 ? weekday(clock.locale, at, "short") : dayMonth(clock.locale, at, now);
 }
 
 /** "2.4 MB, 21:24"; a folder has no size of its own. */

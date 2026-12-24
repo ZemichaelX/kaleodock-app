@@ -466,8 +466,10 @@ function Set-Front([IntPtr]$Hwnd) {
 function Send-Keys([byte[]]$Keys) {
     $extended = { param($key) if ($key -eq 0x5B -or ($key -ge 0x25 -and $key -le 0x28)) { 1 } else { 0 } }
     foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, (& $extended $key), [UIntPtr]::Zero) }
-    [array]::Reverse($Keys)
-    foreach ($key in $Keys) { [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
+    # A copy: Reverse turns the caller's own array round, and its next press with it.
+    $up = [byte[]]$Keys.Clone()
+    [array]::Reverse($up)
+    foreach ($key in $up) { [KaleoCi.Matrix]::keybd_event($key, 0, ((& $extended $key) -bor 2), [UIntPtr]::Zero) }
 }
 
 function Get-DockButtons {
@@ -1064,7 +1066,7 @@ $scenarios['win-keys-rate'] = @{
     }
 }
 
-# Kaleo's Alt+Tab (opt-in, "Use Kaleo's Alt+Tab" in the dock's menu).
+# Kaleo's Alt+Tab (opt-in, "Use Kaleo Dock's Alt+Tab" in the dock's menu).
 # Off, Alt+Tab is Windows' own and the dock logs nothing for it. On, Alt
 # held and Tab shows the dock's switcher with the second window chosen,
 # letting go brings it forward, a quick Alt+Tab switches straight back,
@@ -1077,7 +1079,7 @@ function Set-AltTab([bool]$On) {
     $since = Get-LogLength
     $at = Get-DockEmptyPoint
     [void](Open-ContextMenu $at.X $at.Y)
-    Invoke-MenuItem "Use Kaleo's Alt+Tab"
+    Invoke-MenuItem "Use Kaleo Dock's Alt+Tab"
     $want = if ($On) { 'true' } else { 'false' }
     Wait-Until -TimeoutMs 3000 -What "Kaleo's Alt+Tab turned $want" -Condition {
         (Read-LogSince $since) -match "shortcuts: Kaleo's Alt\+Tab on=$want"

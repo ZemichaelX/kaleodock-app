@@ -6,7 +6,7 @@ import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { apart } from "../apart";
-import { Picker, noWeather, useWeather } from "../WeatherWidget";
+import { NO_CITY, Picker, SetCity, noWeather, useWeather } from "../WeatherWidget";
 import type { WeatherCore } from "../WeatherWidget";
 import { current, hourFormatter } from "../weather";
 import type { Place } from "../weather";
@@ -14,6 +14,7 @@ import { Head, Quiet } from "./parts";
 import { usePlace } from "./usePlace";
 import { stale } from "./words";
 import { useMinute } from "../useMinute";
+import { dates } from "../../zone/dates";
 
 export interface ForecastProps {
   id: number;
@@ -28,11 +29,12 @@ export interface ForecastProps {
 export function useWords(calendar: CalendarView) {
   return useMemo(() => {
     const locales = localesOf(calendar.locale);
-    const short = new Intl.DateTimeFormat(locales, { weekday: "short" });
-    const long = new Intl.DateTimeFormat(locales, { weekday: "long" });
+    const short = dates(locales, { weekday: "short" });
+    const long = dates(locales, { weekday: "long" });
+    const hour = hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 });
     return {
       locale: calendar.locale,
-      time: hourFormatter({ locale: calendar.locale, hour12: calendar.hour12 }),
+      time: (date: Date) => apart(hour(date)),
       weekday: (date: Date) => apart(short.format(date)),
       longDay: (date: Date) => apart(long.format(date)),
     };
@@ -73,7 +75,7 @@ export function Forecast({
   iconSize?: IconSize;
   children: (ready: Ready) => ReactNode;
 }) {
-  const [place, pick] = usePlace(id);
+  const [place, pick] = usePlace(id, core.search);
   const [picking, setPicking] = useState(false);
   const reading = useWeather(core, place);
   const now = useMinute(fixed);
@@ -93,6 +95,34 @@ export function Forecast({
           }}
         />
       </div>
+    );
+  }
+  if (!place) {
+    return (
+      <Quiet
+        size={size}
+        head={
+          <Head
+            mark={<Icon name={icon} size={iconSize} />}
+            label={name}
+            opens="Set your city"
+            onOpen={() => {
+              setPicking(true);
+            }}
+          />
+        }
+        foot={
+          place === null ? (
+            <SetCity
+              onClick={() => {
+                setPicking(true);
+              }}
+            />
+          ) : null
+        }
+      >
+        {place === null ? NO_CITY : noWeather(null)}
+      </Quiet>
     );
   }
   const head = (extra?: ReactNode) => (

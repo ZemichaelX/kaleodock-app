@@ -4,15 +4,17 @@ import { vi } from "vitest";
 import type { IconCore, IconDragOver, MirroredIcon } from "../ipc/core";
 
 export function fakeIconCore(icons: MirroredIcon[] | null = []) {
-  let iconsListener: ((next: MirroredIcon[] | null) => void) | undefined;
+  // Every listener, as the real events have: the icons' own list and
+  // whatever else asks to hear of them.
+  const iconsListeners = new Set<(next: MirroredIcon[] | null) => void>();
   let dragListener: ((over: IconDragOver | null) => void) | undefined;
   const resolved = () => Promise.resolve();
   const core = {
     getTrayIcons: vi.fn(() => Promise.resolve<MirroredIcon[] | null>(icons)),
     onTrayIcons: vi.fn((next: (icons: MirroredIcon[] | null) => void) => {
-      iconsListener = next;
+      iconsListeners.add(next);
       return Promise.resolve(() => {
-        iconsListener = undefined;
+        iconsListeners.delete(next);
       });
     }),
     clickTrayIcon: vi.fn<IconCore["clickTrayIcon"]>(resolved),
@@ -29,7 +31,9 @@ export function fakeIconCore(icons: MirroredIcon[] | null = []) {
   } satisfies IconCore;
   return {
     core,
-    emitIcons: (next: MirroredIcon[] | null) => iconsListener?.(next),
+    emitIcons: (next: MirroredIcon[] | null) => {
+      for (const listener of [...iconsListeners]) listener(next);
+    },
     emitDrag: (over: IconDragOver | null) => dragListener?.(over),
   };
 }

@@ -110,31 +110,41 @@ pub fn tell(file: File) {
     if !first {
         return;
     }
+    when_seen("not-read-toast", || {
+        let files = FILES.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (title, text) = words(&files);
+        // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
+        let source = kaleo_core::notifications::Source::Trial;
+        crate::notifications::post(source, title, text, Vec::new());
+        if words(&[File::NewerSettings]).0 == title {
+            tracing::info!(
+                ?files,
+                "the user was told that they are from a newer version"
+            );
+        } else {
+            tracing::info!(?files, "the user was told that they couldn't be read");
+        }
+    });
+}
+
+/// Runs `say`, which posts a toast, in a few seconds and once a toast is
+/// seen: no full-screen app, and Do Not Disturb off. On a thread of its
+/// own, `name`.
+#[cfg(windows)]
+pub fn when_seen(name: &'static str, say: impl FnOnce() + Send + 'static) {
     let told = std::thread::Builder::new()
-        .name("not-read-toast".into())
-        .spawn(|| {
+        .name(name.into())
+        .spawn(move || {
             std::thread::sleep(AFTER_THE_FIRST);
             while crate::tray::current().is_some_and(|tray| tray.quiet.on)
                 || kaleo_core::win::cover::shell_sees_fullscreen()
             {
                 std::thread::sleep(SAY_AGAIN);
             }
-            let files = FILES.lock().unwrap_or_else(PoisonError::into_inner).clone();
-            let (title, text) = words(&files);
-            // Kaleo's own word: `Trial` is the source headed "Kaleo Dock".
-            let source = kaleo_core::notifications::Source::Trial;
-            crate::notifications::post(source, title, text, Vec::new());
-            if words(&[File::NewerSettings]).0 == title {
-                tracing::info!(
-                    ?files,
-                    "the user was told that they are from a newer version"
-                );
-            } else {
-                tracing::info!(?files, "the user was told that they couldn't be read");
-            }
+            say();
         });
     if let Err(err) = told {
-        tracing::warn!(%err, "the user wasn't told which files couldn't be read");
+        tracing::warn!(%err, name, "the user wasn't told");
     }
 }
 

@@ -4,11 +4,14 @@ import { Icon } from "../design/Icon";
 import type { TrayView } from "../ipc/core";
 import { clockFormatter, localesOf } from "../tray/clock";
 import { useNow } from "../tray/useNow";
-import { firstDayOfWeek, isoWeek, monthWeeks, weekdayNames } from "./calendar";
+import { weekNumber } from "../widgets/calendar";
+import { monthWeeks, weekdayNames } from "./calendar";
 import "./ClockFlyout.css";
+import { dates } from "../zone/dates";
 
 interface ClockFlyoutProps {
   clock: TrayView["clock"];
+  week: TrayView["week"];
 }
 
 /**
@@ -18,27 +21,29 @@ interface ClockFlyoutProps {
  * comes back to this month. The next event and world clocks join it with
  * Settings, where the iCal link and the cities are chosen.
  */
-export function ClockFlyout({ clock }: ClockFlyoutProps) {
+export function ClockFlyout({ clock, week: rule }: ClockFlyoutProps) {
   const now = useNow(false);
   const [offset, setOffset] = useState(0);
   const text = useMemo(() => {
     const locales = localesOf(clock.locale);
-    const firstDay = firstDayOfWeek(locales);
+    // The region's 0 is Monday, a Date's is Sunday.
+    const firstDay = (rule.firstDay + 1) % 7;
     return {
       locales,
       firstDay,
       time: clockFormatter({ ...clock, seconds: false }),
-      date: new Intl.DateTimeFormat(locales, { weekday: "long", day: "numeric", month: "long" }),
-      month: new Intl.DateTimeFormat(locales, { month: "long", year: "numeric" }),
-      day: new Intl.DateTimeFormat(locales, { day: "numeric" }),
-      fullDay: new Intl.DateTimeFormat(locales, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
+      date: dates(locales, { weekday: "long", day: "numeric", month: "long" }),
+      month: dates(locales, { month: "long", year: "numeric" }),
+      day: dates(locales, { day: "numeric" }),
+      fullDay: dates(locales, { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
       weekdays: weekdayNames(locales, firstDay),
     };
-  }, [clock]);
+  }, [clock, rule.firstDay]);
 
   const first = new Date(now.getFullYear(), now.getMonth() + offset, 1);
   const weeks = monthWeeks(first.getFullYear(), first.getMonth(), text.firstDay, now);
-  const week = isoWeek(offset === 0 ? now : first);
+  const shown = offset === 0 ? now : first;
+  const week = weekNumber({ year: shown.getFullYear(), month: shown.getMonth(), date: shown.getDate() }, rule);
   const month = text.month.format(first);
 
   const onKeyDown = (event: KeyboardEvent) => {

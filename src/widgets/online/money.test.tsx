@@ -1,3 +1,4 @@
+import { letters } from "../local/figure";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, CurrencyRates, WidgetSize } from "../../ipc/bindings";
@@ -8,6 +9,7 @@ import {
   amountText,
   asOf,
   briefRate,
+  dayText,
   quoteText,
   codesOf,
   firstMoney,
@@ -95,7 +97,7 @@ describe("the widgets", () => {
 
   it.each(EVERY)("%s at %s says what is wrong when there are no rates yet", async (kind, size) => {
     draw(kind, size, fake({ ...reading, value: null, health: "offline" }));
-    expect(await screen.findByText("The ECB not reached. Trying again soon.")).toBeTruthy();
+    expect(await screen.findByText("Can’t reach the ECB. Trying again soon.")).toBeTruthy();
     cleanup();
     draw(kind, size, fake({ ...reading, value: null, health: "limited" }));
     expect(await screen.findByText("The ECB asked us to slow down. Trying again later.")).toBeTruthy();
@@ -204,6 +206,18 @@ describe("the sums", () => {
     expect(moved([])).toBe(0);
   });
 
+  it("says an older day in figures where its words are long", () => {
+    // KD-175: "ECB 18. Dez." ran out of S.
+    const old = Date.parse(rates.days.at(-1) ?? "") + 20 * 86_400_000;
+    const short = (locale: string) => dayText(rates, old, [locale], true);
+    const long = (locale: string) => dayText(rates, old, [locale], false);
+    expect(short("en-GB")).toBe(long("en-GB"));
+    for (const locale of ["de-DE", "zh-TW", "am-ET", "ar-EG"]) {
+      expect(letters(short(locale))).toBeLessThan(letters(long(locale)));
+      expect(short(locale)).not.toMatch(/\p{L}/u);
+    }
+  });
+
   it("goes back by days, not by rates", () => {
     const pair = pairOf(rates, "USD", "EUR");
     expect(pair && lately(pair, 7)).toHaveLength(6);
@@ -220,6 +234,8 @@ describe("the sums", () => {
     expect([0.864, 153.2, 16712].map((rate) => briefRate(rate, EN))).toEqual(["0.864", "153.2", "16,712"]);
     expect(quoteText(0.864, "USD", "EUR", EN)).toBe("1 USD = 0.864 EUR");
     expect(quoteText(0.0000517, "IDR", "EUR", EN)).toBe("1 EUR = 19,342 IDR");
+    // KD-175: "1 TRY = 0,02336 USD" ran out of S.
+    expect(quoteText(0.02336, "TRY", "USD", ["tr-TR"])).toBe("1 USD = 42,81 TRY");
     expect(amountText(0, "USD", EN)).toBe("0.00");
     expect(amountText(1532.4, "JPY", EN)).toBe("1,532");
     expect(amountText(1532.4, "USD", EN)).toBe("1,532.40");

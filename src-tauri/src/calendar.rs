@@ -339,6 +339,15 @@ fn reader() {
     }
 }
 
+/// The PC is in another time zone: an all-day event is another stretch of
+/// time there.
+pub fn zone_changed() {
+    state().table.read_again();
+    if let Some(reader) = READER.get() {
+        reader.unpark();
+    }
+}
+
 /// Windows' thread: a connection came or went.
 fn network_changed() {
     if !net::is_connected() {

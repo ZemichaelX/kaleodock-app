@@ -83,8 +83,21 @@ impl Walls for &Fake {
         self.change(|now| now.position = position)
     }
     fn start_slides(&self, slides: &Slides) -> io::Result<()> {
-        self.change(|now| now.slides = Some(slides.clone()))
+        self.change(|now| {
+            now.slides = Some(slides.clone());
+            for one in &mut now.screens {
+                one.file = format!("{}/slide", slides.items[0]);
+            }
+        })
     }
+}
+
+/// What the user can choose for the whole desktop at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whole {
+    Slides,
+    Spotlight,
+    Colour,
 }
 
 struct Bench {
@@ -96,7 +109,7 @@ impl Bench {
     /// Two screens with a picture of their own each, one across both.
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["a", "b", "mine", "focus", "game"] {
+        for name in ["a", "b", "mine", "focus", "game", "slide", "spot"] {
             fs::write(dir.path().join(name), "x").unwrap();
         }
         let bench = Self {
@@ -139,12 +152,31 @@ impl Bench {
     fn windows(&self, id: &str, name: &str) {
         let file = self.path(name);
         let mut now = self.fake.now.borrow_mut();
+        if now.has(id) {
+            (now.slides, now.spotlight) = (None, false);
+        }
         now.screens.retain(|screen| screen.id != id);
         now.screens.push(Screen {
             id: id.into(),
             file,
         });
         now.screens.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    /// The user picks one of these in Windows: it is on every screen that is
+    /// there.
+    fn everywhere(&self, what: Whole) {
+        let mut now = self.fake.now.borrow_mut();
+        now.slides = (what == Whole::Slides).then(|| self.slides());
+        now.spotlight = what == Whole::Spotlight;
+        now.plain = what == Whole::Colour;
+        for one in &mut now.screens {
+            one.file = match what {
+                Whole::Slides => self.path("slide"),
+                Whole::Spotlight => self.path("spot"),
+                Whole::Colour => String::new(),
+            };
+        }
     }
 
     fn unplug(&self, id: &str) {
@@ -159,6 +191,9 @@ impl Bench {
         let mut file = self.fake.gone.borrow_mut().remove(id).unwrap();
         if self.fake.missing.get() == Missing::Copies {
             now.screens[0].file.clone_into(&mut file);
+        }
+        if now.slides.is_some() {
+            file = self.path("slide");
         }
         now.screens.push(Screen {
             id: id.into(),
@@ -229,8 +264,8 @@ fn a_scene_s_goes_and_everything_is_back() {
 #[test]
 fn the_slideshow_is_back() {
     let bench = Bench::new();
+    bench.everywhere(Whole::Slides);
     let slides = bench.slides();
-    bench.fake.now.borrow_mut().slides = Some(slides.clone());
     bench.scene("focus");
     assert_eq!(bench.now().slides, None);
     assert_eq!(bench.keeper().put_back().unwrap(), Back::Done);
@@ -401,6 +436,8 @@ fn nothing_changes_while_the_question_is_open() {
     }
     assert_eq!(bench.now(), before);
     assert!(!keeper.owes());
+    // With no Scene on, it is still about the same.
+    assert_eq!(keeper.trouble().unwrap(), Some(Trouble::FileGone));
 
     // The answer that it may, and its way back.
     assert_eq!(keeper.scene(&focus, true).unwrap(), Shown::Yes);
@@ -410,6 +447,7 @@ fn nothing_changes_while_the_question_is_open() {
 
     // Another picture that the user picks meanwhile needs none.
     bench.windows("1", "mine");
+    assert_eq!(keeper.trouble().unwrap(), None);
     assert_eq!(keeper.scene_unanswered(&focus).unwrap(), Shown::Yes);
 }
 
@@ -842,32 +880,426 @@ fn an_older_journal_is_read() {
     assert_eq!(bench.now(), before);
 }
 
+/// KD-140: what the user chose while the screen was away is newer than what
+/// it had. Kaleo wrote the old picture on it, which ended Spotlight.
+#[test]
+fn a_newer_choice_ends_what_a_missing_screen_is_owed() {
+    for what in [Whole::Spotlight, Whole::Slides, Whole::Colour] {
+        for (bench, way) in Bench::each_way() {
+            for alt_0_first in [false, true] {
+                let way = format!("{what:?}, {way}, Alt+0 first: {alt_0_first}");
+                bench.windows("1", "a");
+                bench.windows("2", "b");
+                bench.scene("focus");
+                bench.unplug("2");
+                bench.keeper().screens_changed().unwrap();
+                if alt_0_first {
+                    bench.keeper().put_back().unwrap();
+                }
+                bench.everywhere(what);
+                let chosen = bench.now();
+                bench.plug("2");
+                bench.keeper().screens_changed().unwrap();
+                bench.keeper().put_back().unwrap();
+                bench.keeper().put_back().unwrap();
+                let now = bench.now();
+                assert_eq!(now.slides, chosen.slides, "{way}");
+                assert_eq!(now.spotlight, chosen.spotlight, "{way}");
+                assert_eq!(now.screens[0], chosen.screens[0], "{way}");
+                if what == Whole::Colour {
+                    assert_eq!(bench.up(), ["", ""], "{way}");
+                }
+                // The next Scene knows what is whose, and the last thing the
+                // user chose comes back as near as it can.
+                bench.keeper().scene(&bench.file("game"), true).unwrap();
+                bench.keeper().put_back().unwrap();
+                assert_eq!(bench.now().slides, chosen.slides, "{way}");
+                if what == Whole::Spotlight {
+                    let up = bench.up();
+                    let scene_s = SCENES.contains(&up[1].as_str());
+                    assert!(up[0] == "spot" && !scene_s, "{way}: {up:?}");
+                }
+                assert!(!bench.keeper().owes(), "{way}");
+            }
+        }
+    }
+}
+
+/// The same for a picture, on whichever screen the user picks it.
+#[test]
+fn a_newer_picture_is_the_missing_screen_s_too() {
+    for (bench, way) in Bench::each_way() {
+        for own in ["mine", "a"] {
+            bench.windows("1", "a");
+            bench.windows("2", "b");
+            bench.scene("focus");
+            bench.unplug("2");
+            bench.keeper().screens_changed().unwrap();
+            bench.windows("1", own);
+            bench.plug("2");
+            bench.keeper().screens_changed().unwrap();
+            bench.keeper().put_back().unwrap();
+            assert_eq!(bench.up(), [own, own], "{way}");
+            assert!(!bench.keeper().owes(), "{way}");
+        }
+        // One from before it went is that screen's alone.
+        bench.windows("1", "a");
+        bench.windows("2", "b");
+        bench.scene("focus");
+        bench.windows("1", "mine");
+        bench.unplug("2");
+        bench.keeper().screens_changed().unwrap();
+        bench.plug("2");
+        bench.keeper().screens_changed().unwrap();
+        bench.keeper().put_back().unwrap();
+        assert_eq!(bench.up(), ["mine", "b"], "{way}");
+    }
+}
+
+/// With two or more connected, a picture on one of them is that one's: the
+/// screen that is away keeps its own. On every connected screen it is a
+/// choice for the whole desktop.
+#[test]
+fn a_picture_on_one_of_several_leaves_the_missing_screen_its_own() {
+    for (bench, way) in Bench::each_way() {
+        for name in ["c", "night"] {
+            fs::write(bench.file(name), "x").unwrap();
+        }
+        bench.windows("3", "c");
+        for with_scene in [true, false] {
+            for looks in [false, true] {
+                for (on, then) in [
+                    (&["1"][..], ["mine", "b", "c"]),
+                    (&["2"][..], ["a", "mine", "c"]),
+                    (&["1", "2"][..], ["mine"; 3]),
+                ] {
+                    for (id, file) in [("1", "a"), ("2", "b"), ("3", "c")] {
+                        bench.windows(id, file);
+                    }
+                    bench.scene("focus");
+                    bench.unplug("3");
+                    bench.keeper().screens_changed().unwrap();
+                    if !with_scene {
+                        bench.keeper().put_back().unwrap();
+                    }
+                    for id in on {
+                        bench.windows(id, "mine");
+                    }
+                    if looks {
+                        bench.keeper().screens_changed().unwrap();
+                    }
+                    bench.plug("3");
+                    bench.keeper().screens_changed().unwrap();
+                    bench.keeper().put_back().unwrap();
+                    let told = format!("{way}, {on:?}, a Scene on {with_scene}, looks {looks}");
+                    assert_eq!(bench.up(), then, "{told}");
+                    assert!(!bench.keeper().owes(), "{told}");
+                }
+            }
+        }
+    }
+}
+
+/// KD-141: the screen came back with the first Scene's picture, which was
+/// taken for the user's, and the slideshow was gone on every screen.
+#[test]
+fn a_slideshow_outlives_a_screen_that_goes_between_two_scenes() {
+    for (bench, way) in Bench::each_way() {
+        for goes_first in [false, true] {
+            for looks in [false, true] {
+                let look = || {
+                    if looks {
+                        bench.keeper().screens_changed().unwrap();
+                    }
+                };
+                bench.everywhere(Whole::Slides);
+                if goes_first {
+                    bench.unplug("2");
+                }
+                bench.scene("focus");
+                if !goes_first {
+                    bench.unplug("2");
+                }
+                look();
+                bench.keeper().put_back().unwrap();
+                assert_eq!(bench.now().slides, Some(bench.slides()), "{way}");
+                bench.scene("game");
+                bench.plug("2");
+                look();
+                assert_eq!(bench.keeper().put_back().unwrap(), Back::Done, "{way}");
+                assert_eq!(bench.now().slides, Some(bench.slides()), "{way}");
+                assert!(!bench.keeper().owes(), "{way}");
+            }
+        }
+    }
+}
+
+/// Spotlight can't be shown again by Kaleo, so a Scene's that came back with
+/// a screen stays until Spotlight changes it. It is still known for what it
+/// is.
+#[test]
+fn a_scene_s_under_spotlight_is_never_the_user_s() {
+    let bench = Bench::new();
+    bench.scene("focus");
+    bench.unplug("2");
+    bench.keeper().screens_changed().unwrap();
+    bench.everywhere(Whole::Spotlight);
+    bench.plug("2");
+    // Not one change to Windows.
+    bench.fake.left.set(0);
+    bench.keeper().screens_changed().unwrap();
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Theirs);
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Nothing);
+    assert_eq!(bench.up(), ["spot", "focus"]);
+    let asked = bench.keeper().scene(&bench.file("game"), false).unwrap();
+    assert_eq!(asked, Shown::Asks(Trouble::Spotlight));
+    // Spotlight's next picture is on both.
+    fs::write(bench.file("next"), "x").unwrap();
+    for one in &mut bench.fake.now.borrow_mut().screens {
+        one.file = bench.path("next");
+    }
+    assert_eq!(bench.keeper().put_back().unwrap(), Back::Nothing);
+    assert!(!bench.keeper().owes());
+}
+
+const SCENES: [&str; 3] = ["focus", "game", "night"];
+
 /// What the evening's screen may have in the end.
+#[derive(Debug, Default)]
 struct May {
     /// These, or with none any but a Scene's: Windows had it from the user
     /// and lost it without a word to Kaleo.
     these: BTreeSet<String>,
     /// The same, when a Scene last came up on it: what Kaleo wrote down.
     known: BTreeSet<String>,
+    /// What the user's newest choice on another screen took the place of.
+    ended: BTreeSet<String>,
+    /// What it might have when Kaleo last looked.
+    looked: BTreeSet<String>,
     /// The user picked it since.
     picked: bool,
+    /// The same is on other screens, too: when this one comes back with it,
+    /// Windows may have copied it.
+    shared: bool,
 }
 
-/// Evenings by dice: Scenes, Alt+0, quits, crashes after any change, three
-/// screens that go and come back, and pictures the user picks. In the end
-/// everything is plugged in and Kaleo starts once more.
-#[test]
-fn no_evening_loses_a_picture() {
-    let evenings = std::env::var("KALEO_EVENINGS").map_or(40, |many| many.parse().unwrap());
-    for (at, missing) in MISSING.into_iter().enumerate() {
-        for names in [false, true] {
-            for seed in 0..evenings {
-                let dice =
-                    (seed * 6 + at as u64 * 2 + u64::from(names)).wrapping_mul(2_654_435_761);
-                evening(missing, names, dice);
+impl May {
+    fn picks(&mut self, file: String) {
+        // Kaleo may have seen the pick before this one.
+        if !self.known.is_empty() {
+            self.known.append(&mut self.these);
+        }
+        self.these = BTreeSet::from([file]);
+        (self.picked, self.shared) = (true, false);
+        self.ended.clear();
+    }
+}
+
+/// One evening, and what the user may expect of it.
+struct Evening {
+    bench: Bench,
+    missing: Missing,
+    names: bool,
+    may: BTreeMap<String, May>,
+    /// What the user chose last, if that was for the whole desktop.
+    whole: Option<Whole>,
+    /// The screens that Kaleo knows to be away.
+    looked: BTreeSet<String>,
+    /// The user has picked something that Kaleo hasn't seen yet.
+    unseen: bool,
+    told: Vec<String>,
+}
+
+impl Evening {
+    fn tell(&mut self, what: impl Into<String>) {
+        self.told.push(what.into());
+    }
+
+    fn is_scene_s(file: &str) -> bool {
+        SCENES.iter().any(|scene| Path::new(file).ends_with(scene))
+    }
+
+    fn put_back(&self) {
+        let back = self.bench.keeper().put_back();
+        assert!(back.is_ok(), "{}\n{back:?}", self.told.join("; "));
+    }
+
+    fn screens_changed(&self) {
+        let back = self.bench.keeper().screens_changed();
+        assert!(back.is_ok(), "{}\n{back:?}", self.told.join("; "));
+    }
+
+    /// The slideshow has a picture of its own on every screen by now.
+    fn has_turned(&mut self) {
+        let now = self.bench.now();
+        if now.slides.is_none() {
+            return;
+        }
+        for screen in &now.screens {
+            let one = self.may.get_mut(&screen.id).unwrap();
+            for files in [&mut one.these, &mut one.known] {
+                if !files.is_empty() {
+                    files.insert(screen.file.clone());
+                }
+            }
+        }
+        // One that is away may have any of its pictures, too.
+        for one in self.may.values_mut() {
+            for files in [&mut one.these, &mut one.known] {
+                if files.iter().any(|file| file.contains("slide")) {
+                    files.extend(now.screens.iter().map(|screen| screen.file.clone()));
+                }
             }
         }
     }
+
+    /// Kaleo has looked at Windows, and written it down if it has a journal.
+    fn has_looked(&mut self) {
+        self.unseen = false;
+        self.has_turned();
+        for one in self.may.values_mut() {
+            one.ended.clear();
+            one.looked.clone_from(&one.these);
+        }
+        self.looked.clear();
+        if self.bench.keeper().owes() {
+            let gone = self.bench.fake.gone.borrow();
+            self.looked.extend(gone.keys().cloned());
+        }
+    }
+
+    /// The user chose `file` on another screen, or on all: what the ones that
+    /// are away may have. Never what Kaleo wrote down before.
+    fn newer(&mut self, file: &str, whole: bool, picture: bool, runs: bool) {
+        // One of several that are connected is that one's alone.
+        let now = self.bench.now();
+        let whole = whole || now.screens.len() == 1;
+        let gone = self.bench.fake.gone.borrow();
+        // Closed, Kaleo counts the screens that it saw last. One that went
+        // since makes a pick for all look like less, and with one that is
+        // back a pick for one looks like more.
+        let went = picture && !runs && gone.keys().any(|id| !self.looked.contains(id));
+        let has_it = |one: &Screen| self.looked.contains(&one.id) || same(&one.file, file);
+        let looks_whole = !runs && now.screens.iter().all(has_it);
+        for (id, has) in gone.iter() {
+            let one = self.may.get_mut(id).unwrap();
+            if one.these.is_empty() {
+                continue;
+            }
+            if picture && self.unseen {
+                // Seen together with this one, the choice before it looks
+                // like one for single screens, too.
+                one.these.extend(one.ended.clone());
+            }
+            if whole {
+                // Of two that Kaleo sees at once it can't tell the newer.
+                if !self.unseen && !went {
+                    one.ended = std::mem::take(&mut one.these);
+                    one.known.clear();
+                }
+                one.these.insert(file.to_owned());
+                if !Self::is_scene_s(has) {
+                    one.these.insert(has.clone());
+                }
+            } else if looks_whole || !runs && self.missing == Missing::Copies {
+                // So does Windows' copy of it on a screen that comes back.
+                one.these.insert(file.to_owned());
+            }
+        }
+        // One that came back since Kaleo last looked is still away to it, and
+        // so is one that has a Scene's under Spotlight.
+        let journal = self.bench.keeper().journal().unwrap();
+        let waits = journal.is_some_and(|journal| journal.waits());
+        for screen in &now.screens {
+            let one = self.may.get_mut(&screen.id).unwrap();
+            let scene_s = waits && Self::is_scene_s(&screen.file);
+            let still = scene_s || self.looked.contains(&screen.id);
+            if one.these.is_empty() {
+                continue;
+            }
+            if still {
+                one.these.insert(file.to_owned());
+            }
+            if picture && self.unseen && self.looked.contains(&screen.id) {
+                one.these.extend(one.ended.clone());
+            }
+            if one.shared && self.looked.contains(&screen.id) {
+                // Back with Kaleo closed, and then picked for all: it looks
+                // like Windows' copy of the others'.
+                one.these.extend(one.known.clone());
+                one.these.extend(one.looked.clone());
+                if one.looked.is_empty() {
+                    one.these.clear();
+                }
+            }
+        }
+        drop(gone);
+        self.unseen = true;
+    }
+
+    /// Every screen that is there has what the user chose last.
+    fn check(&self, end: bool) {
+        let now = self.bench.now();
+        let told = self.told.join("; ");
+        match self.whole {
+            Some(Whole::Slides) => {
+                assert_eq!(now.slides, Some(self.bench.slides()), "{told}");
+                return;
+            }
+            Some(Whole::Spotlight) => {
+                assert!(now.spotlight, "{told}\nSpotlight is off");
+                return;
+            }
+            _ if now.spotlight => return,
+            _ => {}
+        }
+        // One went before the first Scene and Windows never named it, so
+        // Kaleo can't know of it. (By Windows' own documents it does.)
+        let lost = self.may.values().any(|one| one.these.is_empty());
+        let unheard = lost && self.missing == Missing::Follows && !self.names;
+        for screen in &now.screens {
+            let one = &self.may[&screen.id];
+            let scene_s = Self::is_scene_s(&screen.file);
+            // Windows has no colour for one screen alone: another's picture
+            // is on it then.
+            let colour = one.these.contains("") && (!scene_s || unheard);
+            assert!(
+                !scene_s || !end || unheard && (one.these.is_empty() || colour),
+                "{told}\n{} kept a Scene's",
+                screen.id
+            );
+            assert!(
+                one.these.is_empty() || colour || one.these.contains(&screen.file),
+                "{told}\n{} has {:?}, not one of {:?}",
+                screen.id,
+                screen.file,
+                one.these
+            );
+        }
+    }
+}
+
+/// Evenings by dice: Scenes, Alt+0, quits, crashes after any change, three
+/// screens that go and come back, and what the user picks: a picture on one
+/// screen, a slideshow, Spotlight or a colour. In the end everything is
+/// plugged in and Kaleo starts once more.
+#[test]
+fn no_evening_loses_what_the_user_chose() {
+    let evenings = std::env::var("KALEO_EVENINGS").map_or(60, |many| many.parse().unwrap());
+    // The six ways side by side.
+    std::thread::scope(|scope| {
+        for (at, missing) in MISSING.into_iter().enumerate() {
+            for names in [false, true] {
+                let way = at as u64 * 2 + u64::from(names);
+                scope.spawn(move || {
+                    for seed in 0..evenings {
+                        let dice = (seed * 6 + way).wrapping_mul(2_654_435_761);
+                        evening(missing, names, dice);
+                    }
+                });
+            }
+        }
+    });
 }
 
 #[expect(clippy::too_many_lines, reason = "one evening, told in order")]
@@ -885,161 +1317,212 @@ fn evening(missing: Missing, names: bool, seed: u64) {
         dice ^= dice << 17;
         (dice >> 20) % sides
     };
-    let mut may: BTreeMap<String, May> = [("1", "a"), ("2", "b"), ("3", "c")]
-        .into_iter()
-        .map(|(id, file)| {
-            let these = BTreeSet::from([bench.path(file)]);
-            let (known, picked) = (these.clone(), false);
-            let may = May {
-                these,
-                known,
-                picked,
-            };
-            (id.to_owned(), may)
-        })
-        .collect();
-    let mut told = vec![format!("{missing:?} named {names} seed {seed}:")];
+    let mut may = BTreeMap::new();
+    for (id, file) in [("1", "a"), ("2", "b"), ("3", "c")] {
+        let mut one = May::default();
+        one.these.insert(bench.path(file));
+        one.known.clone_from(&one.these);
+        may.insert(id.to_owned(), one);
+    }
+    let mut night = Evening {
+        bench,
+        missing,
+        names,
+        may,
+        whole: None,
+        looked: BTreeSet::new(),
+        unseen: false,
+        told: vec![format!("{missing:?} named {names} seed {seed}:")],
+    };
+    if roll(4) == 0 {
+        choose(&mut night, Whole::Slides, "slide", true);
+    }
     // Kaleo runs, and a Scene has the wallpaper.
     let (mut runs, mut scene) = (true, false);
-    let steps = 4 + roll(12);
+    let steps = 4 + roll(14);
     for step in 0..steps {
         let id = (1 + roll(3)).to_string();
-        let here = bench.now().has(&id);
-        match roll(9) {
+        let here = night.bench.now().has(&id);
+        let kind = roll(12);
+        // Ended in the middle of a change, Kaleo knows of no pick until the
+        // watchdog was there.
+        if (kind == 5 && here || kind > 8) && night.bench.fake.left.get() < 90 {
+            night.bench.fake.left.set(u32::MAX);
+            night.put_back();
+            night.has_looked();
+        }
+        match kind {
             0..=2 if runs => {
-                let name = ["focus", "game", "night"][usize::try_from(roll(3)).unwrap()];
+                let name = SCENES[usize::try_from(roll(3)).unwrap()];
                 if roll(4) == 0 {
                     let at = u32::try_from(roll(4)).unwrap();
-                    bench.fake.left.set(at);
+                    night.bench.fake.left.set(at);
                     runs = false;
-                    told.push(format!("{name} ended after {at}"));
+                    night.tell(format!("{name} ended after {at}"));
                 } else {
-                    told.push(name.to_owned());
+                    night.tell(name);
                 }
-                let there = bench.now();
-                for (_, one) in may.iter_mut().filter(|(id, _)| !scene || there.has(id)) {
+                let there = night.bench.now();
+                for (_, one) in night
+                    .may
+                    .iter_mut()
+                    .filter(|(id, _)| !scene || there.has(id))
+                {
                     one.known.clone_from(&one.these);
                 }
-                let _ = bench.keeper().scene(&bench.file(name), true);
+                // As the user was told: its last picture comes back.
+                if night.whole == Some(Whole::Spotlight) {
+                    night.whole = None;
+                }
+                let file = night.bench.file(name);
+                let _ = night.bench.keeper().scene(&file, true);
+                night.has_looked();
             }
             3 if runs => {
                 let at = if roll(3) == 0 { roll(4) } else { 99 };
-                bench.fake.left.set(u32::try_from(at).unwrap());
-                let _ = bench.keeper().put_back();
+                night.bench.fake.left.set(u32::try_from(at).unwrap());
+                let _ = night.bench.keeper().put_back();
+                night.has_looked();
                 runs = at == 99;
-                told.push(format!("Alt+0 ended after {at}"));
+                night.tell(format!("Alt+0 ended after {at}"));
             }
             4 => {
-                told.push("starts again".into());
-                bench.fake.left.set(u32::MAX);
-                bench.keeper().put_back().unwrap();
+                night.tell("starts again");
+                night.bench.fake.left.set(u32::MAX);
+                night.put_back();
+                night.has_looked();
                 runs = true;
             }
             5 if here => {
-                // Ended in the middle of a change, Kaleo knows of no pick
-                // until the watchdog was there.
-                if bench.fake.left.get() < 90 {
-                    bench.fake.left.set(u32::MAX);
-                    bench.keeper().put_back().unwrap();
-                }
                 let name = format!("own{step}");
-                fs::write(bench.file(&name), "x").unwrap();
-                bench.windows(&id, &name);
-                told.push(format!("{name} on {id}"));
-                let one = may.get_mut(&id).unwrap();
-                // Kaleo may have seen the pick before this one.
-                if !one.known.is_empty() {
-                    one.known.append(&mut one.these);
+                fs::write(night.bench.file(&name), "x").unwrap();
+                let every = roll(3) == 0;
+                let on: Vec<String> = if every {
+                    let now = night.bench.now();
+                    now.screens.iter().map(|one| one.id.clone()).collect()
+                } else {
+                    vec![id.clone()]
+                };
+                night.tell(format!("{name} on {}", on.join(" and ")));
+                let file = night.bench.path(&name);
+                for id in &on {
+                    night.bench.windows(id, &name);
+                    let one = night.may.get_mut(id).unwrap();
+                    one.picks(file.clone());
+                    one.shared = on.len() > 1;
                 }
-                one.these = BTreeSet::from([bench.path(&name)]);
-                one.picked = true;
-                // With Kaleo closed, Windows' copy of it on a screen that
-                // comes back looks like a pick for both: it stays.
-                if !runs && missing == Missing::Copies {
-                    let there = bench.now();
-                    for (_, one) in may.iter_mut().filter(|(id, _)| !there.has(id)) {
-                        if !one.these.is_empty() {
-                            one.these.insert(bench.path(&name));
-                        }
-                    }
-                }
+                night.newer(&file, every, true, runs);
+                night.whole = None;
             }
-            6 | 7 if here && bench.now().screens.len() > 1 => {
-                told.push(format!("{id} goes"));
-                let owed = bench.keeper().owes();
-                bench.unplug(&id);
-                let one = may.get_mut(&id).unwrap();
-                if missing != Missing::Keeps {
-                    if !owed || !scene {
-                        // Windows' own doing, with nothing of Kaleo's up.
-                        one.these.clear();
-                    } else if one.picked && !(names && runs) {
-                        // Windows forgets it, and nobody has told Kaleo.
-                        if one.known.is_empty() {
-                            one.these.clear();
-                        }
-                        one.these.extend(one.known.clone());
+            6 | 7 if here && night.bench.now().screens.len() > 1 => {
+                night.tell(format!("{id} goes"));
+                let owed = night.bench.keeper().owes();
+                night.bench.unplug(&id);
+                // It took a choice with it that Kaleo hasn't seen and
+                // Windows doesn't name.
+                if night.unseen && !names {
+                    for one in night.may.values_mut().filter(|one| !one.these.is_empty()) {
+                        one.these.extend(one.ended.clone());
                     }
+                }
+                let one = night.may.get_mut(&id).unwrap();
+                // A slideshow that is on again is on this screen, too.
+                let shared = one.shared || one.known.iter().any(|file| file.contains("slide"));
+                if missing != Missing::Keeps && (!owed || !scene) {
+                    // Windows' own doing, with nothing of Kaleo's up.
+                    one.these.clear();
+                } else if (missing != Missing::Keeps || shared && owed)
+                    && one.picked
+                    && !(names && runs)
+                {
+                    // Windows forgets it, and nobody has told Kaleo.
+                    if one.known.is_empty() {
+                        one.these.clear();
+                    }
+                    one.these.extend(one.known.clone());
                 }
                 if runs {
-                    bench.keeper().screens_changed().unwrap();
+                    night.screens_changed();
+                    night.has_looked();
                 }
             }
             6..=8 if !here => {
-                told.push(format!("{id} is back"));
-                bench.plug(&id);
+                night.tell(format!("{id} is back"));
+                night.bench.plug(&id);
+                night.has_turned();
+                // With Kaleo closed, nobody knows that this one was away.
+                // Windows' copy on it looks like a pick, and hides one.
+                if !runs && missing == Missing::Copies {
+                    let now = night.bench.now();
+                    let copy = file_of(&now.screens, &id).unwrap();
+                    let away = night.may.iter_mut().filter(|(id, one)| {
+                        !one.these.is_empty() && (!now.has(id) || night.looked.contains(*id))
+                    });
+                    for (_, one) in away {
+                        one.these.insert(copy.to_owned());
+                        one.these.extend(one.ended.clone());
+                    }
+                }
                 if runs {
-                    bench.keeper().screens_changed().unwrap();
+                    night.screens_changed();
+                    night.has_looked();
                 }
             }
+            9 => choose(&mut night, Whole::Slides, "slide", runs),
+            10 => choose(&mut night, Whole::Spotlight, "spot", runs),
+            11 => choose(&mut night, Whole::Colour, "", runs),
             _ => {}
         }
-        let journal = bench.keeper().journal().unwrap();
+        let journal = night.bench.keeper().journal().unwrap();
         let on = journal.is_some_and(|journal| !journal.waits());
         if scene && !on {
             // It went: the screens that are there have their own by now.
-            for screen in bench.now().screens {
-                let these = &may[&screen.id].these;
-                let own = these.is_empty() || these.contains(&screen.file);
-                assert!(own, "{}\n{screen:?} so soon", told.join("; "));
-            }
+            night.tell("the Scene's is gone");
+            night.check(false);
         }
         scene = on;
-        if bench.fake.left.get() < 100 && runs {
-            bench.fake.left.set(u32::MAX);
+        if night.bench.fake.left.get() < 100 && runs {
+            night.bench.fake.left.set(u32::MAX);
         }
     }
-    bench.fake.left.set(u32::MAX);
-    bench.keeper().put_back().unwrap();
+    night.bench.fake.left.set(u32::MAX);
+    night.put_back();
+    night.has_turned();
     for id in ["1", "2", "3"] {
-        if !bench.now().has(id) {
-            told.push(format!("{id} is back"));
-            bench.plug(id);
-            bench.keeper().screens_changed().unwrap();
+        if !night.bench.now().has(id) {
+            night.tell(format!("{id} is back"));
+            night.bench.plug(id);
+            night.has_turned();
+            night.screens_changed();
         }
     }
-    bench.keeper().put_back().unwrap();
-    let told = told.join("; ");
-    assert!(!bench.keeper().owes(), "{told}");
-    for screen in bench.now().screens {
-        let one = &may[&screen.id];
-        let name = Path::new(&screen.file).file_name().unwrap();
-        // It went before the first Scene and Windows never named it, so
-        // Kaleo can't know of it. (By Windows' own documents it does.)
-        let unheard = one.these.is_empty() && missing == Missing::Follows && !names;
-        assert!(
-            unheard
-                || !["focus", "game", "night"]
-                    .iter()
-                    .any(|scene| name == *scene),
-            "{told}\n{} kept a Scene's",
-            screen.id
-        );
-        assert!(
-            one.these.is_empty() || one.these.contains(&screen.file),
-            "{told}\n{} has {name:?}, not one of {:?}",
-            screen.id,
-            one.these
-        );
+    night.put_back();
+    night.has_turned();
+    night.check(true);
+    let under = night.bench.now().spotlight;
+    let told = night.told.join("; ");
+    assert!(under || !night.bench.keeper().owes(), "{told}\nstill owed");
+}
+
+/// The user turns it on in Windows.
+fn choose(night: &mut Evening, what: Whole, name: &str, runs: bool) {
+    night.tell(format!("{what:?}"));
+    night.bench.everywhere(what);
+    let mut file = String::new();
+    if !name.is_empty() {
+        // Another picture of it each time.
+        let name = format!("{name}{}", night.told.len());
+        fs::write(night.bench.file(&name), "x").unwrap();
+        file = night.bench.path(&name);
+        for one in &mut night.bench.fake.now.borrow_mut().screens {
+            one.file.clone_from(&file);
+        }
     }
+    for screen in night.bench.now().screens {
+        let one = night.may.get_mut(&screen.id).unwrap();
+        one.picks(file.clone());
+        one.shared = true;
+    }
+    night.newer(&file, true, false, runs);
+    night.whole = Some(what).filter(|what| *what != Whole::Colour);
 }

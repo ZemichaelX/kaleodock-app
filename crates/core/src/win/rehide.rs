@@ -2,7 +2,8 @@
 //! (Start menu, resume, display changes); a WinEvent hook tells us the moment
 //! it does, so there is no polling. If it keeps coming back (another
 //! taskbar tool fighting us), it is left visible for 30 s, then hidden
-//! again.
+//! again. Where the dock can't show other apps' tray icons (Windows 10),
+//! the dock may hold the taskbar up for a moment ([`hold`]).
 
 use std::cell::Cell;
 use std::time::Instant;
@@ -10,8 +11,10 @@ use std::time::Instant;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_OBJECT_SHOW, GetWindowThreadProcessId, IsWindowVisible, KillTimer, OBJID_WINDOW, SW_HIDE,
-    SetTimer, ShowWindowAsync, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    EVENT_OBJECT_SHOW, GetWindowThreadProcessId, HWND_TOPMOST, IsWindowVisible, KillTimer,
+    OBJID_WINDOW, SW_HIDE, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_SHOWWINDOW, SetTimer, SetWindowPos, ShowWindowAsync, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS,
 };
 
 use crate::taskbar::{Reshown, ShowRate};
@@ -22,6 +25,8 @@ struct Target {
     rate: ShowRate,
     /// Paused after a fight: the timer that ends the pause.
     pause: Option<usize>,
+    /// Held up by the dock ([`hold`]): its shows are ours, not a fight.
+    held: bool,
 }
 
 thread_local! {
@@ -56,6 +61,7 @@ impl RehideHook {
             taskbar,
             rate,
             pause: None,
+            held: false,
         }));
         // SAFETY: `on_show` matches WINEVENTPROC and lives for the program;
         // out-of-context hooks need no DLL.
@@ -101,6 +107,54 @@ pub fn settling() {
     }
 }
 
+/// Holds the taskbar up (`shown`) or lets it go: up, Windows' taskbar
+/// shows without taking the keyboard and stays; let go, it is hidden
+/// again at once. For the dock's tile where other apps' tray icons can't
+/// be shown in the dock (Windows 10). A hold is never kept past the dock:
+/// every way out gives the taskbar back anyway. UI thread only, like the
+/// hook. False when no taskbar is being kept hidden.
+pub fn hold(shown: bool) -> bool {
+    let Some(mut target) = TARGET.get() else {
+        return false;
+    };
+    if target.held == shown {
+        return true;
+    }
+    target.held = shown;
+    if !shown {
+        // Explorer may show it again as it settles: that is not a fight.
+        target.rate.settle(Instant::now());
+    }
+    TARGET.set(Some(target));
+    if shown {
+        // In front of the dock, which sits where it is, without the
+        // keyboard. Posted, so a slow Explorer never holds this thread.
+        // SAFETY: plain window call on the taskbar's handle; a stale one
+        // just fails.
+        let _ = unsafe {
+            SetWindowPos(
+                target.taskbar,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_ASYNCWINDOWPOS,
+            )
+        };
+    } else {
+        // SAFETY: posts a hide to the taskbar window; any handle is accepted.
+        let _ = unsafe { ShowWindowAsync(target.taskbar, SW_HIDE) };
+    }
+    true
+}
+
+/// The taskbar the hook keeps hidden, while it does.
+#[must_use]
+pub fn taskbar() -> Option<HWND> {
+    TARGET.get().map(|target| target.taskbar)
+}
+
 /// Stops a pause's timer, if one runs.
 fn end_pause() {
     if let Some(mut target) = TARGET.get()
@@ -127,7 +181,7 @@ unsafe extern "system" fn on_show(
     let Some(mut target) = TARGET.get() else {
         return;
     };
-    if target.taskbar != hwnd || target.pause.is_some() {
+    if target.taskbar != hwnd || target.pause.is_some() || target.held {
         return;
     }
     if target.rate.shown(Instant::now()) == Reshown::Pause {

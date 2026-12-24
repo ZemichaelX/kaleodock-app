@@ -52,7 +52,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
       <div className="kl" data-size={size}>
         <Ticks
           key={list ? "read" : "reading"}
-          icon="grid"
+          icon="apps"
           title="Choose apps"
           find="Find an app"
           empty="Reading your apps"
@@ -90,7 +90,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
   if (size !== "L") {
     return (
       <div className="kl" data-size={size}>
-        <Head icon="grid" title={title}>
+        <Head icon="apps" title={title}>
           <ChipButton icon="add" label="Choose apps" onClick={choose} />
         </Head>
         {grid}
@@ -99,7 +99,7 @@ export function LauncherWidget({ id, size, core, apps: fixed, launch: fixedLaunc
   }
   return (
     <div className="kl kl-launcher-l" data-size="L">
-      <Head icon="grid" title={title} />
+      <Head icon="apps" title={title} />
       <Finder
         core={core}
         room="all"

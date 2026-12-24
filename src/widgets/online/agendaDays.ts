@@ -3,6 +3,8 @@ import { localesOf } from "../../tray/clock";
 import { CLOSE, daysApart, isOver } from "../agenda";
 import type { AgendaEvent } from "../agenda";
 import { apart } from "../apart";
+import { letters } from "../local/figure";
+import { dates } from "../../zone/dates";
 
 /** A call can be joined from this long before it starts. */
 const EARLY = 15 * 60_000;
@@ -146,18 +148,18 @@ export interface DayWords {
 export function dayWords(locale: string): DayWords {
   const locales = localesOf(locale);
   const make = (options: Intl.DateTimeFormatOptions) => {
-    const format = new Intl.DateTimeFormat(locales, options);
+    const format = dates(locales, options);
     return (at: number) => format.format(at);
   };
   const weekday = make({ weekday: "long" });
   const short = make({ weekday: "short" });
   // The number alone, not "22日", and in the region's own calendar: Persian's 1 Dey is 22 December.
-  const dayOf = new Intl.DateTimeFormat(locales, { day: "numeric" });
+  const dayOf = dates(locales, { day: "numeric" });
   const number = (at: number) => dayOf.formatToParts(at).find((part) => part.type === "day")?.value ?? dayOf.format(at);
   const month = make({ month: "long" });
   const narrow = make({ weekday: "narrow" });
-  const letters = new Intl.Segmenter(locales, { granularity: "grapheme" });
-  const lettersOf = (name: string) => Array.from(letters.segment(name), (part) => part.segment);
+  const segments = new Intl.Segmenter(locales, { granularity: "grapheme" });
+  const lettersOf = (name: string) => Array.from(segments.segment(name), (part) => part.segment);
   const week = [0, 1, 2, 3, 4, 5, 6].map((day) => short(day * 24 * 60 * 60_000));
   // Arabic, Persian or Vietnamese have no name as short as "Tue".
   const isLong = week.some((name) => lettersOf(name).length > 4);
@@ -166,7 +168,7 @@ export function dayWords(locale: string): DayWords {
     // Windows has no letters for some languages, Urdu for one, and gives English ones.
     return LATIN.test(one) && !LATIN.test(name) ? (lettersOf(name)[0] ?? name) : one;
   };
-  const both = new Intl.DateTimeFormat(locales, { day: "numeric", month: "short" });
+  const both = dates(locales, { day: "numeric", month: "short" });
   const parts = both.formatToParts(0).map((part) => part.type);
   const dayFirst = parts.indexOf("day") < parts.indexOf("month");
   return {
@@ -197,10 +199,10 @@ export function whenWord(
   return event.allDay || event.startMs < day ? `${name}, all day` : `${name}, ${time(new Date(event.startMs))}`;
 }
 
-/** "Now, until 22:00", "22:15 to 23:00", "All day". */
+/** "Now, until 22:00", "Until 11:00 ከሰዓት" where that is long, "22:15 to 23:00", "All day". */
 export function todayLine(event: AgendaEvent, now: number, time: (date: Date) => string): string {
   if (event.allDay) return "All day";
   const end = time(new Date(event.endMs));
-  if (isOn(event, now)) return event.endMs > event.startMs ? `Now, until ${end}` : "Now";
+  if (isOn(event, now)) return event.endMs <= event.startMs ? "Now" : letters(end) > 8 ? `Until ${end}` : `Now, until ${end}`;
   return event.endMs > event.startMs ? `${time(new Date(event.startMs))} to ${end}` : time(new Date(event.startMs));
 }

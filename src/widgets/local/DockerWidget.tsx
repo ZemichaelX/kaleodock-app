@@ -2,12 +2,13 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Container, Docker, LocalCore } from "./core";
 import { busiest, cpuText, imageText, nameOf, portsText, projectOf, useDocker } from "./docker";
 import { sizeText } from "./files";
+import { OpenApp } from "./OpenAppButton";
 import { Bar, Chip, Head } from "./parts";
 
 interface DockerWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "readDocker">;
+  core: Pick<LocalCore, "readDocker" | "apps">;
   /** For tests and the design shots. */
   docker?: Docker;
 }
@@ -23,7 +24,7 @@ function Row({ one, all, memory }: { one: Container; all: readonly Container[]; 
       <span className="kl-container-dot" data-on={one.running ? "" : undefined} />
       <span className="kl-container-name">
         <span className="kl-container-top">
-          <span className="kd-w-title kl-cut">{name}</span>
+          <span className={`kd-w-title kl-cut${one.running ? "" : " kl-quiet"}`}>{name}</span>
           {ports === "" ? null : <span className="kd-w-caption kl-cut">{ports}</span>}
         </span>
         <span className="kd-w-caption kl-cut">{imageText(one.image)}</span>
@@ -33,7 +34,7 @@ function Row({ one, all, memory }: { one: Container; all: readonly Container[]; 
           <span className="kl-container-bar">
             <Bar share={(one.cpu ?? 0) / 100} />
           </span>
-          <span className="kd-w-label kl-digits kl-container-cpu">{cpuText(one.cpu)}</span>
+          <span className="kd-w-label kl-ink kl-digits kl-container-cpu">{cpuText(one.cpu)}</span>
           {memory === undefined ? null : <span className="kd-w-label kl-digits kl-container-memory">{memory}</span>}
         </>
       ) : (
@@ -57,9 +58,16 @@ export function DockerWidget({ size, calendar, core, docker: fixed }: DockerWidg
       <div className="kl" data-size={size}>
         <Head icon="package" title={size === "S" ? "Docker" : "Docker containers"} />
         {docker ? (
-          <span className="kd-w-label kl-say">
-            {all ? "No containers yet." : size === "S" ? "Docker isn't running." : "Docker isn't running. Start it to see its containers here."}
-          </span>
+          <>
+            <span className="kd-w-label kl-say">
+              {all ? "No containers yet." : size === "S" ? "Docker isn’t running." : "Docker isn’t running. Start it to see its containers here."}
+            </span>
+            {all ? null : (
+              <span className="kl-foot">
+                <OpenApp core={core.apps} wanted="docker" />
+              </span>
+            )}
+          </>
         ) : null}
       </div>
     );
@@ -91,7 +99,7 @@ export function DockerWidget({ size, calendar, core, docker: fixed }: DockerWidg
   if (size === "M") {
     return (
       <div className="kl" data-size="M">
-        <ul className="kl-containers" data-few={all.length < 3 ? "" : undefined} aria-label="The busiest containers">
+        <ul className="kl-containers" aria-label="The busiest containers">
           {busiest(all, 3).map((one) => (
             <Row key={one.id} one={one} all={all} />
           ))}

@@ -163,6 +163,28 @@ $form.FormBorderStyle = 'None'
 $form.ShowInTaskbar = $false
 $form.StartPosition = 'Manual'
 $form.Bounds = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+# A live scale change must not move it. Windows Forms follows the change
+# and makes the form larger: at 125% it became 0,0-1049,793 on a 1024 x 768
+# screen, over the dock and past the screen's edges. Windows takes a
+# borderless window that covers the screen for a full-screen app, so the
+# dock stepped aside for it, as it does for a game, and the right-click
+# meant for a dock tile landed here: no menu (KD-136, CI run 51506665877).
+# The screen has as many pixels as before, so the place it had is still
+# the work area.
+$form.Add_DpiChanged({ param($source, $change) $change.Cancel = $true })
+# That alone did not hold it: the event only comes to a process that
+# follows each monitor's scale, and PowerShell is not one. In group 7's
+# run (51529172648, the glitch watcher) it still grew to 0,0-1049,793 and
+# the right-click for a dock tile's menu landed on it again. So the form
+# no longer scales itself with the font, and whatever moves or resizes it
+# is undone at once.
+$form.AutoScaleMode = 'None'
+$place = $form.Bounds
+$hold = {
+    if (-not $form.Bounds.Equals($place)) { $form.Bounds = $place }
+}.GetNewClosure()
+$form.Add_SizeChanged($hold)
+$form.Add_LocationChanged($hold)
 $form.BackColor = [Drawing.ColorTranslator]::FromHtml($Color)
 if ($SplitX -ge 0 -and $Right) {
     $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($Right))

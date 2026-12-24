@@ -168,7 +168,7 @@ describe("Build status", () => {
     expect(screen.getByRole("status").textContent).toBe("No builds on feat/search yet.");
     cleanup();
     await show(size, fake(reading<Checks>(null, "offline")));
-    expect(screen.getByRole("status").textContent).toBe("GitHub not reached. Trying again soon.");
+    expect(screen.getByRole("status").textContent).toBe("Can’t reach GitHub. Trying again soon.");
     cleanup();
     await show(size, fake(reading<Checks>(null, "limited")));
     expect(screen.getByRole("status").textContent).toContain("slow down");
@@ -191,7 +191,7 @@ describe("Build status", () => {
     save(ID, repo);
     for (const size of SIZES) {
       await show(size, fake(reading(passing, "offline", NOW - 2 * 3_600_000)));
-      expect(screen.getByText("Offline, 2 h old")).toBeTruthy();
+      expect(screen.getByText("No answer, 2 h old")).toBeTruthy();
       cleanup();
     }
   });

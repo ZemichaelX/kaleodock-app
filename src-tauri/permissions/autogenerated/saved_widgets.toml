@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-saved-widgets"
+description = "Enables the saved_widgets command without any pre-configured scope."
+commands.allow = ["saved_widgets"]
+
+[[permission]]
+identifier = "deny-saved-widgets"
+description = "Denies the saved_widgets command without any pre-configured scope."
+commands.deny = ["saved_widgets"]

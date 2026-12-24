@@ -87,6 +87,14 @@ describe("speeds", () => {
     expect(up).toBe("");
   });
 
+  it("carry the line to the minute's edge from the reading just before it", () => {
+    const at = (seconds: number, down: number) => ({ at: NOW - seconds * 1000, down, up: 0 });
+    // Halfway between 61 s and 59 s ago, halfway between their figures.
+    expect(traced([at(61, 4_000_000), at(59, 8_000_000), at(0, 10_000_000)], 72, false).down).toMatch(/^M0\.00,30\.00L1\.67,/);
+    // After a pause the line begins where the readings do.
+    expect(traced([at(300, 4_000_000), at(30, 8_000_000), at(0, 10_000_000)], 72, false).down).toMatch(/^M50\.00,/);
+  });
+
   it("leave a quiet line quiet", () => {
     expect(traced([{ at: NOW, down: 10_000, up: 0 }], 72, false).down).toBe("M100.00,71.30");
     expect(traced([], 72, true).down).toBe("");
@@ -232,6 +240,30 @@ describe("Bluetooth", () => {
     expect(connectedWords([BUDS, KEYS])).toBe("Headphones and keyboard");
     expect(connectedWords([device(1, "a", "mouse"), device(2, "b", "mouse")])).toBe("2 mice");
     expect(connectedWords([BUDS, KEYS, device(4, "m", "mouse"), device(5, "c", "controller")])).toBe("Headphones and 3 more");
+    // Two of the first kind are both named: they aren't among the others too.
+    expect(connectedWords([BUDS, device(6, "Old buds", "headphones"), KEYS, device(4, "m", "mouse")])).toBe("2 headphones and 2 more");
+  });
+
+  it("says how many there are when M has no room for them all", () => {
+    show("M", of(BUDS, KEYS, SPEAKER));
+    expect(text()).not.toContain("devices");
+    cleanup();
+    show("M", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse")));
+    expect(text()).toContain("Bluetooth, 4 devices");
+  });
+
+  it("says how many there are when L shows four of them", () => {
+    show("L", of(BUDS, KEYS, SPEAKER));
+    expect(text()).not.toContain("devices");
+    expect(text()).toContain("last connected on");
+    cleanup();
+    // The fourth stands where that line was.
+    show("L", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse")));
+    expect(text()).not.toContain("devices");
+    expect(text()).not.toContain("last connected on");
+    cleanup();
+    show("L", of(BUDS, KEYS, SPEAKER, device(4, "Mouse", "mouse"), device(5, "Pad", "controller")));
+    expect(text()).toContain("Bluetooth, 5 devices");
   });
 
   it("shows the lowest battery of what is connected", () => {
@@ -340,6 +372,16 @@ describe("Controller battery", () => {
     expect(text()).toContain("About 9h left");
   });
 
+  it("keeps a long word and the last minutes clear of the small ring", () => {
+    const { container } = render(<ControllerWidget size="M" core={coreWith()} devices={{ devices: [], pads: [0] }} />);
+    expect(container.querySelector(".kl-ring-value")?.textContent).toBe("Empty");
+    expect(container.querySelector(".kl-ring-value")?.hasAttribute("data-long")).toBe(true);
+    cleanup();
+    render(<ControllerWidget size="M" core={coreWith()} devices={of({ ...PAD, battery: 12, minutes: 40 })} />);
+    expect(text()).toContain("40 min");
+    expect(text()).not.toContain("about 40 min");
+  });
+
   it("warns about the one that is low", () => {
     render(<ControllerWidget size="L" core={coreWith()} devices={of(PAD, device(10, "Racing wheel", "controller", { battery: 20 }))} />);
     expect(text()).toContain("2 connected");
@@ -368,7 +410,7 @@ describe("the dock tiles", () => {
     openSettings: vi.fn(),
   });
   const frame = ({ label, onPress, children }: { label: string; onPress?: () => void; children: ReactNode }) => (
-    <button type="button" aria-label={label} onClick={onPress}>
+    <button type="button" aria-label={label} disabled={!onPress} onClick={onPress}>
       {children}
     </button>
   );
@@ -383,5 +425,14 @@ describe("the dock tiles", () => {
     render(<LocalTile kind={kind} id={1} calendar={calendar} core={core} frame={frame} />);
     await pass();
     expect(screen.getByRole("button", { name: label }).textContent).toBe(shown);
+  });
+
+  it("say it when the PC has no Bluetooth, not that it is off", async () => {
+    const none = { ...core, readRadios: () => Promise.resolve({ ...ON, bluetooth: null }) };
+    render(<LocalTile kind="bluetooth" id={1} calendar={calendar} core={none} frame={frame} />);
+    await pass();
+    expect(screen.getByText("No Bluetooth")).toBeTruthy();
+    // There is nothing to open for it.
+    expect(screen.getByRole("button").hasAttribute("disabled")).toBe(true);
   });
 });

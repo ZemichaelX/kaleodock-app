@@ -2,11 +2,12 @@ import type { WidgetSize } from "../../ipc/bindings";
 import type { Devices, LocalCore } from "./core";
 import type { Pad } from "./devices";
 import { leftWords, padsOf, useDevices } from "./devices";
+import { useRadios } from "./network";
 import { Bar, Chip, Head, Hero, Ring, TextButton } from "./parts";
 
 interface ControllerWidgetProps {
   size: WidgetSize;
-  core: Pick<LocalCore, "readDevices" | "openSettings">;
+  core: Pick<LocalCore, "readDevices" | "readRadios" | "openSettings">;
   /** For tests and the design shots. */
   devices?: Devices;
 }
@@ -21,10 +22,10 @@ function sayOf({ by, share, low, minutes }: Pad): string {
 function PadRing({ pad, px, stroke }: { pad: Pad; px: number; stroke: number }) {
   return (
     <Ring px={px} stroke={stroke} share={pad.share ?? 0}>
-      <span className="kl-ring-value" data-big={px > 100 ? "" : undefined}>
+      <span className="kl-ring-value" data-big={px > 100 ? "" : undefined} data-long={px < 100 && pad.figure.length > 4 ? "" : undefined}>
         {pad.figure}
       </span>
-      {pad.minutes === null ? null : <span className="kd-w-caption">{`about ${leftWords(pad.minutes)}`}</span>}
+      {pad.minutes === null ? null : <span className="kd-w-caption">{px < 100 && pad.minutes < 60 ? leftWords(pad.minutes) : `about ${leftWords(pad.minutes)}`}</span>}
     </Ring>
   );
 }
@@ -38,6 +39,8 @@ export function ControllerWidget({ size, core, devices: fixed }: ControllerWidge
   const read = useDevices(core, fixed);
   const pads = read ? padsOf(read) : [];
   const main = pads[0];
+  // An Xbox one has a wireless adapter of its own, so it works without Bluetooth: only the button goes.
+  const [radios] = useRadios(main || fixed ? {} : core, undefined);
 
   if (!main) {
     return (
@@ -45,16 +48,18 @@ export function ControllerWidget({ size, core, devices: fixed }: ControllerWidge
         <Head icon="gamepad" title="Controller" />
         {read ? (
           <>
-            <span className="kd-w-label kl-say">{size === "S" ? "Turn a controller on to see its battery." : "Turn on a wireless controller to see its battery."}</span>
-            <span className="kl-foot">
-              <TextButton
-                onClick={() => {
-                  core.openSettings?.("bluetooth");
-                }}
-              >
-                Bluetooth
-              </TextButton>
-            </span>
+            <span className="kd-w-label kl-say">{size === "S" ? "Turn on a wireless controller." : "Turn on a wireless controller to see its battery."}</span>
+            {radios?.bluetooth === null ? null : (
+              <span className="kl-foot">
+                <TextButton
+                  onClick={() => {
+                    core.openSettings?.("bluetooth");
+                  }}
+                >
+                  Bluetooth
+                </TextButton>
+              </span>
+            )}
           </>
         ) : null}
       </div>

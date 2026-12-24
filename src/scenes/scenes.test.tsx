@@ -8,7 +8,6 @@ import { followScene } from "./follow";
 import { ScenesPage } from "./ScenesPage";
 import type { WallpapersView } from "../wallpapers/core";
 import { sampleWallpapers } from "../wallpapers/sample";
-import { spoken } from "./WhenRows";
 
 const order: SceneName[] = ["focus", "game", "stream", "chill", "night", "code", "create"];
 const desktop: ScenesView = {
@@ -44,14 +43,16 @@ function fakeCore(view: ScenesView) {
   return { core, heard };
 }
 
-async function open(view = desktop, asks: WallpapersView["asks"] = null) {
+const here = { locale: "en-GB", hour12: false };
+
+async function open(view = desktop, asks: WallpapersView["asks"] = null, region = here) {
   const wallpapers = {
     read: () => Promise.resolve({ ...sampleWallpapers, asks }),
     listen: () => Promise.resolve(() => undefined),
     change: vi.fn(),
   };
   const fake = { ...fakeCore(view), wallpapers };
-  render(<ScenesPage core={fake.core} wallpapers={wallpapers} dark={false} />);
+  render(<ScenesPage core={fake.core} wallpapers={wallpapers} dark={false} region={region} />);
   await act(async () => {
     await Promise.resolve();
   });
@@ -132,9 +133,9 @@ describe("Settings > Scenes", () => {
 
   it("sets Do Not Disturb for one Scene in its options", async () => {
     const { core } = await open();
-    expect(screen.queryByRole("switch", { name: "Do Not Disturb" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Do not disturb" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Night options" }));
-    const quiet = screen.getByRole("switch", { name: "Do Not Disturb" });
+    const quiet = screen.getByRole("switch", { name: "Do not disturb" });
     expect(quiet.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(quiet);
     expect(core.setQuiet).toHaveBeenCalledWith("night", false);
@@ -178,6 +179,17 @@ describe("Settings > Scenes", () => {
     expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "App" }).value).toBe("path:old");
   });
 
+  // KD-173: Windows' regional format, not the language of the page.
+  it.each([
+    ["en-US", true, "10:00 PM", "7:00 AM"],
+    ["en-US", false, "22:00", "07:00"],
+    ["de-DE", false, "22:00", "07:00"],
+    ["da-DK", false, "22.00", "07.00"],
+  ])("writes a Scene's times as the clock tile does in %s (12 hours: %s)", async (locale, hour12, from, to) => {
+    await open(withWhen("night", { kind: "time", from: 1320, to: 420 }), null, { locale, hour12 });
+    expect(row("Night").textContent.replace(/\s/g, " ")).toContain(`On from ${from} to ${to}.`);
+  });
+
   it("turns a Scene on at a time, and saves no half-typed one", async () => {
     const { core, heard } = await open();
     fireEvent.click(screen.getByRole("button", { name: "Night options" }));
@@ -187,7 +199,7 @@ describe("Settings > Scenes", () => {
     act(() => {
       heard.tell?.(withWhen("night", when));
     });
-    expect(within(row("Night")).getByText(new RegExp(`On from ${spoken(1320)} to ${spoken(420)}\\.`))).toBeTruthy();
+    expect(within(row("Night")).getByText(/On from 22:00 to 07:00\./)).toBeTruthy();
     expect(screen.getByText(/, the next day\./)).toBeTruthy();
     const from = screen.getByLabelText("From");
     fireEvent.change(from, { target: { value: "" } });

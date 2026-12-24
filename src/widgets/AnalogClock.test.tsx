@@ -1,6 +1,7 @@
 import { act, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView } from "../ipc/bindings";
+import { timeWasSet } from "../zone/zone";
 import { AnalogClock, FACE, handAngles, zoneCity } from "./AnalogClock";
 
 const gb: CalendarView = { locale: "en-GB", firstDay: 0, firstWeek: 2, hour12: false };
@@ -30,6 +31,8 @@ describe("Analog clock", () => {
 
   it("names the place from the time zone", () => {
     expect(zoneCity("Africa/Nairobi")).toBe("Nairobi");
+    // A time and no place.
+    expect(zoneCity("Etc/UTC")).toBeNull();
     expect(zoneCity("America/New_York")).toBe("New York");
     expect(zoneCity("America/Argentina/Buenos_Aires")).toBe("Buenos Aires");
     expect(zoneCity("UTC")).toBeNull();
@@ -109,17 +112,27 @@ describe("Analog clock", () => {
   });
 
   it("follows a change of time zone in Windows, the written time with the place", () => {
+    const home = process.env.TZ;
     vi.useFakeTimers({ now: new Date(2026, 11, 5, 21, 27, 10) });
-    const { getByText } = render(<AnalogClock size="M" calendar={gb} />);
-    const Real = Intl.DateTimeFormat;
-    vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function made(locales, options) {
-      return new Real(locales, { ...options, timeZone: "Asia/Tokyo" });
-    });
-    act(() => {
-      vi.advanceTimersByTime(5_100);
-    });
-    expect(getByText("Tokyo")).toBeTruthy();
-    const there = new Real("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
-    expect(getByText(there.format(new Date()))).toBeTruthy();
+    try {
+      const { getByText } = render(<AnalogClock size="M" calendar={gb} />);
+      process.env.TZ = "Asia/Tokyo";
+      act(() => {
+        timeWasSet();
+      });
+      expect(getByText("Tokyo")).toBeTruthy();
+      const there = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Tokyo" });
+      expect(getByText(there.format(new Date()))).toBeTruthy();
+      // Without a word of it, within the minute.
+      process.env.TZ = "America/New_York";
+      act(() => {
+        vi.advanceTimersByTime(60_000);
+      });
+      expect(getByText("New York")).toBeTruthy();
+    } finally {
+      if (home === undefined) delete process.env.TZ;
+      else process.env.TZ = home;
+      timeWasSet();
+    }
   });
 });

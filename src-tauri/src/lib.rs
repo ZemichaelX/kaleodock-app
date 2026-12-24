@@ -53,6 +53,8 @@ mod now_playing;
 #[cfg(windows)]
 mod page_crash;
 #[cfg(windows)]
+mod page_scale;
+#[cfg(windows)]
 mod panel;
 #[cfg(windows)]
 mod popups;
@@ -96,6 +98,8 @@ mod warm;
 mod widget_data;
 #[cfg(windows)]
 mod widgets;
+#[cfg(windows)]
+mod windows_tray;
 
 use std::process::ExitCode;
 
@@ -124,6 +128,8 @@ fn begin_exit() {
     // A UI thread busy shutting down is not a hang.
     #[cfg(windows)]
     kaleo_core::win::hang::stop();
+    #[cfg(windows)]
+    kaleo_core::win::starting::over();
 }
 
 fn exiting() -> bool {
@@ -170,6 +176,7 @@ fn quit<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
             .spawn(move || {
                 wallpapers::ending();
                 local::sleep::settle();
+                local::saved::settle();
                 local::clips::end();
                 let asked = std::time::Instant::now();
                 tracing::info!(

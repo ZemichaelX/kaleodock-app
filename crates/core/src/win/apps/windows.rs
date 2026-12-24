@@ -22,7 +22,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, PWSTR, s, w};
 
-use crate::apps::{Identity, known_aumid};
+use crate::apps::{Identity, known_aumid, shows_untitled};
 use crate::outside;
 
 /// A window the taskbar would show.
@@ -30,6 +30,7 @@ use crate::outside;
 pub struct Found {
     pub hwnd: HWND,
     pub identity: Identity,
+    /// Empty when the window has none.
     pub title: String,
     pub minimized: bool,
 }
@@ -181,16 +182,21 @@ pub fn read(hwnd: HWND, cache: &mut ProcessCache, own_pid: u32) -> Option<(u32, 
         return None;
     }
     let title = window_text(hwnd);
-    if title.is_empty() {
-        return None;
-    }
+    let title = title.trim();
     let identity = identify(hwnd, pid, cache);
+    if title.is_empty() {
+        let class = class_name(hwnd);
+        let has_app = class != "ApplicationFrameWindow" || app_pid(hwnd) != pid;
+        if !shows_untitled(&class, identity.exe.as_deref(), has_app) {
+            return None;
+        }
+    }
     Some((
         pid,
         Found {
             hwnd,
             identity,
-            title,
+            title: title.to_owned(),
             minimized: is_minimized(hwnd),
         },
     ))

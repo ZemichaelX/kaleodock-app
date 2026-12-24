@@ -1,14 +1,33 @@
 import { readFileSync } from "node:fs";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import type { WidgetsView } from "../ipc/bindings";
+import { sendFaults } from "../fault/tell";
+import type { CpuView, WidgetKind, WidgetsView } from "../ipc/bindings";
 import type { WidgetsCore } from "../ipc/core";
+import { sampleCore } from "../library/sample";
 import { Desktop } from "./Desktop";
 import newer from "./fixtures/newer-settings.json";
 import type { AlarmAnswer, LocalCore } from "./local/core";
 import type { LocalKind } from "./local/registry";
 import { LOCAL, worksUnseen } from "./local/registry";
+import type { Unsaved } from "./local/saved";
+import { ONLINE_NAMES } from "./online/kinds";
 import { quietOnlineCore } from "./online/quiet";
+
+const cpuView: CpuView = {
+  percent: 24,
+  cores: [42, 18],
+  coresPerBar: 1,
+  coreCount: 2,
+  peak: { percent: 42, core: 0 },
+  mhz: 3600,
+  gpu: null,
+  top: null,
+  memoryInUseMb: 10035,
+  memoryInstalledMb: 16384,
+  memoryPercent: 61,
+  history: [10, 20],
+};
 
 const base: WidgetsView = {
   items: [{ id: 1, kind: "date", size: "M", x: 600, y: 24 }],
@@ -23,10 +42,16 @@ const base: WidgetsView = {
 function fakeCore(view: WidgetsView) {
   let listener: ((next: WidgetsView | null) => void) | null = null;
   let keys: ((id: number) => void) | null = null;
+  let unsaved: ((next: Unsaved | null) => void) | null = null;
   const core = {
     getWidgets: vi.fn(() => Promise.resolve(view)),
     onWidgets: vi.fn((next: (view: WidgetsView | null) => void) => {
       listener = next;
+      return Promise.resolve(() => undefined);
+    }),
+    getUnsaved: vi.fn((): Promise<Unsaved | null> => Promise.resolve({ keys: [], full: false })),
+    onUnsaved: vi.fn((next: (view: Unsaved | null) => void) => {
+      unsaved = next;
       return Promise.resolve(() => undefined);
     }),
     drawn: vi.fn(() => Promise.resolve()),
@@ -88,6 +113,12 @@ function fakeCore(view: WidgetsView) {
     core,
     publish: (next: WidgetsView) => {
       listener?.(next);
+    },
+    /** What couldn't be written to the disk changed. */
+    unsaved: (next: Unsaved) => {
+      act(() => {
+        unsaved?.(next);
+      });
     },
     /** F6 brought the keyboard to widget `id`. */
     keysTo: (id: number) => {
@@ -187,6 +218,76 @@ describe("Desktop widgets", () => {
     const { core } = await mounted();
     fireEvent.contextMenu(screen.getByRole("group", { name: "Date widget" }));
     expect(core.openMenu).toHaveBeenCalledWith(1, false);
+  });
+
+  it("what couldn't be written is said on its own widget, once, until it is", async () => {
+    const line = "Not saved yet. The disk is full.";
+    const fake = await mounted({
+      ...base,
+      items: [
+        { id: 2, kind: "quickNote", size: "S", x: 0, y: 0 },
+        { id: 3, kind: "stickyNote", size: "S", x: 0, y: 0 },
+        { id: 13, kind: "stickyNote", size: "S", x: 0, y: 0 },
+      ],
+    });
+    const said = () => [...document.querySelectorAll(".kd-widget")].filter((card) => card.textContent.includes("Not saved yet")).map((card) => card.getAttribute("data-widget"));
+    expect(said()).toEqual([]);
+    // The notes are every Quick note's; a sticky note is its widget's alone.
+    fake.unsaved({ keys: ["kd.notes.0", "kd.sticky.3"], full: true });
+    expect(said()).toEqual(["2", "3"]);
+    expect(screen.getAllByText(line)).toHaveLength(2);
+    const [close] = screen.getAllByRole("button", { name: "Close" });
+    if (close) fireEvent.click(close);
+    expect(said()).toEqual(["3"]);
+    // Still the same trouble: not said again.
+    fake.unsaved({ keys: ["kd.notes.0"], full: true });
+    expect(said()).toEqual([]);
+    fake.unsaved({ keys: [], full: false });
+    fake.unsaved({ keys: ["kd.notes.0"], full: false });
+    expect(said()).toEqual(["2"]);
+    expect(screen.getByText("Not saved yet. Kaleo keeps trying.")).toBeTruthy();
+  });
+
+  it("one widget that can't be drawn says so on its card, and the others stay", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const log = vi.fn();
+    sendFaults(log);
+    const [date] = base.items;
+    if (!date) throw new Error("no widget");
+    const fake = fakeCore({ ...base, items: [date, { id: 2, kind: "cpu", size: "S", x: 0, y: 0 }] });
+    // Nothing a page can write.
+    const odd = { ...cpuView, percent: Object.create(null) as number };
+    fake.core.readCpu.mockResolvedValue(odd as never);
+    render(<Desktop core={fake.core} />);
+    const card = await screen.findByRole("group", { name: "CPU widget" });
+    await within(card).findByText("This widget couldn’t be shown.");
+    expect(within(card).getByText("CPU")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
+    expect(log).toHaveBeenCalledWith("cpu widget S", expect.stringMatching(/^TypeError: /));
+    // It still moves and has its menu.
+    fireEvent.contextMenu(card);
+    expect(fake.core.openMenu).toHaveBeenCalledWith(2, false);
+    fake.core.readCpu.mockResolvedValue(cpuView as never);
+    fireEvent.click(within(card).getByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(card.textContent).toContain("24");
+    });
+    sendFaults(null);
+  });
+
+  it("no kind can empty the desktop, not even with a region Intl refuses", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const kinds = [...Object.keys(LOCAL), ...Object.keys(ONLINE_NAMES), "date", "memory", "cpu", "recycleBin", "weather"] as WidgetKind[];
+    const items = kinds.map((kind, at) => ({ id: at + 1, kind, size: "M" as const, x: 0, y: 0 }));
+    const fake = fakeCore({ ...base, items, calendar: { ...base.calendar, locale: "de-DE_phoneb-u-ca-gregory" } });
+    // With readings to write, as the library shows them.
+    render(<Desktop core={{ ...fake.core, ...sampleCore, getWidgets: fake.core.getWidgets, onWidgets: fake.core.onWidgets, onKeysToWidget: fake.core.onKeysToWidget }} />);
+    // The one that writes tokens gets no further.
+    await waitFor(() => {
+      expect(screen.getByRole("group", { name: "Claude Code usage widget" }).textContent).toContain("couldn’t be shown");
+    });
+    expect(document.querySelectorAll(".kd-widget")).toHaveLength(kinds.length);
+    expect(screen.getByRole("group", { name: "Date widget" }).textContent).not.toBe("");
   });
 
   it("draws every size", async () => {
@@ -398,7 +499,7 @@ describe("A widget waiting for room", () => {
       hear({ widget: 7, at: seven + 5000, ring: seven, again: seven + 600_000 });
       await act(() => vi.advanceTimersByTimeAsync(1));
       expect(kept()).toMatchObject({ stopped: seven + 5000, snoozed: { id: 1, at: seven + 600_000 } });
-      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, id: 1, alarm: true, name: "Early train" }]));
+      expect(setRings).toHaveBeenLastCalledWith(7, expect.arrayContaining([{ at: seven + 600_000, wall: null, id: 1, alarm: true, name: "Early train" }]));
 
       hear({ widget: 7, at: seven + 603_000, ring: seven + 600_000, again: null });
       await act(() => vi.advanceTimersByTimeAsync(1));

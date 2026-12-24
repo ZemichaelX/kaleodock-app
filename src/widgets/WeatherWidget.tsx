@@ -11,6 +11,8 @@ import type {
 import { localesOf } from "../tray/clock";
 import { useOnline } from "./online/core";
 import type { Reading } from "./online/core";
+import { usePlace } from "./online/usePlace";
+import type { PlaceNow } from "./online/usePlace";
 import { missing, stale } from "./online/words";
 import { useMinute } from "./useMinute";
 import type { Place } from "./weather";
@@ -18,7 +20,6 @@ import {
   current,
   days,
   degrees,
-  loadPlace,
   rainLine,
   savePlace,
   sky,
@@ -26,6 +27,7 @@ import {
   upcoming,
   hourFormatter,
 } from "./weather";
+import { dates } from "../zone/dates";
 
 /** What the Weather widget asks of the core. */
 export interface WeatherCore {
@@ -49,9 +51,9 @@ interface WeatherWidgetProps {
 /** The forecast for the place, asked for again when MET's answer runs out. */
 export function useWeather(
   core: Pick<WeatherCore, "read" | "backOnline">,
-  place: Place,
+  place: PlaceNow,
 ): Reading<WeatherView> | null {
-  const read = useMemo(() => () => core.read(place.latitude, place.longitude), [core, place]);
+  const read = useMemo(() => (place ? () => core.read(place.latitude, place.longitude) : null), [core, place]);
   return useOnline(read, core.backOnline);
 }
 
@@ -61,6 +63,18 @@ export function noWeather(reading: Reading<WeatherView> | null): string {
   return reading === null || reading.health === "waiting" || reading.health === "good"
     ? "Reading the weather"
     : missing("MET Norway", reading);
+}
+
+/** What it says before it knows a city, over the button that picks one. */
+export const NO_CITY = "Set your city to see the weather.";
+
+/** That button. */
+export function SetCity({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" className="kd-wbtn kd-w-title kd-weather-set" data-primary="" onClick={onClick}>
+      Set city
+    </button>
+  );
 }
 
 /** The city search (no Figma state): a field and the cities that match, from the list in the app. The forecast widgets use it too. */
@@ -197,7 +211,7 @@ export function WeatherWidget({
   core,
   now: fixedNow,
 }: WeatherWidgetProps) {
-  const [place, setPlace] = useState<Place>(() => loadPlace(id));
+  const [place, pick] = usePlace(id, core.search, savePlace);
   const [picking, setPicking] = useState(false);
   const reading = useWeather(core, place);
   const now = useMinute(fixedNow);
@@ -208,7 +222,7 @@ export function WeatherWidget({
   );
   const weekday = useMemo(
     () =>
-      new Intl.DateTimeFormat(localesOf(calendar.locale), { weekday: "short" }),
+      dates(localesOf(calendar.locale), { weekday: "short" }),
     [calendar.locale],
   );
 
@@ -219,14 +233,34 @@ export function WeatherWidget({
           core={core}
           room={size === "S" ? 2 : size === "M" ? 3 : 6}
           onPick={(next) => {
-            savePlace(id, next);
-            setPlace(next);
+            pick(next);
             setPicking(false);
           }}
           onCancel={() => {
             setPicking(false);
           }}
         />
+      </div>
+    );
+  }
+
+  if (!place) {
+    return (
+      <div className="kd-weather" data-size={size} data-quiet="">
+        <span className="kd-weather-place kd-w-label">
+          <Icon name="map-pin" size={16} />
+          <span>Weather</span>
+        </span>
+        <span className="kd-weather-wait kd-w-label" role="status">
+          {place === null ? NO_CITY : noWeather(null)}
+        </span>
+        {place === null ? (
+          <SetCity
+            onClick={() => {
+              setPicking(true);
+            }}
+          />
+        ) : null}
       </div>
     );
   }

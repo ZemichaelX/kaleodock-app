@@ -44,13 +44,16 @@ const DEVICE_HASH_PREFIX: &str = "device:";
 ///
 /// Trims, drops spaces, upper-cases and puts the dashes back: 16 key
 /// characters ([`KEY_ALPHABET`]), with or without the "KD" prefix and the
-/// dashes. Dashes from word processors count as dashes. None when it can't
+/// dashes. Dashes from word processors count as dashes, invisible marks that
+/// a mail or a web page copies along are left out, and full-width letters
+/// (as a Japanese or Chinese keyboard types them) count as the plain ones
+/// (KD-169). None when it can't
 /// be a key, which includes any 0, 1, I, L, O or U: the site has no such
 /// key.
 pub fn normalise_key(text: &str) -> Option<String> {
     let mut chars = String::with_capacity(KEY_CHARS + 2);
-    for c in text.chars() {
-        if c.is_whitespace() || is_dash(c) {
+    for c in text.chars().map(plain) {
+        if c.is_whitespace() || is_dash(c) || is_invisible(c) {
             continue;
         }
         if !c.is_ascii_alphanumeric() {
@@ -74,6 +77,33 @@ pub fn normalise_key(text: &str) -> Option<String> {
         key.push(c);
     }
     Some(key)
+}
+
+/// A full-width character (U+FF01 to U+FF5E) as its ASCII one.
+fn plain(c: char) -> char {
+    match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c) - 0xfee0).unwrap_or(c),
+        _ => c,
+    }
+}
+
+/// Characters that show nothing: control characters, the soft hyphen, the
+/// marks for writing direction and joining, the byte order mark and the
+/// variation selectors.
+fn is_invisible(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}'
+                | '\u{34f}'
+                | '\u{61c}'
+                | '\u{180b}'..='\u{180e}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{202a}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+        )
 }
 
 /// ASCII hyphen-minus and the Unicode hyphens and dashes (U+2010 to U+2015,
@@ -289,7 +319,7 @@ pub enum Refusal {
     InvalidKey,
     /// 404 `not_activated`: this PC is not on the key.
     NotActivated,
-    /// 403 `revoked`: refunded or blocked.
+    /// 403 `revoked`: turned off, by a refund or a disputed payment.
     Revoked,
     /// 409 `device_limit`: the key is on 3 PCs already.
     DeviceLimit,
@@ -302,8 +332,8 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// Whether the site's word turns a saved key off here: the key was
-    /// revoked, or this PC was taken off it. After any other answer the key
+    /// Whether the site's word ends the license here: the key was turned
+    /// off, or this PC was taken off it. After any other answer the key
     /// stays and is asked for again. `invalid_key` too: the key worked here,
     /// so a site that doesn't know it now has lost it (a restored backup, a
     /// wrong database), and it would say so to every customer at once.
@@ -399,6 +429,19 @@ pub fn released(status: u16, body: &str) -> bool {
     (200..300).contains(&status)
         && serde_json::from_str::<Body>(body)
             .is_ok_and(|body| body.ok != Some(false) && body.released.is_some())
+}
+
+/// Whether the site says that the key is off because it was refunded:
+/// `{"error":"revoked","reason":"refund"}`. `revoked` alone can be a disputed
+/// payment too, and nobody is told of a refund they never got.
+pub fn refunded(body: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: String,
+        reason: String,
+    }
+    serde_json::from_str::<Body>(body)
+        .is_ok_and(|body| body.error == "revoked" && body.reason == "refund")
 }
 
 /// The JSON body the site takes: `{"key": key, "deviceId": device}`,
@@ -745,6 +788,34 @@ mod tests {
             want
         );
         assert_eq!(normalise_key("\tKD-7Q4M-2XRT-9HCP-MW3B\r\n"), want);
+    }
+
+    /// What a mail, a web page or an East Asian keyboard puts in it (KD-169).
+    #[test]
+    fn a_key_with_marks_nobody_sees_or_full_width_letters_is_the_key() {
+        const KEY: &str = "KD-7Q4M-2XRT-9HCP-MW3B";
+        for mark in [
+            '\u{200e}', '\u{200f}', '\u{200b}', '\u{200d}', '\u{feff}', '\u{ad}', '\u{2060}',
+            '\u{202a}', '\u{202c}', '\u{2066}', '\u{2069}', '\u{fe0f}', '\0',
+        ] {
+            let around = format!("{mark}{KEY}{mark}");
+            let within: String = KEY.chars().flat_map(|c| [c, mark]).collect();
+            for text in [around, within] {
+                assert_eq!(normalise_key(&text).as_deref(), Some(KEY), "{mark:?}");
+            }
+        }
+        let wide = |text: &str| -> String {
+            text.chars()
+                .map(|c| char::from_u32(u32::from(c) + 0xfee0).unwrap_or(c))
+                .collect()
+        };
+        for text in [KEY.to_owned(), KEY.to_lowercase(), KEY.replace('-', "")] {
+            assert_eq!(normalise_key(&wide(&text)).as_deref(), Some(KEY), "{text}");
+        }
+        // One no key has is refused in that width too.
+        assert_eq!(normalise_key(&wide("KD-7Q4M-2XRT-9HCP-MW3O")), None);
+        assert_eq!(normalise_key("KD-7Q4M-2XRT-9HCP-MW3\u{e9}"), None);
+        assert_eq!(normalise_key("\u{200b}"), None);
     }
 
     #[test]
@@ -1453,6 +1524,12 @@ mod tests {
         let revoked = r#"{"ok":false,"error":"revoked"}"#;
         assert_eq!(answer(403, revoked), Answer::Refused(Refusal::Revoked));
         assert_eq!(devices(revoked), None);
+        assert!(!refunded(revoked));
+        let refund = r#"{"ok":false,"error":"revoked","reason":"refund"}"#;
+        assert_eq!(answer(403, refund), Answer::Refused(Refusal::Revoked));
+        assert!(refunded(refund));
+        assert!(!refunded(r#"{"error":"revoked","reason":"dispute"}"#));
+        assert!(!refunded(r#"{"error":"invalid_key","reason":"refund"}"#));
     }
 
     /// Only a clear answer frees this PC: `released`, of either kind.

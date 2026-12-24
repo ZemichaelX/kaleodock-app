@@ -365,7 +365,7 @@ export function QuietHover({ shown, actions }: { shown: boolean; actions: HoverA
       <Badge>
         <Icon name="bell-off" size={20} />
       </Badge>
-      <Text title="Do Not Disturb" caption="Until you turn it off" />
+      <Text title="Do not disturb" caption="Until you turn it off" />
       <Pill label="Turn off" shown={shown} onPress={actions.quietOff} />
     </>
   );

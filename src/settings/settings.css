@@ -37,19 +37,27 @@ body:has(.kd-set) {
   color: var(--kd-ink-primary);
 }
 
-.kd-set p,
-.kd-set h1,
-.kd-set dl,
-.kd-set dd {
-  margin: 0;
+/* Not in the library's previews: a widget there is drawn by its own rules
+   alone, as on the desktop and in the dock. */
+@scope (.kd-set) to (.kd-lib-preview, .kd-lib-dock) {
+  :scope p,
+  :scope h1,
+  :scope dl,
+  :scope dd {
+    margin: 0;
+  }
+
+  :scope button {
+    font-family: inherit;
+    color: inherit;
+  }
+
+  :scope button:focus-visible {
+    outline: 2px solid var(--kd-accent-mark);
+    outline-offset: 2px;
+  }
 }
 
-.kd-set button {
-  font-family: inherit;
-  color: inherit;
-}
-
-.kd-set button:focus-visible,
 .kd-set-segment:has(:focus-visible) {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;
@@ -164,7 +172,7 @@ body:has(.kd-set) {
 .kd-set-content > * {
   flex: none;
   box-sizing: border-box;
-  max-width: 680px;
+  max-width: min(680px, 100%);
 }
 
 .kd-set-head {
@@ -560,47 +568,40 @@ body:has(.kd-set) {
     var(--kd-type-text-label-line) var(--kd-type-text-label-family);
 }
 
+/* A window narrower than it is drawn: a small screen, or a large text size in
+   Windows, which grows everything in here. What a row sets goes under its
+   words when it no longer fits beside them. */
+@media (max-width: 880px) {
+  .kd-set-nav {
+    padding-inline: 8px;
+  }
+
+  .kd-set-nav-item {
+    width: 164px;
+  }
+
+  .kd-set-content {
+    padding-inline: 20px;
+  }
+
+  .kd-set-row {
+    flex-wrap: wrap;
+    gap: 12px 24px;
+  }
+
+  .kd-set-row-text {
+    flex-basis: 240px;
+  }
+
+  .kd-set-segments {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kd-set-track,
   .kd-set-knob {
     transition: none;
-  }
-}
-
-/* Windows high contrast: system colours, no glass. */
-@media (forced-colors: active) {
-  .kd-set {
-    border-color: CanvasText;
-    background: Canvas;
-  }
-
-  .kd-set-icon {
-    background: ButtonText;
-    forced-color-adjust: none;
-  }
-
-  .kd-set-track,
-  .kd-set-segment:has(:checked),
-  .kd-set-edge > :checked + .kd-set-screen,
-  .kd-set-nav-item[aria-current] {
-    outline: 1px solid ButtonText;
-  }
-
-  .kd-set-screen::before {
-    background: ButtonText;
-    forced-color-adjust: none;
-  }
-
-  .kd-set-knob,
-  .kd-set-toggle[aria-checked="true"] .kd-set-track,
-  .kd-set-segment:has(:checked),
-  .kd-set-meter > span {
-    background: Highlight;
-    color: HighlightText;
-    forced-color-adjust: none;
-  }
-
-  .kd-set-toggle[aria-checked="true"] .kd-set-knob {
-    background: HighlightText;
   }
 }

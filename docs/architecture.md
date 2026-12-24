@@ -411,6 +411,33 @@ Against the budgets:
   at the Low memory target; 4.8 ms median when warm. Every hover reached a
   frame.
 
+### The card of a slow start
+
+A start by the user's own hand that takes more than 2 s says so (owner,
+2026-12-24): a small card where the dock will be, "Starting Kaleo Dock. The
+first start takes a few seconds."; on later starts only the first sentence.
+
+- `crates/core/src/starting.rs` holds the rules, the layout and the pixels;
+  `win/starting.rs` the window: layered, no web view, on a thread of its own.
+  It takes no click and no keyboard, and stays away from a full-screen app.
+- The 2 s count from the click, that is from the process's start. By hand
+  means the Start menu, a double click or the installer's last page. Not by
+  hand: Windows' start at sign-in (`--at-sign-in` in the `Run` entry), the
+  copy the license starts (`--after`) and the one an update starts
+  (`--after-update`). A second click while any of them starts makes it due 2 s
+  after that click.
+- It goes (`starting::over`) once the dock's first frame is on screen, just
+  before the taskbar is hidden; when the license window comes instead; before
+  the message that the dock couldn't start; on every way out; and with the
+  process, however that ends. It never touches the taskbar.
+- Its words are Funnel Sans, drawn by GDI from a small static cut of the font
+  (`crates/core/src/starting/funnel-sans.ttf`, weight 500, basic Latin, 12 KB,
+  licence beside it), else Segoe UI. Made from the web font with fontTools:
+  the pages' own copy lives inside the web views, which is what this can't
+  wait for.
+- `scripts/ci/starting.ps1` checks it with the measurement build's
+  `start-slow`.
+
 ### WebView2 preload
 
 The dock's first web view stalled the UI thread for 709 to 2,512 ms on CI
@@ -489,6 +516,41 @@ With both in: "dock, memory kept Normal" 76.4 to 76.8 MB in 8 processes
 reading, kept at Normal and used, came out at 67, 71.5 and 73.4 MB over
 three runs (commits 6df75f3 and eee3fdf), so the baseline is the middle one,
 71.5 MB, with 8 MB of room for run to run noise.
+
+**What grew since.** One page process for every window (step 6) took this
+reading to 59 to 64 MB on 21 December 2026, with the baseline left at 71.5,
+so the growth after it stayed out of sight until it passed the limit: 80.3 MB
+at d67e98a, in MB by process:
+
+| | 21 Dec, d7be937 | 23 Dec, d67e98a |
+|---|---|---|
+| Pages (renderer) | 20.6 | 30.2 |
+| WebView2 browser | 24.0 | 27.6 |
+| Kaleo Dock | 6.5 | 11.1 |
+| GPU | 6.2 | 6.6 |
+| Watchdog, storage, crash handler | 4.6 | 4.8 |
+
+- **The start-up script was held at two bytes a character.** The browser
+  keeps a page's script as text while the page is open, at one byte a
+  character if all of it is Latin-1. Twelve curly quotes and dashes doubled
+  it, in every window. The build now writes them as escapes
+  (`scripts/one-byte.ts`; `src/built.test.ts` fails on one that isn't).
+  With the dock, the popups and the Island open in Chrome on Linux, the page
+  process went from 34.4 to 32.4 MB (five starts each).
+- **Our own process built what only the bindings need.** At every start it
+  collected the types of all commands (844 KB), which it now leaves to the
+  bindings test: the app takes its commands and its events alone (295 KB).
+- **Tauri kept every permission's description** (545 KB, for as long as the
+  app runs), through its default feature `dynamic-acl`, which is off now.
+  Both are heap bytes counted on Linux, and both had grown with the commands,
+  77 to 305. What each window may call is checked as before.
+- **What the rest is made of:** the bench part `memory-parts` logs our own
+  process's private pages by stacks, modules and other blocks, and each
+  heap's size, at 130 s, after the reading. Performance prints it as
+  `KALEO_MEMORY_PARTS`.
+- **Tried and left out**, in Chrome too: a script per window (1.0 MB, and
+  nothing on top of the above), icons built only when drawn, and leaving out
+  the design tokens the app doesn't use (no change for either).
 
 What the numbers decided:
 - **Low memory target when idle, Normal on hover.** Keeping WebView2 at
@@ -978,7 +1040,7 @@ loads none of them, and closed, none of them wakes the thread.
 | Battery saver | `GetSystemPowerStatus` | `GUID_POWER_SAVING_STATUS` power notification | Windows has no public way for an app to switch it: the tile opens Windows' page |
 | Playback devices | Core Audio: every active playback device, its name and form factor, which is the default | The tray's own `IMMNotificationClient` | Switching uses Windows' undocumented `IPolicyConfig` (apps and media roles, like the Sound panel's "Set Default"; the default for calls is left alone). If it fails or the default didn't change, Windows' sound settings open |
 | Airplane mode | Not read | | The tile opens Windows' own page (`openSettingsTile`) |
-| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only) | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
+| Do Not Disturb | Windows' quiet-hours profile, read and switched in a short-lived `kaleo-watchdog --quiet-*` helper (an undocumented object served by another process must never be able to freeze the dock) from the "quiet" thread (`src-tauri/src/quiet.rs`). The journal records who made each change; every exit keeps a switch by hand and puts back only Kaleo's own change (docs/research-system-features.md). Only a name with Windows' shape (`Microsoft.QuietHoursProfile.` then letters and digits) is ever kept, journaled or sent to Windows: on two CI runs a read came back as four stray characters, was journaled as the user's profile, and every later switch and put-back sent it to Windows, which refused each with 0x80070057. Such a read is now an error, and a journal holding such a name reads as corrupt (Windows is left as it is). A journal that is there but can't be read (another program holding it) is not corrupt (KD-091): every read tries again for up to 1 s, and if it still can't be read a switch is refused (journaling over it would forget what Kaleo owes, and a Scene's on would count as the user's own) and an exit leaves Windows as it is and keeps the journal for the watchdog, the next start or the sign-in safety net. Before, a journal held as Kaleo quit was deleted, and Kaleo's own on stayed for good | A watcher on Windows' saved setting (`RegNotifyChangeKeyValue`), and each Control Center open. Windows' server restarts after a switch, so a read asks again up to four times a second apart while it is gone (0x800706BA), and after a start-up with no answer the quiet thread tries again by itself at 2 s, 15 s and 2 min (the design job's dock once read a second after the script's switch and stayed Kaleo-only). A switch made here before Windows is there is sent to it then, as whoever switched it, and the tile waits meanwhile (KD-200: it was read as "off, as Windows has it", and the user's on was lost). With nothing switched, or a Scene that came and went, Windows' own state counts; on in Windows already, it is the user's and no Scene or Smart moment takes it back | Kaleo-only quiet, and a refused switch opens Windows' notifications page |
 | Warm screen | Kaleo's own tint (`MagSetFullscreenColorEffect`, `src-tauri/src/warm.rs`), never "Night light" | | |
 | Volume | `TrayView.sound`, as for the tile | | |
 
@@ -1065,7 +1127,9 @@ the rest in the tile's tooltip. Every pinned widget has one, so a dock moved
 to a side leaves none out (`sideTiles.test.tsx`). A tile that is words on a
 wide dock gives a short value for it (`Small` and `Fit` in `Small.tsx`), as
 several forms, longest first: the first that fits is written, measured in the
-tile, and none is ever cut. Buttons stand in a column. A new kind that says
+tile, and none is ever cut. A test that draws a tile, on any edge, fails if
+none of its forms fits a small one (`src/test/smallTile.ts`). Buttons stand in
+a column. A new kind that says
 nothing of the small tile still gets its glyph, with its figure if it has one.
 On every edge the last pinned widgets go behind the "+3" tile
 (`MoreWidgets.tsx`) when the dock is too short. They stay in the page, not
@@ -1267,7 +1331,7 @@ idempotent `restore`:
 | Both killed, power loss | Sign-in safety net: a per-user `RunOnce` value that runs `kaleo-watchdog --restore` at the next sign-in. It exists only while the taskbar is hidden |
 | Sign-out, shutdown | `WM_ENDSESSION` restores before the session ends |
 | Explorer restart | Explorer brings the taskbar back itself; the app hides the new one again |
-| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps |
+| Install over, uninstall | Installer hooks ask the app to quit, kill it if needed, run `--restore`, then stop the watchdog. Always, whatever the uninstaller keeps They end only programs of this account in this Windows session, also when the installer runs as administrator (KD-176), and never a watchdog before the taskbar was seen back or while a dock may still run. |
 | Watchdog can't start | The app never hides the taskbar; the dock sits above it |
 | The page never draws (WebView2 can't render) | The app never hides the taskbar; it stays where it was |
 | The dock's web view can't be made, twice (WebView2 refuses it) | The app restores (a taskbar a killed copy left hidden comes back), tells the watchdog its start is over, says "Kaleo Dock couldn't start. Your Windows taskbar is back." and ends with code 1 |
@@ -1344,6 +1408,18 @@ What we change in Windows, all undone on every path above: taskbar auto-hide
 `RunOnce` value. Secondary-monitor taskbars are never hidden (they follow the
 global auto-hide setting); per-screen docks come later.
 
+## A part that can't be drawn
+
+React empties a whole window when one component throws. So each desktop
+widget, each widget tile, each tray tile, each state of the Island and each
+popup stands in a `Guard` of its own (`src/fault`), and so does every page. A
+widget's card or tile then says it couldn't be shown and has Try again; the
+Island, the tray and a page try again by themselves, after a second and then
+ever longer, up to a minute. A new view from the core tries again too. The log
+gets one line, which part it was and why, at most three times for the same
+fault. What an error quotes is left out of it (`kaleo_core::fault`), as that
+can be a note or an event's title.
+
 ## IPC contract
 
 - Declared once in `src-tauri/src/ipc.rs`: commands and events with typed
@@ -1397,8 +1473,13 @@ while one is on is that Scene's. A switch puts both away under the Scene
 that was on (or as the user's Desktop) and takes out the next one's, in one
 write of settings.json by its one writer. Only once that is saved is it
 given to the apps service, the widgets, Do Not Disturb and the pages
-(`SettingsWriter::change_then`). If it can't be saved, what was on stays on,
-and a toast and the Scenes page say so.
+(`SettingsWriter::change_now`). If it can't be saved, what was on stays on,
+and a toast and the Scenes page say so. Every other change that can't be
+written (a full disk) is kept by the writer and tried again after 1 s, then
+ever longer up to every 30 s, and once more at the quit. It counts meanwhile:
+the dock and the Settings window read the settings through
+`settings_write::read`, which has it. After 5 s the user is told, once, in a
+toast (KD-163).
 
 - **A change carries its Scene.** Pins are changed on the apps thread and
   widgets on the main thread, and both hear of a switch a moment after it is
@@ -1461,18 +1542,35 @@ and a toast and the Scenes page say so.
 
 ## Files on disk
 
-Everything lives in `%LOCALAPPDATA%\KaleoDock`. Uninstalling removes the
-WebView2 profile and the logs and keeps the rest, so a reinstall remembers the
-settings; the uninstaller's "Also remove my settings" checkbox (or
-`/DELETEAPPDATA`) removes the whole folder. An update keeps everything.
+Everything lives in `%LOCALAPPDATA%\KaleoDock`. An update keeps everything.
+An uninstall keeps what the user made and removes what comes back by itself;
+its first page says so. The "Also remove my settings" checkbox there (or
+`/DELETEAPPDATA`) removes the whole folder.
+
+| | Uninstalled and installed again |
+|---|---|
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
+| The license key | Kept, and the start after a reinstall takes the PC's spot back |
+| Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
+| Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
+| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+
+What widgets hold has to be read by every later version. One entry of each
+kind, as written in December 2026, is in
+`src/widgets/fixtures/kept-2026-12.json` and never changes
+(`src/widgets/kept.test.ts`), as the files of old settings versions are in
+`crates/core/src/settings/`. The storage belongs to the pages' address: a
+change of it (`useHttpsScheme`) would empty every widget.
 
 | File | Written how |
 |---|---|
 | `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start or clean Quit that read all of it (at a Quit after the last write, and never by a run that couldn't read it). Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). Such a run saves as ever: only `LoadOutcome::not_kept` says that one doesn't, for the toast (KD-090). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `alarms.json` | The alarms to come and the ones missed. The same atomic write as the settings, flushed to the disk; no file when there are none. A damaged file (cut short, empty, zeros, a value this build doesn't know) keeps every alarm that can be read, is copied to `alarms.corrupt-<ms>.json` before anything is written over it, and says so in one toast; a file with more in it from a newer version is copied without one (KD-127, `src-tauri/src/local/ring/file.rs`) |
+| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
-| `WebView2\` | The shared WebView2 profile |
+| `WebView2\` | The shared WebView2 profile, with what the user put into widgets in its web storage |
 
 ## Quality gates (CI)
 
@@ -1527,7 +1625,9 @@ wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
 can't be saved; the site doesn't know a key that worked here ("We couldn't
 confirm your key", with Try again, the support address and a way to type
-another key); this PC was taken off the key; the key was refunded; the user
+another key); this PC was taken off the key; the key is no longer active,
+with the support address; the license was refunded, only where the site says
+`"reason": "refund"` beside `revoked`; the user
 released this PC; the license can't be read. In all of these, and wherever
 `LicenseView.paid` is set, nothing offers to sell a license and nothing says
 that the 7 days are up, the trial's reminder included. No price is shown
@@ -1540,7 +1640,10 @@ says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key** (`kaleo_core::license::held`). Only the site's
 `revoked`, or `not_activated` on a check: this PC was taken off the key, so
-the user types it again (KD-040). Why it went is kept (`Gone`) and said until
+the user types it again (KD-040). `revoked` turns the key off and leaves it
+here without its token, because a payment that was disputed can end well: the
+site is asked once a day, after 90 days once a week, and once it sends a token
+the dock starts by itself. Why it went is kept (`Gone`) and said until
 a key is typed. Every other answer keeps the key and the token, `invalid_key`
 too (KD-137): the key worked here, and a site with a restored backup or a
 wrong database would say that to every customer at once. The site is asked
@@ -1580,5 +1683,5 @@ seen, so days that passed don't come back. A clock that is held back does
 stretch both; accepted for version 1 (KD-041).
 
 CI: the License path job runs the bench build against a stand-in for the site
-(`crates/core/examples/license_server.rs`, a test key) through 17 cases;
+(`crates/core/examples/license_server.rs`, a test key) through 18 cases;
 `scripts/ci/license-path.ps1` lists them.

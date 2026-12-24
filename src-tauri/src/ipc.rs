@@ -137,6 +137,18 @@ pub struct DockPlacementChanged(pub DockPlacement);
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
 pub struct DockPulse;
 
+/// The PC's clock or its time zone was set: every page works its times out
+/// again.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct TimeSet;
+
+#[cfg(windows)]
+pub fn time_set(app: &AppHandle) {
+    if let Err(err) = TimeSet.emit(app) {
+        tracing::warn!(%err, "the pages were not told of the time");
+    }
+}
+
 /// The dock shortcut was pressed and the dock is in front: the UI puts
 /// keyboard focus on the app in front, else the first app.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
@@ -465,6 +477,25 @@ pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
     }
 }
 
+/// Whether the page's clock is in the zone the PC is in. `seen` is what the
+/// page has: moments in minutes since 1970, each with how many minutes
+/// ahead of UTC the page's clock is then. With `put_right`, a page that is
+/// not is put there, and finds itself there a moment later.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: bool) -> bool {
+    #[cfg(windows)]
+    {
+        crate::local::page_zone::look(&window, &seen, put_right)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (window, seen, put_right);
+        true
+    }
+}
+
 /// Windows' transparency effects are off: every surface is drawn solid.
 /// A page asks once, as it starts, then follows `SolidChanged`.
 #[tauri::command]
@@ -543,6 +574,28 @@ pub struct ClockView {
     pub seconds: bool,
 }
 
+/// How Windows' region counts weeks, as in [`CalendarView`]: one rule
+/// wherever a week has a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct WeekView {
+    /// 0 is Monday, 6 is Sunday.
+    pub first_day: u8,
+    /// Week 1 holds 1 January (0), is the first full week (1) or the first
+    /// with four days (2).
+    pub first_week: u8,
+}
+
+/// The weeks of ISO 8601.
+impl Default for WeekView {
+    fn default() -> Self {
+        Self {
+            first_day: 0,
+            first_week: 2,
+        }
+    }
+}
+
 /// Do Not Disturb, for the clock tile's moon and the Control Center tile.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -567,6 +620,9 @@ pub struct TrayView {
     pub wifi: Option<WifiView>,
     pub sound: Option<SoundView>,
     pub clock: ClockView,
+    /// How the clock's flyout counts weeks.
+    #[serde(default)]
+    pub week: WeekView,
     #[serde(default)]
     pub quiet: QuietView,
     /// All four tiles in the user's order; one that is `null` above is
@@ -1142,16 +1198,23 @@ async fn shelf_take_dropped() -> u32 {
     0
 }
 
-/// The panel open now, for a page that (re)loads.
+/// The panel open now, for a page that (re)loads. When it is the popups'
+/// page that asks, it can draw a panel from now on: a click on a tile from
+/// before then opens its panel (`panel::page_loaded`).
 #[tauri::command]
 #[specta::specta]
-fn get_panel() -> Option<PanelView> {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn get_panel(window: tauri::WebviewWindow) -> Option<PanelView> {
     #[cfg(windows)]
     {
+        if window.label() == crate::popups::LABEL {
+            crate::panel::page_loaded();
+        }
         crate::panel::current()
     }
     #[cfg(not(windows))]
     {
+        let _ = window;
         None
     }
 }
@@ -1341,6 +1404,29 @@ fn show_privacy_flyout(anchor: PxRect) {
     crate::flyout::show_in_use(PrivacyView::from(crate::privacy::view()).rows, anchor);
     #[cfg(not(windows))]
     let _ = anchor;
+}
+
+/// Whether the tray has the "Windows taskbar" tile: where the dock can't
+/// show other apps' tray icons (Windows 10), the pointer on it holds the
+/// Windows taskbar up (`crate::windows_tray`).
+#[tauri::command]
+#[specta::specta]
+fn windows_tray_needed() -> bool {
+    #[cfg(windows)]
+    return crate::windows_tray::needed();
+    #[cfg(not(windows))]
+    false
+}
+
+/// The pointer came onto the "Windows taskbar" tile (`on`) or left it.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn windows_tray_pointer(app: AppHandle, on: bool) {
+    #[cfg(windows)]
+    crate::windows_tray::pointer(&app, on);
+    #[cfg(not(windows))]
+    let _ = (app, on);
 }
 
 /// A click on the dots: Windows' own privacy settings.
@@ -2218,6 +2304,9 @@ pub struct ToastNote {
     pub stays: bool,
     /// Alarms that were missed, for the page to list with their times.
     pub rows: Vec<ToastRow>,
+    /// The user's regional format, for `Intl`, as the clock tile has it.
+    pub locale: String,
+    pub hour12: bool,
 }
 
 /// One alarm in a "missed" toast.
@@ -2251,7 +2340,16 @@ pub struct ToastAction {
 impl From<kaleo_core::notifications::Note> for ToastNote {
     fn from(note: kaleo_core::notifications::Note) -> Self {
         use kaleo_core::notifications::Source;
+        #[cfg(windows)]
+        let (locale, hour12) = {
+            let clock = kaleo_core::win::clock::format();
+            (clock.page_locale(), clock.hour12)
+        };
+        #[cfg(not(windows))]
+        let (locale, hour12) = ("en-GB".to_owned(), false);
         Self {
+            locale,
+            hour12,
             // Kaleo's own count since the dock started: it fits.
             id: u32::try_from(note.id).unwrap_or(u32::MAX),
             source: match note.source {
@@ -2788,6 +2886,87 @@ fn read_minutes_to_full() -> Option<u32> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// A part of a page couldn't be drawn: `what` it was and `why`, for the log.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri hands commands their arguments.
+fn page_fault(window: tauri::WebviewWindow, what: String, why: String) {
+    tracing::warn!(
+        window = window.label(),
+        what = kaleo_core::fault::part(&what),
+        why = kaleo_core::fault::reason(&why),
+        "page: a part could not be shown"
+    );
+}
+
+/// What a widget keeps, as a page saved it, and when, in milliseconds since
+/// 1970. The newer of two counts.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SavedWidget {
+    pub key: String,
+    /// None for one that was taken away.
+    pub value: Option<String>,
+    pub at: f64,
+}
+
+/// What widgets keep that is not on the disk yet: it could not be written,
+/// and is tried again.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+pub struct UnsavedWidgets {
+    pub keys: Vec<String>,
+    /// Because the disk is full.
+    pub full: bool,
+}
+
+impl From<crate::local::saved::Unsaved> for UnsavedWidgets {
+    fn from(unsaved: crate::local::saved::Unsaved) -> Self {
+        Self {
+            keys: unsaved.keys,
+            full: unsaved.full,
+        }
+    }
+}
+
+/// What isn't on the disk yet changed. For the widgets' page.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct WidgetsUnsaved(pub UnsavedWidgets);
+
+/// Keeps a copy of what a widget saved in the page's storage, which can't
+/// say when the disk is full. No value takes it away.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_possible_truncation)] // Milliseconds since 1970.
+fn save_widget(app: AppHandle, key: String, value: Option<String>, at: f64) {
+    crate::local::saved::put(key, value, at as i64, move |unsaved| {
+        if let Err(err) = WidgetsUnsaved(unsaved.into()).emit(&app) {
+            tracing::warn!(%err, "saved: could not tell the page");
+        }
+    });
+}
+
+/// The copies, for the dock's page as it starts.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::cast_precision_loss)] // Milliseconds since 1970.
+async fn saved_widgets() -> Vec<SavedWidget> {
+    tauri::async_runtime::spawn_blocking(crate::local::saved::all)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(key, entry)| SavedWidget {
+            key,
+            value: entry.value,
+            at: entry.at as f64,
+        })
+        .collect()
+}
+
+#[tauri::command]
+#[specta::specta]
+fn unsaved_widgets() -> UnsavedWidgets {
+    crate::local::saved::unsaved().into()
 }
 
 /// The widgets' page drew `items`: the window can show.
@@ -3456,8 +3635,10 @@ pub enum LicenseTrouble {
     Unconfirmed,
     /// The site took this PC off the key, and the key is forgotten here.
     TakenOff,
-    /// The key was refunded or blocked, and is forgotten here.
+    /// The site turned the key off. It is kept, and asked about again.
     Revoked,
+    /// The same, and the site says that it was a refund.
+    Refunded,
     /// The user released this PC, and the key is forgotten here.
     Released,
     /// Neither license file can be read (a Windows password reset by an
@@ -3483,13 +3664,18 @@ pub struct LicenseChanged(pub LicenseView);
 pub enum ActivateOutcome {
     Done,
     WrongKey,
-    /// The key was refunded.
+    /// The key was turned off.
+    Revoked,
+    /// The same, and the site says that it was a refund.
     Refunded,
     DeviceLimit,
     Offline,
     /// The site was reached and couldn't say: too many tries, or its own
     /// trouble.
     Busy,
+    /// The site doesn't know the key, which is the one saved here: a fault
+    /// on the site's side until it says otherwise. The key stays.
+    Unconfirmed,
     /// Activated and kept, but this PC's clock is wrong.
     ClockWrong,
     /// Activated, but not saved yet. It is saved again by itself.
@@ -3829,6 +4015,9 @@ pub struct RingView {
     pub alarm: bool,
     /// What an alarm is called, for the screen; may be empty.
     pub name: String,
+    /// What the clock shows at `at`, for an alarm that goes by the clock: it
+    /// moves with the PC into another time zone (`kaleo_core::wall`).
+    pub wall: Option<f64>,
 }
 
 /// An alarm that rings now, or was missed.
@@ -4010,6 +4199,7 @@ fn set_rings(app: AppHandle, widget: u32, rings: Vec<RingView>) {
             id: ring.id,
             alarm: ring.alarm,
             name: ring.name,
+            wall: ring.wall.and_then(wall),
         })
         .collect();
     crate::local::ring::set(&app, widget, rings);
@@ -5140,12 +5330,20 @@ fn read_quiet_until() -> Option<TimesView> {
     })
 }
 
-/// Do not disturb until `to`, ms since 1970.
+/// Do not disturb until `to`, ms since 1970; `until` is what the clock shows
+/// then, for an end that goes by the clock (`kaleo_core::wall`).
 #[tauri::command]
 #[specta::specta]
-fn set_quiet_until(to: f64) {
+fn set_quiet_until(to: f64, until: Option<f64>) {
     #[allow(clippy::cast_possible_truncation, reason = "a date")]
-    crate::local::quiet_until::start(to as i64);
+    crate::local::quiet_until::start(to as i64, until.and_then(wall));
+}
+
+/// A local day and time a page sent (`kaleo_core::wall`); none for one past
+/// what milliseconds hold exactly.
+fn wall(ms: f64) -> Option<i64> {
+    #[allow(clippy::cast_possible_truncation, reason = "checked")]
+    (0.0..9e15).contains(&ms).then_some(ms as i64)
 }
 
 /// Which picture stands for a file on the File shelf where it has no
@@ -7616,10 +7814,25 @@ fn off_ipc_callback(work: impl FnOnce() + Send + 'static) {
     drop(tauri::async_runtime::spawn_blocking(work));
 }
 
-pub fn builder() -> Builder<tauri::Wry> {
+/// The commands and events with every type they carry, for the bindings.
+/// The app itself never makes it: the types of all commands are most of a
+/// megabyte, held through the whole start.
+#[cfg(test)]
+fn builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
         .commands(commands())
         .events(events())
+}
+
+/// Runs the commands the UI calls: all of [`commands`], without their types.
+pub fn handler() -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    let commands = commands().0;
+    move |invoke| commands(invoke)
+}
+
+/// The app's events, to mount as it starts.
+pub fn event_mounts() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new().events(events())
 }
 
 /// Every command the UI can call.
@@ -7649,6 +7862,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         get_menu,
         get_preview,
         get_solid,
+        page_zone,
         glass::read_glass,
         glass::read_frost,
         get_switcher,
@@ -7680,6 +7894,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
+        windows_tray_needed,
+        windows_tray_pointer,
         language_view,
         language_switch,
         language_open_settings,
@@ -7719,6 +7935,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         shelf_remove,
         shelf_clear,
         shelf_drag,
+        page_fault,
+        save_widget,
+        saved_widgets,
+        unsaved_widgets,
         widgets_drawn,
         island_live,
         island_look_drawn,
@@ -7988,6 +8208,7 @@ fn events() -> tauri_specta::Events {
         IslandShown,
         IslandLook,
         ToastLook,
+        TimeSet,
         IslandInput,
         IslandPanelClosed,
         NotificationToast,
@@ -8019,6 +8240,7 @@ fn events() -> tauri_specta::Events {
         ClipsChanged,
         TrayIconsChanged,
         WidgetsChanged,
+        WidgetsUnsaved,
         RulerChanged,
         ReferenceChanged,
         ExportsChanged,
@@ -8219,6 +8441,77 @@ mod tests {
             committed.replace("\r\n", "\n") == fresh.replace("\r\n", "\n"),
             "src/ipc/bindings.ts is out of date: run `pnpm ipc`"
         );
+        Ok(())
+    }
+
+    /// Tauri's `dynamic-acl` keeps every permission's description in memory
+    /// for as long as the app runs, and is one of Tauri's defaults.
+    #[test]
+    fn tauri_keeps_no_permission_descriptions() {
+        let cargo = include_str!("../Cargo.toml");
+        let ours: Vec<&str> = cargo
+            .lines()
+            .filter(|line| line.starts_with("tauri = "))
+            .collect();
+        assert!(!ours.is_empty());
+        for line in ours {
+            assert!(line.contains("default-features = false"), "{line}");
+            assert!(!line.contains("dynamic-acl"), "{line}");
+        }
+    }
+
+    /// Hands over what the bindings are made from, in place of a file.
+    struct Named<'a>(&'a mut Vec<String>);
+
+    impl tauri_specta::LanguageExt for Named<'_> {
+        type Error = std::io::Error;
+
+        fn export(
+            self,
+            known: &tauri_specta::BuilderConfiguration,
+            _: &std::path::Path,
+        ) -> Result<(), Self::Error> {
+            assert!(known.command_accessor_names.is_empty(), "a renamed command");
+            self.0.extend(
+                known
+                    .commands
+                    .iter()
+                    .map(|command| command.name().to_owned()),
+            );
+            Ok(())
+        }
+    }
+
+    /// The app runs its commands by `handler`, which never sees the types
+    /// the bindings are made from. Both come from the one list, every name
+    /// of it is in the bindings, and none is there twice (`builder` says so
+    /// by a panic, which only this test hears).
+    #[test]
+    fn the_app_runs_every_command_the_bindings_name() -> Result<(), Box<dyn std::error::Error>> {
+        let mut bound = Vec::new();
+        builder().export(Named(&mut bound), "")?;
+        let ipc = include_str!("ipc.rs").replace("\r\n", "\n");
+        let ipc = ipc.split("\nmod tests {").next().unwrap_or_default();
+        let lists: Vec<&str> = ipc.split("collect_commands![").skip(1).collect();
+        let [list] = lists.as_slice() else {
+            return Err("there is one list of commands".into());
+        };
+        let mut listed: Vec<String> = list[..list.find("\n    ]").unwrap_or(0)]
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("//"))
+            .filter_map(|line| line.trim_end_matches(',').split("::<").next())
+            .filter_map(|path| path.rsplit("::").next().map(str::to_owned))
+            .collect();
+        bound.sort();
+        listed.sort();
+        assert!(!listed.is_empty());
+        assert_eq!(listed, bound);
+        assert!(body(ipc, "pub fn handler(").contains("commands().0"));
+        assert!(!ipc.contains("generate_handler!"));
+        let app = include_str!("app.rs").replace("\r\n", "\n");
+        assert_eq!(app.matches(".invoke_handler(").count(), 1);
+        assert!(app.contains(".invoke_handler(ipc::handler())"));
         Ok(())
     }
 

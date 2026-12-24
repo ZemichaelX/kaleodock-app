@@ -232,7 +232,9 @@ fn change(
             warn!("scenes: not switched, the dock isn't placed yet");
             return;
         };
-        crate::settings_write::change_then(
+        // Now or not at all: a Scene that comes on by itself once the disk
+        // has room is nobody's wish any more.
+        crate::settings_write::change_now(
             "scene",
             move |settings| work(settings, area),
             move |saved| match saved {
@@ -525,6 +527,12 @@ pub fn heard_quiet(quiet: QuietView) {
         keep_off(scene);
     }
     ask(heard.ask);
+}
+
+/// Windows' Do Not Disturb is there for the first time, on or off: until
+/// now it was Kaleo's own quiet (KD-200).
+pub fn quiet_reached(windows_on: bool) {
+    with(|now| now.quiet.reached(windows_on));
 }
 
 /// The Smart moment that turned Do Not Disturb on is over. Whether the

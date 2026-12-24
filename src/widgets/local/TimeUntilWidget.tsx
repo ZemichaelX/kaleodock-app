@@ -3,6 +3,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Glyph } from "./Glyph";
 import type { Countdown, Countdowns } from "./countdowns";
 import { MOST_COUNTDOWNS, countdownStore, first, leftUntil, put, waited } from "./countdowns";
+import { fitted, letters } from "./figure";
 import { Bar, Chip, ChipButton, Field, Form, Head, Trio } from "./parts";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -109,7 +110,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
   const left = leftUntil(main.at, now);
   const here = main.at <= now;
   const share = waited(main, now);
-  const when = `${shortDay(locale, main.at)}, ${timeText(calendar, main.at)}`;
+  const when = `${shortDay(locale, main.at, now)}, ${timeText(calendar, main.at)}`;
   const title = (text: string) => (
     <button type="button" className="kl-plain" aria-label={`${nameOf(main)}, ${when}. Change date`} onClick={open(main.id)}>
       <Head icon="timer" title={text} />
@@ -121,20 +122,26 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
     { word: "min", figure: String(left.minutes) },
   ];
 
+  // 1,000 days are too wide for the size's figure in a third of the tile.
+  const look = (top: "l" | "xl") => `display-${fitted(String(left.days), 84, top) ?? "s"}` as const;
+
   if (size === "S") {
     const days = daysBetween(now, main.at);
     // Within the week the weekday says it; later, the date.
-    const day = days >= 0 && days < 7 ? weekday(locale, main.at, "short") : dayMonth(locale, main.at);
-    const at = `${day} ${timeText(calendar, main.at)}`;
+    const day = days >= 0 && days < 7 ? weekday(locale, main.at, "short") : dayMonth(locale, main.at, now);
+    const both = `${day} ${timeText(calendar, main.at)}`;
+    // "2036年12月25日 上午9:00" has no room: a day that far off does without its time.
+    const at = letters(both) > 21 ? day : both;
     const name = nameOf(main);
+    const span = here ? "Now" : spanText(untilMinute(main.at, now));
     return (
       <div className="kl" data-size="S">
         {title("Time until")}
         <span className="kl-stack kl-gap-8 kl-fill">
-          <span className="kd-w-display-l kl-digits">{here ? "Now" : spanText(untilMinute(main.at, now))}</span>
+          <span className={`kd-w-display-${fitted(span, 136, "l") ?? "s"} kl-digits`}>{span}</span>
           <Bar share={share} />
         </span>
-        {name.length + at.length > 21 ? (
+        {letters(name) + letters(at) > 21 ? (
           <span className="kl-foot kl-stack kl-gap-0 kd-w-label">
             <span className="kl-cut kl-most">{name}</span>
             <span>{at}</span>
@@ -153,16 +160,17 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
           {title(nameOf(main))}
           <span className="kd-w-label kl-keep">{when}</span>
         </span>
-        <Trio look="display-l" items={units} />
+        <Trio look={look("l")} items={units} />
         <span className="kl-foot kl-note kd-w-caption">
           <Glyph name="history" size={16} />
-          <span>{here ? "The wait is over" : `Counting since ${dayMonth(locale, main.since)}, ${String(Math.floor(share * 100))}% of the wait done`}</span>
+          <span>{here ? "The wait is over" : `Counting since ${dayMonth(locale, main.since, now)}, ${String(Math.floor(share * 100))}% of the wait done`}</span>
         </span>
       </div>
     );
   }
 
   const set0 = daysBetween(main.since, now);
+  const given = main.since === new Date(new Date(main.since).getFullYear(), 0, 1).getTime();
   const zone = homePlace()?.name;
   return (
     <div className="kl" data-size="L">
@@ -173,11 +181,12 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
         </Chip>
       </span>
       <span className="kl-body">
-        <Trio look="display-xl" items={units} />
-        <span className="kl-stack kl-gap-8 kl-fill">
+        <Trio look={look("xl")} items={units} />
+        <span className="kl-stack kl-fill">
           <Bar share={share} />
           <span className="kl-between kl-fill kd-w-caption">
-            <span>{set0 === 0 ? "Set today" : `Set ${count(set0, "day", "days")} ago`}</span>
+            {/* The one it starts with was set by nobody: its wait is the year. */}
+            <span>{given ? `Since ${dayMonth(locale, main.since, now)}` : set0 === 0 ? "Set today" : `Set ${count(set0, "day", "days")} ago`}</span>
             <span>{when}</span>
           </span>
         </span>

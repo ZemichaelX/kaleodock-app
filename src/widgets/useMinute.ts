@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
+import { CLOCK_MOVED, lookAtZone, timeWasSet, useZone } from "../zone/zone";
 
-/** Told in this window when the PC's clock jumps: it was put right, or the PC slept. */
-export const CLOCK_MOVED = "kaleo-clock";
+export { CLOCK_MOVED };
 
 /** The clock against the page's own steady count, ms. */
 const offset = () => Date.now() - performance.now();
@@ -14,22 +14,27 @@ function look() {
   timer = undefined;
   if (watching === 0 || document.visibilityState !== "visible") return;
   timer = window.setTimeout(look, 60_000 - (Date.now() % 60_000));
-  const seen = offset();
-  if (Math.abs(seen - kept) < 60_000) return;
-  kept = seen;
-  window.dispatchEvent(new Event(CLOCK_MOVED));
+  if (lookAtZone() || Math.abs(offset() - kept) < 60_000) return;
+  timeWasSet();
+}
+
+/** Whoever told of it, the clock is measured from here on. */
+function measure() {
+  kept = offset();
 }
 
 /**
- * Hears within the minute that the clock jumped, or when the page is seen
- * again. One look a minute for all who listen, none while nobody does: a
- * widget needs no `useMinute` of its own for it.
+ * Hears that the clock or the time zone was set: at once when Windows says
+ * so, otherwise within the minute or when the page is seen again. One look
+ * a minute for all who listen, none while nobody does: a widget needs no
+ * `useMinute` of its own for it.
  */
 export function onClockMoved(hear: () => void): () => void {
   window.addEventListener(CLOCK_MOVED, hear);
   watching += 1;
   if (watching === 1) {
-    kept = offset();
+    measure();
+    window.addEventListener(CLOCK_MOVED, measure);
     document.addEventListener("visibilitychange", look);
     look();
   }
@@ -37,6 +42,7 @@ export function onClockMoved(hear: () => void): () => void {
     window.removeEventListener(CLOCK_MOVED, hear);
     watching -= 1;
     if (watching > 0) return;
+    window.removeEventListener(CLOCK_MOVED, measure);
     document.removeEventListener("visibilitychange", look);
     look();
   };
@@ -45,6 +51,7 @@ export function onClockMoved(hear: () => void): () => void {
 /** The time now, again at each minute while the widgets can be seen. */
 export function useMinute(fixed: number | undefined): number {
   const [now, setNow] = useState(() => fixed ?? Date.now());
+  const zone = useZone();
   useEffect(() => {
     if (fixed !== undefined) return undefined;
     let timer: number | undefined;
@@ -62,6 +69,6 @@ export function useMinute(fixed: number | undefined): number {
       window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", go);
     };
-  }, [fixed]);
+  }, [fixed, zone]);
   return fixed ?? now;
 }

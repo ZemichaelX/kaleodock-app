@@ -68,6 +68,11 @@ export function hoursText(ms: number): string {
   return `${String(Math.floor(ms / HOUR))}h`;
 }
 
+/** An app's own time, its minutes in two figures so that a column of them lines up: "2h 05m". */
+export function columnText(ms: number): string {
+  return hoursText(ms).replace(/^(\d+h )(\d)m$/, "$10$2m");
+}
+
 /** "38 m", "1h 5m". */
 const far = (ms: number): string => (ms < HOUR ? `${String(Math.floor(ms / MINUTE))} m` : hoursText(ms));
 
@@ -80,8 +85,8 @@ function compare(ms: number, was: number, name: string): string {
 /** At least so many hours are drawn, so that a morning's one bar isn't as wide as the widget. */
 const HOURS = 8;
 
-/** How the day compared with is called: "Monday", "Mon", or "yesterday" where it was. */
-type DayWords = "long" | "short" | "yesterday";
+/** How the day compared with is called: "Monday" or "Mon". */
+type DayWords = "long" | "short";
 
 /** Today: its hours from the first one used, and the last day the PC was used, up to this time of day. */
 export function todayTimes(usage: Usage, now: number, locale: string, hourText: (ms: number) => string, day: DayWords): Times {
@@ -97,7 +102,7 @@ export function todayTimes(usage: Usage, now: number, locale: string, hourText: 
     const start = midnight(before.at);
     const then = new Date(now);
     const until = new Date(start).setHours(then.getHours(), then.getMinutes());
-    const name = day === "yesterday" && daysBetween(start, now) === 1 ? day : weekday(locale, start, day === "long" ? "long" : "short");
+    const name = weekday(locale, start, day);
     beside = compare(total, between(usage, start, until, now), name);
   }
   const count = hour - from + 1;

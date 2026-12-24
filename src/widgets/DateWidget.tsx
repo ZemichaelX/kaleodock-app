@@ -1,8 +1,11 @@
 import { Icon } from "../design/Icon";
 import type { CalendarView, WidgetSize } from "../ipc/bindings";
+import { apart } from "./apart";
 import { asDate, dayOfYear, weekday, daysInYear, monthGrid, sameDay, weekNumber, weekOf } from "./calendar";
 import type { Day, WeekRule } from "./calendar";
 import { useToday } from "./useToday";
+import { dates } from "../zone/dates";
+import type { Dates } from "../zone/dates";
 
 interface DateWidgetProps {
   size: WidgetSize;
@@ -11,11 +14,11 @@ interface DateWidgetProps {
   day?: Day;
 }
 
-function formatter(locale: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+function formatter(locale: string, options: Intl.DateTimeFormatOptions): Dates {
   try {
-    return new Intl.DateTimeFormat(locale, options);
+    return dates(locale, options);
   } catch {
-    return new Intl.DateTimeFormat(undefined, options);
+    return dates(undefined, options);
   }
 }
 
@@ -43,7 +46,7 @@ export function DateWidget({ size, calendar, day: fixed }: DateWidgetProps) {
           <span className="kd-w-hero">{day.date}</span>
         </div>
         <span className="kd-w-label">
-          {monthName}, week {week}
+          {apart(monthName)}, week {week}
         </span>
       </>
     );

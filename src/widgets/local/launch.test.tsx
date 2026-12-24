@@ -12,7 +12,7 @@ import { fewOf, nextEngine, opened, searchStore, sections } from "./search";
 import { SearchWidget } from "./SearchWidget";
 import { load } from "./store";
 import { LocalTile } from "./tiles";
-import { appsUsed, hoursText, todayTimes, weekTimes } from "./usage";
+import { appsUsed, columnText, hoursText, todayTimes, weekTimes } from "./usage";
 import { forgetIcons } from "./useIcon";
 import { HOUR, MINUTE } from "./when";
 
@@ -63,11 +63,11 @@ describe("screen time", () => {
   });
 
   it("says nothing of a day it has nothing to compare with", () => {
-    const words = (what: Usage, day: "long" | "yesterday" = "long") => todayTimes(what, NOW, "en-GB", String, day).beside;
+    const words = (what: Usage, day: "long" | "short" = "long") => todayTimes(what, NOW, "en-GB", String, day).beside;
     expect(words(usage(use(0, at(22, 9), 60)))).toBeNull();
     expect(words(usage(use(0, at(10, 9), 60), use(0, at(22, 9), 60)))).toBeNull();
     expect(words(usage(use(0, at(21, 9), 60), use(0, at(22, 9), 60)))).toBe("Same as Monday");
-    expect(words(usage(use(0, at(21, 9), 60), use(0, at(22, 9), 60)), "yesterday")).toBe("Same as yesterday");
+    expect(words(usage(use(0, at(21, 9), 60), use(0, at(22, 9), 60)), "short")).toBe("Same as Mon");
   });
 
   it("compares a week only with a whole one", () => {
@@ -84,6 +84,8 @@ describe("screen time", () => {
 
   it("counts a long week in hours", () => {
     expect([0, 59 * MINUTE, 23 * HOUR + MINUTE, 35.5 * HOUR].map(hoursText)).toEqual(["0m", "59m", "23h 1m", "35h"]);
+    // In a column the minutes have two figures.
+    expect([0, 5 * MINUTE, 2 * HOUR + 5 * MINUTE, 23 * HOUR + 40 * MINUTE, 35.5 * HOUR].map(columnText)).toEqual(["0m", "5m", "2h 05m", "23h 40m", "35h"]);
   });
 
   it("draws the empty first day", async () => {
@@ -129,6 +131,25 @@ describe("quick launcher", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getAllByRole("button", { name: /^Open/ }).map((button) => button.title)).toEqual(["Notes", "Mail"]);
     expect(load(launchStore, 3)).toEqual({ added: ["Notes"], hidden: ["Files"] });
+  });
+});
+
+describe("finding an app in a list", () => {
+  // KD-174: on a Turkish PC the I of Instagram became ı.
+  it("doesn't depend on the PC's language", async () => {
+    const small = vi.spyOn(String.prototype, "toLocaleLowerCase").mockImplementation(function (this: string) {
+      return this.replaceAll("I", "ı").replaceAll("İ", "i").toLowerCase();
+    });
+    const list = ["Instagram", "İstanbul Kart", "Ölçer"].map((name) => app(name));
+    const core = { takeKeyboard: vi.fn(), apps: { list: () => Promise.resolve(list), icon: () => Promise.resolve(null), open: vi.fn() }, readUsage: () => Promise.resolve(null) };
+    render(<LauncherWidget id={4} size="M" core={core} />);
+    await settle();
+    fireEvent.click(screen.getByRole("button", { name: "Choose apps" }));
+    for (const [words, name] of [["inst", "Instagram"], ["istanbul", "İstanbul Kart"], ["olcer", "Ölçer"]] as const) {
+      fireEvent.change(screen.getByRole("textbox", { name: "Find an app" }), { target: { value: words } });
+      expect(screen.getAllByRole("checkbox"), words).toEqual([screen.getByRole("checkbox", { name })]);
+    }
+    small.mockRestore();
   });
 });
 
@@ -294,7 +315,7 @@ describe("commands", () => {
     render(<CommandsWidget id={1} size="M" core={shell} />);
     await settle();
     press("Focus 25");
-    expect(shell.setQuietUntil).toHaveBeenCalledWith(Date.now() + 25 * MINUTE);
+    expect(shell.setQuietUntil).toHaveBeenCalledWith(Date.now() + 25 * MINUTE, undefined);
     const timer = entry(9, Date.now());
     expect(timer && running(timer.focus)).toBe(true);
   });

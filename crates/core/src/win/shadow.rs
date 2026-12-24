@@ -302,14 +302,14 @@ impl Drop for ShadowWindow {
 }
 
 /// A memory DC holding a DIB with the shadow's pixels; freed on drop.
-struct Surface {
-    dc: HDC,
+pub(super) struct Surface {
+    pub(super) dc: HDC,
     bitmap: HBITMAP,
     previous: HGDIOBJ,
 }
 
 impl Surface {
-    fn new(source: &ShadowBitmap) -> windows::core::Result<Self> {
+    pub(super) fn new(source: &ShadowBitmap) -> windows::core::Result<Self> {
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: u32::try_from(size_of::<BITMAPINFOHEADER>()).unwrap_or(40),

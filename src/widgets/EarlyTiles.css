@@ -21,6 +21,6 @@
   flex: none;
 }
 
-.dock-w-awake[data-on] {
+.dock-w-awake[data-on] > .dock-w-icon {
   color: var(--kd-accent-text);
 }

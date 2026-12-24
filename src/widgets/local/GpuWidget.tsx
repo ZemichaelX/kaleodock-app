@@ -27,7 +27,7 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     return (
       <div className="kl" data-size={size}>
         <Head icon="cpu" title="GPU" />
-        {gpu ? <span className="kd-w-label kl-say">Windows finds no graphics card in this PC.</span> : null}
+        {gpu ? <span className="kd-w-label kl-say">This PC has no graphics card.</span> : null}
       </div>
     );
   }
@@ -39,7 +39,8 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     return (
       <div className="kl" data-size="S">
         <Head icon="cpu" title="GPU" />
-        <Hero figure={load} words={card.heat === null ? "" : heatText(card.heat)} />
+        {/* "100% 105°C" is wider than the widget at the usual size. */}
+        <Hero figure={load} words={card.heat === null ? "" : heatText(card.heat)} tight={card.load === 100 && (card.heat ?? 0) >= 100} />
         <span className="kl-foot kl-stack kl-fill">
           <Bar share={card.memoryMb === 0 ? 0 : card.usedMb / card.memoryMb} />
           <span className="kd-w-label">{card.shared ? memoryText(locale, card) : `${memory} ${memoryText(locale, card)}`}</span>
@@ -60,9 +61,10 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
             </Ring>
             <span className="kl-stack kl-gap-8 kl-grow">
               {card.name === "" ? null : <span className="kd-w-label kl-cut kl-most">{card.name}</span>}
-              <Row word="Temperature" value={card.resting ? "Resting" : heatText(card.heat)} />
+              {/* What the card doesn't tell Windows is left out: a dash says nothing. */}
+              {card.resting || card.heat !== null ? <Row word="Temperature" value={card.resting ? "Resting" : heatText(card.heat)} /> : null}
               <Row word={memory} value={memoryText(locale, card)} />
-              <Row word="Clock" value={card.resting ? "Resting" : clockText(locale, card.mhz)} />
+              {card.resting || card.mhz !== null ? <Row word="Clock" value={card.resting ? "Resting" : clockText(locale, card.mhz)} /> : null}
             </span>
           </span>
         </span>
@@ -70,11 +72,13 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
     );
   }
 
-  const figures = [
-    { word: "Temp", figure: heatText(card.heat) },
+  // Only what the card tells: temperature, memory and power, or its clock for one that is missing.
+  const figures: { word: string; figure: string; hint?: string }[] = [
+    ...(card.heat === null ? [] : [{ word: "Temp", figure: heatText(card.heat) }]),
     { word: memory, figure: megaText(locale, card.usedMb) },
-    { word: "Power", figure: card.power === null ? "–" : `${String(card.power)}%`, hint: POWER_HINT },
-  ];
+    ...(card.power === null ? [] : [{ word: "Power", figure: `${String(card.power)}%`, hint: POWER_HINT }]),
+    ...(card.mhz === null ? [] : [{ word: "Clock", figure: clockText(locale, card.mhz) }]),
+  ].slice(0, 3);
   return (
     <div className="kl" data-size="L">
       <Head icon="cpu" title={card.name || "GPU"}>
@@ -83,9 +87,9 @@ export function GpuWidget({ size, calendar, core, gpu: fixed }: GpuWidgetProps) 
       <span className="kl-body">
         <span className="kl-time kl-gap-8">
           <span className="kd-w-display-xl kl-digits">{load}</span>
-          <span className="kd-w-label">load</span>
+          <span className="kd-w-label">load, last minute</span>
         </span>
-        <Chart {...drawn(card.loads, MINUTE, 0, 100, 48)} height={48} from="1 min ago" />
+        <Chart {...drawn(card.loads, MINUTE, 0, 100, 48)} height={48} />
         <span className="kl-figures">
           {figures.map(({ word, figure, hint }) => (
             <Well key={word}>

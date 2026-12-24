@@ -24,6 +24,7 @@ const WIDGETS_A_FILE: u32 = 10_000;
 /// Names of what couldn't be read that go in the log, at most.
 const NAMED: usize = 20;
 
+#[derive(Debug, Clone)]
 pub struct SettingsStore {
     pub(super) path: PathBuf,
     pub(super) shut: bool,

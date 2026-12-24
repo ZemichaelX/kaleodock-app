@@ -161,7 +161,7 @@ describe("Game library", () => {
 
   it("says so without games", () => {
     render(<GamesWidget size="M" calendar={calendar} core={{}} games={{ games: [], sessions: [], playing: null }} now={NOW} />);
-    expect(screen.getByText(/^No games found/)).toBeTruthy();
+    expect(screen.getByText(/^No games on this PC yet/)).toBeTruthy();
   });
 });
 
@@ -196,6 +196,20 @@ describe("Session timer", () => {
     expect(screen.getByText("Skyward Drift, ended 21:26")).toBeTruthy();
     rerender(<SessionWidget id={1} size="S" calendar={calendar} core={{}} games={{ ...on, sessions: [], playing: null }} now={NOW} />);
     expect(screen.getByText("Counts from when you open a game.")).toBeTruthy();
+  });
+
+  it("keeps the time in sight behind a name too long for the widget", () => {
+    const name = "Donaudampfschifffahrtsgesellschaftssimulator";
+    const long: Games = { games: [game(name)], sessions: [session(name, at(20, 10), NOW)], playing: name };
+    for (const [size, cut, words] of [
+      ["S", name, "Since 20:10"],
+      ["L", `${name},`, " since 20:10"],
+    ] as const) {
+      const { unmount } = render(<SessionWidget id={1} size={size} calendar={calendar} core={core(long).core} games={long} now={NOW} />);
+      expect(screen.getByText(cut).className).toContain("kl-cut");
+      expect(screen.getByText(words, { normalizer: (text) => text }).className).not.toContain("kl-cut");
+      unmount();
+    }
   });
 
   it("names each day of the week for a screen reader", () => {

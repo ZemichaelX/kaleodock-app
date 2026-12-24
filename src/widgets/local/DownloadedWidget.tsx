@@ -33,7 +33,20 @@ export function DownloadedWidget({ size, calendar, core, files: fixed, now: fixe
     return (
       <div className="kl" data-size={size}>
         <Head icon="download" title="Downloads" />
-        {files ? <span className="kd-w-label kl-say">{size === "S" ? "Nothing in your Downloads folder." : "Nothing in your Downloads folder. Files you download show up here."}</span> : null}
+        {files ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No downloads yet." : "No downloads yet. Files you download show up here."}</span>
+            <span className="kl-foot">
+              <TextButton
+                onClick={() => {
+                  core.files?.openFolder("downloads");
+                }}
+              >
+                Open folder
+              </TextButton>
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }
@@ -77,7 +90,7 @@ export function DownloadedWidget({ size, calendar, core, files: fixed, now: fixe
     return (
       <div className="kl" data-size="M">
         <Head icon="download" title="Downloads">
-          {chip ? <Chip state="ok">{chip}</Chip> : null}
+          {chip ? <Chip plain>{chip}</Chip> : null}
         </Head>
         {top}
         <span className="kl-note kd-w-caption kl-foot">
@@ -92,7 +105,7 @@ export function DownloadedWidget({ size, calendar, core, files: fixed, now: fixe
   return (
     <div className="kl" data-size="L">
       <Head icon="download" title="Downloads">
-        {chip ? <Chip state="ok">{chip}</Chip> : null}
+        {chip ? <Chip plain>{chip}</Chip> : null}
       </Head>
       {top}
       {rows.length > 0 ? (

@@ -23,7 +23,7 @@ function Part({ name, figure, share, words, well }: { name: string; figure: stri
   return (
     <span className={well ? "kl-well kl-claude-part" : "kl-claude-part"}>
       <span className="kl-between">
-        <span className={well ? "kd-w-label" : "kd-w-title"}>{name}</span>
+        <span className={well ? "kd-w-label kl-ink" : "kd-w-title"}>{name}</span>
         <span className="kd-w-title kl-digits">{figure}</span>
       </span>
       <Bar share={share} />
@@ -50,7 +50,7 @@ export function ClaudeWidget({ size, calendar, core, use: fixed, now: fixedNow }
     </div>
   );
   if (!use) return frame(<span className="kd-w-label kl-say">Reading its logs</span>);
-  if (!use.found) return frame(<span className="kd-w-label kl-say">{size === "S" ? "Not used on this PC yet." : "Claude Code hasn’t been used on this PC yet. Its tokens show up here once it has."}</span>);
+  if (!use.found) return frame(<span className="kd-w-label kl-say">{size === "S" ? "Not used on this PC yet." : "Not used on this PC yet. Use Claude Code once and its tokens show up here."}</span>);
 
   const { block } = use;
   const share = block ? (now - block.from) / (block.to - block.from) : 0;

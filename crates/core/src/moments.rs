@@ -23,6 +23,8 @@ use std::cmp::Ordering;
 
 use serde::{Deserialize, Serialize};
 
+use crate::ical::NO_TITLE;
+
 /// The switches (Settings > Smart moments). All off until the user turns
 /// one on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +270,10 @@ pub enum Event {
     /// landed nor that the user switched by hand; [`Event::Quiet`] follows
     /// once Windows has answered the last ask (KD-106).
     QuietOnTheWay(bool),
+    /// Windows' Do Not Disturb is there for the first time, and is on
+    /// (`true`) or off. Until now it was Kaleo's own quiet: what a moment
+    /// turned on is on its way to Windows (KD-200).
+    QuietReached(bool),
     /// The mic or the camera turned on (`true`) or both are off.
     Call(bool),
     /// Something plays (`true`) or nothing does. Sent on every change.
@@ -474,6 +480,13 @@ impl Moments {
                 // what Windows really had before it.
                 self.quiet = Some(on);
             }
+            Event::QuietReached(on) => {
+                let sent = self.ours && self.is_on() && !on;
+                // On already, it is the user's.
+                self.ours = sent;
+                self.asked = sent.then_some(true);
+                self.quiet = Some(on);
+            }
             Event::KeptByScene => {
                 self.asked = None;
                 self.missed = false;
@@ -652,7 +665,11 @@ impl Moments {
         }
         self.said_meeting = Some(meeting.start_ms);
         actions.push(Action::Toast(Said {
-            title: format!("Focus is on for {}", meeting.title),
+            title: if meeting.title == NO_TITLE {
+                "Focus is on for your meeting".to_owned()
+            } else {
+                format!("Focus is on for {}", meeting.title)
+            },
             body: format!("Until {}. Notifications wait in the list.", meeting.until),
             buttons: vec![
                 Button {
@@ -1021,6 +1038,40 @@ mod tests {
         // The off lands; nothing more is asked.
         assert!(moments.on(Event::Quiet(false)).is_empty());
         // And the next night is not taken for one the user left.
+        assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+    }
+
+    /// KD-200: a moment's switch made while Windows was out of reach.
+    #[test]
+    fn reaching_windows_is_not_the_user_s_hand() {
+        let night = || {
+            let mut moments = afternoon();
+            assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
+            assert!(moments.on(Event::Quiet(true)).is_empty());
+            moments
+        };
+        // Off in Windows: sent, confirmed, and off again in the morning.
+        let mut moments = night();
+        assert!(moments.on(Event::QuietReached(false)).is_empty());
+        assert!(moments.holds());
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert_eq!(quiet(&moments.on(clock(7 * 60, None))), [false]);
+        // Refused: tried again later, not left for the night.
+        let mut moments = night();
+        moments.on(Event::QuietReached(false));
+        assert!(moments.on(Event::Quiet(false)).is_empty());
+        assert!(moments.missed());
+        assert_eq!(quiet(&moments.on(clock(22 * 60 + 1, None))), [true]);
+        // On in Windows already: the user's, so the morning leaves it.
+        let mut moments = night();
+        moments.on(Event::QuietReached(true));
+        assert!(moments.on(clock(7 * 60, None)).is_empty());
+        // Nothing asked, and on in Windows: not taken for a switch by hand
+        // that turns the coming night down.
+        let mut moments = afternoon();
+        moments.on(Event::QuietReached(true));
+        assert!(moments.on(Event::Quiet(true)).is_empty());
+        assert!(moments.on(Event::Quiet(false)).is_empty());
         assert_eq!(quiet(&moments.on(clock(22 * 60, None))), [true]);
     }
 

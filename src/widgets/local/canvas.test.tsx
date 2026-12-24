@@ -92,12 +92,12 @@ describe("Docker containers", () => {
 
   it("says when Docker isn't running or has none, and nothing before it knows", async () => {
     const { rerender } = render(<DockerWidget size="L" calendar={calendar} core={{}} docker={{ containers: null }} />);
-    expect(screen.getByText(/Docker isn't running/)).toBeTruthy();
+    expect(screen.getByText(/Docker isn’t running/)).toBeTruthy();
     rerender(<DockerWidget size="L" calendar={calendar} core={{}} docker={{ containers: [] }} />);
     expect(screen.getByText("No containers yet.")).toBeTruthy();
     rerender(<DockerWidget size="L" calendar={calendar} core={{}} />);
     await settle();
-    expect(screen.queryByText(/isn't running|No containers/)).toBeNull();
+    expect(screen.queryByText(/isn’t running|No containers/)).toBeNull();
   });
 
   it("has a tile with the count", async () => {
@@ -156,6 +156,19 @@ describe("Ruler", () => {
     expect(screen.getByText("2.1:1")).toBeTruthy();
   });
 
+  it("writes a long measure smaller", () => {
+    const look = (size: "M" | "L", width: number, height: number) => {
+      const { container, unmount } = render(<RulerWidget size={size} core={{}} measure={{ width, height }} />);
+      const found = container.querySelector(".kl-pixels > :first-child")?.className.split(" ")[0];
+      unmount();
+      return found;
+    };
+    expect(look("M", 344, 164)).toBe("kd-w-display-l");
+    expect(look("M", 15_360, 8640)).toBe("kd-w-display-m");
+    expect(look("L", 344, 164)).toBe("kd-w-display-xl");
+    expect(look("L", 15_360, 8640)).toBe("kd-w-display-xl");
+  });
+
   it("holds the shortcut only once it is switched on, and lets it go with the last widget", async () => {
     const { core } = ruler({ width: 1, height: 1 });
     const { unmount } = render(
@@ -210,7 +223,7 @@ describe("Ruler", () => {
     tile("ruler", { ruler: core });
     await settle();
     const button = screen.getByLabelText("Ruler, 344 x 164 pixels. Measure again");
-    expect(button.textContent).toBe("344px");
+    expect(button.querySelector(".dock-w-figure")?.textContent).toBe("344 px");
     fireEvent.click(button);
     expect(core.measure).toHaveBeenCalledOnce();
   });

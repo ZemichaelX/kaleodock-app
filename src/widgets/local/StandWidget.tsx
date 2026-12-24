@@ -111,7 +111,7 @@ export function StandWidget({ id, size, calendar, core, stands: fixed, use: fixe
     <div className="kl" data-size="L">
       {head}
       <span className="kl-body">
-        <span className="kl-stack kl-gap-8">
+        <span className="kl-stack kl-gap-0">
           <Hero figure={stood} words={`of ${String(HOURS)} hours`} look="display-xl" />
           <span className="kd-w-label">Stand for two minutes in each hour</span>
         </span>

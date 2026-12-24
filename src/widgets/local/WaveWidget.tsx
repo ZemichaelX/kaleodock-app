@@ -2,6 +2,7 @@ import type { NowPlayingView, WidgetSize } from "../../ipc/bindings";
 import { clock, positionAt } from "../NowPlayingWidget";
 import type { LocalCore, WaveParts } from "./core";
 import { Glyph } from "./Glyph";
+import { OpenApp } from "./OpenAppButton";
 import { Bar } from "./parts";
 import { useTick } from "./ticker";
 import { usePlaying } from "./track";
@@ -11,7 +12,7 @@ import type { WaveBox } from "./wave";
 
 interface WaveWidgetProps {
   size: WidgetSize;
-  core: Pick<LocalCore, "playing" | "wave">;
+  core: Pick<LocalCore, "playing" | "wave" | "apps">;
   /** For tests and the design shots. */
   playing?: NowPlayingView | null;
   levels?: readonly number[];
@@ -20,7 +21,7 @@ interface WaveWidgetProps {
 }
 
 const BOXES: Record<WidgetSize, WaveBox> = {
-  S: { wide: 130, high: 82, bars: 22, thick: 5.9 },
+  S: { wide: 130, high: 78, bars: 22, thick: 5.9 },
   M: { wide: 310, high: 56, bars: 46, thick: 6.7 },
   L: { wide: 310, high: 120, bars: 46, thick: 6.7 },
 };
@@ -42,16 +43,23 @@ export function WaveWidget({ size, core, playing: fixed, levels, parts: fixedPar
 
   if (size === "S") {
     return (
-      <div className="kl kl-gap-8" data-size="S">
+      <div className="kl" data-size="S">
         <span className="kl-title kd-w-label kl-ink">
           {icon ?? <Glyph name="music" />}
           <span>{title}</span>
         </span>
-        {wave}
-        <span className="kl-foot kl-ago kd-w-label kl-digits">
-          <span className="kl-cut">{view ? view.artist || view.app : "Open a music app"}</span>
-          {at === null ? null : <span>{`, ${at}`}</span>}
-        </span>
+        {/* The flat line gives way to the button: S has no room for both. */}
+        {view || !core.apps ? wave : null}
+        {view ? (
+          <span className="kl-foot kl-ago kd-w-label kl-digits">
+            <span className="kl-cut">{`${view.artist || view.app}${at === null ? "" : ","}`}</span>
+            {at === null ? null : <span>{` ${at}`}</span>}
+          </span>
+        ) : (
+          <span className="kl-foot">
+            <OpenApp core={core.apps} wanted="music" short />
+          </span>
+        )}
       </div>
     );
   }
@@ -68,15 +76,16 @@ export function WaveWidget({ size, core, playing: fixed, levels, parts: fixedPar
       )}
       <span className={size === "M" ? "kl-stack kl-gap-0" : "kl-stack kl-gap-4"}>
         <span className="kd-w-title kl-cut">{title}</span>
-        <span className="kd-w-caption kl-cut">{view ? view.artist || view.app : "Open a music app"}</span>
+        <span className="kd-w-caption kl-cut">{view ? view.artist || view.app : "Play music in any app"}</span>
       </span>
       {icon}
+      {view || size === "L" ? null : <OpenApp core={core.apps} wanted="music" short />}
     </span>
   );
 
   if (size === "M") {
     return (
-      <div className="kl kl-gap-8" data-size="M">
+      <div className="kl" data-size="M">
         {head}
         {wave}
         {view && at !== null ? (
@@ -96,18 +105,26 @@ export function WaveWidget({ size, core, playing: fixed, levels, parts: fixedPar
     ["Treble", shown?.treble],
   ] as const;
   return (
-    <div className="kl kl-gap-12" data-size="L">
+    <div className="kl" data-size="L">
       {head}
-      {wave}
-      <span className="kl-stack kl-gap-8 kl-place kl-fill">
-        {rows.map(([name, share]) => (
-          <span key={name} className="kl-share kd-w-label">
-            <span>{name}</span>
-            <Bar share={(share ?? 0) / 100} />
-            <span className="kl-digits">{share === undefined ? "–" : `${String(share)}%`}</span>
-          </span>
-        ))}
+      <span className="kl-body">
+        {wave}
+        {/* No bars without a figure while there is nothing to hear. */}
+        <span className="kl-stack kl-gap-8 kl-place kl-fill">
+          {(view ? rows : []).map(([name, share]) => (
+            <span key={name} className="kl-share kd-w-label">
+              <span>{name}</span>
+              <Bar share={(share ?? 0) / 100} />
+              <span className="kl-digits">{share === undefined ? "–" : `${String(share)}%`}</span>
+            </span>
+          ))}
+        </span>
       </span>
+      {view ? null : (
+        <span className="kl-foot">
+          <OpenApp core={core.apps} wanted="music" />
+        </span>
+      )}
       {shown ? (
         <span className="kl-foot kl-title kd-w-caption">
           <Glyph name="volume-high" />

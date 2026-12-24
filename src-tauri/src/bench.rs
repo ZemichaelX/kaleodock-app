@@ -29,6 +29,8 @@ use windows::core::w;
 
 use crate::dock::BrowserExtras;
 
+mod parts;
+
 /// What one bench run turns on. Independent switches, so plain bools.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[allow(clippy::struct_excessive_bools)]
@@ -87,11 +89,18 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
+    /// Logs once what our own process's memory is made of, after CI has read
+    /// how much there is.
+    pub memory_parts: bool,
     /// Switches Do Not Disturb as a change Kaleo makes on its own each time
     /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
     /// that every exit puts such a change back. Nothing in the shipped app
     /// makes one yet.
     pub quiet_auto: bool,
+    /// Never asks for Windows' own Do Not Disturb, so Kaleo's own quiet is
+    /// all there is: for shots of what shows with it on, which must not wait
+    /// for Windows' service.
+    pub quiet_here: bool,
     /// The page process recycle on demand: setting the named event
     /// [`RECYCLE_EVENT`] acts as if the session locked and recycles 2 s
     /// later whatever the memory; [`UNLOCK_EVENT`] acts as if it unlocked.
@@ -131,6 +140,29 @@ pub struct Scenario {
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
     pub start_hang: bool,
+    /// Fault put back: the dock takes no notice when Windows says a
+    /// full-screen app opened, and stays on top of it, so CI can check that
+    /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
+    pub fullscreen_ignored: bool,
+    /// `glass-anyway`: the surfaces are glass, with Windows' blur behind
+    /// the popups, even where only Microsoft's basic graphics adapters are
+    /// listed and the app itself goes solid (KD-071). For CI on Windows
+    /// 10's kind of shell, which draws that blur on such a machine, so the
+    /// design shots still measure the glass there.
+    pub glass_anyway: bool,
+    /// `start-slow=MS`: the dock's web view is built this much later, as on
+    /// a PC where Windows' own web view starts for the first time. The UI
+    /// thread runs meanwhile (scripts/ci/starting.ps1).
+    pub start_slow: std::time::Duration,
+    /// `windows-tray`: the dock shows its "Windows taskbar" tile as where
+    /// it can't show other apps' tray icons (no tray it can mirror), so CI can try it
+    /// on Windows 11 too (scripts/ci/windows-tray.ps1).
+    pub windows_tray: bool,
+    /// `no-tray-found`: the mirror finds no tray to watch and gives up at
+    /// once, as it does after half a minute on a Windows whose tray is
+    /// neither of the two it knows. So CI can check that the "Windows
+    /// taskbar" tile then comes by itself (scripts/ci/windows-tray.ps1).
+    pub no_tray_found: bool,
 }
 
 /// The named events `quiet-auto` waits on: Do Not Disturb on, or off, as
@@ -180,6 +212,9 @@ pub fn parse(spec: &str) -> Scenario {
     let mut scenario = Scenario::default();
     for part in spec.split(',').map(str::trim) {
         match part.split_once('=') {
+            Some(("start-slow", ms)) => {
+                scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
+            }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
@@ -198,7 +233,9 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
+            None if part == "memory-parts" => scenario.memory_parts = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
+            None if part == "quiet-here" => scenario.quiet_here = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
             None if part == "island-hang" => scenario.island_hang = true,
             None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
@@ -206,6 +243,10 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
+            None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
+            None if part == "glass-anyway" => scenario.glass_anyway = true,
+            None if part == "windows-tray" => scenario.windows_tray = true,
+            None if part == "no-tray-found" => scenario.no_tray_found = true,
             None if part == "recycle-at-threshold" => {
                 scenario.recycle_at = Some(kaleo_core::recycle::RECYCLE_ABOVE);
             }
@@ -271,6 +312,22 @@ pub fn preload_differs() -> bool {
     scenario().preload_differs
 }
 
+/// With `windows-tray`: the tile that holds the Windows taskbar up shows
+/// on any Windows.
+pub fn windows_tray() -> bool {
+    scenario().windows_tray
+}
+
+/// With `no-tray-found`: the mirror gives up finding a tray at once.
+pub fn no_tray_found() -> bool {
+    scenario().no_tray_found
+}
+
+/// With `start-slow`: how much later the dock's web view is built.
+pub fn start_slow() -> std::time::Duration {
+    scenario().start_slow
+}
+
 /// With `start-hang`: never returns, as a dock whose web view never comes.
 pub fn hang_if_asked() {
     if scenario().start_hang {
@@ -311,6 +368,14 @@ pub fn no_tray_icons() -> bool {
 
 pub fn no_clip() -> bool {
     scenario().no_clip
+}
+
+pub fn fullscreen_ignored() -> bool {
+    scenario().fullscreen_ignored
+}
+
+pub fn glass_anyway() -> bool {
+    scenario().glass_anyway
 }
 
 /// The dock page, with the hover probe and the storms when asked.
@@ -391,6 +456,9 @@ pub fn start(app: &AppHandle) {
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
     }
+    if scenario.memory_parts {
+        parts::log_once();
+    }
     if scenario.quiet_auto {
         start_quiet_cues();
     }
@@ -440,6 +508,11 @@ fn every_five_minutes(app: &AppHandle, name: &str, first: u64, report: fn(&AppHa
     if let Err(err) = started {
         warn!(%err, name, "bench: no report thread");
     }
+}
+
+/// Whether Windows' own Do Not Disturb is left out (`quiet-here`).
+pub fn quiet_here() -> bool {
+    scenario().quiet_here
 }
 
 /// `quiet-auto`: waits on CI's cues for the life of the process and makes
@@ -1144,7 +1217,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1165,7 +1238,9 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
+                memory_parts: true,
                 quiet_auto: true,
+                quiet_here: true,
                 recycle_now: true,
                 island_hang: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),
@@ -1174,6 +1249,11 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 start_hang: true,
+                fullscreen_ignored: true,
+                glass_anyway: true,
+                start_slow: std::time::Duration::from_secs(4),
+                windows_tray: true,
+                no_tray_found: true,
             }
         );
         assert_eq!(

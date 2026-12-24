@@ -1,6 +1,28 @@
 /* What the local widgets' tiles in the dock need (tiles.tsx); the widgets
    load it before local.css. */
 
+/* A tile's icon: the second ink, as Figma's; the accent where it has it. */
+.kl-tile-icon {
+  color: var(--kd-ink-secondary);
+}
+
+.kl-tile-accent {
+  color: var(--kd-accent-text);
+}
+
+/* A long name ends in "..." at the tile's end; beside words, they give way first. */
+.kl-tile-figure,
+.kl-tile-rest {
+  overflow: hidden;
+  min-width: 0;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.kl-tile-figure:not(:last-child) {
+  flex: none;
+}
+
 /* A name that leads a tile in the dock. */
 .dock-w-label.kl-tile-name {
   color: var(--kd-ink-primary);
@@ -18,7 +40,9 @@
   font: var(--kd-type-code-m-weight) var(--kd-type-code-m-size) / var(--kd-type-code-m-line) var(--kd-type-code-m-family);
 }
 
-.kl-swatch {
+/* As weak as can be: this sheet is the dock's too, so it can come before or
+   after the widgets' own (../styles.css), whose rules for one swatch win. */
+:where(.kl-swatch) {
   flex: none;
   padding: 0;
   border: none;
@@ -46,6 +70,7 @@
 /* Mini player's three buttons, each a target of its own. */
 .kl-tile-plays {
   display: flex;
+  margin-inline: -4px;
 }
 
 /* On a side dock they stand in a column, and a palette's strip is as wide
@@ -122,7 +147,7 @@
   object-fit: contain;
 }
 
-.kl-app-letter {
+.kl-app-face.kl-app-letter {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -131,9 +156,10 @@
   color: var(--kd-ink-primary);
 }
 
-/* Quick launcher's and Commands' buttons, each a target of its own. */
-.kl-tile-launch {
-  padding: 0;
+/* Quick launcher's and Commands' buttons, each a target of its own: 24 wide,
+   their icons 8 apart. */
+.dock-w-play.kl-tile-launch {
+  margin-inline: -2px;
 }
 
 /* The dot of a running server (Figma 80:133). */
@@ -143,6 +169,38 @@
   height: 8px;
   border-radius: 50%;
   background: var(--kd-state-up);
+}
+
+/* Its port in the code face (Figma 80:133), and how far a branch is ahead
+   in the good state's colour (268:26612). */
+.dock-w-figure.kl-tile-port {
+  font: var(--kd-type-code-xl-weight) var(--kd-type-code-xl-size) / var(--kd-type-code-xl-line) var(--kd-type-code-xl-family);
+  letter-spacing: var(--kd-type-code-xl-tracking);
+}
+
+.dock-w-label.kl-tile-apart {
+  flex: none;
+}
+
+.dock-w-label.kl-tile-apart[data-ahead] {
+  color: var(--kd-state-up);
+}
+
+/* Claude Code's bar (Figma 65:4012). */
+.kl-tile-bar {
+  overflow: hidden;
+  flex: none;
+  width: 36px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--kd-fill-track);
+}
+
+.kl-tile-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--kd-brand-claude);
 }
 
 /* A copied colour (Clipboard history). */
@@ -189,6 +247,6 @@
 }
 
 .dock-w-label.kl-tile-level {
-  min-width: 40px;
+  min-width: 36px;
   font-variant-numeric: tabular-nums;
 }
