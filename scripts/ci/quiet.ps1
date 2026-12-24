@@ -85,10 +85,25 @@ function Get-QuietOrigin {
 $script:RunnerAllowanceMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 120000 } else { 0 }
 $SetupAllowance = if ($env:GITHUB_ACTIONS -eq 'true' -and $Stall) { 120000 } else { 0 }
 $script:SetupAllowanceMs = 0
+# This script's own read of Windows' profile, by its bytes if it is no name.
+function Get-ReadNow {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    try { $said = [string][KaleoCi.Quiet]::Get() } catch { return "This script can't read Windows' profile either: $_" }
+    if ($said -notmatch '^Microsoft\.QuietHoursProfile\.[A-Za-z0-9]+$') { $said = "$($said.Length) characters: $(($said.ToCharArray() | ForEach-Object { '{0:x4}' -f [int]$_ }) -join ' ')" }
+    return "This script reads Windows' profile as $said ($($timer.ElapsedMilliseconds) ms)"
+}
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
     $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
+    try {
+        Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
+    } catch {
+        # Whether Windows says garbage to everybody, or only to Kaleo.
+        Write-Host "  not in time: ${What}. $(Get-ReadNow)"
+        $log = Join-Path $script:DataDir 'logs\watchdog.log'
+        if (Test-Path $log) { Select-String -Path $log -SimpleMatch 'a profile name that can''t be read' | Select-Object -Last 4 | ForEach-Object { Write-Host "  watchdog: $($_.Line)" } }
+        throw
+    }
     $ms = $timer.ElapsedMilliseconds
     if ($ms -gt $TimeoutMs) {
         Write-Host "  runner-only allowance used: $What took $ms ms (limit $TimeoutMs ms, plus up to $allowance ms on a CI runner)"
@@ -499,6 +514,73 @@ if (-not $Stall) {
         Assert ((Get-QuietJournal) -eq 'missing') 'the journal should be gone'
         Assert ((Read-LogSince $at) -match 'quiet: the user''s Do Not Disturb setting is back') 'the start should log the restore'
         Stop-Dock $dock $run.Process
+    }
+
+    # Windows' object can go on saying a few stray characters for the
+    # profile (seen in the case above, run 51529172648). Staged here: the
+    # helpers read garbage, so only the name Windows saved is left.
+    Record 'Do Not Disturb: while Windows says garbage, the name it saved still puts Kaleo''s own on back' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Stop-Everything $run
+            Assert ((Get-QuietOrigin) -eq 'auto') 'the journal should still say Kaleo made the change'
+            # What Windows saved, byte by byte: nobody documents its shape.
+            $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
+            foreach ($key in @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)) {
+                $data = $key.GetValue('Data')
+                if ($data -is [byte[]]) { Write-Host "  saved in $($key.PSChildName), $($data.Length) bytes: $([Convert]::ToHexString($data))" } else { Write-Host "  no bytes in $($key.PSChildName)" }
+            }
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $run = Start-QuietDock
+            Wait-Quiet 'off again, the journal gone' 30000 {
+                ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+            }
+            # The staged word is "stray": the case judged what it says.
+            $log = Join-Path $script:DataDir 'logs\watchdog.log'
+            Assert ((Get-Content $log -Raw) -match '5 characters: 0073 0074 0072 0061 0079') 'the log should say what the helpers read'
+            # A switch by hand lands too, and is read back as what it is.
+            Open-ControlCenter
+            Wait-TileSettled 'off'
+            Click-Element (Wait-Button (Get-PanelHwnd) '^Do not disturb')
+            Wait-Quiet 'on by hand' 30000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says the user''s' 30000 { (Get-QuietOrigin) -eq 'manual' }
+            Close-Panel
+            Stop-Dock $dock $run.Process
+            [KaleoCi.Quiet]::Set($Off)
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
+    }
+
+    # The same garbage at Quit: taskbar first, then this, within two seconds.
+    Record 'Do Not Disturb: Quit while Windows says garbage puts Kaleo''s own on back in time' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says Kaleo''s own' 5000 { (Get-QuietOrigin) -eq 'auto' }
+            Set-Content -Path $words -Value 'garbled' -NoNewline
+            $at = Get-LogLength
+            Stop-Dock $script:BenchDock $run.Process
+            $said = Read-LogSince $at
+            Assert ($said -match 'quiet: the user''s Do Not Disturb setting is back') 'Quit itself should have put it back, within its two seconds'
+            Assert ([KaleoCi.Quiet]::Get() -eq $Off) "Windows should have the user's off (has $([KaleoCi.Quiet]::Get()))"
+            Assert (Test-TaskbarVisible) 'the taskbar should be back'
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
     }
 
     Record 'Do Not Disturb: when the watchdog dies too, the next start keeps a switch by hand' {

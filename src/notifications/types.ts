@@ -91,6 +91,11 @@ export interface Note {
    * were missed).
    */
   stays: boolean;
+  /**
+   * A second question in the same toast, under a hairline: its own title,
+   * line and buttons. Left out of every other toast.
+   */
+  more?: { title: string; body: string; actions: ToastAction[] } | null;
   /** Alarms that were missed, each with what it is called (may be empty) and when it was set for. */
   rows: { label: string; atMs: number }[];
   /** Windows' regional format, and whether its clock is a 12 hour one. */
