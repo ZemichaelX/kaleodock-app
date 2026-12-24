@@ -292,6 +292,8 @@ try {
 
     Test-Case 'The entry that starts it with Windows says so; one that is off or not ours stays' {
         function Get-Entry { (Get-ItemProperty -Path $runKey -Name 'Kaleo Dock' -ErrorAction SilentlyContinue).'Kaleo Dock' }
+        # A fresh runner profile may not have the key yet.
+        if (-not (Test-Path $runKey)) { New-Item -Path $runKey -Force | Out-Null }
         foreach ($case in @(
                 @{ Was = "`"$bench`""; Then = "`"$bench`" --at-sign-in"; What = 'an earlier build''s entry' },
                 @{ Was = '"C:\Elsewhere\kaleo-dock.exe"'; Then = '"C:\Elsewhere\kaleo-dock.exe"'; What = 'an entry of another copy' },
