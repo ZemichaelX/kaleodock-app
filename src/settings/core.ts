@@ -36,6 +36,8 @@ export interface SettingsView {
   /** Windows' transparency effects are on. Off, every glass is solid. */
   transparency: boolean;
   version: string;
+  /** The commit this build is of; empty in a release. */
+  commit: string;
 }
 
 /** One setting and its new value. */

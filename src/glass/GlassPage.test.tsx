@@ -19,6 +19,7 @@ const saved: SettingsView = {
   tone: "auto",
   transparency: true,
   version: "0.1.0",
+  commit: "",
 };
 
 function open(view: Partial<SettingsView> = {}) {

@@ -381,10 +381,6 @@ body:has(.kd-lic) {
   text-underline-position: from-font;
 }
 
-.kd-lic[data-state="ended"] .kd-lic-foot .kd-lic-link:first-child {
-  color: var(--kd-ink-secondary);
-}
-
 .kd-lic button:focus-visible {
   outline: 2px solid var(--kd-accent-mark);
   outline-offset: 2px;

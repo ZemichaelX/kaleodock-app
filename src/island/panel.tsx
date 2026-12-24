@@ -39,7 +39,7 @@ export interface PanelQuiet {
   pending: boolean;
 }
 
-/** The Scene the app is in, for its tile: "Focus", "Alt + 1". */
+/** The Scene the app is in, for its tile: "Focus", "Alt+1". */
 export interface PanelScene {
   name: string;
   keys: string;

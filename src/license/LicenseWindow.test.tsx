@@ -699,3 +699,12 @@ describe("key characters", () => {
     expect(pcs({ used: 1, max: 3 })).toBe("1 of 3 PCs");
   });
 });
+
+describe("the window's foot", () => {
+  it("has its links in one colour, the ended trial's too (KD-260)", async () => {
+    const { readFileSync } = await import("node:fs");
+    const css = readFileSync("src/license/license.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const links = [...css.matchAll(/([^{}]*\.kd-lic-link[^{}]*)\{([^{}]*)\}/g)].filter((rule) => /(^|\s)color:/.test(rule[2] ?? ""));
+    expect(links.map((rule) => [rule[1]?.trim(), /color: ([^;]+)/.exec(rule[2] ?? "")?.[1]])).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
+  });
+});

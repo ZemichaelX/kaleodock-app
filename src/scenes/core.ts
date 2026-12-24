@@ -64,10 +64,10 @@ export function numberOf(view: ScenesView, scene: SceneName | null): number {
   return scene === null ? 0 : view.scenes.findIndex(({ id }) => id === scene) + 1;
 }
 
-/** The Scene that is on, for the Island's tile: "Focus", "Alt + 1". */
+/** The Scene that is on, for the Island's tile: "Focus", "Alt+1". */
 export function sceneTile(view: ScenesView): { name: string; keys: string } {
   return {
     name: view.on === null ? DESKTOP : SCENES[view.on].name,
-    keys: view.keys ? `Alt + ${String(numberOf(view, view.on))}` : "keys off",
+    keys: view.keys ? `Alt+${String(numberOf(view, view.on))}` : "keys off",
   };
 }

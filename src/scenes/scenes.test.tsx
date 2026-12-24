@@ -318,8 +318,8 @@ describe("The Scene on a page", () => {
   });
 
   it("is what the Island's tile says", () => {
-    expect(sceneTile({ ...desktop, on: "focus" })).toEqual({ name: "Focus", keys: "Alt + 1" });
-    expect(sceneTile(desktop)).toEqual({ name: "Desktop", keys: "Alt + 0" });
+    expect(sceneTile({ ...desktop, on: "focus" })).toEqual({ name: "Focus", keys: "Alt+1" });
+    expect(sceneTile(desktop)).toEqual({ name: "Desktop", keys: "Alt+0" });
     expect(sceneTile({ ...desktop, on: "create", keys: false })).toEqual({ name: "Create", keys: "keys off" });
   });
 });

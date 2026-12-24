@@ -85,6 +85,20 @@ pub struct SettingsView {
     /// Windows' transparency effects are on. Off, every glass is solid.
     pub transparency: bool,
     pub version: String,
+    /// The commit this build is of; empty in a release.
+    pub commit: String,
+}
+
+/// The first letters of the commit this build is of, as git and GitHub show
+/// it. Every build of ours says the same version until the release does.
+#[cfg(any(windows, test))]
+fn commit_of(whole: Option<&str>) -> String {
+    whole.unwrap_or_default().trim().chars().take(8).collect()
+}
+
+#[cfg(windows)]
+fn commit() -> String {
+    commit_of(option_env!("KALEO_COMMIT"))
 }
 
 /// A setting was saved, by this window or anywhere else.
@@ -206,10 +220,14 @@ pub async fn write_feedback() -> bool {
     {
         tauri::async_runtime::spawn_blocking(|| {
             use kaleo_core::win::apps::shell;
-            let email = kaleo_core::feedback::email(
-                env!("CARGO_PKG_VERSION"),
-                &kaleo_core::win::version::name(),
-            );
+            let version = env!("CARGO_PKG_VERSION");
+            let commit = commit();
+            let version = if commit.is_empty() {
+                version.to_owned()
+            } else {
+                format!("{version} ({commit})")
+            };
+            let email = kaleo_core::feedback::email(&version, &kaleo_core::win::version::name());
             if let Err(err) = shell::open(&email, None, false) {
                 tracing::warn!(%err, "feedback: no email opened");
                 return false;
@@ -264,6 +282,14 @@ mod tests {
         let mut copied = Vec::new();
         copy_address_with(|text| copied.push(text));
         assert_eq!(copied, ["support@kaleodock.com"]);
+    }
+
+    #[test]
+    fn a_build_says_its_commit_and_a_release_none() {
+        let whole = "71dc554508dee45ba1ce3cb2ae79f3aea9747bd1";
+        assert_eq!(commit_of(Some(whole)), "71dc5545");
+        assert_eq!(commit_of(Some("")), "");
+        assert_eq!(commit_of(None), "");
     }
 
     #[test]

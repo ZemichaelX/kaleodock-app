@@ -90,6 +90,7 @@ pub fn view() -> Option<SettingsView> {
         tone: settings.glass.tone.into(),
         transparency: theme::transparency_on(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        commit: super::commit(),
     })
 }
 
