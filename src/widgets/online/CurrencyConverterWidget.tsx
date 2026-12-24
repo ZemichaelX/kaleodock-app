@@ -6,11 +6,11 @@ import { Chip } from "./parts";
 import { fitted } from "../local/figure";
 import { GlyphButton } from "../local/parts";
 
-function Named({ code, alone }: { code: string; alone?: boolean }) {
+function Named({ code }: { code: string }) {
   return (
     <>
       <span className="kd-w-title">{code}</span>
-      {!alone && <span className="kd-w-caption kd-on-quiet kd-on-clip">{nameOf(code)}</span>}
+      <span className="kd-w-caption kd-on-quiet kd-on-clip">{nameOf(code)}</span>
     </>
   );
 }
@@ -49,7 +49,6 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
     );
   }
 
-  // M has no room for a name beside a number: the code stands alone there.
   const name = (place: number, code: string) => (
     <button
       type="button"
@@ -60,7 +59,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         choose(place);
       }}
     >
-      <Named code={code} alone={size === "M"} />
+      <Named code={code} />
     </button>
   );
 

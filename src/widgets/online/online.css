@@ -1324,9 +1324,38 @@ input.kd-on-amount[class*="kd-w-display"] {
   gap: 8px;
 }
 
+/* The well is 131 wide: "British Pound" fits under the amount, not beside
+   it (KD-239). So the currency has the whole well, and the amount stands at
+   the end of its first line. */
 .kd-on-convert-m > .kd-on-sum {
+  position: relative;
   flex: 1 0 0;
-  height: 48px;
+  box-sizing: border-box;
+  align-items: flex-start;
+  height: 56px;
+  padding-block: 8px;
+}
+
+.kd-on-convert-m .kd-on-currency-name {
+  position: absolute;
+  inset: 0;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: inherit;
+}
+
+.kd-on-convert-m .kd-on-currency-name > * {
+  margin: 0;
+}
+
+.kd-on-convert-m .kd-on-sum > :last-child {
+  position: relative;
+  height: 20px;
+  margin: 0 0 0 auto;
+  line-height: 20px;
+  text-box: normal;
 }
 
 /* RSS feed (Figma 331:36136), Headlines (331:35372) and Read later
