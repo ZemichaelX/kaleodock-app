@@ -294,9 +294,56 @@ function Set-KeyboardOnTile {
 }
 
 function Find-TaskbarMenu {
-    # Windows' own menus are windows of this class.
-    $menu = [KaleoCi.Native]::FindWindowW('#32768', [NullString]::Value)
-    return ($menu -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($menu))
+    # Windows' own menus are windows of this class. One that is kept
+    # hidden may stand before the one that shows.
+    $menu = [IntPtr]::Zero
+    while (($menu = [KaleoCi.Native]::FindWindowExW([IntPtr]::Zero, $menu, '#32768', [NullString]::Value)) -ne [IntPtr]::Zero) {
+        if ([KaleoCi.Native]::IsWindowVisible($menu)) { return $true }
+    }
+    return $false
+}
+
+# A right click at a point, with real input.
+function Send-RightClick($Place) {
+    Send-PointerTo $Place.X $Place.Y
+    Start-Sleep -Milliseconds 300
+    [KaleoCi.Native]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
+    [KaleoCi.Native]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+}
+
+# Opens a menu of Windows' own kind on the taskbar by a right click, and
+# returns the place that gave one: the clock first (on Windows 10 its menu
+# is the taskbar's own), then the strip at the bar's far end, then places
+# along the bar (a button of an app there gives a jump list, which is not
+# such a menu). $null where none of them did. Run 51572850327 tried one
+# place only, 60% along the bar, got nothing and judged nothing.
+function Open-TaskbarMenu {
+    $bar = Get-TaskbarRect
+    $y = [int](($bar.Top + $bar.Bottom) / 2)
+    $places = [System.Collections.Generic.List[object]]::new()
+    $notify = [KaleoCi.Native]::FindWindowExW((Get-Taskbar), [IntPtr]::Zero, 'TrayNotifyWnd', [NullString]::Value)
+    $clock = if ($notify -ne [IntPtr]::Zero) { [KaleoCi.Native]::FindWindowExW($notify, [IntPtr]::Zero, 'TrayClockWClass', [NullString]::Value) } else { [IntPtr]::Zero }
+    if ($clock -ne [IntPtr]::Zero) {
+        $at = New-Object KaleoCi.Native+RECT
+        [void][KaleoCi.Native]::GetWindowRect($clock, [ref]$at)
+        $places.Add(@{ Name = 'the clock'; X = [int](($at.Left + $at.Right) / 2); Y = [int](($at.Top + $at.Bottom) / 2) })
+    }
+    $places.Add(@{ Name = 'the strip at the far end of the bar'; X = $bar.Right - 2; Y = $y })
+    foreach ($share in 60, 75, 45, 85) {
+        $places.Add(@{ Name = "the bar at $share% of its width"; X = $bar.Left + [int](($bar.Right - $bar.Left) * $share / 100); Y = $y })
+    }
+    foreach ($place in $places) {
+        if (-not (Test-TaskbarUp)) { Write-Host '  the taskbar went while a menu was looked for'; return $null }
+        Send-RightClick $place
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 1500 -and -not (Find-TaskbarMenu)) { Start-Sleep -Milliseconds 50 }
+        if (Find-TaskbarMenu) {
+            Write-Host "  a menu of Windows' own kind opened by a right click on $($place.Name)"
+            return $place
+        }
+        Write-Host "  no such menu by a right click on $($place.Name)"
+    }
+    return $null
 }
 
 # What the dock logged of the tile since $Since, for a case that failed.
@@ -485,18 +532,10 @@ Record 'Esc with a menu of the taskbar open closes the menu first, the next Esc 
             [KaleoCi.TileInput]::Key(0x0D) # Enter
             Wait-Until -TimeoutMs 2000 -What 'the taskbar up after Enter' -Condition { Test-TaskbarUp } | Out-Null
             Wait-Until -TimeoutMs 2000 -What 'the keyboard in the taskbar' -Condition { [KaleoCi.Native]::GetForegroundWindow() -eq (Get-Taskbar) } | Out-Null
-            # The taskbar's own menu, by a right click on an empty part of it.
-            $bar = Get-TaskbarRect
-            $menuX = $bar.Left + [int](($bar.Right - $bar.Left) * 0.6)
-            $menuY = [int](($bar.Top + $bar.Bottom) / 2)
-            Send-PointerTo $menuX $menuY
-            Start-Sleep -Milliseconds 300
-            [KaleoCi.Native]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
-            [KaleoCi.Native]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
-            $menu = $true
-            try { Wait-Until -TimeoutMs 3000 -What 'a menu of the taskbar' -Condition { Find-TaskbarMenu } | Out-Null } catch { $menu = $false }
-            if (-not $menu) {
-                Skip-Case 'a right click on the taskbar opened no menu of Windows'' own kind on this Windows'
+            # A menu of the taskbar's, by a right click on it.
+            $place = Open-TaskbarMenu
+            if ($null -eq $place) {
+                Skip-Case 'no right click on the taskbar opened a menu of Windows'' own kind on this Windows'
             } else {
                 # Past a look of the dock (200 ms), and before one: both ways the menu gets it.
                 Start-Sleep -Milliseconds 600
@@ -506,8 +545,7 @@ Record 'Esc with a menu of the taskbar open closes the menu first, the next Esc 
                 Assert (Test-TaskbarUp) 'the taskbar should still be up after the Esc that closed its menu'
                 Assert ((Read-LogSince $at) -notmatch 'windows taskbar tile: Esc, the keyboard goes back to the dock') 'that Esc should not have left the taskbar'
                 # A second menu, and Esc at once, before the dock has looked.
-                [KaleoCi.Native]::mouse_event(0x0008, 0, 0, 0, [UIntPtr]::Zero)
-                [KaleoCi.Native]::mouse_event(0x0010, 0, 0, 0, [UIntPtr]::Zero)
+                Send-RightClick $place
                 Wait-Until -TimeoutMs 3000 -What 'a second menu of the taskbar' -Condition { Find-TaskbarMenu } | Out-Null
                 [KaleoCi.TileInput]::Key(0x1B)
                 Wait-Until -TimeoutMs 2000 -What 'the second menu closed by Esc' -Condition { -not (Find-TaskbarMenu) } | Out-Null
