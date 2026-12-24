@@ -118,8 +118,8 @@ export function SessionWidget({ id, size, calendar, core, games: fixed, unread: 
         <span className="kl-stack">
           <span className="kd-w-display-xl kl-digits">{spanText(played)}</span>
           <span className="kd-w-label kl-ago">
-            <span className="kl-cut">{session.name}</span>
-            <span>{`, ${words}`}</span>
+            <span className="kl-cut">{`${session.name},`}</span>
+            <span>{` ${words}`}</span>
           </span>
         </span>
         {unread ? (

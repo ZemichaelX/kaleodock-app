@@ -49,8 +49,8 @@ export function WaveWidget({ size, core, playing: fixed, levels, parts: fixedPar
         </span>
         {wave}
         <span className="kl-foot kl-ago kd-w-label kl-digits">
-          <span className="kl-cut">{view ? view.artist || view.app : "Open a music app"}</span>
-          {at === null ? null : <span>{`, ${at}`}</span>}
+          <span className="kl-cut">{view ? `${view.artist || view.app}${at === null ? "" : ","}` : "Open a music app"}</span>
+          {at === null ? null : <span>{` ${at}`}</span>}
         </span>
       </div>
     );
