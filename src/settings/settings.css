@@ -265,6 +265,11 @@ body:has(.kd-set) {
   color-scheme: dark;
 }
 
+.kd-set-time {
+  width: 88px;
+  text-align: center;
+}
+
 /* Segments */
 
 .kd-set-segments {

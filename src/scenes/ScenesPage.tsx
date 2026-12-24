@@ -124,7 +124,7 @@ function SceneRow({
               core.setQuiet(info.id, next);
             }}
           />
-          <WhenRows core={core} view={view} scene={info} />
+          <WhenRows core={core} view={view} scene={info} region={region} />
         </div>
       )}
     </div>
