@@ -106,6 +106,10 @@ const SHORT: Partial<Record<Reading<unknown>["health"], string>> = {
   missing: "No access",
 };
 
+/** "offline", "no answer", "update due": why nothing newer came, or null while nothing is wrong. */
+export const whyNot = (reading: Reading<unknown> | null): string | null =>
+  (reading && SHORT[reading.health]?.toLowerCase()) ?? null;
+
 /**
  * What is wrong with a tile's reading, or null while nothing is. With an
  * old figure on the tile that is its age, "2 h old", from 5 minutes on: a

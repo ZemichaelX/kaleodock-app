@@ -13,6 +13,8 @@ const DAY: i64 = 24 * HOUR;
 /// The charts go back this far.
 const KEPT: i64 = 31 * DAY;
 
+/// New rates come out for every PC at once: they ask for them over this long.
+const SPREAD: i64 = 90 * 60_000;
 /// The longest the ECB goes without new rates, with a day to spare: from
 /// the Thursday before Easter to the Tuesday after it.
 const OLD: i64 = 6 * DAY;
@@ -118,8 +120,8 @@ fn age(rates: &Rates, answer: &Answer, now_ms: i64) -> i64 {
 /// How long the rates of `day` stay the newest. The ECB publishes around
 /// 16:00 in Frankfurt on working days, which is 15:00 UTC at the latest.
 /// When new ones are late, every hour for three hours, and then every six:
-/// it is a holiday.
-fn wait(day: &str, now_ms: i64) -> i64 {
+/// it is a holiday. All of it `later` by this PC's part of [`SPREAD`].
+fn wait(day: &str, now_ms: i64, later: i64) -> i64 {
     let Some(day) = day_ms(day) else {
         return 6 * HOUR;
     };
@@ -129,7 +131,7 @@ fn wait(day: &str, now_ms: i64) -> i64 {
         5 => 2,
         _ => 1,
     };
-    let due = day + ahead * DAY + 15 * HOUR + HOUR / 4;
+    let due = day + ahead * DAY + 15 * HOUR + HOUR / 4 + later;
     match now_ms - due {
         early if early < 0 => -early,
         late if late < 3 * HOUR => HOUR,
@@ -163,6 +165,7 @@ impl Ecb {
     /// May wait for the network: call it off the UI.
     pub fn rates(&self) -> Reading<Rates> {
         let now = || self.clock.now_ms();
+        let later = self.clock.part_of(SPREAD);
         self.desk.read(&(), 6 * HOUR, &now, |_| {
             let answer = self.net.send(&Request {
                 url: URL.to_owned(),
@@ -180,7 +183,7 @@ impl Ecb {
             let Some(rates) = read(&answer.body) else {
                 return Got::none(unread(&answer));
             };
-            let every_ms = rates.days.last().map(|day| wait(day, now()));
+            let every_ms = rates.days.last().map(|day| wait(day, now(), later));
             let age = age(&rates, &answer, now());
             let got = if age > OLD {
                 Got::old(rates, now() - age)
@@ -277,13 +280,18 @@ mod tests {
     fn asks_again_when_new_rates_are_due() {
         // Friday's rates last until Monday's.
         let friday = "2026-12-18";
-        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z")), HOUR);
-        assert_eq!(wait(friday, at("2026-12-19T15:15:00Z")), 2 * DAY);
+        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z"), 0), HOUR);
+        assert_eq!(wait(friday, at("2026-12-19T15:15:00Z"), 0), 2 * DAY);
         // A Monday's until Tuesday's.
-        assert_eq!(wait("2026-12-21", at("2026-12-21T15:15:00Z")), DAY);
+        assert_eq!(wait("2026-12-21", at("2026-12-21T15:15:00Z"), 0), DAY);
         // Late, and then a holiday.
-        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z")), HOUR);
-        assert_eq!(wait(friday, at("2026-12-21T18:15:00Z")), 6 * HOUR);
+        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z"), 0), HOUR);
+        assert_eq!(wait(friday, at("2026-12-21T18:15:00Z"), 0), 6 * HOUR);
+        // Not every PC at 15:15: this one half an hour later.
+        let half = HOUR / 2;
+        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z"), half), HOUR + half);
+        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z"), half), half);
+        assert_eq!(wait(friday, at("2026-12-21T15:45:00Z"), half), HOUR);
     }
 
     struct Bank {

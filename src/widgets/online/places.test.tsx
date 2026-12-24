@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, LatencyFound, WidgetSize } from "../../ipc/bindings";
 import type { Reading } from "./core";
 import { PLACES_NOW as NOW, history, line } from "./fixtures/places";
-import { yearWord } from "./history";
+import { dayOf, yearWord } from "./history";
 import type { HistoryDay } from "./history";
 import { load, save } from "./keep";
 import { figure, isServer, lineOf, quality } from "./latency";
@@ -32,7 +32,7 @@ function fake({
       backOnline: vi.fn(() => Promise.resolve()),
     },
     history: {
-      day: vi.fn<(month: number, day: number) => Promise<Reading<HistoryDay>>>(() => Promise.resolve(later(day))),
+      day: vi.fn<(month: number, day: number, midnight: number) => Promise<Reading<HistoryDay>>>(() => Promise.resolve(later(day))),
       open: vi.fn<(url: string) => void>(),
       backOnline: vi.fn(() => Promise.resolve()),
     },
@@ -159,7 +159,7 @@ describe("Latency", () => {
 describe("On this day", () => {
   it("asks about today, and opens an article", async () => {
     const core = await show("onThisDay", "L");
-    expect(core.history.day).toHaveBeenCalledWith(12, 5);
+    expect(core.history.day).toHaveBeenCalledWith(12, 5, new Date(2026, 11, 5).getTime());
     expect(screen.getByText("5 December")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /^1933: / }));
     expect(core.history.open).toHaveBeenCalledWith("https://en.wikipedia.org/wiki/Prohibition_in_the_United_States");
@@ -179,7 +179,32 @@ describe("On this day", () => {
     await show("onThisDay", "M", fake({ day: { ...history, value: null, health: "offline" } }));
     expect(screen.getByText("Wikipedia not reached. Trying again soon.")).toBeTruthy();
     cleanup();
-    await show("onThisDay", "M", fake({ day: { ...history, value: { events: [] } } }));
+    await show("onThisDay", "M", fake({ day: { ...history, value: { month: 12, day: 5, events: [] } } }));
     expect(screen.getByText("Nothing on Wikipedia's list for today.")).toBeTruthy();
+  });
+
+  it("shows another day's list with its date only, and why there is no newer one", async () => {
+    const list = { month: 12, day: 4, events: history.value?.events ?? [] };
+    const core = await show("onThisDay", "S", fake({ day: { ...history, value: list } }));
+    expect(screen.getByText("4 December")).toBeTruthy();
+    expect(screen.queryByText("On this day")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^On this day/ }));
+    expect(core.history.open).toHaveBeenCalledWith("https://en.wikipedia.org/wiki/December_4");
+    cleanup();
+    await show("onThisDay", "M", fake({ day: { ...history, value: list } }));
+    expect(screen.getByText("4 December")).toBeTruthy();
+    cleanup();
+    await show("onThisDay", "L", fake({ day: { ...history, value: list, health: "changed" } }));
+    expect(screen.getByText("4 December, update due")).toBeTruthy();
+    cleanup();
+    await show("onThisDay", "Dock", fake({ day: { ...history, value: list } }));
+    expect(screen.getByText("4 Dec 1933")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^4 Dec in 1933/ })).toBeTruthy();
+  });
+
+  it("knows that the last of December was last year's", () => {
+    const now = new Date(2027, 0, 1, 1).getTime();
+    expect(dayOf({ month: 12, day: 31 }, now)).toEqual({ at: new Date(2026, 11, 31).getTime(), today: false });
+    expect(dayOf({ month: 1, day: 1 }, now)).toEqual({ at: now, today: true });
   });
 });

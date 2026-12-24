@@ -460,8 +460,8 @@ fn all() -> Vec<(&'static str, Vec<Miss>)> {
     let rates = Ecb::new(&NET, &Now, USER_AGENT).rates();
     let ecb = ecb(rates.value.as_ref(), NET.last().as_ref(), now);
     let (month, day) = date(now).unwrap_or((1, 1));
-    let events = Wikipedia::new(&NET, &Now, USER_AGENT).on(month, day);
-    let events = events.and_then(|read| read.value);
+    let events = Wikipedia::new(&NET, &Now, USER_AGENT).on(month, day, now);
+    let events = events.and_then(|read| read.value).map(|list| list.events);
     // The day's own page is what an event without an article links to.
     let page = |link: &str| link.ends_with(&format!("_{day}"));
     let own = events

@@ -38,12 +38,17 @@ pub struct Met {
     desk: Desk<String, Kept>,
 }
 
-/// How long until the answer runs out.
-fn wait(answer: &Answer, now_ms: i64) -> i64 {
+/// After an answer has run out, the PCs ask again over this long. Many a
+/// city's answer runs out in the same minute.
+const SPREAD: i64 = 10 * MINUTE;
+
+/// How long until the answer runs out, and it is this PC's turn.
+fn wait(answer: &Answer, now_ms: i64, later: i64) -> i64 {
     answer
         .header("expires")
         .and_then(http_or_iso_ms)
         .map_or(USUAL, |at| answer.until(at, now_ms))
+        .saturating_add(later)
         .clamp(LEAST, MOST)
 }
 
@@ -93,7 +98,7 @@ impl Met {
             let (Outcome::Fresh | Outcome::Same, Some(answer)) = (outcome, answer) else {
                 return Got::none(outcome);
             };
-            let every_ms = Some(wait(&answer, now()));
+            let every_ms = Some(wait(&answer, now(), self.clock.part_of(SPREAD)));
             let kept = match last {
                 Some(kept) if outcome == Outcome::Same => kept.clone(),
                 _ => {
@@ -323,5 +328,20 @@ mod tests {
         FAKE.later(32 * MINUTE);
         let same = met.forecast(1.0, 2.0);
         assert_eq!((same.health, same.value), (Health::Old, read.value));
+    }
+
+    #[test]
+    fn asks_a_little_after_the_answer_runs_out_and_never_before() {
+        let answer = Answer {
+            status: 200,
+            headers: vec![
+                ("Date".into(), "Mon, 21 Dec 2026 21:00:00 GMT".into()),
+                ("Expires".into(), "Mon, 21 Dec 2026 21:32:00 GMT".into()),
+            ],
+            body: String::new(),
+        };
+        let now = http_or_iso_ms("2026-12-21T21:00:00Z").unwrap_or(0);
+        assert_eq!(wait(&answer, now, 0), 32 * MINUTE);
+        assert_eq!(wait(&answer, now, 7 * MINUTE), 39 * MINUTE);
     }
 }

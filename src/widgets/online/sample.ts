@@ -83,6 +83,8 @@ function week(): typeof agenda {
 
 /** On this day, without claiming that anything happened today. */
 const history: HistoryDay = {
+  month: new Date().getMonth() + 1,
+  day: new Date().getDate(),
   events: [
     [1969, "Something that happened on this date, in a line or two."],
     [1903, "Another one, from longer ago. Press it to read its article."],

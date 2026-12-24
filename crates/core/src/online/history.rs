@@ -1,5 +1,9 @@
 //! On this day: what happened on today's date, from the list Wikipedia's
-//! editors keep for its front page. Asked once a day. No account.
+//! editors keep for its front page. Asked once a day, each PC at a time of
+//! its own in the day's first hours, not all of them at midnight; until then
+//! the list before it stays, with its date. No account.
+
+use std::sync::{Mutex, PoisonError};
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -7,9 +11,12 @@ use serde_json::Value;
 use super::answer::{Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::link::on_site;
+use super::poll::Health;
 use super::{Net, account::Clock};
 
 const DAY: i64 = 24 * 3_600_000;
+/// The PCs ask for a new day's list over this long after their midnight.
+const SPREAD: i64 = 4 * 3_600_000;
 /// The most events told.
 const MOST: usize = 12;
 
@@ -21,6 +28,14 @@ pub struct Event {
     pub text: String,
     /// The article it is about.
     pub link: String,
+}
+
+/// A list, and the day of any year it is of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Day {
+    pub month: u32,
+    pub day: u32,
+    pub events: Vec<Event>,
 }
 
 #[derive(Deserialize)]
@@ -126,6 +141,8 @@ pub struct Wikipedia {
     clock: &'static dyn Clock,
     user_agent: &'static str,
     desk: Desk<(u32, u32), Vec<Event>>,
+    /// The last list with anything on it, and when it came.
+    kept: Mutex<Option<(Day, i64)>>,
 }
 
 impl Wikipedia {
@@ -140,18 +157,38 @@ impl Wikipedia {
             clock,
             user_agent,
             desk: Desk::new(2),
+            kept: Mutex::new(None),
         }
     }
 
-    /// What happened on this day of any year. `None` when there is no such
-    /// day. May wait for the network: call it off the UI.
-    pub fn on(&self, month: u32, day: u32) -> Option<Reading<Vec<Event>>> {
+    /// What happened on this day of any year, which began at `midnight_ms`
+    /// where the PC is. Until this PC's turn, and while Wikipedia doesn't
+    /// answer, the last list there was. `None` when there is no such day.
+    /// May wait for the network: call it off the UI.
+    pub fn on(&self, month: u32, day: u32, midnight_ms: i64) -> Option<Reading<Day>> {
         let name = MONTHS.get(usize::try_from(month).ok()?.checked_sub(1)?)?;
         if !(1..=31).contains(&day) {
             return None;
         }
         let now = || self.clock.now_ms();
-        Some(self.desk.read(&(month, day), DAY, &now, |_| {
+        let kept = self
+            .kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let turn = midnight_ms.saturating_add(self.clock.part_of(SPREAD));
+        if let Some((last, updated_ms)) = &kept
+            && (last.month, last.day) != (month, day)
+            && (midnight_ms..turn).contains(&now())
+        {
+            return Some(Reading {
+                value: Some(last.clone()),
+                updated_ms: *updated_ms,
+                health: Health::Good,
+                next_ms: turn,
+            });
+        }
+        let read = self.desk.read(&(month, day), DAY, &now, |_| {
             let answer = self.net.send(&Request {
                 url: format!(
                     "https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/{month:02}/{day:02}"
@@ -167,9 +204,27 @@ impl Wikipedia {
             let (Outcome::Fresh, Some(answer)) = (outcome, answer) else {
                 return Got::none(outcome);
             };
-            let day = format!("https://en.wikipedia.org/wiki/{name}_{day}");
-            read(&answer.body, &day).map_or_else(|| Got::none(unread(&answer)), Got::fresh)
-        }))
+            let page = format!("https://en.wikipedia.org/wiki/{name}_{day}");
+            read(&answer.body, &page).map_or_else(|| Got::none(unread(&answer)), Got::fresh)
+        });
+        let (value, updated_ms) = match (read.value, kept) {
+            (Some(events), _) => {
+                let list = Day { month, day, events };
+                if !list.events.is_empty() {
+                    *self.kept.lock().unwrap_or_else(PoisonError::into_inner) =
+                        Some((list.clone(), read.updated_ms));
+                }
+                (Some(list), read.updated_ms)
+            }
+            (None, Some((last, at))) => (Some(last), at),
+            (None, None) => (None, read.updated_ms),
+        };
+        Some(Reading {
+            value,
+            updated_ms,
+            health: read.health,
+            next_ms: read.next_ms,
+        })
     }
 
     pub fn back_online(&self) {
@@ -248,14 +303,14 @@ mod tests {
         };
         let wiki = Wikipedia::new(&FAKE, &FAKE, "test");
         for (month, day) in [(0, 5), (13, 5), (12, 0), (12, 32)] {
-            assert_eq!(wiki.on(month, day), None);
+            assert_eq!(wiki.on(month, day, 0), None);
         }
-        let first = wiki.on(12, 5);
+        let first = wiki.on(12, 5, 0);
         assert_eq!(first.map(|read| read.health), Some(Health::Good));
         FAKE.now.store(DAY - 1, Ordering::SeqCst);
-        wiki.on(12, 5);
+        wiki.on(12, 5, 0);
         FAKE.status.store(429, Ordering::SeqCst);
-        let limited = wiki.on(3, 1);
+        let limited = wiki.on(3, 1, 0);
         assert_eq!(limited.map(|read| read.health), Some(Health::Limited));
         let asked = FAKE.asked.lock().unwrap_or_else(PoisonError::into_inner);
         assert_eq!(
@@ -280,5 +335,58 @@ mod tests {
         assert_eq!(count("\"selected\"", "\"events\""), None);
         assert_eq!(read(r#"{"selected":[]}"#, PAGE), Some(Vec::new()));
         assert_eq!(read("", PAGE), None);
+    }
+
+    /// A PC whose turn comes 60% into the time.
+    struct Sixth(Fake);
+
+    impl Net for Sixth {
+        fn send(&self, request: &Request) -> Option<Answer> {
+            self.0.send(request)
+        }
+    }
+    impl Clock for Sixth {
+        fn now_ms(&self) -> i64 {
+            self.0.now_ms()
+        }
+        fn sleep_ms(&self, _: i64) {}
+        fn turn(&self) -> i64 {
+            600
+        }
+    }
+
+    #[test]
+    fn a_new_day_is_asked_for_at_the_pcs_own_time_and_yesterday_stays_with_its_date() {
+        static PC: Sixth = Sixth(Fake {
+            now: AtomicI64::new(DAY / 2),
+            status: AtomicU16::new(200),
+            asked: Mutex::new(Vec::new()),
+        });
+        const TURN: i64 = DAY + 144 * 60_000;
+        let asked = || PC.0.asked.lock().map_or(0, |asked| asked.len());
+        let at = |now| PC.0.now.store(now, Ordering::SeqCst);
+        let wiki = Wikipedia::new(&PC, &PC, "test");
+        let of = |day, midnight| {
+            let read = wiki.on(12, day, midnight);
+            let read = read.unwrap_or_else(|| unreachable!("a day there is"));
+            (read.value.map(|list| list.day), read.health, read.next_ms)
+        };
+        // Nothing kept: at once.
+        assert_eq!(of(5, 0).0, Some(5));
+        // Midnight: yesterday's, until this PC's turn.
+        at(DAY);
+        assert_eq!(of(6, DAY), (Some(5), Health::Good, TURN));
+        at(TURN - 1);
+        assert_eq!(of(6, DAY).0, Some(5));
+        assert_eq!(asked(), 1);
+        // Its turn, and no answer: still yesterday's, and it says so.
+        PC.0.status.store(503, Ordering::SeqCst);
+        at(TURN);
+        let (day, health, next) = of(6, DAY);
+        assert_eq!((day, health), (Some(5), Health::Refused));
+        PC.0.status.store(200, Ordering::SeqCst);
+        at(next);
+        assert_eq!(of(6, DAY).0, Some(6));
+        assert_eq!(asked(), 3);
     }
 }

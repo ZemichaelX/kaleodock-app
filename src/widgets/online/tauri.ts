@@ -83,8 +83,8 @@ export const tauriOnlineCore: OnlineCore = {
     },
   },
   history: {
-    day: async (month, day) => {
-      const reading = await commands.historyDay(month, day);
+    day: async (month, day, midnight) => {
+      const reading = await commands.historyDay(month, day, midnight);
       return { ...reading, value: reading.value ?? null };
     },
     open: (url) => {

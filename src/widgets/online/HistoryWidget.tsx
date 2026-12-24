@@ -2,10 +2,11 @@ import { useMemo } from "react";
 import { Icon } from "../../design/Icon";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { dayWords } from "./agendaDays";
-import { CREDIT, useHistory, yearWord } from "./history";
+import { CREDIT, dayOf, useHistory, yearWord } from "./history";
 import type { HistoryCore } from "./history";
 import { Chip, Head, Quiet } from "./parts";
-import { missing } from "./words";
+import { apart } from "../apart";
+import { missing, whyNot } from "./words";
 import { useMinute } from "../useMinute";
 import { dates } from "../../zone/dates";
 
@@ -24,18 +25,20 @@ export function HistoryWidget({
   const now = useMinute(fixed);
   const reading = useHistory(core, now);
   const days = useMemo(() => dayWords(calendar.locale), [calendar.locale]);
-  const today = new Date(now);
-  const page = `https://en.wikipedia.org/wiki/${dates("en-US", { month: "long" }).format(today)}_${String(today.getDate())}`;
+  const { at, today } = dayOf(reading?.value ?? null, now);
+  const page = `https://en.wikipedia.org/wiki/${dates("en-US", { month: "long" }).format(at)}_${String(new Date(at).getDate())}`;
+  const why = today ? null : whyNot(reading);
   const head = (
     <Head
       mark={<Icon name="calendar-today" size={16} />}
-      label="On this day"
+      label={size === "S" && !today ? days.date(at) : "On this day"}
+      name={today ? "On this day" : `On this day, ${days.date(at)}`}
       opens="Wikipedia's page of the day"
       onOpen={() => {
         core.open(page);
       }}
     >
-      {size !== "S" && <Chip>{days.date(now)}</Chip>}
+      {size !== "S" && <Chip>{[apart(days.date(at)), why].filter(Boolean).join(", ")}</Chip>}
     </Head>
   );
   const events = reading?.value?.events ?? [];
