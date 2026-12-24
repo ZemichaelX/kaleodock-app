@@ -29,6 +29,10 @@ desktop.
   destroy, cloak, uncloak, title change and flash. It reads only the window
   an event names; the full window list is read once at start and again
   after Explorer restarts or the PC wakes.
+- A window without a title is shown as the taskbar shows it, under its
+  app's name: minimised, it couldn't be reached any other way (KD-171).
+  Left out are Windows' own panes and the empty frame of a Store app that
+  is still starting (`apps::shows_untitled`).
 - The dock's look is drawn from the tracker. Changes reach the dock in one
   message per burst of events, never more than one frame apart.
 - **Every click decides from Windows as it is at that moment**: the
