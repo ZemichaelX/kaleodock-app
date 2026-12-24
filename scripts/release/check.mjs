@@ -93,14 +93,23 @@ function trySigning(key, env) {
   }
 }
 
-/** The key the site signs with, or why it can't be asked. */
-async function fromSite() {
-  try {
-    const answer = await fetch(SITE_KEY, { signal: AbortSignal.timeout(20_000) });
-    return answer.ok ? await answer.json() : { why: `it answered ${answer.status}` };
-  } catch (err) {
-    return { why: err.message };
+/**
+ * The key the site signs with, or why it can't be asked: tried a few times,
+ * since a release stops without it and one slow answer is no reason.
+ */
+export async function fromSite(ask = fetch, wait = 10_000) {
+  let why;
+  for (let tries = 0; tries < 3; tries++) {
+    if (tries > 0) await new Promise((done) => setTimeout(done, wait));
+    try {
+      const answer = await ask(SITE_KEY, { signal: AbortSignal.timeout(20_000) });
+      if (answer.ok) return await answer.json();
+      why = `it answered ${answer.status}`;
+    } catch (err) {
+      why = err.message;
+    }
   }
+  return { why };
 }
 
 function versions(at) {
@@ -139,13 +148,16 @@ export async function look(env, { at = root, site = fromSite, sign = trySigning 
   const license = is.KALEO_LICENSE_PUBLIC_KEY && licenseKey(is.KALEO_LICENSE_PUBLIC_KEY);
   if (is.KALEO_LICENSE_PUBLIC_KEY && !license) {
     wrong.push("KALEO_LICENSE_PUBLIC_KEY can't be read as a key.");
+  }
+  // Without the site's own word nobody knows whether a bought key would
+  // turn on, so that stops it too.
+  const answer = await site();
+  if (!answer.publicKey) {
+    wrong.push(`${SITE_KEY} doesn't give the site's key (${answer.why ?? "there is none in its answer"}), so nothing says that a bought key will turn on. It has to answer first: LICENSE_SIGNING_KEY in Vercel, then Redeploy (docs/launch-day-app.md, step C).`);
+  } else if (answer.env !== "live") {
+    wrong.push(`${SITE_KEY} gives a ${answer.env} key, so the site isn't set up for real purchases yet.`);
   } else if (license) {
-    const answer = await site();
-    if (!answer.publicKey) {
-      said.push(`KALEO_LICENSE_PUBLIC_KEY was not compared with the site's: ${answer.why ?? "it gave no key"}. Look at ${SITE_KEY} before you upload.`);
-    } else if (answer.env !== "live") {
-      wrong.push(`${SITE_KEY} gives a ${answer.env} key, so the site isn't set up for real purchases yet.`);
-    } else if (!licenseKey(answer.publicKey)?.equals(license)) {
+    if (!licenseKey(answer.publicKey)?.equals(license)) {
       wrong.push(`KALEO_LICENSE_PUBLIC_KEY is not the key kaleodock.com signs with (${SITE_KEY}), so no buyer could turn on their key. The repository's own variable of that name is the test key: the real one goes into the environment "release".`);
     }
   }

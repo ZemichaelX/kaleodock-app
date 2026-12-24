@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { licenseKey, look, notInside, signedWith, updateKey } from "./check.mjs";
+import { fromSite, licenseKey, look, notInside, signedWith, updateKey } from "./check.mjs";
 
 const at = mkdtempSync(join(tmpdir(), "kaleo-check-test-"));
 after(() => rmSync(at, { recursive: true, force: true }));
@@ -86,10 +86,38 @@ function randomKey() {
   return generateKeyPairSync("ed25519").publicKey.export({ type: "spki", format: "der" }).toString("base64");
 }
 
-test("a site that doesn't answer is said, and stops nothing", async () => {
-  const { wrong, said } = await looked({}, { why: "it answered 503" });
-  assert.deepEqual(wrong, []);
-  assert.match(said.join("\n"), /not compared with the site's: it answered 503/);
+test("a site that doesn't give its key stops it", async () => {
+  for (const [answer, says] of [
+    [{ why: "it answered 503" }, /\(it answered 503\)/],
+    [{ ok: false, error: "unavailable" }, /there is none in its answer/],
+  ]) {
+    // With no key of our own to compare, too: everything is named at once.
+    for (const more of [{}, { KALEO_LICENSE_PUBLIC_KEY: "" }]) {
+      const { wrong } = await looked(more, answer);
+      const line = wrong.filter((one) => one.includes("api/license/public-key"));
+      assert.equal(line.length, 1, wrong.join("\n"));
+      assert.match(line[0], says);
+      assert.match(line[0], /step C/);
+    }
+  }
+});
+
+test("the site is asked again after a slow or bad answer, three times in all", async () => {
+  let asked = 0;
+  const second = () => {
+    asked += 1;
+    if (asked === 1) throw new Error("timed out");
+    return Promise.resolve({ ok: true, json: () => Promise.resolve(live) });
+  };
+  assert.deepEqual(await fromSite(second, 0), live);
+  assert.equal(asked, 2);
+  asked = 0;
+  const never = () => {
+    asked += 1;
+    return Promise.resolve({ ok: false, status: 503 });
+  };
+  assert.deepEqual(await fromSite(never, 0), { why: "it answered 503" });
+  assert.equal(asked, 3);
 });
 
 test("the license key is read in both forms the site gives", () => {
