@@ -26,6 +26,10 @@
 # the full-screen one. A kind this PC can't make is NOT JUDGED, and the
 # verdict says how many were.
 #
+# And one window that is not full screen though it reaches every edge: a
+# maximised one with a resize frame and no title bar, with the dock hidden
+# automatically. The dock takes no notice of it and comes in at the edge.
+#
 # -Expect caught runs the test build with the fault put back
 # (fullscreen-ignored: the dock takes no notice of a full-screen app) and
 # passes only if the check goes red.
@@ -55,6 +59,10 @@ public static class Full {
     delegate bool EnumProc(IntPtr hwnd, IntPtr data);
     [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr data);
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern int GetWindowLongW(IntPtr hwnd, int index);
+    // GWL_STYLE.
+    public static uint StyleOf(IntPtr hwnd) { return unchecked((uint)GetWindowLongW(hwnd, -16)); }
     [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr hwnd, uint how);
@@ -126,6 +134,7 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:notes = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
+$script:hideWas = $null
 $script:shots = 0
 
 function Note([string]$Line) { Write-Host $Line; $script:notes.Add($Line) }
@@ -190,8 +199,8 @@ function Get-TilePoints([string]$Edge) {
 function Start-Full([string]$Kind) {
     $pwsh = (Get-Process -Id $PID).Path
     switch ($Kind) {
-        { $_ -in 'borderless', 'topmost' } {
-            $look = if ($Kind -eq 'topmost') { 'topmost' } else { 'opaque' }
+        { $_ -in 'borderless', 'topmost', 'frame' } {
+            $look = switch ($Kind) { 'topmost' { 'topmost' } 'frame' { 'frame' } default { 'opaque' } }
             $process = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', $look
             $script:made = [IntPtr]::Zero
             Wait-Until -TimeoutMs 30000 -What "the $Kind window" -Condition {
@@ -335,6 +344,70 @@ function Note-Moment([int]$From, [IntPtr[]]$Full) {
     foreach ($above in [KaleoCi.Full]::Above($Full, [uint32]$script:dockPid)) { Note "  above it, of Kaleo's (noted, not judged): $above" }
 }
 
+# The dock's own "hide" setting, as Settings writes it. Returns what it
+# was. The dock must not be running.
+function Set-DockHide([string]$Mode) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $was = if ($settings.dock.PSObject.Properties['hide']) { "$($settings.dock.hide)" } else { 'never' }
+    $settings.dock | Add-Member -NotePropertyName hide -NotePropertyValue $Mode -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    return $was
+}
+
+# A maximised window with a resize frame and no title bar, as the apps
+# that draw their own title bar have (Discord, Spotify), with "Hide the
+# dock automatically" on. It reaches every edge of the screen and is an
+# ordinary window all the same: the dock doesn't take it for a full-screen
+# app, and still comes in at the screen's edge (KD-211, the orchestrator's
+# case). Where this PC doesn't make such a window, nothing is judged.
+function Test-Frame {
+    $what = 'a maximised window with a resize frame and no title bar, the dock hidden automatically'
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $dock = Get-DockHwnd
+    $tile = Get-TilePoints 'bottom'
+    $in = { (Get-WindowAtPoint $tile.X $tile.Y) -eq $dock }
+    # With the pointer away the dock goes by itself.
+    Send-PointerTo 100 60
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { -not (& $in) } | Out-Null
+    } catch {
+        Skip-Case $what "The dock did not hide by itself, so the edge can't be tried: $_"
+        return
+    }
+    $from = Get-LogLength
+    $full = Start-Full 'frame'
+    try {
+        Start-Sleep -Milliseconds 2000
+        $style = [KaleoCi.Full]::StyleOf($full.Hwnd)
+        $box = Get-WindowRect $full.Hwnd
+        $zoomed = [KaleoCi.Full]::IsZoomed($full.Hwnd)
+        Note ("  the window: style 0x{0:x8}, maximised {1}, at {2},{3}-{4},{5} on a {6} x {7} screen" -f $style, $zoomed, $box.Left, $box.Top, $box.Right, $box.Bottom, $w, $h)
+        # WS_THICKFRAME, not all of WS_CAPTION, and no edge of the screen left free.
+        $staged = $zoomed -and ($style -band 0x40000) -ne 0 -and ($style -band 0xC00000) -ne 0xC00000 -and
+            $box.Left -le 0 -and $box.Top -le 0 -and $box.Right -ge $w -and $box.Bottom -ge $h
+        if (-not $staged) {
+            Skip-Case $what 'This PC did not make the window as meant (the line above).'
+            return
+        }
+        Note-Moment $from @($full.Hwnd)
+        $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'a full-screen app opened or closed' } | Select-Object -Last 1)
+        if ($said) { Fail "$what`: the dock took it for a full-screen app ($("$said".Trim()))" }
+        else { Pass "$what`: the dock's log has no `"a full-screen app opened or closed`"" }
+        if (& $in) { Fail "$what`: the dock is in over the window with the pointer away" }
+        # The pointer rests at the screen's edge: the dock comes in over it.
+        Send-PointerTo $tile.X ($h - 1)
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 3000 -and -not (& $in)) { Start-Sleep -Milliseconds 10 }
+        if (& $in) { Pass "$what`: the dock came in at the screen's edge after $($clock.ElapsedMilliseconds) ms" }
+        else { Fail "$what`: the dock did not come in at the screen's edge within 3 s" }
+    } finally {
+        [void](Stop-Full $full $true)
+        Send-PointerTo 100 60
+    }
+    Start-Sleep -Milliseconds 800
+}
+
 # One full-screen window from start to end. -With moments also sends a
 # toast and an Island moment while it is there; -With whole clicks at the
 # screen's edge too and has a second full-screen window come and go ten
@@ -446,6 +519,17 @@ try {
             Test-Full $kind 'bottom' $false 'moments'
             Test-Full $kind 'bottom' $true 'nothing'
         }
+        # Last, since the dock starts again for it with its own "hide" on.
+        Note '- a maximised window with a resize frame and no title bar, the dock hidden automatically'
+        if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
+        Stop-Dock $bench $run.Process
+        $script:hideWas = Set-DockHide 'always'
+        $run = Start-Dock $bench $scenario
+        Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+        $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+        # Past start-up, whose first hide waits.
+        Start-Sleep -Seconds 3
+        Test-Frame
     }
 } catch {
     Fail "the full-screen check stopped: $_"
@@ -455,6 +539,7 @@ try {
     try { Set-DockEdge $edgeWas } catch { }
     if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
     Stop-Dock $bench $run.Process
+    if ($script:hideWas) { try { [void](Set-DockHide $script:hideWas) } catch { Note "  the dock's hide setting was not put back: $_" } }
 }
 
 $verdict = if ($Expect -eq 'caught') {
