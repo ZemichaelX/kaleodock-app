@@ -91,6 +91,7 @@ pub fn view() -> Option<SettingsView> {
         transparency: theme::transparency_on(),
         energy_saver: kaleo_core::win::power::battery_saver(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        commit: super::commit(),
     })
 }
 

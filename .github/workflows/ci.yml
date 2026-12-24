@@ -82,6 +82,10 @@ env:
   KALEO_GITHUB_CLIENT_ID: ${{ vars.KALEO_GITHUB_CLIENT_ID }}
   # The Netlify OAuth app's public client ID, for Netlify deploys. The same.
   KALEO_NETLIFY_CLIENT_ID: ${{ vars.KALEO_NETLIFY_CLIENT_ID }}
+  # Settings, About names the commit beside the version, so two builds of one
+  # version can be told apart. release.yml doesn't set it: a release says
+  # only its version.
+  KALEO_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   # Where the dock's hang detector finds the symbols of the build under test

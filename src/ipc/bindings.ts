@@ -5487,6 +5487,8 @@ export type SettingsView = {
 	/**  Energy saver is on, and every glass is solid until it goes off. */
 	energySaver: boolean,
 	version: string,
+	/**  The commit this build is of; empty in a release. */
+	commit: string,
 };
 
 /**

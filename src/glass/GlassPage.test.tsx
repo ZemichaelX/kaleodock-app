@@ -20,6 +20,7 @@ const saved: SettingsView = {
   transparency: true,
   energySaver: false,
   version: "0.1.0",
+  commit: "",
 };
 
 function open(view: Partial<SettingsView> = {}) {

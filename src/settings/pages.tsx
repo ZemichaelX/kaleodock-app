@@ -534,7 +534,7 @@ export function AboutPage({ core, view }: PageProps) {
   const updates = update !== null && update.phase !== "off";
   return (
     <>
-      <PageHead title="About" text={`Kaleo Dock ${view.version}`} />
+      <PageHead title="About" text={`Kaleo Dock ${view.version}${view.commit ? ` (${view.commit})` : ""}`} />
       <Rows>
         {updates && <UpdateRows core={core} view={view} update={update} />}
         <Row
