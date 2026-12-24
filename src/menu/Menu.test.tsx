@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 const appMenu: MenuView = {
   seq: 7,
   keyboard: false,
-  look: { dark: false, guard: false },
+  look: { dark: false, guard: 0 },
   apps: [],
   sections: [
     {
@@ -219,12 +219,12 @@ describe("Menu", () => {
     const { emit } = await mounted();
     const card = screen.getByRole("menu");
     expect(card.dataset.tone).toBe("light");
-    expect(card.dataset.guard).toBeUndefined();
+    expect(card.dataset.guarded).toBeUndefined();
     act(() => {
-      emit({ ...appMenu, seq: 8, look: { dark: true, guard: true } });
+      emit({ ...appMenu, seq: 8, look: { dark: true, guard: 68 } });
     });
     expect(screen.getByRole("menu").dataset.tone).toBe("dark");
-    expect(screen.getByRole("menu").dataset.guard).toBe("true");
+    expect(screen.getByRole("menu").style.getPropertyValue("--kd-guard")).toBe("68%");
   });
 
   it("closes when the core says so", async () => {
