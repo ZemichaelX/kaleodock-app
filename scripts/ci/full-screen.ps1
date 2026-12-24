@@ -49,6 +49,9 @@ public static class Full {
     [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hwnd, uint message, IntPtr wparam, IntPtr lparam);
     // WM_CLOSE, as the window's own close button sends.
     public static void Close(IntPtr hwnd) { PostMessageW(hwnd, 0x10, IntPtr.Zero, IntPtr.Zero); }
+    [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    // SWP_NOZORDER | SWP_NOACTIVATE: smaller, in the same place in front.
+    public static bool Shrink(IntPtr hwnd) { return SetWindowPos(hwnd, IntPtr.Zero, 120, 80, 900, 600, 0x0004 | 0x0010); }
     public static uint PidOf(IntPtr hwnd) { uint pid; GetWindowThreadProcessId(hwnd, out pid); return pid; }
     public static string TitleOf(IntPtr hwnd) { var text = new StringBuilder(256); GetWindowTextW(hwnd, text, 256); return text.ToString(); }
     public static string ClassOf(IntPtr hwnd) { var name = new StringBuilder(128); GetClassNameW(hwnd, name, 128); return name.ToString(); }
@@ -326,6 +329,27 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [bool]$Whole) {
     Start-Sleep -Milliseconds 800
 }
 
+# A full-screen window that stays open but stops filling the screen
+# (a game put in a window): Windows may say nothing, and the dock is
+# back within a second all the same (KD-211).
+function Test-Shrink([string]$Edge) {
+    $what = "borderless, dock on the $Edge edge, made smaller and left open"
+    $tile = Get-TilePoints $Edge
+    $full = Start-Full 'borderless'
+    try {
+        try {
+            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
+        } catch { }
+        Watch-Full "$what" $tile @($full.Hwnd) 1500
+        if (-not [KaleoCi.Full]::Shrink($full.Hwnd)) { Fail "$what`: the window could not be made smaller"; return }
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        Assert-Back $what $tile $clock $false
+    } finally {
+        [void](Stop-Full $full $true)
+    }
+    Start-Sleep -Milliseconds 800
+}
+
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
 $scenario = 'renderer-limit,quiet-auto,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
@@ -349,6 +373,8 @@ try {
             Test-Full 'borderless' $edge $true $false
         }
         Set-DockEdge 'bottom'
+        Note '- borderless, made smaller and left open'
+        Test-Shrink 'bottom'
         foreach ($kind in 'exclusive', 'video', 'topmost') {
             Note "- $kind"
             Test-Full $kind 'bottom' $false $false

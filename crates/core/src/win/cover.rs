@@ -15,26 +15,28 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use tracing::{debug, warn};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::System::Threading::{GetCurrentProcessId, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Shell::{
-    QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
+    QUNS_ACCEPTS_NOTIFICATIONS, QUNS_APP, QUNS_BUSY, QUNS_NOT_PRESENT, QUNS_PRESENTATION_MODE,
+    QUNS_QUIET_TIME, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE,
     EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND,
-    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GetForegroundWindow,
-    GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW, GetWindowThreadProcessId,
-    KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, LWA_COLORKEY, MSG, OBJID_WINDOW,
-    PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART, GWL_EXSTYLE, GWL_STYLE,
+    GetForegroundWindow, GetLayeredWindowAttributes, GetMessageW, GetWindowLongPtrW,
+    GetWindowThreadProcessId, IsZoomed, KillTimer, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA,
+    LWA_COLORKEY, MSG, OBJID_WINDOW, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_QUIT, WM_TIMER, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
 use super::apps;
+use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
-use crate::cover::{Cover, Looks, hides, seen_through};
+use crate::cover::{Cover, Looks, Seen, app_has_screen, hides, seen_through};
 
 /// Windows' own maximise and restore animations end within this.
 const SETTLE_MS: u32 = 500;
@@ -376,4 +378,100 @@ pub fn game_has_the_screen() -> bool {
     // SAFETY: takes no arguments but its own out-value.
     unsafe { SHQueryUserNotificationState() }
         .is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN)
+}
+
+/// What says an app has the whole of a monitor now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fullscreen {
+    /// Windows' own answer ([`shell_sees_fullscreen`]).
+    pub shell: bool,
+    /// The dock's own look: an app's window, the top one there, fills the
+    /// whole monitor ([`app_fills`]).
+    pub window: bool,
+}
+
+impl Fullscreen {
+    /// Either says so. Windows alone is not enough: on the CI runner it
+    /// said nothing for a borderless window, a browser video, a topmost one
+    /// or exclusive Direct3D (KD-211).
+    #[must_use]
+    pub fn any(self) -> bool {
+        self.shell || self.window
+    }
+}
+
+/// Whether an app has the whole of `monitor` (physical pixels) now.
+#[must_use]
+pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
+    Fullscreen {
+        shell: shell_sees_fullscreen(),
+        window: app_fills(monitor),
+    }
+}
+
+/// Whether an app has the whole screen the window in front is on: what a
+/// reminder, a card or a Scene asks before it comes up, so none of them
+/// comes over a game or a full-screen video.
+#[must_use]
+pub fn fullscreen_in_front() -> bool {
+    if shell_sees_fullscreen() {
+        return true;
+    }
+    // SAFETY: takes no arguments.
+    let front = unsafe { GetForegroundWindow() };
+    !front.is_invalid() && monitor::bounds_for(front).is_some_and(app_fills)
+}
+
+/// Whether an app's window, the top one there, fills all of `monitor`
+/// (see [`app_has_screen`]). Windows' own panes and the dock's windows
+/// never count.
+fn app_fills(monitor: Rect) -> bool {
+    // SAFETY: takes no arguments.
+    let own = unsafe { GetCurrentProcessId() };
+    let windows = apps::seen_windows(own)
+        .into_iter()
+        .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
+        .filter_map(|hwnd| {
+            let looks = looks(hwnd);
+            Some(Seen {
+                frame: frame_bounds(hwnd)?,
+                topmost: is_topmost(hwnd),
+                maximised_with_title: is_maximised(hwnd) && has_title(hwnd),
+                // A browser or a game may draw on a surface of its own
+                // (no redirection bitmap) and still be solid.
+                clear: ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0
+                    || (looks.layered && looks.alpha != Some(u8::MAX)),
+            })
+        });
+    app_has_screen(windows, monitor)
+}
+
+fn is_maximised(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    unsafe { IsZoomed(hwnd) }.as_bool()
+}
+
+fn has_title(hwnd: HWND) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
+    let style = unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) };
+    // Styles live in the low 32 bits.
+    let style = u32::try_from(style & 0xFFFF_FFFF).unwrap_or(0);
+    style & WS_CAPTION.0 == WS_CAPTION.0
+}
+
+/// Windows' own answer, by name, for the log.
+#[must_use]
+pub fn shell_state() -> &'static str {
+    // SAFETY: takes no arguments but its own out-value.
+    match unsafe { SHQueryUserNotificationState() } {
+        Err(_) => "no answer",
+        Ok(state) if state == QUNS_NOT_PRESENT => "not present",
+        Ok(state) if state == QUNS_BUSY => "busy (full screen)",
+        Ok(state) if state == QUNS_RUNNING_D3D_FULL_SCREEN => "Direct3D full screen",
+        Ok(state) if state == QUNS_PRESENTATION_MODE => "presentation",
+        Ok(state) if state == QUNS_ACCEPTS_NOTIFICATIONS => "accepts notifications",
+        Ok(state) if state == QUNS_QUIET_TIME => "quiet time",
+        Ok(state) if state == QUNS_APP => "an app's own",
+        Ok(_) => "unknown",
+    }
 }
