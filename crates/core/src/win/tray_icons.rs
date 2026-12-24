@@ -49,7 +49,7 @@ use windows::core::{BSTR, Error, GUID, HSTRING, Interface, PCWSTR, PWSTR, Param,
 
 use super::apps::shell::{icon_png, take_string};
 use crate::tray::Wake;
-use crate::tray_pictures::{Record, known_folder, plain, windows_own_icon};
+use crate::tray_pictures::{Record, icon_streams, known_folder, plain, windows_own_icon};
 
 /// Windows' limit on each call into Explorer, in milliseconds.
 const CALL_LIMIT_MS: u32 = 2000;
@@ -627,10 +627,23 @@ fn send_keys(keys: &[VIRTUAL_KEY]) -> bool {
 }
 
 /// Windows' records of the tray icons it has seen, each with the still
-/// picture it kept, if any. Read only.
+/// picture it kept, if any. Read only. Windows 10 keeps them in one value
+/// and without pictures ([`icon_streams`]): an icon there shows its
+/// program's own.
 pub fn records() -> Vec<(Record, Option<Vec<u8>>)> {
     let Some(key) = Key::open(HKEY_CURRENT_USER, w!("Control Panel\\NotifyIconSettings")) else {
-        return Vec::new();
+        return Key::open(
+            HKEY_CURRENT_USER,
+            w!(
+                "Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\TrayNotify"
+            ),
+        )
+        .and_then(|key| key.value_up_to(w!("IconStreams"), RRF_RT_REG_BINARY, MAX_STREAMS))
+        .map(|bytes| icon_streams(&bytes))
+        .unwrap_or_default()
+        .into_iter()
+        .map(|record| (record, None))
+        .collect();
     };
     let mut records = Vec::new();
     for index in 0.. {
@@ -698,11 +711,16 @@ impl Key {
 
     /// A value's bytes, of the kinds `flags` allows.
     fn value(&self, name: PCWSTR, flags: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+        self.value_up_to(name, flags, MAX_VALUE)
+    }
+
+    /// As [`Key::value`], for a value of up to `most` bytes.
+    fn value_up_to(&self, name: PCWSTR, flags: REG_ROUTINE_FLAGS, most: u32) -> Option<Vec<u8>> {
         let mut size = 0u32;
         // SAFETY: asks for the size only; `size` outlives the call.
         let status =
             unsafe { RegGetValueW(self.0, None, name, flags, None, None, Some(&raw mut size)) };
-        if status != ERROR_SUCCESS || size == 0 || size > MAX_VALUE {
+        if status != ERROR_SUCCESS || size == 0 || size > most {
             return None;
         }
         let mut bytes = vec![0u8; usize::try_from(size).ok()?];
@@ -755,3 +773,7 @@ impl Drop for Key {
 /// The most a value may hold before we stop reading it (pictures are a
 /// few kilobytes).
 const MAX_VALUE: u32 = 256 * 1024;
+
+/// The most Windows 10's one record of every tray icon may hold: 1640
+/// bytes an icon, so a few thousand icons.
+const MAX_STREAMS: u32 = 4 * 1024 * 1024;
