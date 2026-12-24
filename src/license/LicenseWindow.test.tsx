@@ -743,8 +743,24 @@ describe("key characters", () => {
     ["KD-7Q4M-2XRT-9HCP-MW3u", true],
     ["KL-7Q4M", true],
     ["KD\u20137Q4M\u20132XRT", false],
+    // KD-169: marks nobody sees, and full-width letters.
+    ["\u200eKD\u200b-7Q4M\ufeff-2XRT\u00ad", false],
+    ["\uff2b\uff24\uff0d\uff17\uff31\uff14\uff2d", false],
+    ["\uff2b\uff24\uff0d\uff17\uff31\uff14\uff2f", true],
+    ["\u200bKD-7Q4M-2XRT-9HCP-MW3\uff10", true],
   ] as const)("%s has one keys never use: %s", (text, misread) => {
     expect(misreadKey(text)).toBe(misread);
+  });
+
+  it("takes a pasted key whole, with a mark behind every character", async () => {
+    const pasted = "KD-7Q4M-2XRT-9HCP-MW3B".replace(/./g, "$&\u200b");
+    const core = fakeCore(trial);
+    render(<LicenseWindow core={core} view={trial} />);
+    const field = screen.getByLabelText<HTMLInputElement>("License key");
+    // A browser cuts what is pasted at the field's length.
+    expect(field.maxLength).toBeGreaterThanOrEqual(pasted.length);
+    await activate(pasted);
+    expect(core.activate).toHaveBeenCalledWith(pasted);
   });
 
   it("counts PCs", () => {

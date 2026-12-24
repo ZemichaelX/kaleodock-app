@@ -164,7 +164,7 @@ describe("Game library", () => {
 
   it("says so without games", () => {
     render(<GamesWidget size="M" calendar={calendar} core={{}} games={{ games: [], sessions: [], playing: null }} now={NOW} />);
-    expect(screen.getByText(/^No games found/)).toBeTruthy();
+    expect(screen.getByText(/^No games on this PC yet/)).toBeTruthy();
   });
 });
 

@@ -3,6 +3,8 @@ import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from "reac
 import { off } from "../../focus";
 import { Glyph } from "./Glyph";
 import type { GlyphName } from "./Glyph";
+import { halfFirst } from "./when";
+import type { TimeParts } from "./when";
 // All the widgets' styles, in one order (KD-145).
 import "../styles.css";
 import "./tiles.css";
@@ -366,12 +368,16 @@ export function Chart({ line, area, second, height, from }: { line: string; area
   );
 }
 
-/** A big figure, with "pm" beside it on a 12 hour clock. */
-export function Time({ clock, half, look }: { clock: string; half: string; look: "hero" | "display-xl" | "display-l" | "display-s" }) {
+/** A big figure, with "pm" beside it on a 12 hour clock, on the side where the language has it. */
+export function Time({ look, ...time }: TimeParts & { look: "hero" | "display-xl" | "display-l" | "display-s" }) {
+  const { clock, half } = time;
+  const first = halfFirst(time);
+  const small = half === "" ? null : <span className="kd-w-title">{half}</span>;
   return (
     <span className="kl-time">
+      {first ? small : null}
       <span className={`kd-w-${look} kl-digits`}>{clock}</span>
-      {half === "" ? null : <span className="kd-w-title">{half}</span>}
+      {first ? null : small}
     </span>
   );
 }

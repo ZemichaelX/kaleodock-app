@@ -8,8 +8,9 @@
 
 use std::io;
 use std::path::PathBuf;
-use std::sync::{Mutex, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -545,9 +546,34 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     Ok((known, from))
 }
 
-/// One change to settings.json: writes it, or says why not. Returns
-/// whether there was anything to write.
-type Change = Box<dyn FnOnce(&SettingsStore) -> Result<bool, WriteError> + Send>;
+/// One change to settings.json, made on the writer's thread.
+type Change = Box<dyn FnOnce(&mut Writing) -> Result<Done, WriteError> + Send>;
+
+/// What became of a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Done {
+    /// There was nothing to write.
+    Looked,
+    Written,
+    /// The disk is full, say: it counts, and is written once it can be.
+    Waits,
+}
+
+/// How a change that can't be written is tried again.
+#[derive(Debug, Clone, Copy)]
+struct Pace {
+    /// After the first failure; then twice as long each time, up to `most`.
+    first: Duration,
+    most: Duration,
+    /// How long it may go on before the user is told.
+    tell_after: Duration,
+}
+
+const PACE: Pace = Pace {
+    first: Duration::from_secs(1),
+    most: Duration::from_secs(30),
+    tell_after: Duration::from_secs(5),
+};
 
 /// Writes settings.json for every part of the app that changes it (pins,
 /// the tray order, the clock's seconds, other apps' tray icons): one change
@@ -559,38 +585,53 @@ type Change = Box<dyn FnOnce(&SettingsStore) -> Result<bool, WriteError> + Send>
 /// the last to save put back what the first had changed; a move of the
 /// tray tiles undone that way came back through the settings watcher as
 /// the tiles swapping by themselves.
+///
+/// A change that the disk doesn't take (it is full) is kept, with those
+/// after it, and tried again until it is written (KD-163). It counts
+/// meanwhile: [`Self::read`] and [`Self::look`] have it.
 pub struct SettingsWriter {
     queue: Mutex<Option<mpsc::Sender<(&'static str, Change)>>>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    store: SettingsStore,
+    waiting: Waiting,
 }
 
+/// The settings that still wait to be written, for other threads.
+type Waiting = Arc<Mutex<Option<Settings>>>;
+
 impl SettingsWriter {
-    /// A writer for `store`, its thread started.
+    /// A writer for `store`, its thread started. It runs `not_saved` there
+    /// once changes couldn't be written for some seconds, and again only
+    /// after they were.
     ///
     /// # Errors
     /// When the thread can't be started.
-    pub fn new(store: SettingsStore) -> io::Result<Self> {
+    pub fn new(store: SettingsStore, not_saved: impl Fn() + Send + 'static) -> io::Result<Self> {
+        Self::at_pace(store, PACE, not_saved)
+    }
+
+    fn at_pace(
+        store: SettingsStore,
+        pace: Pace,
+        not_saved: impl Fn() + Send + 'static,
+    ) -> io::Result<Self> {
         let (queue, changes) = mpsc::channel::<(&'static str, Change)>();
+        let unwritten = Waiting::default();
+        let mut writing = Writing {
+            store: store.clone(),
+            pace,
+            unsaved: None,
+            waiting: Arc::clone(&unwritten),
+            not_saved: Box::new(not_saved),
+        };
         let thread = std::thread::Builder::new()
             .name("settings-writer".into())
-            .spawn(move || {
-                for (what, change) in changes {
-                    let started = std::time::Instant::now();
-                    let result = change(&store);
-                    // The disk's flush is most of it; a slow one is worth
-                    // seeing in the log.
-                    let ms = started.elapsed().as_millis();
-                    match result {
-                        Ok(false) => {}
-                        Ok(true) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
-                        Ok(true) => tracing::info!(ms, "{what} saved"),
-                        Err(err) => tracing::warn!(%err, ms, "{what} not saved"),
-                    }
-                }
-            })?;
+            .spawn(move || writing.run(&changes))?;
         Ok(Self {
             queue: Mutex::new(Some(queue)),
             thread: Mutex::new(Some(thread)),
+            store,
+            waiting: unwritten,
         })
     }
 
@@ -598,16 +639,12 @@ impl SettingsWriter {
     /// "tray: order saved"). After [`Self::finish`]
     /// it is dropped, with a warning.
     pub fn change(&self, what: &'static str, change: impl FnOnce(&mut Settings) + Send + 'static) {
-        self.send(
-            what,
-            Box::new(move |store| apply(store, change).map(|_| true)),
-        );
+        self.change_then(what, change, |_| {});
     }
 
-    /// As [`Self::change`], for what may only be seen once it is saved:
-    /// `then` runs on the writer's thread after the save, with what
-    /// `change` returned and what the file has now, or why it wasn't
-    /// written.
+    /// As [`Self::change`], for what may only be seen once the change
+    /// counts: `then` runs on the writer's thread, with what `change`
+    /// returned and the settings as they are now, or why it was refused.
     pub fn change_then<T: 'static>(
         &self,
         what: &'static str,
@@ -616,33 +653,57 @@ impl SettingsWriter {
     ) {
         self.send(
             what,
-            Box::new(move |store| match apply(store, change) {
-                Ok((made, settings)) => {
-                    then(Ok((made, &settings)));
-                    Ok(true)
-                }
-                Err(err) => {
-                    then(Err(&err));
-                    Err(err)
-                }
-            }),
+            Box::new(move |writing| writing.change(change, then, true)),
         );
     }
 
-    /// Hands `look` the file as it is once every change asked for before
-    /// is in it, and none asked for later. A file that doesn't read (half
+    /// As [`Self::change_then`], for a change that is made now or not at
+    /// all: one that can't be written is refused, not kept for later.
+    pub fn change_now<T: 'static>(
+        &self,
+        what: &'static str,
+        change: impl FnOnce(&mut Settings) -> T + Send + 'static,
+        then: impl FnOnce(Result<(T, &Settings), &WriteError>) + Send + 'static,
+    ) {
+        self.send(
+            what,
+            Box::new(move |writing| writing.change(change, then, false)),
+        );
+    }
+
+    /// Hands `look` the settings once every change asked for before is in
+    /// them, and none asked for later. A file that doesn't read (half
     /// written, or being edited) is left for the next look.
     pub fn look(&self, what: &'static str, look: impl FnOnce(&Settings) + Send + 'static) {
         self.send(
             what,
-            Box::new(move |store| {
-                match store.read() {
+            Box::new(move |writing| {
+                if let Some(unsaved) = &writing.unsaved {
+                    look(&unsaved.known.value);
+                    return Ok(Done::Looked);
+                }
+                match writing.store.read() {
                     Ok(settings) => look(&settings),
                     Err(err) => tracing::debug!(%err, what, "settings: not read"),
                 }
-                Ok(false)
+                Ok(Done::Looked)
             }),
         );
+    }
+
+    /// The settings as they are now: the file's, or those that wait to be
+    /// written to it. Any thread.
+    ///
+    /// # Errors
+    /// As [`SettingsStore::read`].
+    pub fn read(&self) -> Result<Settings, SettingsError> {
+        let waiting = self.waiting.lock().ok().and_then(|now| now.clone());
+        waiting.map_or_else(|| self.store.read(), Ok)
+    }
+
+    /// Whether changes wait to be written.
+    pub fn waits(&self) -> bool {
+        self.waiting.lock().is_ok_and(|now| now.is_some())
     }
 
     fn send(&self, what: &'static str, change: Change) {
@@ -670,6 +731,165 @@ impl SettingsWriter {
     }
 }
 
+/// The writer's own side, on its thread.
+struct Writing {
+    store: SettingsStore,
+    pace: Pace,
+    unsaved: Option<Unsaved>,
+    waiting: Waiting,
+    not_saved: Box<dyn Fn() + Send>,
+}
+
+/// Changes that couldn't be written.
+struct Unsaved {
+    /// The whole file as it will be.
+    known: Known<Settings>,
+    since: Instant,
+    pause: Duration,
+    next: Instant,
+    told: bool,
+}
+
+impl Writing {
+    fn run(&mut self, changes: &mpsc::Receiver<(&'static str, Change)>) {
+        loop {
+            let next = match &self.unsaved {
+                None => changes
+                    .recv()
+                    .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+                Some(unsaved) => {
+                    changes.recv_timeout(unsaved.next.saturating_duration_since(Instant::now()))
+                }
+            };
+            match next {
+                Ok((what, change)) => self.make(what, change),
+                Err(mpsc::RecvTimeoutError::Timeout) => self.again(),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        // The app quits: one last time.
+        self.again();
+        if self.unsaved.is_some() {
+            tracing::warn!("settings: the last changes are lost, they couldn't be written");
+        }
+    }
+
+    fn make(&mut self, what: &'static str, change: Change) {
+        let started = Instant::now();
+        let result = change(self);
+        // The disk's flush is most of it; a slow one is worth seeing in the
+        // log.
+        let ms = started.elapsed().as_millis();
+        match result {
+            Ok(Done::Looked) => {}
+            Ok(Done::Written) if ms >= 1000 => tracing::warn!(ms, "{what} saved, slowly"),
+            Ok(Done::Written) => tracing::info!(ms, "{what} saved"),
+            Ok(Done::Waits) => tracing::warn!(ms, "{what} not saved yet; tried again"),
+            Err(err) => tracing::warn!(%err, ms, "{what} not saved"),
+        }
+    }
+
+    /// Changes the settings as they are now and writes them. A file from a
+    /// newer Kaleo Dock is never overwritten, nor is one that is there but
+    /// can't be read now. `keep`: if they can't be written, they are kept
+    /// and tried again.
+    fn change<T>(
+        &mut self,
+        change: impl FnOnce(&mut Settings) -> T,
+        then: impl FnOnce(Result<(T, &Settings), &WriteError>),
+        keep: bool,
+    ) -> Result<Done, WriteError> {
+        let now = match &self.unsaved {
+            Some(unsaved) => Ok(unsaved.known.clone()),
+            None => to_change(&self.store),
+        };
+        let mut known = match now {
+            Ok(known) => known,
+            Err(err) => {
+                then(Err(&err));
+                return Err(err);
+            }
+        };
+        let made = change(&mut known.value);
+        let done = match self.store.save_known(&known) {
+            Ok(()) => {
+                self.written();
+                Done::Written
+            }
+            Err(err @ SettingsError::Io(_)) if keep => {
+                self.keep(known.clone(), &err);
+                Done::Waits
+            }
+            Err(err) => {
+                let err = err.into();
+                then(Err(&err));
+                return Err(err);
+            }
+        };
+        then(Ok((made, &known.value)));
+        Ok(done)
+    }
+
+    /// Tries what waits again.
+    fn again(&mut self) {
+        let Some(unsaved) = self.unsaved.take() else {
+            return;
+        };
+        match self.store.save_known(&unsaved.known) {
+            Ok(()) => {
+                self.unsaved = Some(unsaved);
+                self.written();
+            }
+            Err(err) => {
+                let known = unsaved.known.clone();
+                let pause = (unsaved.pause * 2).min(self.pace.most);
+                self.unsaved = Some(Unsaved { pause, ..unsaved });
+                self.keep(known, &err);
+            }
+        }
+    }
+
+    /// Everything is in the file.
+    fn written(&mut self) {
+        if let Some(unsaved) = self.unsaved.take() {
+            let s = unsaved.since.elapsed().as_secs();
+            tracing::info!(s, "settings: what waited is saved");
+            self.show_waiting(None);
+        }
+    }
+
+    /// `known` couldn't be written: it waits, and the user hears of it when
+    /// that has gone on for a while.
+    fn keep(&mut self, known: Known<Settings>, err: &SettingsError) {
+        let now = Instant::now();
+        self.show_waiting(Some(known.value.clone()));
+        let (since, pause, told) = self
+            .unsaved
+            .as_ref()
+            .map_or((now, self.pace.first, false), |unsaved| {
+                (unsaved.since, unsaved.pause, unsaved.told)
+            });
+        let tell = !told && now.duration_since(since) >= self.pace.tell_after;
+        self.unsaved = Some(Unsaved {
+            known,
+            since,
+            pause,
+            next: now + pause,
+            told: told || tell,
+        });
+        if tell {
+            tracing::warn!(%err, "settings: still not saved; the user is told");
+            (self.not_saved)();
+        }
+    }
+
+    fn show_waiting(&self, settings: Option<Settings>) {
+        if let Ok(mut waiting) = self.waiting.lock() {
+            *waiting = settings;
+        }
+    }
+}
+
 /// Why a change was not written.
 #[derive(Debug, thiserror::Error)]
 pub enum WriteError {
@@ -681,31 +901,21 @@ pub enum WriteError {
     Settings(#[from] SettingsError),
 }
 
-/// Reads the file as it is now, changes it and saves it. A file from a
-/// newer Kaleo Dock is never overwritten, nor is one that is there but
-/// can't be read now.
-fn apply<T>(
-    store: &SettingsStore,
-    change: impl FnOnce(&mut Settings) -> T,
-) -> Result<(T, Settings), WriteError> {
+/// The file as it is now, for a change to it.
+fn to_change(store: &SettingsStore) -> Result<Known<Settings>, WriteError> {
     if store.is_shut() {
         return Err(WriteError::NotRead);
     }
-    let (mut known, outcome) = store.load_for_a_change()?;
+    let (known, outcome) = store.load_for_a_change()?;
     match outcome {
-        LoadOutcome::NewerVersionKept { version, .. } => {
-            return Err(WriteError::NewerVersion(version));
-        }
-        LoadOutcome::UnreadableKept => return Err(WriteError::NotRead),
+        LoadOutcome::NewerVersionKept { version, .. } => Err(WriteError::NewerVersion(version)),
+        LoadOutcome::UnreadableKept => Err(WriteError::NotRead),
         // Damaged, and still in its place: another program has it.
         LoadOutcome::RecoveredFromCorrupt { backup, .. } if !backup.exists() => {
-            return Err(WriteError::NotRead);
+            Err(WriteError::NotRead)
         }
-        _ => {}
+        _ => Ok(known),
     }
-    let made = change(&mut known.value);
-    store.save_known(&known)?;
-    Ok((made, known.value))
 }
 
 #[cfg(test)]
@@ -744,7 +954,7 @@ mod tests {
     fn writer_applies_changes_in_order() -> TestResult {
         let (_dir, store) = store()?;
         let path = store.path().to_owned();
-        let writer = SettingsWriter::new(store)?;
+        let writer = SettingsWriter::new(store, || {})?;
         let orders = [
             TrayOrder::new([TrayTile::Wifi, TrayTile::Battery]),
             TrayOrder::new([TrayTile::Battery, TrayTile::Wifi]),
@@ -765,7 +975,7 @@ mod tests {
     fn writer_keeps_every_part_when_parts_change_at_once() -> TestResult {
         let (_dir, store) = store()?;
         let path = store.path().to_owned();
-        let writer = std::sync::Arc::new(SettingsWriter::new(store)?);
+        let writer = std::sync::Arc::new(SettingsWriter::new(store, || {})?);
         let order = TrayOrder::new([TrayTile::Clock, TrayTile::Sound]);
         let parts: Vec<_> = (0..3)
             .map(|part| {
@@ -801,7 +1011,7 @@ mod tests {
         let path = store.path().to_owned();
         let newer = format!(r#"{{"version": {}}}"#, SETTINGS_VERSION + 1);
         std::fs::write(&path, &newer)?;
-        let writer = SettingsWriter::new(store)?;
+        let writer = SettingsWriter::new(store, || {})?;
         writer.change("seconds", |settings| settings.dock.clock_seconds = true);
         writer.finish();
         assert_eq!(std::fs::read_to_string(&path)?, newer);
@@ -815,11 +1025,11 @@ mod tests {
     fn what_follows_a_change_hears_whether_it_was_saved() -> TestResult {
         let (dir, store) = store()?;
         let path = store.path().to_owned();
-        let writer = SettingsWriter::new(store)?;
+        let writer = SettingsWriter::new(store, || {})?;
         let (tell, told) = mpsc::channel();
         let ask = |size: DockSize| {
             let tell = tell.clone();
-            writer.change_then(
+            writer.change_now(
                 "size",
                 move |settings| std::mem::replace(&mut settings.dock.size, size),
                 move |saved| {
@@ -855,6 +1065,79 @@ mod tests {
         Ok(())
     }
 
+    /// The disk is full (KD-163): what the user changes meanwhile counts,
+    /// they are told once, and all of it is written once there is room.
+    #[test]
+    fn what_a_full_disk_refuses_is_kept_told_once_and_written_later() -> TestResult {
+        let (_dir, store) = store()?;
+        std::fs::write(store.path(), V12)?;
+        let before = std::fs::read(store.path())?;
+        // The new file's place is taken, so no byte of it can be written;
+        // the old one can still be read.
+        let full = store.path().with_extension("tmp");
+        std::fs::create_dir(&full)?;
+        let pace = Pace {
+            first: Duration::from_millis(10),
+            most: Duration::from_millis(40),
+            tell_after: Duration::from_millis(500),
+        };
+        let (tell, told) = mpsc::channel();
+        let writer = SettingsWriter::at_pace(store.clone(), pace, move || {
+            let _ = tell.send(());
+        })?;
+        writer.change("seconds", |settings| settings.dock.clock_seconds = true);
+        let (then, heard) = mpsc::channel();
+        writer.change_then(
+            "size",
+            |settings| settings.dock.size = DockSize::L,
+            move |made| {
+                let _ = then.send(made.is_ok_and(|((), now)| now.dock.clock_seconds));
+            },
+        );
+        assert!(heard.recv()?, "it counts, with the one before it");
+        let (then, heard) = mpsc::channel();
+        writer.change_now(
+            "scene",
+            |settings| settings.scenes.on = Some(SceneId::Night),
+            move |made| {
+                let _ = then.send(made.is_err());
+            },
+        );
+        assert!(heard.recv()?, "now or not at all: refused");
+        let kept = |now: &Settings| {
+            now.dock.clock_seconds && now.dock.size == DockSize::L && now.scenes.on.is_none()
+        };
+        assert!(writer.waits() && kept(&writer.read()?));
+        assert!(told.try_recv().is_err(), "not at the first failure");
+        told.recv_timeout(Duration::from_secs(20))?;
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(told.try_recv().is_err(), "told once");
+        assert!(std::fs::read(store.path())? == before, "the file is whole");
+
+        // Room again, and nothing is changed any more.
+        std::fs::remove_dir(&full)?;
+        for _ in 0..200 {
+            if !writer.waits() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert!(!writer.waits() && kept(&store.read()?));
+
+        // Full again, and the app quits as it gets room.
+        std::fs::create_dir(&full)?;
+        writer.change("size", |settings| settings.dock.size = DockSize::S);
+        let (seen, saw) = mpsc::channel();
+        writer.look("size", move |settings| {
+            let _ = seen.send(settings.dock.size);
+        });
+        assert_eq!(saw.recv()?, DockSize::S, "a look has what waits");
+        std::fs::remove_dir(&full)?;
+        writer.finish();
+        assert_eq!(store.read()?.dock.size, DockSize::S);
+        Ok(())
+    }
+
     #[test]
     fn a_file_that_cannot_be_read_now_is_not_replaced() -> TestResult {
         let (_dir, store) = store()?;
@@ -862,7 +1145,7 @@ mod tests {
         // There, but no bytes to be had from it, as with one held by
         // another program.
         std::fs::create_dir(&path)?;
-        let writer = SettingsWriter::new(store)?;
+        let writer = SettingsWriter::new(store, || {})?;
         let (tell, told) = mpsc::channel();
         writer.change_then(
             "seconds",
@@ -893,7 +1176,7 @@ mod tests {
         std::fs::remove_dir(store.path())?;
         std::fs::write(store.path(), V12)?;
         let path = store.path().to_owned();
-        let writer = SettingsWriter::new(store.shut())?;
+        let writer = SettingsWriter::new(store.shut(), || {})?;
         let (tell, told) = mpsc::channel();
         writer.change_then(
             "pinned apps",

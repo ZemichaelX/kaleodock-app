@@ -1,7 +1,7 @@
 # A test app with a tray icon, for scripts/ci/tray-icons.ps1. It logs each
 # click Windows forwards to its icon ("click Left", "click Right") to $Log.
-# A file "$Log.rename" holding a tooltip renames the icon; "$Log.stop" ends
-# it. Run it with -STA: the icon needs a message loop.
+# A file "$Log.rename" holding a tooltip renames the icon; "$Log.picture"
+# gives it another picture; "$Log.stop" ends it. Run it with -STA: the icon needs a message loop.
 param(
     [Parameter(Mandatory)] [string]$Log,
     [Parameter(Mandatory)] [string]$Tip
@@ -20,6 +20,11 @@ $timer.add_Tick({
         $icon.Text = (Get-Content "$Log.rename" -Raw).Trim()
         Remove-Item "$Log.rename"
         Add-Content -Path $Log -Value 'renamed'
+    }
+    if (Test-Path "$Log.picture") {
+        $icon.Icon = [Drawing.SystemIcons]::Warning
+        Remove-Item "$Log.picture"
+        Add-Content -Path $Log -Value 'repainted'
     }
     if (Test-Path "$Log.stop") {
         $timer.Stop()

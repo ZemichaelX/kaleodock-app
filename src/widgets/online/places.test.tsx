@@ -143,7 +143,7 @@ describe("Latency", () => {
     expect(screen.getByText("31 ms")).toBeTruthy();
     cleanup();
     await show("latency", "S", fake({ trend: { ...line, health: "offline", updatedMs: NOW - 2 * 3_600_000 } }));
-    expect(screen.getByText("Offline, 2 h old")).toBeTruthy();
+    expect(screen.getByText("No answer, 2 h old")).toBeTruthy();
     cleanup();
     await show("latency", "M", fake({ trend: { ...line, health: "refused", value: null } }));
     expect(screen.getByText(`${HOST} not found. Trying again soon.`)).toBeTruthy();
@@ -177,7 +177,7 @@ describe("On this day", () => {
 
   it("says what is wrong", async () => {
     await show("onThisDay", "M", fake({ day: { ...history, value: null, health: "offline" } }));
-    expect(screen.getByText("Wikipedia not reached. Trying again soon.")).toBeTruthy();
+    expect(screen.getByText("Can’t reach Wikipedia. Trying again soon.")).toBeTruthy();
     cleanup();
     await show("onThisDay", "M", fake({ day: { ...history, value: { events: [] } } }));
     expect(screen.getByText("Nothing on Wikipedia's list for today.")).toBeTruthy();

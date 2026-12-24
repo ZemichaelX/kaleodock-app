@@ -11,6 +11,9 @@ export function countParts(view: ShelfView): { figure: string; word: string } {
   return { figure: String(count), word: count === 1 ? "file" : "files" };
 }
 
+/** What an empty shelf's tile says in place of "0 files": what to do with it. */
+export const EMPTY_TILE = "Drop files";
+
 /**
  * The dock tile's inside (930:41289): three stacked thumbnails, the count
  * and "files". The dock draws the pill, its menu and its press; the words
@@ -18,7 +21,7 @@ export function countParts(view: ShelfView): { figure: string; word: string } {
  *
  * Before the shelf has been read (`view` is `null`) it is the stack
  * alone, empty: the tile is never blank, and it says no count it doesn't
- * know. On a side dock the tile keeps the stack as its glyph
+ * know. Read and empty, it says "Drop files". On a side dock the tile keeps the stack as its glyph
  * (`data-side`, src/dock/DockWidgets.css); it is 24 px wide.
  */
 export function ShelfTile({ view }: { view: ShelfView | null }) {
@@ -34,7 +37,8 @@ export function ShelfTile({ view }: { view: ShelfView | null }) {
           </span>
         ))}
       </span>
-      {parts ? (
+      {parts && items.length === 0 ? <span className="dock-w-label">{EMPTY_TILE}</span> : null}
+      {parts && items.length > 0 ? (
         <>
           <span className="dock-w-figure">{parts.figure}</span>
           <span className="dock-w-label">{parts.word}</span>

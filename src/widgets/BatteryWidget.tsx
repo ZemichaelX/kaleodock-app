@@ -256,8 +256,7 @@ function NoBattery({ size }: { size: WidgetSize }) {
         </span>
       </span>
       <span className="kd-batt-none">
-        <span className="kd-w-title">No battery</span>
-        <span className="kd-w-label">This PC runs on mains power</span>
+        <span className="kd-w-label">This PC has no battery.</span>
       </span>
     </div>
   );

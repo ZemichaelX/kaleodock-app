@@ -30,7 +30,7 @@ function wrong(name: string, noun: string, account: KeyAccount): string | null {
     case "key":
       return `${name} doesn't know that ${noun}.`;
     case "offline":
-      return `${name} not reached.`;
+      return `Can’t reach ${name}.`;
     case "notKept":
       return `Windows did not keep the ${noun}.`;
     case null:

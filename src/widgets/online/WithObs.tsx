@@ -39,7 +39,7 @@ function wrong(account: ObsAccount, small: boolean): string | null {
   if (account.state !== "out") return null;
   switch (account.failure) {
     case "notReached":
-      return small ? "OBS not reached." : "OBS not reached. Is it open, with its WebSocket server on?";
+      return small ? "Can’t reach OBS." : "Can’t reach OBS. Is it open, with its WebSocket server on?";
     case "password":
       return small ? "Wrong password." : "OBS did not take that password.";
     case "notKept":

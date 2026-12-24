@@ -51,6 +51,27 @@ pub fn moved(at: i64, wall: i64, now: i64, shown: impl Fn(i64) -> i64) -> Option
     moments.into_iter().find(|at| *at > now)
 }
 
+/// Whether a page's clock is in the zone the PC is in: at each moment it
+/// tells of (minutes since 1970), as many minutes ahead of UTC.
+pub fn agrees(seen: &[(u32, i32)], shown: impl Fn(i64) -> i64) -> bool {
+    seen.iter().all(|&(at, ahead)| {
+        let at = i64::from(at) * MINUTE;
+        shown(at) - at == i64::from(ahead) * MINUTE
+    })
+}
+
+/// The browser's name for a zone that is `ahead` of UTC all year, by whole
+/// hours. The sign in it is turned round, as the zone data has it.
+#[must_use]
+pub fn without_summer(ahead: i64) -> Option<String> {
+    let hours = ahead / (60 * MINUTE);
+    let named = ahead % (60 * MINUTE) == 0 && (-12..=14).contains(&hours);
+    named.then(|| match -hours {
+        0 => "Etc/GMT".to_owned(),
+        hours => format!("Etc/GMT{hours:+}"),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +86,27 @@ mod tests {
     fn berlin(at: i64) -> i64 {
         let summer = (wall(3, 29, 1, 0)..wall(10, 25, 1, 0)).contains(&at);
         at + if summer { 2 * HOUR } else { HOUR }
+    }
+
+    #[test]
+    fn a_page_agrees_only_when_it_is_in_the_zone_all_year() {
+        let minutes = |month| u32::try_from(wall(month, 1, 0, 0) / MINUTE).unwrap_or(0);
+        let (january, july) = (minutes(1), minutes(7));
+        assert!(agrees(&[(january, 60), (july, 120)], berlin));
+        // Still in UTC, as after a change that the browser missed.
+        assert!(!agrees(&[(january, 0), (july, 0)], berlin));
+        // Lagos is Berlin's time only in winter.
+        assert!(!agrees(&[(january, 60), (july, 60)], berlin));
+        assert!(agrees(&[(january, 540), (july, 540)], tokyo));
+    }
+
+    #[test]
+    fn a_zone_that_never_changes_its_clocks_has_a_name_by_its_hours() {
+        assert_eq!(without_summer(9 * HOUR).as_deref(), Some("Etc/GMT-9"));
+        assert_eq!(without_summer(-5 * HOUR).as_deref(), Some("Etc/GMT+5"));
+        assert_eq!(without_summer(0).as_deref(), Some("Etc/GMT"));
+        assert_eq!(without_summer(330 * MINUTE), None);
+        assert_eq!(without_summer(15 * HOUR), None);
     }
 
     fn tokyo(at: i64) -> i64 {

@@ -11,6 +11,9 @@ export default defineConfig({
     // Its last look comes before the usual one's clean-up, and before a
     // test's own.
     setupFiles: ["src/readable/states.setup.ts", "src/test/setup.ts"],
+    // Writing each face down takes longer than the test itself, and Chrome may
+    // measure beside it. How fast a test is, the usual run says.
+    testTimeout: 60_000,
     sequence: { hooks: "list" },
   },
 });

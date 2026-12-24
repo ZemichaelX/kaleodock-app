@@ -1719,7 +1719,13 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
     try {
         [void][KaleoCi.Freeze]::NtSuspendProcess($explorer)
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $uninstall = Start-Process -FilePath (Join-Path $installDir 'uninstall.exe') -ArgumentList '/S' -PassThru
+        # Not through the shell: Start-Process asks the shell to start it,
+        # and on Windows 10's kind of shell that waits for Explorer, which
+        # wakes only after this line. The case then never ended (both
+        # safety parts of CI run 51508815439 stood here for 49 minutes).
+        $start = New-Object Diagnostics.ProcessStartInfo (Join-Path $installDir 'uninstall.exe'), '/S'
+        $start.UseShellExecute = $false
+        $uninstall = [Diagnostics.Process]::Start($start)
         while ($clock.ElapsedMilliseconds -lt 15000) {
             # uninstall.exe copies itself to the temp folder (Un.exe) and
             # its first process ends at once: the copy is the uninstaller.

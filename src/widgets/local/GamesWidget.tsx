@@ -3,6 +3,7 @@ import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import type { Game, Games, LocalCore } from "./core";
 import { Art } from "./GameArt";
 import { STORES, gameWords, lengthOf, todayOf, useGames, useStart } from "./games";
+import { OpenApp } from "./OpenAppButton";
 import { GlyphButton, Head, TextButton } from "./parts";
 import { useUnread } from "./unread";
 import { MINUTE } from "./when";
@@ -10,7 +11,7 @@ import { MINUTE } from "./when";
 interface GamesWidgetProps {
   size: WidgetSize;
   calendar: CalendarView;
-  core: Pick<LocalCore, "games" | "openStore" | "unread">;
+  core: Pick<LocalCore, "games" | "openStore" | "unread" | "apps">;
   /** For tests and the design shots. */
   unread?: boolean;
   games?: Games;
@@ -34,7 +35,14 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
     return (
       <div className="kl" data-size={size}>
         <Head icon="gamepad" title={title} />
-        {games ? <span className="kd-w-label kl-say">{size === "S" ? "No games found on this PC." : "No games found. Those from Steam, Epic Games, GOG and Xbox on this PC show up here."}</span> : null}
+        {games ? (
+          <>
+            <span className="kd-w-label kl-say">{size === "S" ? "No games on this PC yet." : "No games on this PC yet. Those from Steam, Epic Games, GOG and Xbox show up here."}</span>
+            <span className="kl-foot">
+              <OpenApp core={core.apps} wanted="store" short={size === "S"} />
+            </span>
+          </>
+        ) : null}
       </div>
     );
   }
