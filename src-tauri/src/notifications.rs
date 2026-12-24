@@ -558,7 +558,9 @@ mod window {
     use std::sync::{Mutex, PoisonError};
 
     use kaleo_core::appbar::Rect;
-    use kaleo_core::island::{Input, Part, Sensor, Surface, on_screen};
+    use kaleo_core::island::{
+        Due, HeldBack, Input, Part, Sensor, Surface, due, look_again_after_ms, on_screen,
+    };
     use kaleo_core::notifications::ToastKeys;
     use kaleo_core::win::behind::BehindWatch;
     use kaleo_core::win::{monitor, popup};
@@ -593,6 +595,8 @@ mod window {
         parts: Vec<Part>,
         fading: bool,
         fullscreen: bool,
+        /// Held back by the toast's own look at the screen (KD-211).
+        held_back: HeldBack,
         shown: bool,
         /// The window on screen: left, top, width, height.
         frame: Option<(i32, i32, i32, i32)>,
@@ -1121,19 +1125,58 @@ mod window {
         with(|state| state.behind = watch);
     }
 
+    /// Whether an app has the whole screen `hwnd` is on, by Windows' word
+    /// or by the look at its windows the dock takes too.
+    fn app_fills_screen_of(hwnd: HWND) -> bool {
+        monitor::bounds_for(hwnd)
+            .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).any())
+    }
+
+    /// An app fills the screen and the dock said nothing of it, so nobody
+    /// will say when it has gone: the toast stays away and looks again in
+    /// a moment, one look at a time. A toast whose time ran out meanwhile
+    /// is in the bell's list.
+    fn look_for_room() {
+        let Some(Some((app, looks))) = with(|state| {
+            let looks = state.held_back.filled()?;
+            Some((state.app.clone()?, looks))
+        }) else {
+            return;
+        };
+        if HeldBack::first(looks) {
+            info!("toast: an app fills the screen and the dock heard of none; the toast waits");
+        }
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(look_again_after_ms(looks)));
+            let _ = app.run_on_main_thread(|| {
+                with(|state| state.held_back.looked());
+                refresh();
+            });
+        });
+    }
+
     /// Shows the window while a toast is drawn and no full-screen app is
     /// in front; hides it otherwise. Before it shows, what is behind is
     /// read (the window is hidden, so nothing of the toast is in it), and
     /// if that gives a look the page has not drawn, the page draws it
     /// first: the toast never shows in one tone and turns to another.
     fn refresh() {
-        let Some(Some((hwnd, show, shown))) = with(|state| {
+        let Some(Some((hwnd, drawn, fullscreen, shown))) = with(|state| {
             let hwnd = state.hwnd?;
-            let show = (!state.parts.is_empty() || state.fading) && !state.fullscreen;
-            Some((hwnd, show, state.shown))
+            let drawn = !state.parts.is_empty() || state.fading;
+            Some((hwnd, drawn, state.fullscreen, state.shown))
         }) else {
             return;
         };
+        // Before the toast comes up it looks at the screen itself where
+        // the dock heard of no full-screen app: nothing of Kaleo's over a
+        // game (KD-211).
+        if drawn && !shown && due(fullscreen, || app_fills_screen_of(hwnd)) == Due::LookAgain {
+            look_for_room();
+            return;
+        }
+        with(|state| state.held_back.free());
+        let show = drawn && !fullscreen;
         if show == shown {
             // Another toast took the first one's place, of another size:
             // the watch follows the box.
