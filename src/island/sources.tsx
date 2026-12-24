@@ -5,6 +5,7 @@ import { useCoreValue } from "../ipc/useCoreValue";
 import type { AgendaEvent } from "../widgets/agenda";
 import { eventsOf, islandEvent, nextChange } from "../widgets/agenda";
 import { shortTimeFormatter } from "../tray/clock";
+import { lengthText } from "./length";
 
 // The Island's other live states (Figma "Island 2.0" Level=Compact): the
 // battery charging and an app launched, which show for a few seconds, and
@@ -358,11 +359,11 @@ export function useNextEvent(core: IslandAgendaCore, fixedNow?: number) {
   return { now: at, event, last: event ?? last };
 }
 
-/** "In 30 min, 22:00", or "Now, 22:00" for its first 5 minutes. */
+/** "In 30 min, 22:00" ("In 1h 14m, 22:00" from an hour), or "Now, 22:00" for its first 5 minutes. */
 export function eventCaption(event: AgendaEvent, now: number, tray: TrayView | null): string {
   const time = shortTimeFormatter(tray?.clock ?? { locale: "en-GB", hour12: false, seconds: false })(new Date(event.startMs));
   if (event.startMs <= now) return `Now, ${time}`;
-  return `In ${String(Math.ceil((event.startMs - now) / 60_000))} min, ${time}`;
+  return `In ${lengthText(Math.ceil((event.startMs - now) / 60_000))}, ${time}`;
 }
 
 export function EventContent({ event, caption }: { event: AgendaEvent | null; caption: string }) {

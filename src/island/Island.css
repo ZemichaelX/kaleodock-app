@@ -343,6 +343,13 @@
   text-box: trim-both cap alphabetic;
 }
 
+/* The line under the large number (KD-254). The number's box is cut to
+   its letters, so the caption stood 11px under its baseline where every
+   other row has 15px from line to line. These 4px make it the same. */
+.island-display + .island-caption {
+  margin-top: 4px;
+}
+
 /* A long title ends in an ellipsis: 160 px beside a control (728:113308),
    or the space the controls leave (Music). */
 .island-ellipsis {
