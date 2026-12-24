@@ -1149,11 +1149,12 @@ mod window {
         with(|state| state.behind = watch);
     }
 
-    /// Whether an app has the whole screen `hwnd` is on, by Windows' word
-    /// or by the look at its windows the dock takes too.
+    /// Whether an app's window fills the whole screen `hwnd` is on: the
+    /// look at the windows themselves, which is what the dock comes back
+    /// by. Windows' own word is left to the dock (see the Island's).
     fn app_fills_screen_of(hwnd: HWND) -> bool {
         monitor::bounds_for(hwnd)
-            .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).any())
+            .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).window)
     }
 
     /// An app fills the screen and the dock said nothing of it, so nobody
