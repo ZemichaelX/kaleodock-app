@@ -68,6 +68,12 @@ describe("Memory", () => {
     expect(bars).toEqual([24, 16, 11]);
   });
 
+  it("L: says nothing of apps when none is listed", () => {
+    const { container, queryByText } = render(<MemoryWidget size="L" locale="en-GB" read={never} reading={{ ...reading, apps: [] }} />);
+    expect(queryByText("Using the most")).toBeNull();
+    expect(container.querySelector('[role="list"]')).toBeNull();
+  });
+
   it("leaves out the decimals from 100 GB up, and sets four figures smaller", () => {
     const server = { ...reading, installedMb: 1024 * 1024, totalMb: 1024 * 1024, inUseMb: 1_032_192, percent: 98, apps: [{ name: "Blender", icon: null, mb: 200 * 1024 }] };
     const { container, getByText, rerender } = render(<MemoryWidget size="S" locale="en-GB" read={never} reading={server} />);
