@@ -43,7 +43,7 @@ body,
 /* One hover and one pressed look for every button (round 2B), so nothing
    that can be clicked stays still under the pointer or the finger. A veil
    of the ink over whatever the button's own fill is, so it works on glass,
-   on a solid surface, in light and in dark, and a pressed button sinks a
+   on a solid surface, in light and in dark; and a pressed button sinks a
    little. All of it is inside `:where`, so it weighs nothing: a button
    with a fill, a hover or a pressed look of its own keeps them, and one
    without gets this. A clickable element that
@@ -84,8 +84,24 @@ body,
       color-mix(in srgb, currentColor var(--kd-veil-press), transparent),
       color-mix(in srgb, currentColor var(--kd-veil-press), transparent)
     );
-    transform: scale(0.97);
   }
+}
+
+/* A pressed button sinks a little, in every look: a change of shape shows
+   in high contrast too. */
+:where(
+  button,
+  a[href],
+  [role="button"],
+  [role="tab"],
+  [role="switch"],
+  [role="menuitem"],
+  [role="menuitemradio"],
+  [role="menuitemcheckbox"],
+  [role="option"],
+  [role="link"]
+):where(:not(:disabled, [aria-disabled="true"]):active) {
+  transform: scale(0.97);
 }
 
 :root {
