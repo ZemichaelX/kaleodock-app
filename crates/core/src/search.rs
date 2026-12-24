@@ -31,7 +31,8 @@ pub enum Rank {
 /// `text` as every search in Kaleo compares it, so what is typed finds a
 /// name however either is written: lower case; without the accents, points
 /// and vowel signs that a keyboard may not have; full-width and half-width
-/// letters as plain ones; Turkish i with and without its dot as i; and
+/// letters as plain ones; Japanese katakana as
+/// hiragana; Turkish i with and without its dot as i; and
 /// letters without a plain form (ß, æ, ø) in their usual spelling. It never
 /// depends on the PC's language. The pages have the same in
 /// `src/language/fold.ts`, and both are tested with one list.
@@ -50,10 +51,19 @@ pub fn fold(text: &str) -> String {
     for c in together.normalize_iter(letters) {
         match plain(c) {
             Some(plain) => out.push_str(plain),
-            None => out.push(c),
+            None => out.push(hiragana(c)),
         }
     }
     out
+}
+
+/// Japanese has two letters for each sound: a name written "メモ帳" is typed
+/// "めも" before the keyboard turns it into anything.
+fn hiragana(c: char) -> char {
+    match c {
+        'ァ'..='ヶ' | 'ヽ' | 'ヾ' => char::from_u32(u32::from(c) - 0x60).unwrap_or(c),
+        _ => c,
+    }
 }
 
 /// Marks on a letter, once they stand apart from it: accents, Hebrew points,

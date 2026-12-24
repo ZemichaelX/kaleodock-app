@@ -59,5 +59,7 @@ export function fold(text: string): string {
     .toLowerCase()
     .replace(LEFT_OUT, "")
     .normalize("NFC")
+    // Katakana as hiragana: "メモ帳" is typed "めも" at first.
+    .replace(/[ァ-ヶヽヾ]/gu, (letter) => String.fromCodePoint((letter.codePointAt(0) ?? 0) - 0x60))
     .replace(TO_PLAIN, (letter) => PLAIN[letter] ?? letter);
 }
