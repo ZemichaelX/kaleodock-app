@@ -89,7 +89,8 @@ fn item<T: Interface>(path: &Path) -> windows::core::Result<T> {
 /// the right one where the user swapped the mouse buttons. Windows gives
 /// a held button by its physical side, so the swap is asked for each
 /// time.
-fn drag_button_held() -> bool {
+#[must_use]
+pub fn drag_button_held() -> bool {
     // SAFETY: reads one system setting; no pointers.
     let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
     let key = match drag_button(swapped) {

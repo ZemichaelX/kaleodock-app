@@ -41,6 +41,7 @@ import { followZone } from "./zone/zone";
 import "./styles/tokens.css";
 import "./styles/base.css";
 import "./styles/glass.css";
+import "./styles/wells.css";
 import "./styles/forced.css";
 
 // Windows that only some starts need load their code when they open, so

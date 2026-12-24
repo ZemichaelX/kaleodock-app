@@ -2,6 +2,9 @@
 //! session reports (the "Now playing" every app that plays sound can
 //! publish: Spotify, browsers, Media Player).
 
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
 /// One track, as the app reports it. Two readings with the same track
 /// share their cover.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -67,6 +70,60 @@ pub fn is_spotify(source: &str) -> bool {
     source.to_ascii_lowercase().contains("spotify")
 }
 
+/// How long Windows gets for one answer about music (KD-217). Its
+/// answers come in a few milliseconds; one that hangs used to stop
+/// everything about music until Kaleo started again.
+pub const ANSWER_WITHIN: Duration = Duration::from_secs(2);
+
+/// How long a player that gave no answer is left alone before it is asked
+/// again. Its song is missing meanwhile; the next player is read at once.
+pub const SILENT_FOR: Duration = Duration::from_secs(30);
+
+/// Waits for an answer, `limit` at most. `ask` puts the question and is
+/// handed the way to say "answered", which any thread may call, any
+/// number of times; it returns whether the question could be put at all.
+/// True only if the answer came in time.
+pub fn answered_within(
+    limit: Duration,
+    ask: impl FnOnce(Arc<dyn Fn() + Send + Sync>) -> bool,
+) -> bool {
+    let (answered, answer) = mpsc::sync_channel::<()>(1);
+    let done: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        // Full already: it was answered once, which is all that counts.
+        let _ = answered.try_send(());
+    });
+    ask(done) && answer.recv_timeout(limit).is_ok()
+}
+
+/// The first question at start had no answer, or failed: how long until it
+/// is put again, by how many times it has been put. After the third it is
+/// only put again when something wants the music
+/// ([`ASK_AGAIN_WHEN_WANTED`]): no clock runs for a PC that has no media
+/// service at all.
+#[must_use]
+pub const fn ask_again_after(asked: u32) -> Option<Duration> {
+    match asked {
+        1 => Some(Duration::from_secs(5)),
+        2 => Some(Duration::from_secs(30)),
+        3 => Some(Duration::from_mins(2)),
+        _ => None,
+    }
+}
+
+/// With the timed tries used up: asked again when a widget, the Island or
+/// a moment wants the music, this often at most.
+pub const ASK_AGAIN_WHEN_WANTED: Duration = Duration::from_mins(1);
+
+/// Whether the first question is put again now: `since` the last time,
+/// after `asked` times, and whether something wants the music just now.
+#[must_use]
+pub fn asks_again(asked: u32, since: Duration, wanted: bool) -> bool {
+    match ask_again_after(asked) {
+        Some(after) => since >= after,
+        None => wanted && since >= ASK_AGAIN_WHEN_WANTED,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -92,5 +149,80 @@ mod tests {
         assert_eq!(source_label(""), "");
         assert!(is_spotify("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify"));
         assert!(!is_spotify("Chrome"));
+    }
+
+    /// A stand-in player: its answer comes after `after`, or never.
+    fn player(after: Option<Duration>) -> impl FnOnce(Arc<dyn Fn() + Send + Sync>) -> bool {
+        move |answered| {
+            if let Some(after) = after {
+                std::thread::spawn(move || {
+                    std::thread::sleep(after);
+                    answered();
+                });
+            } else {
+                // Kept for good, as a call that hangs keeps its handler.
+                std::mem::forget(answered);
+            }
+            true
+        }
+    }
+
+    #[test]
+    fn a_player_whose_answer_never_comes_is_given_up_and_the_next_one_is_read() {
+        // KD-217: one hanging player stopped everything about music.
+        let limit = Duration::from_millis(200);
+        let began = std::time::Instant::now();
+        assert!(!answered_within(limit, player(None)));
+        let waited = began.elapsed();
+        assert!(waited >= limit, "it waited the whole limit: {waited:?}");
+        assert!(waited < limit * 5, "and not much longer: {waited:?}");
+        // The second player answers, and is shown well within a few seconds.
+        let began = std::time::Instant::now();
+        assert!(answered_within(
+            ANSWER_WITHIN,
+            player(Some(Duration::from_millis(20)))
+        ));
+        assert!(began.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn an_answer_that_is_there_at_once_or_comes_twice_counts_once() {
+        assert!(answered_within(Duration::from_millis(200), |answered| {
+            answered();
+            answered();
+            true
+        }));
+    }
+
+    #[test]
+    fn a_question_that_could_not_be_put_is_not_waited_for() {
+        let began = std::time::Instant::now();
+        assert!(!answered_within(Duration::from_secs(5), |_| false));
+        assert!(began.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn an_answer_that_comes_after_the_limit_is_too_late() {
+        assert!(!answered_within(
+            Duration::from_millis(50),
+            player(Some(Duration::from_millis(400)))
+        ));
+    }
+
+    #[test]
+    fn a_first_question_that_failed_is_put_again() {
+        // KD-217: it was put once, at start, and never again.
+        let s = Duration::from_secs;
+        assert!(!asks_again(1, s(4), false));
+        assert!(asks_again(1, s(5), false));
+        assert!(!asks_again(2, s(29), true));
+        assert!(asks_again(2, s(30), false));
+        assert!(asks_again(3, s(120), false));
+        // After that no clock runs: only when the music is wanted, and
+        // not more than once a minute.
+        assert_eq!(ask_again_after(4), None);
+        assert!(!asks_again(4, s(3600), false));
+        assert!(!asks_again(4, s(59), true));
+        assert!(asks_again(4, s(60), true));
     }
 }

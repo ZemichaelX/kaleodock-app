@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-island-quiet-until"
+description = "Enables the island_quiet_until command without any pre-configured scope."
+commands.allow = ["island_quiet_until"]
+
+[[permission]]
+identifier = "deny-island-quiet-until"
+description = "Denies the island_quiet_until command without any pre-configured scope."
+commands.deny = ["island_quiet_until"]

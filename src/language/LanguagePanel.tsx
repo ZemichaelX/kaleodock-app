@@ -8,7 +8,7 @@ import type { LanguageListCore } from "./languageCore";
 import "./language.css";
 
 /** Windows' own shortcut for the same switch, shown beside the title. */
-export const SHORTCUT = "Win + Space";
+export const SHORTCUT = "Win+Space";
 
 interface LanguagePanelProps {
   core: LanguageListCore;
@@ -34,7 +34,7 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
  * The keyboard layouts (Figma "Language flyout" 462:27482), in the panel
  * above the language tile: every layout installed, in Windows' order, with
  * a tick on the active one. A pick asks the app the user came from to
- * type in it, as Win + Space does, and closes the list. "Language
+ * type in it, as Win+Space does, and closes the list. "Language
  * settings" opens Windows' own page: Kaleo installs and removes nothing.
  */
 export default function LanguagePanel({ core, onPicked, takeFocus = false }: LanguagePanelProps) {

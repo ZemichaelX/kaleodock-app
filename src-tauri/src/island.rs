@@ -248,6 +248,21 @@ pub fn start_timer(app: &AppHandle, minutes: u32, focus_widget: Option<u32>) {
     }
 }
 
+/// Do Not Disturb has another end, or none any more: the Island's page
+/// hears it, and writes "Until 21:49" where it wrote "Until you turn it
+/// off" (KD-262). From any thread.
+pub fn quiet_end_changed() {
+    let Some(app) = relay(|relay| relay.app.clone()) else {
+        return;
+    };
+    let until = crate::moments::quiet_until_ms();
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    let told = crate::ipc::IslandQuietUntil(until.map(|at| at as f64));
+    if let Err(err) = told.emit(&app) {
+        warn!(%err, "island: the page was not told when Do Not Disturb ends; it asks when it shows it");
+    }
+}
+
 /// The Island's page takes the Scene's ask, if one waits: once.
 pub fn take_timer() -> Option<TimerAsk> {
     TIMER

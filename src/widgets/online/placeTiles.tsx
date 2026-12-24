@@ -39,7 +39,7 @@ export function HistoryTile({ core: { history }, calendar, frame, now: fixed }: 
       <>
         <TileIcon name="calendar-today" />
         <span className="dock-w-label kd-on-ink">{today ? yearWord(first.year) : `${date} ${yearWord(first.year)}`}</span>
-        <span className="dock-w-label kd-on-dock-story">{first.text}</span>
+        <span className="dock-w-label kd-on-dock-story" dir="auto">{first.text}</span>
         <Small forms={[today ? yearWord(first.year) : date]} />
       </>
     ),

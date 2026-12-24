@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Icon } from "../../design/Icon";
-import type { IconSize } from "../../design/Icon";
 import type { IconName } from "../../design/icons";
 import type { CalendarView, WeatherHour, WeatherView, WidgetSize } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
@@ -66,14 +65,15 @@ export function Forecast({
   name,
   label,
   icon,
-  iconSize = 16,
+  sign = icon,
   children,
 }: ForecastProps & {
   /** The widget's name, for Narrator. */
   name: string;
   label: (city: string) => string;
   icon: IconName;
-  iconSize?: IconSize;
+  /** What stands beside its name, before there is a city to name. */
+  sign?: IconName;
   children: (ready: Ready) => ReactNode;
 }) {
   const [place, pick] = usePlace(id, core.search);
@@ -104,7 +104,7 @@ export function Forecast({
         size={size}
         head={
           <Head
-            mark={<Icon name={icon} size={iconSize} />}
+            mark={<Icon name={sign} size={16} />}
             label={name}
             opens="Set your city"
             onOpen={() => {
@@ -128,7 +128,7 @@ export function Forecast({
   }
   const head = (extra?: ReactNode) => (
     <Head
-      mark={<Icon name={icon} size={iconSize} />}
+      mark={<Icon name={icon} size={16} />}
       label={label(place.name)}
       name={`${name}, ${place.name}`}
       opens="Choose another city"

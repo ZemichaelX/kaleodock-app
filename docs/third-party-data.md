@@ -59,6 +59,7 @@ No service should get the questions of every PC in the same minute. So each PC d
 - Asked only while a signed-in GitHub widget can be seen. At most: streak and stars every 30 minutes, repositories every 5, pull requests every 3, CI and Build status every 2 (every 30 seconds while a run is going). The branches Build status offers are read from the repository's latest 50 runs, so it needs no permission to read code; at most every 5 minutes, and only while the user picks one. Widgets that show the same thing share one request.
 - After a refusal the wait doubles; `Retry-After` and `X-RateLimit-Reset` are kept to.
 - What is sent: the user's own token, to GitHub only, and the name of the repository, and its branch, that GitHub CI or Build status watches. A User-Agent with product contacts only.
+- A build without the app's client ID (`KALEO_GITHUB_CLIENT_ID`) leaves these widgets out: nobody could sign in.
 - The token is kept in Windows Credential Manager as `KaleoDock/github/account`, and deleted on Disconnect.
 - GitHub's mark (src/widgets/online/logos.tsx) is GitHub's trademark, drawn unaltered in ink to say whose data it is.
 

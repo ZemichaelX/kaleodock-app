@@ -540,6 +540,11 @@ pub enum WifiView {
         /// The tray glyph's bars, 1 to 4.
         bars: u8,
     },
+    /// Online with neither: a phone network, or a connection of a kind of
+    /// its own.
+    Online {
+        cellular: bool,
+    },
 }
 
 /// How far a wired connection reaches.
@@ -668,6 +673,38 @@ pub struct MirroredIcon {
     pub hidden: bool,
     /// In the dock, which has no room for it now: Hidden icons shows it.
     pub behind: bool,
+    /// The neutral the dock draws behind its picture, where the picture is
+    /// a glyph in one ink that can't be seen on the dock's glass as it is
+    /// now (under 3:1): a light icon made for Windows' dark taskbar on a
+    /// light dock, say. Left out where the picture can be seen as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub well: Option<IconWell>,
+    /// On which tone of Hidden icons its picture can't be seen, where it
+    /// is a glyph in one ink (KD-192): the list's tiles are almost the
+    /// panel's tone. The list backs it with the tone's own ink there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub list_faint: Option<ListFaint>,
+}
+
+/// The tone of list a tray icon is faint on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ListFaint {
+    Light,
+    Dark,
+    Both,
+}
+
+/// The neutral behind a tray icon that can't be seen on the dock: the
+/// dark one (ink/800) behind a light glyph, the light one (paper/100)
+/// behind a dark glyph.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum IconWell {
+    Dark,
+    Light,
 }
 
 /// Other apps' icons changed: the whole list again, those in the dock in
@@ -984,6 +1021,9 @@ pub enum SettingsTile {
     Settings,
     /// The wired connection, in place of Wi-Fi while it is in use.
     Ethernet,
+    /// Everything the PC is online with: a connection that is neither Wi-Fi
+    /// nor wired.
+    Network,
     /// Wi-Fi's networks, behind the tile's chevron: Windows' own network
     /// flyout.
     Wifi,
@@ -1013,6 +1053,7 @@ fn open_settings_tile(tile: SettingsTile) {
             SettingsTile::BatterySaver => SettingsPage::BatterySaver,
             SettingsTile::Settings => SettingsPage::Home,
             SettingsTile::Ethernet => SettingsPage::Ethernet,
+            SettingsTile::Network => SettingsPage::Network,
             SettingsTile::Wifi => SettingsPage::Networks,
             SettingsTile::Display => SettingsPage::Display,
             SettingsTile::NightLight => SettingsPage::NightLight,
@@ -1182,6 +1223,34 @@ fn open_shelf(anchor: PxRect, keyboard: bool) {
 pub struct ShelfDropped {
     pub x: f64,
     pub y: f64,
+}
+
+/// A place on a window's page, in physical pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+pub struct DragPlace {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A file is being dragged over the dock's window, at this place on its
+/// page, or has left it or been dropped (`None`). The page answers with
+/// `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+/// window is told, and only when the file has moved.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DockDragOver(pub Option<DragPlace>);
+
+/// The app whose icon a dragged file is on (`key` and its slot in the
+/// dock window), or that it is on none. Sent when that changes, not for
+/// every move. A rest of about 600 ms on a running app brings its window
+/// forward, or opens its previews when it has several (`drag_hold.rs`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>) {
+    #[cfg(windows)]
+    crate::drag_hold::on_icon(key.zip(anchor));
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
 }
 
 /// The File shelf under a drop takes what was dropped: its links are
@@ -1427,6 +1496,19 @@ fn windows_tray_pointer(app: AppHandle, on: bool) {
     crate::windows_tray::pointer(&app, on);
     #[cfg(not(windows))]
     let _ = (app, on);
+}
+
+/// Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+/// taskbar comes up for three seconds, or for as long as the pointer or
+/// the keyboard is there after that.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn windows_tray_open(app: AppHandle, keyboard: bool) {
+    #[cfg(windows)]
+    crate::windows_tray::open(&app, keyboard);
+    #[cfg(not(windows))]
+    let _ = (app, keyboard);
 }
 
 /// A click on the dots: Windows' own privacy settings.
@@ -1818,7 +1900,7 @@ pub struct MenuItem {
     pub id: u32,
     pub label: String,
     pub icon: MenuIcon,
-    /// A key hint at the row's end ("Alt + F4").
+    /// A key hint at the row's end ("Alt+F4").
     pub hint: Option<String>,
 }
 
@@ -3477,6 +3559,25 @@ fn island_take_timer() -> Option<IslandStartTimer> {
         minutes: ask.minutes,
         focus_widget: ask.focus_widget,
     });
+    #[cfg(not(windows))]
+    None
+}
+
+/// When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+/// set until a time, a meeting's end, the end of quiet hours. `None` when
+/// the user or Windows switched it, or it is off. Sent when it changes.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct IslandQuietUntil(pub Option<f64>);
+
+/// When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+/// (KD-262). The page asks when Do Not Disturb goes on and hears
+/// [`IslandQuietUntil`] when the end changes.
+#[tauri::command]
+#[specta::specta]
+fn island_quiet_until() -> Option<f64> {
+    #[cfg(windows)]
+    #[allow(clippy::cast_precision_loss, reason = "a date in ms is far below 2^53")]
+    return crate::moments::quiet_until_ms().map(|at| at as f64);
     #[cfg(not(windows))]
     None
 }
@@ -6049,6 +6150,15 @@ pub struct FoundView {
     pub kind: FoundKind,
 }
 
+/// What a search found among the user's files.
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct FoundFilesView {
+    pub found: Vec<FoundView>,
+    /// False when there are more files than Search reads.
+    pub all: bool,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WebSearch {
@@ -6225,18 +6335,21 @@ async fn find_quick(query: String) -> Vec<FoundView> {
 /// The user's own files, by their name.
 #[tauri::command]
 #[specta::specta]
-async fn find_files(query: String) -> Vec<FoundView> {
+async fn find_files(query: String) -> FoundFilesView {
     #[cfg(windows)]
+    if let Ok(answer) =
+        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query)).await
     {
-        tauri::async_runtime::spawn_blocking(move || crate::local::find::files(&query))
-            .await
-            .map(found_view)
-            .unwrap_or_default()
+        return FoundFilesView {
+            found: found_view(answer.hits),
+            all: answer.all,
+        };
     }
     #[cfg(not(windows))]
-    {
-        let _ = query;
-        <Vec<FoundView>>::default()
+    let _ = query;
+    FoundFilesView {
+        found: Vec::new(),
+        all: true,
     }
 }
 
@@ -7393,6 +7506,9 @@ pub struct SearchApp {
     pub packaged: bool,
     /// Its program is known: "Open file location" shows it.
     pub located: bool,
+    /// Pinned to the dock in the Scene that is on: its menu says "Unpin
+    /// from dock", else "Pin to dock".
+    pub pinned: bool,
 }
 
 /// A window whose title matches, of an app whose name doesn't.
@@ -7451,6 +7567,10 @@ pub enum SearchChoice {
     Window { id: String },
     /// Copy a calculation's result.
     Copy { text: String },
+    /// "Pin to dock" in the app's menu. Search stays open.
+    Pin { id: String },
+    /// "Unpin from dock" in the app's menu. Search stays open.
+    Unpin { id: String },
 }
 
 /// What Start search's query finds now. `all`: with an empty query, every
@@ -7918,11 +8038,13 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_bell,
         open_shelf,
         shelf_take_dropped,
+        dock_drag_icon,
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
         windows_tray_needed,
         windows_tray_pointer,
+        windows_tray_open,
         language_view,
         language_switch,
         language_open_settings,
@@ -8167,6 +8289,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         moments_switches,
         set_moments_switches,
         island_next_event,
+        island_quiet_until,
         island_take_timer,
         set_island_next_event::<tauri::Wry>,
         icon_drop_slot,
@@ -8210,6 +8333,7 @@ fn events() -> tauri_specta::Events {
     collect_events![
         AgendaChanged,
         IslandNextEventChanged,
+        IslandQuietUntil,
         IslandStartTimer,
         AlarmAnswered,
         AlarmsRinging,
@@ -8245,6 +8369,7 @@ fn events() -> tauri_specta::Events {
         KeepAwakeChanged,
         ShelfChanged,
         ShelfDropped,
+        DockDragOver,
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,

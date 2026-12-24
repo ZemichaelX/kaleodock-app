@@ -1,4 +1,4 @@
-// Generates src/moments/icons.ts: the Kitset icons the Smart moments card draws that
+// Generates src/moments/icons.ts: the Kitset icon Smart moments draws that
 // src/design/icons.ts doesn't have. Run: node scripts/gen-moments-icons.mjs
 //
 // The files come from design/kitset/svg as they are, in the same shape as
@@ -14,8 +14,6 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 // name: the file sizes it is drawn from, in the line style.
 const USED = {
   hourglass: [16],
-  receipt: [16],
-  sparkle: [16],
 };
 
 function marks(file) {

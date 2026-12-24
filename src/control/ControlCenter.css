@@ -143,7 +143,7 @@
   height: 52px;
   padding: 0 10px 0 12px;
   border-radius: 12px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
   color: var(--kd-ink-primary);
   text-align: left;
   transition:
@@ -152,7 +152,7 @@
 }
 
 .cc-tile[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
@@ -214,7 +214,7 @@
   height: 100%;
   padding: 0;
   border-radius: 12px 0 0 12px;
-  background: none;
+  background-color: transparent;
   text-align: left;
 }
 
@@ -222,12 +222,11 @@
   flex: none;
   width: 1px;
   height: 28px;
-  margin-left: 10px;
   background: var(--kd-line-divider);
 }
 
 .cc-tile[data-on] .cc-tile-divider {
-  background: var(--kd-accent-on-tile);
+  background-color: var(--kd-accent-on-tile);
 }
 
 .cc-tile-more {
@@ -238,7 +237,7 @@
   height: 44px;
   padding: 0;
   border-radius: 0 8px 8px 0;
-  background: none;
+  background-color: transparent;
 }
 
 /* Rows: 32 tall, 8 px apart inside, 12 between rows. */
@@ -263,7 +262,7 @@
   height: 32px;
   padding: 0;
   border-radius: 8px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
 }
 
 .cc-button-bare {
@@ -280,8 +279,9 @@
 
 /* Slider (Figma 882:43088): a 4 px track of fill/track, the part up to the
    value in accent/tile (ink/tertiary while muted), an 18 px knob of
-   control/knob at 72% with a 1 px line/divider ring. The 32 px box is what
-   the pointer hits. */
+   control/knob with a 1 px line/divider ring. The knob is solid, so the
+   track doesn't show through it (KD-229; Figma had it at 72%, and follows
+   the app here). The 32 px box is what the pointer hits. */
 .cc-slider {
   --level: 0.5;
 
@@ -333,7 +333,7 @@
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--kd-control-knob) 72%, transparent);
+  background: var(--kd-control-knob);
   box-shadow:
     0 0 0 1px var(--kd-line-divider),
     0 1px 3px color-mix(in srgb, var(--kd-ink-primary) 18%, transparent);
@@ -362,12 +362,12 @@
   min-width: 0;
   padding: 0 8px;
   border-radius: 8px;
-  background: none;
+  background-color: transparent;
   color: var(--kd-ink-primary);
 }
 
 .cc-output[data-on] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 

@@ -34,7 +34,11 @@ Function ${UN}KaleoAccountOf
       System::Call 'advapi32::ConvertSidToStringSidW(p r3, *p .r3) i .s'
       Pop $0
       ${If} $0 <> 0
-        System::Call '*$3(&w${NSIS_MAX_STRLEN} .r0)'
+        ; lstrcpynW stops where the text ends. '*$3(&w1024 .r0)' would
+        ; copy 2048 bytes whatever is there, out of a block of about 100:
+        ; now and then that ran into memory that can't be read, and the
+        ; installer was gone without a word, before it copied a file.
+        System::Call 'kernel32::lstrcpynW(w .r0, p r3, i ${NSIS_MAX_STRLEN})'
         System::Call 'kernel32::LocalFree(p r3)'
       ${Else}
         StrCpy $0 ""

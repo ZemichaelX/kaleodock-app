@@ -54,7 +54,9 @@ function Invoke-AsSecond([string]$What, [string]$Command, [int]$TimeoutMs = 1200
     $task = "kaleo-two-accounts-$script:tasks"
     $script = Join-Path $shared "$task.cmd"
     $done = Join-Path $shared "$task.done"
-    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`necho %errorlevel%> `"$done`""
+    # The file first: in `echo 0> file` cmd takes the 0 for the handle to send
+    # there, and the file stays empty for good (run 51580033475).
+    Set-Content -Path $script -Encoding ascii -Value "@echo off`r`n$Command`r`n> `"$done`" echo %errorlevel%"
     $action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument "/c `"$script`""
     $who = New-ScheduledTaskPrincipal -UserId $account -LogonType Interactive
     Register-ScheduledTask -TaskName $task -Action $action -Principal $who -Force | Out-Null
@@ -118,7 +120,7 @@ function Invoke-Case([string]$Name, [scriptblock]$Body) {
 }
 
 try {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     $null = Start-Dock $dock
 
@@ -133,7 +135,7 @@ try {
             }
             Start-Sleep -Seconds 2
             Assert (@($stand | Where-Object HasExited).Count -eq 0) 'the other account''s two programs run'
-            Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+            $null = Install-Dock $Installer
             Assert (@(Get-Process -Name 'kaleo-dock' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -ne $account).Count -eq 0) 'the installer ended this account''s dock'
             Assert (-not $stand[0].HasExited) 'the other account''s kaleo-dock.exe still runs'
             Assert (-not $stand[1].HasExited) 'the other account''s kaleo-watchdog.exe still runs'
@@ -182,7 +184,7 @@ try {
                     Wait-Until -TimeoutMs 60000 -What 'this account''s app gone' -Condition { -not (Test-Path $dock) } | Out-Null
                 } else {
                     $null = Start-Dock $dock
-                    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+                    $null = Install-Dock $Installer
                 }
                 $gone = @($before | Where-Object { $_.HasExited })
                 Assert ($gone.Count -eq 0) "this account ${step}: the second's dock and watchdog are the same ones ($(Format-Seconds (Get-Seconds)))"

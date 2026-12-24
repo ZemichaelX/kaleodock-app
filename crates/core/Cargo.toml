@@ -44,6 +44,9 @@ png = { version = "0.18.1", default-features = false }
 # COM callbacks for the sound tile (`#[implement]`). Already in the tree
 # through `windows`.
 windows-core = "0.62.2"
+# The handler an answer from Windows calls, for a wait with a time limit
+# (`win::media`, KD-217). Already in the tree through `windows`.
+windows-future = "0.3.2"
 # Vector2 for the popups' rounded glass (`win::backdrop`). Already in the
 # tree through `windows`.
 windows-numerics = "0.3.1"
@@ -101,6 +104,7 @@ windows = { workspace = true, features = [
   "Win32_System_ProcessStatus",
   "Win32_System_Registry",
   "Win32_System_RemoteDesktop",
+  "Win32_System_Services",
   "Win32_System_SystemServices",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

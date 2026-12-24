@@ -6,11 +6,11 @@ import { Chip } from "./parts";
 import { fitted } from "../local/figure";
 import { GlyphButton } from "../local/parts";
 
-function Named({ code, alone }: { code: string; alone?: boolean }) {
+function Named({ code }: { code: string }) {
   return (
     <>
       <span className="kd-w-title">{code}</span>
-      {!alone && <span className="kd-w-caption kd-on-quiet kd-on-clip">{nameOf(code)}</span>}
+      <span className="kd-w-caption kd-on-quiet kd-on-clip">{nameOf(code)}</span>
     </>
   );
 }
@@ -49,17 +49,17 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
     );
   }
 
-  // Beside a long number a name would be two letters: the code stands alone.
-  const name = (place: number, code: string, beside = "") => (
+  const name = (place: number, code: string) => (
     <button
       type="button"
       className="kd-on-change kd-on-currency-name"
       aria-label={`${nameOf(code)}. Choose another currency`}
+      title={nameOf(code)}
       onClick={() => {
         choose(place);
       }}
     >
-      <Named code={code} alone={beside.length > 9} />
+      <Named code={code} />
     </button>
   );
 
@@ -70,7 +70,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
         {head("Currency", <span className="kd-w-label kd-on-aside">{quote}</span>)}
         <span className="kd-on-convert-m">
           <span className="kd-on-sum">
-            {name(0, money.from, money.text)}
+            {name(0, money.from)}
             {amount(fitted(money.text, 60, "s") ? "kd-w-display-s" : "kd-w-label")}
           </span>
           <GlyphButton
@@ -81,7 +81,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
             }}
           />
           <span className="kd-on-sum">
-            {name(1, to, result)}
+            {name(1, to)}
             <span className={fitted(result, 60, "s") ? "kd-w-display-s" : "kd-w-label"} aria-live="polite">
               {result}
             </span>
