@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-keys-on"
+description = "Enables the keys_on command without any pre-configured scope."
+commands.allow = ["keys_on"]
+
+[[permission]]
+identifier = "deny-keys-on"
+description = "Denies the keys_on command without any pre-configured scope."
+commands.deny = ["keys_on"]

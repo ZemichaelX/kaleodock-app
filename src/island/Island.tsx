@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { Icon } from "../design/Icon";
@@ -80,6 +79,9 @@ import {
   type FocusTimers,
   type IslandTimer,
 } from "./timer";
+import { isNothing, tabStays, useKeysOnNothing } from "../dock/keysStay";
+import type { Press } from "../dock/keysStay";
+import { ringUntilLeft } from "../dock/keysTo";
 import { startSceneTimer, type StartTimer } from "./startTimer";
 import type { SessionEnded } from "../notifications/types";
 import "./Island.css";
@@ -175,6 +177,15 @@ export interface IslandControls {
   panel?: (open: boolean) => Promise<boolean>;
   /** The Island lost the keyboard while its panel was open: a click elsewhere. */
   onPanelClosed?: (listener: () => void) => Promise<() => void>;
+  /** The keyboard's way through the dock, the Island and the widgets (docs/dock-behaviour.md, F6). */
+  keys?: {
+    /** F6 brought it here. */
+    onHere: (listener: () => void) => Promise<() => void>;
+    /** F6 again (Shift+F6: `back`): it goes on. */
+    on: (back: boolean) => Promise<void>;
+    /** Esc: back to the app that had it. */
+    giveBack: () => Promise<void>;
+  };
   /** The Scene the app is in, once Scenes are in the app. */
   scene?: {
     read: () => Promise<PanelScene | null>;
@@ -1559,9 +1570,59 @@ export function Island({
       track: at?.closest(".island-track") ?? null,
     };
   };
-  /** Esc closes the panel; the arrow keys move between its controls. */
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!panel) return;
+  // F6 puts the keyboard on the Island as a whole, with a ring around it,
+  // as wide as what shows now.
+  const ring = useRef<HTMLDivElement>(null);
+  const ringed = level === "split" && older ? older : kind;
+  useLayoutEffect(() => {
+    const live = level !== "panel" && ringed ? layers.current[level][ringed] : null;
+    if (live && ring.current) ring.current.style.width = `${String(live.offsetWidth)}px`;
+  });
+  const onHere = controls?.keys?.onHere;
+  useEffect(() => {
+    if (!onHere) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onHere(() => {
+      if (!live || !root.current) return;
+      ringUntilLeft(root.current);
+      root.current.focus({ preventScroll: true });
+    }).then((unlisten) => {
+      if (live) stop = unlisten;
+      else unlisten();
+    });
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onHere]);
+
+  /**
+   * F6 goes on to the widgets. On the Island itself Enter opens the panel
+   * and Esc gives the keyboard back; in the panel Esc closes it and the
+   * arrow keys move between its controls. Tab stays on the Island. With
+   * the focus on nothing they do what they do on the Island itself.
+   */
+  const onKeyDown = (event: Press) => {
+    if (event.key === "Tab" && root.current) {
+      tabStays(event, root.current);
+      return;
+    }
+    if (event.key === "F6" && controls?.keys) {
+      event.preventDefault();
+      void controls.keys.on(event.shiftKey);
+      return;
+    }
+    if (!panel) {
+      if (event.key === "Escape") void controls?.keys?.giveBack();
+      else if ((event.key === "Enter" || event.key === " ") && (event.target === root.current || isNothing(event.target)) && kind !== null) {
+        event.preventDefault();
+        // The keyboard is here already: the panel needs no pointer to stay.
+        setKeyed(true);
+        setPanel(true);
+      }
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       setPanel(false);
@@ -1583,6 +1644,7 @@ export function Island({
     const next = at === -1 ? (step === 1 ? 0 : stops.length - 1) : (at + step + stops.length) % stops.length;
     stops[next]?.focus({ preventScroll: true });
   };
+  useKeysOnNothing(onKeyDown);
 
   // The wheel on Music's hover level: the PC's volume in 2% steps, with
   // the volume row in place of the timeline while it turns.
@@ -1926,6 +1988,7 @@ export function Island({
       data-level={level}
       data-live={several}
       ref={root}
+      tabIndex={-1}
       onKeyDown={onKeyDown}
     >
       <div className="island-second" data-piece="second" aria-hidden={level !== "split"}>
@@ -2000,6 +2063,7 @@ export function Island({
         </div>
       </div>
       <div className="island-ghost kd-glass kd-glass-drop" ref={ghost} />
+      <div className="island-ring" ref={ring} />
       <div className="island-clip" data-corner="bottom-right" ref={clip}>
         <div className="island-clip" data-corner="top-left" ref={clipTopLeft}>
           <div className="island-clip" data-corner="top-right" ref={clipTopRight}>

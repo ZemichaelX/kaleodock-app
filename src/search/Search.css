@@ -8,7 +8,8 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
-  width: 680px;
+  /* Its width is the page's: 680, or what the screen has. */
+  container-type: inline-size;
   /* 16 and 12 px in from the outer edge: 1 less inside the glass's rim. */
   padding: 15px 15px 11px;
 }
@@ -92,10 +93,10 @@
 
 .search-list {
   display: flex;
-  flex: none;
+  flex: 0 1 310px;
   flex-direction: column;
   gap: 2px;
-  width: 310px;
+  min-width: 240px;
   overflow-y: auto;
   scrollbar-width: none;
 }
@@ -245,7 +246,7 @@
 
 .search-grid {
   display: grid;
-  grid-template-columns: repeat(6, 106px);
+  grid-template-columns: repeat(auto-fill, 106px);
   gap: 4px 2px;
   align-content: start;
   overflow-y: auto;
@@ -283,12 +284,24 @@
   flex: 1;
   flex-direction: column;
   gap: 12px;
-  min-width: 0;
+  min-width: 160px;
   padding: 16px;
   overflow-y: auto;
   border-radius: 14px;
   background: var(--kd-fill-well);
   scrollbar-width: none;
+}
+
+/* A card too narrow for both keeps the results: Enter opens the row. */
+@container (max-width: 413px) {
+  .search-list {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .search-details {
+    display: none;
+  }
 }
 
 .search-detail-head {
@@ -385,6 +398,7 @@
 
 .search-none-text {
   width: 380px;
+  max-width: 100%;
   margin: 0;
 }
 

@@ -1061,9 +1061,19 @@ yet) is simply placed on the new edge; one hidden by auto-hide comes back
 there. Auto-hide waits for the change to end. On a side edge the docked
 widgets are small tiles after the apps: the glyph over its figure, on up to
 two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
-the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
-one short value show there (`SIDE_KINDS` in `DockWidgets.tsx`); the others
-stay in `widgets.dock` and are back on the bottom or top edge.
+the rest in the tile's tooltip. Every pinned widget has one, so a dock moved
+to a side leaves none out (`sideTiles.test.tsx`). A tile that is words on a
+wide dock gives a short value for it (`Small` and `Fit` in `Small.tsx`), as
+several forms, longest first: the first that fits is written, measured in the
+tile, and none is ever cut. Buttons stand in a column. A new kind that says
+nothing of the small tile still gets its glyph, with its figure if it has one.
+On every edge the last pinned widgets go behind the "+3" tile
+(`MoreWidgets.tsx`) when the dock is too short. They stay in the page, not
+drawn, and the tile sends the core what each says for a menu (`Owner::MoreWidgets`),
+again whenever that changes while the menu is open, and only then. The core
+answers with the row that was chosen, and the page clicks the hidden tile, so
+a row can't do anything its tile doesn't. What opens from it is placed by the
++3 tile (`anchor.ts`).
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
 
@@ -1515,19 +1525,37 @@ KD-042).
 **What the window says** (`LicenseTrouble`): no connection; the PC's clock is
 wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
-can't be saved; this PC was taken off the key; the license can't be read. No price is shown anywhere in
-the app (KD-044).
+can't be saved; the site doesn't know a key that worked here ("We couldn't
+confirm your key", with Try again, the support address and a way to type
+another key); this PC was taken off the key; the key was refunded; the user
+released this PC; the license can't be read. In all of these, and wherever
+`LicenseView.paid` is set, nothing offers to sell a license and nothing says
+that the 7 days are up, the trial's reminder included. No price is shown
+anywhere in the app (KD-044).
 A typed key also has its own words for a refund, and for a site that
 answered but couldn't say (429, 503, any other error): "busy", never "can't
 reach" (KD-099). A Wi-Fi login page in the site's place still counts as not
 reached. With neither file readable, nothing in the app counts trial days,
 says the trial is over or shows the trial's reminder (KD-102).
 
-**What ends a saved key.** The site's `revoked`, `invalid_key`, or
-`not_activated` on a check: this PC was taken off the key, so the user types
-it again (KD-040). Only the mark our own uninstaller leaves makes the app
-activate again by itself. Every other answer keeps the key. A second Windows
-account on the same PC types the key again.
+**What ends a saved key** (`kaleo_core::license::held`). Only the site's
+`revoked`, or `not_activated` on a check: this PC was taken off the key, so
+the user types it again (KD-040). Why it went is kept (`Gone`) and said until
+a key is typed. Every other answer keeps the key and the token, `invalid_key`
+too (KD-137): the key worked here, and a site with a restored backup or a
+wrong database would say that to every customer at once. The site is asked
+again after the usual pause and the token's 30 days run. If they run out, the
+dock goes off as after 30 days offline, and the key is asked for again by
+itself. For a key that is being typed, `invalid_key` means a wrong key. Only
+the mark our own uninstaller leaves makes the app activate again by itself. A
+second Windows account on the same PC types the key again.
+
+"Release this PC", and the uninstaller, take the spot for free only when the
+answer has `released`, `true` or `false` (this PC had no spot any more). An
+empty 200 frees nothing: the key stays.
+
+`license/held/lives.rs` plays whole customer lives against 27 kinds of wrong
+answers, each once, for a day and for 40 days.
 
 **The file** (`kaleo_core::license::store`). `license.json` and a second copy,
 `license.copy.json`, both protected for the Windows user:
@@ -1552,5 +1580,5 @@ seen, so days that passed don't come back. A clock that is held back does
 stretch both; accepted for version 1 (KD-041).
 
 CI: the License path job runs the bench build against a stand-in for the site
-(`crates/core/examples/license_server.rs`, a test key) through fifteen cases;
+(`crates/core/examples/license_server.rs`, a test key) through 17 cases;
 `scripts/ci/license-path.ps1` lists them.

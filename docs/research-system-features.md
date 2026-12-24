@@ -103,9 +103,11 @@ the features, not as a separate PR.
   (Holding the dock's instance lock here made a dock started within 5 s of
   a quit during a stall exit as "already running": found by the design job,
   now a CI case in the quit stall.)
-- Quit applies the rule on its own thread before the exit begins and
-  waits at most 2 seconds for it; if Windows is slower, the helper keeps
-  going and finishes the put-back on its own. Every other ending leaves it
+- Quit gives the Windows taskbar back first, then applies the rule beside
+  putting back a Scene's wallpaper, both together waiting at most 2 seconds
+  (owner, 2026-12-24: the taskbar comes back first on every way out); if
+  Windows is slower, the helper keeps going and finishes the put-back on
+  its own. Every other ending leaves it
   to the watchdog once the dock has gone. The uninstaller waits up to 150
   seconds for the put-back, and returns at once when there is nothing to
   put back.

@@ -85,8 +85,13 @@ for the user's.
   asks before the first Scene; "Keep mine" leaves the wallpaper out of all
   Scenes. It asks once, in a toast that also shows through Do Not Disturb,
   and the question stays on the Scenes and Wallpapers pages until it is
-  answered; until then Scenes leave the wallpaper alone. If the user goes on, the last Spotlight picture comes back, or for
-  a file that is gone another screen's picture or the background colour.
+  answered; until then Scenes leave the wallpaper alone. If the user goes on, the last
+  Spotlight picture comes back, or for a file that is gone another screen's
+  picture or the background colour. Windows stops naming a picture a moment
+  after its file is gone, which then reads as a colour alone. So Kaleo also
+  asks which picture Windows was given last (`SPI_GETDESKWALLPAPER`), and
+  while the question is open, a screen without a picture is no answer to it
+  unless the user chose a colour in Settings (`BackgroundType` 1).
   Windows documents no way to ask whether Spotlight is on, so Kaleo reads
   the choice Settings keeps (`BackgroundType` 3, in the user's
   `Explorer\Wallpapers` key) and writes nothing there.

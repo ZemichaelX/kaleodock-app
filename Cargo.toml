@@ -57,3 +57,11 @@ strip = "none"
 
 [profile.dev]
 panic = "abort"
+
+# The license tests check some hundred thousand signatures (whole customer
+# lives); without this the arithmetic takes minutes.
+[profile.dev.package.curve25519-dalek]
+opt-level = 3
+
+[profile.dev.package.sha2]
+opt-level = 3

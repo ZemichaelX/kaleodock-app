@@ -121,6 +121,7 @@ impl Bench {
                     colour: 0x00_33_22_11,
                     slides: None,
                     spotlight: false,
+                    plain: false,
                 }),
                 missing: Cell::new(Missing::Keeps),
                 gone: RefCell::new(BTreeMap::new()),
@@ -168,20 +169,13 @@ impl Bench {
         let mut now = self.fake.now.borrow_mut();
         now.slides = (what == Whole::Slides).then(|| self.slides());
         now.spotlight = what == Whole::Spotlight;
+        now.plain = what == Whole::Colour;
         for one in &mut now.screens {
             one.file = match what {
                 Whole::Slides => self.path("slide"),
                 Whole::Spotlight => self.path("spot"),
                 Whole::Colour => String::new(),
             };
-        }
-    }
-
-    fn slides(&self) -> Slides {
-        Slides {
-            items: vec![self.dir.path().to_str().unwrap().into()],
-            shuffle: true,
-            every_ms: 600_000,
         }
     }
 
@@ -219,6 +213,15 @@ impl Bench {
             bench.fake.names.set(names);
             (bench, format!("{missing:?}, named: {names}"))
         })
+    }
+
+    /// The user's slideshow, of the folder.
+    fn slides(&self) -> Slides {
+        Slides {
+            items: vec![self.dir.path().to_str().unwrap().into()],
+            shuffle: true,
+            every_ms: 600_000,
+        }
     }
 
     fn now(&self) -> Background {
@@ -413,6 +416,89 @@ fn what_cannot_come_back_is_asked_about_first() {
     fs::remove_file(bench.file("a")).unwrap();
     let asked = keeper.scene(&focus, false).unwrap();
     assert_eq!(asked, Shown::Asks(Trouble::FileGone));
+}
+
+/// On Windows Server 2025 the picture had its name when the question came,
+/// and none a second later.
+#[test]
+fn nothing_changes_while_the_question_is_open() {
+    let bench = Bench::new();
+    fs::remove_file(bench.file("a")).unwrap();
+    let keeper = bench.keeper();
+    let focus = bench.file("focus");
+    let asks = Shown::Asks(Trouble::FileGone);
+    assert_eq!(keeper.scene(&focus, false).unwrap(), asks);
+    bench.fake.now.borrow_mut().screens[0].file.clear();
+    let before = bench.now();
+    for scene in ["focus", "game", "focus"] {
+        let shown = keeper.scene_unanswered(&bench.file(scene)).unwrap();
+        assert_eq!(shown, asks);
+    }
+    assert_eq!(bench.now(), before);
+    assert!(!keeper.owes());
+
+    // The answer that it may, and its way back.
+    assert_eq!(keeper.scene(&focus, true).unwrap(), Shown::Yes);
+    let back = keeper.put_back().unwrap();
+    assert_eq!(back, Back::Nearly(Trouble::FileGone));
+    assert_eq!(bench.up(), ["b", "b"]);
+
+    // Another picture that the user picks meanwhile needs none.
+    bench.windows("1", "mine");
+    assert_eq!(keeper.scene_unanswered(&focus).unwrap(), Shown::Yes);
+}
+
+/// Windows had stopped naming the picture before the first Scene came.
+#[test]
+fn a_picture_that_is_not_named_any_more_is_asked_about() {
+    let bench = Bench::new();
+    let mut now = bench.now();
+    now.screens.iter_mut().for_each(|one| one.file.clear());
+    let colour = now.clone();
+
+    // A colour alone, or what was given last is another and still there.
+    for last in [String::new(), bench.path("a")] {
+        now.name_gone(&last);
+        assert_eq!(now, colour);
+    }
+    now.name_gone(&bench.path("gone"));
+    assert_eq!(now.trouble(), Some(Trouble::FileGone));
+
+    // One the user chose in Settings, and a slideshow, stay as they are.
+    for other in [
+        Background {
+            plain: true,
+            ..colour.clone()
+        },
+        Background {
+            slides: Some(bench.slides()),
+            ..colour
+        },
+    ] {
+        let mut now = other.clone();
+        now.name_gone(&bench.path("gone"));
+        assert_eq!(now, other);
+    }
+
+    // One of two has lost its own.
+    let mut now = bench.now();
+    now.screens[1].file.clear();
+    assert_eq!(now.trouble(), Some(Trouble::FileGone));
+}
+
+#[test]
+fn a_colour_the_user_chose_needs_no_answer() {
+    let bench = Bench::new();
+    {
+        let mut now = bench.fake.now.borrow_mut();
+        now.plain = true;
+        now.screens.iter_mut().for_each(|one| one.file.clear());
+    }
+    let keeper = bench.keeper();
+    let shown = keeper.scene_unanswered(&bench.file("focus")).unwrap();
+    assert_eq!(shown, Shown::Yes);
+    keeper.put_back().unwrap();
+    assert_eq!(bench.up(), ["", ""]);
 }
 
 /// The Scene's file may be deleted next: it never stays up.
