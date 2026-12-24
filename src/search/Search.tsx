@@ -381,10 +381,10 @@ function SearchCard({ core, panel }: CardProps) {
       className="cc cc-search kd-glass"
       role="dialog"
       aria-label="Search"
+      data-edge={panel.edge}
       data-stage={panel.stage}
       data-keyed={keyed ? "" : undefined}
-      style={{ height: `${String(height)}px` }}
-      {...lookAttributes(panel.look)}
+      {...lookAttributes(panel.look, { height: `${String(height)}px` })}
     >
       <div className="search-field">
         <Icon name="search" size={16} />

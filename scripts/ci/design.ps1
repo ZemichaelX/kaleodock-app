@@ -18,7 +18,10 @@
 # Hidden icons flyout holding a test app's tray icon, at both scales over
 # both wallpapers; Start search (empty, typing, keyboard selection, several
 # windows, no results, a calculation) likewise; Kaleo's Alt+Tab switcher
-# (default, filtering, no match) likewise; and the desktop widgets.
+# (default, filtering, no match) likewise; more apps than fit at 150%; the
+# desktop widgets; and the dock on the top, left and right edges with what
+# opens from it, at both scales over both wallpapers, then moved round
+# every edge while it runs.
 # Each shot goes into the log as KALEO_SHOT lines, named
 # <scale>-<tone>-<part>. Also checks what a screenshot can: menus and
 # previews are fully on screen and clear of the dock, every popup has the
@@ -167,8 +170,16 @@ function Save-Popup([IntPtr]$Hwnd, [string]$Name) {
     # The shared shadow, drawn by a window of its own round the glass.
     Assert (Test-GlassShadowUnder $Hwnd) "$script:prefix $Name has the shared glass shadow round it"
     Assert-CardDrawn $p $Name
+    # Out to the dock it opened from, whichever edge that is on.
     $d = Get-DockWindowRect
-    Save-Region ($p.Left - 32) ($p.Top - 24) ($p.Right + 32) $d.Bottom "$script:prefix-$Name"
+    $left, $top, $right, $bottom = ($p.Left - 32), ($p.Top - 24), ($p.Right + 32), ($p.Bottom + 24)
+    switch (Get-DockEdge) {
+        'top' { $top = $d.Top }
+        'left' { $left = $d.Left }
+        'right' { $right = $d.Right }
+        default { $bottom = $d.Bottom }
+    }
+    Save-Region $left $top $right $bottom "$script:prefix-$Name"
 }
 
 # One grabbed frame (KaleoCi.Frames: 4 bytes a pixel, B G R unused, top
@@ -484,6 +495,18 @@ function Watch-ClickAbove([double]$Scale) {
 # over black, so a black card can't be told from a fault.
 $script:blurCheck = "$(& (Get-Process -Id $PID).Path -NoProfile -File (Join-Path $PSScriptRoot 'blur-check.ps1'))".Trim()
 Write-Host "blur behind a plain window on this machine: $script:blurCheck"
+
+# Where this machine draws no blur, the dock starts solid whatever the
+# switch (KD-071), and every shot here would be of solid surfaces, with
+# nothing for transparency effects off to change. The shots are of the
+# glass, so on such a machine they ask for it without the blur
+# (KALEO_BLUR=off), as Test-TransparencyOff does. That the dock is solid
+# here is KD-071's own case (Test-NoBlurSolid), started without it.
+function Restore-Blur {
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
+    else { Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue }
+}
+Restore-Blur
 
 # The card shows its glass over what is behind it. The fill is
 # translucent, so over a backdrop that isn't dark the card can't be much
@@ -887,7 +910,7 @@ function Test-PopupTone {
     } finally {
         if ($backdrop) { Stop-Backdrop $backdrop }
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
-        Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+        Restore-Blur
         Move-Pointer 0 0
         if ($run) { Stop-Dock $dock $run.Process }
     }
@@ -1066,7 +1089,7 @@ function Test-IslandTone {
             Stop-Dock $bench $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
     # As it was found.
     if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
     if ($wallWas) { Set-Wallpaper $wallWas }
@@ -1190,7 +1213,7 @@ function Test-ToastTone {
             Stop-Dock $bench $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
     # As it was found.
     if ($null -ne $appsWere) { Set-AppTheme $(if ($appsWere -eq 1) { 'light' } else { 'dark' }) }
     if ($wallWas) { Set-Wallpaper $wallWas }
@@ -1370,7 +1393,7 @@ function Test-TransparencyOff {
             Stop-Dock $dock $run.Process
         }
     }
-    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    Restore-Blur
 }
 
 # --- Tray tiles --------------------------------------------------------------
@@ -2274,6 +2297,8 @@ function Test-Widgets {
                             $consentWas = (Get-ItemProperty $consent -ErrorAction SilentlyContinue).Value
                             $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
                             $times = { param([string]$Text) @((& $texts) | Where-Object { $_ -ceq $Text }).Count }
+                            # A row's name: the app, the title, the time and the text.
+                            $rows = { param([string]$Part) @((& $texts) | Where-Object { $_ -cmatch ", $([regex]::Escape($Part))(, |$)" }).Count }
                             $tile = { param([string]$Name) $Uia::FromHandle((Get-DockHwnd)).FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, $Name))) }
                             $shoot = {
                                 param([string]$After)
@@ -2345,7 +2370,7 @@ $Do
                                     Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
                                     & $coverUp
                                     # Whatever else Windows held is counted too.
-                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $times 'Daniel Okoye') -eq 2 -and (& $times 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
+                                    Wait-Until -TimeoutMs 10000 -What 'the two in M and L' -Condition { (& $rows 'Daniel Okoye') -eq 2 -and (& $rows 'Reminder for Sunday 10:00') -eq 2 } | Out-Null
                                     $chip = (& $texts) | Where-Object { $_ -match '^(\d+) new$' } | Select-Object -First 1
                                     Assert ($null -ne $chip) "$script:prefix M and L say how many are new"
                                     $count = [int]($chip -replace '\D')
@@ -2355,10 +2380,10 @@ $Do
                                     # It is no live mirror: a new one waits.
                                     [void](& $windows "Post 'Parcel desk' 'Your parcel is out for delivery'")
                                     Start-Sleep -Seconds 3
-                                    Assert ((& $times 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
+                                    Assert ((& $rows 'Parcel desk') -eq 0 -and $null -ne (& $tile "Notifications, $count new. Look again")) "$script:prefix a notification that arrives isn't read by itself"
                                     $press = (& $tile "Notifications, $count new. Look again").Current.BoundingRectangle
                                     Send-Click ([int]($press.X + $press.Width / 2)) ([int]($press.Y + $press.Height / 2))
-                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $times 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
+                                    Wait-Until -TimeoutMs 10000 -What 'the third after a press on the tile' -Condition { (& $rows 'Parcel desk') -eq 2 -and $null -ne (& $tile "Notifications, $($count + 1) new. Look again") } | Out-Null
                                     $button = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Clear all notifications, in Windows too')))
                                     Assert ($null -ne $button) "$script:prefix L has Clear all"
                                     $box = $button.Current.BoundingRectangle
@@ -3120,6 +3145,276 @@ function Test-Switcher {
     }
 }
 
+# --- More apps than fit ------------------------------------------------------
+
+# KD-072: at 150% with more apps than the dock has room for, the ones
+# without room are behind a "More apps" button at the end of the list, and
+# the tray and the clock are whole and inside the glass. 60 pins fill the
+# long edges (their slots used to stop shrinking at half size, and the
+# clock went off the end); on a side of a 1080 px screen 16 do.
+function Test-MoreApps {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $edges = [ordered]@{ bottom = 60; left = 16; right = 16 }
+    try {
+        Set-Tone 'light'
+        Set-DisplayScale 150
+        foreach ($edge in $edges.Keys) {
+            $count = $edges[$edge]
+            $script:prefix = "150-light-more-$edge"
+            Write-Host "== $count apps at 150%, $edge edge"
+            $pins = @(1..$count | ForEach-Object {
+                    $name = 'Pin{0:00}' -f $_
+                    $exe = Join-Path $work "$name.exe"
+                    Copy-Item (Join-Path $env:SystemRoot 'System32\notepad.exe') $exe -Force
+                    @{ name = $name; identity = @{ exe = $exe }; launch = @{ kind = 'exe'; path = $exe } }
+                })
+            $settings = $was | ConvertFrom-Json
+            $settings.apps | Add-Member -NotePropertyName pinned -NotePropertyValue $pins -Force
+            $settings.apps | Add-Member -NotePropertyName importedTaskbarPins -NotePropertyValue $true -Force
+            $settings.dock | Add-Member -NotePropertyName edge -NotePropertyValue $edge -Force
+            Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+            $at = Get-LogLength
+            $run = Start-Dock $dock
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'display scale 150%' -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq 144 } | Out-Null
+                Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+                Move-Pointer 0 0
+                [void](Wait-Button '^Pin01, ')
+                [void](Wait-Button '^\d{1,2}:\d\d')
+                Start-Sleep -Milliseconds 500
+                Save-Dock 'a-rest'
+                $side = $edge -in 'left', 'right'
+                $near = { param($r) if ($side) { $r.Top } else { $r.Left } }
+                $far = { param($r) if ($side) { $r.Bottom } else { $r.Right } }
+                $glass = Get-DockGlassRect
+                $buttons = @(Get-DockButtons)
+                $shown = @($buttons | Where-Object { $_.Current.Name -match '^Pin\d\d, ' })
+                $more = $buttons | Where-Object { $_.Current.Name -match '^More apps, ' } | Select-Object -First 1
+                $clock = $buttons | Where-Object { $_.Current.Name -match '^\d{1,2}:\d\d' } | Select-Object -First 1
+                $c = $clock.Current.BoundingRectangle
+                Assert ((& $far $c) -le (& $far $glass) + 1) "$script:prefix the clock ends inside the glass ($(& $far $c); glass to $(& $far $glass))"
+                $lastApp = ($shown + $more | Where-Object { $_ } | ForEach-Object { & $far $_.Current.BoundingRectangle } | Measure-Object -Maximum).Maximum
+                # What comes after the apps: every other button but Start and Search.
+                $after = @($buttons | Where-Object { $_.Current.Name -notmatch '^(Pin\d\d, |More apps, |Start$|Search$)' })
+                $tray = ($after | ForEach-Object { & $near $_.Current.BoundingRectangle } | Measure-Object -Minimum).Minimum
+                Assert ($lastApp -le $tray + 1) "$script:prefix the apps end before the tray ($lastApp; tray from $tray)"
+                $slots = @($shown | ForEach-Object { $r = $_.Current.BoundingRectangle; if ($side) { $r.Height } else { $r.Width } })
+                $least = ($slots | Measure-Object -Minimum).Minimum
+                Assert ($least -ge 24 * 1.5 - 1) "$script:prefix every app is at least 24 px to click ($least physical px)"
+                Assert ($null -ne $more) "$script:prefix a More apps button ($($shown.Count) of $count apps in the dock)"
+                if ($more) {
+                    Assert ($more.Current.Name -match "^More apps, $($count - $shown.Count)\b") "$script:prefix it counts the rest ('$($more.Current.Name)')"
+                    $m = Get-Centre $more
+                    Send-Click $m.X $m.Y
+                    $rows = @(Wait-Menu)
+                    Assert ($rows.Count -eq $count - $shown.Count) "$script:prefix it lists each of them ($($rows.Count) rows: $($rows -join ' | '))"
+                    Assert ($rows[-1] -eq ('Pin{0:00}' -f $count)) "$script:prefix the last pin is the last row ('$($rows[-1])')"
+                    Move-Pointer 0 0
+                    Start-Sleep -Milliseconds 400
+                    Save-Popup (Get-MenuWindow) 'b-open'
+                    # KD-085: open, it follows the dock. The last pin goes,
+                    # as in Settings, and so does its row.
+                    $settings.apps.pinned = @($pins | Select-Object -SkipLast 1)
+                    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+                    $gone = 'Pin{0:00}' -f $count
+                    Wait-Until -TimeoutMs 5000 -What "the row of $gone gone from the open list" -Condition {
+                        (Test-MenuShown) -and $gone -notin @(Get-MenuRows | ForEach-Object { $_.Current.Name })
+                    } | Out-Null
+                    Assert $true "$script:prefix the open list drops the row of a pin that went ('$gone')"
+                    Send-Keys ([byte[]](0x1B))
+                    Wait-Until -TimeoutMs 3000 -What 'the list closed by Esc' -Condition { -not (Test-MenuShown) } | Out-Null
+                }
+            } catch {
+                Assert $false "$script:prefix $($_.Exception.Message)"
+                (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'apps|menu|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+            } finally {
+                Move-Pointer 0 0
+                Stop-Dock $dock $run.Process
+            }
+        }
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
+# The dock on the top, left and right edges (Figma 475:28474), from the
+# bench build's tray sample, with a Focus ring, the weather and CPU docked:
+# at rest, then with its previews, the app's menu, a tooltip, search and
+# the clock's panel open. Each opens toward the screen, the flyout gap off
+# the glass and 8 px inside the screen; windows keep clear of the dock on
+# its new edge; and quitting brings the taskbar back.
+function Assert-OpensFrom([string]$Edge, [IntPtr]$Hwnd, $Glass, [double]$Scale, [string]$What) {
+    $r = Get-WindowRect $Hwnd
+    $screen = Get-MonitorRect (Get-DockHwnd)
+    $gap = Get-FlyoutGap $Scale
+    $away = Get-GapToGlass $Edge $Glass $r
+    Assert ([math]::Abs($away - $gap) -le 1) "$script:prefix $What opens $gap px off the glass ($away px; $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom))"
+    $side = [int][math]::Round(8 * $Scale) - 1
+    Assert ($r.Left -ge $screen.Left + $side -and $r.Top -ge $screen.Top + $side -and $r.Right -le $screen.Right - $side -and $r.Bottom -le $screen.Bottom - $side) "$script:prefix $What is all on the screen"
+}
+
+# Where windows may go beside the dock, against the glass's inner side.
+function Assert-KeptClear([string]$Edge, $Glass) {
+    $side = switch ($Edge) { 'bottom' { 'Bottom', 'Top' } 'top' { 'Top', 'Bottom' } 'left' { 'Left', 'Right' } 'right' { 'Right', 'Left' } }
+    $script:keptAt = $null
+    try {
+        Wait-Until -TimeoutMs 4000 -What 'the work area' -Condition {
+            $script:keptAt = (Get-WorkArea).($side[0])
+            [math]::Abs($script:keptAt - $Glass.($side[1])) -le 1
+        } | Out-Null
+    } catch { }
+    Assert ([math]::Abs($script:keptAt - $Glass.($side[1])) -le 1) "$script:prefix windows keep clear of the dock on the $Edge edge (work area $($side[0]) $script:keptAt, glass $($side[1]) $($Glass.($side[1])))"
+}
+
+function Test-DockEdges {
+    if (-not $BenchDir) { Write-Host '== Dock on other edges: no bench build given, skipped'; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    try {
+        $settings = $was | ConvertFrom-Json
+        $settings.widgets = [pscustomobject]@{
+            items = @(
+                [pscustomobject]@{ id = 1; kind = 'focus'; size = 'S'; x = 24; y = 24 }
+                [pscustomobject]@{ id = 2; kind = 'weather'; size = 'S'; x = 204; y = 24 }
+                [pscustomobject]@{ id = 3; kind = 'cpu'; size = 'S'; x = 384; y = 24 }
+            )
+            dock = @(1, 2, 3)
+        }
+        Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+        foreach ($tone in 'light', 'dark') {
+            Set-Tone $tone
+            foreach ($percent in 100, 125) {
+                Set-DisplayScale $percent
+                foreach ($edge in 'top', 'left', 'right') {
+                    $script:prefix = "$percent-$tone-edge-$edge"
+                    Write-Host "== Dock on the $edge edge at $percent%, $tone"
+                    Set-DockEdge $edge
+                    Save-DockOnEdge $bench $edge $percent
+                }
+            }
+        }
+        Set-Tone 'light'
+        Set-DisplayScale 100
+        Set-DockEdge 'bottom'
+        Test-EdgeChange $bench
+    } finally {
+        Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
+        Set-DisplayScale 100
+    }
+}
+
+function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
+    $scale = $Percent / 100
+    $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
+    $at = Get-LogLength
+    $run = Start-Dock $Exe 'renderer-limit'
+    Remove-Item Env:\KALEO_TRAY_SAMPLE -ErrorAction SilentlyContinue
+    $notepads = @()
+    try {
+        $dpi = [int]($Percent * 96 / 100)
+        Wait-Until -TimeoutMs 15000 -What "display scale $Percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
+        Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        $notepads = @((Start-Process notepad -PassThru), (Start-Process notepad -PassThru))
+        [void](Wait-Button '^Notepad, 2 windows')
+        [void](Wait-Button '^Focus ')
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 800
+        Assert ((Get-DockEdge) -eq $Edge) "$script:prefix the dock starts on the $Edge edge ($(Get-DockEdge))"
+        Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar is hidden"
+        $glass = Get-DockWindowRect
+        $screen = Get-MonitorRect (Get-DockHwnd)
+        $deep = if ($Edge -eq 'top') { $glass.Bottom - $glass.Top } else { $glass.Right - $glass.Left }
+        Assert ([math]::Abs($deep - [math]::Round(62 * $scale)) -le 1) "$script:prefix the glass is 62 px deep ($deep px)"
+        $off = switch ($Edge) { 'top' { $glass.Top - $screen.Top } 'left' { $glass.Left - $screen.Left } 'right' { $screen.Right - $glass.Right } }
+        Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px)"
+        Assert-KeptClear $Edge $glass
+        Save-Region ($glass.Left - 24) ($glass.Top - 24) ($glass.Right + 24) ($glass.Bottom + 24) "$script:prefix-a-rest"
+
+        $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 4000 -What 'previews' -Condition { $p = Get-PreviewHwnd; $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p) } | Out-Null
+        Start-Sleep -Milliseconds 500
+        Assert-OpensFrom $Edge (Get-PreviewHwnd) $glass $scale 'the previews'
+        Save-Popup (Get-PreviewHwnd) 'b-previews'
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 700
+
+        $c = Get-Centre (Wait-Button '^Notepad, ')
+        [void](Open-ContextMenu $c.X $c.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-OpensFrom $Edge (Get-MenuWindow) $glass $scale "the app's menu"
+        Save-Popup (Get-MenuWindow) 'c-app-menu'
+        Send-Keys ([byte[]](0x1B))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+
+        $c = Get-Centre (Wait-Button '^Start$')
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 4000 -What 'the Start tooltip' -Condition { Test-FlyoutShown } | Out-Null
+        Start-Sleep -Milliseconds 300
+        Assert-OpensFrom $Edge (Get-FlyoutHwnd) $glass $scale 'the tooltip'
+        Save-Popup (Get-FlyoutHwnd) 'd-tooltip'
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+
+        try {
+            Open-Search "the $Edge edge"
+            Start-Sleep -Milliseconds 400
+            Assert-OpensFrom $Edge (Get-SearchHwnd) $glass $scale 'search'
+            Save-Search 'e-search'
+        } finally { Close-Search }
+        Start-Sleep -Milliseconds 400
+
+        $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}, ')
+        $since = Get-LogLength
+        Send-Click $c.X $c.Y
+        Wait-Until -TimeoutMs 5000 -What 'the clock panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 400
+        Assert-OpensFrom $Edge (Get-PanelHwnd) $glass $scale "the clock's panel"
+        Save-Popup (Get-PanelHwnd) 'f-clock'
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        Get-DockButtons | ForEach-Object { Write-Host "  button: $($_.Current.Name)" }
+        (Read-LogSince $at) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+        Move-Pointer 0 0
+        Stop-Dock $Exe $run.Process
+    }
+    Wait-Until -TimeoutMs 5000 -What 'the taskbar back after a quit' -Condition { Test-TaskbarVisible } | Out-Null
+}
+
+# Moved while it runs, round every edge and back: the glass and the space
+# windows keep clear arrive together, and the old edge gives its space back.
+function Test-EdgeChange([string]$Exe) {
+    $script:prefix = 'edge-change'
+    Write-Host '== The dock moved to each edge while it runs'
+    $run = Start-Dock $Exe 'renderer-limit'
+    try {
+        [void](Wait-Button '^Start$')
+        $full = Get-MonitorRect (Get-DockHwnd)
+        foreach ($edge in 'left', 'top', 'right', 'bottom') {
+            Set-DockEdge $edge
+            Start-Sleep -Milliseconds 400
+            Assert-KeptClear $edge (Get-DockWindowRect)
+            $area = Get-WorkArea
+            $taken = @('Left', 'Top', 'Right', 'Bottom' | Where-Object { $area.$_ -ne $full.$_ })
+            Assert ($taken.Count -eq 1) "$script:prefix only the $edge edge keeps space for the dock (kept: $($taken -join ', '))"
+            Assert (-not (Test-TaskbarVisible)) "$script:prefix the taskbar stays hidden on the $edge edge"
+        }
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+    } finally { Stop-Dock $Exe $run.Process }
+    Start-Sleep -Seconds 1
+    Assert (Test-TaskbarVisible) "$script:prefix the taskbar is back after a quit"
+}
+
 # --- Shots -----------------------------------------------------------------
 
 Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
@@ -3127,6 +3422,19 @@ $dock = Find-InstalledDock
 $original = Get-DisplayResolution
 [void](Set-DisplayResolution 1920 1080)
 $logStart = Get-LogLength
+# The app keeps kaleo.log and kaleo.1.log, 1 MB each, and this job's log
+# rolls over more than once: the popups' looks are gathered after every
+# part, not read back from the start at the end. A line read twice is
+# counted twice, which changes neither check.
+$script:looks = [Collections.Generic.List[string]]::new()
+$script:looksAt = $logStart
+function Save-Looks {
+    $now = Get-LogLength
+    foreach ($line in ((Read-LogSince $script:looksAt) -split "`n")) {
+        if ($line -match 'popup tone: picked') { $script:looks.Add($line) }
+    }
+    $script:looksAt = $now
+}
 # Shot as on a real PC: animation effects on, so the dock magnifies (the
 # runner has them off, which the dock follows as reduced motion).
 $animationWas = Get-AnimationEffects
@@ -3303,25 +3611,43 @@ try {
                 $apps | Stop-Process -Force -ErrorAction SilentlyContinue
                 Move-Pointer 0 0
                 Stop-Dock $dock $run.Process
+                Save-Looks
             }
         }
     }
     Test-WallpaperTone
+    Save-Looks
     Test-PopupTone
+    Save-Looks
     Test-IslandTone
+    Save-Looks
     Test-ToastTone
+    Save-Looks
     Test-TransparencyOff
+    Save-Looks
     Test-TrayTiles
+    Save-Looks
     Test-ControlCenter
+    Save-Looks
     Test-HiddenIcons
+    Save-Looks
     Test-Search
+    Save-Looks
     Test-Switcher
+    Save-Looks
+    Test-MoreApps
+    Save-Looks
     Test-Widgets
+    Save-Looks
     Test-License
+    Save-Looks
+    Test-DockEdges
+    Save-Looks
     Test-LiveScale
+    Save-Looks
     # Every popup shown over the busy wallpapers kept its ink at 4.5:1 over
     # what it read behind it.
-    $looks = (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'popup tone: picked' }
+    $looks = $script:looks
     Write-Host "Popup looks picked: $(@($looks).Count)"
     foreach ($line in $looks) {
         if ($line -match 'worst=([\d.]+)') { Assert ([double]$Matches[1] -ge 4.5) "a popup's ink at $($Matches[1]):1 ($($line.Trim()))" }

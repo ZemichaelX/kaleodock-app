@@ -842,10 +842,28 @@ from what is behind it: that tone was picked for what shows through). Popups hav
 
 **Light or dark**: Auto (default, the rule above), Light, Dark, Match Windows
 (Windows' app mode, followed live). A tone the user asks for is always the one
-they get. Where its ink would fall under 4.5:1 it takes glass/guard over the
-style's fill: on the dock for what is behind the dock, on the widgets, the
-Island and the toast if any of 8 by 5 cells of the wallpaper needs it, on a
-popup for what is behind that popup.
+they get. Where its ink would fall under 4.5:1 the Island and the toast take
+glass/guard over the style's fill, if any of 8 by 5 cells of the wallpaper
+needs it.
+
+**What can be read decides** (`kaleo_core::glass`, `text_look`). The dock,
+each widget and each popup is judged by its own texts (`glass/texts.rs`,
+written by `scripts/readable.mjs` from the tests' own faces) over what is
+behind it: the desk's tone, then on Auto the other one, then as little
+glass/guard as it takes. Popups read the screen and lie on Windows' blur, so
+each text needs 4.5:1 on every 16 DIP average behind them. The dock and the
+widgets are judged line by line, by how bright the wallpaper in the line's box
+is on the screen, through the glass: the middle must give 4.5:1, and the 5th
+and the 95th percentile 3:1. A line that has that needs no guard. So both the
+dark and the light of fine stripes (blinds, a city's windows, big letters)
+count, and a speck doesn't. In the dock, where a tile can be anywhere, every
+48 by 16 DIP counts as a line. Frost blurs the wallpaper, so it is judged on
+the averages. For that the
+tone thread reads the picture once more at a pixel for every 2 DIP (960 by 540
+on most screens), when the wallpaper, the screen or the style changes, and
+keeps those pixels (1.5 MB). Nothing runs in between. The Settings window can
+be moved over anything, so its cover is as thick as its faintest text needs
+over any grey: Light 62%, Dark 70%.
 
 ## Transparency effects off
 
@@ -934,8 +952,8 @@ view differs. Nothing polls.
 - The log has state changes (charging, Wi-Fi off or connected, headphones,
   clock format), never a network's name.
 - Short of room (more apps than fit), battery, Wi-Fi and sound become bare
-  glyphs and the clock keeps its time; on a side edge they stack, and the
-  seconds go on a line of their own.
+  glyphs and the clock keeps its time; on a side edge they stack as bare
+  glyphs, and the clock stands the weekday and day under the time.
 - The bench build takes `KALEO_TRAY_SAMPLE`, a tray as JSON, so the design
   job can shoot every state on a runner with no battery or Wi-Fi.
 
@@ -1022,6 +1040,25 @@ events (`DockPlacementChanged`, `AppsChanged`, `AppIconsAdded`,
 (`getDockPlacement`, `getApps`, `getAppIcons`, `getPreview`, `getSolid`, `getTray`, `getControl`), and an event wins over an answer
 still on its way. `DockPlacement` carries the edge, the size, the setting,
 the glass's depth and gap and the hover room in physical pixels.
+
+"Position" is `dock.edge` in settings.json: bottom (the default), top, left
+or right. While `DockPlacement.changing` is true the UI slides the dock out
+past its old edge, says `dockSlid`, and slides it in from the new one, both on
+the dock's 240 ms curve (reduced motion fades). The core's order
+(`EdgeChange` in dock.rs): the glass leaves (`hidden`, `changing`); on
+`dockSlid` the window goes to the new edge and asks Explorer for its band
+there, clipped to one clear pixel so nothing shows; the page draws the glass
+away past the new edge and says `dockSlid` again; only then does the window
+show and the glass come in (`hidden` false), and `changing` ends with the last
+`dockSlid`. Each step has the slide's 1 s timeout. Menus and panels close
+first. A dock that isn't on screen (hidden, behind a full-screen app, not shown
+yet) is simply placed on the new edge; one hidden by auto-hide comes back
+there. Auto-hide waits for the change to end. On a side edge the docked
+widgets are small tiles after the apps: the glyph over its figure, on up to
+two lines, or the glyph alone when the figure doesn't fit (`data-tight`), with
+the rest in the tile's tooltip. Only widgets that are a glyph or a ring over
+one short value show there (`SIDE_KINDS` in `DockWidgets.tsx`); the others
+stay in `widgets.dock` and are back on the bottom or top edge.
 `DockPulse` asks for the second-launch pulse (a 360 ms dip and glow,
 transform and opacity only; with reduced motion, the glow alone).
 
@@ -1332,6 +1369,9 @@ Because a `var()` in a custom property resolves where it is declared,
 Surface and Context, which alias Tone, are declared again on every element
 with its own `data-tone`. The Scene goes on the root element: every page
 follows the one that is on (`src/scenes/follow.ts`), "desktop" with none.
+Each accent reads differently over a wallpaper, so a switch also makes the
+dock and the widgets look again whether their texts can be read
+(`glass::scene_on`).
 
 ## Scenes
 
@@ -1455,6 +1495,11 @@ wrong (the token is good by the site's `Date`, not by this PC's clock); the
 key is on 3 other PCs, with the key field and Try again (KD-039); the license
 can't be saved; this PC was taken off the key; the license can't be read. No price is shown anywhere in
 the app (KD-044).
+A typed key also has its own words for a refund, and for a site that
+answered but couldn't say (429, 503, any other error): "busy", never "can't
+reach" (KD-099). A Wi-Fi login page in the site's place still counts as not
+reached. With neither file readable, nothing in the app counts trial days,
+says the trial is over or shows the trial's reminder (KD-102).
 
 **What ends a saved key.** The site's `revoked`, `invalid_key`, or
 `not_activated` on a check: this PC was taken off the key, so the user types

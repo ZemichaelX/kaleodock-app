@@ -16,28 +16,23 @@ use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
 use tracing::{info, warn};
-use windows::Win32::Foundation::{
-    ERROR_SUCCESS, ERROR_TIMEOUT, GetLastError, HGLOBAL, HWND, LPARAM, SetLastError, WPARAM,
-};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::DataExchange::{
-    AddClipboardFormatListener, CloseClipboard, GetClipboardData, GetClipboardOwner,
-    IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW,
-    RemoveClipboardFormatListener,
+    AddClipboardFormatListener, CloseClipboard, GetClipboardData, IsClipboardFormatAvailable,
+    OpenClipboard, RegisterClipboardFormatW, RemoveClipboardFormatListener,
 };
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GetMessageW, HWND_MESSAGE, KillTimer, MSG, PostThreadMessageW,
-    SMTO_ABORTIFHUNG, SMTO_BLOCK, SendMessageTimeoutW, SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_CLIPBOARDUPDATE, WM_NULL, WM_QUIT, WM_TIMER,
+    SetTimer, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLIPBOARDUPDATE, WM_QUIT, WM_TIMER,
 };
 use windows::core::{PCWSTR, w};
 
 use super::{Copied, LONGEST, heard, turn};
+use crate::local::clipboard::{TEXT, busy_owner};
 use crate::local::ring;
 
-/// `CF_UNICODETEXT`.
-const TEXT: u32 = 13;
 /// Another app may hold the clipboard for a moment.
 const TRIES: u32 = 10;
 const AGAIN: Duration = Duration::from_millis(20);
@@ -47,7 +42,6 @@ const SETTLED: u32 = 150;
 /// How long the app that copied may take to answer, in ms. It is asked again
 /// `SETTLED` apart, until the copy is as old as `PATIENCE`; then that copy is
 /// left out. If the app hands it over later still, Windows tells of that too.
-const ANSWER: u32 = 100;
 const PATIENCE: Duration = Duration::from_millis(1_800);
 /// The one timer of the listening window.
 const TIMER: usize = 1;
@@ -158,33 +152,6 @@ fn listen(app: &AppHandle, window: HWND, formats: &Formats) {
             _ => {}
         }
     }
-}
-
-/// Whether the app that copied doesn't answer, so it couldn't hand over what
-/// it promised either. No owner, one that is gone, or one Windows doesn't let
-/// us ask is not busy.
-fn busy_owner() -> bool {
-    // SAFETY: takes no arguments.
-    let Ok(owner) = (unsafe { GetClipboardOwner() }) else {
-        return false;
-    };
-    // SAFETY: a plain value. Cleared first: a hung window may leave it alone.
-    unsafe { SetLastError(ERROR_SUCCESS) };
-    // SAFETY: plain values: WM_NULL does nothing and carries nothing.
-    let answer = unsafe {
-        SendMessageTimeoutW(
-            owner,
-            WM_NULL,
-            WPARAM(0),
-            LPARAM(0),
-            SMTO_ABORTIFHUNG | SMTO_BLOCK,
-            ANSWER,
-            None,
-        )
-    };
-    // SAFETY: takes no arguments.
-    let why = unsafe { GetLastError() };
-    answer.0 == 0 && (why == ERROR_TIMEOUT || why == ERROR_SUCCESS)
 }
 
 /// Whether nothing is owed any more. OLE says whose promise it is in a format

@@ -9,7 +9,13 @@ param(
     [int]$SampleSeconds = 30,
     # An earlier build, measured in turn with this one on the same runner.
     [string]$BaselineInstaller = '',
-    [string]$BaselineName = 'earlier build'
+    [string]$BaselineName = 'earlier build',
+    # For a landing: leave out what only compares bench settings that don't
+    # ship and nothing judges (the bench runs, the widget split, the
+    # start-up rounds, the idle comparison with an earlier build), and the
+    # hover cases of settings that don't ship. A dispatched run measures
+    # and judges them all; run one on the build that is to ship.
+    [switch]$Landing
 )
 . "$PSScriptRoot\Kaleo.ps1"
 . "$PSScriptRoot\Win32.ps1"
@@ -209,6 +215,7 @@ $all = @(
     # For comparison: what the first start costs without the warm-up.
     Remove-Item -Recurse -Force (Join-Path $script:DataDir 'WebView2') -ErrorAction SilentlyContinue
     Measure-Run 'Installed, cold WebView2 profile (no warm-up)' $dock
+    if (-not $Landing) {
     Measure-Run 'Bench: dock, shipped settings' $bench 'renderer-limit'
     Measure-Run 'Bench: dock, renderer limit alone (as before step 6)' $bench 'renderer-limit,limit-only'
     Measure-Run 'Bench: dock without the shadow window' $bench 'renderer-limit,no-shadow'
@@ -222,6 +229,7 @@ $all = @(
     Measure-Run 'Bench: dock + 1 web view, shipped settings' $bench 'webviews=1,renderer-limit'
     Measure-Run 'Bench: dock + 3 web views, shipped settings' $bench 'webviews=3,renderer-limit'
     Measure-Run 'Bench: dock + native layered window, Normal' $bench 'native,memory-normal,renderer-limit'
+    }
 )
 
 # Desktop widgets (step 7): Date, Analog clock, Memory and CPU at S, M and
@@ -284,6 +292,8 @@ try {
         $changed.widgets.dock = $Dock
         Set-Content -Path $widgetsFile -Value ($changed | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
     }
+    $splitRows = @()
+    if (-not $Landing) {
     Set-StandIns @('analogClock') @(19, 18, 21, 14)
     $splitRows = @(Measure-Run '21 widgets, clocks off' $dock)
     # The CPU tile goes from the dock too, or its readings would go on.
@@ -294,6 +304,7 @@ try {
     Set-StandIns @() @(19, 18, 21, 14)
     $splitRows += Measure-Run 'Bench: 21 widgets, shipped settings' $bench 'renderer-limit'
     $splitRows += Measure-Run 'Bench: 21 widgets, their page kept at Normal' $bench 'renderer-limit,widgets-normal'
+    }
 } finally {
     Set-Content -Path $widgetsFile -Value $widgetsWere -Encoding utf8NoBOM -NoNewline
 }
@@ -309,7 +320,8 @@ $startCases = @(
     @{ Name = 'renderer limit alone'; Scenario = 'renderer-limit,limit-only' }
 )
 $startRows = @()
-for ($round = 1; $round -le 8; $round++) {
+$startRounds = if ($Landing) { 0 } else { 8 }
+for ($round = 1; $round -le $startRounds; $round++) {
     $order = if ($round % 2) { $startCases } else { $startCases[1, 0] }
     foreach ($case in $order) {
         $offset = Get-LogLength
@@ -341,7 +353,7 @@ function Get-Median([double[]]$Values) {
     if ($sorted.Count % 2) { return $sorted[$mid] }
     return ($sorted[$mid - 1] + $sorted[$mid]) / 2
 }
-foreach ($case in $startCases) {
+foreach ($case in @(if ($startRows.Count) { $startCases })) {
     $rows = @($startRows | Where-Object { $_.Case -eq $case.Name -and $null -ne $_.Drawn -and $null -ne $_.Shown -and $null -ne $_.PageLoaded })
     $summary = [pscustomobject]@{
         Label = "Start, $($case.Name), 8 starts"
@@ -444,11 +456,13 @@ function Measure-Hover([string]$Label, [string]$Scenario, [int]$IdleSeconds, [in
 $hover = @(
     Measure-Hover 'After 15 s idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 15 12
     Measure-Hover 'After 3 min idle, shipped (Low when idle)' 'hover-probe,renderer-limit' 180 4
+    if (-not $Landing) {
     Measure-Hover 'After 15 s idle, renderer limit alone (as before step 6)' 'hover-probe,renderer-limit,limit-only' 15 12
     Measure-Hover 'After 15 s idle, shipped, without tooltips' 'hover-probe,renderer-limit,no-flyout' 15 12
     Measure-Hover 'After 15 s idle, shipped, never clipped' 'hover-probe,renderer-limit,no-clip' 15 12
     Measure-Hover 'After 15 s idle, memory kept Normal' 'hover-probe,renderer-limit,memory-normal' 15
     Measure-Hover 'After 15 s idle, memory kept Normal, no shadow window' 'hover-probe,renderer-limit,memory-normal,no-shadow' 15
+    }
 )
 
 # Warm hover, one renderer against the renderer limit alone. One pass of 12
@@ -463,9 +477,10 @@ $warmCases = @(
     @{ Name = 'shipped, without tooltips'; Scenario = 'hover-probe,renderer-limit,no-flyout' }
     @{ Name = 'renderer limit alone, without tooltips'; Scenario = 'hover-probe,renderer-limit,limit-only,no-flyout' }
 )
+if ($Landing) { $warmCases = @($warmCases[0]) }
 $warmRows = @()
 for ($round = 1; $round -le 3; $round++) {
-    $order = if ($round % 2) { $warmCases } else { $warmCases[3, 2, 1, 0] }
+    $order = if ($round % 2) { $warmCases } else { $warmCases[($warmCases.Count - 1)..0] }
     foreach ($case in $order) {
         $row = Measure-Hover "Warm, $($case.Name), round $round" $case.Scenario 1 12
         $row | Add-Member -NotePropertyName Case -NotePropertyValue $case.Name
@@ -488,7 +503,7 @@ foreach ($case in $warmCases) {
 # Runners differ more than builds do, so only a comparison made here says
 # whether a build costs more at idle.
 $ab = @()
-if ($BaselineInstaller) {
+if ($BaselineInstaller -and -not $Landing) {
     $settingsFile = Join-Path $script:DataDir 'settings.json'
     for ($round = 1; $round -le 3; $round++) {
         foreach ($build in @(@{ Name = $BaselineName; Installer = $BaselineInstaller }, @{ Name = 'this build'; Installer = $Installer })) {

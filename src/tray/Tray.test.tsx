@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MirroredIcon, PanelView, PxRect, TrayCore, TrayTile, TrayView } from "../ipc/core";
 import { ClockTile, Tray, batteryLabel, batteryLevel, clockStatus, wifiLabel } from "./Tray";
 import type { ClockStatus } from "./Tray";
 import { withShown } from "./useTileOrder";
 import { TOOLTIP_DWELL_MS } from "../dock/usePreviewTrigger";
 import { fakeIconCore } from "../test/fakeIcons";
+import { bellLabel } from "../notifications/BellIcon";
+import type { Bell } from "../notifications/types";
 
 /** The hero desk in Figma: 82% on battery, home Wi-Fi, speakers at 64%. */
 const desk: TrayView = {
@@ -147,7 +149,8 @@ describe("Tray", () => {
         kind: "control",
         tile: "wifi",
         keyboard: false,
-        look: { dark: false, guard: false },
+        look: { dark: false, guard: 0 },
+        edge: "bottom",
         stage: "show",
       });
     });
@@ -155,7 +158,7 @@ describe("Tray", () => {
     expect(wifi.getAttribute("aria-expanded")).toBe("true");
     expect(screen.getByLabelText("Battery 82%").dataset.panel).toBeUndefined();
     act(() => {
-      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: false }, stage: "leave" });
+      emitPanel({ seq: 1, kind: "control", tile: "wifi", keyboard: false, look: { dark: false, guard: 0 }, edge: "bottom", stage: "leave" });
     });
     // Closed as soon as its panel starts to fade out.
     expect(wifi.dataset.panel).toBeUndefined();
@@ -412,8 +415,8 @@ describe("Tray.css", () => {
 });
 
 describe("Other apps' icons", () => {
-  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false };
-  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false };
+  const steam: MirroredIcon = { id: 3, name: "Steam\nOnline", picture: "data:image/png;base64,AAAA", hidden: false, behind: false };
+  const blank: MirroredIcon = { id: 4, name: "Backup", picture: null, hidden: false, behind: false };
 
   it("come before the tiles, named by their tooltips", async () => {
     await mounted(desk, [steam, blank]);
@@ -497,7 +500,7 @@ describe("Other apps' icons", () => {
     fireEvent.click(chevron, { detail: 1 });
     expect(core.openHiddenIcons).toHaveBeenLastCalledWith(expect.any(Object), false, false);
     act(() => {
-      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: false }, stage: "show" });
+      emitPanel({ seq: 2, kind: "hidden", tile: null, keyboard: false, look: { dark: false, guard: 0 }, edge: "bottom", stage: "show" });
     });
     expect(chevron.getAttribute("data-panel")).toBe("open");
     expect(chevron.getAttribute("aria-expanded")).toBe("true");
@@ -520,6 +523,15 @@ describe("Other apps' icons", () => {
     });
     expect(core.placeTrayIcon).toHaveBeenLastCalledWith(3, { hidden: true, index: 0 });
     expect(document.activeElement?.getAttribute("aria-label")).toBe("Show hidden icons");
+  });
+
+  it("go no further along the dock than there is room for (KD-084)", async () => {
+    const { core } = await mounted(desk, [steam, blank]);
+    // The dock has room for one (src/dock/Apps.tsx).
+    screen.getByRole("button", { name: "Backup" }).dataset.dropped = "";
+    fireEvent.keyDown(screen.getByRole("button", { name: "Steam, Online" }), { key: "ArrowRight", altKey: true, shiftKey: true });
+    expect(core.placeTrayIcon).not.toHaveBeenCalled();
+    expect(readFileSync("src/tray/Tray.css", "utf8")).toMatch(/\.mirror\[data-dropped\] \{\s+display: none;/);
   });
 
   it("make room for an icon dragged in from Hidden icons and say where", async () => {
@@ -549,14 +561,54 @@ describe("Other apps' icons", () => {
   });
 });
 
+describe("a tile lifted off the dock", () => {
+  const css = readFileSync("src/tray/Tray.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const rules = [...css.matchAll(/^([^@{}]+)\{([^}]*)\}/gm)].flatMap(([, selectors = "", body = ""]) => {
+    const fill = /^ {2}background: (.+);$/m.exec(body)?.[1];
+    return fill === undefined ? [] : selectors.split(/,\s*(?![^(]*\))/).map((selector) => ({ selector: selector.trim(), fill }));
+  });
+  /** Classes, attributes and pseudo-classes: the sheet has no ids, and `:is` counts what is in it once. */
+  const weight = (selector: string) => selector.replace(/:is\(([^,)]*)[^)]*\)/g, "$1").match(/\.[\w-]+|\[[^\]]+\]|:(?!not)[a-z]/g)?.length ?? 0;
+  /** The background the sheet gives, as a browser picks it (jsdom reads none with a variable). */
+  const fillOf = (element: Element) =>
+    rules
+      .filter(({ selector }) => element.matches(selector))
+      .reduce<{ fill: string; weight: number }>((won, { selector, fill }) => (weight(selector) >= won.weight ? { fill, weight: weight(selector) } : won), { fill: "", weight: 0 }).fill;
+
+  afterEach(() => {
+    delete document.documentElement.dataset.glass;
+    delete document.documentElement.dataset.surface;
+    document.body.replaceChildren();
+  });
+
+  // Text or a bare glyph, on any edge, in the glass every other tile has.
+  it.each([
+    ["clear", "var(--kd-glass-clear)"],
+    ["prism", "var(--kd-glass-prism)"],
+    ["frost", "var(--kd-glass-frost)"],
+    ["solid", "var(--kd-surface-cover)"],
+  ])("keeps the user's glass: %s", (glass, fill) => {
+    if (glass !== "clear") document.documentElement.dataset.glass = glass;
+    if (glass === "solid") document.documentElement.dataset.surface = "solid";
+    for (const layout of ["text", "icon"]) {
+      for (const edge of ["bottom", "left", "right"]) {
+        document.body.innerHTML = `<div class="dock-band" data-edge="${edge}"><div class="tray" data-layout="${layout}" data-dragging><button class="tile" data-dragging></button></div></div>`;
+        const tile = document.querySelector(".tile");
+        if (!tile) throw new Error("no tile");
+        expect(fillOf(tile), `${layout}, ${edge}`).toBe(fill);
+      }
+    }
+  });
+});
+
 describe("clock tile A3b (Figma 425:22900)", () => {
   const slot = { style: {}, "data-tile": "clock" } as unknown as Parameters<typeof ClockTile>[0]["slot"];
-  const drawn = (status: ClockStatus, open = false) => {
+  const drawn = (status: ClockStatus, open = false, side = false, clock: TrayView["clock"] = desk.clock) => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 11, 5, 21, 27, 8));
     try {
       const view = render(
-        <ClockTile clock={desk.clock} status={status} core={fakeCore().core} slot={slot} open={open} />,
+        <ClockTile clock={clock} status={status} core={fakeCore().core} slot={slot} open={open} side={side} />,
       );
       return view.container.querySelector<HTMLButtonElement>(".tile-clock");
     } finally {
@@ -596,10 +648,108 @@ describe("clock tile A3b (Figma 425:22900)", () => {
     expect(drawn({ kind: "none" }, true)?.getAttribute("data-panel")).toBe("open");
   });
 
+  it("on a side edge stands the time over the weekday and day, and its status under them", () => {
+    const tile = drawn({ kind: "none" }, false, true);
+    expect(tile?.querySelector(".clock-time")?.textContent).toBe("21:27");
+    expect(tile?.querySelector(".clock-side")?.textContent).toBe("Sat 5");
+    expect(tile?.querySelector(".clock-divider")).toBeNull();
+    expect(tile?.getAttribute("aria-label")).toBe("21:27, Sat 5 Dec");
+    expect(drawn({ kind: "quiet" }, false, true)?.querySelector(".clock-side > .clock-moon")).not.toBeNull();
+    expect(drawn({ kind: "notifications" }, false, true)?.querySelector(".clock-side > .clock-dot")).not.toBeNull();
+    const next = drawn({ kind: "nextEvent", at: new Date(2026, 11, 5, 21, 40) }, false, true);
+    expect(next?.querySelector(".clock-event")?.textContent).toBe("21:40");
+  });
+
+  it("on a side edge lets a 12-hour time break before PM, with the seconds beside it", () => {
+    const clock = { locale: "en-US", hour12: true, seconds: false };
+    expect(drawn({ kind: "none" }, false, true, clock)?.querySelector(".clock-time")?.textContent).toBe("9:27 PM");
+    const ticking = drawn({ kind: "none" }, false, true, { ...clock, seconds: true });
+    expect(ticking?.querySelector(".clock-seconds")?.textContent).toMatch(/^:08\sPM$/);
+  });
+
   it("takes the moon from Do Not Disturb, Windows' own or Kaleo-only", () => {
     expect(clockStatus(desk)).toEqual({ kind: "none" });
     expect(clockStatus({ ...desk, quiet: { on: true, windows: true, pending: false } })).toEqual({ kind: "quiet" });
     expect(clockStatus({ ...desk, quiet: { on: true, windows: false, pending: false } })).toEqual({ kind: "quiet" });
+  });
+});
+
+describe("the bell (Figma 463:27308)", () => {
+  function bellCore(first: Bell) {
+    let hear: ((bell: Bell) => void) | undefined;
+    return {
+      bell: {
+        read: vi.fn(() => Promise.resolve<Bell | null>(first)),
+        listen: vi.fn((heard: (bell: Bell) => void) => {
+          hear = heard;
+          return Promise.resolve(() => undefined);
+        }),
+      },
+      openBell: vi.fn<(anchor: PxRect, keyboard: boolean) => Promise<void>>(() => Promise.resolve()),
+      tell: (bell: Bell) => {
+        act(() => {
+          hear?.(bell);
+        });
+      },
+    };
+  }
+  const settle = () => act(() => Promise.resolve());
+
+  it("is the last tile, after the clock, and says how many are new", async () => {
+    const fake = fakeCore();
+    const { bell, openBell, tell } = bellCore({ unread: 3 });
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications, 3 new" });
+    const tiles = [...document.querySelectorAll(".tray > .tile")];
+    expect(tiles.at(-1)).toBe(tile);
+    expect(tiles.at(-2)?.classList.contains("tile-clock")).toBe(true);
+    expect(tile.querySelector(".bell-badge")?.textContent).toBe("3");
+    tell("doNotDisturb");
+    expect(screen.getByRole("button", { name: bellLabel("doNotDisturb") })).toBe(tile);
+    expect(tile.querySelector(".bell-badge")).toBeNull();
+  });
+
+  it("a click opens its list above it, and it shows open while the list is on screen", async () => {
+    const fake = fakeCore();
+    const { bell, openBell } = bellCore("none");
+    render(<Tray core={{ ...fake.core, bell, openBell }} />);
+    await settle();
+    const tile = screen.getByRole("button", { name: "Notifications" });
+    expect(tile.getAttribute("data-opener")).toBe("bell");
+    expect(tile.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(tile, { detail: 1 });
+    expect(openBell).toHaveBeenCalledWith(expect.objectContaining({ width: expect.any(Number) as number }), false);
+    // The keyboard's click has no pointer: the list takes the focus.
+    fireEvent.click(tile, { detail: 0 });
+    expect(openBell).toHaveBeenLastCalledWith(expect.anything(), true);
+    const panel: PanelView = {
+      seq: 3,
+      kind: "notifications",
+      tile: null,
+      keyboard: false,
+      look: { dark: false, guard: 0 },
+      edge: "bottom",
+      stage: "show",
+    };
+    act(() => {
+      fake.emitPanel(panel);
+    });
+    expect(tile.getAttribute("data-panel")).toBe("open");
+    expect(tile.getAttribute("aria-expanded")).toBe("true");
+    // Fading out, it is no longer open, and no other tile ever was.
+    act(() => {
+      fake.emitPanel({ ...panel, stage: "leave" });
+    });
+    expect(tile.getAttribute("data-panel")).toBeNull();
+    expect(document.querySelectorAll('.tray > .tile[data-panel="open"]')).toHaveLength(0);
+  });
+
+  it("is not there where the core has no bell", async () => {
+    const fake = fakeCore();
+    render(<Tray core={fake.core} />);
+    await settle();
+    expect(document.querySelector(".tile-bell")).toBeNull();
   });
 });
 
