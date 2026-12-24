@@ -31,11 +31,13 @@ use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
+use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch};
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings};
 use kaleo_core::shadow::ShadowSpec;
 use kaleo_core::taskbar::{ShowRate, TaskbarState};
 use kaleo_core::win::appbar::AppBar;
+use kaleo_core::win::cover::{self, Fullscreen};
 use kaleo_core::win::in_the_way::InTheWay;
 use kaleo_core::win::monitor::{self, primary_monitor};
 use kaleo_core::win::rehide::{self, RehideHook};
@@ -210,6 +212,25 @@ pub struct Geometry {
     pub glass: Rect,
 }
 
+/// Logs Windows' own full-screen answer at a notice and 50, 250 and
+/// 1000 ms after it: whether it only comes late, or never (KD-211).
+fn note_shell_answers() {
+    let _ = std::thread::Builder::new()
+        .name("fullscreen answers".into())
+        .spawn(|| {
+            let mut slept = 0;
+            for after_ms in [0u64, 50, 250, 1000] {
+                std::thread::sleep(Duration::from_millis(after_ms - slept));
+                slept = after_ms;
+                info!(
+                    after_ms,
+                    state = cover::shell_state(),
+                    "dock: Windows' own full-screen answer"
+                );
+            }
+        });
+}
+
 struct DockController {
     app: AppHandle,
     window: WebviewWindow,
@@ -234,6 +255,10 @@ struct DockController {
     /// so rendering it doesn't delay the dock.
     shadow_deferred: bool,
     fullscreen: bool,
+    /// What the dock still looks for after a full-screen notice (KD-211).
+    fullscreen_watch: FullscreenWatch,
+    /// Looks posted and not yet heard: at most one at a time.
+    fullscreen_looks_out: u8,
     /// The dock page is loading again after a page process recycle: the
     /// shadow stays hidden until the page reports a frame drawn, so the
     /// dock never shows a shadow without its glass.
@@ -573,6 +598,8 @@ pub fn start(
         arrival: Arrival::Hidden,
         shadow_deferred: false,
         fullscreen: false,
+        fullscreen_watch: FullscreenWatch::Off,
+        fullscreen_looks_out: 0,
         reloading: false,
         hide_sent: None,
         placements: 0,
@@ -887,6 +914,155 @@ impl DockController {
         self.keep_on_top();
     }
 
+    /// The dock steps back for a full-screen app (`open`) or comes back.
+    fn set_fullscreen(&mut self, open: bool) {
+        if self.fullscreen == open {
+            return;
+        }
+        info!(open, "dock: a full-screen app opened or closed");
+        self.fullscreen = open;
+        cover::dock_stepped_back(open);
+        crate::island::fullscreen(open);
+        crate::scenes::fullscreen(open);
+        crate::notifications::fullscreen(open);
+        crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
+        crate::widgets::sight_changed(Change::Fullscreen(open));
+        if let Some(appbar) = &self.appbar {
+            appbar.set_topmost(!open);
+        }
+        self.show_shadow();
+    }
+
+    /// Whether an app has the dock's monitor now, by Windows' word or the
+    /// dock's own look.
+    fn fullscreen_seen(&self) -> Fullscreen {
+        let monitor = self
+            .placed
+            .map(|placed| placed.monitor)
+            .or_else(|| primary_monitor().map(|(monitor, _)| monitor));
+        monitor.map_or_else(
+            || Fullscreen {
+                shell: cover::shell_sees_fullscreen(),
+                window: false,
+            },
+            cover::fullscreen_on,
+        )
+    }
+
+    /// Windows said a full-screen app opened.
+    fn fullscreen_opened(&mut self) {
+        note_shell_answers();
+        let seen = self.fullscreen_seen();
+        info!(
+            state = cover::shell_state(),
+            window = seen.window,
+            "dock: Windows said a full-screen app opened; its own word and the dock's look"
+        );
+        self.fullscreen_step(FullscreenHeard::Opened { seen: seen.any() });
+    }
+
+    /// Windows said the full-screen app closed. A window that still fills
+    /// the screen keeps the dock back until it goes.
+    fn fullscreen_closed(&mut self) {
+        let seen = self.fullscreen_seen();
+        info!(
+            state = cover::shell_state(),
+            window = seen.window,
+            "dock: Windows said the full-screen app closed; its own word and the dock's look"
+        );
+        let filled = self.fullscreen && seen.window;
+        if filled {
+            info!(
+                "dock: Windows said the full-screen app closed, but an app still fills the screen"
+            );
+        }
+        self.fullscreen_step(FullscreenHeard::Closed { filled });
+    }
+
+    fn fullscreen_look(&mut self) {
+        if self.fullscreen_watch == FullscreenWatch::Off {
+            return;
+        }
+        let seen = self.fullscreen_seen();
+        if seen.any() && !self.fullscreen {
+            info!(
+                shell = seen.shell,
+                window = seen.window,
+                "dock: a full-screen app, seen a moment after Windows' notice"
+            );
+        } else if !seen.any() && self.fullscreen {
+            info!("dock: the full-screen app is gone, with no word from Windows; the dock is back");
+        }
+        self.fullscreen_step(FullscreenHeard::Looked { seen: seen.any() });
+    }
+
+    /// Asks again whether an app has the screen, whatever Windows said
+    /// last: at a start, after Explorer restarted and when the screens
+    /// changed (KD-216). A band claimed again keeps out of the app's way.
+    fn fullscreen_ask(&mut self, why: &'static str) {
+        let seen = self.fullscreen_seen();
+        if seen.any() != self.fullscreen {
+            info!(
+                why,
+                shell = seen.shell,
+                window = seen.window,
+                "dock: asked again whether an app has the whole screen"
+            );
+        }
+        self.fullscreen_step(FullscreenHeard::Asked { seen: seen.any() });
+        if self.fullscreen
+            && let Some(appbar) = &self.appbar
+        {
+            appbar.set_topmost(false);
+        }
+    }
+
+    fn fullscreen_step(&mut self, heard: FullscreenHeard) {
+        let (watch, step) = self.fullscreen_watch.step(heard, self.fullscreen);
+        self.fullscreen_watch = watch;
+        kaleo_core::win::apps::watch_fullscreen(watch == FullscreenWatch::Watching);
+        match step {
+            FullscreenStep::Set(open) => self.set_fullscreen(open),
+            FullscreenStep::LookIn(ms) => self.look_for_fullscreen(ms),
+            FullscreenStep::SetAndLookIn(open, ms) => {
+                self.set_fullscreen(open);
+                self.look_for_fullscreen(ms);
+            }
+            FullscreenStep::StayOnTop => {
+                // Owner's PC on 5b3b640: after Windows took a Win+T, a
+                // plain window covered the dock until a display change
+                // put it back on top, with nothing logged.
+                warn!(
+                    "dock: Windows said a full-screen app opened, but none has the screen; the dock stays on top"
+                );
+                self.keep_on_top();
+            }
+            FullscreenStep::Nothing => {}
+        }
+    }
+
+    /// Looks again in `ms`, unless a look is already on its way.
+    fn look_for_fullscreen(&mut self, ms: u64) {
+        if self.fullscreen_looks_out > 0 {
+            return;
+        }
+        self.fullscreen_looks_out = 1;
+        let dock = self.hwnd.0 as isize;
+        let spawned = std::thread::Builder::new()
+            .name("fullscreen look".into())
+            .spawn(move || {
+                std::thread::sleep(Duration::from_millis(ms));
+                shell_window::post(
+                    HWND(dock as *mut core::ffi::c_void),
+                    ShellEvent::FullscreenLook,
+                );
+            });
+        if spawned.is_err() {
+            self.fullscreen_looks_out = 0;
+            warn!("dock: could not look again for a full-screen app");
+        }
+    }
+
     fn on_shell_event(&mut self, event: ShellEvent) {
         match event {
             ShellEvent::AppBarPositionChanged => {
@@ -897,17 +1073,9 @@ impl DockController {
             ShellEvent::DisplayChanged => {
                 self.own_change();
                 self.place();
+                self.fullscreen_ask("the screens changed");
                 // A screen that is back gets its own wallpaper.
                 crate::wallpapers::screens_changed();
-            }
-            ShellEvent::FullscreenApp(true) if !kaleo_core::win::cover::shell_sees_fullscreen() => {
-                // Owner's PC on 5b3b640: after Windows took a Win+T, a
-                // plain window covered the dock until a display change
-                // put it back on top, with nothing logged.
-                warn!(
-                    "dock: Windows said a full-screen app opened, but it counts none; the dock stays on top"
-                );
-                self.keep_on_top();
             }
             ShellEvent::TaskbarInFront => {
                 if !self.fullscreen {
@@ -919,18 +1087,17 @@ impl DockController {
             ShellEvent::FullscreenApp(open) if crate::bench::fullscreen_ignored() => {
                 self.fullscreen_ignored(open);
             }
-            ShellEvent::FullscreenApp(open) => {
-                info!(open, "dock: a full-screen app opened or closed");
-                self.fullscreen = open;
-                crate::island::fullscreen(open);
-                crate::scenes::fullscreen(open);
-                crate::notifications::fullscreen(open);
-                crate::recycle::sight_changed(&self.app, Change::Fullscreen(open));
-                crate::widgets::sight_changed(Change::Fullscreen(open));
-                if let Some(appbar) = &self.appbar {
-                    appbar.set_topmost(!open);
+            ShellEvent::FullscreenApp(true) => self.fullscreen_opened(),
+            ShellEvent::FullscreenApp(false) => self.fullscreen_closed(),
+            ShellEvent::FullscreenLook => {
+                self.fullscreen_looks_out = self.fullscreen_looks_out.saturating_sub(1);
+                self.fullscreen_look();
+            }
+            ShellEvent::FullscreenStirred => {
+                kaleo_core::win::apps::fullscreen_looked();
+                if self.fullscreen_watch == FullscreenWatch::Watching {
+                    self.fullscreen_look();
                 }
-                self.show_shadow();
             }
             ShellEvent::TaskbarCreated => {
                 info!("Explorer restarted; claiming the dock band again");
@@ -939,6 +1106,7 @@ impl DockController {
                     let _ = taskbar.shell_started();
                 });
                 self.place();
+                self.fullscreen_ask("Explorer restarted");
                 crate::tray_icons::rebind();
             }
             ShellEvent::Resumed => {
@@ -983,7 +1151,10 @@ impl DockController {
                 // Also how Windows says that the work area changed.
                 self.look_at_area();
             }
-            ShellEvent::Shown => self.draw_deferred_shadow(),
+            ShellEvent::Shown => {
+                self.draw_deferred_shadow();
+                self.fullscreen_ask("the dock is shown");
+            }
             ShellEvent::Locked(locked) => {
                 if locked {
                     crate::keep_awake::locked();

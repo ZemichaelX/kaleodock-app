@@ -508,6 +508,20 @@ pub struct PlacedWidget {
     pub y: i32,
 }
 
+/// The place the user gave a widget, or its first one, while Kaleo has it
+/// somewhere else because the screen is too small for it there.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Home {
+    pub id: u32,
+    pub x: i32,
+    pub y: i32,
+    /// The widgets it lay over or under there: the user's doing, so it
+    /// may again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub over: Vec<u32>,
+}
+
 /// The desktop's widgets, back to front, as they are saved. It can hold
 /// kinds this build doesn't offer: they stay in it untouched, so they come
 /// back in a build that does. [`WidgetLayout::shown`] is what is drawn.
@@ -532,6 +546,16 @@ pub struct WidgetLayout {
     /// while empty.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waiting: Vec<u32>,
+    /// Where the widgets belong that a smaller screen moved or has waiting.
+    /// They go back there on a screen with room for it. Moving one by hand
+    /// ends that: only the last place the user gave a widget counts. Left
+    /// out of the file while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub homes: Vec<Home>,
+    /// The work area `homes` were moved for, so the same one again changes
+    /// nothing. Left out of the file with `homes` empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fitted_to: Option<(i32, i32)>,
     /// A new widget's number is above this one: widgets put away with
     /// another Scene have those up to it (`crate::scenes`). Left out of the
     /// file while 0.
@@ -627,6 +651,8 @@ impl WidgetLayout {
             items,
             held_back: Vec::new(),
             waiting: Vec::new(),
+            homes: Vec::new(),
+            fitted_to: None,
             above: self.above,
         }
     }
@@ -770,6 +796,7 @@ impl WidgetLayout {
         (placed.x, placed.y) = place;
         *item = placed;
         self.waiting.retain(|waiting| *waiting != id);
+        self.drop_reached_homes();
         true
     }
 
@@ -804,7 +831,19 @@ impl WidgetLayout {
             x: (area.0 - EDGE - width).max(0),
             y: EDGE.min((area.1 - height).max(0)),
         };
-        let place = nearest_free(&item, &self.shown().items, area);
+        let shown = self.shown().items;
+        // Clear of the homes too if it can be: a new one in a home would
+        // keep the widget it belongs to away from it.
+        let mut and_homes = shown.clone();
+        let waiting = self.waiting_items();
+        and_homes.extend(
+            shown
+                .iter()
+                .chain(&waiting)
+                .filter_map(|item| self.at_home(item)),
+        );
+        let place =
+            nearest_free(&item, &and_homes, area).or_else(|| nearest_free(&item, &shown, area));
         if let Some(place) = place {
             (item.x, item.y) = place;
         }
@@ -823,6 +862,7 @@ impl WidgetLayout {
         self.items.retain(|item| item.id != id);
         self.dock.retain(|docked| *docked != id);
         self.waiting.retain(|waiting| *waiting != id);
+        self.forget_home(id);
         self.items.len() != before
     }
 
@@ -874,16 +914,65 @@ impl WidgetLayout {
             seen.push(*id);
             fine
         });
-        self.dock.len() + self.waiting.len() != before
+        let homes = self.homes.len();
+        seen.clear();
+        self.homes.retain(|home| {
+            let fine = !seen.contains(&home.id) && self.items.iter().any(|item| item.id == home.id);
+            seen.push(home.id);
+            fine
+        });
+        self.dock.len() + self.waiting.len() != before || self.homes.len() != homes
+    }
+
+    fn home(&self, id: u32) -> Option<&Home> {
+        self.homes.iter().find(|home| home.id == id)
+    }
+
+    /// `item` in its home, if it is away from it.
+    fn at_home(&self, item: &PlacedWidget) -> Option<PlacedWidget> {
+        self.home(item.id).map(|home| PlacedWidget {
+            x: home.x,
+            y: home.y,
+            ..*item
+        })
+    }
+
+    /// Forgets the homes whose widgets are in them.
+    fn drop_reached_homes(&mut self) {
+        let (items, waiting) = (&self.items, &self.waiting);
+        self.homes.retain(|home| {
+            let there = (home.id, home.x, home.y);
+            waiting.contains(&home.id)
+                || !items.iter().any(|item| (item.id, item.x, item.y) == there)
+        });
+        if self.homes.is_empty() {
+            self.fitted_to = None;
+        }
+    }
+
+    /// The user gave widget `id` another place, or took it away.
+    fn forget_home(&mut self, id: u32) {
+        self.homes.retain(|home| home.id != id);
+        for home in &mut self.homes {
+            home.over.retain(|other| *other != id);
+        }
+        if self.homes.is_empty() {
+            self.fitted_to = None;
+        }
     }
 
     /// Changes a widget's size, keeping its top-right corner where it is
-    /// (widgets start from the right) and the whole of it on screen.
+    /// (widgets start from the right) and the whole of it on screen. One
+    /// that is away from its home keeps that, by the same corner.
     pub fn resize(&mut self, id: u32, size: WidgetSize, area: (i32, i32)) -> bool {
         let Some(item) = self.items.iter_mut().find(|item| item.id == id) else {
             return false;
         };
         let right = item.x + item.size.dip().0;
+        let wider = size.dip().0 - item.size.dip().0;
+        if let Some(home) = self.homes.iter_mut().find(|home| home.id == id) {
+            home.x = (home.x - wider).max(0);
+        }
         item.size = size;
         let (x, y) = clamp(right - size.dip().0, item.y, size, area);
         item.x = x;
@@ -897,52 +986,119 @@ impl WidgetLayout {
             return false;
         };
         let mut item = self.items.remove(at);
-        (item.x, item.y) = clamp(x, y, item.size, area);
+        let place = clamp(x, y, item.size, area);
+        // Put down where it was, it wasn't given another place.
+        if place != (item.x, item.y) {
+            (item.x, item.y) = place;
+            self.forget_home(id);
+        }
         self.items.push(item);
         true
     }
 
-    /// Brings every widget back onto a work area that got smaller (a new
-    /// resolution, a larger dock). One pushed onto another by that makes
-    /// way. Returns whether any moved. One that isn't drawn keeps its place.
+    /// Finds the widgets their places on another work area (another screen,
+    /// a new resolution, a larger dock). Each starts from its home, so one
+    /// a smaller screen moved is back where the user had it on the first
+    /// with room for that. One that doesn't fit there is brought back on,
+    /// and keeps its home; one pushed onto another by that makes way.
+    /// Returns whether there is something to save. One that isn't drawn
+    /// keeps its place.
     fn fit(&mut self, netlify_client: Option<&str>, area: (i32, i32)) -> bool {
         let before = self.clone();
-        let drawn = self.shown_with(netlify_client).items;
-        let mut moved = Vec::new();
+        // The widgets that may be over another now, in the order they take
+        // their places: those that come home, those pushed in, then those
+        // that waited.
+        let (mut back, mut pushed, mut waited) = (Vec::new(), Vec::new(), Vec::new());
+        if !self.homes.is_empty() && self.fitted_to != Some(area) {
+            for item in &mut self.items {
+                if let Some(home) = self.homes.iter().find(|home| home.id == item.id) {
+                    (item.x, item.y) = (home.x, home.y);
+                    back.push(item.id);
+                }
+            }
+            (waited, self.waiting) = std::mem::take(&mut self.waiting)
+                .into_iter()
+                .partition(|id| back.contains(id));
+            back.retain(|id| !waited.contains(id));
+        }
+        let own = self.clone();
+        let drawn = own.shown_with(netlify_client).items;
         for item in &mut self.items {
             if !drawn.contains(item) {
+                back.retain(|id| *id != item.id);
+                if waited.contains(&item.id) {
+                    waited.retain(|id| *id != item.id);
+                    self.waiting.push(item.id);
+                }
                 continue;
             }
             let (width, height) = item.size.dip();
             let x = back_on(item.x, width, area.0);
             let y = back_on(item.y, height, area.1);
             if (x, y) != (item.x, item.y) {
-                moved.push(*item);
                 (item.x, item.y) = (x, y);
+                if !waited.contains(&item.id) {
+                    back.retain(|id| *id != item.id);
+                    pushed.push(item.id);
+                }
+            }
+        }
+        for id in back.iter().chain(&pushed) {
+            if own.home(*id).is_none()
+                && let Some(item) = own.items.iter().find(|item| item.id == *id)
+            {
+                let over = own.covered(*id, netlify_client);
+                self.homes.push(Home {
+                    id: *id,
+                    x: item.x,
+                    y: item.y,
+                    over: over.filter(|other| own.together(*id, *other)).collect(),
+                });
             }
         }
         // One that was held back until now makes way in `bring_back`, and
         // nothing makes way for it.
         let mut later = self.held_back.clone();
-        later.extend(moved.iter().map(|item| item.id));
-        for was in &moved {
-            if self.held_back.contains(&was.id) {
+        later.extend(back.iter().chain(&pushed).chain(&waited));
+        for id in back.into_iter().chain(pushed).chain(waited) {
+            if self.held_back.contains(&id) {
                 continue;
             }
             // Pushed together, the earlier one keeps its place.
-            later.retain(|id| *id != was.id);
-            let over: Vec<u32> = before.covered(was.id, netlify_client).collect();
-            let pushed = self
-                .covered(was.id, netlify_client)
-                .any(|other| !over.contains(&other) && !later.contains(&other));
-            if pushed && !self.make_way(was.id, &later, netlify_client, area) {
-                // It waits with the place it had before.
-                if let Some(item) = self.items.iter_mut().find(|item| item.id == was.id) {
-                    *item = *was;
-                }
+            later.retain(|other| *other != id);
+            let over = self
+                .covered(id, netlify_client)
+                .any(|other| !self.together(id, other) && !later.contains(&other));
+            if over
+                && !self.make_way(id, &later, netlify_client, area)
+                && let Some(home) = self.home(id).cloned()
+                && let Some(item) = self.items.iter_mut().find(|item| item.id == id)
+            {
+                // It waits, and says the place it had.
+                (item.x, item.y) = (home.x, home.y);
             }
         }
-        !moved.is_empty()
+        // The longest waiting stays the first.
+        self.waiting.sort_by_key(|id| {
+            let at = before.waiting.iter().position(|waited| waited == id);
+            at.unwrap_or(usize::MAX)
+        });
+        self.drop_reached_homes();
+        self.fitted_to = (!self.homes.is_empty()).then_some(area);
+        *self != before
+    }
+
+    /// Whether the user has `one` and `other` over each other: they were
+    /// so before one of them was moved from its home, or lie so now with
+    /// neither moved.
+    fn together(&self, one: u32, other: u32) -> bool {
+        match (self.home(one), self.home(other)) {
+            (None, None) => true,
+            (first, second) => {
+                first.is_some_and(|home| home.over.contains(&other))
+                    || second.is_some_and(|home| home.over.contains(&one))
+            }
+        }
     }
 
     /// The drawn widgets that `id` lies over or under.
@@ -1756,6 +1912,146 @@ mod tests {
             [(1092, 24), (1092, 24 + 164 + GAP), (1092, 500), (1092, 500)]
         );
         assert!(!layout.arrange((1280, 680)));
+    }
+
+    /// `kinds` more or less evenly over the sizes, as Kaleo puts them out.
+    fn put_out(many: usize) -> WidgetLayout {
+        let mut layout = WidgetLayout::default();
+        let sizes = [WidgetSize::M, WidgetSize::S, WidgetSize::L];
+        for size in sizes.into_iter().cycle().take(many) {
+            let added = layout.add(WidgetKind::Date, size, BIG);
+            assert!(matches!(added, Added::Placed(_)));
+        }
+        layout
+    }
+
+    /// A screen of 2560 x 1440, and a laptop's own at 150 %.
+    const BIG: (i32, i32) = (2560, 1380);
+    const LAPTOP: (i32, i32) = (1280, 660);
+
+    /// KD-213: a laptop pulled out of its dock and put back.
+    #[test]
+    fn a_smaller_screen_for_a_while_moves_nothing_for_good() {
+        for many in 1..=12 {
+            let mut layout = put_out(many);
+            let before = layout.clone();
+            // Each step after a restart, and through a size in between.
+            assert!(layout.arrange(LAPTOP), "{many}");
+            assert!(clear(&layout, None));
+            layout = saved(&layout);
+            assert!(!layout.arrange(LAPTOP), "{many}: nothing new to save");
+            layout.arrange((1920, 1032));
+            assert!(clear(&layout, None));
+            layout = saved(&layout);
+            layout.arrange(LAPTOP);
+            layout = saved(&layout);
+            assert!(layout.arrange(BIG));
+            assert_eq!(layout, before, "{many}: as it was, and nothing kept");
+            assert!(!layout.arrange(BIG));
+        }
+    }
+
+    #[test]
+    fn widgets_laid_over_each_other_come_home_so() {
+        // With room for both on the small screen, and with room for one.
+        for small in [LAPTOP, (248, 248)] {
+            let mut layout = WidgetLayout::default();
+            for (x, y) in [(2000, 900), (2040, 960), (1200, 100)] {
+                let id = layout.add(WidgetKind::Date, WidgetSize::S, BIG).id();
+                assert!(layout.move_to(id, x, y, BIG));
+            }
+            let before = layout.clone();
+            assert!(layout.arrange(small));
+            assert!(layout.arrange(BIG));
+            assert_eq!(layout, before, "{small:?}");
+        }
+    }
+
+    #[test]
+    fn one_moved_on_the_small_screen_stays_and_the_others_go_home() {
+        let mut layout = put_out(6);
+        let before = layout.clone();
+        assert!(layout.arrange(LAPTOP));
+        // Put down where it was isn't a move, only brought to the front.
+        let (still, moved) = (layout.items[1], layout.items[2]);
+        assert!(layout.move_to(still.id, still.x, still.y, LAPTOP));
+        assert!(layout.move_to(moved.id, 30, 40, LAPTOP));
+        assert!(saved(&layout).homes.iter().all(|home| home.id != moved.id));
+        assert!(layout.arrange(BIG));
+        for item in &before.items {
+            let place = if item.id == moved.id {
+                (30, 40)
+            } else {
+                (item.x, item.y)
+            };
+            assert_eq!(at(&layout, item.id), Some(place), "{}", item.id);
+        }
+        assert!(layout.homes.is_empty());
+    }
+
+    /// The user's newest place wins over an older one, and nothing lands on
+    /// what they put there.
+    #[test]
+    fn a_home_the_user_put_another_in_is_left_to_that_one() {
+        let mut layout = WidgetLayout::default();
+        let first = layout.add(WidgetKind::Date, WidgetSize::S, BIG).id();
+        let second = layout.add(WidgetKind::Date, WidgetSize::S, BIG).id();
+        assert!(layout.move_to(first, 1200, 300, BIG));
+        assert!(layout.move_to(second, 100, 100, BIG));
+        assert!(layout.arrange(LAPTOP));
+        assert!(layout.move_to(second, 1100, 300, LAPTOP));
+        assert!(layout.arrange(BIG));
+        assert_eq!(at(&layout, second), Some((1100, 300)));
+        assert_eq!(at(&layout, first), Some((1100 + 164 + GAP, 300)));
+        // With that one gone, the next change of screen brings it home.
+        assert!(layout.remove(second));
+        assert!(layout.arrange(LAPTOP));
+        assert!(layout.arrange(BIG));
+        assert_eq!(at(&layout, first), Some((1200, 300)));
+    }
+
+    #[test]
+    fn a_new_one_on_the_small_screen_keeps_nobody_from_home() {
+        let mut layout = put_out(6);
+        // One whose home is half on the small screen.
+        let half = layout.items[0].id;
+        assert!(layout.move_to(half, 1160, 24, BIG));
+        let before = layout.clone();
+        assert!(layout.arrange(LAPTOP));
+        assert!(layout.remove(layout.items[3].id));
+        let new = layout.add(WidgetKind::Cpu, WidgetSize::S, LAPTOP);
+        assert!(matches!(new, Added::Placed(_)));
+        assert!(clear(&layout, None));
+        assert!(layout.arrange(BIG));
+        for item in before
+            .items
+            .iter()
+            .filter(|item| at(&layout, item.id).is_some())
+        {
+            assert_eq!(at(&layout, item.id), Some((item.x, item.y)), "{}", item.id);
+        }
+        assert!(clear(&layout, None));
+    }
+
+    #[test]
+    fn one_resized_on_the_small_screen_goes_home_by_its_right_edge() {
+        let mut layout = WidgetLayout::default();
+        let id = layout.add(WidgetKind::Date, WidgetSize::M, BIG).id();
+        assert!(layout.arrange(LAPTOP));
+        assert!(layout.resize(id, WidgetSize::S, LAPTOP));
+        assert!(layout.arrange(BIG));
+        assert_eq!(at(&layout, id), Some((2560 - EDGE - 164, EDGE)));
+    }
+
+    #[test]
+    fn tidying_drops_the_homes_of_widgets_that_are_gone() {
+        let mut layout = put_out(3);
+        assert!(layout.arrange(LAPTOP));
+        let homes = layout.homes.len();
+        layout.items.remove(0);
+        assert!(layout.tidy());
+        assert_eq!(layout.homes.len(), homes - 1);
+        assert!(!layout.tidy());
     }
 
     #[test]

@@ -10,12 +10,12 @@ import type {
   WidgetSize,
 } from "../ipc/bindings";
 import { localesOf } from "../tray/clock";
-import { useOnline } from "./online/core";
 import type { Reading } from "./online/core";
 import { usePlace } from "./online/usePlace";
-import type { PlaceNow } from "./online/usePlace";
 import { missing, stale } from "./online/words";
 import { useMinute } from "./useMinute";
+import { useWeather } from "./useWeather";
+import type { WeatherCore } from "./useWeather";
 import type { DayRange, Place } from "./weather";
 import {
   current,
@@ -30,16 +30,6 @@ import {
 } from "./weather";
 import { dates } from "../zone/dates";
 
-/** What the Weather widget asks of the core. */
-export interface WeatherCore {
-  read: (latitude: number, longitude: number) => Promise<Reading<WeatherView>>;
-  /** Windows is back on the network. */
-  backOnline: () => Promise<unknown>;
-  search: (query: string) => Promise<CityView[]>;
-  /** The widgets window takes the keyboard, so the search field gets the typing. */
-  takeKeyboard: () => void;
-}
-
 interface WeatherWidgetProps {
   id: number;
   size: WidgetSize;
@@ -47,15 +37,6 @@ interface WeatherWidgetProps {
   core: WeatherCore;
   /** For tests and the design shots. */
   now?: number;
-}
-
-/** The forecast for the place, asked for again when MET's answer runs out. */
-export function useWeather(
-  core: Pick<WeatherCore, "read" | "backOnline">,
-  place: PlaceNow,
-): Reading<WeatherView> | null {
-  const read = useMemo(() => (place ? () => core.read(place.latitude, place.longitude) : null), [core, place]);
-  return useOnline(read, core.backOnline);
 }
 
 /** What stands in for the forecast: it is on its way, or why it isn't. */

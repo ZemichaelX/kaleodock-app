@@ -2,7 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CalendarView, WeatherHour, WeatherView } from "../ipc/bindings";
 import { WeatherWidget } from "./WeatherWidget";
-import type { WeatherCore } from "./WeatherWidget";
+import type { WeatherCore } from "./useWeather";
 import type { Reading } from "./online/core";
 import {
   NEW_YORK,
