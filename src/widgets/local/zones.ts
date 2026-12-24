@@ -1,6 +1,7 @@
 // Time zones for World clock and the widgets that name a place: everything
 // comes from the time zones the page already knows, so nothing goes online.
 import { zoneCity } from "../AnalogClock";
+import { fold } from "../../language/fold";
 import { localesOf } from "../../tray/clock";
 
 const MINUTE = 60_000;
@@ -141,8 +142,6 @@ export function allPlaces(): readonly ZonePlace[] {
   places = made.sort((a, b) => a.name.localeCompare(b.name, "en"));
   return places;
 }
-
-const fold = (text: string) => text.normalize("NFKD").replace(/\p{Mn}/gu, "").toLowerCase();
 
 /** Up to `most` cities whose name, or a word in it, starts with `query`. */
 export function searchPlaces(query: string, most: number): ZonePlace[] {
