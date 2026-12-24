@@ -535,7 +535,7 @@ function BluetoothTile({ core, frame }: TileProps) {
     onPress: () => {
       core.openSettings?.("bluetooth");
     },
-    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : radios?.bluetooth === null ? "No Bluetooth" : "Off"} />,
+    children: on && connected > 0 ? <Shown icon="bluetooth" figure={String(connected)} words="connected" /> : <Shown icon={on ? "bluetooth" : "bluetooth-off"} figure={on ? "On" : radios?.bluetooth === null ? "No Bluetooth" : "Off"} short={["None"]} />,
   });
 }
 
