@@ -149,7 +149,7 @@ describe("the Wallpapers page", () => {
     const rust = readFileSync("src-tauri/src/wallpapers/show.rs", "utf8");
     await open({ ...sampleWallpapers, asks: "spotlight" });
     const card = screen.getByRole("region", { name: "Let Scenes change your wallpaper?" });
-    const words = [...card.querySelectorAll("h2, button")].map((one) => one.textContent ?? "");
+    const words = [...card.querySelectorAll("h2, button")].map((one) => one.textContent);
     expect(words).toHaveLength(3);
     for (const said of words) expect(rust).toContain(`"${said}"`);
   });
