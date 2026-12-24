@@ -53,10 +53,21 @@ public static class InTheWay {
     public static void Start() { Clock.Restart(); }
     // Since Start: when the dock starts to leave (or come back) and when it
     // has. -1: not within `limit` ms.
+    // What the dock's region was when the last Wait saw it begin: kind
+    // (0 error, 1 empty, 2 one rectangle, 3 more) and box, and whether the
+    // shadow showed. A dock that starts to come in has a region taller than
+    // the strip; anything else is named, not taken for it.
+    public static string Seen = "";
+    static string Region() {
+        RECT box;
+        int kind = GetWindowRgnBox(Dock, out box);
+        return "region kind " + kind + " box " + box.Left + "," + box.Top + "-" + box.Right + "," + box.Bottom + ", shadow " + (ShadowShown() ? "shown" : "hidden");
+    }
     public static double[] Wait(bool leaves, int limit) {
         double began = -1;
+        Seen = "";
         while (Clock.ElapsedMilliseconds < limit) {
-            if (began < 0 && (leaves ? !ShadowShown() : !Strip())) began = Clock.Elapsed.TotalMilliseconds;
+            if (began < 0 && (leaves ? !ShadowShown() : !Strip())) { began = Clock.Elapsed.TotalMilliseconds; Seen = Region(); }
             if (began >= 0 && (leaves ? Strip() : ShadowShown())) return new[] { began, Clock.Elapsed.TotalMilliseconds };
             Thread.Sleep(1);
         }
@@ -157,7 +168,8 @@ function Cover-Dock {
 }
 
 function Assert-Between([double]$Ms, [double]$From, [double]$To, [string]$What) {
-    if ($Ms -lt $From -or $Ms -gt $To) { throw "$What after $([math]::Round($Ms)) ms, not $From to $To" }
+    $seen = [KaleoCi.InTheWay]::Seen
+    if ($Ms -lt $From -or $Ms -gt $To) { throw "$What after $([math]::Round($Ms)) ms, not $From to $To$(if ($seen) { " ($seen then)" })" }
 }
 
 function Assert-Gone([double[]]$Times, [string]$What) {
