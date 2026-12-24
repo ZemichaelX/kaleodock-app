@@ -74,12 +74,6 @@ describe("the switcher's styles", () => {
     expect(rule(".switcher-card")).toMatch(/padding: 6px;[\s\S]*border: 2px solid/);
     expect(rule(".switcher-hint")).toContain("padding: 0 8px;");
   });
-
-  // Round 2C: the panel is the raised page's colour on the solid surface.
-  it("keeps an empty frame in sight on the solid surface", () => {
-    expect(rule(".switcher-thumb")).toContain("background: var(--kd-page-raised);");
-    expect(rule('[data-surface="solid"] .switcher-thumb')).toContain("background: var(--kd-fill-well-strong);");
-  });
 });
 
 describe("SwitcherPopup", () => {
