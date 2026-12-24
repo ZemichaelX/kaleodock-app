@@ -38,7 +38,11 @@ on:
         type: boolean
         default: false
       windows10:
-        description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id"
+        description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id, or facts for the first job alone"
+        type: string
+        default: ""
+      windows10_parts:
+        description: "With windows10: only these parts, by name with commas between (smoke, safety, safety-translucenttb, first-start, apps, tray, corners, island-pointer, quiet, design). Empty for all"
         type: string
         default: ""
       build_only:
@@ -49,8 +53,9 @@ on:
 concurrency:
   # A long-memory run has a queue of its own: landings on `next` neither
   # cancel it nor wait behind it.
-  # So has a run on Windows 10's kind of shell.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && '-windows10' || '' }}
+  # So has a run on Windows 10's kind of shell, and its facts-only run
+  # another, so that asking for the facts never cancels a run under way.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -1687,8 +1692,34 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows10 != '' }}
     runs-on: windows-2022
     timeout-minutes: 15
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       - uses: actions/checkout@v4
+      - name: Which parts run
+        id: parts
+        shell: pwsh
+        env:
+          ASKED: ${{ inputs.windows10_parts }}
+        run: |
+          $all = @(
+            @{ part = 'smoke'; minutes = 30; asked = '' },
+            @{ part = 'safety'; minutes = 60; asked = 'safety-asked-stalls.txt' },
+            @{ part = 'safety-translucenttb'; minutes = 60; asked = 'safety-asked-stalls.txt' },
+            @{ part = 'first-start'; minutes = 30; asked = '' },
+            @{ part = 'apps'; minutes = 45; asked = '' },
+            @{ part = 'tray'; minutes = 30; asked = '' },
+            @{ part = 'corners'; minutes = 45; asked = '' },
+            @{ part = 'island-pointer'; minutes = 90; asked = 'windows10/island-pointer/asked-stalls.txt' },
+            @{ part = 'quiet'; minutes = 60; asked = '' },
+            @{ part = 'design'; minutes = 120; asked = '' }
+          )
+          $wanted = @("$env:ASKED" -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+          $unknown = @($wanted | Where-Object { $_ -notin $all.part })
+          if ($unknown.Count) { throw "no such part: $($unknown -join ', ')" }
+          $parts = @(if ($wanted.Count) { $all | Where-Object { $_.part -in $wanted } } else { $all })
+          Write-Host "parts: $(($parts.part) -join ', ')"
+          "parts=$(ConvertTo-Json -Compress -InputObject $parts)" | Out-File -Append $env:GITHUB_OUTPUT
       - name: Which Windows this is
         shell: pwsh
         run: |
@@ -1712,10 +1743,58 @@ jobs:
       - name: The C# the scripts load compiles, with this runner's PowerShell
         shell: pwsh
         run: ./scripts/ci/compile.ps1
+      - name: What this shell has where the app looks for Windows 11's
+        shell: pwsh
+        run: ./scripts/ci/windows10-facts.ps1 -OutDir "$env:RUNNER_TEMP/windows10/facts"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows10-facts
+          path: ${{ runner.temp }}/windows10/facts/
+
+  windows11-tray-facts:
+    # With windows10=facts: does Explorer's own tray interface answer on
+    # Windows 11's shell too? Then both Windows can take an icon's picture,
+    # its program and word of its app's end from one place.
+    name: Windows 11's shell, Explorer's tray interface (facts)
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.windows10 == 'facts' }}
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: What Explorer's tray interface says here
+        shell: pwsh
+        run: |
+          . ./scripts/ci/Kaleo.ps1
+          $out = "$env:RUNNER_TEMP/windows11-facts"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
+          Write-Host "this is $($v.ProductName), build $($v.CurrentBuildNumber).$($v.UBR)"
+          $pwsh = (Get-Process -Id $PID).Path
+          foreach ($case in @(@{ Tip = 'Kaleo test icon for the facts'; Kill = $false }, @{ Tip = 'Kaleo test icon that is left behind'; Kill = $true })) {
+            $log = Join-Path $out "app-$($case.Kill).log"
+            $app = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -STA -File `"$PWD/scripts/ci/tray-test-app.ps1`" -Log `"$log`" -Tip `"$($case.Tip)`""
+            Wait-Until -TimeoutMs 30000 -What 'the test app added its icon' -Condition { (Test-Path $log) -and ((Get-Content $log) -contains 'ready') } | Out-Null
+            Start-Sleep -Seconds 3
+            if ($case.Kill) {
+              Stop-Process -Id $app.Id -Force
+              Start-Sleep -Seconds 2
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/ci/windows10-tray-notify.ps1 -Tip $case.Tip -ListenMs 1500 2>&1 | ForEach-Object { Write-Host "$_" }
+            } else {
+              & powershell.exe -NoProfile -ExecutionPolicy Bypass -File ./scripts/ci/windows10-tray-notify.ps1 -Tip $case.Tip -Log $log -ListenMs 9000 2>&1 | ForEach-Object { Write-Host "$_" }
+              Set-Content "$log.stop" 'stop'
+              Start-Sleep -Seconds 1
+              if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+            }
+            if ($LASTEXITCODE) { Write-Host ("the script ended with 0x{0:X8}" -f $LASTEXITCODE) }
+          }
+          exit 0
 
   windows10:
     name: Windows 10 kind of shell, ${{ matrix.part }}
     needs: windows10-image
+    # "facts" asks for the first job alone.
+    if: ${{ inputs.windows10 != 'facts' }}
     runs-on: windows-2022
     timeout-minutes: ${{ matrix.minutes }}
     permissions:
@@ -1728,17 +1807,9 @@ jobs:
       # Windows runners are shared with the landings.
       max-parallel: 6
       matrix:
-        include:
-          - { part: smoke, minutes: 30, asked: "" }
-          - { part: safety, minutes: 60, asked: "safety-asked-stalls.txt" }
-          - { part: safety-translucenttb, minutes: 60, asked: "safety-asked-stalls.txt" }
-          - { part: first-start, minutes: 30, asked: "" }
-          - { part: apps, minutes: 45, asked: "" }
-          - { part: tray, minutes: 30, asked: "" }
-          - { part: corners, minutes: 45, asked: "" }
-          - { part: island-pointer, minutes: 90, asked: "windows10/island-pointer/asked-stalls.txt" }
-          - { part: quiet, minutes: 60, asked: "" }
-          - { part: design, minutes: 120, asked: "" }
+        # Every part, or those named in windows10_parts (the first job
+        # makes the list).
+        include: ${{ fromJSON(needs.windows10-image.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
