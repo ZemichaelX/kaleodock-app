@@ -517,5 +517,92 @@ try {
     Write-Shots
 }
 
+# A click on a tray tile in the dock's first second. The popups' window
+# comes about a second after the dock, and a click before then used to do
+# nothing: a tile looked dead. The last such click is kept and opens its
+# panel once the popups' page has loaded, only while the pointer is still
+# on the dock. Each case starts the dock and clicks the network tile as
+# soon as it is there. Whether that click was early is read from the log
+# ("panels: not ready yet"); where the runner was so slow that the panels
+# were ready first, the case says so and judges nothing.
+function Send-EarlyClick([long]$Since, [bool]$Leave) {
+    Wait-Until -TimeoutMs 15000 -What 'the network tile' -Condition {
+        $hwnd = Get-DockHwnd
+        if ($hwnd -eq [IntPtr]::Zero) { return $false }
+        $buttons = $Uia::FromHandle($hwnd).FindAll($Tree::Descendants,
+            (New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)))
+        $script:networkTile = @($buttons | Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' }) | Select-Object -First 1
+        $null -ne $script:networkTile
+    } | Out-Null
+    Send-Press (Get-Centre $script:networkTile)
+    Send-Release
+    if ($Leave) {
+        # Off the dock at once, to the middle of the screen, before the
+        # popups' page can have loaded.
+        $x = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)
+        $y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2)
+        Send-PointerTo $x $y
+        Move-Pointer $x $y
+    }
+    # The click reaches the dock a moment after it is sent.
+    Start-Sleep -Milliseconds 300
+    return ((Read-LogSince $Since) -match 'panels: not ready yet')
+}
+
+foreach ($case in @(
+        @{ Name = 'a click on a tile before the panels are ready opens its panel once they are'; Leave = $false }
+        @{ Name = 'a click before the panels are ready opens nothing once the pointer has left the dock'; Leave = $true }
+    )) {
+    Write-Host "##[group]$($case.Name)"
+    $earlyRun = $null
+    try {
+        $since = Get-LogLength
+        $env:KALEO_LOG = 'debug'
+        $earlyRun = Start-Dock $dock
+        $null = $earlyRun.Process.Handle
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        $wasEarly = Send-EarlyClick $since $case.Leave
+        if (-not $wasEarly) {
+            Write-Host "  NOT JUDGED: the panels were ready before the click reached the dock"
+        } elseif ($case.Leave) {
+            Wait-Until -TimeoutMs 15000 -What 'panels ready' -Condition { (Read-LogSince $since) -match 'panels ready' } | Out-Null
+            Start-Sleep -Seconds 3
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready is dropped') 'the kept click is dropped: the pointer left the dock'
+            Assert (-not (Test-PanelShown)) 'no panel opens behind the pointer''s back'
+            Assert ($log -notmatch 'panels: opened') 'the log has no panel opened'
+        } else {
+            # The pointer stays on the tile, as after a real click.
+            Wait-Until -TimeoutMs 15000 -What 'the Control Center, from the click before the panels were ready' -Condition { Test-PanelShown } | Out-Null
+            $log = Read-LogSince $since
+            Assert ($log -match 'the click from before they were ready opens it') 'the kept click opened the Control Center'
+            Assert ($log -notmatch 'did not draw the panel in time') 'the panel was drawn before it showed'
+            $shot = Get-WindowRect (Get-PanelHwnd)
+            Save-Region $shot.Left $shot.Top $shot.Right $shot.Bottom 'early-click-control-center'
+        }
+    } catch {
+        Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"
+        (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'panels' } | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        $script:failures++
+    } finally {
+        [void][KaleoCi.Native]::SetCursorPos(0, 0)
+        if ($earlyRun) {
+            try { Stop-Dock $dock $earlyRun.Process } catch { Write-Host "##[error]FAIL $($case.Name): $($_.Exception.Message)"; $script:failures++ }
+            Start-Sleep -Seconds 2
+            Assert (Test-TaskbarVisible) 'taskbar is back after quitting'
+        }
+        Write-Host '##[endgroup]'
+    }
+}
+# The one picture these cases take, into the log as the others are.
+Get-ChildItem $OutDir -Filter 'early-click-*.png' | ForEach-Object {
+    $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($_.FullName))
+    $size = 12000
+    $count = [Math]::Ceiling($data.Length / $size)
+    for ($i = 0; $i -lt $count; $i++) {
+        Write-Host "KALEO_SHOT $($_.BaseName) $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+    }
+}
+
 if ($script:failures -gt 0) { throw "$script:failures tray icon check(s) failed" }
 Write-Host 'All tray icon checks passed.'
