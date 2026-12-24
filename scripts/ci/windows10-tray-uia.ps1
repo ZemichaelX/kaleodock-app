@@ -114,10 +114,12 @@ public static class TrayUia {
             IUIAutomationElement e = all.GetElement(i);
             tagRECT r = e.CurrentBoundingRectangle;
             bool invoke = e.GetCurrentPattern(10000) != null;   // UIA_InvokePatternId
-            bool legacy = e.GetCurrentPattern(10018) != null;   // UIA_LegacyIAccessiblePatternId
+            object old = e.GetCurrentPattern(10018);            // UIA_LegacyIAccessiblePatternId
+            bool legacy = old != null;
+            string child = legacy ? ", child id " + ((IUIAutomationLegacyIAccessiblePattern)old).CurrentChildId : "";
             lines.Add("  - " + Type(e.CurrentControlType) + " '" + e.CurrentName + "' id '" + e.CurrentAutomationId + "' class '" + e.CurrentClassName
                 + "' framework '" + e.CurrentFrameworkId + "' at " + r.left + "," + r.top + " " + (r.right - r.left) + "x" + (r.bottom - r.top)
-                + (invoke ? ", invoke" : "") + (legacy ? ", legacy" : "") + (e.CurrentIsOffscreen != 0 ? ", off screen" : ""));
+                + (invoke ? ", invoke" : "") + (legacy ? ", legacy" : "") + child + (e.CurrentIsOffscreen != 0 ? ", off screen" : ""));
         }
         return lines.ToArray();
     }
