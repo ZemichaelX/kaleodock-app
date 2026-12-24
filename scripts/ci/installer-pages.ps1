@@ -6,7 +6,8 @@
 # (it skips the warm-up then). Checks each page says and does what it should, that the side
 # and header images are shown pixel for pixel (never stretched), and takes a
 # screenshot of each page. Screenshots go to $OutDir and into the log as
-# KALEO_SHOT lines (base64 PNG in chunks). KALEO_IMAGE_SIZE lines give the
+# KALEO_SHOT lines (base64 PNG in chunks). Before the walks, on the fresh
+# machine, it times a whole install up to the dock (KALEO_INSTALL_TO_DOCK). KALEO_IMAGE_SIZE lines give the
 # image control sizes for src-tauri/nsis/images/sizes.json.
 param(
     [Parameter(Mandatory)] [string]$Installer,
@@ -407,6 +408,46 @@ function Test-UninstallerPages {
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
+# The site says an install takes about 30 seconds. This is that time on this
+# runner: from the installer's start to the dock on the screen, with nobody
+# to click, on a machine Kaleo Dock was never on. Said, never judged: a
+# runner's disk says little of a PC's, so it is never a red line. Then the
+# copy and its files go, so the first walk is still a fresh install.
+function Show-InstallTime {
+    try {
+        $offset = Get-LogLength
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
+        $null = $setup.Handle
+        $setupMs = $null
+        $dockMs = $null
+        while ($null -eq $dockMs -and $sw.ElapsedMilliseconds -lt 180000) {
+            if ($null -eq $setupMs -and $setup.HasExited) { $setupMs = $sw.ElapsedMilliseconds }
+            if ((Read-LogSince $offset) -match 'dock_visible_ms=(\d+)') { $dockMs = $sw.ElapsedMilliseconds; $startMs = [int]$Matches[1] }
+            Start-Sleep -Milliseconds 50
+        }
+        if ($null -eq $dockMs) { throw 'no dock after 3 minutes' }
+        $line = 'Installed silently in {0:N1} s, from the installer''s start to the dock on the screen ({1:N1} s of it the dock''s own start). The site says about 30 seconds.' -f ($dockMs / 1000), ($startMs / 1000)
+        Write-Host $line
+        Write-Host "KALEO_INSTALL_TO_DOCK $([pscustomobject]@{ TotalMs = $dockMs; SetupEndedMs = $setupMs; DockStartMs = $startMs } | ConvertTo-Json -Compress)"
+        if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
+    } catch {
+        Write-Host "The install time could not be read: $($_.Exception.Message)"
+    } finally {
+        try {
+            if (-not $setup.WaitForExit(60000)) { Write-Host 'the timed installer had not ended after another minute' }
+            Stop-LeftDocks
+            $dock = Find-InstalledDock
+            Start-Process -FilePath (Join-Path (Split-Path $dock) 'uninstall.exe') -ArgumentList '/S' -Wait
+            Wait-Until -TimeoutMs 60000 -What 'the timed copy to be gone' -Condition { -not (Test-Path $dock) } | Out-Null
+            Wait-Until -What 'the taskbar after the timed install' -Condition { Test-TaskbarVisible } | Out-Null
+            Get-ChildItem $script:DataDir -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+        } catch {
+            Write-Host "Clearing up after the timed install: $($_.Exception.Message)"
+        }
+    }
+}
+
 # Every scale we make images for. The first walk is a fresh install, every
 # later one runs over the installed copy: still Welcome, Installing, Finish,
 # with no reinstall question. Windows offers a scale only when the screen
@@ -422,6 +463,8 @@ function Get-DisplayModes {
     }
     return $modes | Sort-Object Width, Height -Unique
 }
+Write-Host '== A silent install, timed'
+Show-InstallTime
 $modes = Get-DisplayModes
 Write-Host "Display modes: $(($modes | ForEach-Object { "$($_.Width)x$($_.Height)" }) -join ', ')"
 $scales = (Get-Content (Join-Path $images 'sizes.json') -Raw | ConvertFrom-Json).scales.PSObject.Properties.Name |
