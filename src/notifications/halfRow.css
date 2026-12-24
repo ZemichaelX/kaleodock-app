@@ -1,0 +1,26 @@
+/* A list in the dock's panel with more rows than fit (KD-115): it gives
+   way to the panel's height limit and scrolls inside, with the bar of the
+   More apps list (src/menu/Menu.css): 3 px, radius 2, the tertiary ink,
+   no track. Where it is cut, half of the next row shows (halfRow.ts). */
+.half-row-list {
+  /* Its height is the box that clips, padding and all: the cut is measured
+     from its top edge. */
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.half-row-list::-webkit-scrollbar {
+  width: 3px;
+}
+
+.half-row-list::-webkit-scrollbar-track {
+  background: none;
+}
+
+.half-row-list::-webkit-scrollbar-thumb {
+  border-radius: 2px;
+  background: var(--kd-ink-tertiary);
+}
