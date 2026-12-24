@@ -487,6 +487,7 @@ export const tauriSolid: SolidSource = {
 /** The PC's clock and its time zone, for every page. */
 export const tauriZone: ZoneSource = {
   onTimeSet: (listener) => events.timeSet.listen(listener),
+  isRight: (seen, putRight) => commands.pageZone(seen, putRight),
 };
 
 /** The user's glass, for every page. */

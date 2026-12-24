@@ -26,6 +26,8 @@ pub mod mixer;
 pub mod nearby;
 pub mod network;
 pub mod oneshot;
+#[cfg(windows)]
+pub mod page_zone;
 #[cfg_attr(not(windows), allow(dead_code))]
 pub mod pages;
 pub mod played;
