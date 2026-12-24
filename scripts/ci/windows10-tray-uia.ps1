@@ -41,6 +41,13 @@ public static class TrayWin {
         IntPtr at = (x < 0) ? (IntPtr)(-1) : (IntPtr)((y << 16) | (x & 0xFFFF));
         return PostMessageW(hwnd, 0x7B, hwnd, at);
     }
+    // Makes button `index` the toolbar's hot one (TB_SETHOTITEM), which is
+    // the one a menu asked for by the keyboard is for; says which was hot.
+    public static int Hot(IntPtr toolbar, int index) { return (int)SendMessageW(toolbar, 0x448, (IntPtr)index, IntPtr.Zero); }
+    // A key's down and up in the window's queue.
+    public static bool Key(IntPtr hwnd, int key) {
+        return PostMessageW(hwnd, 0x100, (IntPtr)key, (IntPtr)1) && PostMessageW(hwnd, 0x101, (IntPtr)key, (IntPtr)unchecked((int)0xC0000001));
+    }
     // A point on the screen, from the window's own corner.
     public static int[] FromCorner(IntPtr hwnd, int x, int y) { RECT window; GetWindowRect(hwnd, out window); return new int[] { x - window.Left, y - window.Top }; }
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
@@ -131,6 +138,12 @@ public static class TrayUia {
         if (asked == null) return "there, with no such call";
         asked.ShowContextMenu();
         return "there, and asked";
+    }
+    // Where the element called `name` is among the window's buttons, or -1.
+    public static int Index(IntPtr hwnd, string name) {
+        IUIAutomationElementArray all = uia.ElementFromHandle(hwnd).FindAll(TreeScope.TreeScope_Descendants, uia.CreatePropertyCondition(30003, 50000));
+        for (int i = 0; i < all.Length; i++) if (all.GetElement(i).CurrentName == name) return i;
+        return -1;
     }
     // The middle of the element called `name`, on the screen; null if it
     // isn't there.
@@ -255,6 +268,18 @@ try {
             Start-Sleep -Seconds 2
             Write-Output "- hidden, WM_CONTEXTMENU to $($bar.Name) for $($point[0]),$($point[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
         }
+        $index = [KaleoCi.TrayUia]::Index($bar.Hwnd, $Tip)
+        foreach ($way in 'menu message', 'menu key', 'space key') {
+            $before = (Get-Heard).Count
+            $was = [KaleoCi.TrayWin]::Hot($bar.Hwnd, $index)
+            $sent = switch ($way) {
+                'menu message' { [KaleoCi.TrayWin]::Context($bar.Hwnd, -1, -1) }
+                'menu key' { [KaleoCi.TrayWin]::Key($bar.Hwnd, 0x5D) }      # VK_APPS
+                'space key' { [KaleoCi.TrayWin]::Key($bar.Hwnd, 0x20) }     # VK_SPACE
+            }
+            Start-Sleep -Seconds 2
+            Write-Output "- hidden, button $index made hot in $($bar.Name) (hot before: $was), then the $way (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+        }
         $before = (Get-Heard).Count
         $sent = [KaleoCi.TrayWin]::Press($bar.Hwnd, 0x204, 0x205, $at[0], $at[1])
         Start-Sleep -Seconds 2
@@ -276,6 +301,18 @@ foreach ($bar in $bars) {
     $middle = [KaleoCi.TrayUia]::Middle($bar.Hwnd, $Tip)
     if ($null -eq $middle) { continue }
     $at = [KaleoCi.TrayWin]::FromCorner($bar.Hwnd, $middle[0], $middle[1])
+    $index = [KaleoCi.TrayUia]::Index($bar.Hwnd, $Tip)
+    foreach ($way in 'menu message', 'menu key') {
+        $before = (Get-Heard).Count
+        $was = [KaleoCi.TrayWin]::Hot($bar.Hwnd, $index)
+        $sent = if ($way -eq 'menu message') { [KaleoCi.TrayWin]::Context($bar.Hwnd, -1, -1) } else { [KaleoCi.TrayWin]::Key($bar.Hwnd, 0x5D) }
+        Start-Sleep -Seconds 2
+        Write-Output "- shown, button $index made hot in $($bar.Name) (hot before: $was), then the $way (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
+    }
+    $before = (Get-Heard).Count
+    $sent = [KaleoCi.TrayWin]::Context($bar.Hwnd, $middle[0], $middle[1])
+    Start-Sleep -Seconds 2
+    Write-Output "- shown, WM_CONTEXTMENU to $($bar.Name) for $($middle[0]),$($middle[1]) (sent: $sent): the test app heard $(((Get-Heard) | Select-Object -Skip $before) -join ', ')"
     $before = (Get-Heard).Count
     try { $asked = [KaleoCi.TrayUia]::Menu($bar.Hwnd, $Tip) } catch { $asked = "failed: $($_.Exception.Message)" }
     Start-Sleep -Seconds 2
