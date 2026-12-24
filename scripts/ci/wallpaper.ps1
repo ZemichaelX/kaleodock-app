@@ -2,8 +2,9 @@
 # (crates/core/src/wallpapers/test): the real keys switch the Scenes, each
 # shows its own picture, and the user's own is back at Alt+0 and after every
 # way out: quit, End task, a crash, a start that hangs, both processes
-# killed and the next start, and uninstall; also with a slideshow. Windows
-# itself says what is up (IDesktopWallpaper). The taskbar never waits for
+# killed and the next start, and uninstall; also with a slideshow, and with
+# one while a second screen is away (made up, in the journal). Windows itself
+# says what is up (IDesktopWallpaper). The taskbar never waits for
 # it. Exits non-zero on any failure.
 #
 # The installer of this public repository has no wallpapers, and first shows
@@ -225,6 +226,58 @@ foreach ($slideshow in $false, $true) {
         Assert-Mine $back
         Assert (Get-TaskbarSeen) 'the taskbar should be on screen'
     }
+}
+
+# This PC has one screen. In a Scene, writes a second one into the journal
+# that had a picture of its own and isn't connected, as after unplugging it.
+$Journals = 'wallpaper-journal.json', 'wallpaper-before.json' | ForEach-Object { Join-Path $script:DataDir "wallpapers\$_" }
+function Add-AwayScreen {
+    foreach ($file in $Journals) {
+        $journal = Get-Content $file -Raw | ConvertFrom-Json
+        $journal.before.screens = @($journal.before.screens) + [pscustomobject]@{ id = '\\?\DISPLAY#KALEO#away'; file = $Other }
+        Set-Content -Path $file -Value ($journal | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    }
+}
+# It never comes back, and the cases after this one have no second screen.
+function Remove-AwayScreen {
+    Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
+    Wait-Until -TimeoutMs 20000 -What 'the watchdog done' -Condition { @(Get-WatchdogProcesses).Count -eq 0 } | Out-Null
+    Remove-Item $Journals -Force -ErrorAction SilentlyContinue
+}
+
+Record 'A slideshow with a second screen away: it runs again after each of two Scenes' {
+    try {
+        $run = Start-InScene 'chill' -Slideshow
+        Add-AwayScreen
+        Send-SceneKey 0
+        Wait-Up "slides $Slides" | Out-Null
+        Start-Sleep -Seconds 1
+        Assert (Get-Owed) 'the journal should still know the screen that is away'
+        Send-SceneKey $Numbers.code
+        Wait-Up 'code' | Out-Null
+        Send-SceneKey 0
+        Wait-Up "slides $Slides" | Out-Null
+        Send-SceneKey $Numbers.game
+        Wait-Up 'game' | Out-Null
+        Stop-Process -Id $run.Process.Id -Force
+        Wait-Up "slides $Slides" 20000 | Out-Null
+    } finally { Remove-AwayScreen }
+}
+
+Record 'A slideshow the user turns on in a Scene stays, with a second screen away' {
+    try {
+        $run = Start-InScene 'chill'
+        Add-AwayScreen
+        [KaleoCi.Walls]::SetSlides($Slides)
+        Wait-Up "slides $Slides" | Out-Null
+        Send-SceneKey 0
+        Wait-Until -TimeoutMs 10000 -What 'the Desktop saved' -Condition { $null -eq (Read-Settings).scenes.on } | Out-Null
+        Start-Sleep -Seconds 3
+        Assert ((Get-Up) -eq "slides $Slides") "the slideshow should stay, there is $(Get-Up)"
+        Stop-Dock $script:Dock $run.Process
+        Start-Sleep -Seconds 3
+        Assert ((Get-Up) -eq "slides $Slides") "the slideshow should stay after the end, there is $(Get-Up)"
+    } finally { Remove-AwayScreen }
 }
 
 Record 'End task in the middle of a switch: the user''s own picture is back' {
