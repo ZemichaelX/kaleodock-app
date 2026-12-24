@@ -87,6 +87,16 @@ function literal(v, value, where) {
 
 const declarations = (c, mode) => new Map(c.variables.map((v) => [v.cssVar, css(c, v, mode)]));
 
+// The one value that isn't Figma's: accent/mark and accent/on-mark in the
+// light tone (design/app-tokens.json says why).
+const { marksOnLight } = app;
+const markOnLight = "--kd-accent-mark-on-light";
+const scene = (mode) =>
+  new Map([
+    ...declarations(SCENE, mode),
+    [markOnLight, colour(marksOnLight.mark[mode.toLowerCase()], `marksOnLight ${mode}`)],
+  ]);
+
 // Effects that the app draws in CSS: the glass drop shadow, with its colour
 // bound to the Tone variable, so it is declared per tone.
 function dropShadow(styleName) {
@@ -149,14 +159,21 @@ for (const [k, v] of Object.entries(motion.easing)) appVars.set(`--kd-ease-${keb
 
 const figmaNames = new Set([...type.keys(), ...effects.keys()]);
 for (const c of figma.collections) for (const v of c.variables) figmaNames.add(v.cssVar);
-const twice = [...appVars.keys()].filter((name) => figmaNames.has(name));
+const twice = [...appVars.keys(), markOnLight].filter((name) => figmaNames.has(name));
 if (twice.length) throw new Error(`in both design/tokens.json and design/app-tokens.json: ${twice.join(", ")}`);
 
 // --- tokens.css --------------------------------------------------------------
 
 const block = (selector, map) => `${selector} {\n${[...map].map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}\n`;
 const modeKey = (mode) => mode.toLowerCase().replace(/[^a-z0-9]+/g, "-");
-const tone = (mode) => new Map([...declarations(TONE, mode), ...effects]);
+const tone = (mode) => {
+  const all = new Map([...declarations(TONE, mode), ...effects]);
+  if (mode === "Light") {
+    all.set("--kd-accent-mark", `var(${markOnLight})`);
+    all.set("--kd-accent-on-mark", colour(marksOnLight.on, "marksOnLight on"));
+  }
+  return all;
+};
 
 // A var() in a custom property is resolved on the element that declares it.
 // Surface and Context alias Tone variables, so they are declared again on
@@ -174,12 +191,12 @@ const parts = [
   `/* ${banner} */`,
   block(":root", new Map([...declarations(PRIMITIVES, "Value"), ...declarations(SPACE, "100%"), ...type, ...appVars])),
   // Defaults: no Scene (Desktop), Light (Dark if Windows says so), Glass, App.
-  block(":root", declarations(SCENE, sceneDefault)),
+  block(":root", scene(sceneDefault)),
   block(":root", tone("Light")),
   `@media (prefers-color-scheme: dark) {\n${block(":root", tone("Dark")).replace(/^/gm, "  ").trimEnd()}\n}\n`,
   block(scoped(SURFACE, ":root"), declarations(SURFACE, "Glass")),
   block(scoped(CONTEXT, ":root"), declarations(CONTEXT, "App")),
-  ...SCENE.modes.map((m) => block(`[data-scene="${modeKey(m)}"]`, declarations(SCENE, m))),
+  ...SCENE.modes.map((m) => block(`[data-scene="${modeKey(m)}"]`, scene(m))),
   ...TONE.modes.map((m) => block(`[data-tone="${modeKey(m)}"]`, tone(m))),
   ...SURFACE.modes.map((m) => block(scoped(SURFACE, `[data-surface="${modeKey(m)}"]`), declarations(SURFACE, m))),
   ...CONTEXT.modes.map((m) => block(scoped(CONTEXT, `[data-context="${modeKey(m)}"]`), declarations(CONTEXT, m))),
