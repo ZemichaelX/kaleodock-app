@@ -18,6 +18,7 @@ import {
   ChoiceRow,
   EdgeRow,
   PageHead,
+  Private,
   Row,
   Rows,
   ToggleRow,
@@ -244,15 +245,6 @@ export function KeyboardPage({ core, view }: PageProps) {
 function daysLeft(left: number): string {
   if (left === 0) return "Last day";
   return `${String(left)} ${left === 1 ? "day" : "days"} left`;
-}
-
-function Private({ children }: { children: string }) {
-  return (
-    <p className="kd-set-private">
-      <Icon name="lock" size={16} />
-      <span>{children}</span>
-    </p>
-  );
 }
 
 function Trial({

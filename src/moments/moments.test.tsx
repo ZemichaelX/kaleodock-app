@@ -1,25 +1,21 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { clockWords } from "../settings/time";
 import { MomentsPage } from "./MomentsPage";
 import {
-  clockOf,
-  clockWords,
   DEFAULT_SWITCHES,
-  minutesOf,
   SmartMoments,
 } from "./SmartMoments";
 
-describe("the Smart moments card", () => {
+describe("the Smart moments rows", () => {
   it("starts with every switch off", () => {
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />,
     );
     const switches = screen.getAllByRole("switch");
-    expect(switches.map((each) => each.getAttribute("aria-label"))).toEqual([
-      "Focus when a meeting starts",
-      "Pause music when a call starts",
-      "Quiet hours",
-    ]);
+    expect(switches).toEqual(
+      ["Focus when a meeting starts", "Pause music when a call starts", "Quiet hours"].map((name) => screen.getByRole("switch", { name })),
+    );
     expect(
       switches.every((each) => each.getAttribute("aria-checked") === "false"),
     ).toBe(true);
@@ -70,7 +66,7 @@ describe("the Smart moments card", () => {
     const { rerender } = render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />,
     );
-    expect(screen.getByText("From your calendar")).toBeTruthy();
+    expect(screen.getByText(/Reads the calendar of your Next event widget\./)).toBeTruthy();
     rerender(
       <SmartMoments
         value={DEFAULT_SWITCHES}
@@ -79,7 +75,7 @@ describe("the Smart moments card", () => {
       />,
     );
     expect(
-      screen.getByText("Needs a calendar: add one in the Next event widget"),
+      screen.getByText(/Needs a calendar: add one in the Next event widget\./),
     ).toBeTruthy();
   });
 
@@ -94,26 +90,19 @@ describe("the Smart moments card", () => {
       );
     const { rerender } = render(<SmartMoments value={DEFAULT_SWITCHES} calendar={false} onChange={vi.fn()} />);
     expect(said()[0]).toBe(
-      "Turns on Do not disturb for the length of the event, then turns it off. | Needs a calendar: add one in the Next event widget",
+      "Turns on Do not disturb for the length of the event, then turns it off. Needs a calendar: add one in the Next event widget.",
     );
     expect(said()[1]).toContain("Pauses the player in the Island");
     expect(said()[2]?.length).toBeGreaterThan(20);
     rerender(<SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />);
-    expect(said()[0]).toContain("| From your calendar");
+    expect(said()[0]).toContain("Reads the calendar of your Next event widget.");
   });
 
-  // KD-186: opening the times and Done each took away the focused button.
-  it("the keyboard goes to the first time when they open, and back on Done", () => {
-    render(<SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />);
-    expect(document.activeElement).toBe(document.body);
-    const hours = screen.getByRole("button", { name: /^Quiet hours, / });
-    hours.focus();
-    fireEvent.click(hours);
-    expect(document.activeElement).toBe(screen.getByLabelText("Quiet hours start"));
-    const done = screen.getByRole("button", { name: "Done" });
-    done.focus();
-    fireEvent.click(done);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^Quiet hours, / }));
+  // KD-234: a card inside a card, 520 px of the page's 680.
+  it("is built of the rows every page of Settings has", () => {
+    const { container } = render(<SmartMoments value={DEFAULT_SWITCHES} calendar onChange={vi.fn()} />);
+    expect(container.querySelectorAll(".kd-set-rows > .kd-set-row")).toHaveLength(6);
+    expect([...container.children].map((one) => one.className)).toEqual(["kd-set-rows", "kd-set-private"]);
   });
 
   it("the two that are not built yet say so and have no switch", () => {
@@ -132,11 +121,6 @@ describe("the Smart moments card", () => {
     const onChange = vi.fn();
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
-    );
-    fireEvent.click(
-      screen.getByRole("button", {
-        name: "Quiet hours, 22:00 to 07:00. Change",
-      }),
     );
     const start = screen.getByLabelText("Quiet hours start");
     fireEvent.change(start, { target: { value: "23:30" } });
@@ -157,8 +141,6 @@ describe("the Smart moments card", () => {
     fireEvent.change(end, { target: { value: "" } });
     fireEvent.blur(end);
     expect(onChange).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Done" }));
-    expect(screen.getByRole("button", { name: /^Quiet hours, / })).toBeTruthy();
   });
 
   it("a time is not kept at every key: typing 11 PM passes through 1 PM (KD-107)", () => {
@@ -166,11 +148,9 @@ describe("the Smart moments card", () => {
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Quiet hours, / }));
     const start = screen.getByLabelText("Quiet hours start");
-    // The field's value as the keys come: 1, then 11, then PM.
-    fireEvent.change(start, { target: { value: "13:00" } });
-    fireEvent.change(start, { target: { value: "23:00" } });
+    // As the keys come: 1, then 11, then PM.
+    for (const value of ["1", "11", "11 p", "11 pm"]) fireEvent.change(start, { target: { value } });
     expect(onChange).not.toHaveBeenCalled();
     // Enter keeps what is typed, once.
     fireEvent.keyDown(start, { key: "Enter" });
@@ -184,7 +164,6 @@ describe("the Smart moments card", () => {
     render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar onChange={onChange} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /^Quiet hours, / }));
     const start = screen.getByLabelText("Quiet hours start");
     fireEvent.blur(start);
     fireEvent.keyDown(start, { key: "Enter" });
@@ -195,14 +174,11 @@ describe("the Smart moments card", () => {
     const { rerender } = render(
       <SmartMoments value={DEFAULT_SWITCHES} calendar hour12 onChange={vi.fn()} />,
     );
-    const tag = screen.getByRole("button", {
-      name: "Quiet hours, 10:00 PM to 7:00 AM. Change",
-    });
-    expect(tag.textContent).toBe("10:00 PM to 7:00 AM");
+    expect(screen.getByText("No notifications from 10:00 PM to 7:00 AM. Everything waits in the list.")).toBeTruthy();
     rerender(
       <SmartMoments value={DEFAULT_SWITCHES} calendar hour12={false} onChange={vi.fn()} />,
     );
-    expect(tag.textContent).toBe("22:00 to 07:00");
+    expect(screen.getByText("No notifications from 22:00 to 07:00. Everything waits in the list.")).toBeTruthy();
   });
 
   it("says it runs on this PC, and that Kaleo puts back what it turned on", () => {
@@ -224,15 +200,8 @@ describe("quiet hours' times", () => {
     expect(clockWords(0, true)).toBe("12:00 AM");
     expect(clockWords(12 * 60 + 5, true)).toBe("12:05 PM");
     expect(clockWords(1320, false)).toBe("22:00");
-    expect(clockOf(1320)).toBe("22:00");
-    expect(clockOf(420)).toBe("07:00");
-    expect(clockOf(0)).toBe("00:00");
-    expect(clockOf(1440)).toBe("00:00");
-    expect(minutesOf("22:00")).toBe(1320);
-    expect(minutesOf("7:05")).toBe(425);
-    expect(minutesOf("24:00")).toBeNull();
-    expect(minutesOf("12:60")).toBeNull();
-    expect(minutesOf("noon")).toBeNull();
+    expect(clockWords(420, false)).toBe("07:00");
+    expect(clockWords(1440, false)).toBe("00:00");
   });
 });
 
@@ -250,7 +219,7 @@ describe("the Smart moments page", () => {
       name: "Quiet hours",
       checked: true,
     });
-    expect(screen.getByText("From your calendar")).toBeTruthy();
+    expect(screen.getByText(/Reads the calendar of your Next event widget/)).toBeTruthy();
     fireEvent.click(
       screen.getByRole("switch", { name: "Focus when a meeting starts" }),
     );
@@ -309,7 +278,7 @@ describe("the Smart moments page", () => {
     };
     render(<MomentsPage moments={moments} />);
     expect(
-      await screen.findByRole("button", { name: "Quiet hours, 10:00 PM to 7:00 AM. Change" }),
+      await screen.findByText("No notifications from 10:00 PM to 7:00 AM. Everything waits in the list."),
     ).toBeTruthy();
   });
 

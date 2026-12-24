@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode, Ref } from "react";
 import { useId } from "react";
 import { off } from "../focus";
+import { Icon } from "../design/Icon";
 import { Switch } from "../design/Switch";
 import type { KitIconName } from "./KitIcon";
 import { KitIcon } from "./KitIcon";
@@ -11,6 +12,16 @@ export function PageHead({ title, text }: { title: string; text: string }) {
       <h1 className="kd-set-title">{title}</h1>
       <p className="kd-set-lead">{text}</p>
     </header>
+  );
+}
+
+/** What stays on this PC, beside a lock. */
+export function Private({ children }: { children: string }) {
+  return (
+    <p className="kd-set-private">
+      <Icon name="lock" size={16} />
+      <span>{children}</span>
+    </p>
   );
 }
 
