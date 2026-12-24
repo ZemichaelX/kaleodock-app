@@ -1423,7 +1423,11 @@ and a toast and the Scenes page say so.
   app and an app before a time. What was on before is saved
   (`ScenesSettings::back`) and comes back after the last reason ends, also
   after a restart. A switch by hand wins until the reason has ended and
-  begun again. One thread sleeps until the dock's list of apps changes or a
+  begun again, also after a restart (KD-109): what it turned down is saved
+  with its reason (`ScenesSettings::turned_down`: the app, the game, or when
+  that day's hours began, `kaleo_core::hours`), counts at the start only
+  while that same reason still holds, and goes from the file once it has
+  ended. One thread sleeps until the dock's list of apps changes or a
   full-screen app comes or goes; it looks at the clock, once a minute, only
   while a Scene has a time. A game is one that a store or Windows' own game
   list on this PC knows, or one that Windows says draws the whole screen.

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Button, PageHead, Rows, ToggleRow } from "../settings/controls";
 import type { SceneName, ScenesCore, ScenesView } from "./core";
@@ -11,6 +11,23 @@ function keyText({ keys, taken }: ScenesView, number: number): string | null {
   if (!keys) return null;
   const key = `Alt+${String(number)}`;
   return taken.includes(number) ? `${key} is another app’s` : key;
+}
+
+/**
+ * For the two that take each other's place in a row, the button and the chip:
+ * the focus of the one that goes moves to the one that comes, not to the page.
+ */
+function useKeptFocus() {
+  const had = useRef(false);
+  return useCallback((element: HTMLElement | null) => {
+    if (!element) return;
+    if (had.current) element.focus({ preventScroll: true });
+    had.current = false;
+    // Runs before the element is taken off the page.
+    return () => {
+      had.current = document.activeElement === element;
+    };
+  }, []);
 }
 
 function SceneRow({
@@ -26,6 +43,7 @@ function SceneRow({
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
+  const keepFocus = useKeptFocus();
   const on = view.on === scene;
   const name = scene === null ? DESKTOP : SCENES[scene].name;
   const info = view.scenes.find((one) => one.id === scene);
@@ -71,12 +89,13 @@ function SceneRow({
           </button>
         )}
         {on ? (
-          <span className="kd-set-chip kd-scene-on" data-accent="true">
+          <span ref={keepFocus} tabIndex={-1} className="kd-set-chip kd-scene-on" data-accent="true">
             <span className="kd-set-dot" aria-hidden="true" />
             On
           </span>
         ) : (
           <Button
+            ref={keepFocus}
             label={scene === null ? "Back to Desktop" : `Turn on ${name}`}
             describedby={`${id}-text`}
             onClick={() => {

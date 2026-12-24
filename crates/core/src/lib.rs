@@ -28,6 +28,7 @@ pub mod flyout;
 pub mod found;
 pub mod glass;
 pub mod hang;
+pub mod hours;
 pub mod ical;
 pub mod in_the_way;
 pub mod island;
