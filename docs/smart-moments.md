@@ -28,8 +28,8 @@ The rule they share (docs/decisions.md): a change Kaleo makes on its own is put 
 | Part | File | State |
 |---|---|---|
 | The rules: who owns Do Not Disturb, the three moments, the toast's words, what to wait for next, the user's clock | `crates/core/src/moments.rs` | Done, 29 tests, runs on any OS |
-| The settings card: three switches, two "Coming soon" rows, the hours | `src/moments/SmartMoments.tsx` | Done, 8 tests, checked against Figma in both tones |
-| Its Kitset icons (receipt, sparkle) | `src/moments/icons.ts`, made by `scripts/gen-moments-icons.mjs` | Done |
+| The Settings page: three switches, two "Coming soon" rows, the hours, in the rows every page there has (KD-234) | `src/moments/SmartMoments.tsx` | Done |
+| Its Kitset icon (hourglass) | `src/moments/icons.ts`, made by `scripts/gen-moments-icons.mjs` | Done |
 | Run time: the thread, the saved switches, the hooks | `src-tauri/src/moments.rs` | Compiled and started (`mod moments;`, `start_moments`). Type-checked for Windows; its rules are the core's tests |
 | The microphone and camera watch | `crates/core/src/win/calls.rs` | Type-checked for Windows only. **Not run on a real PC yet** |
 
@@ -53,7 +53,7 @@ Each is one line in a shared file, in the PR's "For the lead" commit:
 | Command | Calls | For |
 |---|---|---|
 | `moments_switches() -> MomentsView` | `moments::switches()` and whether a calendar is connected | The Settings page, when it opens |
-| `set_moments_switches(switches)` | `moments::set_switches(switches)` | Each change on the card |
+| `set_moments_switches(switches)` | `moments::set_switches(switches)` | Each change on the page |
 
 Both are allowed to the Settings window only. `MomentSwitches` in `ipc.rs` mirrors the core's `Switches`, camelCase: `meetingFocus`, `pauseOnCall`, `quietHours`, `quietFrom`, `quietTo` (minutes after midnight).
 

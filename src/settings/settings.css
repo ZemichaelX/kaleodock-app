@@ -181,6 +181,14 @@ body:has(.kd-set) {
   gap: 6px;
 }
 
+/* A last line of one word is taken in by the line before it (KD-245). */
+.kd-set-lead,
+.kd-set-body,
+.kd-set-caption,
+.kd-set-private {
+  text-wrap: pretty;
+}
+
 .kd-set-title {
   font: var(--kd-type-display-m-weight) var(--kd-type-display-m-size) /
     var(--kd-type-display-m-line) var(--kd-type-display-m-family);
@@ -229,6 +237,32 @@ body:has(.kd-set) {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+}
+
+/* A field in a row: a time, or a list to choose from */
+
+.kd-set-times {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.kd-set-field {
+  box-sizing: border-box;
+  height: 32px;
+  max-width: 220px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--kd-fill-well-strong);
+  color: inherit;
+  color-scheme: light;
+  font: var(--kd-type-text-title-weight) var(--kd-type-text-title-size) /
+    var(--kd-type-text-title-line) var(--kd-type-text-title-family);
+}
+
+[data-tone="dark"] .kd-set-field {
+  color-scheme: dark;
 }
 
 /* Segments */
