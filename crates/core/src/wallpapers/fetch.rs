@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 use std::fs::{self, File};
-use std::io::Write as _;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
@@ -68,6 +68,15 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
         text
     })
+}
+
+/// Whether the file at `path` is exactly the one the list describes.
+///
+/// # Errors
+/// It can't be read, which says nothing about it.
+pub fn right(one: &Listed, path: &Path) -> io::Result<bool> {
+    // The size first: it bounds what is read.
+    Ok(fs::metadata(path)?.len() == one.bytes && hash(&fs::read(path)?) == one.sha256)
 }
 
 /// Whether a redirect goes to one of GitHub's file hosts, over https.

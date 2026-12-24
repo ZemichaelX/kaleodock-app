@@ -1,6 +1,7 @@
 //! Wallpapers (docs/wallpapers.md): the launch library, the user's own
-//! folder and how it turns. What a Scene shows is worked out here;
-//! nothing in this module changes a Windows setting.
+//! folder and how it turns, and which of them is up. [`back`] is the one
+//! part that changes Windows' wallpaper, and the one that puts it back; it
+//! lives in `taskbar-guard`, as the watchdog needs it too.
 //!
 //! No Windows in these files, so they are tested on any OS.
 
@@ -13,6 +14,8 @@ pub mod fetch;
 pub mod folder;
 pub mod library;
 pub mod picks;
+
+pub use taskbar_guard::wallpaper as back;
 
 use folder::Every;
 use library::Library;
@@ -45,6 +48,17 @@ impl Scene {
         Self::Code,
         Self::Create,
     ];
+
+    /// The seven, without the desktop.
+    pub const SCENES: [Self; 7] = [
+        Self::Focus,
+        Self::Game,
+        Self::Stream,
+        Self::Chill,
+        Self::Night,
+        Self::Code,
+        Self::Create,
+    ];
 }
 
 /// What the user picked for a Scene.
@@ -57,16 +71,43 @@ pub enum Pick {
     Folder,
 }
 
+/// Whether a Scene may change the wallpaper.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InScenes {
+    /// Yes, but the user is asked first if what is there can't be put back
+    /// as it was ([`back::Trouble`]).
+    #[default]
+    Ask,
+    /// Asked, and it may.
+    Yes,
+    /// The user's own stays up in every Scene.
+    No,
+}
+
+impl InScenes {
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "how serde calls skip_serializing_if"
+    )]
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
 /// The `wallpapers` part of settings.json.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WallpaperSettings {
-    /// A Scene that isn't here shows its own first wallpaper.
+    /// A Scene that isn't here shows its own first wallpaper. Without the
+    /// desktop here, the user has whatever they chose in Windows.
     pub picks: BTreeMap<Scene, Pick>,
     /// The user's folder: one for every Scene that uses it.
     pub folder: Option<String>,
     pub every: Every,
     pub shuffle: bool,
+    #[serde(default, skip_serializing_if = "InScenes::is_default")]
+    pub in_scenes: InScenes,
 }
 
 /// What a Scene shows.
@@ -79,7 +120,8 @@ pub enum Shown<'a> {
 
 impl WallpaperSettings {
     /// What `scene` shows. A pick that can't be kept (a wallpaper an update
-    /// took away, a folder that was never chosen) counts as none.
+    /// took away, a folder that was never chosen) counts as none. None for
+    /// the desktop is what the user has in Windows: Kaleo leaves it.
     #[must_use]
     pub fn shown<'a>(&'a self, library: &'a Library, scene: Scene) -> Option<Shown<'a>> {
         let picked = match self.picks.get(&scene) {
@@ -87,6 +129,9 @@ impl WallpaperSettings {
             Some(Pick::Folder) => self.folder.as_deref().map(Shown::Folder),
             None => None,
         };
+        if scene == Scene::Desktop {
+            return picked;
+        }
         picked.or_else(|| library.own(scene).map(Shown::Library))
     }
 
@@ -94,7 +139,7 @@ impl WallpaperSettings {
     /// Scene that shows its own follows an update that changes it.
     pub fn pick(&mut self, library: &Library, scene: Scene, pick: Pick) {
         let own = library.own(scene).map(|own| own.id.as_str());
-        if matches!(&pick, Pick::Library(id) if own == Some(id)) {
+        if scene != Scene::Desktop && matches!(&pick, Pick::Library(id) if own == Some(id)) {
             self.picks.remove(&scene);
         } else {
             self.picks.insert(scene, pick);
@@ -122,7 +167,8 @@ mod tests {
     #[test]
     fn every_scene_starts_with_its_own() {
         let (settings, library) = (WallpaperSettings::default(), library());
-        for scene in Scene::ALL {
+        assert_eq!(settings.shown(&library, Scene::Desktop), None);
+        for scene in Scene::SCENES {
             let own = library.own(scene).unwrap();
             assert_eq!(id(settings.shown(&library, scene)), own.id);
         }

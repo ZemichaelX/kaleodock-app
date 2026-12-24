@@ -125,3 +125,27 @@
     forced-color-adjust: none;
   }
 }
+
+.kd-wall-asks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--kd-fill-well);
+}
+
+.kd-set .kd-wall-asks > :is(h2, p) {
+  margin: 0;
+}
+
+.kd-wall-asks > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.kd-set [role="alert"]:empty {
+  display: none;
+}
