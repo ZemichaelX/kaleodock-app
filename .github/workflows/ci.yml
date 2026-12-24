@@ -38,7 +38,7 @@ on:
         type: boolean
         default: false
       windows10:
-        description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id"
+        description: "Only this: try a finished run's installer on Windows 10's kind of shell (windows-2022). That run's id, or facts for the first job alone"
         type: string
         default: ""
 
@@ -1613,10 +1613,20 @@ jobs:
       - name: The C# the scripts load compiles, with this runner's PowerShell
         shell: pwsh
         run: ./scripts/ci/compile.ps1
+      - name: What this shell has where the app looks for Windows 11's
+        shell: pwsh
+        run: ./scripts/ci/windows10-facts.ps1 -OutDir "$env:RUNNER_TEMP/windows10/facts"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows10-facts
+          path: ${{ runner.temp }}/windows10/facts/
 
   windows10:
     name: Windows 10 kind of shell, ${{ matrix.part }}
     needs: windows10-image
+    # "facts" asks for the first job alone.
+    if: ${{ inputs.windows10 != 'facts' }}
     runs-on: windows-2022
     timeout-minutes: ${{ matrix.minutes }}
     permissions:

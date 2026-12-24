@@ -1,0 +1,123 @@
+# What Windows 10's kind of shell has where the app looks for Windows 11's:
+# the tray's windows and what UI Automation sees of its icons, where
+# Windows keeps its record of tray icons, where it saves Do not disturb
+# (Focus assist), and its records of microphone, camera and location use.
+# It reads only, apart from one test tray icon it adds and takes away, and
+# installs nothing. For the Windows 10 run's first job (ci.yml).
+param([Parameter(Mandatory)] [string]$OutDir)
+$ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\Kaleo.ps1"
+. "$PSScriptRoot\Win32.ps1"
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+namespace KaleoCi {
+public static class Facts {
+    delegate bool EnumProc(IntPtr hwnd, IntPtr data);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr hwnd, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr hwnd, StringBuilder name, int max);
+    static string Class(IntPtr hwnd) { var name = new StringBuilder(128); GetClassNameW(hwnd, name, 128); return name.ToString(); }
+    static string Title(IntPtr hwnd) { var text = new StringBuilder(128); GetWindowTextW(hwnd, text, 128); return text.ToString(); }
+    // Every window under `root`, as "depth class 'title' shown".
+    public static string[] Tree(IntPtr root) {
+        var lines = new List<string>();
+        EnumChildWindows(root, (hwnd, data) => {
+            int depth = 0;
+            for (IntPtr at = GetParent(hwnd); at != IntPtr.Zero && at != root; at = GetParent(at)) depth++;
+            lines.Add(new string(' ', 2 * depth) + Class(hwnd) + " '" + Title(hwnd) + "'" + (IsWindowVisible(hwnd) ? "" : " (not shown)"));
+            return true;
+        }, IntPtr.Zero);
+        return lines.ToArray();
+    }
+}
+}
+'@
+New-Item -ItemType Directory -Force $OutDir | Out-Null
+$script:lines = [System.Collections.Generic.List[string]]::new()
+function Say([string]$Line) { Write-Host $Line; $script:lines.Add($Line) }
+function Section([string]$Name) { Say ''; Say "#### $Name"; Say '' }
+
+# The buttons UI Automation sees under a window, with what a click needs.
+function Show-Buttons([IntPtr]$Hwnd, [int]$Most = 40) {
+    $Uia = [Windows.Automation.AutomationElement]
+    $buttons = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $found = @($Uia::FromHandle($Hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $buttons))
+    Say "- $($found.Count) button(s) for UI Automation"
+    foreach ($button in ($found | Select-Object -First $Most)) {
+        $c = $button.Current
+        $invoke = $null
+        $can = $button.TryGetCurrentPattern([Windows.Automation.InvokePattern]::Pattern, [ref]$invoke)
+        Say "  - '$($c.Name)' id '$($c.AutomationId)' class '$($c.ClassName)' framework '$($c.FrameworkId)'$(if ($can) { ', can be invoked' } else { '' })"
+    }
+}
+
+Section "The tray's windows"
+$taskbar = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+if ($taskbar -eq [IntPtr]::Zero) { Say '- no Shell_TrayWnd' }
+else { [KaleoCi.Facts]::Tree($taskbar) | ForEach-Object { Say "    $_" } }
+$overflow = [KaleoCi.Native]::FindWindowW('NotifyIconOverflowWindow', [NullString]::Value)
+Say "- Windows 10's overflow window (NotifyIconOverflowWindow): $(if ($overflow -ne [IntPtr]::Zero) { 'there' } else { 'not there' })"
+$xaml = [KaleoCi.Native]::FindWindowW('TopLevelWindowForOverflowXamlIsland', [NullString]::Value)
+Say "- Windows 11's overflow window (TopLevelWindowForOverflowXamlIsland): $(if ($xaml -ne [IntPtr]::Zero) { 'there' } else { 'not there' })"
+
+Section 'A test tray icon, as UI Automation sees it'
+$log = Join-Path $OutDir 'tray-test-app.log'
+$tip = 'Kaleo test icon for the facts'
+$pwsh = (Get-Process -Id $PID).Path
+$app = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList "-NoProfile -STA -File `"$(Join-Path $PSScriptRoot 'tray-test-app.ps1')`" -Log `"$log`" -Tip `"$tip`""
+try {
+    Wait-Until -TimeoutMs 30000 -What 'the test app added its icon' -Condition { (Test-Path $log) -and ((Get-Content $log) -contains 'ready') } | Out-Null
+    Start-Sleep -Seconds 3
+    if ($taskbar -ne [IntPtr]::Zero) { Say 'On the taskbar:'; Show-Buttons $taskbar }
+    if ($overflow -ne [IntPtr]::Zero) { Say 'In the overflow window:'; Show-Buttons $overflow }
+} catch {
+    Say "- not read: $_"
+} finally {
+    Set-Content "$log.stop" 'stop'
+    Start-Sleep -Seconds 1
+    if (-not $app.HasExited) { Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue }
+}
+
+Section "Windows' record of tray icons"
+foreach ($key in 'HKCU:\Control Panel\NotifyIconSettings', 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify') {
+    if (Test-Path $key) {
+        $item = Get-Item $key
+        Say "- ${key}: there, $($item.SubKeyCount) key(s), values: $(($item.GetValueNames() | Sort-Object) -join ', ')"
+        $mine = @(Get-ChildItem $key -ErrorAction SilentlyContinue | Where-Object { (Get-ItemProperty $_.PSPath).InitialTooltip -eq $tip })
+        if ($mine.Count) { Say "  - the test icon's record: $((($mine[0] | Get-ItemProperty).PSObject.Properties | Where-Object { $_.Name -notlike 'PS*' } | ForEach-Object { $_.Name }) -join ', ')" }
+    } else { Say "- ${key}: not there" }
+}
+
+Section 'Where Windows saves Do not disturb (Focus assist)'
+foreach ($store in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount') {
+    if (-not (Test-Path $store)) { Say "- ${store}: not there"; continue }
+    $keys = @(Get-ChildItem $store -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match 'quiet|donotdisturb|focus' })
+    Say "- ${store}: $((Get-Item $store).SubKeyCount) key(s), $($keys.Count) about quiet hours"
+    foreach ($key in $keys) {
+        Say "  - $($key.PSChildName)"
+        Get-ChildItem $key.PSPath -ErrorAction SilentlyContinue | ForEach-Object { Say "    - $($_.PSChildName): $(($_.GetValueNames()) -join ', ')" }
+    }
+}
+
+Section "Windows' records of microphone, camera and location use"
+foreach ($what in 'microphone', 'webcam', 'location') {
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\$what"
+    if (-not (Test-Path $key)) { Say "- $what`: no record"; continue }
+    $desktop = Join-Path $key 'NonPackaged'
+    $apps = if (Test-Path $desktop) { @(Get-ChildItem $desktop) } else { @() }
+    $names = if ($apps.Count) { ($apps[0].GetValueNames() | Sort-Object) -join ', ' } else { 'none yet' }
+    Say "- $what`: there, value '$((Get-ItemProperty $key).Value)', desktop apps on record: $($apps.Count), their values: $names"
+}
+
+Section 'Input languages'
+Say "- $((Get-WinUserLanguageList | ForEach-Object { "$($_.LanguageTag) ($($_.InputMethodTips -join ' '))" }) -join '; ')"
+
+if ($env:GITHUB_STEP_SUMMARY) { "### Windows 10 kind of shell: what it has`n" + ($script:lines -join "`n") + "`n" | Out-File -Append $env:GITHUB_STEP_SUMMARY }
+$script:lines | Set-Content (Join-Path $OutDir 'facts.txt')
