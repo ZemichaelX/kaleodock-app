@@ -121,13 +121,12 @@ if (Test-Path $script:LogFile) {
     Get-Content $script:LogFile | Where-Object { $_ -match 'warm' } | ForEach-Object { Write-Host "  install | $_" }
 }
 # The installer warms the WebView2 profile (kaleo-dock --warm-up), so the
-# first start below is the one a user gets right after installing. An
-# installer that runs elevated skips the warm-up (nothing of Kaleo's runs
-# elevated), and on a runner with Windows' account control off every
-# installer is elevated. There the first start as that install leaves it
-# is measured first and only reported, then the profile is removed and
-# warmed by the same warm-up run by hand, so the first start that is
-# judged is still the one an ordinary install gives.
+# first start below is the one a user gets right after installing, and here
+# the first WebView2 ever runs for on a fresh machine. An installer that
+# runs elevated, as every one does on this runner, has the warm-up run as
+# the user. Should it have skipped it (install.log), the first start as
+# that install leaves it is measured first and only reported, then the
+# profile is removed and warmed by the same warm-up run by hand.
 $warmUpSkipped = Test-WarmUpSkipped $dock
 $warmedBy = 'the installer'
 
