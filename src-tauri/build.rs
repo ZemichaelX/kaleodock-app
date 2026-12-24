@@ -307,6 +307,10 @@ const COMMANDS: &[&str] = &[
     "read_update",
     "check_update",
     "restart_to_update",
+    "read_wallpapers",
+    "change_wallpapers",
+    "choose_wallpaper_folder",
+    "wallpaper_picture",
 ];
 
 fn main() {

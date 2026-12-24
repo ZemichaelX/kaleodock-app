@@ -7475,6 +7475,10 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         update::read_update,
         update::check_update,
         update::restart_to_update,
+        crate::wallpapers::read_wallpapers,
+        crate::wallpapers::change_wallpapers,
+        crate::wallpapers::choose_wallpaper_folder,
+        crate::wallpapers::wallpaper_picture,
     ]
 }
 
@@ -7494,6 +7498,7 @@ fn events() -> tauri_specta::Events {
         LicenseChanged,
         settings_window::SettingsChanged,
         update::UpdateChanged,
+        crate::wallpapers::WallpapersChanged,
         AppIconsAdded,
         AppsChanged,
         ControlChanged,

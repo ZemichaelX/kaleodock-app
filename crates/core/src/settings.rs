@@ -21,6 +21,7 @@ use crate::glass::GlassSettings;
 use crate::keep_awake::KeepAwakeOptions;
 use crate::scenes::ScenesSettings;
 use crate::tray_places::TrayPlaces;
+use crate::wallpapers::WallpaperSettings;
 use crate::widgets::{FAR_ABOVE, WidgetLayout};
 
 mod known;
@@ -63,6 +64,8 @@ pub struct Settings {
     /// The Scenes: which is on, and what each has. While one is on, `apps`
     /// and `widgets` above are its own.
     pub scenes: ScenesSettings,
+    /// What each Scene shows, and the user's own folder.
+    pub wallpapers: WallpaperSettings,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -308,6 +311,7 @@ impl Default for Settings {
             updates: UpdateSettings::default(),
             glass: GlassSettings::default(),
             scenes: ScenesSettings::default(),
+            wallpapers: WallpaperSettings::default(),
         }
     }
 }
@@ -520,6 +524,11 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
             .map_err(|err| SettingsError::Invalid(err.to_string()))?;
         obj.entry("scenes").or_insert(scenes);
     }
+    // v15 keeps the wallpapers: each Scene's own, to start. Whatever the
+    // version: 17 landed first, so builds wrote it without them.
+    let wallpapers = serde_json::to_value(WallpaperSettings::default())
+        .map_err(|err| SettingsError::Invalid(err.to_string()))?;
+    obj.entry("wallpapers").or_insert(wallpapers);
     // v16 lets the dock stand on any screen edge: the bottom, where it has
     // been until now. "In the way" (v17) landed before it, so a v17 file
     // may not say either; whatever the version, none means the bottom.
@@ -529,8 +538,7 @@ fn brought_up(mut doc: Value) -> Result<(Known<Settings>, u32), SettingsError> {
     // v17 hides the dock while a window is in the way ("inTheWay", which
     // an older build can't read, hence the version) and keeps the last
     // hiding choice ("lastHide", Always until the user picks one): both
-    // come with their defaults, so no step is needed. 15 is the
-    // wallpapers'.
+    // come with their defaults, so no step is needed.
     obj.insert("version".into(), Value::from(SETTINGS_VERSION));
     let known = known::read(doc)
         .ok_or_else(|| SettingsError::Invalid("too much of it can't be read".into()))?;
@@ -1326,17 +1334,18 @@ mod tests {
         let (_dir, store) = store()?;
         std::fs::write(
             store.path(),
-            br#"{"version":14,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
+            br#"{"version":15,"taskbar":{"mode":"full"},"dock":{"size":"m","reserveSpace":true,
                 "clockSeconds":false,"trayOrder":["sound","bluetooth","sound","clock"],
                 "hide":"never"},
                 "apps":{"pinned":[],"importedTaskbarPins":true},"trayIcons":{},
                 "widgets":{"items":[]},"keepAwake":{"minutes":120,"screenOn":false,
                 "pluggedOnly":true,"stopOnLock":false},"shortcuts":{"altTab":false},
                 "updates":{"check":true},"glass":{"style":"clear","tone":"auto"},
-                "scenes":{"on":null,"keys":true}}"#,
+                "scenes":{"on":null,"keys":true},
+                "wallpapers":{"picks":{},"folder":null,"every":"day","shuffle":false}}"#,
         )?;
         let (settings, outcome) = store.load();
-        assert_eq!(outcome, LoadOutcome::Migrated { from: 14 });
+        assert_eq!(outcome, LoadOutcome::Migrated { from: 15 });
         assert_eq!(
             settings.dock.tray_order.tiles(),
             [
@@ -1486,14 +1495,15 @@ mod tests {
     const V12: &str = include_str!("settings/v12.json");
 
     /// Real files, each written by the version it is of: v12 by the first
-    /// combined build, v13 by the glass (#131), v14 with Scenes in use, v16
-    /// with the dock on the left as well, v17 hiding while a window is in the
-    /// way. Each has pins and widgets of the user's. 15 is the wallpapers',
-    /// with its own file on its branch.
-    const FILES: [(u32, &str); 5] = [
+    /// combined build, v13 by the glass (#131), v14 with Scenes in use, v15
+    /// with wallpapers picked, v16 with the dock on the left as well, v17
+    /// hiding while a window is in the way, by a build that had neither
+    /// wallpapers nor edges yet. Each has pins and widgets of the user's.
+    const FILES: [(u32, &str); 6] = [
         (12, V12),
         (13, include_str!("settings/v13.json")),
         (14, include_str!("settings/v14.json")),
+        (15, include_str!("settings/v15.json")),
         (16, include_str!("settings/v16.json")),
         (17, include_str!("settings/v17.json")),
     ];
@@ -1546,6 +1556,9 @@ mod tests {
             if version < 14 {
                 assert_eq!(settings.scenes, ScenesSettings::default());
             }
+            if doc.get("wallpapers").is_none() {
+                assert_eq!(settings.wallpapers, WallpaperSettings::default());
+            }
             assert_eq!(store.load(), (settings, LoadOutcome::Loaded));
             assert!(store.good_copy().exists());
             assert_eq!(std::fs::read_dir(dir.path())?.count(), 2, "nothing aside");
@@ -1589,11 +1602,11 @@ mod tests {
         Ok(())
     }
 
-    /// What the v13 and v14 files hold isn't what a new install has, so the
+    /// What the files from v13 on hold isn't what a new install has, so the
     /// test above would see it reset.
     #[test]
     fn the_kept_files_hold_choices() -> TestResult {
-        let [_, (_, v13), (_, v14), ..] = FILES;
+        let [_, (_, v13), (_, v14), (_, v15), ..] = FILES;
         let glass = GlassSettings {
             style: GlassStyle::Frost,
             tone: ToneChoice::Dark,
@@ -1608,6 +1621,13 @@ mod tests {
         assert_eq!((desktop.pinned.len(), desktop.widgets.items.len()), (3, 2));
         let focus = scenes.scenes.get(&SceneId::Focus).ok_or("no Focus")?;
         assert!(focus.quiet && focus.set.is_some());
+        let settings = migrate(serde_json::from_str(v15)?)?.0;
+        assert_eq!(
+            settings.scenes,
+            migrate(serde_json::from_str(v14)?)?.0.scenes
+        );
+        assert_eq!(settings.wallpapers.picks.len(), 2);
+        assert!(settings.wallpapers.folder.is_some());
         Ok(())
     }
 
@@ -1622,6 +1642,23 @@ mod tests {
         assert_eq!(store.read()?.dock, DockSettings::default());
         assert_eq!(std::fs::read(store.path())?, old);
         assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[test]
+    fn a_v14_file_gets_the_wallpapers_and_keeps_the_rest() -> TestResult {
+        let mut old = serde_json::to_value(Settings::default())?;
+        old["version"] = 14.into();
+        old["scenes"]["keys"] = false.into();
+        old["dock"]["size"] = "l".into();
+        old.as_object_mut()
+            .and_then(|old| old.remove("wallpapers"))
+            .ok_or("no wallpapers")?;
+        let (settings, from) = migrate(old)?;
+        assert_eq!(from, 14);
+        assert_eq!(settings.dock.size, DockSize::L);
+        assert!(!settings.scenes.keys, "the Scenes stay");
+        assert_eq!(settings.wallpapers, WallpaperSettings::default());
         Ok(())
     }
 

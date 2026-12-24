@@ -85,6 +85,7 @@ mod tray;
 #[cfg(windows)]
 mod tray_icons;
 mod update;
+mod wallpapers;
 #[cfg(windows)]
 mod warm;
 #[cfg(windows)]

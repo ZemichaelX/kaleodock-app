@@ -902,6 +902,8 @@ impl DockController {
                 self.place();
                 // A Keep awake whose time ran out while the PC slept ends now.
                 crate::keep_awake::check();
+                // A wallpaper that was due meanwhile comes up now.
+                crate::wallpapers::woke();
                 // And a moment that began or ended meanwhile is seen now.
                 crate::moments::woke();
             }

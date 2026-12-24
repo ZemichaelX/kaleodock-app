@@ -200,6 +200,15 @@ pub fn taskbar_status() -> String {
     )
 }
 
+/// The calling thread runs the UI. From here on, any time it stops taking
+/// messages for over 250 ms, the log gets how long and where it was.
+fn watch_for_stalls() {
+    let stall_file = paths::logs_dir().join("ui-stalls.log");
+    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
+        warn!(%err, "ui: hang detector unavailable");
+    }
+}
+
 /// The settings, made on the first start and brought up to date after an
 /// update.
 fn load_settings() -> Settings {
@@ -277,12 +286,7 @@ pub fn run() -> ExitCode {
     // WebView2's browser process starts now, beside the rest of the start,
     // not on the UI thread inside the dock's first web view.
     crate::preload::start();
-    // This thread runs the UI. From here on, any time it stops taking
-    // messages for over 250 ms, the log gets how long and where it was.
-    let stall_file = paths::logs_dir().join("ui-stalls.log");
-    if let Err(err) = kaleo_core::win::hang::start(watchdog_exe(), Some(stall_file)) {
-        warn!(%err, "ui: hang detector unavailable");
-    }
+    watch_for_stalls();
     // The watchdog launches in the background while the dock window and
     // WebView2 are created; the taskbar is still only hidden once it runs.
     let watchdog = match watchdog::start(watchdog_exe()) {
@@ -310,6 +314,7 @@ pub fn run() -> ExitCode {
     // stays, and only the license window opens (`license::start`).
     crate::license::load();
     crate::keep_awake::configure(settings.keep_awake);
+    crate::wallpapers::configure(settings.wallpapers);
     crate::glass::start(settings.glass);
     crate::shortcut::configure_alt_tab(settings.shortcuts.alt_tab);
     crate::scenes::configure(&settings);
@@ -651,6 +656,7 @@ fn start_dock(
     startup::mark("setup_done");
     crate::shortcut::start(app);
     crate::scenes::start(app);
+    crate::wallpapers::start(app);
     crate::update::start(app);
     if let Some(signals) = signals {
         listen(app.clone(), signals);
