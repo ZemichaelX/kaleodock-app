@@ -80,13 +80,13 @@
   padding: 0;
   border: 0;
   border-radius: 10px;
-  background: var(--kd-fill-track);
+  background-color: var(--kd-fill-track);
   box-shadow: inset 0 0 0 1px var(--kd-ink-tertiary);
   cursor: default;
 }
 
 .note-switch[aria-checked="true"] {
-  background: var(--kd-accent-mark);
+  background-color: var(--kd-accent-mark);
   box-shadow: none;
 }
 

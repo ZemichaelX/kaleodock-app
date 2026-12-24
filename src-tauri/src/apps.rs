@@ -476,7 +476,7 @@ fn item(id: u32, label: impl Into<String>, icon: MenuIcon, hint: Option<&str>) -
 
 fn close_item(windows: usize) -> MenuItem {
     if windows == 1 {
-        item(CLOSE, "Close window", MenuIcon::Dismiss, Some("Alt + F4"))
+        item(CLOSE, "Close window", MenuIcon::Dismiss, Some("Alt+F4"))
     } else {
         item(
             CLOSE,

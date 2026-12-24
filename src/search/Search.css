@@ -129,7 +129,7 @@
   gap: 2px;
   padding: 2px 4px;
   border-radius: 6px;
-  background: none;
+  background-color: transparent;
   color: var(--kd-accent-text);
 }
 
@@ -142,7 +142,7 @@
   padding: 6px 8px;
   border: 2px solid transparent;
   border-radius: 10px;
-  background: none;
+  background-color: transparent;
   text-align: left;
 }
 
@@ -153,14 +153,14 @@
 
 .search-row[data-selected],
 .search-tile[data-selected] {
-  background: var(--kd-accent-tile);
+  background-color: var(--kd-accent-tile);
   color: var(--kd-accent-on-tile);
 }
 
 /* On the accent, a tile takes the row's own ink. */
 .search-row[data-selected] .search-kind {
   border-color: currentColor;
-  background: none;
+  background-color: transparent;
   color: inherit;
 }
 
@@ -342,12 +342,12 @@
   gap: 10px;
   padding: 8px 10px;
   border-radius: 10px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
   text-align: left;
 }
 
 .search-action[data-primary] {
-  background: var(--kd-accent-mark);
+  background-color: var(--kd-accent-mark);
   color: var(--kd-accent-on-mark);
 }
 

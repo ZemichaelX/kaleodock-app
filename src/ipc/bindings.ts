@@ -3809,7 +3809,7 @@ export type MenuItem_Deserialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint?: string | null,
 };
 
@@ -3818,7 +3818,7 @@ export type MenuItem_Serialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint: string | null,
 };
 

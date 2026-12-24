@@ -438,7 +438,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   - A divider, **New window** (or the app's name when it is not running:
     starts it), **Pin to dock** or **Unpin from dock**.
   - A divider, **End task** (see below) above **Close window** (one window,
-    with the Alt + F4 hint) or **Close all N windows**.
+    with the Alt+F4 hint) or **Close all N windows**.
   - A part with nothing in it is left out with its divider.
 - Choosing a pinned or recent item opens it as the jump list does; a
   shortcut item (a browser's page, a task) runs its program with its
@@ -477,7 +477,7 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   administrator rights): nothing happens and the log says so. Logged as
   `apps: end task` with the app and counts. Scenario `end-task`.
 - Shift+right-click on a running app opens the **window menu** instead:
-  one window gets Restore, Minimise, Maximise and Close (Alt + F4); several
+  one window gets Restore, Minimise, Maximise and Close (Alt+F4); several
   get Restore all windows, Minimise all windows and Close all N windows.
 - Placement: centred over its icon, 12 px off the glass on the screen side
   (the flyout gap every part above the dock shares), slid along the dock

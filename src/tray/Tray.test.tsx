@@ -411,7 +411,7 @@ describe("Tray.css", () => {
   });
 
   it("goes solid with transparency effects off", () => {
-    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background-color: var\(--kd-surface-cover\);/);
   });
 });
 
@@ -565,7 +565,7 @@ describe("Other apps' icons", () => {
 describe("a tile lifted off the dock", () => {
   const css = readFileSync("src/tray/Tray.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/^([^@{}]+)\{([^}]*)\}/gm)].flatMap(([, selectors = "", body = ""]) => {
-    const fill = /^ {2}background: (.+);$/m.exec(body)?.[1];
+    const fill = /^ {2}background(?:-color)?: (.+);$/m.exec(body)?.[1];
     return fill === undefined ? [] : selectors.split(/,\s*(?![^(]*\))/).map((selector) => ({ selector: selector.trim(), fill }));
   });
   /** Classes, attributes and pseudo-classes: the sheet has no ids, and `:is` counts what is in it once. */
@@ -814,7 +814,7 @@ describe("open tiles (Figma Panel = Open)", () => {
 
   it("are page/raised with a 2 px accent/tile ring and keep their ink", () => {
     const rule = /\.dock-band \.tray \.tile\[data-panel="open"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toContain("background: var(--kd-page-raised)");
+    expect(rule).toContain("background-color: var(--kd-page-raised)");
     expect(rule).toContain("border-color: var(--kd-accent-tile)");
     expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--kd-accent-tile)");
     expect(rule).toContain("color: var(--kd-ink-primary)");
