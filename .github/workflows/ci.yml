@@ -109,11 +109,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - name: Every text on glass is readable, and the core's list of them is current
+      - name: Every text on glass is readable
         # scripts/readable.mjs measures each face the widgets, tiles and popups
         # draw (KD-069) with the runner's Chrome. After a change to a text or
         # its colours: node scripts/readable.mjs --write, and commit texts.rs.
-        run: node scripts/readable.mjs
+        # The runner's Chrome is another build than the one texts.rs is
+        # written with, and may put a line's box one 4 px cell over: here a
+        # text that can't be read fails, a texts.rs that differs is noted.
+        # The landing checks that it is current.
+        run: node scripts/readable.mjs --contrast-only
       - name: The release scripts, with stand-ins for the tools
         run: node --test scripts/release/release.test.mjs scripts/release/wallpapers.test.mjs
 
