@@ -557,9 +557,12 @@ Figma "Window previews" (464:27495).
 
 ## A file dragged over the dock
 
-As on the Windows 11 taskbar: a file (or anything else another program
-drags) rested on a running app's icon brings the app forward, so it can
-be dropped in the app's window.
+As on the Windows 11 taskbar: a file or folder rested on a running app's
+icon brings the app forward, so it can be dropped in the app's window.
+Only files and folders, as File Explorer drags them: the dock is told of
+a drag only when it carries file paths. An attachment dragged out of
+Outlook, a link or a picture out of a browser, and text bring nothing
+forward yet; they come after launch (KD-290).
 
 | The file rests about 600 ms on | What happens |
 |---|---|
@@ -574,6 +577,13 @@ be dropped in the app's window.
   icon does. Leaving the dock cancels it. Once a rest has counted, staying
   longer does nothing more.
 - A drop on an app's icon does nothing.
+- A dock that hides comes out for a file as it does for the pointer: the
+  file rests at the dock's edge for the same short moment (120 ms) and the
+  dock slides in, on every edge. It stays while the file is over it and
+  hides again 800 ms after the file has left, unless previews the drag
+  opened hold it. The page hears no pointer during a drag, so the drag is
+  told to the dock's hide rule as the pointer is: arriving, and leaving
+  (`drag_hold.rs`, KD-285).
 - No icon grows, lights up or shows its name while a file is dragged over
   it: the page hears no pointer while another program drags, and nothing
   is drawn for the rest either.

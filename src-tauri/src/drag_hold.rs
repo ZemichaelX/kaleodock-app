@@ -27,6 +27,9 @@ struct State {
     /// A file is being dragged and has been over the dock: until the drop,
     /// or until the mouse button is let go elsewhere.
     dragging: bool,
+    /// The drag is over the dock's window now. The dock is told of it as it
+    /// is of the pointer, once on the way in and once on the way out.
+    over_dock: bool,
     /// Where the page was last told the file is, so a file held still
     /// tells it nothing.
     told: Option<(i32, i32)>,
@@ -41,6 +44,7 @@ struct State {
 static STATE: Mutex<State> = Mutex::new(State {
     hold: Hold::new(),
     dragging: false,
+    over_dock: false,
     told: None,
     icon: None,
     opened: None,
@@ -86,18 +90,28 @@ fn over_dock(app: &AppHandle, x: f64, y: f64) {
         reason = "a place on a window, in pixels"
     )]
     let at = (x.round() as i32, y.round() as i32);
-    {
+    let (arrived, moved) = {
         let mut state = state();
         if !state.dragging {
             debug!("drag hold: a file is over the dock");
         }
         state.dragging = true;
-        if state.told == Some(at) {
-            return;
-        }
+        let arrived = !std::mem::replace(&mut state.over_dock, true);
+        let moved = state.told != Some(at);
         state.told = Some(at);
+        (arrived, moved)
+    };
+    if arrived {
+        // The page hears no pointer while another program drags, and only
+        // the pointer brought a hidden dock out. So the dock is told the
+        // file is here as it is told of the pointer: a dock that hides
+        // comes out after the same short rest at its edge, and stays while
+        // the file is over it (KD-285).
+        crate::dock::pointer(app, true);
     }
-    tell(app, Some((x, y)));
+    if moved {
+        tell(app, Some((x, y)));
+    }
 }
 
 /// The drag left the dock's window, or was dropped on it (`dropped`). The
@@ -108,6 +122,11 @@ fn left_dock(app: &AppHandle, dropped: bool) {
         let mut state = state();
         if !state.dragging {
             return;
+        }
+        if std::mem::replace(&mut state.over_dock, false) {
+            // As the pointer leaving: a dock that hides goes again once
+            // the pointer is off it and nothing holds it.
+            crate::dock::pointer(app, false);
         }
         debug!(dropped, "drag hold: the file left the dock");
         state.told = None;
