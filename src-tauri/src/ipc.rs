@@ -1032,6 +1032,8 @@ pub struct PanelView {
     /// this screen. A panel with more to show than that scrolls inside.
     /// The core always says it; `None` is for a page drawn without one.
     pub room: Option<u32>,
+    /// The most width it may take, in DIP, as `room` is for its height.
+    pub across: Option<u32>,
 }
 
 /// A panel's way on and off the screen. Its window shows nothing of it

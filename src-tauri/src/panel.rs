@@ -43,7 +43,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{Edge, Rect, to_px};
-use kaleo_core::flyout::{place, room, start_aligned};
+use kaleo_core::flyout::{across, place, room, start_aligned};
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
 use tauri::{AppHandle, Manager};
@@ -164,6 +164,8 @@ struct Open {
     stage: PanelStage,
     /// The most height it may take, in DIP: the room beside the dock.
     room_dip: f64,
+    /// The most width it may take, in DIP.
+    across_dip: f64,
     /// When the press that opened it was taken up.
     opened: Instant,
 }
@@ -675,6 +677,9 @@ impl Panels {
         // told the room and scrolls inside it.
         let room_dip = room(dock.edge, dock.glass, dock.monitor, dock.scale);
         size_dip.1 = size_dip.1.min(room_dip);
+        // Nor wider than the screen: search is, on a portrait one (KD-116).
+        let across_dip = across(dock.edge, dock.glass, dock.monitor, dock.scale);
+        size_dip.0 = size_dip.0.min(across_dip);
         if kind == PanelKind::Search {
             crate::search::opened(room_dip);
         }
@@ -710,6 +715,7 @@ impl Panels {
             revealed: false,
             stage: PanelStage::Prepare,
             room_dip,
+            across_dip,
             opened: Instant::now(),
         });
         // The window is clipped to one clear pixel before the page is told
@@ -766,6 +772,7 @@ impl Panels {
             edge: open.edge.into(),
             stage: open.stage,
             room: Some(whole_dip(open.room_dip)),
+            across: Some(whole_dip(open.across_dip)),
         }));
     }
 
@@ -798,8 +805,10 @@ impl Panels {
         };
         // The page keeps to the room it was told; a page that did not is
         // cut at it, never drawn over the dock or off the screen.
-        let room_dip = self.open.as_ref().map_or(f64::MAX, |open| open.room_dip);
-        let size_dip = (size_dip.0, size_dip.1.min(room_dip));
+        let (across_dip, room_dip) = self.open.as_ref().map_or((f64::MAX, f64::MAX), |open| {
+            (open.across_dip, open.room_dip)
+        });
+        let size_dip = (size_dip.0.min(across_dip), size_dip.1.min(room_dip));
         if size_dip.1.is_finite() && size_dip.1 > 0.0 {
             *self.last_height(kind) = size_dip.1;
         }
