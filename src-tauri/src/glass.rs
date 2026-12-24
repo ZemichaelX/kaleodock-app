@@ -5,8 +5,14 @@
 //! - Solid is the look Windows' "Transparency effects" already had when it is
 //!   off, so it goes the same way (`crate::solid`): one switch, two reasons.
 //! - Light, Dark and Match Windows go through the tone thread
-//!   (`crate::tone`), which still reads the wallpaper: a tone it wouldn't
-//!   have picked may need glass/guard to be read.
+//!   (`crate::tone`), which still reads the wallpaper.
+//! - Whatever tone the desk has, the dock and each widget see for themselves
+//!   whether they can be read where they are (`kaleo_core::glass::Desk`):
+//!   the tone thread keeps the wallpaper in small cells, and a look is worked
+//!   out once for each place, size, wallpaper and style.
+//! - On Clear and Prism, which don't blur, it reads the picture once more, at
+//!   a pixel for every 2 DIP, when the wallpaper, the screen or the style
+//!   changes: fine stripes only show there.
 //! - Frost's blurred wallpaper is made on that same thread, from the small
 //!   picture it already holds, when the wallpaper, the screen or the style
 //!   changes, and dropped when the style does. Nothing runs in between.
@@ -19,7 +25,10 @@ use specta::Type;
 use tauri_specta::Event;
 
 #[cfg(windows)]
-pub use win::{ask_dark, choose_style, choose_tone, looked, settings, start};
+pub use win::{
+    SCENE, ask_dark, choose_style, choose_tone, dock_tone, looked, settings, settle_dock, start,
+    tray_begins, widget_looks,
+};
 
 /// A glass style, as the pages name it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -90,13 +99,15 @@ impl From<ToneName> for ToneChoice {
 #[serde(rename_all = "camelCase")]
 pub struct GlassView {
     pub style: GlassName,
-    /// The user picked the tone: where it needs glass/guard, the guard lies
-    /// over the style's own fill (`Fills::guarded`).
+    /// The user picked the tone: where a popup, the Island or the toast needs
+    /// glass/guard, the guard lies over the style's own fill
+    /// (`Fills::guarded`).
     pub asked: bool,
-    /// The dock needs glass/guard. The popups say for themselves
-    /// (`GlassLook`).
-    pub guard_dock: bool,
-    /// The widgets, the Island and the toast do.
+    /// How much of glass/guard's colour the dock needs, in percent; 0 is the
+    /// style's own fill. Each widget (`WidgetLook`) and popup (`GlassLook`)
+    /// says for itself.
+    pub guard_dock: u8,
+    /// The Island and the toast need glass/guard.
     pub guard_desk: bool,
     /// Counts Frost's pictures: a new one is there to be read. 0 is none.
     pub frost: u32,
@@ -137,7 +148,7 @@ pub fn read_glass() -> GlassView {
         GlassView {
             style: GlassName::Clear,
             asked: false,
-            guard_dock: false,
+            guard_dock: 0,
             guard_desk: false,
             frost: 0,
         }
@@ -162,14 +173,17 @@ pub fn read_frost(window: tauri::WebviewWindow) -> Option<FrostView> {
 
 #[cfg(windows)]
 mod win {
+    use std::path::Path;
     use std::sync::Mutex;
     use std::time::Instant;
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
-        Frosted, GlassSettings, GlassStyle, Small, ToneChoice, desk_guard, frost, screen_cells,
+        Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
+        ToneChoice, desk_guard, fine_size, frost, screen_cells,
     };
-    use kaleo_core::tone::Placement;
+    use kaleo_core::tone::{Placement, Tone};
+    use kaleo_core::widgets::WidgetKind;
     use kaleo_core::win::wallpaper::{Picture, Sampler, Shown};
     use kaleo_core::win::{monitor, theme, wallpaper};
     use tauri::{AppHandle, WebviewWindow};
@@ -178,13 +192,20 @@ mod win {
 
     use super::{FrostView, GlassChanged, GlassView};
 
-    /// What Frost's picture was made from: the same again needs no new one.
+    /// The Scene whose accent the pages draw (`data-scene`): the desktop's
+    /// until the Scenes come.
+    pub const SCENE: &str = "desktop";
+
+    /// What the wallpaper's cells and Frost's picture were made from: the
+    /// same again needs no new ones.
     #[derive(Clone, Debug, PartialEq)]
     struct Source {
         shown: Shown,
         monitor: Rect,
         desktop: Rect,
         scale: f64,
+        /// Whether the picture is looked at finely too.
+        fine: bool,
     }
 
     struct Blurred {
@@ -195,11 +216,21 @@ mod win {
 
     struct State {
         settings: GlassSettings,
-        guard_dock: bool,
         guard_desk: bool,
         picture: Option<Blurred>,
         /// How many pictures there have been; never 0 while there is one.
         pictures: u32,
+        /// What the dock and the widgets are read on, once the tone thread
+        /// has looked, and what its cells were made from.
+        desk: Option<(Desk, Option<Source>)>,
+        /// The dock's glass, in physical pixels, and the widgets in it.
+        dock_area: Rect,
+        docked: Vec<WidgetKind>,
+        /// How far from the dock's end the tray begins, as its page says.
+        tray: Option<i32>,
+        dock: Looks,
+        dock_look: Option<TextLook>,
+        widgets: Looks,
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
@@ -207,10 +238,21 @@ mod win {
             style: GlassStyle::Clear,
             tone: ToneChoice::Auto,
         },
-        guard_dock: false,
         guard_desk: false,
         picture: None,
         pictures: 0,
+        desk: None,
+        dock_area: Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        },
+        docked: Vec::new(),
+        tray: None,
+        dock: Looks::new(),
+        dock_look: None,
+        widgets: Looks::new(),
     });
 
     fn with<T>(use_it: impl FnOnce(&mut State) -> T) -> T {
@@ -249,7 +291,7 @@ mod win {
             GlassView {
                 style: self.settings.style.into(),
                 asked: self.settings.tone != ToneChoice::Auto,
-                guard_dock: self.guard_dock,
+                guard_dock: self.dock_look.and_then(|look| look.guard).unwrap_or(0),
                 guard_desk: self.guard_desk,
                 frost: self.picture.as_ref().map_or(0, |_| self.pictures),
             }
@@ -280,7 +322,7 @@ mod win {
         tell(app, after);
         // Solid from now on, or no longer.
         crate::solid::settings_changed(app);
-        // The tone, the guard and Frost's picture follow in a moment.
+        // The tone, the looks and Frost's picture follow in a moment.
         crate::tone::settings_changed();
     }
 
@@ -290,17 +332,20 @@ mod win {
         }
     }
 
-    /// The tone thread looked at the wallpaper `sampler` holds behind the
-    /// dock on `monitor`. The pages hear of what that changed.
+    /// The tone thread looked at the wallpaper `sampler` holds: the desk is
+    /// in `tone`, with the dock's glass at `dock` on `monitor`. The pages hear
+    /// what that changed for the surfaces that move. `true` where the dock and
+    /// the widgets are to look again ([`settle_dock`], [`widget_looks`]).
     pub fn looked(
         app: &AppHandle,
         sampler: &Sampler,
         monitor: Rect,
-        guard_dock: bool,
+        dock: Rect,
+        tone: Tone,
         apps_dark: bool,
-    ) {
+    ) -> bool {
         let glass = settings();
-        // Auto never guards, so it needn't look.
+        // Auto never guards them, so it needn't look.
         let guard_desk = glass.tone != ToneChoice::Auto && {
             let cells = sampler.last().map(|(shown, picture)| {
                 let placement = placement(shown, picture, monitor, wallpaper::desktop());
@@ -308,39 +353,162 @@ mod win {
             });
             desk_guard(glass, &cells.unwrap_or_default(), apps_dark)
         };
-        let source = (glass.style == GlassStyle::Frost)
-            .then(|| source(sampler, monitor))
-            .flatten();
+        let source = source(sampler, monitor, glass.style);
+        let known = with(|state| {
+            let (desk, made_from) = state.desk.as_ref()?;
+            (*made_from == source).then(|| desk.ground.clone())
+        });
+        let ground = known.unwrap_or_else(|| source.as_ref().map(|made| cells(sampler, made)));
+        let desk = Desk {
+            glass,
+            tone,
+            solid: crate::solid::wanted(),
+            ground,
+            scene: SCENE,
+        };
+        let frosted = source.clone().filter(|_| glass.style == GlassStyle::Frost);
         let same =
-            with(|state| state.picture.as_ref().map(|picture| &picture.source) == source.as_ref());
+            with(|state| state.picture.as_ref().map(|picture| &picture.source) == frosted.as_ref());
         // Drawn before the state is held: the pages ask for it meanwhile.
         let drawn = if same {
             None
         } else {
-            source.map(|source| draw(sampler, source))
+            frosted.map(|source| draw(sampler, source))
         };
-        let (before, after) = with(|state| {
+        let (before, after, again) = with(|state| {
             let before = state.view();
-            state.guard_dock = guard_dock;
             state.guard_desk = guard_desk;
             if !same {
                 state.pictures += u32::from(drawn.is_some());
                 state.picture = drawn;
             }
-            (before, state.view())
+            let changed = state.desk.as_ref().is_none_or(|(known, _)| *known != desk);
+            if changed {
+                state.dock.forget();
+                state.widgets.forget();
+            }
+            state.desk = Some((desk, source));
+            let moved = state.dock_area != dock;
+            state.dock_area = dock;
+            (before, state.view(), changed || moved)
         });
         if before != after {
-            debug!(
-                guard_dock,
-                guard_desk,
-                frost = after.frost,
-                "glass: the pages follow"
-            );
+            debug!(guard_desk, frost = after.frost, "glass: the pages follow");
             tell(app, after);
         }
+        again
     }
 
-    fn source(sampler: &Sampler, monitor: Rect) -> Option<Source> {
+    /// Whether the dock can be read where it is, with the widgets `docked` in
+    /// it (`None`: the ones it had). `true` if its tone changed. Main thread.
+    pub fn settle_dock(app: &AppHandle, docked: Option<Vec<WidgetKind>>) -> bool {
+        let (before, after, look, toned) = with(|state| {
+            let before = state.view();
+            if let Some(docked) = docked {
+                state.docked = docked;
+            }
+            let last = state.dock_look;
+            if let Some((desk, _)) = &state.desk {
+                let dock = Surface {
+                    shows: Shows::Dock(state.docked.clone(), state.tray),
+                    area: state.dock_area,
+                };
+                let looks = state.dock.of(vec![dock], |dock| desk.look(dock));
+                state.dock_look = looks.first().copied();
+            }
+            let look = state.dock_look;
+            let toned = look.map(|look| look.tone) != last.map(|last| last.tone);
+            (before, state.view(), look, toned)
+        });
+        if toned || before != after {
+            info!(?look, "glass: the dock's look");
+        }
+        if before != after {
+            tell(app, after);
+        }
+        toned
+    }
+
+    /// The tray begins `px` from the dock's end. `true` if that is news.
+    pub fn tray_begins(px: i32) -> bool {
+        with(|state| state.tray.replace(px) != Some(px))
+    }
+
+    /// The tone the dock has for itself, once it was looked at.
+    pub fn dock_tone() -> Option<Tone> {
+        with(|state| state.dock_look.map(|look| look.tone))
+    }
+
+    /// The look of each widget, given what it is and where (physical
+    /// pixels). `None` is as the desk is, on the style's own glass.
+    pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<TextLook>> {
+        with(|state| {
+            let Some((desk, _)) = &state.desk else {
+                return vec![None; widgets.len()];
+            };
+            let looks = state.widgets.of(widgets, |widget| {
+                let look = desk.look(widget);
+                debug!(?widget, ?look, "glass: a widget's look");
+                look
+            });
+            let plain = TextLook {
+                tone: desk.tone,
+                guard: None,
+            };
+            looks
+                .into_iter()
+                .map(|look| (look != plain).then_some(look))
+                .collect()
+        })
+    }
+
+    fn cells(sampler: &Sampler, source: &Source) -> Ground {
+        let started = Instant::now();
+        let picture = sampler.last().and_then(|(_, picture)| picture);
+        let placement = placement(&source.shown, picture, source.monitor, source.desktop);
+        let size = fine_size(&placement, source.scale);
+        let path = source.shown.path.as_deref();
+        let fine = match (path, picture) {
+            (Some(path), Some(_)) if source.fine => read_at(path, size),
+            // Nothing but the desktop's colour, the same everywhere.
+            _ => None,
+        };
+        let ground = Ground::new(
+            picture.map(small),
+            fine.as_deref().map(|bgra| Small {
+                bgra,
+                width: size.0,
+                height: size.1,
+            }),
+            &placement,
+            source.shown.background,
+            source.scale,
+        );
+        debug!(
+            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            fine = fine.is_some(),
+            ?size,
+            "glass: the wallpaper was read for the texts over it"
+        );
+        ground
+    }
+
+    /// The picture in `path`, scaled to `size`: held only while the desk is
+    /// made from it. `None` judges the texts by the small one.
+    fn read_at(path: &Path, size: (u32, u32)) -> Option<Vec<u8>> {
+        let whole = Rect {
+            left: 0,
+            top: 0,
+            right: i32::try_from(size.0).ok()?,
+            bottom: i32::try_from(size.1).ok()?,
+        };
+        wallpaper::Decoded::open(path)
+            .and_then(|picture| picture.part(size, whole))
+            .inspect_err(|err| warn!(%err, "glass: the wallpaper could not be read finely"))
+            .ok()
+    }
+
+    fn source(sampler: &Sampler, monitor: Rect, style: GlassStyle) -> Option<Source> {
         let (shown, _) = sampler.last()?;
         let scale = monitor::primary_monitor()
             .filter(|(primary, _)| *primary == monitor)
@@ -350,6 +518,7 @@ mod win {
             monitor,
             desktop: wallpaper::desktop(),
             scale,
+            fine: matches!(style, GlassStyle::Clear | GlassStyle::Prism),
         })
     }
 

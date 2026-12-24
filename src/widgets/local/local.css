@@ -843,8 +843,8 @@ input.kl-amount[class*="kd-w-display"] {
   color-scheme: light;
 }
 
-:root[data-tone="dark"] .kl-field[type="date"],
-:root[data-tone="dark"] .kl-field[type="time"] {
+[data-tone="dark"] .kl-field[type="date"],
+[data-tone="dark"] .kl-field[type="time"] {
   color-scheme: dark;
 }
 
@@ -3599,8 +3599,13 @@ button.kl-swatch:focus-visible {
   height: 56px;
 }
 
-.kl-launch[data-busy] .kl-app-face {
+.kl-launch[data-busy] img.kl-app-face {
   opacity: 0.5;
+}
+
+/* A letter keeps its ink, so it can be read, and gives up its tile. */
+.kl-launch[data-busy] .kl-app-letter {
+  background: none;
 }
 
 .kl-launch[aria-pressed="true"] .kl-launch-tile,
@@ -4555,7 +4560,7 @@ button.kl-swatch:focus-visible {
 }
 
 .kl-export-folders > li[data-gone] > .kl-cut {
-  opacity: 0.6;
+  color: var(--kd-ink-secondary);
 }
 
 /* Mic level (Figma 251:24553): a meter of 6 px segments that touch, on the
