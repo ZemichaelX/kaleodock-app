@@ -89,9 +89,10 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
-    /// Logs once what our own process's memory is made of, after CI has read
-    /// how much there is.
-    pub memory_parts: bool,
+    /// Logs once what our own process's memory is made of, this long after
+    /// the start: `memory-parts` after CI has read how much there is, or
+    /// `memory-parts=58` after that many seconds.
+    pub memory_parts: Option<std::time::Duration>,
     /// Switches Do Not Disturb as a change Kaleo makes on its own each time
     /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
     /// that every exit puts such a change back. Nothing in the shipped app
@@ -233,7 +234,10 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
-            None if part == "memory-parts" => scenario.memory_parts = true,
+            None if part == "memory-parts" => scenario.memory_parts = Some(parts::AFTER),
+            Some(("memory-parts", seconds)) => {
+                scenario.memory_parts = seconds.parse().ok().map(std::time::Duration::from_secs);
+            }
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "quiet-here" => scenario.quiet_here = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
@@ -456,8 +460,8 @@ pub fn start(app: &AppHandle) {
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
     }
-    if scenario.memory_parts {
-        parts::log_once();
+    if let Some(after) = scenario.memory_parts {
+        parts::log_once(after);
     }
     if scenario.quiet_auto {
         start_quiet_cues();
@@ -1238,7 +1242,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
-                memory_parts: true,
+                memory_parts: Some(parts::AFTER),
                 quiet_auto: true,
                 quiet_here: true,
                 recycle_now: true,
@@ -1255,6 +1259,10 @@ mod tests {
                 windows_tray: true,
                 no_tray_found: true,
             }
+        );
+        assert_eq!(
+            parse("memory-parts=58").memory_parts,
+            Some(std::time::Duration::from_secs(58))
         );
         assert_eq!(
             parse("recycle-at-threshold=2").recycle_at,
