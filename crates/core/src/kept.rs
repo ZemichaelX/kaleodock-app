@@ -16,6 +16,16 @@
 //! - **Damaged**: it is there and is not choices. The defaults; before a
 //!   save writes a new one, the file is kept aside as a copy, so nothing
 //!   of the user's is lost to a file that may yet be mended.
+//! - **Partly**: it is choices, with a value in it that this build does
+//!   not understand (a typo, or a newer build's). That value costs only
+//!   itself: its default stands and the rest are the user's (KD-130).
+//!   Before a save writes the file anew, without that value, it is kept
+//!   aside as a copy like a damaged one.
+//!
+//! A save writes the whole file beside the old one, flushes it to the
+//! disk and swaps it in ([`taskbar_guard::atomic::write`], as the settings
+//! are written), so a crash or a power cut leaves the old file or the new
+//! one, never half of one.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,13 +37,16 @@ pub enum Found {
     Read,
     Held,
     Damaged,
+    /// Read, with a value that was not understood and took its default.
+    Partly,
 }
 
 /// What came of a save.
 #[derive(Debug)]
 pub enum Saved {
     Written,
-    /// Written, after the damaged file was kept aside here.
+    /// Written, after the damaged or partly understood file was kept
+    /// aside here.
     WrittenBeside(PathBuf),
     /// The file was held at the start: nothing is written to it this run.
     LeftAlone,
@@ -59,12 +72,27 @@ impl KeptFile {
         read: io::Result<Vec<u8>>,
         parse: impl FnOnce(&str) -> Option<T>,
     ) -> (Self, Option<T>) {
+        Self::open_each(path, read, |text| {
+            parse(text).map(|choices| (choices, true))
+        })
+    }
+
+    /// As [`KeptFile::open`], for a file read value by value: `parse`
+    /// also says whether it understood every value. If not, the choices
+    /// are still the user's ([`Found::Partly`]), and the file is kept
+    /// aside as a copy before a save writes it anew.
+    pub fn open_each<T>(
+        path: PathBuf,
+        read: io::Result<Vec<u8>>,
+        parse: impl FnOnce(&str) -> Option<(T, bool)>,
+    ) -> (Self, Option<T>) {
         let (found, choices) = match read {
             Err(err) if err.kind() == io::ErrorKind::NotFound => (Found::Missing, None),
             // Any other error: it is there and could not be read.
             Err(_) => (Found::Held, None),
             Ok(bytes) => match std::str::from_utf8(&bytes).ok().and_then(parse) {
-                Some(choices) => (Found::Read, Some(choices)),
+                Some((choices, true)) => (Found::Read, Some(choices)),
+                Some((choices, false)) => (Found::Partly, Some(choices)),
                 None => (Found::Damaged, None),
             },
         };
@@ -79,23 +107,22 @@ impl KeptFile {
     }
 
     /// Keeps `text` as the file, unless it was held at the start. A
-    /// damaged file is first kept aside as a copy named with `now_ms`;
-    /// if that copy can't be made, nothing is written. The new file is
-    /// written beside the old one and swapped in, so a crash mid-way
-    /// leaves the old file whole.
+    /// damaged or partly understood file is first kept aside as a copy
+    /// named with `now_ms`; if that copy can't be made, nothing is
+    /// written. The new file is written beside the old one, flushed to
+    /// the disk and swapped in, so a crash or a power cut mid-way leaves
+    /// the old file whole.
     pub fn save(&mut self, text: &str, now_ms: u64) -> Saved {
         let beside = match self.found {
             Found::Held => return Saved::LeftAlone,
-            Found::Damaged => match self.keep_aside(now_ms) {
+            Found::Damaged | Found::Partly => match self.keep_aside(now_ms) {
                 Ok(beside) => beside,
                 Err(err) => return Saved::NotWritten(err),
             },
             Found::Missing | Found::Read => None,
         };
-        let new = self.path.with_extension("json.new");
-        let written = crate::patient::patiently(|| {
-            std::fs::write(&new, text).and_then(|()| std::fs::rename(&new, &self.path))
-        });
+        let written =
+            crate::patient::patiently(|| taskbar_guard::atomic::write(&self.path, text.as_bytes()));
         match written {
             Ok(()) => {
                 self.found = Found::Read;
@@ -233,6 +260,53 @@ mod tests {
         assert!(matches!(kept.save("on", 5), Saved::NotWritten(_)));
         assert_eq!(std::fs::read_to_string(&file)?, "???");
         assert_eq!(kept.found(), Found::Damaged);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_partly_understood_file_gives_what_it_has_and_is_kept_aside_before_a_save() -> TestResult {
+        // KD-130: one value in it is not understood. The rest is used.
+        let (dir, file) = place("partly")?;
+        std::fs::write(&file, "off, and a word from a newer build")?;
+        let each = |text: &str| text.starts_with("off").then_some((false, text == "off"));
+        let (mut kept, choice) = KeptFile::open_each(file.clone(), std::fs::read(&file), each);
+        assert_eq!((kept.found(), choice), (Found::Partly, Some(false)));
+        // A save writes the file anew, without that word: the old one is
+        // kept beside it first.
+        let saved = kept.save("off", 900);
+        let Saved::WrittenBeside(beside) = saved else {
+            return Err(format!("not kept aside: {saved:?}").into());
+        };
+        assert_eq!(
+            std::fs::read_to_string(&beside)?,
+            "off, and a word from a newer build"
+        );
+        assert_eq!(std::fs::read_to_string(&file)?, "off");
+        assert_eq!(kept.found(), Found::Read);
+        assert!(matches!(kept.save("on", 901), Saved::Written));
+        assert_eq!(std::fs::read_dir(&dir)?.count(), 2);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_save_leaves_no_half_written_file_beside_it() -> TestResult {
+        // Written beside, flushed and swapped in: only the file is left.
+        let (dir, file) = place("whole")?;
+        let (mut kept, _) = KeptFile::open(file.clone(), std::fs::read(&file), parse);
+        for round in 0..3 {
+            assert!(matches!(
+                kept.save(if round % 2 == 0 { "on" } else { "off" }, round),
+                Saved::Written
+            ));
+        }
+        let names: Vec<String> = std::fs::read_dir(&dir)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["island.json"]);
+        assert_eq!(std::fs::read_to_string(&file)?, "on");
         std::fs::remove_dir_all(dir)?;
         Ok(())
     }

@@ -13,6 +13,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::kept::KeptFile;
+
 /// The shelf holds at most this many: parking more lets the oldest go.
 pub const MAX: usize = 100;
 /// A path longer than this is not a file's.
@@ -193,31 +195,22 @@ impl Shelf {
     }
 }
 
-/// What reading the shelf's file at start-up came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Loaded {
-    /// The shelf: what the file held, or an empty one where there is no
-    /// file yet. It may be saved over the file.
-    Shelf(Shelf),
-    /// The file is there and could not be read just now (in use, no
-    /// access, a drive that is slow to wake). Try again for a few
-    /// seconds; nothing is written meanwhile.
-    TryAgain,
-    /// The file was read and is not a shelf this build knows: damaged, or
-    /// from another version. It is set aside under another name before
-    /// anything is saved, never written over.
-    SetAside,
-}
-
-/// What to make of one read of the shelf's file. Only a file that is not
-/// there is an empty shelf: any other failure leaves the file alone.
-#[must_use]
-pub fn loaded(read: Result<&str, std::io::ErrorKind>) -> Loaded {
-    match read {
-        Ok(text) => Shelf::read_json(text).map_or(Loaded::SetAside, Loaded::Shelf),
-        Err(std::io::ErrorKind::NotFound) => Loaded::Shelf(Shelf::default()),
-        Err(_) => Loaded::TryAgain,
-    }
+/// The shelf's file as it is found at start-up, and the shelf it gives
+/// ([`crate::kept`], as the Island's and Smart moments' files).
+///
+/// - Not there: an empty shelf; the first save makes the file.
+/// - Read: the shelf.
+/// - Held by another program for longer than the start waits (`read` is
+///   the answer of [`crate::patient::read_at_start`], 3 s): an empty
+///   shelf for this run, and nothing is written over the file this run,
+///   not even once it is free. It is not renamed either: the next start
+///   reads it (KD-131: after 3 s it was renamed and never read again).
+/// - Read and not a shelf this build knows (damaged, or from a newer
+///   version): an empty shelf; before a save writes a new file, that one
+///   is kept beside it as a copy.
+pub fn open(path: std::path::PathBuf, read: std::io::Result<Vec<u8>>) -> (KeptFile, Shelf) {
+    let (kept, shelf) = KeptFile::open(path, read, Shelf::read_json);
+    (kept, shelf.unwrap_or_default())
 }
 
 /// Whether a row may be dragged out.
@@ -582,30 +575,124 @@ mod tests {
         assert!(shelf.entries().is_empty());
     }
 
+    use crate::kept::{Found as FileFound, Saved as KeptSaved};
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn place(name: &str) -> std::io::Result<(std::path::PathBuf, std::path::PathBuf)> {
+        let dir = std::env::temp_dir().join(format!("kaleo-shelf-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir)?;
+        let file = dir.join("shelf.json");
+        Ok((dir, file))
+    }
+
+    fn names(dir: &std::path::Path) -> std::io::Result<Vec<String>> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)?
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        Ok(names)
+    }
+
     #[test]
-    fn only_a_missing_file_is_an_empty_shelf() {
+    fn only_a_missing_file_is_an_empty_shelf_that_may_be_saved() -> TestResult {
         // KD-057: every read error was an empty shelf, and the next drop
         // wrote over the list.
-        use std::io::ErrorKind;
+        let (dir, file) = place("missing")?;
+        let (mut kept, found) = open(file.clone(), std::fs::read(&file));
         assert_eq!(
-            loaded(Err(ErrorKind::NotFound)),
-            Loaded::Shelf(Shelf::default())
+            (kept.found(), &found),
+            (FileFound::Missing, &Shelf::default())
         );
+        let parked = shelf(&[DECK]);
+        assert!(matches!(
+            kept.save(&parked.to_json(), 1),
+            KeptSaved::Written
+        ));
+        // And it is read back whole.
+        let (kept, read) = open(file.clone(), std::fs::read(&file));
+        assert_eq!((kept.found(), read), (FileFound::Read, parked));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_held_shelf_file_is_left_alone_for_the_run_not_renamed_and_read_at_the_next_start()
+    -> TestResult {
+        // KD-131. Two files are parked; a scanner holds shelf.json for
+        // longer than the start waits.
+        let (dir, file) = place("held")?;
+        let parked = shelf(&[DECK, SHOT]);
+        std::fs::write(&file, parked.to_json())?;
         for kind in [
-            ErrorKind::PermissionDenied,
-            ErrorKind::TimedOut,
-            ErrorKind::Other,
-            ErrorKind::InvalidData,
+            std::io::ErrorKind::PermissionDenied,
+            std::io::ErrorKind::TimedOut,
+            std::io::ErrorKind::Other,
         ] {
-            assert_eq!(loaded(Err(kind)), Loaded::TryAgain, "{kind:?}");
+            let held = Err(std::io::Error::new(kind, "held by another program"));
+            let (mut kept, found) = open(file.clone(), held);
+            assert_eq!((kept.found(), &found), (FileFound::Held, &Shelf::default()));
+            // A file is dropped on the shelf meanwhile: the save writes
+            // nothing, now or once the file is free again.
+            let dropped = shelf(&[ZIP]);
+            assert!(matches!(
+                kept.save(&dropped.to_json(), 7),
+                KeptSaved::LeftAlone
+            ));
+            assert!(matches!(
+                kept.save(&dropped.to_json(), 8),
+                KeptSaved::LeftAlone
+            ));
         }
-        // Read, but not a shelf this build knows: set aside, never
-        // written over.
-        assert_eq!(loaded(Ok("")), Loaded::SetAside);
-        assert_eq!(loaded(Ok("not json")), Loaded::SetAside);
-        assert_eq!(loaded(Ok(r#"{"v":2,"files":[]}"#)), Loaded::SetAside);
-        let saved = shelf(&[DECK, SHOT]);
-        assert_eq!(loaded(Ok(&saved.to_json())), Loaded::Shelf(saved));
+        // The file is where it was, under its own name, with nothing
+        // beside it: it was neither renamed nor copied.
+        assert_eq!(names(&dir)?, ["shelf.json"]);
+        // The next start reads the two files again.
+        let (kept, read) = open(file.clone(), std::fs::read(&file));
+        assert_eq!((kept.found(), read), (FileFound::Read, parked));
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_damaged_shelf_file_or_one_from_a_newer_version_is_kept_as_a_copy() -> TestResult {
+        for (name, text) in [
+            ("empty", ""),
+            ("damaged", "not json"),
+            (
+                "newer",
+                r#"{"v":2,"files":[{"path":"C:\\a.txt","addedMs":1,"pinned":true}]}"#,
+            ),
+        ] {
+            let (dir, file) = place(name)?;
+            std::fs::write(&file, text)?;
+            let (mut kept, found) = open(file.clone(), std::fs::read(&file));
+            assert_eq!(
+                (kept.found(), &found),
+                (FileFound::Damaged, &Shelf::default()),
+                "{name}"
+            );
+            // Until something is parked the file stays as it is.
+            assert_eq!(std::fs::read_to_string(&file)?, text);
+            let dropped = shelf(&[ZIP]);
+            let saved = kept.save(&dropped.to_json(), 1700);
+            assert!(
+                matches!(saved, KeptSaved::WrittenBeside(_)),
+                "{name}: {saved:?}"
+            );
+            // The copy holds what the file held, the file the new shelf.
+            assert_eq!(names(&dir)?, ["shelf.damaged-1700.json", "shelf.json"]);
+            assert_eq!(
+                std::fs::read_to_string(dir.join("shelf.damaged-1700.json"))?,
+                text
+            );
+            let (_, read) = open(file.clone(), std::fs::read(&file));
+            assert_eq!(read, dropped);
+            std::fs::remove_dir_all(dir)?;
+        }
+        Ok(())
     }
 
     #[test]

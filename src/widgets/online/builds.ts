@@ -30,6 +30,15 @@ export function useBuild(id: number, core: GithubCore, on: boolean) {
   return { repo: fullName === "" ? null : kept, change, reading };
 }
 
+/** A check on a small tile, for the words that have no room there. */
+export const CHECK_SHORT: Record<GithubCheck, string> = {
+  none: "None",
+  running: "Going",
+  passed: "Pass",
+  failed: "Fail",
+  stopped: "Ended",
+};
+
 export const BUILD_WORDS: Record<GithubCheck, string> = {
   none: "No result",
   running: "Running",

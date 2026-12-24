@@ -15,6 +15,7 @@
 //! Control Center watches (`watch_control`): closed, none is loaded and
 //! none wakes the thread.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -99,12 +100,35 @@ pub fn start(app: &AppHandle, saved: DockSettings) {
     }
 }
 
-fn send(message: Message) {
+/// Sends `message` to the tray's thread. `false` when there is none to
+/// take it.
+fn send(message: Message) -> bool {
     if let Some(sender) = SENDER.get()
         && let Ok(sender) = sender.lock()
     {
-        let _ = sender.send(message);
+        return sender.send(message).is_ok();
     }
+    false
+}
+
+/// Kaleo's own Do Not Disturb asks ([`set_quiet_auto`]): how many were
+/// made, and how many the tray's thread has handed on to Windows' thread.
+/// An ask waits in the tray's queue in between. What the tray then says of
+/// Do Not Disturb is from before an ask that was made but not handed on:
+/// whoever asked reads it as on the way, not as the answer (KD-106).
+static QUIET_ASKS_MADE: AtomicU64 = AtomicU64::new(0);
+static QUIET_ASKS_HANDED: AtomicU64 = AtomicU64::new(0);
+
+/// How many of Kaleo's own Do Not Disturb asks were made so far.
+pub fn quiet_asks_made() -> u64 {
+    QUIET_ASKS_MADE.load(Ordering::SeqCst)
+}
+
+/// How many of them the tray's thread has handed on. Read on that thread
+/// as it publishes, it says which asks the published state already
+/// includes.
+pub fn quiet_asks_handed() -> u64 {
+    QUIET_ASKS_HANDED.load(Ordering::SeqCst)
 }
 
 /// Windows changed a setting: the clock's regional format is read again.
@@ -172,7 +196,12 @@ pub fn set_quiet(on: bool) {
 /// (`local/quiet_until.rs`), Smart moments (`crate::moments`), a Scene's
 /// (`crate::scenes`) and the measurement build's cue (`bench`).
 pub fn set_quiet_auto(on: bool) {
-    send(Message::SetQuiet(on, Origin::Auto));
+    // Counted before it is sent: the tray's thread may take it at once.
+    QUIET_ASKS_MADE.fetch_add(1, Ordering::SeqCst);
+    if !send(Message::SetQuiet(on, Origin::Auto)) {
+        // Nobody took it: it is not on its way.
+        QUIET_ASKS_MADE.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub fn set_warm_screen(on: bool) {
@@ -583,6 +612,10 @@ fn run(
             next.order = order;
         }
         if next == view {
+            // Nothing new to show. An ask of Kaleo's that changed nothing
+            // Windows shows was still handed on: the moments hear that it
+            // was, or they would wait for its answer (KD-106).
+            crate::moments::quiet_changed(view.quiet);
             continue;
         }
         debug!(?next, "tray: changed");
@@ -598,7 +631,12 @@ fn run(
 fn switch_own(message: &Message, quiet: &Quiet, warm: &mut Warm) {
     match message {
         Message::WatchControl(true) => quiet.read(),
-        Message::SetQuiet(on, origin) => quiet.set(*on, *origin),
+        Message::SetQuiet(on, origin) => {
+            quiet.set(*on, *origin);
+            if *origin == Origin::Auto {
+                QUIET_ASKS_HANDED.fetch_add(1, Ordering::SeqCst);
+            }
+        }
         Message::SetWarm(on) => {
             warm.set(*on);
         }

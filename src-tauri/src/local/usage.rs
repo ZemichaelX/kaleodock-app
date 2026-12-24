@@ -9,7 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::kept::{Content, Kept};
+use super::kept::{self, Content, Kept};
 
 const MINUTE: i64 = 60_000;
 /// The time is kept in quarters of an hour: every time zone's hours and
@@ -41,6 +41,7 @@ pub type Slot = (i64, usize, i64);
 pub struct Used {
     pub apps: Vec<App>,
     /// The oldest first.
+    #[serde(deserialize_with = "kept::each")]
     pub slots: Vec<Slot>,
 }
 
@@ -288,6 +289,13 @@ mod tests {
         for minute in 0..=count {
             log.look(front, 0, START + (from + minute) * MINUTE);
         }
+    }
+
+    #[test]
+    fn an_unknown_value_costs_only_itself() {
+        let text = br#"{"apps": [{"key": "a", "name": "A"}], "slots": [[1000, 0, 60000], [1001, "a", 5]]}"#;
+        let log: Log = Content::read(text).unwrap_or_default();
+        assert_eq!(log.used.slots, [(1_000, 0, 60_000)]);
     }
 
     #[test]

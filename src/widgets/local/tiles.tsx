@@ -5,7 +5,8 @@ import "../../design/allIcons";
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { CalendarView } from "../../ipc/bindings";
-import { useFigure } from "../../dock/side";
+import { Fit, Small } from "../../dock/Small";
+import { brief } from "../../dock/brief";
 import { useCoreValue } from "../../ipc/useCoreValue";
 import { localesOf } from "../../tray/clock";
 import { Glyph } from "./Glyph";
@@ -109,13 +110,16 @@ export interface TileProps {
   now?: number | undefined;
 }
 
-/** A tile's icon, figure and words, in the dock sheet's styles (dock/DockWidgets.css). */
-function Shown({ icon, figure, words }: { icon?: GlyphName; figure: string; words?: string | undefined }) {
-  const text = useFigure(figure);
+/**
+ * A tile's icon, figure and words, in the dock sheet's styles
+ * (dock/DockWidgets.css). A small tile, on a side dock, leaves the words
+ * out, and writes the first of `short` that fits when the figure doesn't.
+ */
+function Shown({ icon, figure, words, short }: { icon?: GlyphName; figure: string; words?: string | undefined; short?: readonly string[] }) {
   return (
     <>
       {icon ? <Glyph name={icon} size={20} /> : null}
-      <span className="dock-w-figure">{text}</span>
+      <Fit figure={figure} short={short} />
       {words ? <span className="dock-w-label">{words}</span> : null}
     </>
   );
@@ -133,7 +137,7 @@ function TimerTile({ id, frame, now: fixedNow }: TileProps) {
     onPress: () => {
       set((was, at) => change(was, main.id, (timer) => press(timer, at)));
     },
-    children: <Shown icon="hourglass" figure={time} words={name} />,
+    children: <Shown icon="hourglass" figure={time} short={[spanText(left(main, now))]} words={name} />,
   });
 }
 
@@ -154,7 +158,7 @@ function CalculatorTile({ id, calendar, core, frame }: TileProps) {
     onPress: () => {
       void core.copyText(figure);
     },
-    children: <Shown icon="calculator" figure={figure} />,
+    children: <Shown icon="calculator" figure={figure} short={brief(resultOf(sum, marksOf(locales)) ?? 0, locales)} />,
   });
 }
 
@@ -165,13 +169,23 @@ function ConverterTile({ id, calendar, frame }: TileProps) {
   const from = unitOf(measure, now.from);
   const to = unitOf(measure, now.to);
   const value = typed(now.text, marksOf(locales)) ?? 0;
-  const figure = `${amount(convert(value, from, to), locales)} ${to.symbol}`;
-  return frame({ label: `${amount(value, locales)} ${from.many} is ${figure}`, children: <Shown icon="exchange" figure={figure} /> });
+  const result = convert(value, from, to);
+  const figure = `${amount(result, locales)} ${to.symbol}`;
+  const short = brief(result, locales);
+  return frame({ label: `${amount(value, locales)} ${from.many} is ${figure}`, children: <Shown icon="exchange" figure={figure} short={[...short.map((one) => `${one} ${to.symbol}`), ...short]} /> });
 }
 
 function ClockTile({ calendar, frame, now: fixedNow }: TileProps) {
   const time = timeText(calendar, useTick("minute", fixedNow));
-  return frame({ label: `Clock, ${time}`, children: <Shown figure={time} /> });
+  return frame({
+    label: `Clock, ${time}`,
+    children: (
+      <>
+        <Small icon="clock" />
+        <Shown figure={time} />
+      </>
+    ),
+  });
 }
 
 function AlarmTile({ id, calendar, core, frame, now: fixedNow }: TileProps) {
@@ -225,6 +239,7 @@ function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
         <Glyph name="globe" size={20} />
         <span className="dock-w-label kl-tile-name">{time}</span>
         <span className="dock-w-label">{ahead}</span>
+        <Small forms={[timeText(calendar, now, place.zone)]} />
       </>
     ),
   });
@@ -242,6 +257,7 @@ function TripTile({ id, frame, now: fixedNow }: TileProps) {
         <Glyph name="suitcase" size={20} />
         <span className="dock-w-label kl-tile-name">{trip ? trip.place : "No trip yet"}</span>
         {trip ? <span className="dock-w-label">{left}</span> : null}
+        <Small forms={[trip ? left : "No trip"]} />
       </>
     ),
   });
@@ -265,6 +281,7 @@ function NoteTile({ frame }: TileProps) {
       <>
         <Glyph name="note" size={20} />
         <span className="dock-w-label kl-tile-name">{line === "" ? "No note yet" : line}</span>
+        <Small forms={line === "" ? ["No note"] : [line, "Note"]} />
       </>
     ),
   });
@@ -290,7 +307,7 @@ function HolidaysTile({ id, calendar, frame, now: fixedNow }: TileProps) {
     children: (
       <>
         <Glyph name="calendar" size={20} />
-        <span className="dock-w-figure">{figure}</span>
+        <Fit figure={figure} short={["1 day"]} />
         <span className="dock-w-label kl-tile-words">{next.name}</span>
       </>
     ),
@@ -334,13 +351,16 @@ function WaterTile({ calendar, frame, now: fixedNow }: TileProps) {
   });
 }
 
+/** A small tile's words for a breath. */
+const SHORT = { ready: "Ready", in: "In", out: "Out" } as const;
+
 function BreathTile({ frame, now: fixedNow }: TileProps) {
   const { breath, now, session, press } = useBreath(undefined, undefined, fixedNow);
   const words = `${String(breath.minutes)} min`;
   return frame({
     label: session ? "Breathing. Stop" : `Breathe, ${words}. Start`,
     onPress: press,
-    children: <Shown icon="leaf" figure={session ? WORDS[phase(session, now)] : "Breathe"} words={session ? clockOf(Math.min(session.to - now, session.to - session.from)) : words} />,
+    children: <Shown icon="leaf" figure={session ? WORDS[phase(session, now)] : "Breathe"} short={[session ? SHORT[phase(session, now)] : words]} words={session ? clockOf(Math.min(session.to - now, session.to - session.from)) : words} />,
   });
 }
 
@@ -378,7 +398,7 @@ function Base64Tile({ core, frame }: TileProps) {
         setDone({ figure: "No text" });
       });
     },
-    children: <Shown icon="exchange" figure={done?.figure ?? "Base64"} words={done ? done.words : "Convert"} />,
+    children: <Shown icon="exchange" figure={done?.figure ?? "Base64"} short={["Done"]} words={done ? done.words : "Convert"} />,
   });
 }
 
@@ -392,6 +412,7 @@ function UuidTile({ id, core, frame }: TileProps) {
         <Glyph name="key" size={20} />
         <span className="kl-tile-code">{shortUuid(uuids.id)}</span>
         {copied ? <Glyph name="check" size={16} /> : null}
+        <Small forms={copied ? ["Copied", "Done"] : [shortUuid(uuids.id).replace("…", "…\u200b"), "UUID"]} />
       </>
     ),
   });
@@ -412,6 +433,7 @@ function ColourTile({ core, frame, picks }: TileProps & { picks: boolean }) {
       <>
         <Swatch hex={hex} className="kl-tile-swatch" />
         <span className="kl-tile-code">{copied === hex ? "Copied" : hex}</span>
+        <Small forms={copied === hex ? ["Copied", "Done"] : [hex, `${hex.slice(0, 4)}\u200b${hex.slice(4)}`]} />
       </>
     ),
   });
@@ -428,7 +450,7 @@ function PaletteTile({ id, core, frame }: TileProps) {
     children: (
       <>
         <Glyph name={copied ? "check" : "palette"} size={20} />
-        <span className="kl-tile-strip">
+        <span className="kl-tile-strip" data-side="body">
           {colours.map(({ hex }, at) => (
             <Swatch key={at} hex={hex} className="" />
           ))}
@@ -495,7 +517,7 @@ function WifiTile({ core, frame }: TileProps) {
     onPress: () => {
       core.openSettings?.("wifi");
     },
-    children: <Shown icon={!on ? "wifi-off" : link ? signalIcon(link.bars) : "wifi-no-internet"} figure={words} />,
+    children: <Shown icon={!on ? "wifi-off" : link ? signalIcon(link.bars) : "wifi-no-internet"} figure={words} short={[on ? (link ? "On" : "No link") : "Off"]} />,
   });
 }
 
@@ -550,12 +572,13 @@ function BatteryHealthTile({ id, core, frame }: TileProps) {
 }
 
 /** A tile that is a line of words, cut when it is long. */
-function Line({ icon, line, words }: { icon: GlyphName; line: string; words?: string }) {
+function Line({ icon, line, words, short }: { icon: GlyphName; line: string; words?: string; short: readonly string[] }) {
   return (
     <>
       <Glyph name={icon} size={20} />
       <span className="dock-w-label kl-tile-name">{line}</span>
       {words ? <span className="dock-w-label kl-tile-words">{words}</span> : null}
+      <Small forms={short} />
     </>
   );
 }
@@ -566,7 +589,7 @@ function MonthTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const count = month ? eventsOn(month.events, now).length : 0;
   const words = count === 0 ? undefined : eventsText(count);
   const label = longDay(calendar.locale, now) + (words === undefined ? "" : `, ${words}`);
-  return frame({ label, children: <Shown icon="calendar" figure={dayMonth(calendar.locale, now)} words={words} /> });
+  return frame({ label, children: <Shown icon="calendar" figure={dayMonth(calendar.locale, now)} short={[String(new Date(now).getDate())]} words={words} /> });
 }
 
 function QuoteTile({ id, frame, now: fixedNow }: TileProps) {
@@ -574,15 +597,15 @@ function QuoteTile({ id, frame, now: fixedNow }: TileProps) {
   const quotes = useList(loadQuotes, undefined);
   const [skipped] = useStore(skipStore, id, undefined);
   const quote = quotes?.[placeFor(now, quotes.length, skipped)];
-  if (!quote) return frame({ label: "Quote of the day", children: <Line icon="quote" line="Quote of the day" /> });
-  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} words={quote.author} /> });
+  if (!quote) return frame({ label: "Quote of the day", children: <Line icon="quote" line="Quote of the day" short={["Quote"]} /> });
+  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} words={quote.author} short={["Quote"]} /> });
 }
 
 function WordTile({ frame, now: fixedNow }: TileProps) {
   const now = useTick("minute", fixedNow);
   const words = useList(loadWords, undefined);
   const word = words?.[placeFor(now, words.length)];
-  return frame({ label: word ? `${word.word}: ${word.meaning}` : "Word of the day", children: <Line icon="book-open" line={word?.word ?? "Word of the day"} /> });
+  return frame({ label: word ? `${word.word}: ${word.meaning}` : "Word of the day", children: <Line icon="book-open" line={word?.word ?? "Word of the day"} short={word ? [word.word, "Word"] : ["Word"]} /> });
 }
 
 /** The cover, and the three buttons; the tile itself has no press. */
@@ -608,7 +631,7 @@ function PlayerTile({ core, frame }: TileProps) {
     children: (
       <>
         {cover ? <img className="dock-w-art" src={cover} alt="" width={20} height={20} /> : <Glyph name="music" size={20} />}
-        <span className="kl-tile-plays">
+        <span className="kl-tile-plays" data-side="body">
           {button("previous", "previous", "Previous", view?.controls.previous ?? false)}
           {button("playPause", view?.playing ? "pause" : "play", view?.playing ? "Pause" : "Play", view?.controls.toggle ?? false)}
           {button("next", "next", "Next", view?.controls.next ?? false)}
@@ -648,7 +671,7 @@ function OutputTile({ core, frame }: TileProps) {
     children: (
       <>
         <Glyph name={main ? outputIcon(main) : "headphones"} size={20} />
-        <span className="dock-w-figure kl-tile-device">{refused ? REFUSED : (main?.name ?? "No output")}</span>
+        <Fit className="kl-tile-device" figure={refused ? REFUSED : (main?.name ?? "No output")} short={[refused ? "Not now" : main ? "Output" : "None"]} />
       </>
     ),
   });
@@ -680,7 +703,7 @@ function PlayedTile({ core, frame, now: fixedNow }: TileProps) {
     children: (
       <>
         <Glyph name="rotate-left" size={20} />
-        <span className="dock-w-figure kl-tile-device">{last ? last.title : "Nothing yet"}</span>
+        <Fit className="kl-tile-device" figure={last ? last.title : "Nothing yet"} short={[last ? "Played" : "None"]} />
       </>
     ),
   });
@@ -725,6 +748,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
         <>
           <Glyph name="microphone" size={20} />
           <span className="dock-w-label">{said}</span>
+          {said === "" ? null : <Small forms={[said]} />}
         </>
       ),
     });
@@ -738,6 +762,7 @@ function MicTile({ core, obs, frame }: Pick<TileProps, "core" | "frame"> & { obs
           <span ref={bar("mic")} data-parts={8} />
         </span>
         <span className="dock-w-label kl-tile-level">{levelText(mic)}</span>
+        <Small forms={[levelText(mic)]} />
       </>
     ),
   });
@@ -752,7 +777,7 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     onPress: () => {
       if (quiet) set(!quiet.on);
     },
-    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} />,
+    children: <Shown icon={quiet?.on ? "bell-off" : "bell"} figure={figure} short={quiet?.pending ? ["Wait"] : state.until ? [timeText(calendar, state.until.to)] : []} />,
   });
 }
 
@@ -761,7 +786,7 @@ function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const session = lastSession(games, now);
   if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game" /> });
   const played = session.to - session.from;
-  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} words="playing" /> });
+  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
 }
 
 function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
@@ -784,6 +809,7 @@ function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
       <>
         {art?.icon ? <img className="kl-tile-app" src={art.url} alt="" width={20} height={20} /> : <Glyph name="gamepad" size={20} />}
         <span className="kl-tile-song">{starting === game.id ? "Starting" : game.name}</span>
+        <Small forms={starting === game.id ? ["Starting", "Wait"] : [game.name, "Play"]} />
       </>
     ),
   });
@@ -791,7 +817,7 @@ function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 
 function DownloadsTile({ calendar, core, frame }: TileProps) {
   const [first] = useDownloads(core, undefined) ?? [];
-  if (!first) return frame({ label: "Download queue, no games are downloading", children: <Shown icon="download" figure="No downloads" /> });
+  if (!first) return frame({ label: "Download queue, no games are downloading", children: <Shown icon="download" figure="No downloads" short={["None"]} /> });
   const percent = percentOf(first);
   const left = leftText(first);
   const figure = percent === null ? (first.paused ? "Paused" : "Queued") : `${String(percent)}%`;
@@ -802,7 +828,7 @@ function DownloadsTile({ calendar, core, frame }: TileProps) {
     },
     children: (
       <>
-        <Shown icon="download" figure={figure} />
+        <Shown icon="download" figure={figure} short={["Wait"]} />
         <span className="kl-tile-game kd-w-label">{first.name}</span>
       </>
     ),
@@ -818,7 +844,7 @@ function FilesTile({ core, frame }: TileProps) {
     onPress: () => {
       core.files?.openFolder("downloads");
     },
-    children: <Shown icon="download" figure={figure} />,
+    children: <Shown icon="download" figure={figure} short={[coming > 0 ? `${String(coming)} now` : "Files"]} />,
   });
 }
 
@@ -841,7 +867,7 @@ function ShotsTile({ calendar, core, frame, now: fixedNow, copies }: TileProps &
   return frame({
     label: `Screenshots, ${figure}${copies ? (last ? `. Copy ${shotName(calendar, last, now)}` : "") : ". Open the folder"}`,
     ...(press && { onPress: press }),
-    children: <Shown icon="scan" figure={figure} />,
+    children: <Shown icon="scan" figure={figure} short={[copied === null ? "Shots" : "Done"]} />,
   });
 }
 
@@ -867,6 +893,7 @@ function RecentTile({ calendar, core, frame, now: fixedNow }: TileProps) {
       <>
         <Glyph name="history" size={20} />
         <span className="kl-tile-song">{bareName(last)}</span>
+        <Small forms={[bareName(last), "Open"]} />
       </>
     ),
   });
@@ -971,7 +998,7 @@ function GitTile({ id, core, frame }: TileProps) {
   const [{ folder }] = useStore(repoStore, id, undefined);
   const repo = useRepo(core, folder, undefined);
   const [copied, copy] = useCopied(core.copyText);
-  if (!repo) return frame({ label: "Git branch, no folder chosen", children: <Shown icon="branch" figure="No project" /> });
+  if (!repo) return frame({ label: "Git branch, no folder chosen", children: <Shown icon="branch" figure="No project" short={["None"]} /> });
   const { ahead = 0, behind = 0 } = repo.apart ?? {};
   const words = ahead > 0 ? `+${String(ahead)}` : behind > 0 ? `−${String(behind)}` : null;
   return frame({
@@ -984,6 +1011,7 @@ function GitTile({ id, core, frame }: TileProps) {
         <Glyph name={copied ? "check" : "branch"} size={20} />
         <span className="kl-tile-song">{copied ? "Copied" : repo.branch}</span>
         {words === null || copied ? null : <span className="dock-w-label">{words}</span>}
+        <Small forms={copied ? ["Copied", "Done"] : [repo.branch, words ?? "Git"]} />
       </>
     ),
   });
@@ -1004,8 +1032,9 @@ function DevServersTile({ core, frame }: TileProps) {
     }),
     children: (
       <>
+        <Small icon="server" />
         <span className="kl-server-dot" />
-        <span className="dock-w-figure">{`:${port}`}</span>
+        <Fit figure={`:${port}`} short={[port]} />
         {running.length > 1 ? <span className="dock-w-label">{`+${String(running.length - 1)}`}</span> : null}
       </>
     ),
@@ -1044,8 +1073,9 @@ function ClipsTile({ core, frame }: TileProps) {
     },
     children: (
       <>
-        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
+        {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} data-side="glyph" /> : <Glyph name={paused ? "pause" : "clipboard-list"} size={20} />}
         <span className="dock-w-label kl-tile-device">{words}</span>
+        <Small forms={paused ? ["Paused", "Off"] : what ? [words, "Clip"] : ["None"]} />
       </>
     ),
   });
@@ -1073,7 +1103,7 @@ function RulerTile({ core, frame }: TileProps) {
     onPress: () => {
       core.ruler?.measure();
     },
-    children: <Shown icon="arrow-left-right" figure={last ? String(last.width) : "Measure"} words={last ? "px" : undefined} />,
+    children: <Shown icon="arrow-left-right" figure={last ? String(last.width) : "Measure"} short={["Ruler"]} words={last ? "px" : undefined} />,
   });
 }
 
@@ -1092,6 +1122,7 @@ function ReferenceTile({ core, frame }: TileProps) {
       <>
         <Glyph name={reference.shown ? "image" : "eye-off"} size={20} />
         <span className="kl-tile-song">{name}</span>
+        <Small forms={[name, reference.shown ? "Shown" : "Hidden"]} />
       </>
     ),
   });
@@ -1105,7 +1136,7 @@ function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
   const now = useTick(all.some(({ state }) => state === "done") ? "minute" : null, fixedNow);
   const { now: one, more, today } = standing(all, now);
   if (unread) return frame({ label: `Export progress, ${CANT_READ_LABEL}`, children: <Shown icon="upload" figure={CANT_READ} /> });
-  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} /> });
+  if (!one) return frame({ label: `Export progress, ${exportCount(today.length)}`, children: <Shown icon="upload" figure={today.length > 0 ? `${String(today.length)} today` : "No exports"} short={["None"]} /> });
   const size = sizeText(calendar.locale, one.bytes);
   if (one.state === "done") {
     return frame({
@@ -1122,6 +1153,7 @@ function ExportTile({ calendar, core, frame, now: fixedNow }: TileProps) {
     label: `${one.name}, ${size} written${words === null ? "" : `, ${words}`}${more > 0 ? `, ${String(more)} more` : ""}`,
     children: (
       <>
+        {live ? <Small icon="upload" /> : null}
         {live ? <span className="kl-tile-dot" data-on="" /> : null}
         {live ? <Shown figure={size} words={words ?? undefined} /> : <Shown icon="upload" figure={size} words={words ?? undefined} />}
       </>

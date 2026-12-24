@@ -1,3 +1,4 @@
+import { Small } from "../../dock/Small";
 import { CREDIT, useHistory, yearWord } from "./history";
 import { figure, lineOf, useLatency } from "./latency";
 import { Figure, TileIcon, labelled } from "./tile";
@@ -17,7 +18,7 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
       children: (
         <>
           <TileIcon name="calendar-today" />
-          <Figure say={say} />
+          {say ? <Figure say={say} /> : <Small forms={["History", "Then"]} />}
         </>
       ),
     });
@@ -32,6 +33,7 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
         <TileIcon name="calendar-today" />
         <span className="dock-w-label kd-on-ink">{yearWord(first.year)}</span>
         <span className="dock-w-label kd-on-dock-story">{first.text}</span>
+        <Small forms={[yearWord(first.year)]} />
       </>
     ),
   });
@@ -53,6 +55,7 @@ export function LatencyTile({ id, core: { latency }, frame }: TileProps) {
             {host === "" ? "" : reading?.health === "offline" ? "Offline" : reading?.health === "refused" ? "Not found" : reading ? "No answer" : ""}
           </span>
         )}
+        {words === null && host !== "" && reading && <Small forms={[reading.health === "offline" ? "Offline" : reading.health === "refused" ? "Not found" : "No answer"]} />}
       </>
     ),
   });

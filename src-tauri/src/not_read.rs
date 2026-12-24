@@ -16,6 +16,9 @@ pub enum File {
     /// settings and keeps none of their changes (KD-064).
     NewerSettings,
     Alarms,
+    /// Read as far as it was whole; the damaged one is kept beside it
+    /// (KD-127). Said once, not at every start like the others.
+    DamagedAlarms,
     Calendar,
     /// Smart moments' switches or the Island's (KD-101): the run shows
     /// the defaults and keeps no change to them.
@@ -27,12 +30,18 @@ pub enum File {
 /// kept, so that says it all. A newer file's run has them but keeps no
 /// change, so it says how to change them. Without the alarms' file the
 /// Alarm widgets still have their own list and ring: only what was missed
-/// isn't known. Without the calendar's link no event is known.
+/// isn't known. A damaged one goes before what the next start says again:
+/// that start finds it mended. Without the calendar's link no event is known.
 fn words(files: &[File]) -> (&'static str, &'static str) {
     if files.contains(&File::Settings) {
         (
             "Can\u{2019}t read your settings right now",
             "Quit and start it again. Nothing you change now is kept.",
+        )
+    } else if files.contains(&File::DamagedAlarms) {
+        (
+            "Your alarms file was damaged",
+            "Check your alarms. Some you missed may not show. The old file is kept.",
         )
     } else if files.contains(&File::NewerSettings) {
         (
@@ -89,6 +98,11 @@ pub fn tell(file: File) {
         tracing::info!(
             ?file,
             "a newer version wrote the file: this run leaves it alone"
+        );
+    } else if file == File::DamagedAlarms {
+        tracing::warn!(
+            ?file,
+            "a file was damaged: what could be read of it is kept"
         );
     } else {
         tracing::warn!(?file, "a file couldn't be read: this run leaves it alone");
@@ -151,6 +165,14 @@ mod tests {
             "Your settings are from a newer Kaleo Dock. Update to change them."
         );
         assert_eq!(words(&[File::NewerSettings, File::Settings]), settings);
+        // KD-127: a damaged file is said once, so before the ones that come
+        // again at the next start.
+        let damaged = words(&[File::DamagedAlarms]);
+        assert!(damaged.0.contains("damaged") && damaged.1.contains("is kept"));
+        for again in [File::Calendar, File::NewerSettings, File::Switches] {
+            assert_eq!(words(&[again, File::DamagedAlarms]), damaged);
+        }
+        assert_eq!(words(&[File::Settings, File::DamagedAlarms]), settings);
         // KD-101: Smart moments' or the Island's switches, by themselves.
         let switches = words(&[File::Switches]);
         assert!(switches.0.contains("switches") && switches.1.contains("aren\u{2019}t kept"));

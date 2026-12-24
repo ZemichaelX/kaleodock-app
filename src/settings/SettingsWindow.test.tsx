@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FreeOutcome, LicenseView } from "../ipc/bindings";
 import type { ScenesView } from "../scenes/core";
+import { sampleWallpapers } from "../wallpapers/sample";
 import type { SettingsCore, SettingsView, UpdateView } from "./core";
 import { SettingsWindow } from "./SettingsWindow";
 
@@ -101,6 +102,13 @@ function fakeCore(
     setWhen: vi.fn(),
     setGames: vi.fn(),
     apps: vi.fn(() => Promise.resolve([])),
+    },
+    wallpapers: {
+      read: vi.fn(() => Promise.resolve(sampleWallpapers)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+      change: vi.fn(),
+      chooseFolder: vi.fn(),
+      picture: vi.fn(() => Promise.resolve(null)),
     },
     update: {
       read: vi.fn(() => Promise.resolve(update)),
@@ -212,6 +220,14 @@ describe("Settings window", () => {
     expect(screen.getByRole("heading", { name: "Dock" })).toBeTruthy();
   });
 
+  it("has the wallpapers, one for each Scene", async () => {
+    const { core } = await open("Wallpapers");
+    expect(screen.getByRole("heading", { name: "Wallpapers" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Game" }));
+    fireEvent.click(screen.getByRole("switch", { name: "Scenes change the wallpaper" }));
+    expect(core.wallpapers.change).toHaveBeenCalledWith({ inScenes: false });
+  });
+
   it("goes to the Scenes page the Island's tile asks for", async () => {
     window.history.replaceState(null, "", "#scenes");
     const { core } = await open();
@@ -260,6 +276,27 @@ describe("Settings window", () => {
       [{ hide: "always" }],
       [{ reserve: false }],
     ]);
+  });
+
+  it("says how tall the dock is, and on the left and right how wide", async () => {
+    const { heard } = await open("Dock");
+    for (const [edge, across] of [
+      ["bottom", "tall"],
+      ["top", "tall"],
+      ["left", "wide"],
+      ["right", "wide"],
+    ] as const) {
+      for (const [size, text] of [
+        ["s", `Small: 48 px ${across}, for a laptop screen.`],
+        ["m", `Medium: 62 px ${across}.`],
+        ["l", `Large: 76 px ${across}, for a big or distant screen.`],
+      ] as const) {
+        act(() => {
+          heard.tell?.({ ...saved, edge, size });
+        });
+        expect(screen.getByText(text)).toBeTruthy();
+      }
+    }
   });
 
   it("puts the dock on another edge, and says what that changes", async () => {

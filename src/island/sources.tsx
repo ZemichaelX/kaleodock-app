@@ -305,11 +305,23 @@ function useEventShown(shown: NextEventSwitch | undefined): boolean {
 }
 
 /**
+ * The longest one wait for a coming event. A timer counts the PC's steady
+ * time, not its clock: when the clock is put forward, or the PC sleeps
+ * through the wait, one long timer ends that much late and the event
+ * shows late or not at all. So the wait is taken in looks of a minute
+ * each. A look only reads the clock; nothing is drawn until an event is
+ * due.
+ */
+export const LOOK_MS = 60_000;
+
+/**
  * The Island's Next event (docs/island-2.md, section 2): from 30 minutes
  * before an event until 5 minutes after it starts. One timer waits for
  * the next change: the next minute while one shows, else the moment the
- * next event comes within 30 minutes. Nothing runs without a calendar,
- * or with "Next event on the Island" switched off in Settings.
+ * next event comes within 30 minutes, looked for once a minute so a
+ * clock that jumps is caught within the minute. Nothing runs without a
+ * calendar, with no event ahead, or with "Next event on the Island"
+ * switched off in Settings.
  */
 export function useNextEvent(core: IslandAgendaCore, fixedNow?: number) {
   const view = useCoreValue(core.read, core.listen);
@@ -321,12 +333,17 @@ export function useNextEvent(core: IslandAgendaCore, fixedNow?: number) {
   useEffect(() => {
     if (fixedNow !== undefined) return undefined;
     let timer: number | undefined;
+    /** Whether an event showed at the last look; `null` before the first. */
+    let showed: boolean | null = null;
     const plan = () => {
       const at = Date.now();
-      setNow(at);
+      const shows = islandEvent(events, at) !== null;
+      // Drawn again only when one shows or has just stopped showing: a
+      // look that finds nothing due changes nothing.
+      if (shows || showed !== false) setNow(at);
+      showed = shows;
       const next = nextChange(events, at);
-      // A timer can wait at most 2^31 - 1 ms; plan again from there.
-      if (next !== null) timer = window.setTimeout(plan, Math.min(next - at + 50, 2_000_000_000));
+      if (next !== null) timer = window.setTimeout(plan, Math.min(next - at + 50, LOOK_MS));
     };
     timer = window.setTimeout(plan, 0);
     return () => {

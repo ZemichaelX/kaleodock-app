@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { Icon } from "../design/Icon";
 import type { DockAppInfo, DockCore, DockPlacement } from "../ipc/core";
@@ -265,6 +265,8 @@ function iconPitch(icons: readonly HTMLElement[], vertical: boolean): number {
 interface AppsProps {
   core: DockCore;
   edge: DockPlacement["edge"];
+  /** Told which pinned widgets have no room, whenever that changes. */
+  onWidgetsBehind?: (ids: readonly number[]) => void;
   /** Told where the magnified icons are, every frame they move. */
   onRaised?: (boxes: readonly Box[]) => void;
 }
@@ -283,7 +285,7 @@ function slotLength(slot: HTMLElement, vertical: boolean): number {
  * and running, as on the taskbar): icons, open-app dots, the app in front.
  * Any app can be dragged to a new place.
  */
-export function Apps({ core, edge, onRaised }: AppsProps) {
+export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
   const { apps, icons, move } = useApps(core);
   const list = useRef<HTMLUListElement>(null);
   /** How many apps there is room for; the rest are behind "More apps". */
@@ -392,10 +394,20 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
     };
   }, [core]);
 
+  const told = useRef("");
+  const tellWidgets = useCallback(
+    (ids: readonly number[]) => {
+      if (told.current === ids.join()) return;
+      told.current = ids.join();
+      onWidgetsBehind?.(ids);
+    },
+    [onWidgetsBehind],
+  );
+
   // Many apps on a small screen: first the tray's battery, Wi-Fi and sound
   // go to icon only (Figma 392:21287, "they open up to the full tiles
   // whenever there is room"; on a side edge they always are), then pinned
-  // widgets drop from the end, then the slots shrink to fit what is left,
+  // widgets go behind the "+3" tile from the end, then the slots shrink to fit what is left,
   // and at their smallest what still has no room goes behind "More apps" and
   // the Hidden icons arrow (fit.ts): the arrow, the tray and the clock always
   // stay, with the dots of a sensor in use, the input language and the bell,
@@ -434,8 +446,10 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       }
       const tray = glass.querySelector<HTMLElement>(":scope > .tray");
       const widgets = glass.querySelector<HTMLElement>(":scope > .dock-widgets");
-      const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w")] : [];
+      const tiles = widgets ? [...widgets.querySelectorAll<HTMLElement>(":scope > .dock-w:not(.dock-more)")] : [];
       for (const tile of tiles) delete tile.dataset.dropped;
+      const more = widgets?.querySelector<HTMLElement>(":scope > .dock-more");
+      if (more) more.hidden = true;
       const icons = tray ? [...tray.querySelectorAll<HTMLElement>("[data-icon-id]")] : [];
       for (const icon of icons) delete icon.dataset.dropped;
       let long = 0;
@@ -447,10 +461,16 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
         long = along(tray);
         free -= long;
       }
+      const widgetsBehind: number[] = [];
       while (tiles.length > 0 && need + widgetsNeed() > free) {
         const last = tiles.pop();
-        if (last) last.dataset.dropped = "";
+        if (!last) break;
+        last.dataset.dropped = "";
+        // It takes room too, in the last widget's place.
+        if (more) more.hidden = false;
+        widgetsBehind.unshift(Number(last.dataset.widgetId));
       }
+      tellWidgets(widgetsBehind);
       free -= widgetsNeed();
       const fitted = fitApps({
         free,
@@ -506,7 +526,7 @@ export function Apps({ core, edge, onRaised }: AppsProps) {
       children.disconnect();
       icons.disconnect();
     };
-  }, [apps.length, vertical]);
+  }, [apps.length, vertical, tellWidgets]);
 
   const shown = apps.slice(0, room);
   const hidden = apps.slice(room);

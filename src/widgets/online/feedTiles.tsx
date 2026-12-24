@@ -1,8 +1,9 @@
 import { useMemo } from "react";
+import { Small } from "../../dock/Small";
 import { localesOf } from "../../tray/clock";
 import { NOTHING_SAVED, isSaved, since, useFeeds } from "./feeds";
 import { useKept } from "./keep";
-import { Figure, TileIcon, labelled } from "./tile";
+import { Beside, Figure, TileIcon, labelled } from "./tile";
 import { told } from "./words";
 import { useMinute } from "../useMinute";
 import type { TileProps } from "./tile";
@@ -17,8 +18,9 @@ export function RssTile({ id, core, frame, now: fixed }: TileProps) {
       <>
         <TileIcon name="rss" />
         {count && <span className="dock-w-label kd-on-ink">{count}</span>}
-        <Figure say={say} />
-        {count && !say && <span className="dock-w-label">new</span>}
+        {count && <Small forms={[count]} />}
+        {!count && <Figure say={say} />}
+        {count && (say ? <Beside say={say} /> : <span className="dock-w-label">new</span>)}
       </>
     ),
   });
@@ -37,7 +39,7 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
       children: (
         <>
           <TileIcon name="news" />
-          <Figure say={say} />
+          {say ? <Figure say={say} /> : <Small forms={["News"]} />}
         </>
       ),
     });
@@ -51,7 +53,8 @@ export function HeadlinesTile({ id, calendar, core, frame, now: fixed }: TilePro
       <>
         <TileIcon name="news" />
         <span className="dock-w-label kd-on-ink kd-on-dock-story" dir="auto">{first.title}</span>
-        {say ? <Figure say={say} /> : first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
+        {say ? <Beside say={say} /> : first.at !== null && <span className="dock-w-label">{since(first.at, now, locales)}</span>}
+        <Small forms={[first.source, "News"]} />
       </>
     ),
   });
@@ -67,6 +70,7 @@ export function ReadLaterTile({ id, frame }: TileProps) {
         <TileIcon name="bookmark" />
         <span className="dock-w-label kd-on-ink">{count}</span>
         <span className="dock-w-label">saved</span>
+        <Small forms={[count]} />
       </>
     ),
   });

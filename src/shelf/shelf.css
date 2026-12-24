@@ -369,7 +369,9 @@
   flex: none;
 }
 
-/* Six rows show; more scroll, and on a short screen fewer show. */
+/* Room for six rows; more scroll, with half of the next one showing where
+   the list is cut and the bar of the other lists
+   (notifications/halfRow.css). On a short screen fewer show. */
 .shelf-rows {
   display: flex;
   flex: 0 1 auto;
