@@ -8,3 +8,9 @@ export const UNREADABLE = {
 export const OFFLINE =
   "Can’t reach the license server. Check your connection and try again.";
 export const BUSY = "The license server is busy. Try again in a minute.";
+
+/** What "Release this PC" asks before it does it. */
+export const RELEASE = {
+  title: "Release this PC?",
+  text: "It forgets the key, and the spot is free for another PC.",
+};

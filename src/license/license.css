@@ -226,6 +226,19 @@ body:has(.kd-lic) {
   gap: 10px;
 }
 
+/* "Release this PC?", where its button was. */
+.kd-lic-release {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.kd-lic-answers {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+
 .kd-lic-pair > button {
   flex: 1;
 }

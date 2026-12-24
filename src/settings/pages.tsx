@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Icon } from "../design/Icon";
-import type { FreeOutcome, LicenseView } from "../ipc/bindings";
+import type { LicenseView } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
-import { BUSY, OFFLINE, UNREADABLE } from "../license/words";
+import { useRelease } from "../license/useRelease";
+import { BUSY, OFFLINE, RELEASE, UNREADABLE } from "../license/words";
 import {
   Button,
   ChoiceRow,
@@ -324,19 +325,8 @@ function Licensed({
   core: SettingsCore;
   license: LicenseView;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
-  const free = () => {
-    setBusy(true);
-    setFailed(null);
-    void core.license
-      .free()
-      .catch((): FreeOutcome => "offline")
-      .then((outcome) => {
-        setBusy(false);
-        setFailed(outcome === "done" ? null : outcome);
-      });
-  };
+  const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
+    useRelease(core.license.free);
   return (
     <>
       <PageHead
@@ -349,11 +339,40 @@ function Licensed({
           Licensed
         </span>
         <p className="kd-set-row-title">{license.keyHint}</p>
-        <div className="kd-set-actions">
-          <Button disabled={busy} onClick={free}>
-            Release this PC
-          </Button>
-        </div>
+        {asking ? (
+          <div
+            className="kd-set-release"
+            role="group"
+            aria-labelledby="kd-set-release"
+            aria-describedby="kd-set-release-text"
+          >
+            <p className="kd-set-row-title" id="kd-set-release">
+              {RELEASE.title}
+            </p>
+            <p className="kd-set-body" id="kd-set-release-text">
+              {RELEASE.text}
+            </p>
+            <div className="kd-set-actions">
+              <Button disabled={busy} onClick={release}>
+                Release
+              </Button>
+              <Button
+                ref={focusKeep}
+                primary
+                disabled={busy}
+                onClick={keep}
+              >
+                Keep
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="kd-set-actions">
+            <Button ref={focusAsk} onClick={ask}>
+              Release this PC
+            </Button>
+          </div>
+        )}
       </section>
       {failed && (
         <p className="kd-set-problem" role="alert">

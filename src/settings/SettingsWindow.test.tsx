@@ -400,10 +400,42 @@ describe("Settings > License", () => {
     expect(screen.getByText(text)).toBeTruthy();
   });
 
+  it("asks once before it releases this PC, in the same place", async () => {
+    const { core } = await open("License", saved, licensed, "done");
+    const press = (name: string, detail = 1) => {
+      fireEvent.click(screen.getByRole("button", { name }), { detail });
+    };
+    press("Release this PC");
+    const asks = screen.getByRole("group", { name: "Release this PC?" });
+    expect(asks.textContent).toBe(
+      "Release this PC?It forgets the key, and the spot is free for another PC.ReleaseKeep",
+    );
+    expect(screen.queryByRole("button", { name: "Release this PC" })).toBeNull();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    expect(document.activeElement).toBe(keep);
+    // The second click of a double click is no answer.
+    press("Release", 2);
+    await settle();
+    expect(core.license.free).not.toHaveBeenCalled();
+
+    press("Keep");
+    expect(screen.queryByRole("group", { name: "Release this PC?" })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Release this PC" }),
+    );
+    expect(core.license.free).not.toHaveBeenCalled();
+
+    press("Release this PC");
+    press("Release");
+    await settle();
+    expect(core.license.free).toHaveBeenCalledTimes(1);
+  });
+
   it("frees this PC, and says so when the site can't be reached", async () => {
     const { core } = await open("License", saved, licensed, "offline");
     expect(screen.getByText("KD-7Q4M-••••-••••-LW3B")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(core.license.free).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("alert").textContent).toContain(
@@ -414,6 +446,7 @@ describe("Settings > License", () => {
   it("doesn't blame the connection when the server is busy", async () => {
     await open("License", saved, licensed, "busy");
     fireEvent.click(screen.getByRole("button", { name: "Release this PC" }));
+    fireEvent.click(screen.getByRole("button", { name: "Release" }));
     await settle();
     expect(screen.getByRole("alert").textContent).toBe(
       "The license server is busy. Try again in a minute. This PC keeps its key.",

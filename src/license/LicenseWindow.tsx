@@ -11,7 +11,8 @@ import type {
 } from "../ipc/bindings";
 import { useCoreValue } from "../ipc/useCoreValue";
 import fan from "./fan.svg";
-import { BUSY, OFFLINE, UNREADABLE } from "./words";
+import { useRelease } from "./useRelease";
+import { BUSY, OFFLINE, RELEASE, UNREADABLE } from "./words";
 import "./license.css";
 
 export interface LicenseCore {
@@ -311,19 +312,8 @@ function Success({
 }
 
 function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<"offline" | "busy" | null>(null);
-  const free = () => {
-    setBusy(true);
-    setFailed(null);
-    void core
-      .free()
-      .catch((): FreeOutcome => "offline")
-      .then((outcome) => {
-        setBusy(false);
-        setFailed(outcome === "done" ? null : outcome);
-      });
-  };
+  const { asking, busy, failed, focusAsk, focusKeep, ask, keep, release } =
+    useRelease(core.free);
   return (
     <>
       <h1 className="kd-lic-title">License</h1>
@@ -339,16 +329,51 @@ function Licensed({ core, view }: { core: LicenseCore; view: LicenseView }) {
         {view.devices && (
           <p className="kd-lic-devices">On {pcs(view.devices)}</p>
         )}
-        <div>
-          <button
-            type="button"
-            className="kd-lic-secondary"
-            disabled={busy}
-            onClick={free}
+        {asking ? (
+          <div
+            className="kd-lic-release"
+            role="group"
+            aria-labelledby="kd-lic-release"
+            aria-describedby="kd-lic-release-text"
           >
-            Release this PC
-          </button>
-        </div>
+            <p className="kd-lic-key-hint" id="kd-lic-release">
+              {RELEASE.title}
+            </p>
+            <p className="kd-lic-body" id="kd-lic-release-text">
+              {RELEASE.text}
+            </p>
+            <div className="kd-lic-answers">
+              <button
+                type="button"
+                className="kd-lic-secondary"
+                disabled={busy}
+                onClick={release}
+              >
+                Release
+              </button>
+              <button
+                ref={focusKeep}
+                type="button"
+                className="kd-lic-secondary"
+                disabled={busy}
+                onClick={keep}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div>
+            <button
+              ref={focusAsk}
+              type="button"
+              className="kd-lic-secondary"
+              onClick={ask}
+            >
+              Release this PC
+            </button>
+          </div>
+        )}
       </div>
       {failed && <Note problem={failed} />}
       <p className="kd-lic-privacy">
