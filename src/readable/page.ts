@@ -6,6 +6,7 @@ import "../styles/tokens.css";
 import "../styles/base.css";
 import "../styles/glass.css";
 import "../styles/forced.css";
+import { heldStates, hold } from "./held";
 import { over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 import { nameOf, parts, states } from "./parts";
@@ -29,7 +30,7 @@ interface Standing {
   texts: Pick<Text, "words" | "ink" | "ground">[];
   parts: Part[];
   /** `off`: it can't be used now. */
-  states: { off: boolean; nth: number; name: string; attribute: string; is: Part[]; other: Part[]; words: [string, string]; inks: [Rgba[], Rgba[]] }[];
+  states: { off: boolean; held: boolean; texts: Standing["texts"]; nth: number; name: string; attribute: string; is: Part[]; other: Part[]; words: [string, string]; inks: [Rgba[], Rgba[]] }[];
   /** Texts the browser lays a plate behind. */
   plates: number;
 }
@@ -86,17 +87,30 @@ function read(): Both[][] {
   });
 }
 
+const held = heldStates();
+
+/** What can be hovered, pressed or have the keyboard, where that has a look. */
+const holds = (face: Element) =>
+  [...held].flatMap(([state, those]) =>
+    [...face.querySelectorAll(those)].filter((element) => !element.matches(":disabled, [aria-disabled='true']")).map((element) => ({ element, attribute: state, turn: () => hold(element, state, face) })),
+  );
+
 /** The states already turned over, by all that says how they look: most faces share theirs. */
 const turned = new Set<string>();
 
+/** What a rule can ask of an element, without its words. */
+const asked = (element: Element) => [element.tagName, ...[...element.attributes].filter(({ name }) => /^(?:class|role|disabled|type|data-(?!is|icon)|aria-(?!label|describedby|controls|activedescendant|value))/.test(name)).map(({ name, value }) => `${name}=${/^[\d.]+$/.test(value) ? "" : value}`)].join(" ");
+
 function first(element: Element, attribute: string, face: Element): boolean {
   let around = "";
-  for (let at = element.parentElement; at && at !== face.parentElement; at = at.parentElement) around += ` ${[...at.attributes].filter(({ name }) => name !== "style").map(({ name, value }) => `${name}=${value}`).join(" ")} >`;
-  const key = `${attribute} ${around} ${element.outerHTML}`;
+  for (let at = element.parentElement; at && at !== face.parentElement; at = at.parentElement) around += ` ${asked(at)} >`;
+  const key = `${attribute} ${around} ${held.has(attribute) ? [element, ...element.querySelectorAll("*")].map(asked).join(" + ") : element.outerHTML}`;
   return !turned.has(key) && turned.add(key).has(key);
 }
 
 const inks = (element: Element) => [element, ...element.querySelectorAll("*")].filter((one) => [...one.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim())).map((one) => parse(getComputedStyle(one).color));
+
+const said = (face: Element, ground: Rgba, within = face) => texts(face, within).map(({ words, ink, ground: own }) => ({ words, ink: over(ink, ground), ground: over(own, ground) }));
 
 /** Every face over `ground`, with the colours of one of Windows' contrast themes if there is one. */
 function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Standing[] {
@@ -108,15 +122,16 @@ function stand(ground: Rgba, theme: Readonly<Record<string, string>> = {}): Stan
     for (const one of face.querySelectorAll<HTMLElement>("[style*='opacity']")) if (Number(one.style.opacity) > 0) one.style.opacity = "1";
     for (const one of face.querySelectorAll<HTMLElement>(":is(.island-content, .island-panel)[data-live='true']")) one.style.opacity = "1";
     return {
-      texts: texts(face).map(({ words, ink, ground: own }) => ({ words, ink: over(ink, ground), ground: over(own, ground) })),
+      texts: said(face, ground),
       parts: parts(face, ground),
-      states: states(face).filter(({ element, attribute }) => first(element, attribute, face)).map(({ element, attribute, turn }) => {
+      states: [...states(face), ...holds(face)].filter(({ element, attribute }) => first(element, attribute, face)).map(({ element, attribute, turn }) => {
         const nth = [...face.querySelectorAll("*")].indexOf(element);
         const words = element.textContent;
         const is = parts(face, ground, element);
         const before = inks(element);
         const back = turn();
-        const one = { off: element.matches(":disabled, [aria-disabled='true']"), nth, name: nameOf(element), attribute, is, other: parts(face, ground, element), words: [words, element.textContent] as [string, string], inks: [before, inks(element)] as [Rgba[], Rgba[]] };
+        const isHeld = held.has(attribute);
+        const one = { held: isHeld, texts: isHeld ? said(face, ground, element) : [], off: element.matches(":disabled, [aria-disabled='true']"), nth, name: nameOf(element), attribute, is, other: parts(face, ground, element), words: [words, element.textContent] as [string, string], inks: [before, inks(element)] as [Rgba[], Rgba[]] };
         back();
         return one;
       }),

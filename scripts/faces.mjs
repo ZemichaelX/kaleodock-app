@@ -1,16 +1,17 @@
 // What the checks of the app's looks share: the faces the tests draw, and a
 // browser to draw them again in (readable.mjs, orders.mjs).
-import { execFileSync, spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 
-/** Every face the tests draw, as a line each. */
-export function drawn(folder) {
+/** Every face the tests draw, as a line each. What else is being measured goes on meanwhile. */
+export async function drawn(folder) {
   const out = mkdtempSync(join(folder, "states-"));
   const run = ["node_modules/vitest/vitest.mjs", "run", "--config", "src/readable/vitest.config.ts", "--reporter", "dot"];
   try {
     // In one time zone, so a time is as wide on every computer.
-    execFileSync(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
+    await promisify(execFile)(process.execPath, run, { env: { ...process.env, READABLE_OUT: out, TZ: "UTC" }, encoding: "utf8", maxBuffer: 2 ** 26 });
   } catch ({ stdout, message }) {
     throw new Error(`a widget's own test failed, so its faces aren't all here:\n${stdout || message}`);
   }

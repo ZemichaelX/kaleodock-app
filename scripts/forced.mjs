@@ -50,6 +50,9 @@ const SAID = new Set([
 /** Shows a colour of the user's, or how warm a light is. */
 const COLOURS = /^\.kl-(?:swatch|slider)\b/;
 
+/** A text in the user's own colours: the same in every look. */
+const users = (ours, theirs) => ours?.ink.join() === theirs.ink.join() && ours.ground.join() === theirs.ground.join();
+
 /** How much a face changes when a state is turned over. */
 function change({ is, other, words, inks }) {
   if (words[0] !== words[1]) return 21;
@@ -97,8 +100,7 @@ export async function hidden(lines, chrome, url) {
         const tell = (name, what) => say(from + nth, theme, name, what);
         if (theirs.plates > 0) tell("a text", "has a plate behind it");
         for (const [at, { words, ink, ground }] of theirs.texts.entries()) {
-          // In the user's own colours.
-          if (mine.texts[at]?.ink.join() === ink.join() && mine.texts[at].ground.join() === ground.join()) continue;
+          if (users(mine.texts[at], theirs.texts[at])) continue;
           const best = contrast(ink, ground);
           if (best < 4.5) tell(`"${words.slice(0, 30)}"`, `reads at ${best.toFixed(1)}:1`);
         }
@@ -123,6 +125,13 @@ export async function hidden(lines, chrome, url) {
         for (const state of mine.states) {
           if (SAID.has(state.attribute) || (state.off && state.attribute.startsWith("data-"))) continue;
           const same = turned.get(`${state.nth} ${state.attribute}`);
+          if (state.held) {
+            const held = `${state.name}:${state.attribute}`;
+            for (const [at, { words, ink, ground }] of same.texts.entries()) if (contrast(ink, ground) < 4.5 && !users(state.texts[at], same.texts[at])) tell(held, `"${words.slice(0, 30)}" reads at ${contrast(ink, ground).toFixed(1)}:1`);
+            const [seen, there] = [change(state), change(same)];
+            if (seen >= 1.05 && there < (state.attribute === "focus" ? 3 : 1.2)) tell(held, `doesn't show, ${there.toFixed(1)}:1 and ${seen.toFixed(1)}:1 as we draw it`);
+            continue;
+          }
           const [before, after] = [change(state), same ? change(same) : 1];
           if (before >= 1.5 && after < (before >= 2.5 ? Math.min(3, before * 0.9) : 1.4)) tell(`${state.name}[${state.attribute}]`, `looks alike on and off, ${after.toFixed(1)}:1 and ${before.toFixed(1)}:1 as we draw it`);
         }

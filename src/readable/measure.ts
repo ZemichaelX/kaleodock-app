@@ -148,8 +148,8 @@ function visible(element: Element, surface: Element): boolean {
 /** No text to read: WCAG leaves out what can't be used now. */
 const OFF = "style, title, option, :disabled, [aria-disabled='true']";
 
-/** Every text `surface` shows. Pointer events must be on for all of it. */
-export function texts(surface: Element): Text[] {
+/** Every text `surface` shows, or those `within` a part of it. Pointer events must be on for all of it. */
+export function texts(surface: Element, within = surface): Text[] {
   const corner = surface.getBoundingClientRect();
   const found: Text[] = [];
   const add = (holder: Element, words: string, rects: Iterable<DOMRect>, colour: string) => {
@@ -169,7 +169,7 @@ export function texts(surface: Element): Text[] {
       }
     }
   };
-  const walker = document.createTreeWalker(surface, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT);
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const words = (node.textContent ?? "").trim();
     const holder = node.parentElement;
@@ -179,7 +179,7 @@ export function texts(surface: Element): Text[] {
     const style = getComputedStyle(holder);
     add(holder, words, range.getClientRects(), holder instanceof SVGElement ? style.fill : style.color);
   }
-  for (const field of surface.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
+  for (const field of within.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) {
     if (["range", "checkbox", "radio", "color"].includes(field.type)) continue;
     const empty = field.value === "";
     if ((empty && !field.placeholder) || field.closest(OFF)) continue;

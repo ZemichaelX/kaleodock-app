@@ -15,6 +15,7 @@
     --hc-off: GrayText;
     --hc-pick: Highlight;
     --hc-on-pick: HighlightText;
+    --hc-hover: var(--hc-pick);
     /* What only stands back from its ground: a well, and the rest of a bar. */
     --hc-well: color-mix(in srgb, var(--hc-ink) 13%, var(--hc-ground));
     --hc-press: color-mix(in srgb, var(--hc-ink) 18%, var(--hc-ground));
@@ -112,6 +113,8 @@
   .kl-unpin[aria-pressed="true"],
   .kl-code-line[data-mark],
   .kd-wbtn[data-danger],
+  .menu-row:focus,
+  .preview:hover .preview-pick,
   .kl-found-row[data-active] {
     --kd-fill-well: color-mix(in srgb, var(--hc-on-pick) 12%, var(--hc-pick)) !important;
     --kd-fill-well-strong: color-mix(in srgb, var(--hc-on-pick) 18%, var(--hc-pick)) !important;
@@ -121,6 +124,7 @@
     --kd-accent-text: var(--hc-on-pick) !important;
     --kd-accent-mark: var(--hc-on-pick) !important;
     --kd-line-divider: var(--hc-on-pick) !important;
+    --hc-hover: var(--hc-on-pick);
     background-color: var(--hc-pick) !important;
     color: var(--hc-on-pick) !important;
   }
@@ -171,6 +175,16 @@
   .search-action,
   .shelf-button,
   .shelf-remove {
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* The pointer over it: a thicker edge, in the colour of what is chosen. */
+  :is(button, [role="button"], .tile, .kd-set-edge, .kd-set-segment):not(:disabled, [aria-disabled="true"], .preview-pick, .menu-row):is(:hover, [data-hover]) {
+    box-shadow: inset 0 0 0 2px var(--hc-hover) !important;
+  }
+
+  .preview-close {
+    background: var(--hc-ground) !important;
     box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
   }
 
