@@ -271,7 +271,7 @@ const TRAY: &[usize] = &[11, 18, 22];
 /// Each popup's, by its name in `tone::look_behind`.
 static POPUPS: &[(&str, &[usize])] = &[
     ("dragged icon", &[11, 22]),
-    ("menu", &[11, 22]),
+    ("menu", &[11, 16, 22]),
     ("panel", &[14, 17, 18, 22, 24, 26, 27]),
     ("previews", &[11]),
     ("settings", &[5, 13, 14, 22, 24]),
