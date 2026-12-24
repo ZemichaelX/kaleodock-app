@@ -589,7 +589,7 @@ fn start_notifications(app: &tauri::AppHandle) {
                     action,
                     ..
                 } => {
-                    if !crate::wallpapers::answered(&action) {
+                    if !crate::scenes::answered(&action) && !crate::wallpapers::answered(&action) {
                         crate::license::answered(app, &action);
                     }
                     Ok(())
