@@ -143,6 +143,7 @@ pub(super) fn look() {
     let started = std::thread::Builder::new()
         .name("wallpaper-folder".into())
         .spawn(move || {
+            no_disk_box();
             loop {
                 read_folder();
                 let left = run().as_ref().and_then(|run| run.desk.left_ms(now_ms()));
@@ -166,6 +167,17 @@ pub(super) fn look() {
     }
 }
 
+/// A drive with nothing in it (a card reader) is a folder that is gone, and
+/// no box of Windows' that asks for a disk: this thread looks again and again.
+fn no_disk_box() {
+    use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SetThreadErrorMode};
+
+    // SAFETY: changes this thread's own mode, and wants no old one back.
+    if let Err(err) = unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, None) } {
+        debug!(%err, "wallpapers: Windows may ask for a disk");
+    }
+}
+
 /// Reads the folder without holding anything up: a drive that sleeps or a
 /// share that is away can take a while to answer.
 fn read_folder() {
@@ -180,11 +192,14 @@ fn read_folder() {
         // Never its path: that is the user's.
         debug!(kind = ?err.kind(), "wallpapers: the folder can't be read");
     }
-    if let Some(run) = run().as_mut() {
-        run.desk.read(&path, found, now_ms());
+    let news = run()
+        .as_mut()
+        .is_some_and(|run| run.desk.read(&path, found, now_ms()));
+    // One that is still gone changes nothing: Explorer isn't asked for it.
+    if news {
+        show::ask(show::Do::Turned);
+        tell();
     }
-    show::ask(show::Do::Turned);
-    tell();
 }
 
 pub fn read() -> Option<WallpapersView> {
