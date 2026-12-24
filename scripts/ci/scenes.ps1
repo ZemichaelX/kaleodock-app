@@ -180,26 +180,23 @@ Record 'The first Scene by its key says how to go back, once' {
     Stop-Dock $script:Dock $run.Process
 }
 
-Record 'The first Scene''s toast turns the keys off' {
+Record 'The first Scene''s toast turns the keys off, and goes back to the Desktop' {
     $now = Read-Settings
     $now.scenes.PSObject.Properties.Remove('keyHint')
     Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
     $run = Start-SceneDock
     Switch-Scene 1 'focus'
     Send-ToastClick 'Turn these keys off'
-    Wait-Until -TimeoutMs 10000 -What 'the keys off in the settings' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false } | Out-Null
+    Wait-Until -TimeoutMs 10000 -What 'the keys off in the settings' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.keys -eq $false -and $null -eq $now.scenes.on } | Out-Null
     Start-Sleep -Seconds 1
     Send-SceneKey 4
     Start-Sleep -Seconds 2
-    Assert ((Read-Settings).scenes.on -eq 'focus') 'Alt+4 should do nothing with the keys off'
+    Assert ($null -eq (Read-Settings).scenes.on) 'Alt+4 should do nothing with the keys off'
     Stop-Dock $script:Dock $run.Process
-    # The keys and the Desktop back, for the cases after this one.
+    # The keys back, for the cases after this one.
     $now = Read-Settings
     $now.scenes.keys = $true
     Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
-    $run = Start-SceneDock
-    Switch-Scene 0 $null
-    Stop-Dock $script:Dock $run.Process
 }
 
 Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
