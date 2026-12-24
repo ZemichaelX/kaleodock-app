@@ -266,9 +266,10 @@ export function ControlCenter({ core, tray, control }: ControlCenterProps) {
         ) : (
           // Windows' own switch can't be reached on this PC: Kaleo keeps
           // its own alerts quiet, and Windows' setting is one click away.
+          // "Kaleo quiet": the long name was cut beside the link (KD-231).
           <Tile
             glyph="bell-off"
-            name="Kaleo Dock quiet"
+            name="Kaleo quiet"
             detail={onOff(tray.quiet.on)}
             on={tray.quiet.on}
             onClick={() => void core.setQuiet(!tray.quiet.on)}

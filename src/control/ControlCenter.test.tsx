@@ -143,7 +143,7 @@ describe("ControlCenter", () => {
     expect(dnd.hasAttribute("data-on")).toBe(false);
     expect(dnd.textContent).toContain("Waiting for Windows");
     expect(dnd.textContent).not.toMatch(/\b(On|Off)\b/);
-    expect(screen.queryByText("Kaleo Dock quiet")).toBeNull();
+    expect(screen.queryByText("Kaleo quiet")).toBeNull();
     fireEvent.click(dnd);
     expect(core.setQuiet).not.toHaveBeenCalled();
   });
@@ -151,7 +151,7 @@ describe("ControlCenter", () => {
   it("falls back to Kaleo-only quiet with a link to Windows' setting", () => {
     const core = shown({ tray: { ...tray, quiet: { on: false, windows: false, pending: false } } });
     expect(screen.queryByText("Do not disturb")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /Kaleo Dock quiet/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Kaleo quiet/ }));
     expect(core.setQuiet).toHaveBeenCalledWith(true);
     fireEvent.click(screen.getByRole("button", { name: "Windows Do not disturb settings" }));
     expect(core.openSettings).toHaveBeenCalledWith("doNotDisturb");
