@@ -35,6 +35,10 @@ The reader itself knows whether a link is set, so neither passes that.
 - `src/island/NextEventRow.tsx`: the row for Settings.
 - Commands `island_next_event`, `set_island_next_event(on)` and the event `IslandNextEventChanged` (the lead's files, in a "For the lead" commit).
 
+## Later
+
+One clock watcher in the core for every page. `crates/core/src/win/shell_window.rs` already hears the resume from sleep (`PBT_APMRESUMEAUTOMATIC`); `WM_TIMECHANGE` could join it, and the two go out to the pages as one event. The Island's minute look, and the calendar widgets' own look for a moved clock, could then wait on that event and run no timer of their own while nothing is due. Not built: the minute look is within the idle budget and stays until then.
+
 ## Left for lane 5
 
 One line, under the Calendar row (`CalendarRow`, lane 3's) wherever that is placed:
