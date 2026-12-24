@@ -302,15 +302,6 @@ pub enum Refusal {
 }
 
 impl Refusal {
-    /// Whether the site's word ends the license here: the key was turned
-    /// off, or this PC was taken off it. After any other answer the key
-    /// stays and is asked for again. `invalid_key` too: the key worked here,
-    /// so a site that doesn't know it now has lost it (a restored backup, a
-    /// wrong database), and it would say so to every customer at once.
-    pub fn ends_license(self) -> bool {
-        matches!(self, Refusal::Revoked | Refusal::NotActivated)
-    }
-
     /// Whether something in between answered in the site's place: a Wi-Fi
     /// login page, or a network that sends every request elsewhere. Any
     /// other status is the server's own, busy or broken as it may be.
@@ -414,6 +405,20 @@ pub fn refunded(body: &str) -> bool {
         .is_ok_and(|body| body.error == "revoked" && body.reason == "refund")
 }
 
+/// Whether the site says that support took this PC off the key:
+/// `{"error":"not_activated","reason":"support"}`. `not_activated` alone can
+/// be another Windows account of this PC that released it: they share the
+/// device ID (KD-161).
+pub fn taken_off_by_support(body: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: String,
+        reason: String,
+    }
+    serde_json::from_str::<Body>(body)
+        .is_ok_and(|body| body.error == "not_activated" && body.reason == "support")
+}
+
 /// The JSON body the site takes: `{"key": key, "deviceId": device}`,
 /// nothing else.
 pub fn request_body(key: &str, device: &str) -> String {
@@ -441,7 +446,7 @@ pub enum Standing {
     /// The trial is over and a key is saved, but its token can't be used
     /// (it ran out after 30 days offline, or it isn't this PC's): the key
     /// must be checked with the site, never taken for "the trial ended".
-    /// Only the site's word ends it ([`Refusal::ends_license`]).
+    /// Only the site's word ends it ([`held`]).
     KeyToCheck,
 }
 
@@ -1303,20 +1308,17 @@ mod tests {
     }
 
     #[test]
-    fn only_the_sites_word_ends_a_license() {
-        assert!(Refusal::Revoked.ends_license());
-        assert!(Refusal::NotActivated.ends_license());
-        for keeps in [
-            Refusal::InvalidKey,
-            Refusal::InvalidRequest,
-            Refusal::DeviceLimit,
-            Refusal::RateLimited,
-            Refusal::Unavailable,
-            Refusal::Other(403),
-            Refusal::Other(404),
-            Refusal::Other(500),
+    fn support_took_this_pc_off_only_when_the_site_says_so() {
+        let support = r#"{"ok":false,"error":"not_activated","reason":"support"}"#;
+        assert_eq!(answer(404, support), Answer::Refused(Refusal::NotActivated));
+        assert!(taken_off_by_support(support));
+        for other in [
+            r#"{"ok":false,"error":"not_activated"}"#,
+            r#"{"ok":false,"error":"not_activated","reason":"released"}"#,
+            r#"{"ok":false,"error":"revoked","reason":"support"}"#,
+            "",
         ] {
-            assert!(!keeps.ends_license(), "{keeps:?}");
+            assert!(!taken_off_by_support(other), "{other}");
         }
     }
 
