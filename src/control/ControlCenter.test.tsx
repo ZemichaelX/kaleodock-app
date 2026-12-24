@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ControlCore, ControlView, PanelView, TrayView } from "../ipc/core";
 import { CONTROL_WITHIN_MS, ControlCenter, Panel } from "./ControlCenter";
@@ -163,13 +163,24 @@ describe("ControlCenter", () => {
     expect(document.body.innerHTML).not.toMatch(/night light/i);
   });
 
+  it("crosses the bell out only while Do not disturb is on (KD-278)", () => {
+    const glyph = () =>
+      screen.getAllByRole("button", { name: /Do not disturb/ })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
+    shown({ tray: { ...tray, quiet: { on: false, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell");
+    cleanup();
+    shown({ tray: { ...tray, quiet: { on: true, windows: true, pending: false } } });
+    expect(glyph()).toBe("bell-off");
+  });
+
   it("draws the Kitset icons in their live states", () => {
     shown({ tray: { ...tray, wifi: { state: "connected", name: "Cafe", bars: 2 } } });
     const glyph = (name: string | RegExp) =>
       screen.getAllByRole("button", { name })[0]?.querySelector("[data-icon]")?.getAttribute("data-icon");
     expect(glyph(WIFI)).toBe("wifi-2");
     expect(glyph(/Bluetooth/)).toBe("bluetooth-off");
-    expect(glyph(/Do not disturb/)).toBe("bell-off");
+    // A bell while off, crossed out while on, as the Island (KD-278).
+    expect(glyph(/Do not disturb/)).toBe(tray.quiet.on ? "bell-off" : "bell");
     expect(glyph(/Airplane mode/)).toBe("plane");
     expect(glyph(/Warm screen/)).toBe("sunset");
     expect(glyph("Mute")).toBe("volume-medium");
