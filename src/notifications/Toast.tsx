@@ -29,8 +29,12 @@ export interface ToastActions {
 
 /** How long a toast shows (crates/core/src/notifications.rs, TOAST_MS). */
 export const TOAST_MS = 6000;
-/** The same for one that asks two things (TWO_QUESTIONS_MS there). */
-export const TWO_QUESTIONS_MS = 13_000;
+
+/**
+ * How long a toast with two questions shows at least: there is twice as
+ * much to read and to decide (tester round 1Y).
+ */
+export const TWO_QUESTIONS_MS = 12_000;
 
 type Clock = Pick<Note, "locale" | "hour12">;
 
@@ -87,7 +91,7 @@ export function missedLines(rows: Note["rows"], clock: Clock): string[] {
 export function Toast({
   note,
   actions,
-  ms = note.more ? TWO_QUESTIONS_MS : TOAST_MS,
+  ms = TOAST_MS,
   held,
 }: {
   note: Note;
@@ -100,9 +104,12 @@ export function Toast({
   held?: boolean | undefined;
 }) {
   const [seen, setSeen] = useState(false);
+  // The keyboard is on one of its buttons: it never goes from under it.
+  const [keys, setKeys] = useState(false);
   const stays = note.stays;
   const missed = note.rows.length > 0;
-  const kept = !stays && (held ?? seen);
+  const kept = !stays && ((held ?? seen) || keys);
+  const time = note.more ? Math.max(ms, TWO_QUESTIONS_MS) : ms;
   const { done } = actions;
   const told = useRef(done);
   useEffect(() => {
@@ -113,11 +120,11 @@ export function Toast({
     if (kept || stays) return undefined;
     const timer = window.setTimeout(() => {
       told.current(note.id);
-    }, ms);
+    }, time);
     return () => {
       window.clearTimeout(timer);
     };
-  }, [kept, stays, note.id, ms]);
+  }, [kept, stays, note.id, time]);
   return (
     <div
       className="note-toast kd-glass"
@@ -130,6 +137,13 @@ export function Toast({
       }}
       onPointerLeave={() => {
         setSeen(false);
+      }}
+      onFocus={() => {
+        setKeys(true);
+      }}
+      onBlur={(event) => {
+        // Still on it when the keyboard only moved to its next button.
+        if (!event.currentTarget.contains(event.relatedTarget)) setKeys(false);
       }}
     >
       <div className="note-toast-top">
@@ -185,7 +199,7 @@ export function Toast({
       {kept || stays ? null : (
         // Restarts with the note (the key), and runs for the toast's time.
         <div className="note-toast-time" aria-hidden="true">
-          <i key={note.id} style={{ animationDuration: `${String(ms)}ms` }} />
+          <i key={note.id} style={{ animationDuration: `${String(time)}ms` }} />
         </div>
       )}
     </div>

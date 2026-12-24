@@ -22,9 +22,6 @@ use serde::{Deserialize, Serialize};
 /// A toast shows this long, unless the pointer keeps it open (Figma's
 /// progress line runs out in this time).
 pub const TOAST_MS: u64 = 6000;
-/// One with two questions ([`Note::more`]): at least 12 seconds on the
-/// screen, and the page's time starts a moment before its window shows.
-pub const TWO_QUESTIONS_MS: u64 = 13_000;
 /// Kaleo keeps at most this many of its own notifications: the oldest go.
 pub const KEPT: usize = 50;
 /// At most this many of Windows' are listed.
