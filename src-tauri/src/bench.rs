@@ -97,6 +97,10 @@ pub struct Scenario {
     /// that every exit puts such a change back. Nothing in the shipped app
     /// makes one yet.
     pub quiet_auto: bool,
+    /// Never asks for Windows' own Do Not Disturb, so Kaleo's own quiet is
+    /// all there is: for shots of what shows with it on, which must not wait
+    /// for Windows' service.
+    pub quiet_here: bool,
     /// The page process recycle on demand: setting the named event
     /// [`RECYCLE_EVENT`] acts as if the session locked and recycles 2 s
     /// later whatever the memory; [`UNLOCK_EVENT`] acts as if it unlocked.
@@ -231,6 +235,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "page-stats" => scenario.page_stats = true,
             None if part == "memory-parts" => scenario.memory_parts = true,
             None if part == "quiet-auto" => scenario.quiet_auto = true,
+            None if part == "quiet-here" => scenario.quiet_here = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
             None if part == "island-hang" => scenario.island_hang = true,
             None if part == "recycle-on-lock" => scenario.recycle_on_lock = true,
@@ -503,6 +508,11 @@ fn every_five_minutes(app: &AppHandle, name: &str, first: u64, report: fn(&AppHa
     if let Err(err) = started {
         warn!(%err, name, "bench: no report thread");
     }
+}
+
+/// Whether Windows' own Do Not Disturb is left out (`quiet-here`).
+pub fn quiet_here() -> bool {
+    scenario().quiet_here
 }
 
 /// `quiet-auto`: waits on CI's cues for the life of the process and makes
@@ -1207,7 +1217,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1230,6 +1240,7 @@ mod tests {
                 page_stats: true,
                 memory_parts: true,
                 quiet_auto: true,
+                quiet_here: true,
                 recycle_now: true,
                 island_hang: true,
                 recycle_at: Some(kaleo_core::recycle::RECYCLE_ABOVE),

@@ -1039,12 +1039,13 @@ function Test-IslandTone {
         Set-Wallpaper (New-Wallpaper $mode.Wallpaper)
         Start-Sleep -Seconds 2
         $at = Get-LogLength
-        $run = Start-Dock $bench 'renderer-limit,quiet-auto'
+        $run = Start-Dock $bench 'renderer-limit,quiet-auto,quiet-here'
         $backdrop = $null
         try {
-            # The dock drops a switch made before Windows has said how Do
-            # Not Disturb stands.
-            Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do Not Disturb stands' -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
+            # Kaleo's own quiet, without Windows' (`quiet-here`): this is
+            # about the Island's tone, and the runner's service can leave a
+            # switch unanswered for minutes.
+            Wait-Until -TimeoutMs 120000 -What "Kaleo's own quiet ready" -Condition { (Read-LogSince $at) -match 'quiet: ready' } | Out-Null
             foreach ($step in @(@{ Colour = '#FFFFFF'; Kind = 'white'; Tone = 'Light' }, @{ Colour = '#000000'; Kind = 'black'; Tone = 'Dark' })) {
                 $backdrop = Start-Backdrop $step.Colour
                 Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
@@ -3335,8 +3336,11 @@ function Test-DockEdges {
                 foreach ($edge in 'top', 'left', 'right') {
                     $script:prefix = "$percent-$tone-edge-$edge"
                     Write-Host "== Dock on the $edge edge at $percent%, $tone"
-                    Set-DockEdge $edge
-                    Save-DockOnEdge $bench $edge $percent
+                    # One edge that fails is one FAIL; the others still run.
+                    try {
+                        Set-DockEdge $edge
+                        Save-DockOnEdge $bench $edge $percent
+                    } catch { Assert $false "$script:prefix`: $($_.Exception.Message)" }
                 }
             }
         }
