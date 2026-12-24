@@ -111,7 +111,7 @@ impl Rearm {
 /// [`KeyHook::rearm`]; dropping [`KeyHook`] takes it out.
 static HOOK: AtomicIsize = AtomicIsize::new(0);
 
-/// "Use Kaleo's Alt+Tab" is on. Off, Alt+Tab is never touched.
+/// "Use Kaleo Dock’s Alt+Tab" is on. Off, Alt+Tab is never touched.
 static ALT_TAB: AtomicBool = AtomicBool::new(false);
 /// The dock's UI is showing the switcher opened last.
 static SWITCHER_SHOWN: AtomicBool = AtomicBool::new(false);

@@ -1139,6 +1139,11 @@ export type ActivateOutcome = "done" | "wrongKey" |
  *  trouble.
  */
 "busy" | 
+/**
+ *  The site doesn't know the key, which is the one saved here: a fault
+ *  on the site's side until it says otherwise. The key stays.
+ */
+"unconfirmed" | 
 /**  Activated and kept, but this PC's clock is wrong. */
 "clockWrong" | 
 /**  Activated, but not saved yet. It is saved again by itself. */
@@ -5282,7 +5287,13 @@ export type SettingsView = {
 	/**  "Keep windows clear of the dock". */
 	reserve: boolean,
 	seconds: boolean,
-	/**  "Use Kaleo's Alt+Tab". */
+	/**
+	 *  Windows' regional format, and whether its clock is a 12 hour one: the
+	 *  page writes an example of the clock as the tile does.
+	 */
+	locale: string,
+	hour12: boolean,
+	/**  "Use Kaleo Dock's Alt+Tab". */
 	altTab: boolean,
 	startWithWindows: boolean,
 	checkForUpdates: boolean,

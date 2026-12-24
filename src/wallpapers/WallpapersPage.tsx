@@ -68,9 +68,9 @@ function nameOf(scene: WallpaperScene): string {
 
 const ASKS: Record<WallpaperTrouble, string> = {
   spotlight:
-    "Windows Spotlight changes your wallpaper now, and only you can turn it on again. After a Scene, Kaleo puts the last Spotlight picture back.",
+    "Windows Spotlight changes your wallpaper now, and only you can turn it on again. After a Scene, Kaleo Dock puts the last Spotlight picture back.",
   fileGone:
-    "The file of your wallpaper isn’t on this PC any more, so Kaleo can’t put it back after a Scene.",
+    "The file of your wallpaper isn’t on this PC any more, so Kaleo Dock can’t put it back after a Scene.",
 };
 
 /** 4.2 MB, as the PC writes numbers. */
@@ -318,12 +318,12 @@ function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
     // A build without wallpapers, and no folder picked.
     if (now?.id == null && !now?.folder) return "Your own wallpaper stays up.";
     return view.inScenes
-      ? "Yours comes back when the Scene ends or Kaleo quits."
+      ? "Yours comes back when the Scene ends or Kaleo Dock quits."
       : "Your own wallpaper stays up in every Scene.";
   }
-  if (now?.folder) return "It changes Windows’ wallpaper, and stays after Kaleo quits.";
+  if (now?.folder) return "It changes Windows’ wallpaper, and stays after Kaleo Dock quits.";
   if (now?.id == null) return "Your desktop has what you chose in Windows.";
-  return "Kaleo keeps a copy in Pictures\\Kaleo Dock, so it stays if you remove Kaleo.";
+  return "Kaleo Dock keeps a copy in Pictures\\Kaleo Dock, so it stays if you remove the app.";
 }
 
 /**
@@ -393,7 +393,7 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
         <span>
           {showsFolder || none
             ? "Your pictures stay in their folder. Nothing goes online."
-            : "Kaleo downloads a wallpaper from GitHub the first time you pick it. GitHub sees what any download shows it, like your IP address."}
+            : "Kaleo Dock downloads a wallpaper from GitHub the first time you pick it. GitHub sees what any download shows it, like your IP address."}
         </span>
       </p>
       {showsFolder && folder ? (
@@ -401,7 +401,7 @@ export function WallpapersPage({ core }: { core: WallpapersCore }) {
       ) : none ? (
         <Rows>
           <Row
-            title="No wallpapers in this build"
+            title="No wallpapers to pick from"
             text={`${nameOf(scene)} can show pictures from a folder of yours.`}
             control={({ describedby }) => (
               <Button

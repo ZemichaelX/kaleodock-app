@@ -162,7 +162,7 @@ describe("the Wallpapers page", () => {
     };
     const { core, tell } = await open(none);
     expect(screen.queryByRole("radio", { name: "Library" })).toBeNull();
-    expect(screen.getByText("No wallpapers in this build")).toBeTruthy();
+    expect(screen.getByText("No wallpapers to pick from")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Choose a folder" }));
     expect(core.chooseFolder).toHaveBeenCalledWith("desktop");
     // The desktop shows the folder; Focus can use it too.

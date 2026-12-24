@@ -3494,6 +3494,9 @@ pub enum ActivateOutcome {
     /// The site was reached and couldn't say: too many tries, or its own
     /// trouble.
     Busy,
+    /// The site doesn't know the key, which is the one saved here: a fault
+    /// on the site's side until it says otherwise. The key stays.
+    Unconfirmed,
     /// Activated and kept, but this PC's clock is wrong.
     ClockWrong,
     /// Activated, but not saved yet. It is saved again by itself.

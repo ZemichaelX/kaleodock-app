@@ -18,32 +18,6 @@
   margin: 0;
 }
 
-.moments-head {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-/* Display/S: 18 semibold. */
-.moments-title {
-  font-family: var(--kd-type-display-s-family);
-  font-weight: var(--kd-type-display-s-weight);
-  font-size: var(--kd-type-display-s-size);
-  line-height: var(--kd-type-display-s-line);
-  letter-spacing: var(--kd-type-display-s-tracking);
-  color: var(--kd-ink-primary);
-  text-box: trim-both cap alphabetic;
-}
-
-.moments-lead {
-  margin-top: 4px;
-  font-family: var(--kd-type-text-label-family);
-  font-weight: var(--kd-type-text-label-weight);
-  font-size: var(--kd-type-text-label-size);
-  line-height: var(--kd-type-text-label-line);
-  color: var(--kd-ink-secondary);
-}
-
 .moments-list {
   display: flex;
   flex-direction: column;

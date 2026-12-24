@@ -388,7 +388,7 @@ Notes, row by row:
   the display coming back on. Each reinstall is logged with its reason
   ("shortcuts: the keyboard hook is reinstalled, in front"). The CI
   `recycle` job's real-lock run fails if an unlock doesn't reinstall it.
-- Kaleo's Alt+Tab is opt-in: "Use Kaleo's Alt+Tab" in the dock's menu,
+- Kaleo's Alt+Tab is opt-in: "Use Kaleo Dock’s Alt+Tab" in the dock's menu,
   off by default. Off, the hook never touches Alt+Tab. On, Alt held and
   Tab shows the switcher (Figma 689:64838) centred on the dock's screen:
   the open windows the dock knows, most recent first, the second one

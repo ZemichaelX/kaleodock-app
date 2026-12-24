@@ -795,7 +795,7 @@ impl Menus {
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
-/// "Hide the dock automatically" and "Use Kaleo's Alt+Tab", each ticked
+/// "Hide the dock automatically" and "Use Kaleo Dock's Alt+Tab", each ticked
 /// while it is on. "Widgets" opens the library, where every widget is added.
 pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
     // Ticked for either hiding choice; a click turns hiding off, or back
@@ -824,7 +824,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                     hint: Some("Win + D".into()),
                 },
                 checked(HIDE_DOCK, "Hide the dock automatically", hides),
-                checked(ALT_TAB, "Use Kaleo's Alt+Tab", alt_tab),
+                checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
                 plain(LIBRARY, "Widgets"),
                 plain(SETTINGS, "Settings"),
                 plain(LICENSE, crate::license::menu_label()),
