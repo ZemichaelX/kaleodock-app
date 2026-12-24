@@ -122,6 +122,44 @@ foreach ($key in 'HKCU:\Control Panel\NotifyIconSettings', 'HKCU:\Software\Class
     } else { Say "- ${key}: not there" }
 }
 
+Section "Windows 10's record of tray icons, as it is laid out (IconStreams)"
+# The app pairs an icon with its program by Windows' record. Windows 11's
+# is one registry key an icon; Windows 10's is this one value. Every text
+# in it is ROT13. Each run of text in a record is shown with where it
+# starts, so the layout can be read off.
+function ConvertFrom-Rot13([string]$Text) {
+    -join ($Text.ToCharArray() | ForEach-Object {
+        $c = [int]$_
+        if ($c -ge 65 -and $c -le 90) { [char](65 + (($c - 65 + 13) % 26)) }
+        elseif ($c -ge 97 -and $c -le 122) { [char](97 + (($c - 97 + 13) % 26)) }
+        else { $_ }
+    })
+}
+$streams = (Get-ItemProperty 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify' -ErrorAction SilentlyContinue).IconStreams
+if (-not $streams) { Say '- no IconStreams value' }
+else {
+    $size = 1640
+    Say "- $($streams.Length) bytes; the first 20: $((($streams[0..19]) | ForEach-Object { $_.ToString('X2') }) -join ' '); (length - 20) / $size = $(($streams.Length - 20) / $size)"
+    $count = [math]::Floor(($streams.Length - 20) / $size)
+    for ($r = 0; $r -lt [math]::Min($count, 10); $r++) {
+        $at = 20 + $r * $size
+        $runs = @(); $start = -1; $text = ''
+        for ($i = 0; $i -le $size - 2; $i += 2) {
+            $c = $streams[$at + $i] + 256 * $streams[$at + $i + 1]
+            if (($c -ge 32 -and $c -le 126) -or ($c -ge 161 -and $c -lt 0xD800)) {
+                if ($start -lt 0) { $start = $i; $text = '' }
+                $text += [char]$c
+            } else {
+                if ($start -ge 0 -and $text.Length -ge 3) { $runs += "@$start '$(ConvertFrom-Rot13 $text)'" }
+                $start = -1
+            }
+        }
+        if ($start -ge 0 -and $text.Length -ge 3) { $runs += "@$start '$(ConvertFrom-Rot13 $text)'" }
+        $words = foreach ($o in 528, 532, 536, 540, 1632, 1636) { "@$o=$([BitConverter]::ToUInt32($streams, $at + $o))" }
+        Say "  - record ${r}: $($runs -join '; ') | numbers $($words -join ' ')"
+    }
+}
+
 Section 'Where Windows saves Do not disturb (Focus assist)'
 foreach ($store in 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\Cache\DefaultAccount') {
     if (-not (Test-Path $store)) { Say "- ${store}: not there"; continue }
