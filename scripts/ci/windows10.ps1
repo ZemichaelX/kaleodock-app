@@ -49,6 +49,10 @@ $steps = switch ($Part) {
     }
     'tray' {
         @{ Name = "Other apps' tray icons, mirrored and hidden"; Script = 'tray-icons.ps1'; With = @('-Installer', $Installer, '-OutDir', (Join-Path $OutDir 'tray-icons')) }
+        # The net under the mirror: no tile from the installed dock, the
+        # tile by itself where the test build finds no tray, and the
+        # pointer on it bringing this shell's taskbar up.
+        @{ Name = 'The Windows taskbar tile, where no tray can be mirrored'; Script = 'windows-tray.ps1'; With = @('-Installer', $Installer, '-BenchDir', $BenchDir) }
     }
     'corners' {
         @{ Name = 'Which window setting lets the blur fill the corners (probe)'; Script = 'corner-probe.ps1'; With = @() }
