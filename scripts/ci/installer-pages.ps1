@@ -9,9 +9,14 @@
 # KALEO_SHOT lines (base64 PNG in chunks). Before the walks, on the fresh
 # machine, it times a whole install up to the dock (KALEO_INSTALL_TO_DOCK). KALEO_IMAGE_SIZE lines give the
 # image control sizes for src-tauri/nsis/images/sizes.json.
+#
+# With -WithoutWebView2 it does one other walk instead: a PC that has no
+# WebView2 (some Windows 10 PCs), first offline, then online. It takes the
+# runner's own WebView2 away, so it comes last on a machine.
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [string]$OutDir
+    [Parameter(Mandatory)] [string]$OutDir,
+    [switch]$WithoutWebView2
 )
 $images = Join-Path $PSScriptRoot '../../src-tauri/nsis/images'
 . $PSScriptRoot/Kaleo.ps1
@@ -46,6 +51,17 @@ public static class Pages {
         return new[] { origin[0], origin[1], origin[0] + size[2], origin[1] + size[3] };
     }
 
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+    // The message box with this title: its text is a child of its own,
+    // control 0xFFFF, which none of our installer's pages has.
+    public static IntPtr MessageBox(string title) {
+        IntPtr box = IntPtr.Zero;
+        EnumWindows((h, l) => {
+            if (IsWindowVisible(h) && ClassOf(h) == "#32770" && Text(h) == title && GetDlgItem(h, 0xFFFF) != IntPtr.Zero) { box = h; return false; }
+            return true;
+        }, IntPtr.Zero);
+        return box;
+    }
     public static List<IntPtr> Children(IntPtr parent) {
         var found = new List<IntPtr>();
         EnumChildWindows(parent, (h, l) => { found.Add(h); return true; }, IntPtr.Zero);
@@ -446,6 +462,128 @@ function Show-InstallTime {
             Write-Host "Clearing up after the timed install: $($_.Exception.Message)"
         }
     }
+}
+
+# --- a PC without WebView2 ----------------------------------------------------
+function Get-WebView2 {
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
+        $version = (Get-ItemProperty "$key\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
+        if ($version -and $version -ne '0.0.0.0') { return "$version, $(if ($key -like 'HKCU*') { 'for this account' } else { 'for the PC' })" }
+    }
+}
+# With Microsoft's own uninstaller, as Windows' list of apps runs it.
+function Remove-WebView2 {
+    Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    foreach ($place in @{ Root = ${env:ProgramFiles(x86)}; Level = @('--system-level') }, @{ Root = $env:LOCALAPPDATA; Level = @() }) {
+        Get-ChildItem "$($place.Root)\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+            Start-Process -FilePath $_.FullName -ArgumentList (@('--uninstall', '--msedgewebview', '--force-uninstall') + $place.Level) -Wait
+        }
+    }
+    $left = Get-WebView2
+    if ($left) { throw "WebView2 is still on this machine: $left" }
+}
+# Offline for Microsoft's download alone: the runner itself needs its line.
+$hostsFile = "$env:WINDIR\System32\drivers\etc\hosts"
+$hostsBefore = Get-Content $hostsFile -Raw
+function Set-Online([bool]$Online) {
+    $names = 'msedge.api.cdp.microsoft.com', 'msedge.sf.dl.delivery.mp.microsoft.com', 'msedge.b.tlu.dl.delivery.mp.microsoft.com', 'msedge.f.tlu.dl.delivery.mp.microsoft.com'
+    $lines = if ($Online) { '' } else { "`r`n" + (($names | ForEach-Object { "0.0.0.0 $_" }) -join "`r`n") + "`r`n" }
+    Set-Content $hostsFile -Value ($hostsBefore + $lines) -NoNewline
+    Clear-DnsClientCache
+}
+function Wait-MessageBox([string]$Title, [int]$TimeoutMs, [string]$What) {
+    Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { ($script:box = [KaleoCi.Pages]::MessageBox($Title)) -ne [IntPtr]::Zero } | Out-Null
+    $text = [KaleoCi.Pages]::Text([KaleoCi.Pages]::GetDlgItem($script:box, 0xFFFF))
+    Write-Host "  it says: $($text -replace '\s+', ' ')"
+    return $text
+}
+function Select-Answer([int]$Id) { [KaleoCi.Pages]::Click([KaleoCi.Pages]::GetDlgItem($script:box, $Id)) }
+function Start-Installing {
+    $setup = Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer))
+    [void]$setup.Handle
+    Wait-Until -TimeoutMs 30000 -What 'installer window' -Condition {
+        ($script:setup = Find-Window 'Kaleo Dock Setup') -ne [IntPtr]::Zero -and (Get-MainButton $script:setup).Enabled
+    } | Out-Null
+    Start-Sleep -Milliseconds 500
+    [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
+    return $setup
+}
+function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
+
+function Test-WithoutWebView2 {
+    Write-Host "This runner has WebView2 $(Get-WebView2)"
+    Remove-WebView2
+
+    Write-Host '== No WebView2 and no line to Microsoft: Cancel'
+    Set-Online $false
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $setup = Start-Installing
+    Wait-Until -TimeoutMs 20000 -What 'the line about WebView2' -Condition {
+        $script:line = (Get-Controls $script:setup).Text -match '^Getting WebView2 from Microsoft'
+        [bool]$script:line
+    } | Out-Null
+    Save-Shot $script:setup 'webview2-1-getting' -Quick
+    $text = Wait-MessageBox 'Kaleo Dock Setup' 300000 'what it says offline'
+    Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
+    Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'online, then choose Retry') 'the message names what is missing and what to do'
+    Assert (Test-TaskbarVisible) 'the Windows taskbar is there meanwhile'
+    Save-Shot $script:box 'webview2-2-offline'
+    Select-Answer 2
+    Wait-Until -TimeoutMs 10000 -What 'the page after Cancel' -Condition { ((Get-Controls $script:setup).Text -join "`n") -match "Kaleo Dock isn't installed\. Go online" } | Out-Null
+    Assert $true 'the page says that it is not installed'
+    Save-Shot $script:setup 'webview2-3-cancelled'
+    $dock = Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'
+    Assert (-not (Test-Path $dock)) 'nothing of Kaleo Dock was installed'
+    [void]$setup.CloseMainWindow()
+    if (-not $setup.WaitForExit(10000)) { [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd); [void]$setup.WaitForExit(10000) }
+    Assert $setup.HasExited 'the installer closes'
+    Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
+
+    Write-Host '== The same, then online: Retry'
+    $setup = Start-Installing
+    [void](Wait-MessageBox 'Kaleo Dock Setup' 300000 'what it says offline')
+    Set-Online $true
+    $before = Get-Received
+    $clock.Restart()
+    Select-Answer 4
+    Wait-Until -TimeoutMs 900000 -What 'the finish page' -Condition { (Get-MainButton $script:setup).Text -eq 'Finish' } | Out-Null
+    $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, ((Get-Received) - $before) / 1MB
+    Write-Host $line
+    if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
+    Assert ([bool](Get-WebView2)) "WebView2 is here: $(Get-WebView2)"
+    $offset = Get-LogLength
+    [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
+    Wait-Until -TimeoutMs 60000 -What 'the dock starts from the finish page' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
+    Assert $true 'Finish runs Kaleo Dock'
+    $dock = Find-InstalledDock
+    Stop-Dock $dock (Get-Process -Name 'kaleo-dock' | Select-Object -First 1)
+    Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
+
+    Write-Host '== Installed, and WebView2 taken off the PC later'
+    Remove-WebView2
+    $clock.Restart()
+    $started = Start-Process -FilePath $dock -PassThru
+    [void]$started.Handle
+    $text = Wait-MessageBox 'Kaleo Dock' 120000 'what a start without WebView2 says'
+    Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
+    Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again') 'the message names what is missing and what to do'
+    Assert (Test-TaskbarVisible) 'the Windows taskbar is there'
+    Save-Shot $script:box 'webview2-4-start'
+    Select-Answer 2 # the only button of a box with OK alone
+    if (-not $started.WaitForExit(5000)) { Select-Answer 1 }
+    Assert ($started.WaitForExit(20000)) 'Kaleo Dock ends after OK'
+    Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
+}
+
+if ($WithoutWebView2) {
+    try { Test-WithoutWebView2 } catch { Assert $false $_.Exception.Message } finally {
+        Set-Online $true
+        Stop-LeftDocks
+        Write-Shots
+    }
+    if ($script:failures.Count -gt 0) { Write-Host "`n$($script:failures.Count) check(s) failed"; exit 1 }
+    Write-Host "`nA PC without WebView2: all checks passed."
+    exit 0
 }
 
 # Every scale we make images for. The first walk is a fresh install, every
