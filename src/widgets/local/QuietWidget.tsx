@@ -110,7 +110,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
     </span>
   );
   return (
-    <div className="kl kl-gap-12" data-size="L">
+    <div className="kl kl-quiet-l" data-size="L">
       <Head icon="bell-off" title={title}>
         {toggle}
       </Head>

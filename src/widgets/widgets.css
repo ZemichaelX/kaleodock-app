@@ -183,7 +183,7 @@
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -206,11 +206,16 @@
   width: 104px;
 }
 
+/* The day under its name keeps the header's gap. */
+.kd-date-today > .kd-w-hero {
+  margin-block-start: 4px;
+}
+
 .kd-date-week {
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
@@ -250,7 +255,7 @@
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 12px;
+  gap: 16px;
   min-height: 0;
 }
 
@@ -562,7 +567,7 @@
 }
 
 .kd-mem-m {
-  gap: 8px;
+  gap: 12px;
 }
 
 .kd-mem-l {
@@ -723,11 +728,23 @@
   height: 20px;
 }
 
-.kd-mem-app-name img,
-.kd-mem-app-blank {
+.kd-mem-app-name img {
   width: 18px;
   height: 18px;
   flex: none;
+}
+
+/* An app without an icon has its letter, as in the launcher. */
+.kd-mem-app-name .kd-mem-app-letter {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 6px;
+  background: var(--kd-fill-well-strong);
+  color: var(--kd-ink-primary);
 }
 
 .kd-mem-app-name .kd-w-label {
@@ -788,7 +805,7 @@
   display: flex;
   flex: 1 0 0;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -1600,7 +1617,7 @@
 }
 
 .kd-bin-m {
-  gap: 8px;
+  gap: 12px;
 }
 
 .kd-bin-l {
@@ -1613,6 +1630,7 @@
 
 .kd-bin-s .kd-bin-figure {
   flex: 1 0 0;
+  gap: 4px;
 }
 
 .kd-bin-grow {

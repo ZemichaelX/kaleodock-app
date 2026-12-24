@@ -3,7 +3,7 @@ import type { CSSProperties } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Picker } from "./Picker";
 import type { Choice } from "./Picker";
-import { Head, TextButton } from "./parts";
+import { ChipButton, Head, TextButton } from "./parts";
 import { MOST_CITIES, worldStore } from "./places";
 import type { CitySearch, Spot } from "./spots";
 import { useSpots } from "./spots";
@@ -27,6 +27,17 @@ export function lightThere(spot: Spot | undefined, there: ZoneTime, now: number)
   if (sun.kind !== "day") return null;
   const minute = (ms: number) => Math.min(DAY_MINUTES, Math.max(0, (ms - midnight) / 60_000));
   return { rise: minute(sun.rise), set: minute(sun.set) };
+}
+
+/** S's time of a city: "am" and "pm" are small, or "Los Angeles" has no room beside them. */
+function CityTime({ time }: { time: string }) {
+  const [, clock = time, half] = /^(.*\d)\s(\D+)$/u.exec(time) ?? [];
+  return (
+    <span className="kl-time">
+      <span className="kd-w-display-s">{clock}</span>
+      {half ? <span className="kd-w-caption">{half}</span> : null}
+    </span>
+  );
 }
 
 /** M's dial (Figma 169:1909): 12 ticks and two hands, 56 px; darker at night. */
@@ -155,27 +166,31 @@ export function WorldClockWidget({ id, size, calendar, search, takeKeyboard, pla
   const open = (at: number) => () => {
     setPicking(at);
   };
-  const add =
-    places.length < (size === "M" ? DIALS : MOST_CITIES) ? (
-      <TextButton icon="add" onClick={open(places.length)}>
-        Add city
-      </TextButton>
-    ) : null;
+  const room = places.length < (size === "M" ? DIALS : MOST_CITIES);
+  const add = room ? (
+    <TextButton icon="add" onClick={open(places.length)}>
+      Add city
+    </TextButton>
+  ) : null;
 
   if (size === "S") {
     return (
-      <div className="kl kl-tight" data-size="S">
-        <Head icon="globe-clock" title="World clock" />
+      <div className="kl" data-size="S">
+        <Head icon="globe-clock" title="World clock">
+          {room ? <ChipButton icon="add" label="Add a city" onClick={open(places.length)} /> : null}
+        </Head>
         <span className="kl-body kl-gap-4">
           {cities.map(({ place, at, time }) => (
             <button key={at} type="button" className="kl-plain kl-between" aria-label={`${place.name}, ${time}. Change city`} onClick={open(at)}>
               <span className="kd-w-label kl-cut">{place.name}</span>
-              <span className="kd-w-display-s">{time}</span>
+              <CityTime time={time} />
             </button>
           ))}
-          {add}
         </span>
-        <span className="kd-w-caption">{`Here: ${here ? `${here.name}, ` : ""}${weekdayFormatter(locale, homeIs)(now)} ${homeTime}`}</span>
+        <span className="kd-w-caption kl-here">
+          <span className="kl-cut">{here?.name ?? "Here"}</span>
+          <span>{`, ${weekdayFormatter(locale, homeIs)(now)} ${homeTime}`}</span>
+        </span>
       </div>
     );
   }

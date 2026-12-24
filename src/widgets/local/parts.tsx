@@ -306,9 +306,9 @@ export function Slider({ value, label, warm, onSet }: { value: number; label: st
 }
 
 /** A 6 px bar, `share` of it in the accent. */
-export function Bar({ share }: { share: number }) {
+export function Bar({ share, state }: { share: number; state?: "ok" | "warn" | "low" }) {
   return (
-    <span className="kl-bar kl-bar-wide" aria-hidden="true">
+    <span className="kl-bar kl-bar-wide" data-state={state} aria-hidden="true">
       <span style={{ width: `${String(Math.min(1, Math.max(0, share)) * 100)}%` }} />
     </span>
   );

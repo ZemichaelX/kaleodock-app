@@ -155,9 +155,10 @@
   color: var(--kd-ink-primary);
 }
 
-/* Quick launcher's and Commands' buttons, each a target of its own. */
-.kl-tile-launch {
-  padding: 0;
+/* Quick launcher's and Commands' buttons, each a target of its own: 24 wide,
+   their icons 8 apart. */
+.dock-w-play.kl-tile-launch {
+  margin-inline: -2px;
 }
 
 /* The dot of a running server (Figma 80:133). */

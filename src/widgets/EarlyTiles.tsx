@@ -53,7 +53,7 @@ function DateTile({ calendar, frame, now }: TileProps) {
     label: longDay(calendar.locale, day),
     children: (
       <>
-        <Icon name="calendar" />
+        <Icon name="calendar" className="dock-w-icon" />
         <Fit figure={shortDay(calendar.locale, day)} short={[dayMonth(calendar.locale, day), String(new Date(day).getDate())]} />
       </>
     ),
@@ -150,7 +150,7 @@ function AwakeTile({ core, frame, now: fixedNow }: TileProps) {
   const until = view?.on ? view.untilMs : null;
   const now = useNow(until ?? null, fixedNow);
   const left = until == null ? null : wordsLeft(minutesLeft(until, now));
-  if (!view) return frame({ label: "Keep awake", children: <Icon name="coffee" /> });
+  if (!view) return frame({ label: "Keep awake", children: <Icon name="coffee" className="dock-w-icon" /> });
   const figure = !view.on ? "Off" : (left ?? "On");
   const paused = view.on && view.paused;
   const state = !view.on ? "off" : left === null ? "on until you stop it" : `${left} left`;
@@ -163,7 +163,7 @@ function AwakeTile({ core, frame, now: fixedNow }: TileProps) {
     children: (
       <>
         <span className="dock-w-awake" data-side="glyph" data-on={(view.on && !paused) || undefined}>
-          <Icon name="coffee" />
+          <Icon name="coffee" className="dock-w-icon" />
         </span>
         <Figure value={figure} />
         {paused ? <span className="dock-w-label">Paused</span> : null}
@@ -184,7 +184,7 @@ function BinTile({ calendar, core, frame }: TileProps) {
     onPress: core.recycleBin.open,
     children: (
       <>
-        <Icon name="trash" />
+        <Icon name="trash" className="dock-w-icon" />
         {!view ? (
           <Figure value="–" />
         ) : items === 0 ? (
