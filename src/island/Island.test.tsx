@@ -352,6 +352,83 @@ describe("Island transients and Do Not Disturb", () => {
     expect(shown().getByText("Until you turn it off")).toBeTruthy();
   });
 
+  it("says when Do Not Disturb ends while it has an end, and follows a new one (KD-262)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const { island, send } = feeding();
+    let hear: ((until: number | null) => void) | null = null;
+    island.quietUntil = {
+      // The widget's "30 min", a meeting's end or the end of quiet hours.
+      read: vi.fn(() => Promise.resolve(NOW + 30 * 60_000)),
+      listen: vi.fn((listener: (until: number | null) => void) => {
+        hear = listener;
+        return Promise.resolve(() => undefined);
+      }),
+    };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("quiet");
+    expect(shown().getByText("Until 09:30")).toBeTruthy();
+    expect(shown().queryByText("Until you turn it off")).toBeNull();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe("Do not disturb, on until 09:30");
+    // Another length is pressed: the new end, without a new read.
+    act(() => {
+      hear?.(NOW + 60 * 60_000);
+    });
+    expect(shown().getByText("Until 10:00")).toBeTruthy();
+    // The end is taken away (it is the user's own now): no time to name.
+    act(() => {
+      hear?.(null);
+    });
+    expect(shown().getByText("Until you turn it off")).toBeTruthy();
+    expect(screen.getByRole("group").getAttribute("aria-label")).toBe(
+      "Do not disturb, on until you turn it off",
+    );
+  });
+
+  it("never names an end that has passed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    vi.setSystemTime(NOW);
+    const { island, send } = feeding();
+    island.quietUntil = {
+      read: vi.fn(() => Promise.resolve(NOW + 30 * 60_000)),
+      listen: vi.fn(() => Promise.resolve(() => undefined)),
+    };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(shown().getByText("Until 09:30")).toBeTruthy();
+    // Windows is slow to switch it off: the time is not left standing.
+    act(() => {
+      vi.advanceTimersByTime(30 * 60_000);
+    });
+    expect(shown().getByText("Until you turn it off")).toBeTruthy();
+  });
+
+  it("asks for the end only while Do Not Disturb is on", async () => {
+    const { island, send } = feeding();
+    const read = vi.fn(() => Promise.resolve(null));
+    island.quietUntil = { read, listen: vi.fn(() => Promise.resolve(() => undefined)) };
+    render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.tray?.(tray(false, false));
+      await Promise.resolve();
+    });
+    expect(read).not.toHaveBeenCalled();
+    await act(async () => {
+      send.tray?.(tray(false, true));
+      await Promise.resolve();
+    });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("chooses by the spec's priority", () => {
     const charge = { percent: 50, minutesToFull: null, at: 2 };
     const launch = { key: "a", name: "A", icon: null, at: 1 };

@@ -984,6 +984,12 @@ export const commands = {
 	 */
 	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
 	/**
+	 *  When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+	 *  (KD-262). The page asks when Do Not Disturb goes on and hears
+	 *  [`IslandQuietUntil`] when the end changes.
+	 */
+	islandQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("island_quiet_until", undefined, options),
+	/**
 	 *  The Island's page takes the timer a Scene asked for, if one waits:
 	 *  once. It asks when it is told ([`IslandStartTimer`]) and when it
 	 *  loads, so an ask made before the page was there is not lost, and none
@@ -1125,6 +1131,7 @@ export const events = {
 	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
+	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -3149,6 +3156,27 @@ export type IslandNextEventChanged = boolean;
  *  elsewhere): the page closes the panel.
  */
 export type IslandPanelClosed = null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil = IslandQuietUntil_Serialize | IslandQuietUntil_Deserialize;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Deserialize = number | null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Serialize = number | null;
 
 /**
  *  The Island's window was shown (`true`) or hidden, for a full-screen

@@ -58,6 +58,7 @@ import {
   EventContent,
   LaunchedContent,
   QuietContent,
+  quietCaption,
   useNextEvent,
   useSources,
   type Charge,
@@ -672,6 +673,8 @@ export function islandLabel(
     launch?: Launch | null;
     event?: AgendaEvent | null;
     caption?: string;
+    /** "Until 21:49", or that Do Not Disturb has no end. */
+    quiet?: string;
     /** The minutes of the timer that has just ended. */
     done?: number | null;
   } = {},
@@ -684,7 +687,7 @@ export function islandLabel(
   }
   if (kind === "launched" && more.launch) return `${more.launch.name} launched`;
   if (kind === "done") return `Timer done, ${lengthText(more.done ?? 0)}`;
-  if (kind === "quiet") return "Do not disturb, on until you turn it off";
+  if (kind === "quiet") return `Do not disturb, on ${(more.quiet ?? "Until you turn it off").toLowerCase()}`;
   if (kind === "event" && more.event) return `Next event, ${more.event.title}, ${(more.caption ?? "").toLowerCase()}`;
   if (kind === "music" && view) {
     const by = view.artist ? ` by ${view.artist}` : "";
@@ -1881,7 +1884,8 @@ export function Island({
       : charge
         ? chargeCaption(charge, sources.tray)
         : "";
-  const more = { charge, launch, event, caption, done: timer.done ?? doneLast };
+  const quietWords = quietCaption(sources.quietUntil, sources.tray);
+  const more = { charge, launch, event, caption, quiet: quietWords, done: timer.done ?? doneLast };
   const one = islandLabel(kind, view, timing, more);
   // Split names both; more than two says how many more.
   const label =
@@ -1914,7 +1918,7 @@ export function Island({
     launched: launch ? <LaunchedContent launch={launch} /> : null,
     event: event ? <EventContent event={event} caption={eventWords} /> : null,
     // Always drawn (it never changes), so it can fade out.
-    quiet: <QuietContent />,
+    quiet: <QuietContent until={sources.quietUntil} tray={sources.tray} />,
   };
   const live = (each: Kind) => level === "hover" && kind === each;
   const hover: Record<Kind, ReactNode> = {
@@ -1938,7 +1942,13 @@ export function Island({
     event: event ? (
       <EventHover event={event} caption={eventWords} shown={live("event")} actions={actions} />
     ) : null,
-    quiet: <QuietHover shown={live("quiet")} actions={actions} />,
+    quiet: (
+      <QuietHover
+        shown={live("quiet")}
+        actions={actions}
+        caption={quietWords}
+      />
+    ),
   };
   /** A state's shortest form, for a capsule of a split (Figma 729:74122). */
   const short = (each: Kind): ReactNode => {

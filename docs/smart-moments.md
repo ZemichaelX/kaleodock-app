@@ -104,3 +104,7 @@ Until the IPC is in, set the switches by hand: quit Kaleo, write `%LOCALAPPDATA%
 8. **Idle.** With every switch off, and again with all on and nothing due, Kaleo's CPU stays at 0% and there is no "moments" line in the log until something happens.
 
 What might break it: a time zone change or daylight saving during a meeting (the end time in the toast), two calendars' overlapping events, a PC with no microphone and no camera (the watch says so once in the log and stays off), an app that crashed while it held the microphone (Windows can leave its record open, which reads as a call until that app next runs).
+
+## The end, as others name it
+
+While a moment has Do Not Disturb on, the Island and the Notifications widget say when it ends: the meeting's end, or the next time the clock on the wall shows the end of quiet hours (`Moments::until_ms`, `hours_end`). That moment is looked up on the clock (`wall::moments`), not counted in minutes from now, so it is right on the two nights the clocks change (KD-271); an end the clocks pass over is the moment they do. The moments' thread keeps that time (`moments::quiet_until_ms`) and tells both when it changes; nothing asks on a timer. Set until a time by hand as well (the widget's "30 min"), the earlier of the two is named (`earlier_end`). Do Not Disturb the user had on is theirs: no end is named (KD-262).

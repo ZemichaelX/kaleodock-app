@@ -24,14 +24,14 @@
 )]
 
 use kaleo_core::kept::{Found, KeptFile};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use kaleo_core::moments::{
     Action, Booked, Event, Heard, Kept, Meeting, Moments, Press, Said, Switches, TurnedDown,
-    clock_text, current, local_minute, next_change, offset_minutes, same_night,
+    clock_text, current, earlier_end, local_minute, next_change, offset_minutes, same_night,
 };
 use kaleo_core::win::calls::CallWatch;
 use kaleo_core::win::clock;
@@ -78,6 +78,32 @@ static QUIET: Mutex<Option<QuietView>> = Mutex::new(None);
 static QUIET_NEWS_HANDED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// A moment that is on wants Do Not Disturb.
 static HOLDS: AtomicBool = AtomicBool::new(false);
+
+/// When Do Not Disturb ends by a moment's doing, ms since 1970; 0 for no
+/// such end (off, or the user's own).
+static UNTIL_MS: AtomicU64 = AtomicU64::new(0);
+
+/// Keeps the moment's end and tells those who name it when it changed:
+/// the Island and the Notifications widget (KD-262).
+fn keep_until(moments: &Moments) {
+    // On the wall clock, so the nights the clocks change are right (KD-271).
+    let until = moments
+        .until_ms(now_ms(), crate::local::ring::shown)
+        .unwrap_or(0);
+    if UNTIL_MS.swap(until, Ordering::SeqCst) != until {
+        crate::notifications::quiet_end_changed();
+    }
+}
+
+/// When Do Not Disturb ends by itself, where Kaleo knows, ms since 1970:
+/// the end set by hand for a while (the widget's "30 min") or a moment's
+/// (a meeting's end, the end of quiet hours), whichever comes first.
+/// `None` when the user or Windows switched it: there is no end to name.
+pub fn quiet_until_ms() -> Option<u64> {
+    let timed = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
+    let moment = Some(UNTIL_MS.load(Ordering::SeqCst)).filter(|until| *until != 0);
+    earlier_end(timed, moment)
+}
 /// The microphone and camera watch runs.
 static CALLS: OnceLock<()> = OnceLock::new();
 
@@ -464,6 +490,7 @@ fn run(
         let _ = act(app, say, moments.on(Event::Quiet(view.on)));
     }
     HOLDS.store(moments.holds(), Ordering::SeqCst);
+    keep_until(&moments);
     keep_turned_down(moments.turned_down(now_ms(), minute_now()));
     loop {
         let events = booked(switches);
@@ -518,6 +545,7 @@ fn run(
             actions.extend(moments.on(Event::KeptByScene));
         }
         HOLDS.store(moments.holds(), Ordering::SeqCst);
+        keep_until(&moments);
         keep_turned_down(moments.turned_down(now_ms(), minute_now()));
         // What a press did not do comes back as an event of its own.
         for event in act(app, say, actions) {
