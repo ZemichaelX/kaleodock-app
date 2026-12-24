@@ -821,7 +821,7 @@ pub fn open_dock_menu(app: &AppHandle, keyboard: bool) {
                     id: SHOW_DESKTOP,
                     label: "Show desktop".into(),
                     icon: MenuIcon::None,
-                    hint: Some("Win + D".into()),
+                    hint: Some("Win+D".into()),
                 },
                 checked(HIDE_DOCK, "Hide the dock automatically", hides),
                 checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),

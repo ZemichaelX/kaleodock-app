@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { Alarm, Alarms, Ringing } from "./alarms";
 import {
   EVERY_DAY,
@@ -16,7 +17,7 @@ import {
   weekdays,
 } from "./alarms";
 import type { LocalCore } from "./core";
-import { Chip, Field, Form, Head, TextButton, Time, Toggle } from "./parts";
+import { Chip, Field, Form, Head, TextButton, Time } from "./parts";
 import { useAnswers, useRings } from "./rings";
 import { useTick } from "./ticker";
 import { daysBetween, spanText, timeParts, timeWords, untilMinute, weekday, weekdayLetter, MINUTE } from "./when";
@@ -193,7 +194,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     return (
       <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
-          {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
+          {next ? <Chip icon="hourglass">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>
         <span className="kl-body kl-gap-8">
           {alarms.list.map((alarm) => {
@@ -213,7 +214,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
                     )}
                   </span>
                 </button>
-                <Toggle on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
+                <Switch on={on} label={`Alarm at ${said(alarm)}`} onChange={flip(alarm)} />
               </span>
             );
           })}
@@ -243,7 +244,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
   }
 
   const on = isOn(main, now);
-  const toggle = <Toggle on={on} label={`Alarm at ${said(main)}`} onChange={flip(main)} />;
+  const toggle = <Switch on={on} label={`Alarm at ${said(main)}`} onChange={flip(main)} />;
   const time = (
     <button type="button" className="kl-plain" aria-label={`${said(main)}. Change alarm`} onClick={() => { setEditing(main.id); }}>
       <Time {...timeOf(main)} look="display-l" />

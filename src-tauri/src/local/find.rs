@@ -9,11 +9,10 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
-use kaleo_core::search::{Named, best, fold};
+use kaleo_core::search::{Named, best, fold, rank};
 
-/// The most names kept, and how deep the folders are followed.
-const MOST: usize = 40_000;
-const DEEP: usize = 8;
+/// The most names kept: some 10 MB of them.
+const MOST: usize = 150_000;
 /// Of each kind.
 const SHOWN: usize = 6;
 
@@ -35,80 +34,151 @@ pub struct Hit {
     pub kind: Kind,
 }
 
+/// What a search of the files came to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub hits: Vec<Hit>,
+    /// Whether every file was read, so none is missing.
+    pub all: bool,
+}
+
 struct Entry {
-    folded: String,
-    path: PathBuf,
+    /// Where its name ends in `Names::text`; the folded one follows, up to
+    /// the next entry's start.
+    start: u32,
+    named: u32,
+    /// The folder it is in, in `Names::folders`.
+    parent: u32,
     folder: bool,
 }
 
-impl Named for Entry {
+/// The names of the user's files, in one piece of memory: that goes back to
+/// Windows as a whole, where a piece for each name would leave holes.
+struct Names {
+    text: String,
+    entries: Vec<Entry>,
+    folders: Vec<PathBuf>,
+    all: bool,
+}
+
+struct Folded<'a>(&'a str, &'a Entry);
+
+impl Named for Folded<'_> {
     fn folded(&self) -> &str {
-        &self.folded
+        self.0
     }
 }
 
-/// The user's files under `roots`, the nearest first. Folders that hide
-/// themselves, and those a tool fills, are left out.
-fn names(roots: &[PathBuf], most: usize) -> Vec<Entry> {
-    let mut all: Vec<Entry> = Vec::new();
-    let mut left: VecDeque<(PathBuf, usize)> = roots.iter().map(|root| (root.clone(), 0)).collect();
-    while let Some((dir, depth)) = left.pop_front() {
-        let Ok(files) = std::fs::read_dir(dir) else {
-            continue;
+impl Names {
+    /// The files under `roots`: those of the first group to the end, then
+    /// the next group's, and in each the nearest first. So a big photo
+    /// folder never hides a document (KD-261). Folders that hide
+    /// themselves, and those a tool fills, are left out.
+    fn read(roots: &[&[PathBuf]], most: usize) -> Self {
+        let mut names = Self {
+            text: String::new(),
+            entries: Vec::new(),
+            folders: Vec::new(),
+            all: true,
         };
-        for file in files.flatten() {
-            if all.len() >= most {
-                return all;
+        for group in roots {
+            let mut left: VecDeque<PathBuf> = group.iter().cloned().collect();
+            while let Some(dir) = left.pop_front() {
+                if !names.read_folder(dir, roots, most, &mut left) {
+                    names.all = false;
+                    return names;
+                }
             }
-            let name = file.file_name().to_string_lossy().into_owned();
+        }
+        names
+    }
+
+    /// Reads one folder and puts those in it on the list. False when there
+    /// is no room for all of it.
+    fn read_folder(
+        &mut self,
+        dir: PathBuf,
+        roots: &[&[PathBuf]],
+        most: usize,
+        left: &mut VecDeque<PathBuf>,
+    ) -> bool {
+        let (Ok(files), Ok(parent)) = (std::fs::read_dir(&dir), u32::try_from(self.folders.len()))
+        else {
+            return true;
+        };
+        self.folders.push(dir);
+        for file in files.flatten() {
+            let name = file.file_name();
+            let name = name.to_string_lossy();
             // Of the link itself: what it points to may be anywhere.
             let Ok(kind) = file.file_type() else { continue };
             if name.starts_with(['.', '~', '$']) || name == "desktop.ini" || kind.is_symlink() {
                 continue;
             }
-            let path = file.path();
-            if roots.contains(&path) {
-                continue;
-            }
             if kind.is_dir() {
-                if name == "node_modules" {
+                let path = file.path();
+                if name == "node_modules" || roots.iter().any(|group| group.contains(&path)) {
                     continue;
                 }
-                if depth < DEEP {
-                    left.push_back((path.clone(), depth + 1));
-                }
+                left.push_back(path);
             }
-            all.push(Entry {
-                folded: fold(&name),
-                path,
+            let Ok(start) = u32::try_from(self.text.len()) else {
+                return false;
+            };
+            if self.entries.len() >= most {
+                return false;
+            }
+            self.text.push_str(&name);
+            self.entries.push(Entry {
+                start,
+                named: u32::try_from(self.text.len()).unwrap_or(start),
+                parent,
                 folder: kind.is_dir(),
             });
+            self.text.push_str(&fold(&name));
         }
+        true
     }
-    all
-}
 
-fn files_in(all: &[Entry], query: &str) -> Vec<Hit> {
-    let name = |path: &Path| {
-        path.file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    };
-    best(all, query, SHOWN)
-        .into_iter()
-        .filter_map(|at| all.get(at))
-        .filter_map(|entry| {
-            Some(Hit {
-                id: entry.path.to_string_lossy().into_owned(),
-                name: name(&entry.path)?,
-                place: entry.path.parent().and_then(name),
-                kind: if entry.folder {
-                    Kind::Folder
-                } else {
-                    Kind::File
-                },
+    fn part(&self, from: u32, to: Option<u32>) -> &str {
+        let at = |at: u32| usize::try_from(at).unwrap_or(usize::MAX);
+        self.text
+            .get(at(from)..to.map_or(self.text.len(), at))
+            .unwrap_or_default()
+    }
+
+    /// Those that fit `query`, best first.
+    fn find(&self, query: &str) -> Vec<Hit> {
+        let asked = fold(query);
+        let ends = self.entries.iter().skip(1).map(|next| Some(next.start));
+        let fitting: Vec<Folded> = self
+            .entries
+            .iter()
+            .zip(ends.chain([None]))
+            .map(|(entry, end)| Folded(self.part(entry.named, end), entry))
+            .filter(|name| rank(name.0, &asked).is_some())
+            .collect();
+        best(&fitting, query, SHOWN)
+            .into_iter()
+            .filter_map(|at| fitting.get(at))
+            .filter_map(|&Folded(_, entry)| {
+                let name = self.part(entry.start, Some(entry.named));
+                let folder = self.folders.get(usize::try_from(entry.parent).ok()?)?;
+                Some(Hit {
+                    id: folder.join(name).to_string_lossy().into_owned(),
+                    name: name.to_owned(),
+                    place: Path::new(folder)
+                        .file_name()
+                        .map(|name| name.to_string_lossy().into_owned()),
+                    kind: if entry.folder {
+                        Kind::Folder
+                    } else {
+                        Kind::File
+                    },
+                })
             })
-        })
-        .collect()
+            .collect()
+    }
 }
 
 /// A page of Windows Settings: its address after `ms-settings:`, its name
@@ -272,9 +342,9 @@ mod here {
     use tracing::{info, warn};
     use windows::Win32::UI::Shell::FOLDERID_Downloads;
 
-    use super::{Engine, Entry, Hit, Kind, MOST, SHOWN, files_in, names, page, pages, web};
+    use super::{Answer, Engine, Hit, Kind, MOST, Names, SHOWN, page, pages, web};
     use crate::local::com::Com;
-    use crate::local::files::{is_program, known, own_folders};
+    use crate::local::files::{is_program, known, media_folders, own_folders, written_folders};
     use crate::local::launch::{self, App};
 
     /// How long the names stay after the last question, and how old they
@@ -283,7 +353,7 @@ mod here {
     const OLD: Duration = Duration::from_mins(1);
 
     struct Kept {
-        names: Arc<Vec<Entry>>,
+        names: Arc<Names>,
         read: Instant,
         asked: Instant,
     }
@@ -315,7 +385,7 @@ mod here {
 
     /// Files and folders: the first question of a search waits until their
     /// names are read.
-    pub fn files(query: &str) -> Vec<Hit> {
+    pub fn files(query: &str) -> Answer {
         let mut kept = KEPT.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
         let names = match kept.as_mut() {
@@ -325,9 +395,16 @@ mod here {
             }
             old => {
                 let first = old.is_none();
-                let names = Arc::new(names(&own_folders(), MOST));
+                // The old names go first, so there are never two lists.
+                *kept = None;
+                let names = Arc::new(Names::read(&[&written_folders(), &media_folders()], MOST));
                 let ms = now.elapsed().as_millis();
-                info!(names = names.len(), ms, "find: names read");
+                info!(
+                    names = names.entries.len(),
+                    all = names.all,
+                    ms,
+                    "find: names read"
+                );
                 *kept = Some(Kept {
                     names: Arc::clone(&names),
                     read: Instant::now(),
@@ -340,7 +417,10 @@ mod here {
             }
         };
         drop(kept);
-        files_in(&names, query)
+        Answer {
+            hits: names.find(query),
+            all: names.all,
+        }
     }
 
     /// Lets the names go once nobody searches any more.
@@ -421,8 +501,7 @@ mod tests {
             std::fs::write(root.join(folder).join("budget 2027.xlsx"), "x").unwrap();
         }
         std::fs::write(root.join("~$budget.xlsx"), "x").unwrap();
-        let all = names(std::slice::from_ref(&root), 100);
-        let hits = files_in(&all, "budg");
+        let hits = Names::read(&[std::slice::from_ref(&root)], 100).find("budg");
         let found: Vec<_> = hits
             .iter()
             .map(|hit| (hit.name.as_str(), hit.place.as_deref(), hit.kind))
@@ -434,7 +513,116 @@ mod tests {
                 ("budget 2027.xlsx", Some("Budget"), Kind::File)
             ]
         );
-        assert_eq!(names(&[root], 1).len(), 1);
+    }
+
+    fn found(names: &Names, query: &str) -> Vec<String> {
+        names.find(query).into_iter().map(|hit| hit.name).collect()
+    }
+
+    /// KD-261: 45,000 photos hid a file three folders down in Documents.
+    #[test]
+    fn a_big_photo_folder_never_hides_a_document() {
+        let dir = tempfile::tempdir().unwrap();
+        let [documents, pictures] = ["Documents", "Pictures"].map(|name| dir.path().join(name));
+        let deep = documents.join("Work/2026/a/b/c/d/e/f/g/h");
+        let photos = pictures.join("Camera Roll");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::create_dir_all(&photos).unwrap();
+        std::fs::write(deep.join("Budget final.xlsx"), "x").unwrap();
+        for photo in 0..40 {
+            std::fs::write(photos.join(format!("IMG_{photo}.jpg")), "x").unwrap();
+        }
+        let groups: [&[PathBuf]; 2] = [&[documents], &[pictures]];
+        let some = Names::read(&groups, 30);
+        assert_eq!(found(&some, "budget"), ["Budget final.xlsx"]);
+        assert_eq!((some.entries.len(), some.all), (30, false));
+        let hit = some.find("budget").remove(0);
+        assert_eq!(Path::new(&hit.id), deep.join("Budget final.xlsx"));
+        assert_eq!(hit.place.as_deref(), Some("h"));
+
+        // 11 of Documents, the folder of photos and the photos: just room.
+        let every = Names::read(&groups, 52);
+        assert_eq!((every.entries.len(), every.all), (52, true));
+        assert_eq!(found(&every, "img_39"), ["IMG_39.jpg"]);
+        assert!(!Names::read(&groups, 51).all);
+    }
+
+    #[test]
+    fn a_folder_inside_another_is_read_once_in_its_own_turn() {
+        let dir = tempfile::tempdir().unwrap();
+        let documents = dir.path().join("Documents");
+        let pictures = documents.join("Pictures");
+        std::fs::create_dir_all(&pictures).unwrap();
+        std::fs::write(documents.join("café.txt"), "x").unwrap();
+        std::fs::write(pictures.join("cafe.jpg"), "x").unwrap();
+        let names = Names::read(&[&[documents], &[pictures]], 100);
+        assert_eq!(found(&names, "CAFE"), ["cafe.jpg", "café.txt"]);
+        assert_eq!(names.entries.len(), 2);
+    }
+
+    /// The memory only this process holds, in KB.
+    fn private() -> u64 {
+        #[cfg(windows)]
+        let bytes = kaleo_core::win::processes::Programs::default()
+            .look(true)
+            .into_iter()
+            .find(|process| process.pid == std::process::id())
+            .and_then(|process| process.bytes);
+        #[cfg(not(windows))]
+        let bytes = std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|all| {
+                let line = all.lines().find(|line| line.starts_with("RssAnon"))?;
+                line.split_whitespace().nth(1)?.parse::<u64>().ok()
+            })
+            .map(|kb| kb * 1024);
+        bytes.unwrap_or(0) / 1024
+    }
+
+    /// How long a full list takes and what it holds, on this PC. In the log
+    /// also when it passes: that is what the limit rests on.
+    #[test]
+    fn a_full_list_is_read_and_let_go() {
+        use std::io::Write;
+
+        const FOLDERS: usize = 300;
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Pictures");
+        std::thread::scope(|scope| {
+            for part in 0..8 {
+                let root = &root;
+                scope.spawn(move || {
+                    for folder in (part..FOLDERS).step_by(8) {
+                        let folder = root.join(format!("Holiday {folder}"));
+                        std::fs::create_dir_all(&folder).unwrap();
+                        for photo in 0..MOST / FOLDERS {
+                            std::fs::File::create(folder.join(format!("IMG_2026_{photo:05}.jpg")))
+                                .unwrap();
+                        }
+                    }
+                });
+            }
+        });
+        let roots: [&[PathBuf]; 1] = [std::slice::from_ref(&root)];
+        let mut said = Vec::new();
+        for _ in 0..3 {
+            let before = private();
+            let start = std::time::Instant::now();
+            let names = Names::read(&roots, MOST);
+            let read = start.elapsed().as_millis();
+            assert_eq!((names.entries.len(), names.all), (MOST, false));
+            let start = std::time::Instant::now();
+            assert_eq!(names.find("img 2026 00499").len(), SHOWN);
+            let find = start.elapsed().as_millis();
+            let with = private();
+            drop(names);
+            let after = private();
+            said.push(format!(
+                "read in {read} ms, answered in {find} ms, private memory {before}, {with} and {after} KB"
+            ));
+        }
+        // Not `println`, which a test that passes keeps to itself.
+        writeln!(std::io::stderr(), "find: {MOST} names, {}", said.join("; ")).unwrap();
     }
 
     #[test]

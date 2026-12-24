@@ -253,7 +253,7 @@ function Close-OverAll {
     $script:overAll = $null
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 if (-not (Test-Path $settingsFile)) { throw 'no settings.json: run this after a step that starts the dock' }

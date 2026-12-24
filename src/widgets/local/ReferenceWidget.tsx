@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import type { WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { LocalCore, Reference } from "./core";
 import { Glyph } from "./Glyph";
-import { ChipButton, GlyphButton, Head, Slider, TextButton, Toggle } from "./parts";
+import { ChipButton, GlyphButton, Head, Slider, TextButton } from "./parts";
 import { Shortcut } from "./shortcut";
 import { useUnread } from "./unread";
 import { Unread } from "./UnreadFace";
@@ -179,7 +180,7 @@ export function ReferenceWidget({ size, core, reference: fixed, unread: fixedUnr
         {cap}
         <span className="kl-reference-through">
           <span className="kd-w-label">Click-through {through ? "on" : "off"}</span>
-          <Toggle
+          <Switch
             on={through}
             label="Click-through"
             onChange={(on) => {

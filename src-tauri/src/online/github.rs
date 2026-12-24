@@ -497,7 +497,8 @@ mod dock {
     use super::GithubAccountChanged;
 
     /// The app's public ID at GitHub, set when it is built. Not a secret:
-    /// signing in with a code needs none. Without it, Connect says so.
+    /// signing in with a code needs none. A build without it leaves the
+    /// GitHub widgets out (`WidgetKind::offered`).
     const CLIENT: Option<&str> = option_env!("KALEO_GITHUB_CLIENT_ID");
 
     static APP: OnceLock<AppHandle> = OnceLock::new();

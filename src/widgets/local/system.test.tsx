@@ -203,6 +203,12 @@ describe("Warm screen", () => {
     expect(setEvening).toHaveBeenLastCalledWith(4, null);
   });
 
+  it("says its hours as every other time, not as the browser's field does (KD-251)", () => {
+    render(<WarmWidget id={1} size="L" calendar={{ ...calendar, locale: "en-US", hour12: true }} core={coreWith()} warm={OFF} now={NOW} />);
+    const said = screen.getByLabelText("Turn on").parentElement?.textContent.replace(/\s/g, " ");
+    expect(said).toBe("Turn on9:00 PM");
+  });
+
   it("takes a new hour once the field is left", () => {
     render(<WarmWidget id={1} size="L" calendar={calendar} core={coreWith()} warm={OFF} now={NOW} />);
     const field = screen.getByLabelText("Turn on");

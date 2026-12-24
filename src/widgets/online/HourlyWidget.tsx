@@ -118,6 +118,7 @@ export function HourlyWidget(props: ForecastProps) {
       {...props}
       name="Hourly forecast"
       icon={small ? "clock" : "map-pin"}
+      sign="clock"
       label={(city) => (small ? "Next 3 hours" : city)}
     >
       {(ready) => <Face size={props.size} ready={ready} />}

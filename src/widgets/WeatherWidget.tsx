@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
-import type { IconSize } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type {
   CalendarView,
@@ -263,7 +262,7 @@ export function WeatherWidget({
   const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const fahrenheit = view?.fahrenheit ?? false;
-  const city = (glyph: IconName, px: IconSize) => (
+  const city = (glyph: IconName) => (
     <button
       type="button"
       className="kd-weather-place kd-w-label"
@@ -272,7 +271,7 @@ export function WeatherWidget({
         setPicking(true);
       }}
     >
-      <Icon name={glyph} size={px} />
+      <Icon name={glyph} size={16} />
       <span>{place.name}</span>
     </button>
   );
@@ -280,7 +279,7 @@ export function WeatherWidget({
   if (!reading || !view || !hour) {
     return (
       <div className="kd-weather" data-size={size} data-quiet="">
-        {city("map-pin", 16)}
+        {city("map-pin")}
         <span className="kd-weather-wait kd-w-label" role="status">
           {noWeather(reading)}
         </span>
@@ -298,7 +297,7 @@ export function WeatherWidget({
   if (size === "S") {
     return (
       <div className="kd-weather" data-size="S">
-        {city(icon, 20)}
+        {city(icon)}
         <span className="kd-weather-now">
           <span className="kd-w-display-l">
             {degrees(hour.temperature ?? 0, fahrenheit)}
@@ -318,7 +317,7 @@ export function WeatherWidget({
     return (
       <div className="kd-weather" data-size="M">
         <span className="kd-weather-head">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           {old && <span className="kd-w-caption kd-weather-old">{old}</span>}
         </span>
         <span className="kd-weather-body">
@@ -353,7 +352,7 @@ export function WeatherWidget({
     <div className="kd-weather" data-size="L">
       <span className="kd-weather-top">
         <span className="kd-weather-now">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           <span className="kd-w-display-xl">
             {degrees(hour.temperature ?? 0, fahrenheit)}
           </span>

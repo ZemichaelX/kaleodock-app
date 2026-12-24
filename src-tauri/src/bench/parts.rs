@@ -1,4 +1,5 @@
-//! Where our own process's memory sits, once per bench run (`memory-parts`):
+//! Where our own process's memory sits, once per bench run (`memory-parts`,
+//! or `memory-parts=58` for another moment than [`AFTER`]):
 //! the pages Task Manager's Memory column counts (in the working set and not
 //! shared), split into thread stacks, other private memory and each loaded
 //! module, beside what every heap holds and uses. Sizes, and the modules'
@@ -20,7 +21,7 @@ use windows::Win32::System::ProcessStatus::{
 use windows::Win32::System::Threading::GetCurrentProcess;
 
 /// After CI's reading at 120 s, so looking doesn't change what it reads.
-const AFTER: std::time::Duration = std::time::Duration::from_secs(130);
+pub const AFTER: std::time::Duration = std::time::Duration::from_secs(130);
 const PAGE: usize = 4096;
 /// Pages asked about in one call.
 const PAGES: usize = 1024;
@@ -48,9 +49,9 @@ struct Parts {
     heaps: Vec<(usize, usize)>,
 }
 
-pub fn log_once() {
-    tauri::async_runtime::spawn(async {
-        tokio::time::sleep(AFTER).await;
+pub fn log_once(after: std::time::Duration) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(after).await;
         let parts = read();
         info!(
             stacks_kb = parts.stacks / 1024,

@@ -86,7 +86,7 @@ export function BreakWidget({ id, size, calendar, core, breaks: fixed, use: fixe
 
   const head = (
     <Head icon="coffee" title="Break reminder">
-      <ChipButton icon="timer" onClick={edit}>
+      <ChipButton icon="hourglass" onClick={edit}>
         {every}
       </ChipButton>
     </Head>
@@ -153,7 +153,7 @@ export function BreakWidget({ id, size, calendar, core, breaks: fixed, use: fixe
               Take it now
             </TextButton>
             <TextButton
-              icon="timer"
+              icon="hourglass"
               onClick={() => {
                 set((was, pressed) => ({ ...was, snoozed: later(due, pressed, SNOOZE) }));
               }}

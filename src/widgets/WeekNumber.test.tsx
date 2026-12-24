@@ -37,8 +37,10 @@ describe("Week number", () => {
   });
 
   it("L: every week of the year, this one marked", () => {
-    const { getByText, getAllByRole } = render(<WeekNumber size="L" calendar={gb} day={day} />);
-    expect(getByText("Week 49")).toBeTruthy();
+    const { container, getByText, getAllByRole } = render(<WeekNumber size="L" calendar={gb} day={day} />);
+    // Its header is a line of its own, as every widget's (KD-256).
+    expect(container.querySelector(".kd-week-head")?.textContent).toBe("Week2026");
+    expect(container.querySelector(".kd-w-display-xl")?.textContent).toBe("49");
     expect(getByText("30 November to 6 December")).toBeTruthy();
     expect(getByText("Day 339 of 365")).toBeTruthy();
     expect(getByText("4 weeks left")).toBeTruthy();

@@ -152,7 +152,7 @@ export function HiddenIcons({ core }: { core: IconCore }) {
                   }
                 }}
               >
-                <IconPicture icon={cell.icon} className="hidden-picture" />
+                <IconPicture icon={cell.icon} className="hidden-picture" inList />
               </button>
             ) : (
               <span key={`place-${String(cell.id)}`} className="hidden-place" aria-hidden="true" />

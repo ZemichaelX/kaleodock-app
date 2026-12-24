@@ -185,14 +185,14 @@ function Get-WatchdogLength { if (Test-Path $WatchdogLog) { (Get-Item $WatchdogL
 function Get-TaskbarSeen { $s = Get-TaskbarStatus $script:Watchdog; $s.primaryTaskbarVisible -and $s.taskbarOnScreen }
 
 # The first start makes the settings.
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
 
-Record 'With no wallpapers in the build, a Scene changes nothing and says nothing' {
+Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
@@ -202,8 +202,13 @@ Record 'With no wallpapers in the build, a Scene changes nothing and says nothin
     Start-Sleep -Seconds 2
     Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
     Assert (-not (Get-Owed)) 'there should be no journal'
-    $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers:|notifications: posted' }
-    Assert (-not $said) "it should say nothing: $said"
+    # The first Scene by its key has one toast on purpose, how to go back. It
+    # is told apart by the line before it; a question would be a second one.
+    $lines = @((Read-LogSince $at) -split "`n")
+    $hints = @($lines -match 'scenes: the first by its key; says how to go back').Count
+    $posted = @($lines -match 'notifications: posted')
+    Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
+    Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
     Stop-Dock $script:Dock $run.Process
 }
 

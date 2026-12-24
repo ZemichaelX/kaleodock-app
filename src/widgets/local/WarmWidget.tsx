@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
+import { Switch } from "../../design/Switch";
 import type { LocalCore, Warm } from "./core";
 import type { Evening, EveningMode } from "./evening";
 import { clockAt, eveningStore, nightNow, nightsOf, useEveningKept } from "./evening";
 import { Glyph } from "./Glyph";
 import type { Home } from "./home";
 import { homeChoices, useHome } from "./home";
-import { Head, Slider, Tabs, TextButton, Toggle, Well } from "./parts";
+import { Head, Slider, Tabs, TextButton, Well } from "./parts";
 import { Picker } from "./Picker";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
@@ -32,7 +33,7 @@ const MODES: readonly { key: EveningMode; name: string }[] = [
 ];
 
 /** One end of the hours. What is typed counts once the field is left, or Enter is pressed. */
-function Clock({ word, minutes, now, takeKeyboard, onSet }: { word: string; minutes: number; now: number; takeKeyboard: () => void; onSet: (minutes: number) => void }) {
+function Clock({ word, said, minutes, now, takeKeyboard, onSet }: { word: string; said: string; minutes: number; now: number; takeKeyboard: () => void; onSet: (minutes: number) => void }) {
   const [typed, setTyped] = useState<string | null>(null);
   const done = () => {
     const parts = /^(\d{2}):(\d{2})/.exec(typed ?? "");
@@ -42,6 +43,10 @@ function Clock({ word, minutes, now, takeKeyboard, onSet }: { word: string; minu
   return (
     <label className="kl-well kl-hour">
       <span className="kd-w-label">{word}</span>
+      {/* The browser's own field writes 09:00 PM: it shows only while it is changed (KD-251). */}
+      <span className="kd-w-title kl-digits" aria-hidden="true">
+        {said}
+      </span>
       <input
         type="time"
         className="kd-w-title"
@@ -102,7 +107,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
   // With no end to its hours: near the poles, or before its city is known.
   const why = evening.mode !== "sun" ? "By hand" : home.spot ? "No sunset soon" : "No city set yet";
   const state = on ? "On" : "Off";
-  const toggle = <Toggle on={on} label="Warm screen" onChange={turn} />;
+  const toggle = <Switch on={on} label="Warm screen" onChange={turn} />;
   const strength = `${String(evening.strength)}%`;
   const slider = (
     <Slider
@@ -204,7 +209,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
           ) : evening.mode === "sun" && !home.spot ? (
             <>
               <span className="kd-w-label kl-say">Set your city to know when the sun sets.</span>
-              <TextButton onClick={pick}>Set city</TextButton>
+              <TextButton primary onClick={pick}>Set city</TextButton>
             </>
           ) : (
             <span className="kl-warm-hours kl-fill">
@@ -213,6 +218,7 @@ export function WarmWidget({ id, size, calendar, core, evening: fixed, warm: fix
                     <Clock
                       key={end}
                       word={word}
+                      said={timeText(calendar, clockAt(now, evening[end]))}
                       minutes={evening[end]}
                       now={now}
                       takeKeyboard={core.takeKeyboard}

@@ -2270,7 +2270,7 @@ foreach ($edge in 'left', 'top') {
 $run = $null
 $trayWnd = [IntPtr]::Zero
 if ($Control -eq 'dock') {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
     $logStart = Get-LogLength
     $env:KALEO_LOG = 'debug'
