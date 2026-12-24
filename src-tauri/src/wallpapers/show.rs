@@ -281,7 +281,7 @@ fn in_scene(keeper: &Walls) {
         return;
     };
     let sound = sound(on);
-    let (file, ask_first, unread) = {
+    let (file, may, asked, unread) = {
         let guard = run();
         let Some(run) = guard.as_ref() else {
             return;
@@ -302,7 +302,7 @@ fn in_scene(keeper: &Walls) {
         let file = (sound && run.on != Scene::Desktop && may != InScenes::No)
             .then(|| run.desk.up(run.on))
             .flatten();
-        (file, may == InScenes::Ask, unread)
+        (file, may, run.desk.settings().asked, unread)
     };
     FOLDER_UNREAD.store(unread, Ordering::SeqCst);
     if unread {
@@ -317,7 +317,11 @@ fn in_scene(keeper: &Walls) {
         turned(keeper);
         return;
     };
-    let shown = keeper.scene(&file, !ask_first);
+    let shown = if may == InScenes::Ask && asked {
+        keeper.scene_unanswered(&file)
+    } else {
+        keeper.scene(&file, may != InScenes::Ask)
+    };
     match &shown {
         Ok(shown) => info!(?shown, "wallpapers: a Scene's"),
         Err(err) => warn!(%err, "wallpapers: a Scene's is not up"),
