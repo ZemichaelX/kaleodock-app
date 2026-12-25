@@ -690,6 +690,19 @@ megabyte, which the recycle below gives back. Over its limit a probe makes
 its job red: 0.2 MB a minute for these three, 2.0 for the UI Automation ones,
 0.1 for the rest.
 
+The two storms (50 no-op events or commands a second to the dock's page) are
+judged by what the page keeps. Each event leaves garbage behind, which
+climbs until WebView2 clears it: the page's committed memory runs between 49
+and 64 MB, at the same moments in every run (nine readings each in six runs,
+23 to 25 December 2026, within 2 to 5 MB of each other minute for minute).
+So they are read every minute for 90 minutes, and the lowest reading of
+every ten is the floor: in a plain Chromium under the same storm a thorough
+clearing came about every 8 minutes, a lighter one between two of them. The
+floors' slope, with twice its standard error either way, must lie under 0.1
+MB a minute. A slope that can't be told from the limit is NOT JUDGED and
+red, and so is a storm that didn't reach the page: the page counts what it
+took (`src/bench/storm.ts`).
+
 When it runs. All of these at once, and nothing polls:
 
 - nobody can see the dock, one of two ways:

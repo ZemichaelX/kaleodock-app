@@ -1071,8 +1071,9 @@ jobs:
           - { mode: active, minutes: 330, every: 15, bench: 'recycle-at-threshold=5', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', deep: true }
-          - { mode: idle, minutes: 40, every: 5, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', deep: true }
+          # The storms, by the floors of their saw (memory-soak.ps1).
+          - { mode: idle, minutes: 90, every: 1, bench: 'renderer-limit,storm-events,page-stats,switch=--enable-precise-memory-info', judge: 80, timeout: 120, deep: true }
+          - { mode: idle, minutes: 90, every: 1, bench: 'renderer-limit,storm-invoke,page-stats,switch=--enable-precise-memory-info', judge: 80, timeout: 120, deep: true }
           - { mode: probe-control-center, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
           - { mode: probe-previews, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
           - { mode: probe-menu, minutes: 40, every: 5, bench: 'renderer-limit,page-stats,switch=--enable-precise-memory-info', deep: true }
