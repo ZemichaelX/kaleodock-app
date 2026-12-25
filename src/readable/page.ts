@@ -9,7 +9,7 @@ import "../styles/forced.css";
 import { heldStates, hold } from "./held";
 import { laid, signOf, titled, worded } from "./layout";
 import type { Fault } from "./layout";
-import { over, parse, texts } from "./measure";
+import { marks, over, parse, texts } from "./measure";
 import type { Rgba, Text } from "./measure";
 import { nameOf, parts, states } from "./parts";
 import type { Part } from "./parts";
@@ -25,7 +25,7 @@ interface Face {
   root?: string;
 }
 
-type Both = Pick<Text, "words" | "pictured" | "at"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
+type Both = Pick<Text, "words" | "pictured" | "at" | "mark"> & Record<"light" | "dark", { ink: Rgba; ground: Rgba }>;
 
 /** A face's texts and marks in one tone, and each of its states with the other way round. */
 interface Standing {
@@ -73,18 +73,18 @@ function draw(faces: readonly Face[], scene: string) {
   document.body.replaceChildren(...drawn);
 }
 
-/** Each face's texts, in both tones: the same texts, so in the same order. */
+/** Each face's texts, then its marks, in both tones: the same ones, so in the same order. */
 function read(): Both[][] {
   return drawn.map((face) => {
     face.scrollIntoView({ block: "center" });
     const inTone = (tone: "light" | "dark") => {
       face.dataset.tone = tone;
-      return texts(face);
+      return [...texts(face), ...marks(face)];
     };
     const dark = inTone("dark");
-    return inTone("light").flatMap(({ words, pictured, at, ink, ground }, nth) => {
+    return inTone("light").flatMap(({ words, mark = false, pictured, at, ink, ground }, nth) => {
       const other = dark[nth];
-      return other ? [{ words, pictured, at, light: { ink, ground }, dark: { ink: other.ink, ground: other.ground } }] : [];
+      return other && (other.mark ?? false) === mark ? [{ words, mark, pictured, at, light: { ink, ground }, dark: { ink: other.ink, ground: other.ground } }] : [];
     });
   });
 }

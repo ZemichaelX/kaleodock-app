@@ -123,7 +123,8 @@ fn places(size: WidgetSize) -> Vec<Rect> {
 
 /// The share of the contrast it needs that the least readable line has, with
 /// the contrast worked out apart from the rule: on the style's fill or as much
-/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends.
+/// guard as the look says. 4.5:1 in a line's middle, 3:1 at its ends; a mark
+/// in the accent 3:1 everywhere (KD-324).
 fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
     if desk.solid {
         // Nothing shows through: glass/solid is opaque.
@@ -173,7 +174,8 @@ fn faintest(desk: &Desk, surface: &Surface, look: TextLook) -> f64 {
                 let pair = if dark { text.dark } else { text.light };
                 let under = paint(pair.ground, glass);
                 let (one, two) = (light(paint(pair.ink, under)), light(under));
-                least = least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / needs);
+                least =
+                    least.min((one.max(two) + 0.05) / (one.min(two) + 0.05) / text.needs(needs));
             }
         }
     }
@@ -358,6 +360,48 @@ fn an_asked_tone_stays_and_only_the_widgets_that_need_it_get_guard() {
     }
 }
 
+/// KD-324: over a mid grey a card's texts read on Clear, but a ring in the
+/// Desktop accent (#2A5BBA) doesn't; the ring alone gets the card its guard,
+/// and with it the ring has the 3:1 a graphic needs.
+#[test]
+fn a_ring_that_does_not_read_gets_more_glass() {
+    let glass = GlassSettings::default();
+    let main = Pair {
+        ink: crate::tokens::INK_LIGHT,
+        ground: [0; 4],
+    };
+    let main = Text {
+        light: main,
+        dark: main,
+        mark: false,
+    };
+    let ring = Pair {
+        ink: [42, 91, 186, 255],
+        ground: [0; 4],
+    };
+    let ring = Text {
+        light: ring,
+        dark: ring,
+        mark: true,
+    };
+    let mut held = 0;
+    for value in 0..=u8::MAX {
+        let cells = [[value; 3]];
+        let texts = text_look(glass, Tone::Light, &cells, &[main]);
+        let both = text_look(glass, Tone::Light, &cells, &[main, ring]);
+        if texts.guard.is_none() && both.guard.is_some() {
+            held += 1;
+            let fill = both.guard.map(|percent| guard_at(Tone::Light, percent));
+            let fill = fill.unwrap_or_default();
+            assert!(
+                reads_at(fill, Tone::Light, [value; 3], &[ring], TEXT_CONTRAST),
+                "{value}"
+            );
+        }
+    }
+    assert!(held > 0, "no grey where only the ring needs more glass");
+}
+
 /// The accent and a letter on a tile are fainter than the main ink: over this
 /// grey the main ink still reads and they don't.
 #[test]
@@ -371,6 +415,7 @@ fn the_faintest_text_decides_and_not_the_main_ink() {
     let main = Text {
         light: main,
         dark: main,
+        mark: false,
     };
     let plain = |texts: &[Text]| text_look(glass, Tone::Light, &cells, texts).guard;
     assert_eq!(plain(&[main]), None);

@@ -31,11 +31,23 @@ pub struct Pair {
     pub ground: [u8; 4],
 }
 
-/// A text as it is in each tone.
+/// A text as it is in each tone, or a mark in the accent (a ring, a bar).
 #[derive(Clone, Copy, Debug)]
 pub struct Text {
     pub light: Pair,
     pub dark: Pair,
+    /// A mark: a graphic, read at [`GLYPH_CONTRAST`], not [`TEXT_CONTRAST`]
+    /// (WCAG 1.4.11). Without it a card whose texts read got no guard
+    /// although its ring didn't (KD-324: 1.87:1 on Light).
+    pub mark: bool,
+}
+
+impl Text {
+    /// The contrast it needs where a text needs `text`: a mark needs
+    /// [`GLYPH_CONTRAST`] everywhere, also where a text may have less.
+    fn needs(&self, text: f64) -> f64 {
+        if self.mark { GLYPH_CONTRAST } else { text }
+    }
 }
 
 /// Where a widget is drawn: its size on the desktop, or its tile.
@@ -342,13 +354,24 @@ fn guard_at(tone: Tone, percent: u8) -> [u8; 4] {
     [red, green, blue, alpha]
 }
 
-/// Whether each of `texts` can be read over `cell` through `fill`.
+/// Whether each of `texts` can be read over `cell` through `fill`: a text
+/// at [`TEXT_CONTRAST`], a mark at [`GLYPH_CONTRAST`].
 fn read_on(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text]) -> bool {
-    contrasts(fill, tone, cell, texts).all(|contrast| contrast >= TEXT_CONTRAST)
+    reads_at(fill, tone, cell, texts, TEXT_CONTRAST)
 }
 
+/// Whether each of `texts` has what it needs over `cell` through `fill`,
+/// where a text needs `text`.
+fn reads_at(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text], text: f64) -> bool {
+    contrasts(fill, tone, cell, texts).all(|(one, contrast)| contrast >= one.needs(text))
+}
+
+/// The least contrast over `cell`, on a text's scale: a mark that has the
+/// [`GLYPH_CONTRAST`] it needs counts as a text with [`TEXT_CONTRAST`].
 fn least_contrast(fill: [u8; 4], tone: Tone, cell: [u8; 3], texts: &[Text]) -> f64 {
-    contrasts(fill, tone, cell, texts).fold(f64::INFINITY, f64::min)
+    contrasts(fill, tone, cell, texts)
+        .map(|(one, contrast)| contrast * TEXT_CONTRAST / one.needs(TEXT_CONTRAST))
+        .fold(f64::INFINITY, f64::min)
 }
 
 fn contrasts(
@@ -356,14 +379,14 @@ fn contrasts(
     tone: Tone,
     cell: [u8; 3],
     texts: &[Text],
-) -> impl Iterator<Item = f64> {
+) -> impl Iterator<Item = (&Text, f64)> {
     let glass = over(fill, cell.map(f64::from));
     texts.iter().map(move |text| {
         let pair = match tone {
             Tone::Light => text.light,
             Tone::Dark => text.dark,
         };
-        contrast(pair, glass)
+        (text, contrast(pair, glass))
     })
 }
 
@@ -629,7 +652,7 @@ impl Line {
         self.on
             .iter()
             .zip(SPOTS)
-            .all(|(on, (_, needs))| least_contrast(fill, tone, *on, &self.texts) >= needs)
+            .all(|(on, (_, needs))| reads_at(fill, tone, *on, &self.texts, needs))
     }
 }
 

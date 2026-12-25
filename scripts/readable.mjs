@@ -34,6 +34,8 @@ const TONES = ["light", "dark"];
 /** Its texts are in the colours the user checks: they are what it shows. */
 const THEIR_OWN = new Set(["contrastChecker"]);
 const LEAST = 4.5;
+/** A mark in the accent, a ring or a bar: a graphic, so 3:1 (WCAG 1.4.11). */
+const LEAST_MARK = 3;
 
 const tokens = readFileSync("src/styles/tokens.css", "utf8");
 const scenes = [...tokens.matchAll(/^\[data-scene="(\w+)"\] \{/gm)].map(([, name]) => name);
@@ -69,14 +71,15 @@ function contrast({ ink, ground }, base) {
   return (hi + 0.05) / (lo + 0.05);
 }
 const colour = ([r, g, b, a]) => (a === 0 ? [0, 0, 0, 0] : [r, g, b, a * 255]).map(Math.round);
-const plain = ({ light, dark }) => Object.fromEntries(Object.entries({ light, dark }).map(([tone, { ink, ground }]) => [tone, { ink: colour(ink), ground: colour(ground) }]));
+const plain = ({ light, dark, mark = false }) => ({ ...Object.fromEntries(Object.entries({ light, dark }).map(([tone, { ink, ground }]) => [tone, { ink: colour(ink), ground: colour(ground) }])), mark });
 
 const PAGE = { light: [251, 250, 247], dark: [14, 16, 20] };
 /** What can be under a widget's text: the glass over any grey and some colours. */
 const BASES = [...Array.from({ length: 18 }, (_, at) => Array(3).fill(at * 15)), [90, 150, 220], [200, 60, 40], [40, 120, 60], [230, 200, 60]];
 
-/** Whether `one` is at least as hard to read as `other`, wherever that is hard. */
+/** Whether `one` is at least as hard to read as `other`, wherever that is hard: a text only for a text, a mark for a mark. */
 function covers(one, other) {
+  if (one[0]?.mark !== other[0]?.mark) return false;
   return one.every((text, scene) =>
     TONES.every((tone) => BASES.every((base) => {
       const a = contrast(text[tone], base);
@@ -98,7 +101,7 @@ const inOrder = (boxes) => [...boxes].sort((a, b) => a[1] - b[1] || a[0] - b[0] 
 
 function written(texts, sets, lines) {
   const rgba = (c) => `[${c.join(", ")}]`;
-  const row = (text) => `Text { light: Pair { ink: ${rgba(text.light.ink)}, ground: ${rgba(text.light.ground)} }, dark: Pair { ink: ${rgba(text.dark.ink)}, ground: ${rgba(text.dark.ground)} } }`;
+  const row = (text) => `Text { light: Pair { ink: ${rgba(text.light.ink)}, ground: ${rgba(text.light.ground)} }, dark: Pair { ink: ${rgba(text.dark.ink)}, ground: ${rgba(text.dark.ground)} }, mark: ${String(text.mark)} }`;
   const list = (key) => (sets.has(key) ? `&[${sets.get(key).join(", ")}]` : "ALL");
   const drawn = [...sets.keys()].flatMap((key) => key.match(/^(\w+)\.popup$/)?.[1] ?? []);
   // An icon dragged off the dock has a tooltip under it and no other text.
@@ -112,7 +115,8 @@ function written(texts, sets, lines) {
 //! them. Do not edit.
 //!
 //! Of the texts a widget has, only the ones that are the hardest to read
-//! somewhere are here. A widget that isn't listed yet counts as having all.
+//! somewhere are here; so are its marks in the accent (a ring, a bar), which
+//! need 3:1. A widget that isn't listed yet counts as having all.
 
 use super::readable::{Pair, Place, Text};
 use crate::widgets::WidgetKind;
@@ -217,7 +221,7 @@ async function made(lines) {
     texts.forEach((text, nth) => {
       if (THEIR_OWN.has(kind) && text.light.ground[3] > 0.99) return;
       const id = JSON.stringify(plain(text));
-      if (!found.has(id)) found.set(id, { face, nth, words: text.words, kind, place, pictured: text.pictured });
+      if (!found.has(id)) found.set(id, { face, nth, words: text.words, mark: text.mark, kind, place, pictured: text.pictured });
       if (!has.get(key).has(id)) has.get(key).set(id, new Map());
       for (const box of text.at.map(snapped)) has.get(key).get(id).set(box.join(), box);
     });
@@ -234,13 +238,13 @@ async function made(lines) {
   }));
 
   for (const id of ids) {
-    const { words, kind, place, pictured } = found.get(id);
-    const name = `${kind ?? "the tray"} ${place}, "${words.slice(0, 30)}"`;
+    const { words, mark, kind, place, pictured } = found.get(id);
+    const name = `${kind ?? "the tray"} ${place}, ${mark ? `a mark in the accent (${words.slice(0, 40)})` : `"${words.slice(0, 30)}"`}`;
     if (pictured) wrong.push(`${name} is drawn on a picture or a gradient: this check can't tell its ground`);
     inScenes.get(id).forEach((text, scene) => {
       for (const tone of TONES) {
         const best = contrast(text[tone], PAGE[tone]);
-        if (best < LEAST) wrong.push(`${name} has ${best.toFixed(2)}:1 at best, ${tone}, in ${scenes[scene]}`);
+        if (best < (mark ? LEAST_MARK : LEAST)) wrong.push(`${name} has ${best.toFixed(2)}:1 at best, ${tone}, in ${scenes[scene]}`);
       }
     });
   }
