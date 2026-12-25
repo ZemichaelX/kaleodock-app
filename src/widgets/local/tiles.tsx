@@ -522,7 +522,7 @@ function NetworkTile({ calendar, core, frame }: TileProps) {
 
 function WifiTile({ core, frame }: TileProps) {
   const [radios] = useRadios(core, undefined);
-  const link = useLinks(core, null, undefined)?.find(({ wireless }) => wireless);
+  const link = useLinks(core, null, undefined)?.find(({ over }) => over === "wifi");
   const words = wifiWords(radios, link);
   const on = radios?.wifi === "on";
   // Nothing to choose from.

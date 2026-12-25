@@ -95,17 +95,18 @@ export interface Speed {
 
 /** A connection in use (src-tauri/src/local/network.rs). */
 export interface Link {
-  wireless: boolean;
-  /** The internet goes over this one. */
+  /** What it goes over, as the Control Center's first tile has it. */
+  over: "wifi" | "cable" | "cellular" | "other";
+  /** The internet goes over this one, a VPN's included. */
   main: boolean;
   /** The network's name, as Windows shows it. */
   name: string;
   /** Wi-Fi with encryption; null when Windows doesn't say. */
   secured: boolean | null;
-  /** Wi-Fi's signal, 0 to 5. */
+  /** Wi-Fi's or a phone network's signal, 0 to 5. */
   bars: number | null;
   internet: boolean;
-  /** Bits a second the adapter agreed on. */
+  /** Bits a second the adapter agreed on; 0 for one that is only software. */
   most: number;
   /** The last minute, oldest first; the last one is now. */
   trace: readonly Speed[];

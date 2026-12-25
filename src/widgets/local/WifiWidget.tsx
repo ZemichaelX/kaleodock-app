@@ -115,7 +115,7 @@ function Networks({ list, link, core }: { list: readonly Nearby[]; link: Link | 
 export function WifiWidget({ size, calendar, core, links: fixed, router: fixedRouter, radios: fixedRadios, nearby: fixedNearby }: WifiWidgetProps) {
   const links = useLinks(core, null, fixed);
   const [radios, setRadio] = useRadios(core, fixedRadios);
-  const link = links?.find(({ wireless }) => wireless);
+  const link = links?.find(({ over }) => over === "wifi");
   const router = useRouter(core, size !== "S" && link?.main === true, fixedRouter);
   const [nearby, look] = useNearby(core, size === "L" ? fixedNearby : undefined);
   const { locale } = calendar;
