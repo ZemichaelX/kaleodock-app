@@ -12,18 +12,24 @@
 //! (glass/guard at 100%) without the blur, those open too. The dock and the
 //! widgets have no blur of Windows' behind them and stay glass.
 //!
+//! That is written down (`kaleo_core::glass::black`), so the next start is
+//! solid from its first popup on, until the app, Windows or the graphics
+//! driver is another one: then the blur is judged anew.
+//!
 //! Each popup is asked about until its blur is known to be real: Windows may
 //! give a window that has the keyboard another picture than one that hasn't.
-//! Nothing runs while no popup opens, and nothing read is kept or logged.
+//! Nothing runs while no popup opens, and nothing read off the screen is kept
+//! or logged.
 
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use kaleo_core::appbar::Rect;
-use kaleo_core::glass::blur::{Blur, judge, popup_fill, within};
+use kaleo_core::glass::black::{self, Here, Kept};
+use kaleo_core::glass::blur::{Blur, dark_around, judge, popup_fill, strips, within};
 use kaleo_core::tone::Linear;
-use kaleo_core::win::{popup, screen};
+use kaleo_core::win::{monitor, popup, screen, theme, version};
 use tauri::AppHandle;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -64,6 +70,44 @@ thread_local! {
     static REAL: RefCell<Vec<&'static str>> = const { RefCell::new(Vec::new()) };
     /// The glass was black and has been made anew.
     static RENEWED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Whether an earlier start found the blur black for good. Before the first
+/// popup.
+pub fn start() {
+    // Screenshots without the blur: none to be black.
+    if crate::dock::blur_off_asked() {
+        return;
+    }
+    let dir = taskbar_guard::paths::data_dir();
+    match black::kept(&dir, here) {
+        Kept::Nothing => {}
+        Kept::Black => {
+            STAYS_BLACK.store(true, Ordering::SeqCst);
+            info!("popups: blur stayed black at an earlier start so popups are solid");
+        }
+        Kept::Outdated => {
+            info!(
+                "popups: blur stayed black with another version of the app, Windows or the graphics driver, so it is judged anew"
+            );
+            if let Err(err) = black::forget(&dir) {
+                warn!(%err, "popups: the old finding on the blur stays");
+            }
+        }
+    }
+}
+
+/// What the finding holds for.
+fn here() -> Here {
+    Here {
+        app: format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            crate::settings_window::commit()
+        ),
+        windows: version::name(),
+        graphics: theme::graphics(),
+    }
 }
 
 /// Whether the popups are solid because the blur behind them stays black.
@@ -137,7 +181,17 @@ unsafe extern "system" fn at_rest(hwnd: HWND, _msg: u32, id: usize, _time: u32) 
     drop(tauri::async_runtime::spawn_blocking(move || {
         let now = screen::cells_in(was.area, was.cell);
         let cell = i32::try_from(was.cell).unwrap_or(0);
-        let verdict = judge(fill, &within(was.area, cell, card, &was.cells, &now));
+        // Behind the card it may be black by now, as around it.
+        let around: Vec<Linear> = monitor::bounds(card)
+            .map(|(monitor, _)| strips(card, 2 * cell, monitor))
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|strip| screen::cells_in(strip, was.cell))
+            .collect();
+        let verdict = match judge(fill, &within(was.area, cell, card, &was.cells, &now)) {
+            Blur::Black if dark_around(fill, &around) => Blur::Unsure,
+            verdict => verdict,
+        };
         let (seq, what) = (was.seq, was.what);
         let told = app.run_on_main_thread(move || judged(seq, what, card, verdict));
         if let Err(err) = told {
@@ -178,6 +232,11 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
         Blur::Black => {
             warn!(what, "popups: blur stays black so popups are solid");
             STAYS_BLACK.store(true, Ordering::SeqCst);
+            drop(tauri::async_runtime::spawn_blocking(|| {
+                if let Err(err) = black::keep(&taskbar_guard::paths::data_dir(), &here()) {
+                    warn!(%err, "popups: the next start has to find out again that the blur is black");
+                }
+            }));
             let look = BEHIND.with_borrow_mut(Option::take).map(|was| was.look);
             crate::popups::effects_changed();
             if let Some(look) = look {

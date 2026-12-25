@@ -2,6 +2,7 @@ import type { ReactNode, RefObject, SyntheticEvent } from "react";
 import {
   createContext,
   use,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -43,6 +44,8 @@ export interface LicenseCore {
   close: () => void;
   startDock: () => void;
   open: (link: LicenseLink) => void;
+  /** Kaleo Dock was started a second time: the window came to the front. */
+  onStartedAgain: (listener: () => void) => Promise<() => void>;
 }
 
 type Problem = Exclude<ActivateOutcome, "done">;
@@ -664,12 +667,53 @@ export function LicenseWindow({
     };
   }, [core]);
 
+  // To the key box. "Your 7 days are up" has none until it is asked for;
+  // the box takes the cursor by itself as it comes.
+  const toKey = useCallback(() => {
+    if (card.current?.dataset.state === "ended") setEntering(true);
+    else
+      card.current
+        ?.querySelector<HTMLInputElement>(".kd-lic-input")
+        ?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void core.onStartedAgain(toKey).then((unlisten) => {
+      if (gone) unlisten();
+      else stop = unlisten;
+    });
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }, [core, toKey]);
+
+  // A press on the bare card, as the one that brings the window forward from
+  // behind another, leaves the cursor in the key box: a key can be pasted.
+  // The support address stays a text to select, the scroll bar a bar.
+  useEffect(() => {
+    const onPress = (event: MouseEvent) => {
+      const at = event.target;
+      if (!(at instanceof Element) || at.matches(".kd-lic-scroll")) return;
+      if (!at.closest("button, input, label, .kd-lic-address"))
+        event.preventDefault();
+    };
+    window.addEventListener("mousedown", onPress);
+    return () => {
+      window.removeEventListener("mousedown", onPress);
+    };
+  }, []);
+
   if (!view) return null;
   const done = () => {
     setActivated(true);
   };
+  // The browser comes over the window. Whoever comes back has a key.
   const buy = () => {
     core.open("buy");
+    toKey();
   };
   const support = () => {
     core.open("support");

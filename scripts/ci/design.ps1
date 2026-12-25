@@ -1073,6 +1073,9 @@ function Test-BlackBlur {
     $settings = $was | ConvertFrom-Json
     $settings | Add-Member -NotePropertyName shortcuts -NotePropertyValue ([pscustomobject]@{ altTab = $true }) -Force
     Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    # What an earlier start found out about the blur (KD-351).
+    $found = Join-Path $script:DataDir 'blur.json'
+    Remove-Item $found -ErrorAction SilentlyContinue
     Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
     $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
     $env:KALEO_CONTROL_SAMPLE = New-ControlSample 'on' 'on' 90 $false $false
@@ -1167,6 +1170,46 @@ function Test-BlackBlur {
         $script:licenseTone = 'light'
         Save-LicenseCard 'h-license'
         Send-Keys ([byte[]](0x1B))
+
+        # KD-351: written down, so the next start is solid from its very
+        # first popup, here the previews, which are never judged themselves.
+        Assert (Test-Path $found) "$script:prefix the finding is written down"
+        Write-Host "  blur.json: $((Get-Content $found -Raw) -replace '\s+', ' ')"
+        $script:prefix = '100-black-blur-again'
+        Stop-Dock $bench $run.Process
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+        Assert ((Read-LogSince $at) -match 'popups: blur stayed black at an earlier start so popups are solid') "$script:prefix the next start knows it"
+        $c = Get-Centre (Wait-Button '^Mail, 1 window')
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer $c.X $c.Y
+        Wait-Until -TimeoutMs 6000 -What 'the previews, first popup of this start' -Condition { $p = Get-PreviewHwnd; $p -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($p) } | Out-Null
+        Start-Sleep -Milliseconds 500
+        Assert-CardReads (Get-WindowRect (Get-PreviewHwnd)) 'light' 'the first popup, the previews'
+        Save-Popup (Get-PreviewHwnd) 'a-first-previews'
+        Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix nothing is judged again"
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 700
+
+        # Found with another version of the app: judged anew, and found again.
+        $script:prefix = '100-black-blur-new-version'
+        Stop-Dock $bench $run.Process
+        $then = Get-Content $found -Raw | ConvertFrom-Json
+        $then.app = '0.0.1 (another)'
+        Set-Content -Path $found -Value ($then | ConvertTo-Json) -Encoding utf8NoBOM
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,glass-anyway'
+        Assert ((Read-LogSince $at) -match 'so it is judged anew') "$script:prefix the old finding is dropped"
+        Assert (-not (Test-Path $found)) "$script:prefix and its file is gone"
+        $empty = Get-DockEmptyPoint
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 300
+        [void](Open-ContextMenu $empty.X $empty.Y)
+        Wait-Until -TimeoutMs 10000 -What 'the dock judging the blur anew' -Condition { (Read-LogSince $at) -match 'popups: blur stays black so popups are solid' } | Out-Null
+        Wait-Until -TimeoutMs 5000 -What 'the new finding written down' -Condition { Test-Path $found } | Out-Null
+        Assert ((Get-Content $found -Raw) -notmatch '0\.0\.1 \(another\)') "$script:prefix judged anew and written down with this version"
+        Send-Keys ([byte[]](0x1B))
     } catch {
         Assert $false "$script:prefix`: $($_.Exception.Message)"
         (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|backdrop|graphics|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
@@ -1175,6 +1218,7 @@ function Test-BlackBlur {
         if ($mail) { $mail | Stop-Process -Force -ErrorAction SilentlyContinue }
         Move-Pointer 0 0
         Stop-Dock $bench $run.Process
+        Remove-Item $found -ErrorAction SilentlyContinue
         Set-Content -Path $file -Value $was -Encoding utf8NoBOM -NoNewline
         Restore-Blur
     }
@@ -3099,6 +3143,168 @@ function Test-License {
     }
 }
 
+# KD-350: the license window behind another one is found again. With the
+# trial over no dock runs, so it has a button on Windows' own taskbar and
+# stands in Alt+Tab. In every state a second start of Kaleo and a click on
+# what shows of it bring it forward, with the cursor in the key box.
+function Get-LicenseHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock license') }
+
+function Wait-LicenseFront([string]$What) {
+    Wait-Until -TimeoutMs 10000 -What $What -Condition { [KaleoCi.Design]::GetForegroundWindow() -eq (Get-LicenseHwnd) } | Out-Null
+    Assert $true "$script:prefix $What"
+}
+
+# A key pasted with nothing clicked for it has to land in the key box.
+function Assert-KeyPastes([string]$What) {
+    $key = 'KD-7Q4M-2XRT-9HCP-MW3B'
+    Wait-Until -TimeoutMs 5000 -What "the cursor in the key box, $What" -Condition {
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        $null -ne $focus -and $focus.Current.Name -eq 'License key' -and $focus.Current.ControlType -eq [Windows.Automation.ControlType]::Edit
+    } | Out-Null
+    Set-Clipboard -Value $key
+    Send-Keys @(0x11, 0x41)
+    Send-Keys @(0x11, 0x56)
+    $script:pasted = ''
+    Wait-Until -TimeoutMs 5000 -What "the pasted key, $What" -Condition {
+        $value = $null
+        $focus = [Windows.Automation.AutomationElement]::FocusedElement
+        if ($null -ne $focus -and $focus.TryGetCurrentPattern([Windows.Automation.ValuePattern]::Pattern, [ref]$value)) { $script:pasted = $value.Current.Value }
+        $script:pasted -eq $key
+    } | Out-Null
+    Assert $true "$script:prefix a key can be pasted $What"
+}
+
+# Another app over the whole screen, in front.
+function Start-Cover {
+    $app = Start-Process (Join-Path $work 'Mail.exe') -ArgumentList "`"$work`"" -PassThru
+    Wait-Until -TimeoutMs 10000 -What 'the covering window' -Condition { $app.Refresh(); $app.MainWindowHandle -ne [IntPtr]::Zero } | Out-Null
+    [void][KaleoCi.Native]::ShowWindow($app.MainWindowHandle, 3) # SW_MAXIMIZE
+    return $app
+}
+function Hide-License($Cover, [string]$What) {
+    Set-Front $Cover.MainWindowHandle
+    Start-Sleep -Milliseconds 300
+    $p = Get-WindowRect (Get-LicenseHwnd)
+    $at = Get-WindowAtPoint ([int](($p.Left + $p.Right) / 2)) ([int](($p.Top + $p.Bottom) / 2))
+    Assert ($at -ne (Get-LicenseHwnd)) "$script:prefix $What`: another window covers it"
+}
+
+function Start-Second([string]$What) {
+    $second = Start-Process -FilePath $dock -PassThru
+    Wait-LicenseFront "a second start brings it to the front, $What"
+    Wait-Until -TimeoutMs 10000 -What 'the second copy ending' -Condition { $second.HasExited } | Out-Null
+}
+
+function Test-LicenseFound {
+    Write-Host '== The license window behind another one is found again (KD-350)'
+    Set-DisplayScale 100
+    Set-Tone 'light'
+    $licenseFile = Join-Path $script:DataDir 'license.json'
+    $hosts = "$env:WINDIR\System32\drivers\etc\hosts"
+    $hostsWas = Get-Content $hosts -Raw
+    $browsers = @(Get-Process -Name msedge -ErrorAction SilentlyContinue | ForEach-Object Id)
+    $cover = $null
+
+    $script:prefix = '100-license-found-trial-over'
+    $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 8 * 86400000
+    Set-Content -Path $licenseFile -Value "{`"trialStartedMs`": $started}"
+    $at = Get-LogLength
+    $proc = Start-Process -FilePath $dock -PassThru
+    try {
+        # Buy opens the browser on a page that never leaves this machine.
+        Set-Content $hosts -Value ($hostsWas + "`r`n0.0.0.0 kaleodock.com`r`n") -NoNewline
+        Clear-DnsClientCache
+        Wait-Until -TimeoutMs 30000 -What 'the license window' -Condition { (Get-LicenseHwnd) -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible((Get-LicenseHwnd)) } | Out-Null
+        Start-Sleep -Milliseconds 700
+        $ex = [KaleoCi.Design]::GetWindowLongW((Get-LicenseHwnd), -20)
+        Assert (($ex -band 0x40000) -ne 0 -and ($ex -band 0x80) -eq 0 -and ($ex -band 0x8000000) -eq 0) ("$script:prefix an app's window: no tool window, a click activates it (ex style 0x{0:X8})" -f $ex)
+        $bar = [KaleoCi.Native]::FindWindowW('Shell_TrayWnd', [NullString]::Value)
+        $script:barNames = @()
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'its button on the taskbar' -Condition {
+                $script:barNames = @($Uia::FromHandle($bar).FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+                @($script:barNames | Where-Object { $_ -match '^Kaleo Dock' }).Count -gt 0
+            } | Out-Null
+            Assert $true "$script:prefix it has a button on Windows' taskbar ($(@($script:barNames | Where-Object { $_ -match '^Kaleo Dock' }) -join '; '))"
+        } catch { Assert $false "$script:prefix it has a button on Windows' taskbar (seen: $($script:barNames -join '; '))" }
+
+        $name = New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, 'Buy a license')
+        $buy = $Uia::FromHandle((Get-LicenseHwnd)).FindFirst($Tree::Descendants, $name)
+        if ($null -eq $buy) { throw 'no "Buy a license" in the window' }
+        $c = Get-Centre $buy
+        Send-Click $c.X $c.Y
+        Move-Pointer 0 0
+        try {
+            Wait-Until -TimeoutMs 30000 -What 'the browser over the window' -Condition { $f = [KaleoCi.Design]::GetForegroundWindow(); $f -ne [IntPtr]::Zero -and $f -ne (Get-LicenseHwnd) } | Out-Null
+            Assert $true "$script:prefix Buy opens the browser in front ($(Get-FrontDescription))"
+        } catch { Write-NotJudged "$script:prefix no browser came in front on this machine" }
+        Assert ((Get-LicenseHwnd) -ne [IntPtr]::Zero -and -not $proc.HasExited) "$script:prefix it stays open after Buy"
+
+        $cover = Start-Cover
+        Hide-License $cover 'after Buy'
+        Start-Second 'after Buy'
+        Assert-KeyPastes 'after a second start'
+        Save-LicenseCard 'a-second-start'
+
+        Hide-License $cover 'before Alt+Tab'
+        Send-Keys @(0x12, 0x09)
+        Wait-LicenseFront "Windows' Alt+Tab goes to it"
+        Assert-KeyPastes 'after Alt+Tab'
+
+        # "Close window" on its taskbar button: with no key that quits.
+        $answer = [UIntPtr]::Zero
+        [void][KaleoCi.Design]::SendMessageTimeoutW((Get-LicenseHwnd), 0x112, [UIntPtr]0xF060, $null, 2, 5000, [ref]$answer) # WM_SYSCOMMAND SC_CLOSE
+        Wait-Until -TimeoutMs 15000 -What 'the program ending with its window' -Condition { $proc.HasExited } | Out-Null
+        Assert (Test-TaskbarVisible) "$script:prefix closed from the taskbar it quits, the taskbar stays"
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        Write-Host "  in front: $(Get-FrontDescription)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'license|second launch|WARN' } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        Set-Content $hosts -Value $hostsWas -NoNewline
+        Clear-DnsClientCache
+        Get-Process -Name msedge -ErrorAction SilentlyContinue | Where-Object { $_.Id -notin $browsers } | Stop-Process -Force -ErrorAction SilentlyContinue
+        if ($cover) { $cover | Stop-Process -Force -ErrorAction SilentlyContinue; $cover = $null }
+        if (-not $proc.HasExited) { Stop-Dock $dock $proc }
+        Remove-Item $licenseFile -ErrorAction SilentlyContinue
+    }
+
+    $script:prefix = '100-license-found-trial'
+    $at = Get-LogLength
+    $run = Start-Dock $dock
+    try {
+        Open-FromDock 'Enter license key' 'Kaleo Dock license'
+        $script:licenseScale = 1
+        $script:licenseTone = 'light'
+        $cover = Start-Cover
+        Hide-License $cover 'during the trial'
+        Start-Second 'during the trial'
+        Assert-KeyPastes 'after a second start'
+
+        # Half covered: a click on its bare edge brings it forward.
+        $p = Get-WindowRect (Get-LicenseHwnd)
+        [void][KaleoCi.Native]::ShowWindow($cover.MainWindowHandle, 9) # SW_RESTORE
+        [void][KaleoCi.Native]::MoveWindow($cover.MainWindowHandle, $p.Left - 200, $p.Top - 40, 200 + [int](($p.Right - $p.Left) / 2), $p.Bottom - $p.Top + 80, $true)
+        Set-Front $cover.MainWindowHandle
+        Start-Sleep -Milliseconds 300
+        Send-Click ($p.Right - 12) ([int](($p.Top + $p.Bottom) / 2))
+        Wait-LicenseFront 'half covered, a click brings it forward'
+        Assert ((Get-WindowAtPoint ($p.Left + 12) ([int](($p.Top + $p.Bottom) / 2))) -eq (Get-LicenseHwnd)) "$script:prefix and nothing covers it any more"
+        Assert-KeyPastes 'after that click'
+        Move-Pointer 0 0
+        Save-LicenseCard 'a-after-a-click'
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        Write-Host "  in front: $(Get-FrontDescription)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'license|second launch|WARN' } | Select-Object -Last 15 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($cover) { $cover | Stop-Process -Force -ErrorAction SilentlyContinue }
+        Move-Pointer 0 0
+        Stop-Dock $dock $run.Process
+        Remove-Item $licenseFile -ErrorAction SilentlyContinue
+    }
+}
+
 # The scale changed while the dock runs, as a person does in Settings
 # without signing out: every window must end the size it is after a fresh
 # start at that scale. The system DPI stays at its sign-in value, so any
@@ -4227,6 +4433,8 @@ try {
     Test-Widgets
     Save-Looks
     Test-License
+    Save-Looks
+    Test-LicenseFound
     Save-Looks
     Test-DockEdges
     Save-Looks

@@ -855,6 +855,7 @@ fn build_and_run(
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
             crate::solid::start(app.handle());
+            crate::popup_blur::start();
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);
@@ -1006,6 +1007,7 @@ fn listen(app: tauri::AppHandle, signals: Signals) {
                         info!("second launch; showing the dock");
                         signals.shown.set();
                         ipc::pulse(&app);
+                        crate::license::started_again(&app);
                     }
                     None => {
                         warn!(

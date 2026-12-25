@@ -1558,6 +1558,10 @@ export const tauriLicenseCore: LicenseCore = {
   open: (link) => {
     void commands.openLicenseLink(link).catch(() => undefined);
   },
+  onStartedAgain: (listener) =>
+    events.dockPulse.listen(() => {
+      listener();
+    }),
 };
 
 /** A command the page doesn't wait for. */

@@ -52,8 +52,9 @@ use kaleo_core::license::held::{
 use kaleo_core::license::store::{Found, Store};
 use kaleo_core::license::{self, Answer, Devices, Env, Refusal, Standing};
 use kaleo_core::notifications::{Action, Source};
+use kaleo_core::win::frameless::{self, Kind};
 use kaleo_core::win::{apps::shell, clock, cover, dpapi, http, machine, monitor, popup};
-use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
 use tauri_specta::Event;
 use tracing::{info, warn};
 
@@ -1015,14 +1016,40 @@ fn restart(trial_over: bool) {
 
 /// Opens the license window, or brings it forward.
 pub fn open(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(LABEL) {
-        if let Ok(hwnd) = window.hwnd() {
-            popup::take_foreground(hwnd);
-        }
+    let handle = app.clone();
+    crate::surfaces::on_main_when_free(app, move || match handle.get_webview_window(LABEL) {
+        Some(window) => come_forward(&window),
+        None => create(&handle),
+    });
+}
+
+/// Kaleo Dock was started again: an open license window comes to the front,
+/// from behind the browser too. With no dock it is all there is to show, so
+/// it opens then if it isn't there. The page puts the cursor in the key box.
+pub fn started_again(app: &AppHandle) {
+    if gated() || app.get_webview_window(LABEL).is_some() {
+        open(app);
+    }
+}
+
+/// In front, with the keyboard in the page. Before it first shows
+/// (`sized`), nothing: then it comes so by itself.
+fn come_forward(window: &WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    if !window.is_visible().unwrap_or(false) {
         return;
     }
-    let handle = app.clone();
-    crate::surfaces::on_main_when_free(app, move || create(&handle));
+    if popup::take_foreground(hwnd) {
+        info!("license: the window came to the front");
+    } else {
+        warn!("license: Windows kept the keyboard elsewhere");
+    }
+    let webview: &tauri::Webview = window.as_ref();
+    if let Err(err) = webview.set_focus() {
+        warn!(%err, "license: the page could not take the keyboard");
+    }
 }
 
 fn create(app: &AppHandle) {
@@ -1035,8 +1062,24 @@ fn create(app: &AppHandle) {
         crate::surfaces::builder(app, LABEL, "index.html?view=license", "Kaleo Dock license")
             .always_on_top(false)
             .focused(true);
-    if let Err(err) = crate::surfaces::build(builder) {
-        warn!(%err, "license: no window");
+    let hwnd = match crate::surfaces::build(builder) {
+        Ok((_, hwnd)) => hwnd,
+        Err(err) => {
+            warn!(%err, "license: no window");
+            return;
+        }
+    };
+    // Other windows cover it, so it has to be found again: by a click on
+    // what shows of it, and while no dock runs on Windows' own taskbar and
+    // in its Alt+Tab. With the dock, that taskbar isn't there: the dock's
+    // menu and a second start bring it forward.
+    let kind = if gated() {
+        Kind::OnTaskbar
+    } else {
+        Kind::Window
+    };
+    if let Err(err) = frameless::adopt_as(hwnd, kind) {
+        warn!(%err, "license: the window may be hard to find behind others");
     }
 }
 
