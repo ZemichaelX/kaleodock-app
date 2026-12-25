@@ -193,8 +193,13 @@ export function useSources(core: IslandSourcesCore) {
       void core.apps
         .icon(started.key)
         .then((icon) => {
+          // This answer can come after the icons' own word (below): it
+          // only fills an empty place. A late "none" must not take away
+          // an icon that is there, nor a late copy swap it.
           updateLaunch((value) =>
-            value.key === started.key ? { ...value, icon } : value,
+            value.key === started.key && !value.icon && icon
+              ? { ...value, icon }
+              : value,
           );
         })
         .catch(() => undefined);

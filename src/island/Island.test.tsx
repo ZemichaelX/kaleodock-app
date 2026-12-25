@@ -398,6 +398,60 @@ describe("Island transients and Do Not Disturb", () => {
     expect(stopped).toHaveBeenCalled();
   });
 
+  it("a late answer to the first ask never takes the icon away or swaps it (KD-387)", async () => {
+    for (const late of [null, "data:image/png;base64,TEFURQ=="]) {
+      const { island, send } = feeding();
+      // The first ask stays open until the test answers it.
+      let answer: ((icon: string | null) => void) | null = null;
+      island.apps.icon = vi.fn(
+        () =>
+          new Promise<string | null>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      let icons: ((made: readonly { key: string; url: string }[]) => void) | null = null;
+      const sources = island.apps as typeof island.apps & {
+        onIcons?: (
+          listener: (made: readonly { key: string; url: string }[]) => void,
+        ) => Promise<() => void>;
+      };
+      sources.onIcons = vi.fn(
+        (listener: (made: readonly { key: string; url: string }[]) => void) => {
+          icons = listener;
+          return Promise.resolve(() => undefined);
+        },
+      );
+      const { unmount } = render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+      await act(async () => {
+        send.apps?.([app("notepad", "Notepad", 1)]);
+        await Promise.resolve();
+      });
+      await act(async () => {
+        send.apps?.([app("notepad", "Notepad", 1), app("discord", "Discord", 1)]);
+        await Promise.resolve();
+      });
+      // The icons' own word comes first: the picture shows.
+      await act(async () => {
+        icons?.([{ key: "discord", url: "data:image/png;base64,REk=" }]);
+        await Promise.resolve();
+      });
+      expect(
+        document.querySelector(".island-app-icon")?.getAttribute("src"),
+      ).toBe("data:image/png;base64,REk=");
+      // Then the first ask answers, with none or with an older copy.
+      await act(async () => {
+        answer?.(late);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+      expect(
+        document.querySelector(".island-app-icon")?.getAttribute("src"),
+        `after a late answer of ${late === null ? "none" : "another picture"}`,
+      ).toBe("data:image/png;base64,REk=");
+      unmount();
+    }
+  });
+
   it("Do Not Disturb stays while on, below everything else", async () => {
     const { island, send } = feeding();
     render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
