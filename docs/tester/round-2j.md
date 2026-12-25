@@ -1,0 +1,96 @@
+**ROUND 2J.** No new bugs: S1 0, S2 0, S3 0, S4 0. Next free number: KD-309. Tested: group 10 at 7bc80292 (`claude/group10-wave-1798174165`), with some checks at 13c7af6d or 9ceb6183, one or a few commits earlier (marked below).
+
+- **Two of the five parts couldn't be done yet.** Lane 4 hasn't pushed KD-302 or KD-305, and there is no wallpaper pull request. Both were still so at 05:51 UTC.
+- **Group 10 holds together as one app on my machine.** There has been no Windows run on it yet, so nothing here proves it on Windows.
+- **KD-303 PASSED.** Lane 2's fix came into group 10 while I was testing.
+- **The first ten minutes read well,** and I found nothing broken. But a build made like today's lacks four things a buyer would have. The owner should know that before he tests (part 3).
+
+## PART 1: RECHECKS
+
+| Bug | Commit | Verdict | Proof |
+| --- | --- | --- | --- |
+| KD-302 | `lane-4/kd-300` is still a05f9313 | **NOT JUDGED** | The mend isn't pushed. `on_icon` still asks only whether something is dragged |
+| KD-305 | same | **NOT JUDGED** | The mend isn't pushed. The page still says its places only when asked, on a resize, or when a place comes or goes |
+| KD-303 | 7bc80292 ([#350](https://github.com/ZemichaelX/kaleodock-app/pull/350)) | **PASSED** | "Time until" in S, M and L, UK and US, on the same New Year days as last round plus two around the 60-day line. 2 January 2027 now says "1 Jan 2028". 61 days ahead shows the year, 59 days ahead doesn't. Nothing is cut |
+
+## PART 2: GROUP 10 AS ONE APP
+
+| Check | Commit | Result |
+| --- | --- | --- |
+| Types | 7bc80292 | 0 errors |
+| Lint (`src`) | 7bc80292 | 0 errors in the folders I ran, which is nearly all of `src` |
+| Page tests | 7bc80292 | 3,993 passed, 0 failed |
+| Core tests | 7bc80292 | 1,174 passed, 0 failed, 3 ignored |
+| Taskbar guard tests | 7bc80292 | 114 passed. These are the ones that run without Windows |
+| Widget faces | 9ceb6183 | 3,429 drawn. None unreadable in the 4 contrast themes, none laid out unlike the rest |
+
+**The words of [#333](https://github.com/ZemichaelX/kaleodock-app/pull/333), [#334](https://github.com/ZemichaelX/kaleodock-app/pull/334) and [#335](https://github.com/ZemichaelX/kaleodock-app/pull/335), merged (9ceb6183):**
+- **License window:** 21 states and 20 answers to a key, all clear.
+- **The gap from round 2I is closed.** When a full-screen app holds back the 30-day check, it now says: "The dock stays until no app has the whole screen. If your key isn't checked by then, your Windows taskbar comes back until it is."
+- **Toasts:** a Scene's toast now shows that Scene's own icon. With the app's real words nothing is cut, light or dark (drawn again at 7bc80292). Picture: `docs/tester/2j/01-toasts.png`.
+- **Update refusals and installer messages:** each says what is wrong and what to do.
+
+**One thing to look at on Windows: the uninstaller's text (KD-296).** It grew from two lines to about three (245 characters). By my reckoning the box holds three lines, so it probably just fits. Nobody has seen it, and `installer-pages.ps1` measures the text on other pages but not on this one. Not a bug so far.
+
+## PART 3: A BUYER'S FIRST TEN MINUTES
+"Page" means I saw it drawn with a stand-in for Windows. "Code" means I only read it. "Windows, `next`" means a job of run [51727127596](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51727127596), which is `next` without group 10.
+
+| Step | What happens | Seen in |
+| --- | --- | --- |
+| Installer | Its pages read well, for one account and for two | Windows, `next` |
+| First start | The dock copies the taskbar's pins. The taskbar hides only after the dock has drawn twice | Code. The first-start job was still running |
+| Trial | "Free trial: 7 days left", day 1 of 7 | Page |
+| First Scene | The toast names the Scene. Its empty widgets say what to do: "Set your city to see the weather", "Nothing playing, Play music in any app" | Page |
+| First widget | Pick one, choose S, M, L or Dock, then "Add to the desktop". The text says where it goes and that you can drag it | Page |
+| The dock's menu | Has "Scenes" beside "Widgets" now, with Quit Kaleo Dock at the end | Code |
+| Settings | All ten pages, light and dark, two window heights: nothing cut, no errors. First time I could see Scenes and Wallpapers | Page |
+| Quit | The taskbar comes back. The user's own wallpaper came back after every way out (24 of 24 cases) | Windows, `next` |
+| Start again | The Scene that was on comes on again with its picture and Do Not Disturb. Its focus timer doesn't restart, on purpose | Code |
+
+I couldn't judge what GPU temperature, CPU, Next event and the GitHub widgets show on day one: my stand-in gives them no data.
+
+**What the owner's test build may lack.** The build log of `next` shows four things missing. All wait for the launch steps, so they aren't bugs. Group 10's build will lack them too unless the settings change first:
+1. **No wallpaper library.** Scenes change everything except the picture.
+2. **No license public key.** A license key can't be activated.
+3. **No update address.** About shows no update row.
+4. **No GitHub or Netlify sign-in.** Connect in the GitHub widgets says it isn't set up.
+
+## PART 4: FOUR THINGS ONLY THE OWNER CAN ANSWER (20 MINUTES)
+**Before he starts:** all four need a build with lane 4's drag work in it. He needs a second screen, 7-Zip or WinRAR, and a folder on a network drive. If he lacks one of these, he skips that line.
+
+1. **Two screens (5 minutes).** Put the second screen to the left of the main one and give it another scale in Windows' display settings. Drag a file from a window on that screen onto an app's icon in the dock and hold it there. Then do the same onto the File shelf.
+   - *He should see:* the icon under the file reacts, not the one beside it. The app's window comes to the front after a short rest. The shelf takes the file.
+2. **A program run as administrator (5 minutes).** Start Notepad with "Run as administrator". Drag a text file from File Explorer onto its icon in the dock, rest there, then drop it in the window. Then start 7-Zip as administrator and drag a file from it onto the shelf.
+   - *He should see:* Notepad's window comes to the front. Windows itself may refuse the drop into it, and the drag from 7-Zip, with a "no" sign. That is fine. The dock must not freeze, and the next normal drag must work.
+3. **A file out of an archive (4 minutes).** Open a zip in 7-Zip or WinRAR, drag one file onto the shelf and open it from there. Close the archive program and look at the shelf again.
+   - *He should see:* the file opens. Afterwards it either still opens or its row says "Moved or deleted". A row that looks fine but does nothing is wrong.
+4. **A network drive that goes away (6 minutes).** Put three files from the network drive on the shelf, unplug the network, then open the shelf.
+   - *He should see:* the shelf opens at once and the dock keeps moving. The three rows may take a moment, then say "Drive not connected" or "Moved or deleted". He should note how many seconds it took. Plugged in again, the files should open.
+
+**Left out:** Escape during a drag, and a dock that was hidden for an hour. Lane 4's Windows checks cover most of both.
+
+## PART 5: THE WALLPAPER PULL REQUEST
+**Not open yet, so not tested.** The only open site pull request is [#48](https://github.com/ZemichaelX/kaleodock-site/pull/48), the phone menu, which waits for the owner's yes.
+
+## THE RUN ON `next` (51727127596)
+At 05:51 UTC 15 jobs had passed and none had failed. The rest were still running or waiting, among them taskbar safety, first start, Scenes, full screen, update, performance and memory.
+
+**One case judged nothing:** Escape with a taskbar menu open, in the taskbar tile job (10 passed, 0 failed, 1 judged nothing). Don't count it as passed.
+
+## HAND-OUT
+All six sections were delivered word for word, lane 4 and the Lead first. No chat is stopped waiting for the owner. Only #48 needs his yes.
+
+## NOT TESTED
+- Anything on real Windows by me, and group 10 on Windows at all
+- KD-302, KD-305 and the wallpaper pull request, as above
+- The drag branches together with group 10
+- A real purchase, license key or update
+
+## SUGGESTION
+Let `installer-pages.ps1` measure the uninstaller's text as it does on the finish page. That settles the KD-296 question in the next run.
+
+## QUESTIONS FOR THE ORCHESTRATOR
+1. Should the owner's test wait until the wallpaper library is in the build? Without it he can't judge Scenes the way a buyer sees them. My advice: yes, or tell him first.
+2. KD-302, KD-305 and the wallpapers are still to do. Send me one line when each is pushed, and I'll test it.
+
+REPORT READY - ROUND 2J
