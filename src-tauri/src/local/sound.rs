@@ -4,6 +4,8 @@
 //! widget asks, a few milliseconds each time; nothing is kept but the
 //! programs' names and icons.
 
+use kaleo_core::outside;
+
 /// How a playback device is connected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum By {
@@ -98,7 +100,7 @@ fn title(by: By, own: &str, product: &str) -> String {
         By::Bluetooth | By::Usb => (product, own.trim()),
         _ => (own.trim(), product),
     };
-    if first.is_empty() { second } else { first }.to_owned()
+    outside::words(if first.is_empty() { second } else { first }.to_owned())
 }
 
 /// Two devices with one name get the socket's or the adapter's name too.

@@ -28,7 +28,8 @@ const saved: SettingsView = {
 const trial: LicenseView = {
   standing: "trial",
   day: 5,
-  daysLeft: 2,
+  daysLeft: 3,
+  clockJumped: false,
   keyHint: null,
   max: 0,
   gated: false,
@@ -41,6 +42,7 @@ const licensed: LicenseView = {
   standing: "licensed",
   day: 0,
   daysLeft: 0,
+  clockJumped: false,
   keyHint: "KD-7Q4M-••••-••••-LW3B",
   max: 3,
 };
@@ -55,7 +57,12 @@ const scenes: ScenesView = {
   unsaved: null,
 };
 
-const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
+const noUpdates: UpdateView = {
+  phase: "off",
+  version: null,
+  failed: null,
+  refusal: null,
+};
 
 function fakeCore(
   view = saved,
@@ -421,7 +428,7 @@ describe("Settings window", () => {
 describe("Settings > License", () => {
   it("shows the trial's days, and leads to a key", async () => {
     const { core } = await open("License");
-    expect(screen.getByText("2 days left")).toBeTruthy();
+    expect(screen.getByText("3 days left")).toBeTruthy();
     expect(screen.getByRole("meter").getAttribute("aria-valuenow")).toBe("5");
     fireEvent.click(screen.getByRole("button", { name: "Buy a license" }));
     fireEvent.click(screen.getByRole("button", { name: "Enter license key" }));
@@ -430,11 +437,14 @@ describe("Settings > License", () => {
   });
 
   it.each([
-    [0, "Last day"],
-    [1, "1 day left"],
-  ])("counts %i days left as %s", async (daysLeft, text) => {
-    await open("License", saved, { ...trial, daysLeft });
+    [{ daysLeft: 7 }, "7 days left"],
+    [{ daysLeft: 1, ends: "today at 18:40" }, "Ends today at 18:40"],
+    [{ daysLeft: 1, ends: "tomorrow at 10:42" }, "Ends tomorrow at 10:42"],
+    [{ daysLeft: 1, ends: null }, "1 day left"],
+  ])("counts what is left of the trial: %o", async (part, text) => {
+    await open("License", saved, { ...trial, ...part });
     expect(screen.getByText(text)).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/end of day 7/);
   });
 
   it("asks once before it releases this PC, in the same place", async () => {
@@ -622,13 +632,13 @@ describe("Settings > About", () => {
     const { core, updated } = await withUpdate({ phase: "latest" });
     const check = screen.getByRole<HTMLButtonElement>("button", { name: "Check now" });
     check.focus();
-    act(() => updated({ phase: "looking", version: null, failed: null }));
+    act(() => updated({ phase: "looking", version: null, failed: null, refusal: null }));
     expect(document.activeElement).toBe(check);
     expect(check.getAttribute("aria-disabled")).toBe("true");
     expect(check.disabled).toBe(false);
     fireEvent.click(check);
     expect(core.update.check).not.toHaveBeenCalled();
-    act(() => updated({ phase: "latest", version: null, failed: null }));
+    act(() => updated({ phase: "latest", version: null, failed: null, refusal: null }));
     expect(screen.getByText("This is the latest version.").closest("[role='status']")).toBeTruthy();
     expect(document.activeElement).toBe(check);
   });
@@ -638,6 +648,25 @@ describe("Settings > About", () => {
     expect(core.update.restart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
     expect(core.update.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what is in the way of an update, and offers it again", async () => {
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "noRoom", mb: 120 },
+    });
+    expect(screen.getByText(/enough room .* It needs 120 MB more\./)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Restart to update" }),
+    ).toBeTruthy();
+    cleanup();
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "held" },
+    });
+    expect(screen.getByText(/Another program is using/)).toBeTruthy();
   });
 
   it("says when a version didn't start, until a newer one is ready", async () => {

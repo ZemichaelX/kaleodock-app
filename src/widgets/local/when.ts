@@ -28,8 +28,16 @@ export function written(locale: string, options: Intl.DateTimeFormatOptions, ms:
   return apart(format(locale, options).format(ms).replace(/^(\p{L}+\.?), /u, "$1 "));
 }
 
-/** The year too, for a date a year or more from `now`: without it, it reads as one of these months. */
-const far = (ms: number, now: number): Intl.DateTimeFormatOptions => (Math.abs(ms - now) >= 364 * DAY ? { year: "numeric" } : {});
+/**
+ * The year too, for a date in another year and more than 60 days from `now`:
+ * "1 Jan" read on 2 January is yesterday, not next year's. A date a whole
+ * year away has it in the same year too: 1 January, read on New Year's Eve.
+ */
+function far(ms: number, now: number): Intl.DateTimeFormatOptions {
+  const days = Math.abs(daysBetween(now, ms));
+  const other = new Date(ms).getFullYear() !== new Date(now).getFullYear();
+  return days >= 364 || (other && days > 60) ? { year: "numeric" } : {};
+}
 
 export const shortDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "short", day: "numeric", month: "short", ...far(ms, now) }, ms);
 export const longDay = (locale: string, ms: number, now = ms) => written(locale, { weekday: "long", day: "numeric", month: "long", ...far(ms, now) }, ms);

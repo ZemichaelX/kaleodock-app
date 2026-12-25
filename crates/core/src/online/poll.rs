@@ -11,6 +11,9 @@ const FIRST_WAIT: i64 = MINUTE;
 const LONGEST_WAIT: i64 = 60 * MINUTE;
 /// The longest a service can put a widget off, in case of a wild header.
 const LONGEST_ASKED: i64 = 24 * 60 * MINUTE;
+/// So many unreadable answers in a row are a service that has changed. A
+/// fault of theirs can look the same once or twice.
+const CHANGED: u32 = 3;
 
 /// Whether it is still before `next_ms`, which was set at `set_ms`. Both are
 /// the PC's clock: one that ran ahead and was put right would otherwise
@@ -30,6 +33,11 @@ pub enum Health {
     Offline,
     Limited,
     Refused,
+    /// Answer after answer, it sent data in a form this version doesn't
+    /// know: the service has changed.
+    Changed,
+    /// It answers with data that was made long ago.
+    Old,
     /// It isn't there, or this account may not see it.
     Missing,
     SignedOut,
@@ -43,6 +51,8 @@ pub struct Timetable {
     /// When `next_ms` was set.
     set_ms: i64,
     misses: u32,
+    /// Answers in a row that didn't read.
+    unread: u32,
     health: Health,
 }
 
@@ -55,6 +65,7 @@ impl Timetable {
             next_ms: 0,
             set_ms: 0,
             misses: 0,
+            unread: 0,
             health: Health::Waiting,
         }
     }
@@ -84,14 +95,25 @@ impl Timetable {
 
     /// Notes how a request ended and works out the next one.
     pub fn note(&mut self, outcome: Outcome, now_ms: i64) {
+        match outcome {
+            Outcome::Unreadable => self.unread = self.unread.saturating_add(1),
+            // Says nothing about the form of its answers.
+            Outcome::Offline | Outcome::Limited(_) => {}
+            _ => self.unread = 0,
+        }
         let (health, wait) = match outcome {
             Outcome::Fresh | Outcome::Same => {
                 self.misses = 0;
                 (Health::Good, self.every_ms)
             }
+            Outcome::Old => {
+                self.misses = 0;
+                (Health::Old, self.every_ms)
+            }
+            Outcome::Unreadable if self.unread >= CHANGED => (Health::Changed, self.back_off()),
             Outcome::SignedOut => (Health::SignedOut, 0),
             Outcome::Offline => (Health::Offline, self.back_off()),
-            Outcome::Refused => (Health::Refused, self.back_off()),
+            Outcome::Refused | Outcome::Unreadable => (Health::Refused, self.back_off()),
             Outcome::Missing => (Health::Missing, self.back_off()),
             Outcome::Limited(again) => {
                 let asked = again.map_or(0, |at| (at - now_ms).clamp(0, LONGEST_ASKED));
@@ -115,6 +137,7 @@ impl Timetable {
     pub fn reset(&mut self) {
         self.next_ms = 0;
         self.misses = 0;
+        self.unread = 0;
         self.health = Health::Waiting;
     }
 
@@ -222,5 +245,24 @@ mod tests {
         table.note(Outcome::Limited(None), 0);
         table.back_online();
         assert!(!table.due(0));
+    }
+
+    #[test]
+    fn a_service_has_changed_once_three_answers_in_a_row_didnt_read() {
+        let mut table = Timetable::new(MINUTE);
+        let mut after = |outcome| {
+            table.note(outcome, 0);
+            table.health()
+        };
+        assert_eq!(after(Outcome::Unreadable), Health::Refused);
+        assert_eq!(after(Outcome::Unreadable), Health::Refused);
+        // Not reached in between: that says nothing about its answers.
+        assert_eq!(after(Outcome::Offline), Health::Offline);
+        assert_eq!(after(Outcome::Unreadable), Health::Changed);
+        assert_eq!(after(Outcome::Unreadable), Health::Changed);
+        assert_eq!(after(Outcome::Fresh), Health::Good);
+        assert_eq!(after(Outcome::Unreadable), Health::Refused);
+        assert_eq!(after(Outcome::Refused), Health::Refused);
+        assert_eq!(after(Outcome::Unreadable), Health::Refused);
     }
 }

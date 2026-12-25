@@ -51,17 +51,30 @@ run, signs the installer with it, checks the result and throws the key away.
    as, so an old installer can't be passed off as new.
 3. Settings > About and the dock's menu offer "Restart to update". Nothing
    installs before the user picks it.
-4. The dock starts a guard (a copy of itself in
+4. Before anything closes, the installer is asked whether it could install now
+   (`/S /CHECK`, `src-tauri/nsis/replace.nsh`): room for the new version beside
+   the one that is there, with 50 MB to spare, and every program file free to be
+   replaced. If not, the dock runs on, and Settings > About says how many MB are
+   missing or that another program holds a file.
+5. The dock starts a guard (a copy of itself in
    `%LOCALAPPDATA%\KaleoDock\update`) and quits the normal way, so the Windows
    taskbar is back before any file changes. If the dock doesn't quit within
    30 s, the guard changes nothing; if it quits after that, the guard starts
    it again.
-5. The guard runs the installer and starts the new version, which has 90 s to
+6. The guard runs the installer and starts the new version, which has 90 s to
    get its dock on screen.
-6. If it crashes, hangs or never shows a dock, the guard ends it, restores the
+7. If it crashes, hangs or never shows a dock, the guard ends it, restores the
    taskbar with the old watchdog, puts the old programs back with the settings,
    license and linked calendar as they were, and starts the old version. Settings > About says so, and that version isn't
    offered again. An installer that failed can be tried again.
+
+The installer puts the old files aside (`.old`), lets a second, silent run of
+itself (`/S /COPY`) copy the new ones, and takes the old ones away once the new
+version is whole. If anything goes wrong in between, the old files go back in
+their place. An update then ends with exit code 2 and never shows a box; the
+guard has the old version on screen within a minute. By hand, the same check
+comes when Install is pressed and says what is missing, and if a copy fails the
+dock that ran is started again.
 
 The guard and the new version talk through `update\trying.json`, which goes
 when the new version is on screen. Another program can hold that file (a virus
@@ -87,7 +100,9 @@ The "Update" job (`scripts/ci/update-path.ps1`) runs by hand only: dispatch CI
 with "Also run a whole update from an older build". It does one whole update
 on a real desktop: a build from 23 Dec 2026 finds this one by itself, "Restart
 to update" installs it, and every setting is as it was. Then an update that
-doesn't start is undone. It uses a key made for the run and a host on the runner
+doesn't start is undone. A program file held by another program, a small virtual
+disk with too little room and one that fills up during the copy each have to end
+with the version before whole and running. It uses a key made for the run and a host on the runner
 itself.
 
 ## Making a release

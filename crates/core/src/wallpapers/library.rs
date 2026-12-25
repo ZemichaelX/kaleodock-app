@@ -18,9 +18,16 @@ use super::Scene;
 /// pack's own list and files (docs/wallpapers.md). The tests have a list and
 /// made-up files of their own in `test/` (scripts/gen-test-wallpapers.py).
 const LIST: &str = include_str!("library.json");
-/// The release with the files.
+/// The release with the files. To move the wallpapers to another host,
+/// change this and [`FILE_HOSTS`]: scripts/release/wallpapers.mjs reads the
+/// address from here.
 const RELEASE: &str =
     "https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1";
+/// Where that address may send the app on to: GitHub's file hosts.
+pub(super) const FILE_HOSTS: [&str; 2] = [
+    "release-assets.githubusercontent.com",
+    "objects.githubusercontent.com",
+];
 /// The version of the list's form that this reads.
 const VERSION: u32 = 1;
 /// No wallpaper is bigger; a list that says so is wrong.
@@ -127,10 +134,24 @@ impl Wallpaper {
     /// Better the other shape than none.
     #[must_use]
     pub fn on_disk(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
-        [shape, shape.other()].into_iter().find_map(|shape| {
-            let file = self.file(shape);
-            file.within(installed).or_else(|| file.within(downloaded))
-        })
+        [shape, shape.other()]
+            .into_iter()
+            .find_map(|shape| self.cut(installed, downloaded, shape))
+    }
+
+    /// As [`Self::on_disk`], but in this shape and no other.
+    #[must_use]
+    pub fn cut(&self, installed: &Path, downloaded: &Path, shape: Shape) -> Option<PathBuf> {
+        let file = self.file(shape);
+        file.within(installed).or_else(|| file.within(downloaded))
+    }
+
+    /// Whether `path` has the name of one of its files, in either shape.
+    #[must_use]
+    pub fn is_named(&self, path: &Path) -> bool {
+        [Shape::Wide, Shape::Ultrawide]
+            .into_iter()
+            .any(|shape| path.file_name() == Some(self.file(shape).file.as_ref()))
     }
 
     /// The file name of its small picture, which the installer brings.

@@ -2,6 +2,37 @@
 
 What the app carries or fetches that someone else made, and the terms.
 
+## When a service changes its answer
+
+The app has no telemetry, so nobody tells us. `.github/workflows/services.yml` asks each service that needs no sign-in once a day at 04:43 UTC, or by hand, and reads the answers with the app's own code (`crates/core/examples/services.rs`). It goes red with one line that names the service, what is missing and the widgets that show it.
+
+- Asked, one request each and one after the other: MET Norway for New York, the ECB's file, Wikipedia's list for the day, the page of GitHub where a device code is typed, and Netlify's address for the sites, which has to answer that it wants a sign-in. Nothing is tried again, forks ask nothing, and the User-Agent is the app's.
+- Not asked: what needs a sign-in (GitHub's and Netlify's answers themselves), Vercel (hidden), and the feeds, pages, calendars and servers a user adds.
+- The public holidays need no question: they are a list in the app.
+- The answers are kept with the run for 14 days, to see what changed.
+- GitHub runs a schedule from the default branch only, and stops it after 60 days without a commit in a public repository.
+
+What the user sees meanwhile. The last good numbers stay, with their age; nothing is shown that the service didn't say.
+
+| The answer | The widget |
+| --- | --- |
+| Whole data in a form we don't know, three times in a row | "Update due, 2 h old". Without numbers to keep: "MET Norway changed its answers. Kaleo Dock needs an update." |
+| The same, once or twice; nothing; a web page; data that breaks off | "No answer, 2 h old", or "MET Norway had a problem. Trying again soon." |
+| Data that was made long ago (a forecast over a day, rates over six days) | Its own age, "3 d old", or the rates' date, however new the answer is |
+| One value missing, in another unit, or one that can't be | That value is left out: no 0% for a chance of rain MET doesn't give, no clear sky for a word we don't know |
+
+An old answer never replaces a newer one. Readings are kept in memory only, so after a restart there are words and no old numbers.
+
+## Not every PC at once
+
+No service should get the questions of every PC in the same minute. So each PC draws a number of its own at each start (`Clock::turn`; nothing about the PC goes into it, and it is never sent), and asks at its own part of a time:
+
+- On this day: some time in the first four hours after the PC's midnight. Until then yesterday's list stays, with its date.
+- The ECB: within 90 minutes after 15:15 UTC on a working day.
+- MET Norway: within 10 minutes after the last answer's `Expires`.
+- Everything else goes by when the widget was first seen: every so many minutes from then, or when the user asks.
+- With nothing to show, a widget asks at once.
+
 ## MET Norway weather (Weather, Hourly forecast, 5-day forecast, UV index, Wind)
 
 - Locationforecast 2.0, `complete`, from api.met.no. Asked only while one of these widgets is on. Widgets that show the same city share one request.
@@ -9,7 +40,7 @@ What the app carries or fetches that someone else made, and the terms.
 - Terms we follow (api.met.no/doc/TermsOfService):
   - An identifying User-Agent: `KaleoDock/<version> (+https://kaleodock.com; support@kaleodock.com)`. Product contacts only, never the user's.
   - Positions to 4 decimals at most.
-  - No new request before the last answer's `Expires`, and never more than once in 10 minutes per place. Each request carries `If-Modified-Since`.
+  - No new request before the last answer's `Expires`, each PC up to 10 minutes after it, and never more than once in 10 minutes per place. Each request carries `If-Modified-Since`.
   - After a refusal, wait 2 minutes; after 429 (too many), 12.
 - What is sent: the city's latitude and longitude, nothing else.
 - Some values are missing in some places (MET's data model page says so): gusts are seldom given outside the Nordic countries. The widgets then show the day's strongest wind, or say that MET has none.
@@ -38,7 +69,7 @@ What the app carries or fetches that someone else made, and the terms.
 - Terms (www.ecb.europa.eu/services/using-our-site/disclaimer): free use of what is on the site, as long as it is reproduced accurately and the ECB is named as the source. Whoever sells something with it in must also tell buyers that it is free on the ECB's site, before they pay and each time they see it. Read through a search engine's excerpt on 22 Dec 2026; to be read in full before launch.
 - What we do for that: every size names the ECB, online or not, and the name opens its page of the rates (www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates). Both L sizes say "free at ecb.europa.eu", and so does the tooltip on the name at S and M. The page where Kaleo Dock is sold has to say it too (for the owner).
 - Every pair without the euro is worked out from two of the ECB's rates. The rates are for information, not for trading; the tooltip says so.
-- Asked only while one of these widgets can be seen, once a working day, when new rates are due (about 16:00 in Frankfurt). Every hour for three hours if they are late, every six on a holiday. After a refusal the wait starts at 15 minutes and doubles up to an hour.
+- Asked only while one of these widgets can be seen, once a working day, after new rates are due (about 16:00 in Frankfurt), each PC at its own time from 15:15 to 16:45 UTC. Every hour for three hours if they are late, every six on a holiday. After a refusal the wait starts at 15 minutes and doubles up to an hour.
 - What is sent: the file's address and a User-Agent with product contacts only. The amount and the currencies stay on the PC.
 
 ## Vercel (Vercel deploys)
@@ -97,13 +128,17 @@ What the app carries or fetches that someone else made, and the terms.
 - API: `https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/{month}/{day}`, the list Wikipedia's editors keep for the front page. No account, no key.
 - Licence: the text is CC BY-SA 4.0, which allows commercial use with credit and a link. The widget says "From Wikipedia, CC BY-SA 4.0" at L, and in the tip and Narrator's words of every event at every size. Pressing an event opens its article.
 - What is changed: notes on a picture, such as "(pictured)", are left out, and long texts end in an ellipsis. Pictures aren't used: each has its own licence.
-- How often: once a day while the widget is out, with the app's name and contact address in the User-Agent, as Wikimedia asks. A 429 is waited out.
-- To confirm before launch: Wikimedia's user agent policy and API rules were read through search results only, because this build environment can't open their sites.
+- Terms: Wikimedia's User-Agent policy, API access policy and rate limits, read by the orchestrator on 24 Dec 2026. What they ask, and what we do:
+  - A User-Agent with the app's name, its version and a contact, as an address or an email. Ours has both.
+  - Requests one after another. The widget makes one a day, while it is out.
+  - 200 requests a minute with a proper User-Agent, 10 without one. The pages don't say whether the 200 are for each PC or for everyone with the same User-Agent, so we plan for the second: each PC asks at a time of its own in the four hours after its midnight. Until then, and while Wikipedia doesn't answer, the last list stays, with its date.
+  - A 429 is waited out, as long as it says.
 
 ## GitHub Releases (wallpapers)
 
 - Not built into anything the user can reach yet. The library's other wallpapers are files of one release on github.com/ZemichaelX/kaleodock-releases (docs/wallpapers.md). No account, no key, no API: a plain download, as a browser makes it.
-- Terms: GitHub Terms of Service and Acceptable Use Policies (docs.github.com/en/site-policy). To be read in full before launch.
+- Terms: GitHub's Acceptable Use Policies, section 9, and "About releases", read by the orchestrator on 24 Dec 2026. A release has no limit on its size or its bandwidth, and a file must be under 2 GiB. GitHub may slow down or stop an account whose use is far above others'. So releases are fine for the installer and the wallpapers, and moving away has to stay cheap.
+- To move the wallpapers to another host: `RELEASE` and `FILE_HOSTS`, one under the other in crates/core/src/wallpapers/library.rs, and an update. The release script reads the address from there. The installer's and the update's addresses are variables of the build.
 - Asked only when the user picks a wallpaper that isn't on the PC, one file at a time, never again by itself after a failure. Looking at the list asks nothing: its small pictures come with the installer.
 - A redirect is followed only to release-assets.githubusercontent.com or objects.githubusercontent.com, over https, three times at most.
 - What is sent: the file's address. The app adds no cookie, no key, no User-Agent and nothing about the user or the PC. GitHub sees the IP address, as with any download.

@@ -31,15 +31,29 @@ pub struct Got<V> {
     pub value: Option<V>,
     /// How often to ask from now on, when that depends on the answer.
     pub every_ms: Option<i64>,
+    /// With [`Outcome::Old`]: when the value was made, on the PC's clock.
+    pub made_ms: Option<i64>,
 }
 
 impl<V> Got<V> {
+    /// Data the service answers with though it was made long ago.
+    #[must_use]
+    pub fn old(value: V, made_ms: i64) -> Self {
+        Self {
+            outcome: Outcome::Old,
+            value: Some(value),
+            every_ms: None,
+            made_ms: Some(made_ms),
+        }
+    }
+
     #[must_use]
     pub fn none(outcome: Outcome) -> Self {
         Self {
             outcome,
             value: None,
             every_ms: None,
+            made_ms: None,
         }
     }
 
@@ -49,6 +63,7 @@ impl<V> Got<V> {
             outcome: Outcome::Fresh,
             value: Some(value),
             every_ms: None,
+            made_ms: None,
         }
     }
 }
@@ -138,8 +153,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Desk<K, V> {
                     entry.table.pace(every);
                 }
                 entry.table.note(got.outcome, at);
-                if let Some(value) = got.value {
+                // An old answer doesn't push out one that was made since.
+                let made = got.made_ms.unwrap_or(at);
+                let newer =
+                    entry.value.is_none() || got.made_ms.is_none() || made > entry.updated_ms;
+                if let Some(value) = got.value.filter(|_| newer) {
                     entry.value = Some(value);
+                    entry.updated_ms = made;
                 }
                 if entry.table.health() == Health::Good {
                     entry.updated_ms = at;
@@ -266,6 +286,25 @@ mod tests {
         desk.back_online();
         let back = desk.read(&"a", EVERY, &now, |_| Got::none(Outcome::Same));
         assert_eq!((back.value, back.updated_ms), (Some(1), EVERY));
+    }
+
+    #[test]
+    fn old_data_keeps_its_own_age_and_never_replaces_newer() {
+        let desk = Desk::new(4);
+        let clock = Cell::new(10 * EVERY);
+        let now = || clock.get();
+        let old = |made| {
+            clock.set(clock.get() + EVERY);
+            let read = desk.read(&"a", EVERY, &now, |_| Got::old(made, made));
+            assert_eq!(
+                (read.health, read.next_ms),
+                (Health::Old, clock.get() + EVERY)
+            );
+            (read.value, read.updated_ms)
+        };
+        assert_eq!(old(5), (Some(5), 5));
+        assert_eq!(old(4), (Some(5), 5));
+        assert_eq!(old(6), (Some(6), 6));
     }
 
     #[test]

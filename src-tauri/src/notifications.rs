@@ -39,6 +39,7 @@ use kaleo_core::notifications::{
     Access, Action, Bell, ItemKey, ListReadEnd, ListView, Listener, Note, OpenList, Part, Ringing,
     SNOOZE, Session, Source, Store, Toast, WidgetView, WindowsNote,
 };
+use kaleo_core::scenes::SceneId;
 use kaleo_core::win::apps::shell;
 use tauri::AppHandle;
 use tracing::{info, warn};
@@ -192,6 +193,24 @@ pub fn ask(source: Source, title: &str, body: &str, actions: Vec<Action>) {
         (toast, store.bell())
     };
     info!(?source, "notifications: posted a question of Kaleo's own");
+    apply(toast, bell);
+}
+
+/// As [`ask`], about `scene`: the toast shows that Scene's icon. `more` is
+/// a second question in the same toast, as in [`ask_both`].
+pub fn ask_scene(
+    scene: SceneId,
+    title: &str,
+    body: &str,
+    actions: Vec<Action>,
+    more: Option<Part>,
+) {
+    let (toast, bell) = {
+        let mut store = store();
+        let toast = store.ask_scene(scene, title, body, actions, more, now_ms());
+        (toast, store.bell())
+    };
+    info!(?scene, second = ?more_source(&toast), "notifications: posted a question about a Scene");
     apply(toast, bell);
 }
 

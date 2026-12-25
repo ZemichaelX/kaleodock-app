@@ -47,8 +47,8 @@ function Scenes({ core, view }: PageProps) {
   );
 }
 
-function Wallpapers({ core }: PageProps) {
-  return <WallpapersPage core={core.wallpapers} />;
+function Wallpapers({ core, view }: PageProps) {
+  return <WallpapersPage core={core.wallpapers} locale={view.locale} />;
 }
 
 /**

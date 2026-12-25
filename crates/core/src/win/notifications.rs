@@ -19,6 +19,7 @@ use windows::UI::Notifications::Management::{
 use windows::UI::Notifications::{KnownNotificationBindings, NotificationKinds, UserNotification};
 
 use crate::notifications::{Access, Listener, WindowsNote};
+use crate::outside;
 
 /// Windows counts time in 100 ns steps from 1601; this is 1970 in ms from
 /// there.
@@ -38,7 +39,7 @@ fn app_name(note: &UserNotification) -> String {
     note.AppInfo()
         .and_then(|app: AppInfo| app.DisplayInfo())
         .and_then(|info| info.DisplayName())
-        .map(|name| name.to_string())
+        .map(|name| outside::words(name.to_string()))
         .unwrap_or_default()
 }
 
@@ -72,8 +73,8 @@ fn note(note: &UserNotification) -> Option<WindowsNote> {
         .into_iter()
         .filter_map(|text| text.Text().ok())
         .map(|text| text.to_string());
-    let title = lines.next().unwrap_or_default();
-    let body = lines.collect::<Vec<_>>().join(" ");
+    let title = outside::words(lines.next().unwrap_or_default());
+    let body = outside::words(lines.collect::<Vec<_>>().join(" "));
     Some(WindowsNote {
         id,
         app: app_name(note),

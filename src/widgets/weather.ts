@@ -43,6 +43,9 @@ export const NEW_YORK: Place = {
 
 const HOUR = 3_600_000;
 
+/** What stands in for a sky in a word MET hasn't used before: no clear one. */
+const UNKNOWN = "Sky not known";
+
 /** MET's symbol code, like `lightrainshowers_night`, as an icon and words. */
 export function sky(symbol: string): { icon: IconName; words: string } {
   const [kind = "", time = "day"] = symbol.split("_");
@@ -74,8 +77,30 @@ export function sky(symbol: string): { icon: IconName; words: string } {
     return { icon: night ? "cloud-moon" : "cloud-sun", words: "Partly cloudy" };
   if (kind === "fair")
     return { icon: night ? "cloud-moon" : "cloud-sun", words: "Mostly clear" };
-  return { icon: night ? "moon" : "sun", words: "Clear" };
+  if (kind === "clearsky")
+    return { icon: night ? "moon" : "sun", words: "Clear" };
+  return { icon: "temperature", words: UNKNOWN };
 }
+
+/** What falls, in one word, or null when the symbol is a dry one. */
+export function falls(symbol: string): string | null {
+  if (symbol.includes("thunder")) return "Thunder";
+  if (symbol.includes("snow")) return "Snow";
+  if (symbol.includes("sleet")) return "Sleet";
+  if (!symbol.includes("rain")) return null;
+  if (symbol.startsWith("light")) return "Drizzle";
+  return symbol.includes("showers") ? "Showers" : "Rain";
+}
+
+/** Whether something falls in the hour: how much, or the sky's word for it where MET gives no amount. */
+export const isWet = (hour: WeatherHour): boolean =>
+  typeof hour.rainMm === "number" ? hour.rainMm > 0 : falls(hour.symbol) !== null;
+
+/** Whether MET says of the hour, in either way, that it is wet or dry. */
+const saysRain = (hour: WeatherHour): boolean => typeof hour.rainMm === "number" || sky(hour.symbol).words !== UNKNOWN;
+
+/** Whether `ahead`, the coming 12 hours, is whole enough to call them dry. */
+export const allKnown = (ahead: readonly WeatherHour[]): boolean => ahead.length >= 11 && ahead.every(saysRain);
 
 /** "64°": a whole number in the user's unit. */
 export function degrees(celsius: number, fahrenheit: boolean): string {
@@ -83,9 +108,11 @@ export function degrees(celsius: number, fahrenheit: boolean): string {
   return `${String(Object.is(value, -0) ? 0 : value)}°`;
 }
 
-/** The hour `now` falls in, or the first one after it. */
+/** The hour `now` falls in, or the one after it. A later one says nothing about now. */
 export function current(view: WeatherView, now: number): WeatherHour | null {
-  return view.hours.find((hour) => (hour.timeMs ?? 0) + HOUR > now) ?? null;
+  return (
+    view.hours.find((hour) => (hour.timeMs ?? 0) + HOUR > now && (hour.timeMs ?? 0) < now + 2 * HOUR) ?? null
+  );
 }
 
 /** The next `count` hours after the current one. */
@@ -103,6 +130,12 @@ export interface DayRange {
   max: number;
   symbol: string;
   chance: number | null;
+  /** What falls in the hours MET says it of; null when it says it of none. */
+  rainMm: number | null;
+  /** The first sky something falls from; null for a dry day. */
+  wet: string | null;
+  /** Whether MET says of each part of it that it is wet or dry. */
+  known: boolean;
 }
 
 function startOfDay(ms: number, days = 0): number {
@@ -129,7 +162,7 @@ export function range(
   ];
   if (temps.length === 0) return null;
   const noon = from + 12 * HOUR;
-  const sky = [
+  const skies = [
     ...hours.map((hour) => ({ at: hour.timeMs ?? 0, symbol: hour.symbol })),
     ...blocks.map((block) => ({
       at: (block.timeMs ?? 0) + 3 * HOUR,
@@ -140,12 +173,24 @@ export function range(
     ...hours.map((hour) => hour.chance),
     ...blocks.map((block) => block.chance),
   ].filter((chance): chance is number => typeof chance === "number");
+  const amounts = hours
+    .map((hour) => hour.rainMm)
+    .filter((rain): rain is number => typeof rain === "number");
+  // A dry sky over a wet hour: it still rains.
+  const wet =
+    hours.find((hour) => isWet(hour) && falls(hour.symbol) !== null)?.symbol ??
+    blocks.find((block) => falls(block.symbol) !== null)?.symbol ??
+    hours.find(isWet)?.symbol ??
+    null;
   return {
     start: from,
     min: Math.min(...temps),
     max: Math.max(...temps),
-    symbol: sky[0]?.symbol ?? "",
+    symbol: skies[0]?.symbol ?? "",
     chance: chances.length > 0 ? Math.max(...chances) : null,
+    rainMm: amounts.length > 0 ? amounts.reduce((sum, rain) => sum + rain, 0) : null,
+    wet,
+    known: hours.every(saysRain) && blocks.every((block) => typeof block.chance === "number" || sky(block.symbol).words !== UNKNOWN),
   };
 }
 
@@ -178,18 +223,18 @@ export function rainLine(
     (hour) =>
       (hour.timeMs ?? 0) + HOUR > now && (hour.timeMs ?? 0) < now + 12 * HOUR,
   );
-  const first = ahead.findIndex((hour) => (hour.rainMm ?? 0) > 0);
+  const first = ahead.findIndex(isWet);
   const start = ahead[first];
-  if (!start) return "No rain in the next 12 hours";
+  if (!start) return allKnown(ahead) ? "No rain in the next 12 hours" : "Rain not known";
   let last = first;
-  while ((ahead[last + 1]?.rainMm ?? 0) > 0) last += 1;
+  for (let next = ahead[last + 1]; next && isWet(next); next = ahead[last + 1]) last += 1;
   const spell = ahead.slice(first, last + 1);
   const end = (spell[spell.length - 1]?.timeMs ?? 0) + HOUR;
   const peak = spell.reduce(
     (best, hour) => ((hour.chance ?? 0) > (best.chance ?? 0) ? hour : best),
     start,
   );
-  const words = sky(peak.symbol).words;
+  const words = falls(peak.symbol) === null ? "Rain" : sky(peak.symbol).words;
   const span = `${words} ${time(new Date(start.timeMs ?? 0))} to ${time(new Date(end))}`;
   return typeof peak.chance === "number"
     ? `${span}, ${String(Math.round(peak.chance))}% at ${time(new Date(peak.timeMs ?? 0))}`

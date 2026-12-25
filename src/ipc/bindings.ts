@@ -207,6 +207,21 @@ export const commands = {
 	 *  moment and the page only says "mine". Gives how many are new.
 	 */
 	shelfTakeDropped: (options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_take_dropped", undefined, options),
+	/**
+	 *  The app whose icon a dragged file is on (`key` and its slot in the
+	 *  dock window), or that it is on none. Sent when that changes, not for
+	 *  every move. A rest of about 600 ms on a running app brings its window
+	 *  forward, or opens its previews when it has several (`drag_hold.rs`).
+	 */
+	dockDragIcon: (key: string | null, anchor: PxRect | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor }, options),
+	/**
+	 *  Where on this window's page a dropped file is taken (a File shelf's
+	 *  tile or widget), in physical pixels: all of them, or none. A dragged
+	 *  file is told "copy" there and "no drop" everywhere else on the window
+	 *  (KD-300). The page says so when such a place comes, goes or moves, and
+	 *  when it is asked (`DropPlacesAsked`).
+	 */
+	dropPlaces: (places: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("drop_places", { places }, options),
 	/**  The dots now, for the dock's page when it loads. */
 	privacyView: (options?: InvokeOptions) => __TAURI_INVOKE<PrivacyView>("privacy_view", undefined, options),
 	/**
@@ -665,8 +680,12 @@ export const commands = {
 	feedOpen: (url: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_open", { url }, options),
 	/**  Windows is back on the network: the next question is asked at once. */
 	feedBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("feed_back_online", undefined, options),
-	/**  What happened on this day of any year; Wikipedia is asked once a day. */
-	historyDay: (month: number, day: number, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day }, options),
+	/**
+	 *  What happened on this day of any year, which began at `midnight`, in
+	 *  milliseconds since 1970. Wikipedia is asked once a day, each PC at a
+	 *  time of its own.
+	 */
+	historyDay: (month: number, day: number, midnight: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryReading_Serialize>("history_day", { month, day, midnight }, options),
 	/**  Windows is back on the network: the next question is asked at once. */
 	historyBackOnline: (options?: InvokeOptions) => __TAURI_INVOKE<void>("history_back_online", undefined, options),
 	/**  The server's last five minutes, with a new ping when one is due. */
@@ -1116,9 +1135,11 @@ export const events = {
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
+	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -1954,6 +1975,30 @@ export type DockAppInfo = {
 	windows: DockWindowInfo[],
 };
 
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver = DockDragOver_Serialize | DockDragOver_Deserialize;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Deserialize = DragPlace | null;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Serialize = DragPlace | null;
+
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
@@ -2066,6 +2111,19 @@ export type DownloadView_Serialize = {
  *  with `dragApp`, as `escape`).
  */
 export type DragEscape = null;
+
+/**  A place on a window's page, in physical pixels. */
+export type DragPlace = {
+	x: number | null,
+	y: number | null,
+};
+
+/**
+ *  A file is being dragged over this window: its page says where a
+ *  dropped file would be taken, with `drop_places`. Only that window is
+ *  told, once as the file comes over it.
+ */
+export type DropPlacesAsked = null;
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {
@@ -3039,8 +3097,14 @@ export type HiddenWidgetChoice = {
 /**  When the dock hides itself, as the page names it. */
 export type HideChoice = "never" | "always" | "inTheWay";
 
-/**  The day's events, the shortest first. */
+/**
+ *  A day's events, the shortest first. Not always today's: until Wikipedia
+ *  is asked for the new day, and while it doesn't answer, the day before's.
+ */
 export type HistoryDay = {
+	/**  1 to 12. */
+	month: number,
+	day: number,
 	events: HistoryEvent[],
 };
 
@@ -3594,9 +3658,22 @@ export type LicenseView = LicenseView_Serialize | LicenseView_Deserialize;
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView_Deserialize = {
 	standing: LicenseStanding,
-	/**  The trial's day, 1 to 7, and the whole days after today. */
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
 	day: number,
 	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends?: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
 	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
 	keyHint?: string | null,
 	/**  How many PCs the key covers. */
@@ -3626,9 +3703,22 @@ export type LicenseView_Deserialize = {
 /**  The license window's and the dock menu's view of the license. */
 export type LicenseView_Serialize = {
 	standing: LicenseStanding,
-	/**  The trial's day, 1 to 7, and the whole days after today. */
+	/**
+	 *  The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+	 *  start, 1 in the last 24 hours.
+	 */
 	day: number,
 	daysLeft: number,
+	/**
+	 *  In the last 24 hours, when the trial ends by this PC's clock: "today at
+	 *  18:40", "tomorrow at 10:42".
+	 */
+	ends: string | null,
+	/**
+	 *  The trial ended by a time this PC's clock isn't at any more, so
+	 *  perhaps too early.
+	 */
+	clockJumped: boolean,
 	/**  The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`. */
 	keyHint: string | null,
 	/**  How many PCs the key covers. */
@@ -4572,6 +4662,10 @@ export type OnlineHealth =
 "limited" | 
 /**  It had a problem, or its answer didn't read. */
 "refused" | 
+/**  Its answers have a form this version doesn't know. */
+"changed" | 
+/**  It answers with data that was made long ago; `updated_ms` is when. */
+"old" | 
 /**  It has no such thing, or doesn't let this account see it. */
 "missing" | "signedOut";
 
@@ -5907,6 +6001,11 @@ export type ToastNote_Deserialize = {
 	 *  every other toast.
 	 */
 	more?: ToastPart | null,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName | null,
 };
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
@@ -5933,6 +6032,11 @@ export type ToastNote_Serialize = {
 	 *  every other toast.
 	 */
 	more?: ToastPart,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName,
 };
 
 /**
@@ -6073,6 +6177,11 @@ export type UpdatePhase =
 /**  The restart was asked for and could not begin. Nothing changed. */
 "refused";
 
+/**  What stood in the way of an update that was asked for. */
+export type UpdateRefusal = { kind: "noRoom"; mb: number } | 
+/**  Another program holds one of the files. */
+{ kind: "held" };
+
 export type UpdateView = UpdateView_Serialize | UpdateView_Deserialize;
 
 export type UpdateView_Deserialize = {
@@ -6080,6 +6189,8 @@ export type UpdateView_Deserialize = {
 	/**  The version that is ready. */
 	version?: string | null,
 	failed?: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal?: UpdateRefusal | null,
 };
 
 export type UpdateView_Serialize = {
@@ -6087,6 +6198,8 @@ export type UpdateView_Serialize = {
 	/**  The version that is ready. */
 	version: string | null,
 	failed: UpdateFailure | null,
+	/**  With [`UpdatePhase::Refused`], when it is known. */
+	refusal: UpdateRefusal | null,
 };
 
 export type UptimeHistory = {
@@ -6366,10 +6479,12 @@ export type WeatherHour_Deserialize = {
 	/**  Start of the hour, ms since 1970. */
 	timeMs: number | null,
 	temperature: number | null,
-	feels: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
+	feels?: number | null,
 	/**  MET's symbol code, like `partlycloudy_night`. */
 	symbol: string,
-	rainMm: number | null,
+	/**  How much falls in the hour, when MET says. */
+	rainMm?: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance?: number | null,
 	/**  m/s, the hour's mean. */
@@ -6387,9 +6502,11 @@ export type WeatherHour_Serialize = {
 	/**  Start of the hour, ms since 1970. */
 	timeMs: number | null,
 	temperature: number | null,
+	/**  When MET gives the wind and the humidity it takes. */
 	feels: number | null,
 	/**  MET's symbol code, like `partlycloudy_night`. */
 	symbol: string,
+	/**  How much falls in the hour, when MET says. */
 	rainMm: number | null,
 	/**  Chance of rain, 0 to 100, when MET gives one. */
 	chance: number | null,

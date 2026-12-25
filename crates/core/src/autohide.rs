@@ -365,6 +365,77 @@ mod tests {
         Ok((dock, timer))
     }
 
+    /// KD-285: a file dragged to a hidden dock brought nothing out, since
+    /// only the page said that the pointer had come and the page hears no
+    /// pointer while another program drags. The drag is now told as the
+    /// pointer is: arriving at the edge, and leaving. What the rules make
+    /// of that is what the drag relies on.
+    #[test]
+    fn a_drag_told_as_the_pointer_brings_a_hidden_dock_out_and_keeps_it() -> TestResult {
+        let (mut dock, first) = arrived()?;
+        assert_eq!(
+            dock.step(Event::HideCheck {
+                token: first.token,
+                over_dock: false,
+                held: false,
+            }),
+            Action::Hide
+        );
+        // The file reaches the strip at the edge: after the short rest
+        // there, the dock comes out.
+        let rest = armed_reveal(dock.step(Event::PointerEntered))?;
+        assert_eq!(rest.after, REVEAL_REST);
+        assert_eq!(
+            dock.step(Event::RestCheck {
+                token: rest.token,
+                at_edge: true,
+            }),
+            Action::Reveal(None)
+        );
+        // The drag crosses to the previews, or is dropped: told as the
+        // pointer leaving. With the file still over the dock it stays,
+        // check after check.
+        let mut check = armed_hide(dock.step(Event::PointerLeft))?;
+        for _ in 0..3 {
+            check = armed_hide(dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: true,
+                held: false,
+            }))?;
+        }
+        // Gone from the dock: it hides as after the pointer.
+        assert_eq!(
+            dock.step(Event::HideCheck {
+                token: check.token,
+                over_dock: false,
+                held: false,
+            }),
+            Action::Hide
+        );
+        Ok(())
+    }
+
+    /// A file that only passes the edge brings nothing out.
+    #[test]
+    fn a_drag_that_only_passes_the_edge_leaves_the_dock_hidden() -> TestResult {
+        let (mut dock, first) = arrived()?;
+        dock.step(Event::HideCheck {
+            token: first.token,
+            over_dock: false,
+            held: false,
+        });
+        let rest = armed_reveal(dock.step(Event::PointerEntered))?;
+        dock.step(Event::PointerLeft);
+        assert_eq!(
+            dock.step(Event::RestCheck {
+                token: rest.token,
+                at_edge: false,
+            }),
+            Action::None
+        );
+        Ok(())
+    }
+
     /// KD-066: "When a window is in the way" was offered in Settings and
     /// connected to nothing. Every choice but Never must hide the dock by
     /// its own trigger, the pointer leaving or a window in the way, and

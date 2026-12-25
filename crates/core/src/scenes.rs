@@ -29,7 +29,7 @@ use serde::{Deserialize, Serialize};
 use crate::apps::PinnedApp;
 use crate::settings::Settings;
 use crate::widgets::{PlacedWidget, WidgetKind, WidgetLayout, WidgetSize};
-use auto::{Back, Cause, When};
+use auto::{Back, Cause, Kind, When};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,6 +218,13 @@ pub struct ScenesSettings {
     /// how to go back. Left out of the file while false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub key_hint: bool,
+    /// The user was told why Game turned on by itself with a game, and how
+    /// to go back: once per PC. Left out of the file while false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub game_hint: bool,
+    /// The same for a Scene with a time or an app the user set.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub self_hint: bool,
     /// The Scenes changed from how they start.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub scenes: BTreeMap<SceneId, Scene>,
@@ -239,6 +246,8 @@ impl Default for ScenesSettings {
             desktop: None,
             quiet_off: false,
             key_hint: false,
+            game_hint: false,
+            self_hint: false,
             scenes: BTreeMap::new(),
         }
     }
@@ -263,6 +272,15 @@ impl ScenesSettings {
     /// wrong, and waits for a time when it isn't.
     pub fn came_by_key(&mut self, goes_back: bool) {
         self.key_hint |= self.on.is_some() && goes_back;
+    }
+
+    /// Whether the user was told why a Scene turned on by itself for a
+    /// reason like `why` (KD-292).
+    pub const fn self_told(&mut self, why: Kind) -> &mut bool {
+        match why {
+            Kind::Game => &mut self.game_hint,
+            Kind::App | Kind::Time => &mut self.self_hint,
+        }
     }
 
     /// The pins of every place: `on_screen` of the one that is on, and those
@@ -863,6 +881,27 @@ mod tests {
             .items
             .retain(|widget| widget.kind != WidgetKind::Focus);
         assert_eq!(settings.scene_timer(), Some((25, None)));
+    }
+
+    /// KD-292: a time the user set themselves says nothing about games.
+    #[test]
+    fn why_a_scene_came_is_told_once_for_a_game_and_once_for_what_the_user_set() {
+        let mut scenes = ScenesSettings::default();
+        let old = serde_json::to_string(&scenes).unwrap_or_default();
+        assert!(!old.contains("Hint"), "{old}");
+        *scenes.self_told(Kind::Time) = true;
+        assert!(*scenes.self_told(Kind::App));
+        assert!(!*scenes.self_told(Kind::Game));
+        *scenes.self_told(Kind::Game) = true;
+        let file = serde_json::to_string(&scenes).unwrap_or_default();
+        assert!(
+            file.contains("\"gameHint\":true") && file.contains("\"selfHint\":true"),
+            "{file}"
+        );
+        assert_eq!(
+            serde_json::from_str::<ScenesSettings>(&file).ok(),
+            Some(scenes)
+        );
     }
 
     #[test]

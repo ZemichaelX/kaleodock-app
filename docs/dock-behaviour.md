@@ -592,6 +592,109 @@ Figma "Window previews" (464:27495).
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
 
+## A file dragged over the dock
+
+As on the Windows 11 taskbar: a file or folder rested on a running app's
+icon brings the app forward, so it can be dropped in the app's window.
+Only files and folders, as File Explorer drags them: the dock is told of
+a drag only when it carries file paths. An attachment dragged out of
+Outlook, a link or a picture out of a browser, and text bring nothing
+forward yet; they come after launch (KD-290).
+
+| The file rests about 600 ms on | What happens |
+|---|---|
+| The icon of an app with one window | That window comes forward (restored if it was minimised). It is never minimised, also when it is in front already |
+| The icon of an app with several windows | Its previews open |
+| A preview | That window comes forward and the previews close |
+| The icon of an app that isn't running | Nothing. Opening the file with the app comes after launch |
+| Start, Search, "More apps", a widget, the glass | Nothing |
+| The File shelf's tile | Nothing while it rests; a drop there parks the file, as before |
+
+- Moving about on one icon doesn't start the wait over; moving to another
+  icon does. Leaving the dock cancels it. Once a rest has counted, staying
+  longer does nothing more.
+- A drop on an app's icon does nothing.
+- A dock that hides comes out for a file as it does for the pointer:
+  the file rests at the dock's edge for the same short moment (120 ms)
+  and the dock slides in, on every edge; it stays while the file is over
+  it and hides again 800 ms after the file has left, unless previews the
+  drag opened hold it (`drag_hold.rs` tells the dock's hide rule of a
+  drag as the page tells it of the pointer, KD-285). Seen on Windows on
+  all four edges: out after 119 to 152 ms, where the plain pointer takes
+  115 to 120 ms (run 51698611372).
+- No icon grows, lights up or shows its name while a file is dragged over
+  it: the page hears no pointer while another program drags, and nothing
+  is drawn for the rest either.
+- Previews a drag opened follow the file as they follow the pointer: they
+  stay while it is on their icon or on them, and close soon after it has
+  left both.
+- How: the dock's window hears the drag through a drop target of
+  Kaleo's own (`kaleo_core::win::drop_target`), the page says which app's
+  icon the file is on, once per change (`src/dock/useFileHold.ts`), and
+  the core waits and acts (`kaleo_core::drag_hold` is the rule,
+  `src-tauri/src/drag_hold.rs` the timer). Over the previews, their
+  pointer hook says where the file is. Nothing runs while no file is over
+  the dock.
+- Why a target of Kaleo's own: the web view library registers one on the
+  web view's windows once, when the web view is made. On the dock a drag
+  stops at `Chrome_WidgetWin_0`, which is registered and answers None to
+  every file, a program's own list and File Explorer's kind alike (run
+  51684211434), so Tauri's `DragDropEvent` never came and neither a rest
+  on an icon nor a drop on the File shelf's tile could work. Kaleo puts
+  its own target on the dock's windows: those of its own process and those
+  of the dock's own web view's browser process, which the web view names
+  itself. A window of any other process is left alone. What sits on a
+  window comes off first, and the target goes on again whenever those
+  windows can have changed: when the web view is built, when its page has
+  loaded, and when the dock has drawn. Never on a timer. One line in the
+  log says what each window answered, only when that changes; no path and
+  no file name is ever logged.
+- It has to be on the web view's windows. A file over an icon is over two
+  windows of the web view's browser process (`Chrome_RenderWidgetHostHWND`
+  and `Chrome_WidgetWin_1`), and Windows offers the drag to those. With
+  the target only on Kaleo's own windows above them, Windows let it on
+  and the file was still answered None (run 51692858724). With it on
+  those two as well, the file is answered Copy and the dock is told (run
+  51698611372). A fifth window under the dock, `Intermediate D3D Window`,
+  belongs to yet another process and is left alone.
+- Seen on Windows (run 51698611372, all cases judged): a rest on an icon
+  brings the window forward after about 595 ms, for a program's list of
+  files and for File Explorer's kind alike; a rest on an app with two
+  windows opens the previews and a rest on one picks it; a quick pass
+  brings nothing forward; a drop on the File shelf's tile parks the file;
+  a drop on an icon leaves the dock as it is, and its page loads nothing.
+  Windows never refused to bring a window forward in the middle of a drag.
+- What the pointer says (KD-300): a dragged file is told "copy" over the
+  File shelf's tile only, and "no drop" on the rest of the dock, an app's
+  icon included, where a drop does nothing. The page hears no pointer
+  while another program drags, so it tells the core where its file-taking
+  places are (`src/shelf/dropPlaces.ts`): when one comes or goes, when
+  the window changes size, and when the core asks, which it does as a
+  file comes over the dock, in case the tile has moved since. A page that
+  starts loading takes its places with it. Windows hands a drop over only
+  where the last answer was "copy", so a file let go on an icon ends the
+  drag and nothing more. The dock is told of the file either way: a rest
+  on an icon and a hidden dock coming out do not hang on the answer. Not
+  run on Windows yet.
+- A place can move while a file is held (KD-305). A dock that hides is
+  asked as the file reaches the strip at the screen's edge, where its
+  glass still stands off the screen, and then slides in with the file
+  never leaving the window; icons can shift along the dock too. So the
+  page says its places again each time it is told the file has moved,
+  and when something on it has finished sliding. It never says the same
+  twice, so a file over a dock that stands still costs nothing.
+- The page's word on which icon the file is on counts only while the
+  file is over the dock (KD-302). The page answers a moment after it is
+  told where the file is, so on a quick pass its answer comes when the
+  file has already left; heard then, it started a wait that nothing
+  ended, and the window came forward for a file long gone.
+- The widgets' window has the same target and the same bound (KD-298):
+  a file let go on the File shelf on the desktop is parked and one let go
+  on Pinned files is pinned, and a dragged file is told "copy" over those
+  two and "no drop" on the other widgets. The target goes on as the
+  window is made and comes off before it is destroyed. Not run on Windows
+  yet.
+
 ## Tooltip
 
 Figma "Dock tooltip" (682:56978), rules 683:69688.

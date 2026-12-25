@@ -17,6 +17,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 
+use crate::outside;
 use crate::recycle_bin::{BinFile, kind_of, unix_ms};
 
 /// When an item was deleted: the bin's "Date deleted" column.
@@ -125,7 +126,7 @@ fn read_item(item: &IShellItem) -> Option<BinFile> {
         unsafe { item.GetAttributes(SFGAO_FOLDER) }.is_ok_and(|found| found.contains(SFGAO_FOLDER));
     Some(BinFile {
         kind: kind_of(&stored_name(&item).unwrap_or_else(|| text.clone()), folder),
-        name: text,
+        name: outside::words(text),
         bytes,
         deleted_ms: deleted,
     })

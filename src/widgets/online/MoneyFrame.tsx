@@ -36,6 +36,8 @@ export interface Ready {
   worth: (code: string) => string;
   /** "ECB, Friday": the ECB's credit, which opens its page of the rates. */
   dated: (short: boolean) => ReactNode;
+  /** The chip with it is so long that a heading beside it has to be short. */
+  crowded: boolean;
   /** The same in other words. */
   credit: (words: string) => ReactNode;
   locales: string[];
@@ -134,6 +136,7 @@ export function MoneyFrame({
       return rate === undefined ? "" : amountText(amount * rate, code, locales);
     },
     dated: (short) => credit(asOf(reading, rates, now, locales, short)),
+    crowded: asOf(reading, rates, now, locales, false).length > 20,
     credit,
     locales,
     head,
@@ -244,7 +247,8 @@ export function Amount({
 }
 
 /** "+0.2%" in its ink. */
-export function Moved({ change, locales }: { change: number; locales: string[] }) {
+export function Moved({ change, locales }: { change: number | null; locales: string[] }) {
+  if (change === null) return null;
   const { words, tone } = percent(change, locales);
   return (
     <span className="kd-w-label kd-on-moved" data-tone-ink={tone}>

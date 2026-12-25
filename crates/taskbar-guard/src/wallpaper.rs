@@ -189,6 +189,14 @@ struct Away {
     here: bool,
 }
 
+/// Since when a screen is back that was away at the last look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Since {
+    /// Windows has just told so: what the user has picked is from before.
+    JustNow,
+    Unknown,
+}
+
 /// What the journal and its copy say together.
 enum Kept {
     /// No Scene has changed the wallpaper.
@@ -451,22 +459,23 @@ impl Journal {
         !unnamed && !is_it(last.or(own))
     }
 
-    /// Whether the user picked `file` for every screen that was there at the
-    /// last look, be it the only one.
-    fn on_every(&self, picked: &[Screen], file: &str) -> bool {
+    /// Whether the user picked `file` for every screen that was there, be it
+    /// the only one. Of a screen that came back with Kaleo closed nobody
+    /// knows whether it was there by then: it counts, as one picture too many
+    /// goes with a click, and its own would be lost (KD-180).
+    fn on_every(&self, picked: &[Screen], file: &str, now: &Background, since: Since) -> bool {
         let has_it = |id: &str| file_of(picked, id).is_some_and(|one| same(one, file));
-        let mut there = self
-            .before
-            .screens
-            .iter()
-            .filter(|one| !self.is_away(&one.id));
+        let mut there =
+            self.before.screens.iter().filter(|one| {
+                !self.is_away(&one.id) || since == Since::Unknown && now.has(&one.id)
+            });
         there.all(|one| has_it(&one.id))
     }
 
     /// Takes in what Windows shows `now`: `before` is then what the user has
     /// chosen last, which is what goes back. To be called with everything
     /// Windows says, once.
-    fn look(&mut self, now: &Background) {
+    fn look(&mut self, now: &Background, since: Since) {
         let picked: Vec<Screen> = {
             // Windows may have no name for the picture of one that is away.
             let named = now.detached.iter().filter(|one| !one.file.is_empty());
@@ -494,7 +503,7 @@ impl Journal {
             || colour.is_some()
             || picture
                 .as_deref()
-                .is_some_and(|file| self.on_every(&picked, file));
+                .is_some_and(|file| self.on_every(&picked, file, now, since));
         let new = whole || picture.is_some();
         let over = self
             .away
@@ -931,7 +940,7 @@ impl<W: Walls> Keeper<W> {
             Kept::Known(journal) => {
                 let now = self.walls.read()?;
                 let mut seen = journal.clone();
-                seen.look(&now);
+                seen.look(&now, Since::Unknown);
                 if !journal.waits() && seen.all_ours(&now) {
                     self.change(file, May::Yes, &now, Some(journal))
                 } else {
@@ -951,7 +960,7 @@ impl<W: Walls> Keeper<W> {
     ) -> io::Result<Shown> {
         let file = text(file)?;
         let mut next = journal.unwrap_or_else(|| Journal::new(now));
-        next.look(now);
+        next.look(now, Since::Unknown);
         // A screen that isn't there blocks no Scene.
         let there = next.before.on(now);
         let unnamed = || (may == May::Unanswered && there.unnamed()).then_some(Trouble::FileGone);
@@ -1015,7 +1024,7 @@ impl<W: Walls> Keeper<W> {
         };
         let now = self.walls.read()?;
         let mut journal = was.clone();
-        journal.look(&now);
+        journal.look(&now, Since::JustNow);
         if journal.waits() {
             return self.give_back(&journal, &now);
         }
@@ -1062,7 +1071,7 @@ impl<W: Walls> Keeper<W> {
             Kept::Held(_) => return Err(unreadable()),
         };
         if let Some(journal) = &mut journal {
-            journal.look(&now);
+            journal.look(&now, Since::Unknown);
         }
         match journal {
             Some(mut journal) if !journal.waits() && journal.all_ours(&now) => {
@@ -1102,7 +1111,7 @@ impl<W: Walls> Keeper<W> {
         Ok(match self.kept() {
             Kept::Nothing => now,
             Kept::Known(mut journal) | Kept::Copy(mut journal) | Kept::Held(Some(mut journal)) => {
-                journal.look(&now);
+                journal.look(&now, Since::Unknown);
                 journal.before.on(&now)
             }
             Kept::Held(None) | Kept::Lost => return Err(unreadable()),
@@ -1132,7 +1141,7 @@ impl<W: Walls> Keeper<W> {
             }
         };
         let now = self.walls.read()?;
-        journal.look(&now);
+        journal.look(&now, Since::Unknown);
         self.give_back(&journal, &now)
     }
 

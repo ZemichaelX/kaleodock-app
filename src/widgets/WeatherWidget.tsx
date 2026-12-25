@@ -4,6 +4,7 @@ import type { IconName } from "../design/icons";
 import type {
   CalendarView,
   CityView,
+  WeatherHour,
   WeatherView,
   WidgetSize,
 } from "../ipc/bindings";
@@ -14,7 +15,7 @@ import { missing, stale } from "./online/words";
 import { useMinute } from "./useMinute";
 import { useWeather } from "./useWeather";
 import type { WeatherCore } from "./useWeather";
-import type { Place } from "./weather";
+import type { DayRange, Place } from "./weather";
 import {
   current,
   days,
@@ -150,6 +151,19 @@ export function Picker({
       </button>
     </div>
   );
+}
+
+/**
+ * "Rain 40%", or "Rain 2.4 mm" for what is left of today: MET gives the
+ * chance for few places outside the Nordic countries. Null when it says
+ * neither.
+ */
+function rainFact(hour: WeatherHour, day: DayRange | null, locale: string): string | null {
+  const chance = hour.chance ?? day?.chance ?? null;
+  if (chance !== null) return `Rain ${String(Math.round(chance))}%`;
+  const amount = day?.rainMm ?? null;
+  if (amount === null) return null;
+  return `Rain ${new Intl.NumberFormat(localesOf(locale), { maximumFractionDigits: amount < 10 ? 1 : 0 }).format(amount)} mm`;
 }
 
 function HourCell({
@@ -330,6 +344,7 @@ export function WeatherWidget({
   }
 
   const ahead = days(view, now, 3);
+  const rain = rainFact(hour, day, calendar.locale);
   const low = Math.min(...ahead.map((one) => one.min));
   const high = Math.max(...ahead.map((one) => one.max));
   const spread = high - low || 1;
@@ -344,21 +359,25 @@ export function WeatherWidget({
           <span className="kd-w-label kd-weather-words">{words}</span>
         </span>
         <span className="kd-weather-facts kd-w-label">
-          <span>
-            <Icon
-              name={fahrenheit ? "temperature" : "temperature-celsius"}
-              size={16}
-            />
-            {`Feels ${degrees(hour.feels ?? 0, fahrenheit)}`}
-          </span>
+          {typeof hour.feels === "number" && (
+            <span>
+              <Icon
+                name={fahrenheit ? "temperature" : "temperature-celsius"}
+                size={16}
+              />
+              {`Feels ${degrees(hour.feels, fahrenheit)}`}
+            </span>
+          )}
           <span>
             <Icon name="sun" size={16} />
             {highLow}
           </span>
-          <span>
-            <Icon name="drop" size={16} />
-            {`Rain ${String(Math.round(hour.chance ?? day?.chance ?? 0))}%`}
-          </span>
+          {rain !== null && (
+            <span>
+              <Icon name="drop" size={16} />
+              {rain}
+            </span>
+          )}
         </span>
       </span>
       <span className="kd-weather-hours">

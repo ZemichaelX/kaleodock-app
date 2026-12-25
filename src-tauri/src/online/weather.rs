@@ -11,10 +11,12 @@ pub struct WeatherHour {
     /// Start of the hour, ms since 1970.
     pub time_ms: f64,
     pub temperature: f64,
-    pub feels: f64,
+    /// When MET gives the wind and the humidity it takes.
+    pub feels: Option<f64>,
     /// MET's symbol code, like `partlycloudy_night`.
     pub symbol: String,
-    pub rain_mm: f64,
+    /// How much falls in the hour, when MET says.
+    pub rain_mm: Option<f64>,
     /// Chance of rain, 0 to 100, when MET gives one.
     pub chance: Option<f64>,
     /// m/s, the hour's mean.

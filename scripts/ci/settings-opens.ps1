@@ -4,8 +4,8 @@
 # view made in there is never finished. It once shipped like that: a click
 # on Settings or Widgets did nothing at all.
 #
-# On a fresh dock each time: Widgets shows the widget library, Settings
-# shows General. On screen means visible, clipped to the whole rounded card
+# On a fresh dock each time: Widgets shows the widget library, Scenes the
+# Scenes, Settings shows General. On screen means visible, clipped to the whole rounded card
 # (while it waits for its page it is clipped to one pixel) and what a click
 # in its middle reaches.
 #
@@ -79,8 +79,10 @@ if (-not $dock) {
 
 $library = 'Search widgets'
 $general = 'How Kaleo Dock starts and quits.'
+$scenes = 'Focus options'
 foreach ($case in @(
         @{ Entry = 'Widgets'; Page = $library; Then = 'Settings' },
+        @{ Entry = 'Scenes'; Page = $scenes; Then = 'Widgets' },
         @{ Entry = 'Settings'; Page = $general; Then = 'Widgets' })) {
     $entry = $case.Entry
     Write-Host "== $entry in the dock's menu"

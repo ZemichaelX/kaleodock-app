@@ -67,6 +67,15 @@ struct State {
 pub trait Clock: Send + Sync {
     fn now_ms(&self) -> i64;
     fn sleep_ms(&self, ms: i64);
+    /// This PC's place among all of them, 0 to 999: a number of its own, so
+    /// that no service is asked by every PC in the same minute.
+    fn turn(&self) -> i64 {
+        0
+    }
+    /// Its part of a time that the questions of all PCs are spread over.
+    fn part_of(&self, ms: i64) -> i64 {
+        ms / 1000 * self.turn()
+    }
 }
 
 pub struct Account<'a> {

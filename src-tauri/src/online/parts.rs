@@ -1,6 +1,8 @@
 //! What Windows gives every online service: its HTTP stack, Credential
 //! Manager, the clock, the browser and a thread.
 
+use std::hash::{BuildHasher as _, Hasher as _, RandomState};
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use kaleo_core::online::account::Clock;
@@ -13,11 +15,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::HSTRING;
 
-pub const USER_AGENT: &str = concat!(
-    "KaleoDock/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://kaleodock.com; support@kaleodock.com)"
-);
+pub use kaleo_core::online::USER_AGENT;
 
 pub struct Now;
 
@@ -32,6 +30,16 @@ impl Clock for Now {
 
     fn sleep_ms(&self, ms: i64) {
         std::thread::sleep(Duration::from_millis(u64::try_from(ms).unwrap_or(0)));
+    }
+
+    /// Drawn anew at each start: nothing about the PC goes into it, and it
+    /// is never sent.
+    fn turn(&self) -> i64 {
+        static TURN: OnceLock<i64> = OnceLock::new();
+        *TURN.get_or_init(|| {
+            let drawn = RandomState::new().build_hasher().finish() % 1000;
+            i64::try_from(drawn).unwrap_or(0)
+        })
     }
 }
 

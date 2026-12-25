@@ -7,8 +7,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
-use super::answer::{Answer, Body, Request, encode};
+use super::answer::{Answer, Body, Outcome, Request, encode, unread};
 use super::device::Service;
+use crate::outside;
 use crate::weather::http_or_iso_ms;
 
 const API: &str = "https://api.github.com";
@@ -61,8 +62,18 @@ pub enum Fault {
     /// GraphQL reports its limit with status 200, in words.
     #[error("GitHub's limit is reached")]
     Limited,
+    #[error("GitHub's answer has another form")]
+    Changed,
     #[error("GitHub's answer didn't read")]
-    Unread,
+    Broken,
+}
+
+/// What is wrong with an answer that didn't read.
+fn fault(answer: &Answer) -> Fault {
+    match unread(answer) {
+        Outcome::Unreadable => Fault::Changed,
+        _ => Fault::Broken,
+    }
 }
 
 #[derive(Deserialize)]
@@ -76,6 +87,22 @@ struct Envelope<T> {
 struct GraphError {
     #[serde(rename = "type")]
     kind: Option<String>,
+    extensions: Option<Extensions>,
+}
+
+/// GitHub's reason for a question it doesn't take, such as "undefinedField".
+/// A fault while it answers has none.
+#[derive(Deserialize)]
+struct Extensions {
+    code: Option<String>,
+}
+
+impl GraphError {
+    fn is_about_the_question(&self) -> bool {
+        self.extensions
+            .as_ref()
+            .is_some_and(|more| more.code.is_some())
+    }
 }
 
 fn graph<T: DeserializeOwned>(answer: &Answer) -> Result<T, Fault> {
@@ -92,7 +119,12 @@ fn graph<T: DeserializeOwned>(answer: &Answer) -> Result<T, Fault> {
         {
             Err(Fault::Limited)
         }
-        _ => Err(Fault::Unread),
+        Ok(Envelope { errors, .. })
+            if !errors.is_empty() && !errors.iter().any(GraphError::is_about_the_question) =>
+        {
+            Err(Fault::Broken)
+        }
+        _ => Err(fault(answer)),
     }
 }
 
@@ -195,6 +227,10 @@ pub fn read_streak(answer: &Answer) -> Result<Streak, Fault> {
             date: day.date,
         })
         .collect();
+    // GitHub has a year of days for everyone. None is no streak of 0.
+    if days.is_empty() {
+        return Err(Fault::Changed);
+    }
     let (current, best) = runs(&days);
     Ok(Streak {
         login: viewer.login,
@@ -334,6 +370,8 @@ struct CommitNode {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawCommit {
+    /// Null without checks; gone, it is no pull request we know.
+    #[serde(deserialize_with = "Option::deserialize")]
     status_check_rollup: Option<Rollup>,
 }
 
@@ -357,7 +395,7 @@ impl From<RawPull> for Pull {
             });
         Self {
             number: raw.number,
-            title: raw.title,
+            title: outside::words(raw.title),
             repo: raw.repository.name,
             url: raw.url,
             draft: raw.is_draft,
@@ -368,12 +406,22 @@ impl From<RawPull> for Pull {
 }
 
 impl Found {
-    fn pulls(self) -> Vec<Pull> {
-        self.nodes
+    /// A list of none beside a count of some would be a lie.
+    fn pulls(self) -> Result<Vec<Pull>, Fault> {
+        let any = self
+            .nodes
+            .iter()
+            .any(|node| node.as_object().is_some_and(|node| !node.is_empty()));
+        let pulls: Vec<Pull> = self
+            .nodes
             .into_iter()
             .filter_map(|node| serde_json::from_value::<RawPull>(node).ok())
             .map(Pull::from)
-            .collect()
+            .collect();
+        if any && pulls.is_empty() {
+            return Err(Fault::Changed);
+        }
+        Ok(pulls)
     }
 }
 
@@ -381,9 +429,9 @@ pub fn read_pulls(answer: &Answer) -> Result<Pulls, Fault> {
     let data: PullsData = graph(answer)?;
     Ok(Pulls {
         review_count: data.review.issue_count,
-        review: data.review.pulls(),
+        review: data.review.pulls()?,
         mine_count: data.mine.issue_count,
-        mine: data.mine.pulls(),
+        mine: data.mine.pulls()?,
         drafts: data.drafts.issue_count,
     })
 }
@@ -428,6 +476,7 @@ struct RawRepo {
     name: String,
     name_with_owner: String,
     /// `None` for an empty repository.
+    #[serde(deserialize_with = "Option::deserialize")]
     default_branch_ref: Option<Named>,
 }
 
@@ -551,13 +600,18 @@ struct RawRun {
     run_number: u32,
     display_title: Option<String>,
     html_url: String,
+    // With `deserialize_with`, a field may be null but not gone: without
+    // it a run would pass for another kind, or for nobody's.
+    #[serde(deserialize_with = "Option::deserialize")]
     status: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     conclusion: Option<String>,
     run_started_at: Option<String>,
     created_at: String,
     updated_at: String,
     head_branch: Option<String>,
     /// `None` for a fork that was deleted.
+    #[serde(deserialize_with = "Option::deserialize")]
     head_repository: Option<HeadRepo>,
 }
 
@@ -578,8 +632,12 @@ impl RawRun {
 
 /// GitHub's status and conclusion as one word.
 fn check(status: Option<&str>, conclusion: Option<&str>) -> Check {
-    if status != Some("completed") {
-        return Check::Running;
+    match status {
+        Some("completed") => {}
+        Some("queued" | "in_progress" | "requested" | "waiting" | "pending") => {
+            return Check::Running;
+        }
+        _ => return Check::None,
     }
     match conclusion {
         Some("success") => Check::Passed,
@@ -591,7 +649,7 @@ fn check(status: Option<&str>, conclusion: Option<&str>) -> Check {
 
 /// The runs of the repository's own branch, newest first.
 pub fn read_runs(answer: &Answer, full_name: &str) -> Result<Vec<Run>, Fault> {
-    let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| Fault::Unread)?;
+    let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| fault(answer))?;
     Ok(read
         .workflow_runs
         .into_iter()
@@ -601,7 +659,7 @@ pub fn read_runs(answer: &Answer, full_name: &str) -> Result<Vec<Run>, Fault> {
             Some(Run {
                 id: raw.id,
                 number: raw.run_number,
-                title: raw.display_title.unwrap_or_default(),
+                title: outside::words(raw.display_title.unwrap_or_default()),
                 url: raw.html_url,
                 check,
                 started_ms: http_or_iso_ms(
@@ -619,7 +677,7 @@ pub fn read_runs(answer: &Answer, full_name: &str) -> Result<Vec<Run>, Fault> {
 
 /// The repository's branches that ran lately, the last one first.
 pub fn read_branches(answer: &Answer, full_name: &str) -> Result<Vec<String>, Fault> {
-    let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| Fault::Unread)?;
+    let read: RunsAnswer = serde_json::from_str(&answer.body).map_err(|_| fault(answer))?;
     let mut branches: Vec<String> = Vec::new();
     for raw in read.workflow_runs {
         if raw.is_from(full_name)
@@ -678,7 +736,7 @@ impl RawStep {
                 let took = (ended.unwrap_or(now_ms) - from).max(0) / 1000;
                 u32::try_from(took).unwrap_or(u32::MAX)
             }),
-            name: self.name,
+            name: outside::words(self.name),
         }
     }
 }
@@ -691,7 +749,7 @@ fn runners_own(name: &str) -> bool {
 /// The run's lines: its jobs, or the steps when there is only one job.
 /// Skipped ones are left out.
 pub fn read_jobs(answer: &Answer, now_ms: i64) -> Result<Vec<Step>, Fault> {
-    let read: JobsAnswer = serde_json::from_str(&answer.body).map_err(|_| Fault::Unread)?;
+    let read: JobsAnswer = serde_json::from_str(&answer.body).map_err(|_| fault(answer))?;
     let mut jobs = read.jobs;
     let lines: Vec<RawStep> = match jobs.as_mut_slice() {
         [only] if !only.steps.is_empty() => std::mem::take(&mut only.steps)
@@ -967,8 +1025,8 @@ mod tests {
     fn a_limit_told_in_words_is_a_limit() {
         let limited = answer(r#"{"errors":[{"type":"RATE_LIMITED","message":"API rate limit"}]}"#);
         assert_eq!(read_pulls(&limited), Err(Fault::Limited));
-        assert_eq!(read_pulls(&answer("<html>")), Err(Fault::Unread));
-        assert_eq!(read_pulls(&answer(r#"{"data":null}"#)), Err(Fault::Unread));
+        assert_eq!(read_pulls(&answer("<html>")), Err(Fault::Broken));
+        assert_eq!(read_pulls(&answer(r#"{"data":null}"#)), Err(Fault::Changed));
     }
 
     #[test]
@@ -1130,5 +1188,57 @@ mod tests {
         };
         assert_eq!(none.curve(30, 3, 0), (30, vec![0, 0, 0]));
         assert_eq!(none.new_in(7, 0), 0);
+    }
+
+    #[test]
+    fn broken_copies_are_no_reading_and_no_wrong_number() {
+        const RUNS: &str = include_str!("fixtures/github-runs.json");
+        const PULLS: &str = include_str!("fixtures/github-pulls.json");
+        const STREAK: &str = include_str!("fixtures/github-streak.json");
+        let changed = |file: &str, from: &str| {
+            let name = format!("\"{from}\"");
+            assert!(file.contains(&name), "{from}");
+            answer(&file.replace(&name, "\"renamed\""))
+        };
+        // Not "nothing has run", "running" or "no checks".
+        for field in [
+            "workflow_runs",
+            "head_repository",
+            "status",
+            "conclusion",
+            "run_number",
+        ] {
+            let read = read_runs(&changed(RUNS, field), "fieldnote/app");
+            assert_eq!(read, Err(Fault::Changed), "{field}");
+        }
+        // Not "3 waiting" above an empty list.
+        for field in ["issueCount", "isDraft", "statusCheckRollup", "url"] {
+            assert_eq!(
+                read_pulls(&changed(PULLS, field)),
+                Err(Fault::Changed),
+                "{field}"
+            );
+        }
+        // Not a streak of 0.
+        for field in ["contributionDays", "contributionCount", "weeks"] {
+            assert_eq!(
+                read_streak(&changed(STREAK, field)),
+                Err(Fault::Changed),
+                "{field}"
+            );
+        }
+        let none = r#"{"data":{"viewer":{"login":"a","contributionsCollection":{"totalCommitContributions":4,"contributionCalendar":{"weeks":[]}}}}}"#;
+        assert_eq!(read_streak(&answer(none)), Err(Fault::Changed));
+        assert_eq!(check(Some("resting"), None), Check::None);
+        assert_eq!(check(None, None), Check::None);
+        // A fault of theirs, and a question they no longer take.
+        let fault = r#"{"data":null,"errors":[{"message":"Something went wrong"}]}"#;
+        assert_eq!(read_pulls(&answer(fault)), Err(Fault::Broken));
+        let gone =
+            r#"{"errors":[{"message":"No such field","extensions":{"code":"undefinedField"}}]}"#;
+        assert_eq!(read_pulls(&answer(gone)), Err(Fault::Changed));
+        for cut in ["", r#"{"workflow_runs":[{"id":1"#, "<html></html>"] {
+            assert_eq!(read_runs(&answer(cut), "a/b"), Err(Fault::Broken), "{cut}");
+        }
     }
 }

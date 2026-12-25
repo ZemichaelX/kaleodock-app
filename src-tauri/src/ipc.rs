@@ -1225,6 +1225,55 @@ pub struct ShelfDropped {
     pub y: f64,
 }
 
+/// A place on a window's page, in physical pixels.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
+pub struct DragPlace {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A file is being dragged over the dock's window, at this place on its
+/// page, or has left it or been dropped (`None`). The page answers with
+/// `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+/// window is told, and only when the file has moved.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DockDragOver(pub Option<DragPlace>);
+
+/// The app whose icon a dragged file is on (`key` and its slot in the
+/// dock window), or that it is on none. Sent when that changes, not for
+/// every move. A rest of about 600 ms on a running app brings its window
+/// forward, or opens its previews when it has several (`drag_hold.rs`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>) {
+    #[cfg(windows)]
+    crate::drag_hold::on_icon(key.zip(anchor));
+    #[cfg(not(windows))]
+    let _ = (key, anchor);
+}
+
+/// A file is being dragged over this window: its page says where a
+/// dropped file would be taken, with `drop_places`. Only that window is
+/// told, once as the file comes over it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DropPlacesAsked;
+
+/// Where on this window's page a dropped file is taken (a File shelf's
+/// tile or widget), in physical pixels: all of them, or none. A dragged
+/// file is told "copy" there and "no drop" everywhere else on the window
+/// (KD-300). The page says so when such a place comes, goes or moves, and
+/// when it is asked (`DropPlacesAsked`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drop_places(window: tauri::WebviewWindow, places: Vec<PxRect>) {
+    #[cfg(windows)]
+    crate::drag_hold::places(&window, places);
+    #[cfg(not(windows))]
+    let _ = (window, places);
+}
+
 /// The File shelf under a drop takes what was dropped: its links are
 /// kept. Nothing passes through the page: the core holds the paths for a
 /// moment and the page only says "mine". Gives how many are new.
@@ -2366,6 +2415,11 @@ pub struct ToastNote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub more: Option<ToastPart>,
+    /// The Scene it is about, whose icon it shows. Left out of every other
+    /// toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub scene: Option<crate::scenes::SceneName>,
 }
 
 /// The second part of a toast that asks two things: its own title, line
@@ -2466,6 +2520,7 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
                     })
                     .collect(),
             }),
+            scene: note.scene.map(Into::into),
         }
     }
 }
@@ -3694,9 +3749,16 @@ pub enum LicenseStanding {
 #[serde(rename_all = "camelCase")]
 pub struct LicenseView {
     pub standing: LicenseStanding,
-    /// The trial's day, 1 to 7, and the whole days after today.
+    /// The trial's day, 1 to 7, and the days left, rounded up: 7 at the
+    /// start, 1 in the last 24 hours.
     pub day: u32,
     pub days_left: u32,
+    /// In the last 24 hours, when the trial ends by this PC's clock: "today at
+    /// 18:40", "tomorrow at 10:42".
+    pub ends: Option<String>,
+    /// The trial ended by a time this PC's clock isn't at any more, so
+    /// perhaps too early.
+    pub clock_jumped: bool,
     /// The active key with its middle hidden, `KD-7Q4M-••••-••••-LW3B`.
     pub key_hint: Option<String>,
     /// How many PCs the key covers.
@@ -5908,23 +5970,17 @@ fn files_view(files: crate::local::files::Files) -> FilesView {
     #[allow(clippy::cast_precision_loss, reason = "dates are well below 2^53")]
     let date = |ms: i64| ms as f64;
     let count = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
-    let name = |path: &std::path::Path| {
-        path.file_name().map_or_else(
-            || path.to_string_lossy().into_owned(),
-            |name| name.to_string_lossy().into_owned(),
-        )
-    };
     FilesView {
         files: files
             .list
             .into_iter()
             .map(|file| FileView {
                 id: file.path.to_string_lossy().into_owned(),
-                name: name(&file.path),
+                name: kaleo_core::outside::file(&file.path),
                 folder: file.folder,
                 bytes: bytes(file.bytes),
                 at: date(file.at),
-                place: file.path.parent().map(name),
+                place: file.path.parent().map(kaleo_core::outside::file),
                 app: file.app,
                 items: file.items.map(count),
                 gone: file.gone,
@@ -7205,11 +7261,7 @@ fn export_view(file: &crate::local::exports::Shown) -> ExportView {
     use crate::local::exports::State;
     ExportView {
         id: file.id,
-        name: file
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default(),
+        name: kaleo_core::outside::file(&file.path),
         bytes: file.bytes as f64,
         speed: file.speed.map(|speed| speed as f64),
         state: match file.state {
@@ -7252,10 +7304,7 @@ async fn read_export_folders() -> Vec<ExportFolder> {
             .into_iter()
             .map(|folder| ExportFolder {
                 // A drive has no name but its letter.
-                name: folder.path.file_name().map_or_else(
-                    || folder.path.to_string_lossy().into_owned(),
-                    |name| name.to_string_lossy().into_owned(),
-                ),
+                name: kaleo_core::outside::file(&folder.path),
                 id: folder.path.to_string_lossy().into_owned(),
                 gone: folder.gone,
             })
@@ -8010,6 +8059,8 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_bell,
         open_shelf,
         shelf_take_dropped,
+        dock_drag_icon,
+        drop_places,
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
@@ -8340,6 +8391,8 @@ fn events() -> tauri_specta::Events {
         KeepAwakeChanged,
         ShelfChanged,
         ShelfDropped,
+        DockDragOver,
+        DropPlacesAsked,
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,

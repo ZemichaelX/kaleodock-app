@@ -12,6 +12,7 @@ import {
   RELEASE,
   SUPPORT,
   UNREADABLE,
+  daysLeft,
 } from "../license/words";
 import {
   Button,
@@ -242,11 +243,6 @@ export function KeyboardPage({ core, view }: PageProps) {
   );
 }
 
-function daysLeft(left: number): string {
-  if (left === 0) return "Last day";
-  return `${String(left)} ${left === 1 ? "day" : "days"} left`;
-}
-
 function Trial({
   core,
   license,
@@ -278,7 +274,11 @@ function Trial({
             Free trial
           </span>
           <p className="kd-set-row-title">
-            {over ? "The trial is over" : daysLeft(license.daysLeft)}
+            {over
+              ? "The trial is over"
+              : license.ends
+                ? `Ends ${license.ends}`
+                : daysLeft(license.daysLeft)}
           </p>
         </div>
         <div className="kd-set-meter-block">
@@ -300,8 +300,8 @@ function Trial({
           </div>
         </div>
         <p className="kd-set-body">
-          Every feature works until the end of day 7. Then the dock stops and
-          your Windows taskbar comes back.{" "}
+          Every feature works until it ends. Then the dock stops and your
+          Windows taskbar comes back.{" "}
           {license.paid ? "Entering a key" : "Buying or entering a key"} keeps
           everything as it is.
         </p>
@@ -453,7 +453,7 @@ export function LicensePage({ core }: PageProps) {
   );
 }
 
-function updateText({ phase, version }: UpdateView): string {
+function updateText({ phase, version, refusal }: UpdateView): string {
   switch (phase) {
     case "looking":
       return "Looking for a newer version.";
@@ -464,7 +464,12 @@ function updateText({ phase, version }: UpdateView): string {
     case "unreachable":
       return "No answer. Check that this PC is online and try again.";
     case "refused":
-      return "The update couldn’t start. Nothing was changed.";
+      if (refusal?.kind === "noRoom") {
+        return `There isn’t enough room on the disk for the update. It needs ${String(refusal.mb)} MB more.`;
+      }
+      return refusal?.kind === "held"
+        ? "Another program is using Kaleo Dock’s files, maybe a virus scanner. Try again in a moment."
+        : "The update couldn’t start. Nothing was changed.";
     case "waiting":
     case "off":
       return "Not checked since the dock started.";

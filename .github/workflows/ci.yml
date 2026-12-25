@@ -432,6 +432,13 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/two-accounts.ps1 -Installer $installer
+      # Last: it takes the runner's WebView2 away.
+      - name: A PC without WebView2, offline and online
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages" -WithoutWebView2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -720,11 +727,21 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Open, click, preview, pin and close apps
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: A file held over an app's icon brings its window forward
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold" -BenchDir (Resolve-Path bench-build)
       - name: An app's menu with a recent file on a share that doesn't answer
         if: ${{ !cancelled() }}
         shell: pwsh
@@ -1012,8 +1029,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { mode: idle, minutes: 60, every: 5, bench: '' }
-          - { mode: active, minutes: 60, every: 5, bench: '' }
+          - { mode: idle, minutes: 60, every: 2, bench: '', judge: 40 }
+          # 108 rounds in the hour, as when it was read every 5 minutes.
+          - { mode: active, minutes: 60, every: 2, bench: '', judge: 40, rounds: 1.8 }
           - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
@@ -1032,8 +1050,8 @@ jobs:
         id: scope
         shell: pwsh
         run: |
-          # The 60-minute soaks run every time: their 5-to-60-minute growth
-          # is the leak guard on every landing. The 40-minute probes hold a
+          # The 60-minute soaks run every time: their growth over the last
+          # 40 minutes is the leak guard on every landing. The 40-minute probes hold a
           # runner each: a PR stacked on another PR gets them once it targets
           # main. The 5.5-hour runs only by hand with long_memory, or on a
           # push to main: a landing on `next` would otherwise hold its run
@@ -1077,7 +1095,7 @@ jobs:
           if ('${{ matrix.bench }}') { $bench = @{ BenchDir = (Resolve-Path bench-build).Path; Bench = '${{ matrix.bench }}' } }
           $long = @{}
           if ('${{ matrix.long }}' -eq 'true') { $long = @{ LongRun = $true } }
-          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
+          ./scripts/ci/memory-soak.ps1 -Installer $installer -Mode ${{ matrix.mode }} -Minutes ${{ matrix.minutes }} -EveryMinutes ${{ matrix.every }} -JudgeMinutes ${{ matrix.judge || 20 }} -RoundsPerMinute ${{ matrix.rounds || 0 }} -OutDir "$env:RUNNER_TEMP/memory-soak" @bench @long
       - uses: actions/upload-artifact@v4
         if: always() && steps.scope.outputs.run == 'true'
         with:

@@ -12,6 +12,7 @@ import type { Box } from "./raised";
 import { useMagnify } from "./useMagnify";
 import { restingSlotPx, slotPx, usePreviewTrigger } from "./usePreviewTrigger";
 import type { PreviewTrigger } from "./usePreviewTrigger";
+import { useFileHold } from "./useFileHold";
 import { useReducedMotion } from "./useReducedMotion";
 import "./Apps.css";
 
@@ -302,6 +303,7 @@ export function Apps({ core, edge, onRaised, onWidgetsBehind }: AppsProps) {
   const magnify = useMagnify(list, vertical, !reduced, raise);
   const { refresh, setDrag, carry } = magnify;
   const preview = usePreviewTrigger(core);
+  useFileHold(core);
   const drag = useDrag({ core, list, vertical, apps, move, setDrag, carry, onStart: preview.dismiss });
 
   // A new app's slot opens first and its icon shows after, so it never

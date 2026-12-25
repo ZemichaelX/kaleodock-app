@@ -27,6 +27,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 # Windows' quiet-hours setting, as a user's own toggle would change it.
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
+. "$PSScriptRoot\SavedQuiet.ps1"
 
 $Off = 'Microsoft.QuietHoursProfile.Unrestricted'
 $Priority = 'Microsoft.QuietHoursProfile.PriorityOnly'
@@ -85,48 +86,27 @@ function Get-QuietOrigin {
 # fresh start after Quit checked Windows in 38 ms. So on a CI runner, and
 # only in the exit cases (not the stall cases, whose timing is the test),
 # the waits for "quiet ready", for a helper's answer and for the put-back
-# may run up to 2 minutes longer. Every check after a wait is as strict as
-# ever.
+# may each run up to 2 minutes 15 seconds in all (the orchestrator,
+# 2026-12-25: Windows took up to 122 s, so 5 s plus 2 minutes left only
+# 3 s to spare). How long each took is written down, a switch that never
+# comes still fails, and every check after a wait is as strict as ever.
 #
 # In the stall cases (owner, 2026-12-24) only the setup, before the staged
 # stall, may take up to 2 minutes longer, all its waits together: Windows
 # took 121 s to answer there once, and the case never came to its test.
 # From the stall on (Close-Setup) nothing is allowed.
-$script:RunnerAllowanceMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 120000 } else { 0 }
+$script:RunnerLimitMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 135000 } else { 0 }
 $SetupAllowance = if ($env:GITHUB_ACTIONS -eq 'true' -and $Stall) { 120000 } else { 0 }
 $script:SetupAllowanceMs = 0
-# This script's own read of Windows' profile, by its bytes if it is no name.
-function Get-ReadNow {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    try { $said = [string][KaleoCi.Quiet]::Get() } catch { return "This script can't read Windows' profile either: $_" }
-    if ($said -notmatch '^Microsoft\.QuietHoursProfile\.[A-Za-z0-9]+$') { $said = "$($said.Length) characters: $(($said.ToCharArray() | ForEach-Object { '{0:x4}' -f [int]$_ }) -join ' ')" }
-    return "This script reads Windows' profile as $said ($($timer.ElapsedMilliseconds) ms)"
-}
-# What Windows saved, byte by byte: nobody documents its shape. While its
-# object says garbage this is all Kaleo has to go by, and in run 51580033475
-# there was no name in it that Kaleo could use.
-function Show-SavedQuiet([string]$When) {
-    $store = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CloudStore\Store\DefaultAccount\Current\default$windows.data.donotdisturb.quiethourssettings'
-    $keys = @(Get-ChildItem -LiteralPath $store -ErrorAction SilentlyContinue)
-    if (-not $keys) { Write-Host "  saved ${When}: nothing" }
-    foreach ($key in $keys) {
-        $data = $key.GetValue('Data')
-        $bytes = if ($data -is [byte[]]) { "$($data.Length) bytes: $([Convert]::ToHexString($data))" } else { 'no bytes' }
-        Write-Host "  saved ${When}, in $($key.PSChildName): $bytes"
-    }
-}
 
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
-    $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
+    $allowance = [Math]::Max(0, $script:RunnerLimitMs - $TimeoutMs) + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
     } catch {
-        # Whether Windows says garbage to everybody, or only to Kaleo.
-        Write-Host "  not in time: ${What}. $(Get-ReadNow)"
-        Show-SavedQuiet 'at that moment'
-        $log = Join-Path $script:DataDir 'logs\watchdog.log'
-        if (Test-Path $log) { Select-String -Path $log -SimpleMatch 'a profile name that can''t be read' | Select-Object -Last 4 | ForEach-Object { Write-Host "  watchdog: $($_.Line)" } }
+        Write-Host "  not in time: $What"
+        Show-Quiet
         throw
     }
     $ms = $timer.ElapsedMilliseconds

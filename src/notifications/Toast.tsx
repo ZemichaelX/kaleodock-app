@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
 import { shortTimeFormatter } from "../tray/clock";
-import { SOURCE_ICON, SOURCE_NAME, type Note } from "./types";
+import { SCENE_ICON, SOURCE_ICON, SOURCE_NAME, type Note } from "./types";
 import "./notifications.css";
 
 // Kaleo's own toast, from the dock's end (Figma "Toast" 463:27394,
@@ -151,7 +151,7 @@ export function Toast({
     >
       <div className="note-toast-top">
         <span className="note-toast-icon">
-          <Icon name={SOURCE_ICON[note.source]} size={16} />
+          <Icon name={note.scene ? SCENE_ICON[note.scene] : SOURCE_ICON[note.source]} size={16} />
         </span>
         <div className="note-toast-words">
           <div className="note-toast-meta">

@@ -2,6 +2,8 @@
 //! MET Norway's forecast (api.met.no, Locationforecast 2.0 "complete")
 //! read into hours and six-hour blocks. Pure: the fetching is in the dock.
 
+use std::collections::HashMap;
+
 use serde::Deserialize;
 
 use crate::search::fold;
@@ -94,12 +96,13 @@ pub struct Hour {
     pub time_ms: i64,
     /// °C.
     pub temperature: f64,
-    /// °C, from temperature, humidity and wind.
-    pub feels: f64,
+    /// °C, as MET says it feels.
+    pub feels: Option<f64>,
     /// MET's symbol code for the hour, like `partlycloudy_night`.
     pub symbol: String,
-    pub rain_mm: f64,
-    /// Chance of rain, 0 to 100, when MET gives one.
+    /// How much falls in the hour, when MET says.
+    pub rain_mm: Option<f64>,
+    /// Chance of rain, 0 to 100, when MET gives one. It does for few places.
     pub chance: Option<f64>,
     /// m/s, the hour's mean.
     pub wind: Option<f64>,
@@ -123,6 +126,8 @@ pub struct Block {
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Forecast {
+    /// When MET made it, ms since 1970, if it says so.
+    pub made_ms: Option<i64>,
     pub hours: Vec<Hour>,
     pub blocks: Vec<Block>,
 }
@@ -134,7 +139,48 @@ struct Met {
 
 #[derive(Deserialize)]
 struct Properties {
+    #[serde(default)]
+    meta: Meta,
     timeseries: Vec<Step>,
+}
+
+#[derive(Deserialize, Default)]
+struct Meta {
+    updated_at: Option<String>,
+    #[serde(default)]
+    units: HashMap<String, String>,
+}
+
+/// What each value is measured in. A value in another unit is no value: 28
+/// degrees Fahrenheit is no summer day.
+const UNITS: [(&str, &str); 10] = [
+    ("air_temperature", "celsius"),
+    ("air_temperature_max", "celsius"),
+    ("air_temperature_min", "celsius"),
+    ("apparent_air_temperature", "celsius"),
+    ("precipitation_amount", "mm"),
+    ("probability_of_precipitation", "%"),
+    ("ultraviolet_index_clear_sky", "1"),
+    ("wind_from_direction", "degrees"),
+    ("wind_speed", "m/s"),
+    ("wind_speed_of_gust", "m/s"),
+];
+
+impl Meta {
+    /// `value` if it is one MET can mean by `name`: in the unit we know,
+    /// as far as MET names it, and between the ends of what there is.
+    fn sane(&self, name: &str, value: Option<f64>, from: f64, to: f64) -> Option<f64> {
+        let known = |unit: &String| UNITS.contains(&(name, unit.as_str()));
+        value.filter(|value| (from..=to).contains(value) && self.units.get(name).is_none_or(known))
+    }
+
+    fn celsius(&self, name: &str, value: Option<f64>) -> Option<f64> {
+        self.sane(name, value, -95.0, 60.0)
+    }
+
+    fn chance(&self, value: Option<f64>) -> Option<f64> {
+        self.sane("probability_of_precipitation", value, 0.0, 100.0)
+    }
 }
 
 #[derive(Deserialize)]
@@ -158,7 +204,7 @@ struct Instant {
 #[derive(Deserialize)]
 struct InstantDetails {
     air_temperature: Option<f64>,
-    relative_humidity: Option<f64>,
+    apparent_air_temperature: Option<f64>,
     wind_speed: Option<f64>,
     wind_speed_of_gust: Option<f64>,
     wind_from_direction: Option<f64>,
@@ -185,19 +231,24 @@ struct PeriodDetails {
 }
 
 /// Reads MET's Locationforecast JSON: the hourly steps first, then the
-/// six-hour steps after them.
+/// six-hour steps after them. What MET doesn't say, or says in a way we
+/// don't know, is left out: never a number of our own.
 ///
 /// # Errors
-/// When the JSON isn't MET's.
+/// When the JSON isn't MET's, or no hour of it reads.
 pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
     let met: Met = serde_json::from_str(json)?;
-    let mut forecast = Forecast::default();
-    for step in met.properties.timeseries {
+    let Properties { meta, timeseries } = met.properties;
+    let mut forecast = Forecast {
+        made_ms: meta.updated_at.as_deref().and_then(http_or_iso_ms),
+        ..Forecast::default()
+    };
+    for step in timeseries {
         let Some(time_ms) = http_or_iso_ms(&step.time) else {
             continue;
         };
         let instant = &step.data.instant.details;
-        let Some(temperature) = instant.air_temperature else {
+        let Some(temperature) = meta.celsius("air_temperature", instant.air_temperature) else {
             continue;
         };
         if let Some(hour) = step.data.next_1_hours {
@@ -208,40 +259,57 @@ pub fn parse(json: &str) -> Result<Forecast, serde_json::Error> {
             forecast.hours.push(Hour {
                 time_ms,
                 temperature,
-                feels: feels(temperature, instant.relative_humidity, instant.wind_speed),
+                feels: meta.celsius("apparent_air_temperature", instant.apparent_air_temperature),
                 symbol,
-                rain_mm: details.precipitation_amount.unwrap_or(0.0),
-                chance: details.probability_of_precipitation,
-                wind: instant.wind_speed,
-                gust: instant.wind_speed_of_gust,
-                wind_from: instant.wind_from_direction,
-                uv: instant.ultraviolet_index_clear_sky,
+                rain_mm: meta.sane(
+                    "precipitation_amount",
+                    details.precipitation_amount,
+                    0.0,
+                    500.0,
+                ),
+                chance: meta.chance(details.probability_of_precipitation),
+                wind: meta.sane("wind_speed", instant.wind_speed, 0.0, 120.0),
+                gust: meta.sane("wind_speed_of_gust", instant.wind_speed_of_gust, 0.0, 150.0),
+                wind_from: meta.sane(
+                    "wind_from_direction",
+                    instant.wind_from_direction,
+                    0.0,
+                    360.0,
+                ),
+                uv: meta.sane(
+                    "ultraviolet_index_clear_sky",
+                    instant.ultraviolet_index_clear_sky,
+                    0.0,
+                    30.0,
+                ),
             });
         } else if let Some(block) = step.data.next_6_hours {
             let Some(symbol) = block.summary.map(|summary| summary.symbol_code) else {
                 continue;
             };
             let details = block.details.unwrap_or_default();
+            // The warmth at its start is not the day's high or low.
+            let (Some(min), Some(max)) = (
+                meta.celsius("air_temperature_min", details.air_temperature_min),
+                meta.celsius("air_temperature_max", details.air_temperature_max),
+            ) else {
+                continue;
+            };
             forecast.blocks.push(Block {
                 time_ms,
-                min: details.air_temperature_min.unwrap_or(temperature),
-                max: details.air_temperature_max.unwrap_or(temperature),
+                min: min.min(max),
+                max: max.max(min),
                 symbol,
-                chance: details.probability_of_precipitation,
+                chance: meta.chance(details.probability_of_precipitation),
             });
         }
     }
+    if forecast.hours.is_empty() {
+        return Err(serde::de::Error::custom(
+            "no hour with a temperature and a sky",
+        ));
+    }
     Ok(forecast)
-}
-
-/// Feels-like temperature, °C: the Australian apparent temperature
-/// (Steadman), from the air, the humidity (%) and the wind (m/s).
-#[must_use]
-pub fn feels(temperature: f64, humidity: Option<f64>, wind: Option<f64>) -> f64 {
-    let humidity = humidity.unwrap_or(50.0);
-    let wind = wind.unwrap_or(0.0);
-    let vapour = humidity / 100.0 * 6.105 * (17.27 * temperature / (237.7 + temperature)).exp();
-    temperature + 0.33 * vapour - 0.70 * wind - 4.00
 }
 
 const MONTHS: [&str; 12] = [
@@ -373,17 +441,9 @@ mod tests {
     }
 
     #[test]
-    fn feels_colder_in_wind_and_warmer_when_humid() {
-        let still = feels(20.0, Some(50.0), Some(0.0));
-        assert!(feels(20.0, Some(50.0), Some(8.0)) < still);
-        assert!(feels(20.0, Some(90.0), Some(0.0)) > still);
-        assert!((still - 19.85).abs() < 0.05, "{still}");
-    }
-
-    #[test]
     fn reads_met_hours_then_blocks() {
         let json = r#"{"type":"Feature","properties":{"meta":{},"timeseries":[
-          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"relative_humidity":70.0,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
+          {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"apparent_air_temperature":16.9,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
             "next_1_hours":{"summary":{"symbol_code":"partlycloudy_night"},"details":{"precipitation_amount":0.0,"probability_of_precipitation":3.0}},
             "next_6_hours":{"summary":{"symbol_code":"lightrain"},"details":{}}}},
           {"time":"2026-12-24T00:00:00Z","data":{"instant":{"details":{"air_temperature":11.0}},
@@ -420,5 +480,118 @@ mod tests {
             }]
         );
         assert!(parse("{}").is_err());
+    }
+
+    /// One hour of MET's, whole, and a block after it.
+    const WHOLE: &str = r#"{"properties":{"meta":{"updated_at":"2026-12-21T20:12:45Z","units":{"air_temperature":"celsius","air_temperature_max":"celsius","air_temperature_min":"celsius","precipitation_amount":"mm","apparent_air_temperature":"celsius","ultraviolet_index_clear_sky":"1","wind_from_direction":"degrees","wind_speed":"m/s"}},"timeseries":[
+      {"time":"2026-12-21T22:00:00Z","data":{"instant":{"details":{"air_temperature":17.8,"apparent_air_temperature":16.9,"wind_speed":2.0,"wind_from_direction":315.0,"ultraviolet_index_clear_sky":0.3}},
+        "next_1_hours":{"summary":{"symbol_code":"lightrain"},"details":{"precipitation_amount":0.4}}}},
+      {"time":"2026-12-24T00:00:00Z","data":{"instant":{"details":{"air_temperature":11.0}},
+        "next_6_hours":{"summary":{"symbol_code":"cloudy"},"details":{"air_temperature_max":14.0,"air_temperature_min":10.5}}}}
+    ]}}"#;
+
+    /// The hour that `parse` makes of a broken copy.
+    fn broken(from: &str, to: &str) -> Hour {
+        assert!(WHOLE.contains(from), "{from}");
+        let read = parse(&WHOLE.replace(from, to)).unwrap_or_default();
+        let hour = read.hours.first().cloned();
+        hour.unwrap_or_else(|| unreachable!("{from}"))
+    }
+
+    #[test]
+    fn what_met_leaves_out_is_left_out_and_never_a_number() {
+        let whole = parse(WHOLE).unwrap_or_default();
+        assert_eq!(whole.made_ms, http_or_iso_ms("2026-12-21T20:12:45Z"));
+        assert_eq!((whole.hours.len(), whole.blocks.len()), (1, 1));
+        assert_eq!(broken("lightrain", "lightrain").rain_mm, Some(0.4));
+        assert_eq!(broken("\"precipitation_amount\":0.4", "").rain_mm, None);
+        assert_eq!(broken("\"wind_speed\":2.0", "\"wind\":2.0").wind, None);
+        assert_eq!(broken("lightrain", "lightrain").feels, Some(16.9));
+        assert_eq!(broken("apparent_air", "feels_like").feels, None);
+        assert_eq!(broken("index_clear_sky\":0", "index\":0").uv, None);
+        // A block that doesn't say its lowest has no low.
+        let blocks = |from: &str, to: &str| {
+            parse(&WHOLE.replace(from, to))
+                .map(|read| read.blocks.len())
+                .ok()
+        };
+        assert_eq!(blocks("_min\":10.5", "\":10.5"), Some(0));
+    }
+
+    #[test]
+    fn another_unit_or_a_value_that_cant_be_is_no_value() {
+        assert_eq!(broken("\"m/s\"", "\"knots\"").wind, None);
+        assert_eq!(
+            broken("amount\":\"mm\"", "amount\":\"inches\"").rain_mm,
+            None
+        );
+        assert_eq!(broken("wind_speed\":2.0", "wind_speed\":-2.0").wind, None);
+        assert_eq!(
+            broken("direction\":315.0", "direction\":999").wind_from,
+            None
+        );
+        for (from, to) in [
+            ("celsius", "fahrenheit"),
+            ("celsius", "kelvin"),
+            ("\"air_temperature\":17.8", "\"air_temperature\":291.0"),
+            ("\"air_temperature\":17.8", "\"temperature\":17.8"),
+            ("symbol_code", "symbol"),
+            ("next_1_hours", "next_hour"),
+            ("timeseries", "series"),
+        ] {
+            assert!(parse(&WHOLE.replace(from, to)).is_err(), "{from} {to}");
+        }
+    }
+
+    /// MET Norway's answer for New York, as it came on 24 December 2026
+    /// (CC BY 4.0, MET Norway).
+    const REAL: &str = include_str!("online/fixtures/met-new-york.json");
+
+    #[test]
+    fn reads_all_of_a_real_answer() {
+        let read = parse(REAL).unwrap_or_default();
+        assert_eq!(read.made_ms, http_or_iso_ms("2026-12-24T08:22:55Z"));
+        assert_eq!(read.hours.len(), 64);
+        assert_eq!(read.blocks.len(), 26);
+        for hour in &read.hours {
+            assert!(hour.feels.is_some() && hour.rain_mm.is_some(), "{hour:?}");
+            assert!(hour.wind.is_some() && hour.wind_from.is_some(), "{hour:?}");
+            assert_eq!(hour.chance, None, "MET has none outside the Nordics");
+        }
+        let first = read.hours.first();
+        assert_eq!(first.and_then(|hour| hour.rain_mm), Some(2.5));
+        assert_eq!(first.map(|hour| hour.symbol.as_str()), Some("heavyrain"));
+        assert_eq!(first.and_then(|hour| hour.feels), Some(11.9));
+    }
+
+    #[test]
+    fn a_broken_copy_of_a_real_answer_has_no_number_met_didnt_give() {
+        let hours = |from: &str, to: &str| {
+            assert!(REAL.contains(from), "{from}");
+            parse(&REAL.replace(from, to)).map(|read| read.hours)
+        };
+        let none = |from: &str, to: &str, part: fn(&Hour) -> Option<f64>| {
+            let read = hours(from, to).unwrap_or_default();
+            assert_eq!(read.len(), 64, "{from}");
+            assert!(read.iter().all(|hour| part(hour).is_none()), "{from}");
+        };
+        none("\"wind_speed\"", "\"wind\"", |hour| hour.wind);
+        none("\"m/s\"", "\"km/h\"", |hour| hour.wind);
+        none("apparent_air_temperature", "feels_like", |hour| hour.feels);
+        none("\"precipitation_amount\"", "\"rain\"", |hour| hour.rain_mm);
+        none("\"mm\"", "\"inches\"", |hour| hour.rain_mm);
+        none("index_clear_sky", "index", |hour| hour.uv);
+        for (from, to) in [
+            ("\"celsius\"", "\"fahrenheit\""),
+            ("\"air_temperature\"", "\"temperature\""),
+            ("symbol_code", "symbol"),
+            ("timeseries", "series"),
+        ] {
+            assert!(hours(from, to).is_err(), "{from}");
+        }
+        // Broken off anywhere, it is no answer.
+        for part in 1..10 {
+            assert!(parse(&REAL[..REAL.len() * part / 10]).is_err(), "{part}");
+        }
     }
 }

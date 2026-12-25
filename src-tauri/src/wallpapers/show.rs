@@ -16,7 +16,7 @@ use kaleo_core::wallpapers::{InScenes, Pick, Scene};
 use taskbar_guard::windows::instance::{self, Claim};
 use tracing::{info, warn};
 
-use super::win::{again, look, run, tell, with_run};
+use super::win::{again, look, reshape, run, tell, with_run};
 use crate::local::com::Com;
 
 /// What the thread is asked, one after the other.
@@ -228,17 +228,24 @@ fn answer(what: Do) -> Option<Trouble> {
 fn say(trouble: Option<Trouble>) {
     // Another Scene, or the folder's pictures, may still bring the question.
     let more = SCENE_WAITS.load(Ordering::SeqCst) || FOLDER_UNREAD.load(Ordering::SeqCst);
-    let hint = (!more || trouble.is_some()) && crate::scenes::take_hint() && {
-        // Left again by now: they know the way back.
-        run().as_ref().is_none_or(|run| run.on != Scene::Desktop) && !ENDED.load(Ordering::SeqCst)
-    };
+    let hint = (!more || trouble.is_some())
+        .then(crate::scenes::take_hint)
+        .flatten()
+        .filter(|_| {
+            // Left again by now: they know the way back.
+            run().as_ref().is_none_or(|run| run.on != Scene::Desktop)
+                && !ENDED.load(Ordering::SeqCst)
+        });
     match (hint, trouble) {
-        (true, None) => {
-            info!("scenes: the first by its key; says how to go back");
-            crate::scenes::say_hint(None);
+        (Some(hint), None) => {
+            info!(
+                ?hint,
+                "scenes: the first by its key or by itself; says how to go back"
+            );
+            crate::scenes::say_hint(hint, None);
         }
         (hint, Some(trouble)) => ask_user(trouble, hint),
-        (false, None) => {}
+        (None, None) => {}
     }
 }
 
@@ -318,6 +325,8 @@ fn desktop(keeper: &Walls) {
 
 fn in_scene(keeper: &Walls) -> Option<Trouble> {
     let on = run().as_ref().map(|run| run.on)?;
+    // A dock with a wide screen may have come since the last one (KD-222).
+    reshape();
     let sound = sound(on);
     let (file, may, asked, unread) = {
         let guard = run();
@@ -419,8 +428,8 @@ fn would_be_seen() -> bool {
 
 /// Asks the user, twice at most. The pages have the question too, in more words, for
 /// as long as it isn't answered (`src/wallpapers/WallpapersPage.tsx`).
-fn ask_user(trouble: Trouble, hint: bool) {
-    info!(?trouble, hint, "wallpapers: asks first");
+fn ask_user(trouble: Trouble, hint: Option<crate::scenes::Hint>) {
+    info!(?trouble, ?hint, "wallpapers: asks first");
     let button = |label: &str, id: &str| Action {
         label: label.to_owned(),
         id: id.to_owned(),
@@ -434,7 +443,7 @@ fn ask_user(trouble: Trouble, hint: bool) {
         button("Keep mine", KEEP_MINE),
         button("Let Scenes change it", CHANGE_IT),
     ];
-    if hint {
+    if let Some(hint) = hint {
         // Both at one moment are one toast: how to go back, and under it
         // the question.
         let question = Part {
@@ -443,7 +452,7 @@ fn ask_user(trouble: Trouble, hint: bool) {
             body: body.to_owned(),
             actions: answers,
         };
-        crate::scenes::say_hint(Some(question));
+        crate::scenes::say_hint(hint, Some(question));
     } else {
         crate::notifications::ask(Source::Trial, title, body, answers);
     }
@@ -572,12 +581,13 @@ fn kept(file: &Path) -> std::io::Result<PathBuf> {
 /// Deletes the copy of the library wallpaper the desktop had before. Never
 /// a file that isn't one of those.
 fn let_go(before: &Path) {
-    let ours =
-        run().as_ref().is_some_and(|run| {
-            run.desk.library.all().iter().any(|one| {
-                before.file_name() == Path::new(&one.file(run.desk.shape).file).file_name()
-            })
-        });
+    let ours = run().as_ref().is_some_and(|run| {
+        run.desk
+            .library
+            .all()
+            .iter()
+            .any(|one| one.is_named(before))
+    });
     if ours && pictures().is_ok_and(|folder| before.parent() == Some(folder.as_path())) {
         let _ = std::fs::remove_file(before);
     }

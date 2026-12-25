@@ -56,6 +56,7 @@ pub use system::{join, read};
 mod system {
     use std::ffi::c_void;
 
+    use kaleo_core::outside;
     use tracing::{info, warn};
     use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_SUCCESS, HANDLE};
     use windows::Win32::NetworkManagement::WiFi::{
@@ -159,7 +160,9 @@ mod system {
                     .unwrap_or(0)
                     .min(ssid.ucSSID.len());
                 Network {
-                    name: String::from_utf8_lossy(&ssid.ucSSID[..length]).into_owned(),
+                    name: outside::words(
+                        String::from_utf8_lossy(&ssid.ucSSID[..length]).into_owned(),
+                    ),
                     signal: u8::try_from(entry.wlanSignalQuality.min(100)).unwrap_or(100),
                     secured: entry.bSecurityEnabled.as_bool(),
                     profile: text(&entry.strProfileName),

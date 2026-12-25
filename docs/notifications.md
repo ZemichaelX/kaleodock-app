@@ -222,6 +222,27 @@ For a toast from Rust with one button (the trial's reminder): `notifications::po
 - **A toast's button dismisses its notification.** It has been answered.
 
 
+## The first Scene that comes by itself
+
+A game turns Game on, and what the person then finds with Alt+Tab is another
+wallpaper and other apps, with nothing that says why (KD-292). So the first
+one says it: "Game turned on by itself", with Go back and Not for games. It
+comes 4 seconds after no app has the whole screen (`scenes::say_why`): by
+then a game that closed has taken its Scene with it, and the toast says "Game
+was on while you played" with Not for games alone, since there is nothing to
+go back from. The first Scene that comes with an app or at a time the user
+chose says so too, once, with Go back and Not by itself. Each is said once
+per PC (`gameHint` and `selfHint` in the settings, saved with the toast, not
+before), and shows through Do Not Disturb as every question does. The log
+says game, app or time, never which.
+
+A toast about a Scene shows that Scene's own icon in place of Kaleo's key
+(`notifications::ask_scene`, `SCENE_ICON` in `src/notifications/types.ts`),
+and so does the one after the first Scene by its key. Figma has no icon per
+Scene (its Start search shows one half-filled circle for them all), so they
+are Kitset's: target for Focus, gamepad for Game, broadcast for Stream,
+coffee for Chill, moon for Night, braces for Code, palette for Create.
+
 ## Two questions in one toast
 
 Two things to ask at one moment are one toast, never two (tester round

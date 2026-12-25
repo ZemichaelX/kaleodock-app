@@ -2,7 +2,7 @@
 //! Currency converter: one file with every currency's rate on each working
 //! day of the last 90 days, shared by every widget. No account.
 
-use super::answer::{Body, Outcome, Request, sort};
+use super::answer::{Answer, Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::{Net, account::Clock};
 use crate::weather::http_or_iso_ms;
@@ -12,6 +12,12 @@ const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 /// The charts go back this far.
 const KEPT: i64 = 31 * DAY;
+
+/// New rates come out for every PC at once: they ask for them over this long.
+const SPREAD: i64 = 90 * 60_000;
+/// The longest the ECB goes without new rates, with a day to spare: from
+/// the Thursday before Easter to the Tuesday after it.
+const OLD: i64 = 6 * DAY;
 
 /// The rates of the last 31 days.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,9 +55,19 @@ fn day_ms(day: &str) -> Option<i64> {
 type Day<'a> = (i64, &'a str, Vec<(&'a str, f64)>);
 
 /// Reads the ECB's file: `<Cube time="…">` for each day, and in it a
-/// `<Cube currency="…" rate="…"/>` for each currency.
+/// `<Cube currency="…" rate="…"/>` for each currency. None of it when the
+/// file breaks off: "1.1" may be the start of "1.1574".
 #[must_use]
 pub fn read(xml: &str) -> Option<Rates> {
+    let single = xml
+        .split("<Cube")
+        .skip(1)
+        .filter(|tag| tag.split('>').next().is_some_and(|tag| tag.ends_with('/')))
+        .count();
+    let opened = xml.matches("<Cube").count() - single;
+    if opened != xml.matches("</Cube>").count() {
+        return None;
+    }
     let mut found: Vec<Day> = Vec::new();
     for tag in xml.split("<Cube").skip(1) {
         let tag = tag.split('>').next().unwrap_or_default();
@@ -93,11 +109,19 @@ pub fn read(xml: &str) -> Option<Rates> {
     })
 }
 
+/// How long ago the last rates were published.
+fn age(rates: &Rates, answer: &Answer, now_ms: i64) -> i64 {
+    let day = rates.days.last().and_then(|day| day_ms(day));
+    day.map_or(0, |day| {
+        answer.until(day + 15 * HOUR, now_ms).saturating_neg()
+    })
+}
+
 /// How long the rates of `day` stay the newest. The ECB publishes around
 /// 16:00 in Frankfurt on working days, which is 15:00 UTC at the latest.
 /// When new ones are late, every hour for three hours, and then every six:
-/// it is a holiday.
-fn wait(day: &str, now_ms: i64) -> i64 {
+/// it is a holiday. All of it `later` by this PC's part of [`SPREAD`].
+fn wait(day: &str, now_ms: i64, later: i64) -> i64 {
     let Some(day) = day_ms(day) else {
         return 6 * HOUR;
     };
@@ -107,7 +131,7 @@ fn wait(day: &str, now_ms: i64) -> i64 {
         5 => 2,
         _ => 1,
     };
-    let due = day + ahead * DAY + 15 * HOUR + HOUR / 4;
+    let due = day + ahead * DAY + 15 * HOUR + HOUR / 4 + later;
     match now_ms - due {
         early if early < 0 => -early,
         late if late < 3 * HOUR => HOUR,
@@ -141,6 +165,7 @@ impl Ecb {
     /// May wait for the network: call it off the UI.
     pub fn rates(&self) -> Reading<Rates> {
         let now = || self.clock.now_ms();
+        let later = self.clock.part_of(SPREAD);
         self.desk.read(&(), 6 * HOUR, &now, |_| {
             let answer = self.net.send(&Request {
                 url: URL.to_owned(),
@@ -156,13 +181,16 @@ impl Ecb {
                 return Got::none(outcome);
             };
             let Some(rates) = read(&answer.body) else {
-                return Got::none(Outcome::Refused);
+                return Got::none(unread(&answer));
             };
-            let every_ms = rates.days.last().map(|day| wait(day, now()));
-            Got {
-                every_ms,
-                ..Got::fresh(rates)
-            }
+            let every_ms = rates.days.last().map(|day| wait(day, now(), later));
+            let age = age(&rates, &answer, now());
+            let got = if age > OLD {
+                Got::old(rates, now() - age)
+            } else {
+                Got::fresh(rates)
+            };
+            Got { every_ms, ..got }
         })
     }
 
@@ -239,6 +267,10 @@ mod tests {
             "<html><body>Maintenance</body></html>",
             "<Cube time='soon'><Cube currency='USD' rate='1'/></Cube>",
             "<Cube><Cube time='2026-12-18'></Cube></Cube>",
+            // It breaks off within a rate, a tag, or a day.
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1",
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1574'/><Cube curr",
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1574'/></Cube>",
         ] {
             assert_eq!(read(page), None, "{page}");
         }
@@ -248,13 +280,18 @@ mod tests {
     fn asks_again_when_new_rates_are_due() {
         // Friday's rates last until Monday's.
         let friday = "2026-12-18";
-        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z")), HOUR);
-        assert_eq!(wait(friday, at("2026-12-19T15:15:00Z")), 2 * DAY);
+        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z"), 0), HOUR);
+        assert_eq!(wait(friday, at("2026-12-19T15:15:00Z"), 0), 2 * DAY);
         // A Monday's until Tuesday's.
-        assert_eq!(wait("2026-12-21", at("2026-12-21T15:15:00Z")), DAY);
+        assert_eq!(wait("2026-12-21", at("2026-12-21T15:15:00Z"), 0), DAY);
         // Late, and then a holiday.
-        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z")), HOUR);
-        assert_eq!(wait(friday, at("2026-12-21T18:15:00Z")), 6 * HOUR);
+        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z"), 0), HOUR);
+        assert_eq!(wait(friday, at("2026-12-21T18:15:00Z"), 0), 6 * HOUR);
+        // Not every PC at 15:15: this one half an hour later.
+        let half = HOUR / 2;
+        assert_eq!(wait(friday, at("2026-12-21T14:15:00Z"), half), HOUR + half);
+        assert_eq!(wait(friday, at("2026-12-21T15:15:00Z"), half), half);
+        assert_eq!(wait(friday, at("2026-12-21T15:45:00Z"), half), HOUR);
     }
 
     struct Bank {
@@ -336,5 +373,46 @@ mod tests {
                 body: Body::None,
             })
         );
+    }
+
+    /// The recorded file, broken in one way, with the date of the answer.
+    struct Broken(&'static str, &'static str, &'static str);
+
+    impl Net for Broken {
+        fn send(&self, _: &Request) -> Option<Answer> {
+            Some(Answer {
+                status: 200,
+                headers: vec![("Date".into(), self.2.into())],
+                body: FILE.replace(self.0, self.1),
+            })
+        }
+    }
+
+    impl Clock for Broken {
+        fn now_ms(&self) -> i64 {
+            at("2026-12-24T12:00:00Z")
+        }
+        fn sleep_ms(&self, _: i64) {}
+    }
+
+    #[test]
+    fn broken_copies_give_no_rates_and_old_ones_their_age() {
+        const TODAY: &str = "Thu, 24 Dec 2026 12:00:00 GMT";
+        static DECIMALS: Broken = Broken("rate='", "rate='EUR ", TODAY);
+        static NAMES: Broken = Broken("currency=", "code=", TODAY);
+        static CUT: Broken = Broken("</gesmes:Envelope>", "", TODAY);
+        static STILL: Broken = Broken("", "", TODAY);
+        static LATER: Broken = Broken("", "", "Thu, 31 Dec 2026 15:00:00 GMT");
+        let of = |bank: &'static Broken| Ecb::new(bank, bank, "test").rates();
+        for bank in [&DECIMALS, &NAMES] {
+            let read = of(bank);
+            assert_eq!((read.value, read.health), (None, Health::Refused));
+        }
+        assert_eq!(of(&CUT).health, Health::Good, "every day of it is whole");
+        assert_eq!(of(&STILL).health, Health::Good, "Christmas is coming");
+        let old = of(&LATER);
+        assert_eq!(old.health, Health::Old);
+        assert_eq!(old.updated_ms, LATER.now_ms() - 13 * DAY);
+        assert!(old.value.is_some());
     }
 }

@@ -792,9 +792,12 @@ function Details({ item, iconOf, onChoose }: DetailsProps) {
   );
 }
 
+// The keyboard stays in the search box, so nothing here is ever focused:
+// a status is what a screen reader reads out without it, as the window
+// switcher's "No windows match" does (KD-297).
 function NoResults({ query }: { query: string }) {
   return (
-    <div className="search-none">
+    <div className="search-none" role="status">
       <span className="search-kind search-none-well" data-size={48}>
         <Icon name="search" size={24} />
       </span>

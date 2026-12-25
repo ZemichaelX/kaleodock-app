@@ -6,6 +6,7 @@
 //! file on this PC (`played.json`), so a restart doesn't empty the list.
 //! Without the widget the file is deleted.
 
+use kaleo_core::outside;
 use serde::{Deserialize, Serialize};
 
 use super::kept::{self, Content, Kept};
@@ -38,7 +39,11 @@ pub struct Heard {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
+    /// Cut as they come in (`kaleo_core::outside`), and here for a list from
+    /// before that.
+    #[serde(deserialize_with = "outside::read")]
     pub title: String,
+    #[serde(deserialize_with = "outside::read")]
     pub artist: String,
     pub app: String,
     /// A small copy of the cover, and the app's icon; `data:` URLs.

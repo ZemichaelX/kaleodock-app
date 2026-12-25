@@ -16,6 +16,7 @@ pub mod cover;
 pub mod cpu;
 pub mod desktop_layer;
 pub mod dpapi;
+pub mod drop_target;
 pub mod frameless;
 pub mod hang;
 pub mod hotkey;

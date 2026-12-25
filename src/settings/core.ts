@@ -69,6 +69,8 @@ export interface UpdateView {
   version: string | null;
   /** The last version that was tried and isn't there. */
   failed: { version: string; installed: boolean } | null;
+  /** Why it was refused, when that is known. */
+  refusal: { kind: "noRoom"; mb: number } | { kind: "held" } | null;
 }
 
 export interface SettingsCore {

@@ -34,7 +34,7 @@
     "externalBin": ["binaries/kaleo-watchdog"],
     "resources": { "wallpapers/": "wallpapers/" },
     "windows": {
-      "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
         "template": "./nsis/installer.nsi",

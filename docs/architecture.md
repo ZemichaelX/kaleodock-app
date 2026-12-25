@@ -327,12 +327,14 @@ GPU, utility, crash handler).
   shared by five processes counts five times. Reported, not held to the
   budget.
 
-The hour-long memory runs (`memory-soak` in CI) read all four every 5
+The hour-long memory runs (`memory-soak` in CI) read all four every 2
 minutes, idle and in use, and also with the dock in use (the pointer on it,
 the Control Center open) at minute 0, 10 and 60. They fail on any reading of
 the private working set (Task Manager's Memory) at or over 150 MB, if idle
-private bytes grow by more than 10 MB from minute 5 to minute 60, or if
-memory still rises over the last 20 minutes (decisions.md, memory budget).
+private bytes grow by more than 10 MB from minute 6 to minute 60, or if
+memory still rises over the last 40 minutes by more than 0.1 MB a minute
+(decisions.md, memory budget). Read more often, the dock is still used the
+same 108 times in the hour.
 
 ### Start-up and idle cost of what ships
 
@@ -1559,12 +1561,12 @@ its first page says so. The "Also remove my settings" checkbox there (or
 
 | | Uninstalled and installed again |
 |---|---|
-| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the calendar link | Kept, each in its file here |
+| Settings, widgets and their places, Scenes, pins, the shelf, alarms, Smart moments, the lists widgets keep, the app times (`usage.json`), the last songs (`played.json`) | Kept, each in its file here; the uninstaller names the last two |
 | What the user put into widgets (notes, cities, times, commands) | Kept: the web storage, `WebView2\EBWebView\Default\Local Storage`, a few KB. The rest of the profile goes |
 | The license key | Kept, and the start after a reinstall takes the PC's spot back |
 | Start with Windows | The entry in Windows goes. If it was on, the empty file `start-with-windows` says so, and the next start puts it back |
 | Downloaded wallpapers | Go. A picked one is downloaded again when its Scene is on, and the Scene's own shows until then. The desktop's own is the user's, in Pictures |
-| Accounts connected in widgets | Go, from Windows Credential Manager; the uninstaller says so |
+| Accounts connected in widgets, and the calendar's secret link (KD-296) | Go, from Windows Credential Manager and from `calendar.json`; the uninstaller says so. If another program holds that file it is emptied, or marked with `calendar.removed` as the app does it |
 
 What widgets hold has to be read by every later version. One entry of each
 kind, as written in December 2026, is in
@@ -1578,7 +1580,7 @@ change of it (`useHttpsScheme`) would empty every widget.
 | `settings.json` | Version 7 (v2 gained the `dock` section: size and "Keep windows clear of the dock"; v3 the `apps` section: pinned apps, and whether the taskbar's pins were copied in; v4 copies packaged pins in again; v5 the clock's `clockSeconds`; v6 the tray tiles' `trayOrder`; v7 `trayIcons`: which of other apps' tray icons show in the dock and which in Hidden icons, by program). Migrated on load, atomic write (temp file, flush, rename). What the file and this build don't share costs only itself, whatever the versions say (KD-077, KD-078; `crates/core/src/settings/known.rs`): a missing field has its default, an unknown field is kept in the file and not used, a value that can't be read has its default with a line in the log, and a pin or widget that can't be read stays in the file, not shown. Unknown fields are found by `deny_unknown_fields`, so every struct in the settings needs it; a new field needs only its default, and a version step only if an older file should get something else. Only a file that isn't JSON is damaged. It is kept as `settings.corrupt-<time>.json` and `settings.last-good.json` takes its place: the file as it was at the last start or clean Quit that read all of it (at a Quit after the last write, and never by a run that couldn't read it). Defaults are used if that is bad too (KD-079). Either way the user may have had widgets that aren't in what was loaded, so nothing widgets kept is deleted, at that start or later: `lostWidgets` in the file is the highest number they can have had, `WidgetsView::forget` is false while it is there, and new widgets are numbered above it (`LoadOutcome::unseen`). Such a run saves as ever: only `LoadOutcome::not_kept` says that one doesn't, for the toast (KD-090). A file another program holds is tried for three seconds at the start and a quarter of a second for a change. One that still can't be read at the start is left alone (KD-062): that run uses defaults and saves nothing. A toast says so once, and what widgets, alarms and pages kept of the user's isn't forgotten either (`WidgetsView::forget`). Alarms that were set ring in that run too, from `alarms.json`, which it leaves as it is. In a run on a newer version's file every kept alarm rings and stays kept, also one of a widget this version can't see (KD-063). `alarms.json` has the same rule for itself: a start tries it for three seconds and then writes nothing to it in that run. What couldn't be read is said in one toast, whichever files it was (`not_read.rs`); without `alarms.json` the Alarm widgets' own lists still ring, only the missed ones aren't known. A file from a newer version is never overwritten and never taken as damaged: a copy is kept as `settings.v<version>.json`, and every field this version knows is used, so the pins and widgets stay. What it can't read is left out as above. Each version step is checked against `crates/core/src/settings/v12.json` (KD-048), and the files of every branch against this build (`settings/store/tests.rs`). |
 | `taskbar-journal.json` | Atomic write; exists only while the taskbar is hidden |
 | `alarms.json` | The alarms to come and the ones missed. The same atomic write as the settings, flushed to the disk; no file when there are none. A damaged file (cut short, empty, zeros, a value this build doesn't know) keeps every alarm that can be read, is copied to `alarms.corrupt-<ms>.json` before anything is written over it, and says so in one toast; a file with more in it from a newer version is copied without one (KD-127, `src-tauri/src/local/ring/file.rs`) |
-| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
+| `widgets.json` | A copy of what widgets keep in the pages' storage (notes, to-dos, timers, cities, a repository, feeds, saved links), as that can't say when the disk is full. Each entry has its time; the dock's page puts the two together at each start and the newer one counts. Written 0.4 s after a change with the same atomic write; one that fails is tried again after 2 s, then ever longer up to 30 s, and the widget says "Not saved yet." until it is written. One another program holds is read later and merged, never written over unread; a damaged one is kept as a copy. The log gets the kind of error and how many entries, no keys and no text (KD-163, `src-tauri/src/local/saved.rs`) |
 | `logs\kaleo.log`, `logs\watchdog.log` | Rotating, 1 MB x 4 and 128 KB x 2. Local only. "Copy diagnostics" in the dock menu copies the last 200 lines, versions and settings, with the user's profile path masked |
 | `WebView2\` | The shared WebView2 profile, with what the user put into widgets in its web storage |
 
@@ -1692,9 +1694,23 @@ answers, each once, for a day and for 40 days.
   `--trial-over`. A start by hand after that begins a new one (KD-060). If the file is missing but the copy
   holds a key, the key is taken from the copy.
 
+**The end waits for a full-screen app** (`license::held::Hold`, KD-282). When
+the trial is over, or the 30-day check failed, the dock goes and the license
+window comes up, but not over a game, a film or a slide show:
+`cover::fullscreen_in_front` is asked every minute, for 4 hours at most.
+Nothing else delays the end, Do not disturb neither. While it waits, the
+license window says that the dock stays until then, not that it starts by
+itself (`STILL_ON` in `LicenseWindow.tsx`).
+
+**The days left are the hours left, rounded up** (KD-288): 7 at the start. In
+the last 24 hours the time stands in their place, "Ends today at 18:40". The
+reminder comes with 48 hours left and once more with 24.
+
 **Clock.** The trial and the token are judged by the latest time this PC has
 seen, so days that passed don't come back. A clock that is held back does
-stretch both; accepted for version 1 (KD-041).
+stretch both; accepted for version 1 (KD-041). A clock that was ahead for a
+moment can end the trial too early: once it is right again, "Your 7 days are
+up" says to write to us (`Held::ended_by_a_jump`).
 
 CI: the License path job runs the bench build against a stand-in for the site
 (`crates/core/examples/license_server.rs`, a test key) through 18 cases;

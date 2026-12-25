@@ -26,6 +26,11 @@ export function weekFacts(day: Day, rule: WeekRule) {
     left: weeks - week,
     /** Through the calendar year, by days: 339 of 365 is 93%. */
     done: Math.round((100 * dayOfYear(day)) / daysInYear(day.year)),
+    /**
+     * Around New Year the week can count in another year than the day does:
+     * what counts days then says its own year.
+     */
+    apart: year !== day.year,
   };
 }
 
@@ -74,6 +79,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
   const first = asDate(days[0] ?? day);
   const last = asDate(days[6] ?? day);
   const left = weeksLeft(facts.left);
+  const ofYear = `${left === null ? "The last week of" : `${left} in`} ${String(facts.year)}`;
 
   if (size === "S") {
     return (
@@ -85,7 +91,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
         <span className="kd-week-number kd-w-display-l">{facts.week}</span>
         <div className="kd-week-foot">
           <WeekBars week={facts.week} weeks={facts.weeks} />
-          <span className="kd-w-label">{left ? `${left} in ${String(facts.year)}` : `The last week of ${String(facts.year)}`}</span>
+          <span className="kd-w-label">{ofYear}</span>
         </div>
       </div>
     );
@@ -107,7 +113,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
               <span className="kd-w-title">{facts.year}</span>
               <span className="kd-chip kd-w-label">
                 <span className="kd-chip-dot" />
-                {`${String(facts.done)}% done`}
+                {`${facts.apart ? `${String(day.year)}, ` : ""}${String(facts.done)}% done`}
               </span>
             </div>
             <WeekBars week={facts.week} weeks={facts.weeks} />
@@ -148,8 +154,8 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
         </div>
       </div>
       <div className="kd-week-ends kd-w-label">
-        <span>{left ?? "The last week"}</span>
-        <span>{`Day ${String(dayOfYear(day))} of ${String(daysInYear(day.year))}`}</span>
+        <span>{facts.apart ? ofYear : (left ?? "The last week")}</span>
+        <span>{`Day ${String(dayOfYear(day))} of ${String(daysInYear(day.year))}${facts.apart ? ` in ${String(day.year)}` : ""}`}</span>
       </div>
     </div>
   );
