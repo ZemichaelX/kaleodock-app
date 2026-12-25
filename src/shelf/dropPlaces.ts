@@ -10,25 +10,33 @@ import type { PxRect } from "../ipc/core";
 // does not know of takes no file.
 //
 // The page says all its places at once: when one comes or goes, when the
-// window changes size, and when the core asks, which it does as a file
-// comes over the window, in case a place has moved since. Nothing is said
-// twice, and nothing runs while no place is on the page.
+// window changes size, when the core asks, which it does as a file comes
+// over the window, each time the core says the file has moved, and when
+// something on the page has finished sliding. A place can move while a
+// file is held: a dock that hides is asked as the file reaches the strip
+// at the screen's edge, where its glass still stands off the screen, and
+// then slides in with the file never leaving the window (KD-305); icons
+// can shift along the dock too. Nothing is said twice, so a file held
+// over a page that stands still says nothing, and nothing runs while no
+// place is on the page.
 
 /** What this asks of the core. */
 export interface DropPlacesCore {
   /** The core asks where the places are, as a dragged file comes over this window. */
   placesAsked?: (hear: () => void) => Promise<() => void>;
+  /** The core says a dragged file has moved over this window, where it does (the dock). */
+  fileMoved?: (hear: () => void) => Promise<() => void>;
   /** Every place on this page that takes a dropped file, in physical px; none is an empty list. */
   sayPlaces?: (places: PxRect[]) => void;
 }
 
 type Find = () => Element | null;
-type Told = Required<DropPlacesCore>;
+type Told = Required<Pick<DropPlacesCore, "placesAsked" | "sayPlaces">> & Pick<DropPlacesCore, "fileMoved">;
 
 const finders = new Set<Find>();
 let told: Told | null = null;
 let said = "[]";
-let stop: (() => void) | undefined;
+let stops: (() => void)[] = [];
 let listening = 0;
 
 /** An element's box as the core counts it: the window's physical pixels. */
@@ -57,15 +65,20 @@ function add(core: Told, find: Find): () => void {
   if (finders.size === 1) {
     told = core;
     const mine = ++listening;
-    void core
-      .placesAsked(say)
-      .then((unlisten) => {
-        // The last place may have gone, or come again, before this answered.
-        if (mine === listening && finders.size > 0) stop = unlisten;
-        else unlisten();
-      })
-      .catch(() => undefined);
+    const hears = [core.placesAsked(say), ...(core.fileMoved ? [core.fileMoved(say)] : [])];
+    for (const hear of hears) {
+      void hear
+        .then((unlisten) => {
+          // The last place may have gone, or come again, before this answered.
+          if (mine === listening && finders.size > 0) stops.push(unlisten);
+          else unlisten();
+        })
+        .catch(() => undefined);
+    }
     window.addEventListener("resize", say);
+    // A dock sliding in, icons making room: where it ends is where it is.
+    window.addEventListener("transitionend", say);
+    window.addEventListener("animationend", say);
   }
   say();
   return () => {
@@ -73,9 +86,11 @@ function add(core: Told, find: Find): () => void {
     say();
     if (finders.size === 0) {
       listening += 1;
-      stop?.();
-      stop = undefined;
+      for (const stop of stops) stop();
+      stops = [];
       window.removeEventListener("resize", say);
+      window.removeEventListener("transitionend", say);
+      window.removeEventListener("animationend", say);
       told = null;
     }
   };
@@ -91,9 +106,9 @@ export function useDropPlace(core: DropPlacesCore, find: Find): void {
   useEffect(() => {
     where.current = find;
   });
-  const { placesAsked, sayPlaces } = core;
+  const { placesAsked, sayPlaces, fileMoved } = core;
   useEffect(() => {
     if (!placesAsked || !sayPlaces) return undefined;
-    return add({ placesAsked, sayPlaces }, () => where.current());
-  }, [placesAsked, sayPlaces]);
+    return add(fileMoved ? { placesAsked, sayPlaces, fileMoved } : { placesAsked, sayPlaces }, () => where.current());
+  }, [placesAsked, sayPlaces, fileMoved]);
 }
