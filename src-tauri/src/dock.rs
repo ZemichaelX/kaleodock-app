@@ -1043,7 +1043,7 @@ impl DockController {
     /// Windows' word is asked on a thread of its own: it waits on Explorer,
     /// which at a start or a change of screens can be busy for seconds, and
     /// on the UI thread that held the dock's first frame (run 51752052594,
-    /// 1513 ms in `SHQueryUserNotificationState`). The answer comes back to
+    /// 1513 ms waiting for Windows' answer). The answer comes back to
     /// [`Self::fullscreen_answered`].
     fn fullscreen_ask(&self, why: &'static str) {
         let monitor = self.fullscreen_monitor();
