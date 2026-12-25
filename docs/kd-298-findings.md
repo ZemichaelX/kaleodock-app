@@ -1,54 +1,26 @@
 # KD-298: a file dragged over the dock (from the orchestrator, 25 Dec)
 
-For lane 4. Facts from the runs' logs, what follows from them, and where the
-sources are. Check them before you build on them.
+For lane 4. This replaces what stood here at 03:51.
 
-## 1. A drop target of our own on these windows is not called
+Your way works: run 51698611372, build e23329cc, drag-hold 52 of 52. With
+Kaleo's target also on the web view's own two windows Windows asks it, both
+kinds of file are heard, the File shelf's tile keeps a dropped file, and a
+hidden dock comes out on all four edges. I had expected Windows to refuse a
+target there. It is taken as the mend for the dock, and the page's way
+(ICoreWebView2File) isn't needed. Your own repair of the 0,0 slip is the one
+to keep, so nothing on this branch has to be merged.
 
-Run 51692858724, job 159804324958, build 3e0763d9:
+Still to show before it lands:
 
-- `drop target: ... WRY_WEBVIEW taken ours; Chrome_WidgetWin_0 taken ours`,
-  so both windows had Kaleo's target when the drag came.
-- The file rested on Notepad's icon, over the chain
-  Chrome_RenderWidgetHostHWND, Chrome_WidgetWin_1 (both the browser's process,
-  no target), Chrome_WidgetWin_0, WRY_WEBVIEW (ours).
-- The answer there was None. Kaleo's target answers Copy to files, and no
-  "drag hold:" line came. So it was not asked at all.
+1. It holds after the page process was recycled (the bench's recycle-now):
+   the web view's windows can be new ones then. One icon rest and one drop on
+   the File shelf's tile after a recycle.
+2. It holds after the dock was hidden and shown again, and after its web view
+   was built anew (the browser process ended and came back).
+3. The widgets' window gets the same: the File shelf on the desktop and
+   Pinned files each keep a dropped file.
 
-Another Tauri app found the same on a real Windows 11 PC (build 26200,
-WebView2 154.0.4258.48): a target put back on those windows "was never
-called" (github.com/Louis-CFM/coucou, pull 60). Its next try, pull 114, let
-the page take the drag, and there the page heard it.
-
-## 2. What to try instead: the page takes the drag
-
-- `disable_drag_drop_handler()` on the dock's window, and after that on the
-  widgets' window. The web view then has its own target on Chrome_WidgetWin_1.
-- The page listens to dragenter, dragover, dragleave and drop on the document
-  and cancels every dragover and drop, everywhere: a drop nobody cancels
-  opens the file in place of the page. "copy" over the File shelf's tile (and
-  the File shelf and Pinned files on the desktop), "none" elsewhere.
-- On a drop: `chrome.webview.postMessageWithAdditionalObjects` with the
-  dropped files. The core reads each path from `ICoreWebView2File` (`Path`),
-  through `ICoreWebView2WebMessageReceivedEventArgs2.AdditionalObjects`.
-  webview2-com 0.39.1 has both. The page never gets a path. wry listens to
-  the same event for its own calls, so ours has to be told apart.
-- Where the file is over the dock the page then knows by itself.
-- To find out first: does a folder come with a path; several files at once;
-  a file on a network drive.
-- Known trouble with drags that begin inside a page: WebView2Feedback 5141
-  and 5613. Nothing in our pages may be draggable.
-
-A small probe with these points alone comes before the rest is built.
-
-## 3. The hidden dock's edge was never tested
-
-`Test-HiddenDock([string]$Edge)` has `$edge = Get-EdgePoint $Edge`. PowerShell
-takes `$edge` and `$Edge` for one variable, a string here, so the point became
-text, `$edge.X` was empty, and the pointer and the file went to 0,0. The logs
-show it: "at the @{X=512; Y=767} edge of the hidden dock (0,0)" and "the plain
-pointer at ,:". So the desktop under the file, on all four edges, says nothing
-about the dock. This branch renames it to `$point`, nothing else.
-
-No window of our own at the edge is needed until a run with the right point
-shows that one is.
+And one small thing, KD-300 (S4): the dock answers Copy wherever the file is,
+so the pointer promises a copy over an app's icon, where a drop does nothing.
+Copy belongs over the File shelf's tile only, None elsewhere. The rest on an
+icon keeps working either way, since the target is asked all the same.
