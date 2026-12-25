@@ -20,14 +20,21 @@ function Get-TaskbarStatus([string]$Watchdog) {
     return $json | ConvertFrom-Json
 }
 
+# In one look: between two, the app may have renamed it.
 function Get-LogLength {
-    if (Test-Path $script:LogFile) { return (Get-Item $script:LogFile).Length } else { return 0 }
+    $log = [IO.FileInfo]$script:LogFile
+    if ($log.Exists) { return $log.Length } else { return 0 }
 }
 
-# The text of $Path from byte $Offset on (the log is shared with the app).
+# The text of $Path from byte $Offset on; nothing without the file. The log
+# is shared with the app, which starts a new one at 1 MB by renaming the
+# old. So the open shares deleting too: Windows refuses one that doesn't
+# while a rename is under way (run 51727127596: "being used by another
+# process", which ended the whole job), and a script that didn't share it
+# would keep the app from renaming.
 function Read-FileFrom([string]$Path, [long]$Offset) {
-    if (-not (Test-Path $Path)) { return '' }
-    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite')
+    try { $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete') }
+    catch [IO.FileNotFoundException], [IO.DirectoryNotFoundException] { return '' }
     try {
         [void]$stream.Seek([Math]::Min($Offset, $stream.Length), 'Begin')
         return (New-Object IO.StreamReader($stream)).ReadToEnd()
@@ -36,10 +43,10 @@ function Read-FileFrom([string]$Path, [long]$Offset) {
 
 # Log text written since byte $Offset. The app starts a new kaleo.log at
 # 1 MB and the old one becomes kaleo.1.log: when the log is now shorter
-# than $Offset, the text since is the old file's rest and all of the new.
+# than $Offset, or not there yet, the text since is the old file's rest and
+# all of the new.
 function Read-LogSince([long]$Offset) {
-    if (-not (Test-Path $script:LogFile)) { return '' }
-    if ((Get-Item $script:LogFile).Length -ge $Offset) { return Read-FileFrom $script:LogFile $Offset }
+    if ((Get-LogLength) -ge $Offset) { return Read-FileFrom $script:LogFile $Offset }
     $rotated = Join-Path (Split-Path $script:LogFile) 'kaleo.1.log'
     return (Read-FileFrom $rotated $Offset) + (Read-FileFrom $script:LogFile 0)
 }
