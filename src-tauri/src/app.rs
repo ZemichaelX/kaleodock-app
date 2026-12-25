@@ -799,6 +799,28 @@ fn build_and_run(
         })
         .setup(move |app| {
             startup::mark("tauri_setup");
+            // No WebView2 on the PC (taken off since the install): asked for
+            // a web view, Tauri would first show its own box, with no owner
+            // and maybe behind other windows, and wait for OK; the dock's
+            // start then hangs until the watchdog ends it, and the user
+            // reads only that Kaleo couldn't start (run 51767329297). So no
+            // web view is asked for: the taskbar stays, and the user is told
+            // what is missing and what to do, as when the dock can't be made.
+            if tauri::webview_version().is_err() {
+                error!("WebView2 isn't on this PC; no web view is asked for, and Kaleo ends");
+                let restored = lock(&setup_taskbar).restore();
+                info!(
+                    ?restored,
+                    "the taskbar restored before saying Kaleo couldn't start"
+                );
+                watchdog::settled();
+                starting::over();
+                say_it_could_not_start();
+                // Ends the way a quit does, as in `start_dock`: an error
+                // from here would be a panic in Tauri, not a plain end.
+                app.handle().exit(1);
+                return Ok(());
+            }
             #[cfg(windows)]
             log_raw_input();
             events.mount_events(app);
