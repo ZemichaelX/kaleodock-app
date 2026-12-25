@@ -180,6 +180,7 @@ $script:failures = [System.Collections.Generic.List[string]]::new()
 $script:notes = [System.Collections.Generic.List[string]]::new()
 $script:unjudged = [System.Collections.Generic.List[string]]::new()
 $script:hideWas = $null
+$script:islandDue = $false
 $script:caseFrom = 0
 $script:pointPrints = 0
 $script:shots = 0
@@ -504,23 +505,51 @@ function Test-Frame {
     Start-Sleep -Milliseconds 800
 }
 
-# Waits until the dock's log says Do not disturb was switched on (or off)
-# since $From, 60 s at most, and says how long it took. False if it never
-# does. The Island's moment in this check is that switch, so until then
-# nothing of the Island is due.
-function Wait-Switch([long]$From, [bool]$On) {
-    $word = if ($On) { 'on' } else { 'off' }
-    $done = "quiet: (Do Not Disturb|Kaleo-only quiet) switched[^`n]*\bon=$("$On".ToLower())"
+# Gives the dock up to 3 s to go under a full-screen window that has just
+# come, and the Island the same once its timer runs, since it is on screen
+# as the window comes. Not judged here: the watch that follows fails for
+# whichever is still there.
+function Wait-Under($Tile, [IntPtr]$Full) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
-        Wait-Until -TimeoutMs 60000 -What "Do not disturb switched $word" -Condition { (Read-LogSince $From) -match $done } | Out-Null
-        Note "  Do not disturb was switched $word $($clock.ElapsedMilliseconds) ms after it was asked for"
-        return $true
+        Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $Tile.X $Tile.Y) -eq $Full } | Out-Null
+    } catch { }
+    if (-not $script:islandDue) { return }
+    try {
+        Wait-Until -TimeoutMs ([Math]::Max(200, 3000 - [int]$clock.ElapsedMilliseconds)) -What 'the Island hidden under the full-screen window' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null
+        Note "  the Island was hidden $($clock.ElapsedMilliseconds) ms after the window came"
     } catch {
-        Note "  Do not disturb was not switched $word within 60 s of being asked for. The dock's log since:"
-        (Read-LogSince $From) -split "`n" | Where-Object { $_ -match 'quiet' } | Select-Object -Last 8 | ForEach-Object { Note "    $("$_".Trim())" }
-        return $false
+        Note "  the Island still shows $($clock.ElapsedMilliseconds) ms after the window came"
     }
+}
+
+# The Island's moment in this check: the test build starts the Island's
+# own timer (the call a Scene with a timer makes), which Windows has no
+# part in. It used to be a switch of Do Not Disturb, and on the test
+# machine Windows answers those in its own time: 0.1 s, 2.0 s, 14.0 s,
+# then a read of 121.6 s (run 51596017160), so this job was red in every
+# run for a reason that is not a full-screen window's. Do Not Disturb has
+# jobs of its own.
+#
+# Asked for once, while a full-screen window is there: the Island must
+# wait, as it must for any moment. The timer then runs for the rest of
+# the check (180 minutes), so from here on the Island has something to
+# show: it must be hidden while every later window is there and back
+# within a second after each. A second ask leaves a running timer alone.
+# True once the dock's log says the ask arrived.
+function Send-IslandMoment {
+    if ($script:islandDue) { return $true }
+    $from = Get-LogLength
+    Send-Cue 'KaleoBench.IslandTimer'
+    try {
+        Wait-Until -TimeoutMs 10000 -What "the Island's timer asked for" -Condition { (Read-LogSince $from) -match 'island: a Scene asks for its timer' } | Out-Null
+        $script:islandDue = $true
+        Note "  the Island's own timer was asked for: a moment of the Island is due from here on"
+    } catch {
+        Note "  the test build did not take the cue for the Island's timer within 10 s. The dock's log since:"
+        (Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'bench|island' } | Select-Object -Last 8 | ForEach-Object { Note "    $("$_".Trim())" }
+    }
+    return $script:islandDue
 }
 
 # One full-screen window from start to end. -With moments also sends a
@@ -530,7 +559,6 @@ function Wait-Switch([long]$From, [bool]$On) {
 function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('nothing', 'moments', 'whole')] [string]$With) {
     $Whole = $With -eq 'whole'
     $moments = $With -ne 'nothing'
-    $due = $false
     $what = "$Kind, dock on the $Edge edge$(if ($Kill) { ', killed' } else { ', closed' })"
     $tile = Get-TilePoints $Edge
     $from = Get-LogLength
@@ -539,9 +567,7 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
     if ($null -eq $full) { return }
     try {
         # Windows tells the dock, which goes under.
-        try {
-            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
-        } catch { }
+        Wait-Under $tile $full.Hwnd
         Watch-Full "$what" $tile @($full.Hwnd) 1500
         Note-Moment $from @($full.Hwnd)
         if ($moments) {
@@ -569,32 +595,16 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
             }
         }
         if ($moments) {
-            # An Island moment (Do not disturb goes on): it waits too, and
-            # shows once the window has gone. The moment is only due once
-            # Do not disturb has been switched, and Kaleo sends a switch
-            # only after Windows has answered the one before, which on a
-            # runner takes seconds. The window is not closed before the
-            # dock says the switch is done. Where it is not done within a
-            # minute the case fails: that is a fault of its own, which a
-            # person would see, and the Island after this window can't be
-            # judged at all.
-            $cue = Get-LogLength
-            Send-Cue 'KaleoBench.QuietAuto.On'
-            $due = Wait-Switch $cue $true
-            if ($due) { Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500 }
-            else { Fail "$what`: Do not disturb was not switched on within 60 s of being asked for, so no moment of the Island was due and the Island after this window is not judged" }
+            # An Island moment (its own timer starts): it waits too, and
+            # shows once the window has gone.
+            if (Send-IslandMoment) { Watch-Full "$what, an Island moment is due" $tile @($full.Hwnd) 2500 }
+            else { Fail "$what`: the Island's own timer was not asked for, so no moment of the Island was due and the Island after this window is not judged" }
         }
     } finally {
         $clock = Stop-Full $full $Kill
     }
-    Assert-Back $what $tile $clock ($moments -and $due)
-    if ($moments) {
-        $cue = Get-LogLength
-        Send-Cue 'KaleoBench.QuietAuto.Off'
-        # Off before the next case asks for on: switches don't queue up.
-        if (-not (Wait-Switch $cue $false)) { Fail "$what`: Do not disturb was not switched off within 60 s of being asked for" }
-        try { Wait-Until -TimeoutMs 15000 -What 'the Island hidden again' -Condition { -not (Test-Shown 'Kaleo Dock Island') } | Out-Null } catch { Note "  the Island still shows 15 s after Do not disturb went off" }
-    }
+    # Once its timer runs the Island is due back after every window.
+    Assert-Back $what $tile $clock $script:islandDue
     Start-Sleep -Milliseconds 800
 }
 
@@ -607,9 +617,7 @@ function Test-Shrink([string]$Edge) {
     $script:caseFrom = Get-LogLength
     $full = Start-Full 'borderless'
     try {
-        try {
-            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
-        } catch { }
+        Wait-Under $tile $full.Hwnd
         Watch-Full "$what" $tile @($full.Hwnd) 1500
         if (-not [KaleoCi.Full]::Shrink($full.Hwnd)) { Fail "$what`: the window could not be made smaller"; return }
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -651,9 +659,7 @@ function Test-InFront([string]$Edge) {
     $full = Start-Full 'borderless'
     $small = $null
     try {
-        try {
-            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
-        } catch { }
+        Wait-Under $tile $full.Hwnd
         Watch-Full "$what, before" $tile @($full.Hwnd) 1500
         $small = Start-Process notepad -PassThru
         Wait-Until -TimeoutMs 15000 -What 'the small window in front' -Condition {
@@ -686,9 +692,7 @@ function Test-Resolution([string]$Edge) {
     $full = Start-Full 'borderless'
     $changed = $false
     try {
-        try {
-            Wait-Until -TimeoutMs 3000 -What 'the dock under the full-screen window' -Condition { (Get-WindowAtPoint $tile.X $tile.Y) -eq $full.Hwnd } | Out-Null
-        } catch { }
+        Wait-Under $tile $full.Hwnd
         Watch-Full "$what, before" $tile @($full.Hwnd) 1000
         $said = Set-DisplayResolution $to.W $to.H
         if ($said -ne 0) { Skip-Case 'a change of resolution' "Windows refused $($to.W) x $($to.H) (DISP_CHANGE $said)."; return }
@@ -706,14 +710,15 @@ function Test-Resolution([string]$Edge) {
 
 $null = Install-Dock $Installer
 $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
-$scenario = 'renderer-limit,quiet-auto,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { '' })
+# The half with the fault put back gets no moment of the Island: its two
+# red lines are the dock's, and they are what proves the check sees it.
+$scenario = 'renderer-limit,toast-cue' + $(if ($Expect -eq 'caught') { ',fullscreen-ignored' } else { ',island-timer-cue' })
 $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
 Note "### Full screen ($Expect): the screen is $w x $h, the test build runs with $scenario"
 $run = Start-Dock $bench $scenario
 $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
 $edgeWas = Get-DockEdge
 try {
-    Wait-Until -TimeoutMs 120000 -What 'Windows saying how Do not disturb stands' -Condition { (Read-LogSince 0) -match 'quiet: ready' } | Out-Null
     if ($Expect -eq 'caught') {
         # The fault put back: one case is enough to see the check go red.
         Note '- borderless, on the bottom edge, with the dock taking no notice'
@@ -756,7 +761,6 @@ try {
 } catch {
     Fail "the full-screen check stopped: $_"
 } finally {
-    try { Send-Cue 'KaleoBench.QuietAuto.Off' } catch { }
     Get-Process pwsh -ErrorAction SilentlyContinue | Where-Object { $_.Id -ne $PID -and $_.MainWindowTitle -match '^Kaleo CI ' } | Stop-Process -Force -ErrorAction SilentlyContinue
     try { Set-DockEdge $edgeWas } catch { }
     if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
