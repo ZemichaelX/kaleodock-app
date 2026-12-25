@@ -5,8 +5,10 @@
 //! A process is ended only if it owns one of the app's windows and is not
 //! the dock, one of the dock's own programs (its web view, its watchdog)
 //! started under it, or a part of the Windows shell. An app the dock opened
-//! for the user is the dock's child too, and is ended like any other: on
-//! 25 Dec 2026 (run 51843048295) End task kept such an app 20 times of 20.
+//! for the user is the dock's child too, and is ended like any other.
+//! Windows reuses an ended process's number, so a parent counts only if it
+//! started before its child (KD-386: in run 51843048295 End task kept an
+//! app the test had started, 20 times of 20, most likely by such a number).
 
 /// Programs End task never ends: the shell, and the host of every Store
 /// app's frame (the app itself is the process inside the frame).
