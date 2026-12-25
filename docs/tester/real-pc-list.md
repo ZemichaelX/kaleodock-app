@@ -5,7 +5,7 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 **How it works**
 
 - Every line is **open, which means red**. It closes only when a real PC has shown it. A green CI job closes nothing here.
-- The launch waits until this list is empty. Only line 58 may stay open.
+- The launch waits until this list is empty. Line 58 may stay open, and lines 2 and 6 only if the owner says so.
 - **Runs it:** the orchestrator, on the owner's PC, unless "Place" says otherwise. **Mends it** says who gets it if it's wrong.
 - **Look with your eyes.** Black, grey, cut, crowded or hard to read is a finding, whatever it was meant to be. Take a picture.
 
@@ -111,7 +111,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 55 | Mic and Audio mixer: speak, unplug the headset, restart the sound service | The level moves, then the right device is there (KD-215 to 220, 224) | A | Owner's PC | Lane 2 |
 | 56 | Colour picker over another app and on the second screen | It copies the colour under the mouse | A | Owner's PC, second screen | Lane 2 |
 | 57 | Weather, Next event, GitHub and Netlify with a real account | They connect and show the right thing. Signed out, they say how to connect | B | Owner's PC, by the owner | Lane 3 |
-| 58 | A mobile network, on a laptop with a SIM | Its name and bars. Until this is seen, the widget says so when it knows nothing | A | After launch | Lead |
+| 58 | A mobile network, on a laptop with a SIM | The Control Center and the Network widget call it a mobile network, never Ethernet or a cable (**KD-352**) | A | After launch | Lead |
 | 59 | A film of numbers that change: Stopwatch, CPU, Now playing | The text beside them doesn't jump | A | Owner's PC | Lane 2 |
 
 ## 7. Settings
