@@ -356,7 +356,7 @@ function Wait-Front([IntPtr]$Hwnd, [int]$WithinMs) {
 # whether Windows refused to bring the window forward.
 function Write-HoldLog([long]$From) {
     $log = Read-LogSince $From
-    $lines = @($log -split "`n" | Where-Object { $_ -match 'drag hold:|did not bring the window to the front' })
+    $lines = @($log -split "`n" | Where-Object { $_ -match 'drag hold:|drop target:|did not bring the window to the front' })
     foreach ($line in $lines) { Write-Host "    log | $($line.Trim())" }
     $refused = @($lines | Where-Object { $_ -match 'did not bring the window to the front' }).Count
     Note "the dock's log has $refused 'Windows did not bring the window to the front' line(s) in this case"
@@ -393,9 +393,14 @@ try {
     $dock = Find-InstalledDock
     Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
     $env:KALEO_LOG = 'debug'
+    $started = Get-LogLength
     $run = Start-Dock $dock
     Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 2
+    # What the dock's own windows answered when Kaleo's drop target went on
+    # them (one line, again only when the answer changes).
+    $took = @((Read-LogSince $started) -split "`n" | Where-Object { $_ -match 'drop target:' })
+    if ($took.Count) { foreach ($line in $took) { Write-Host "    log | $($line.Trim())" } } else { Note "the dock's log has no 'drop target:' line since it started" }
     Set-NotepadWindows 1
     $button = Wait-AppButton '^Notepad, 1 window'
     if ($null -eq $button) { throw 'Notepad never showed in the dock' }
