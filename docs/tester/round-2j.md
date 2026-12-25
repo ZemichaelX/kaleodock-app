@@ -268,3 +268,43 @@ Read against what was asked, and run here on this commit: the 58 core tests of `
 - **KD-347, as asked.** Settings' bar, by the code. The picture will show it.
 - **The new Windows cases test the right things:** the taskbar button, Buy, a second start, Alt+Tab, a real paste each time, a half covered window, and the restart with and without another version. They cover the end of the trial and the trial itself, not a key that was turned off or released.
 - Nothing new found in it.
+
+## THE HERO CROPS AGAIN ([site #50](https://github.com/ZemichaelX/kaleodock-site/pull/50), 6ba112f)
+
+Built here with the email form, looked at before and after launch: Stream at 6 sizes from 1280x720 to 1599x900, Focus at 6 from 768x1024 to 1194x834, Night and Chill at 360, 390 and 430 wide.
+
+- **KD-340 PASSED.** The discs are found whole in the 1536 crop (before: not found) and stand clear of the text, the form, the chips, the widgets, the keys, the hint and the dock at all six sizes. Tightest at 1280x720: 12 px from the chips, 9 px above the dock.
+- **KD-341 PASSED.** No cut moon, no gold speck, no cut stone at 360, 390 and 430 wide. The horizon's glow and the sunbeams stay.
+- **Text on the new pictures:** the site's own contrast check through all Scene changes at 390x844, 360x780 and 1280x720, Light, before launch: 14966 measurements, 0 failing. Slower steps and a faster machine than in CI, whose own 40 contrast jobs were still queued.
+- **KD-342 PASSED** at the two sizes it was reported for, 1024x768 and 768x1024: nothing lies over the stones.
+
+| No. | Severity | What | Count |
+| --- | --- | --- | --- |
+| KD-354 | S4 | Stream's short crop: the left end of the discs looks cut out. The pane behind the front disc ends in a straight upright edge, and the half disc in front of it stops in a haze. The 1920 picture has the same pane, but there its light runs on into the background; the short crop's background is plain, so the edge shows. | every size from 1280 to 1599 wide |
+| KD-355 | S4 | Focus on an upright iPad: the stones are cut by the screen's right edge, 86 to 87% are in. New with this commit: before, they were whole, behind the form. The new check looks only at 768x1024 and asks for 90%. | 820x1180 and 834x1194; whole at 810x1080 and 768x1024 |
+| KD-356 | S3 | The upright Glass choice lies over the clock card and cuts its "Alarm 07:00" to "Alarm 07". Not from this pull request: the live site does it too. | every width tried from 1024 to 1279, and live at 1194; not at 1280 |
+
+## KD-357, FROM LANE 5
+
+**KD-357, open, no severity yet.** After a start, the dock's first look at the wallpaper hung for over 10 seconds, once, on the test machine (job 160133229281, read by lane 5). Until such a look ends, the dock keeps the ink of Windows' own light or dark setting, which can be hard to read on the wallpaper. The cause isn't proven. The orchestrator accepts that red as one slow look of the runner. It is line 73 of the real PC list, so a real PC decides. [#388](https://github.com/ZemichaelX/kaleodock-app/pull/388) writes down which half was slow.
+
+## PICTURES OF RUN 51793807572 (job 160133229568, `next` 935af6e0), POINTED OUT BY LANE 4
+
+- **KD-359, S3. The dock is dark in Light Windows after a start.** At 125% the dock is dark grey with light text over the light wallpaper, 1 to 2 seconds after its start, in 2 of 3 pictures (`125-light-tray-a-tiles`, `125-light-tray-d2-wired`). The third was taken two minutes after its start and is light. At 100% it is 0 of 11, and in two older runs 0 of 24. The text can be read. Does a real PC do this too? Line 73.
+- **KD-360, open, no severity yet. A widget's title reads through the Island.** `100-light-widgets-island-launched`: the Stopwatch widget's title stands across "Launched". The runner draws no blur, so a real PC decides. Line 74.
+
+## KD-353, THE MEND READ ([#387](https://github.com/ZemichaelX/kaleodock-app/pull/387), 1dc9f799)
+
+Read, and the 40 core tests of `cover` run here on this commit: all green. Not run on Windows, so KD-353 and KD-346 are **not passed**.
+
+- **As asked.** The look is kept beside the dock's controller, so it is freed also when the dock is busy, and the dock looks again as soon as it is free. The new core test covers all three states a look can be in.
+- **No Windows case, and none needed for launch.** The dock can't be made busy on cue. It now says so in its log.
+- **Left as it was:** the one question asked at a start can still be lost while the dock is busy. Nothing stays stuck then, but the dock wouldn't guard until the next notice.
+
+## KD-344 AND KD-345, THE MENDS READ ([#390](https://github.com/ZemichaelX/kaleodock-app/pull/390), 6a3760ad)
+
+Read only, nothing run. The design run is 51806930680. **Not passed.**
+
+- **KD-344, as asked:** it looks at what is behind it as every popup does, takes the tone and the guard, and turns solid with the others. The cases measure titles and help line at 4.5 over white and over black.
+- **KD-345, as asked:** Windows' own live pictures, as in the previews. A minimised window has its icon at 40 px. The cases check the colour in the boxes and that the pictures move with the filter.
+- **KD-358, S3. With many windows Kaleo's Alt+Tab is cut at the bottom.** Said in the pull request itself, and it was so before. There is no scrolling, so the last rows and the help line are off the card, and a window there can be chosen unseen. By calculation from the 13th window at 1920x1080 and 150%, and from the 17th at 125%.

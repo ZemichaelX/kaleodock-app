@@ -19,6 +19,8 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 
 A CI installer takes no license key and shows no update row, so A can't show those lines.
 
+**Tonight, 25 December, on the wave with #386, #385 and #383 (the orchestrator's choice):** 9, 10, 15, 17, 18's look, 22 to 28, 40, 41, 60, and 73 along the way.
+
 **Do these first, in this order:** 9, 10, 15, 17, 18, 19, 22, 23, 40, 41, 60, 72. They are the ones that can lose a buyer or their taskbar.
 
 **Do twice:** lines marked **LD** once with Windows in Light and once in Dark, each over a white window, a black window and the wallpaper.
@@ -88,6 +90,8 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
 | 39 | Alt+1 to Alt+7, then Alt+0 | Apps, widgets, colour and wallpaper change together. Alt+0 brings your own back. The dock and all text are easy to read on each wallpaper | A | Owner's PC | Lane 5 |
+| 73 | Sign in to Windows with Kaleo starting by itself. Look at the dock at once, then press Alt+1 and Alt+5 | The dock's text and icons are easy to read from the first moment and change with the wallpaper at once. In Light Windows the dock isn't dark for its first seconds, also at 125% (**KD-359**, **KD-357**: once on the test machine the first look at the wallpaper took over 10 s) | A | Owner's PC | Lane 5 |
+| 74 | Put a Stopwatch widget under the Island, then start an app | The Island's two lines are easy to read, and nothing of the widget reads through them (**KD-360**) | A | Owner's PC | Lane 4 |
 | 40 | A real game, borderless and then exclusive | Nothing of Kaleo over it, also after Alt+Tab out and back. The dock is back when it closes | A | Owner's PC | Lane 4 |
 | 41 | The same with NVIDIA's overlay, Discord's overlay or a recorder on: once before Kaleo starts, once after. Each time two games, one after the other | The same (**KD-346**: on the test machine dock and Island stay over the game). With the overlay on and nothing done for five minutes, Task Manager shows Kaleo under 1% | A | Owner's PC | Lane 4 |
 | 42 | A game with a launcher, and one that takes a minute to fill the screen | The dock goes when the game fills the screen, not before | A | Owner's PC | Lane 4 |
