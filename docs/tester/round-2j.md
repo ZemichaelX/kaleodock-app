@@ -594,3 +594,15 @@ Now at f02f7a67, check script only. Each of the three switches waits up to 2 min
 
 - **KD-377, [#409](https://github.com/ZemichaelX/kaleodock-app/pull/409) at 4a87229a, on #407:** the label "Let go to cancel" is solid in every glass style. Drawn here with the app's own styles over black, white and grey, in Clear, Prism and Frost, both tones, with and without a guard: 11.98 to 1 at worst. It differs from Figma 682:56984, which has it in Clear glass, and the docs say so. The check now carries the label from black to white and back and measures the ink where it ends. Not run on Windows, so not passed.
 - **KD-378, #407 at 5a5b20c0:** the last line counts the surfaces whose real blur wasn't judged, with the reason and lines 15, 28 and 77. It doesn't turn the job red. The gap itself closes only on a real PC.
+
+## THE NIGHT'S FULL RUN, TRIED BEFOREHAND, 25 DECEMBER, 22:55
+
+The orchestrator's plan (22:48): the second wave, the third wave's PRs and #405 to #409 land on `next` tonight, then one full run with memory, long memory and update. No re-run of the second wave's failed jobs.
+
+Put together here in that order: the third wave be772329 (it holds the second, 7a367518), then #405 2a6d65d4, #406 f02f7a67, #407 5a5b20c0, #408 dc7c82c9, #409 4a87229a.
+
+- No merge conflict in any of the five. The files come out as tree 1fbe09e5.
+- It compiles for Windows with its tests. 1235 core tests, 4064 page tests and the type check pass.
+- Not run on Windows, that is what the night is for.
+
+KD-379 waits until after launch, see [after-launch-list.md](after-launch-list.md).
