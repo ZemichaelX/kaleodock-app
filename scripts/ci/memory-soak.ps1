@@ -24,8 +24,9 @@
 #                  the menu, the memory level going Low and back, or a UI
 #                  Automation client reading the whole dock, with or without
 #                  letting go of what it read), to find which one makes
-#                  memory grow. Judged by the same limit, over its last
-#                  20 minutes: over it, the job is red (KD-321). How each
+#                  memory grow. Judged over its last 20 minutes by a
+#                  limit of its own ($ProbeLimits): over it, the job is
+#                  red (KD-321). How each
 #                  process grew stands beside it, in one step or over
 #                  several readings, as those are two different findings.
 #
@@ -92,7 +93,8 @@ param(
     [int]$EveryMinutes = 2,
     [int]$JudgeMinutes = 40,
     [double]$RoundsPerMinute = 0,
-    [double]$MaxSlopeMBPerMinute = 0.1,
+    # 0: this mode's own, see $ProbeLimits.
+    [double]$MaxSlopeMBPerMinute = 0,
     [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak'),
     [double]$BudgetMB = 150,
     [double]$MaxIdleCommitGrowthMB = 10,
@@ -107,6 +109,22 @@ $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\Win32.ps1"
 . "$PSScriptRoot\Memory.ps1"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+# The limit, MB a minute: 0.1 for an hour as the dock is used, under 2
+# rounds a minute. A probe does one action 16 to 40 times a minute, so what
+# WebView2 keeps of each adds up faster: menu, Control Center and previews
+# read 0.10 to 0.14, the UI Automation ones 1.7 (KD-321, the orchestrator's
+# ruling of 25 Dec 2026).
+$ProbeLimits = @{
+    'probe-menu' = 0.2
+    'probe-control-center' = 0.2
+    'probe-previews' = 0.2
+    'probe-uia' = 2.0
+    'probe-uia-collected' = 2.0
+}
+if (-not $MaxSlopeMBPerMinute) {
+    $MaxSlopeMBPerMinute = if ($ProbeLimits.ContainsKey($Mode)) { $ProbeLimits[$Mode] } else { 0.1 }
+}
 
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]

@@ -680,10 +680,11 @@ It is a climb, in the page process, and it doesn't come back when the menu
 closes. The pages hold nothing more: elements and callbacks are the same at
 minute 0 and 40, listeners from minute 15, the JavaScript heap moves between
 6 and 8 MB, and Task Manager's Memory stays flat (32 to 34 MB with the
-menu). Beside it the
-graphics process takes 1.0 MB more once, at a different minute in each run,
-and then stays. 100 menus a day are about half a megabyte, which the recycle
-below gives back. A probe over 0.1 MB a minute makes its job red.
+menu). Beside it the graphics process takes 1.0 MB more once, at a different
+minute in each run, and then stays. 100 menus a day are about half a
+megabyte, which the recycle below gives back. Over its limit a probe makes
+its job red: 0.2 MB a minute for these three, 2.0 for the UI Automation ones,
+0.1 for the rest.
 
 When it runs. All of these at once, and nothing polls:
 
