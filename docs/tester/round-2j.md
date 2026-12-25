@@ -341,3 +341,33 @@ Read, and the 45 core tests of `glass` run here on this commit: all green, among
 - **As asked.** The tone comes from the wallpaper along the whole dock, or from Windows' own light or dark setting where it can't be read. The tray and the widgets only make the glass thicker.
 - **The design case** looks for five seconds from the dock's first picture, at 100, 125 and 150%, and has a wallpaper on which the tray grows over a dark band. It says NOT JUDGED if the tray never reaches it.
 - **KD-357 isn't mended by it.**
+
+## THE WAVE OF GROUP 12: SMOKE IS RED (run [51807930879](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51807930879), e0f6b731)
+
+The build, the checks and both Taskbar safety jobs are green. Smoke, Apps in the dock and the Glitch watcher are red. All three were green in the last full run, [51793807572](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51793807572). The rest was still running when I read it.
+
+- **KD-365, S3. Settings can end up behind another window.** With Settings open, a choice of Settings, Widgets or Scenes in the dock's menu has to bring it forward. In 4 of 6 tries it wasn't in front at the library within 5 s: 1 of 3 in Smoke (160187519500), 3 of 3 in Apps in the dock (160187520000). In the last full run it was right 6 of 6 times. A real PC can do it too, by the code. Around it: click the Settings window, or choose again.
+  - By the code: the closing menu gives the keyboard back to the program that had it, on another thread, while Settings comes forward. That was so before. [#383](https://github.com/ZemichaelX/kaleodock-app/pull/383) (KD-337) now looks whether that program is in front and, if not, switches to it a second way, so it covers Settings. That this is what happened in these runs isn't proven: the log lines that would show it weren't printed.
+  - The mend is in draft [#396](https://github.com/ZemichaelX/kaleodock-app/pull/396) (948227d9), and [#397](https://github.com/ZemichaelX/kaleodock-app/pull/397) (dd368023) on top makes the second switch give way. Read, and the 15 core tests of the tracker are green here at dd368023. Not run on Windows, not passed.
+- **KD-366, S3, not proven. A dark strip on the old edge as the dock changes edge.** Glitch watcher (160187519849): in 1 of 11 changes, Bottom to Top, the job reports 48 px on the old edge and 70 px of dock on the new one in the same frame. The two pictures it kept don't show both at once: one has the strip and no dock at the top, the next has the dock and no strip. So it is either one frame of something dark on the old edge or a slip of the check. The strip has the dock's own colour (#16171C), without the shadow a resting dock has. Does a real PC do it too? Line 76.
+- **KD-367, S3, found by lane 5 in the code, not seen.** With Settings in front, closing the dock's menu or the Control Center with Esc gives the keyboard to the program behind, which then covers Settings. Mended in #397. Line 75.
+
+## SITE #51 ([#51](https://github.com/ZemichaelX/kaleodock-site/pull/51), d4f7aab)
+
+Built here and looked at in 80 views: 10 sizes from 768x1024 to 1512x803, before and after launch, the desktop, Focus, Stream and Chill.
+
+- **KD-356: PASSED.** In all 48 views from 1024 wide the Glass choice touches nothing, and "Alarm 07:00" is whole. The other four Scenes only by the Site Builder's own check. The live site keeps the fault until #51 is merged.
+- **KD-355: PASSED.** Focus's stones are whole at 820x1180 and 834x1194, and at the other sizes.
+- **The square crops for Stream and Chill: PASSED** for being whole, on screen and clear of texts, chips, widgets and dock. On landscape tablets the Scenes hint lies over part of Stream's discs and Focus's stones, and over Chill's stones where it still shows there.
+- **KD-354: STILL OPEN, S4, much better.** The upright edge is gone. A slice of the half lens is still there at the left end, inside the front disc's rim and cut straight. It shows at 1512x803 and 1280x720, and at the right end of the new square crop.
+
+New, all older than #51 but the second:
+
+- **KD-362, S4.** The hint "That's Scenes. Alt + 0 brings your desktop back" lies over the end of the Scenes keys, and "Alt + key" is gone: 65 px at 768x1024, 25 at 810x1080, 16 at 820x1180, 2 at 834x1194. The live site has it too, at the same four sizes.
+- **KD-364, S4.** Chill's stone in the square crop has a pale rim around it, like something cut out, plainest at its upper right. The larger crops don't have it.
+- **KD-363, S3. Four texts below 4.5:1 (3:1 for large ones) at tablet sizes, also once the Scene has settled.** CI doesn't run these sizes. #50's build has the first two rows as well; I didn't run the third there, the Site Builder did.
+  - 1194x834 before launch, Night: the Weather card's "64°", "New York" and "Partly cloudy". The lowest are 1.68, 2.52 and 4.49 during the switch from Chill. Three runs, the same each time. The Site Builder's list doesn't have this one.
+  - 1024x768 before launch, Code: the chip "Windows 10 and 11" (3.90) and the dock's "ENG" (4.43).
+  - 820x1180 after launch, Game: "14-day refund, no reason needed" (2.11).
+
+Not looked at: #51's CI (it is a draft), its preview on Vercel, Safari and a real tablet.
