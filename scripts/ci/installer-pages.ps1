@@ -430,6 +430,8 @@ function Test-UninstallerPages {
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
     Assert (@($controls | Where-Object { $_.Text -match 'widgets, settings and license key stay' }).Count -eq 1) 'the page says what stays'
+    Assert (@($controls | Where-Object { $_.Text -match 'app times and the last songs .* Tick the box below to remove them too' }).Count -eq 1) 'the page names the app times and the last songs, which stay too (KD-296)'
+    Assert (@($controls | Where-Object { $_.Text -match 'accounts and the calendar link you connected go' }).Count -eq 1) 'the page says that the accounts and the calendar link go (KD-296)'
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
     Assert-Crisp $hwnd ([KaleoCi.Pages]::GetDlgItem($hwnd, 1046)) 'header' 'uninstall confirm'
     Assert-PageColour $hwnd 'uninstall confirm'

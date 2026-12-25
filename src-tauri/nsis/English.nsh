@@ -30,5 +30,5 @@ LangString kaleoWebView2Slow ${LANG_ENGLISH} "WebView2 from Microsoft is still o
 LangString kaleoWebView2Failed ${LANG_ENGLISH} "WebView2 didn't install (code $KaleoWebView2Code)."
 LangString kaleoWebView2Retry ${LANG_ENGLISH} "${PRODUCTNAME} needs WebView2 from Microsoft. This PC doesn't have it, and it couldn't be downloaded (code $KaleoWebView2Code).$\n$\nCheck that you're online, then choose Retry. Your taskbar stays as it is."
 LangString kaleoWebView2Missing ${LANG_ENGLISH} "${PRODUCTNAME} isn't installed. Go online, then run this installer again."
-LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install. Tick the box below to remove them too. Accounts you connected in widgets are disconnected."
+LangString kaleoUninstallText ${LANG_ENGLISH} "Your widgets, settings and license key stay on this PC for the next time you install, with the app times and the last songs your widgets kept. Tick the box below to remove them too. The accounts and the calendar link you connected go either way."
 LangString deleteAppData ${LANG_ENGLISH} "Also remove my settings"
