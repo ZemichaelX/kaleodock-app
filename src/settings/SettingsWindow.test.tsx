@@ -57,7 +57,12 @@ const scenes: ScenesView = {
   unsaved: null,
 };
 
-const noUpdates: UpdateView = { phase: "off", version: null, failed: null };
+const noUpdates: UpdateView = {
+  phase: "off",
+  version: null,
+  failed: null,
+  refusal: null,
+};
 
 function fakeCore(
   view = saved,
@@ -643,6 +648,25 @@ describe("Settings > About", () => {
     expect(core.update.restart).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Restart to update" }));
     expect(core.update.restart).toHaveBeenCalledTimes(1);
+  });
+
+  it("says what is in the way of an update, and offers it again", async () => {
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "noRoom", mb: 120 },
+    });
+    expect(screen.getByText(/enough room .* It needs 120 MB more\./)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Restart to update" }),
+    ).toBeTruthy();
+    cleanup();
+    await withUpdate({
+      phase: "refused",
+      version: "0.2.0",
+      refusal: { kind: "held" },
+    });
+    expect(screen.getByText(/Another program is using/)).toBeTruthy();
   });
 
   it("says when a version didn't start, until a newer one is ready", async () => {

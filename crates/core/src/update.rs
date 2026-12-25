@@ -60,6 +60,13 @@ const READY: &str = "ready/update.json";
 const HELD: Duration = Duration::from_secs(10);
 /// The same for the notes nothing waits for.
 const A_MOMENT: Duration = Duration::from_millis(250);
+/// How long the installer has to say whether it can install. It tries files
+/// another program holds for 5 s.
+const ASKED: Duration = Duration::from_mins(1);
+/// What it ends with then: this and the missing MB, or 2 for a held file
+/// (nsis/replace.nsh).
+const EXIT_ROOM: i32 = 1_000_000;
+const EXIT_HELD: i32 = 2;
 /// Not `kaleo-dock.exe`: the installer ends every one of this account.
 const GUARD_EXE: &str = "kaleo-update-guard.exe";
 const DOCK_EXE: &str = "kaleo-dock.exe";
@@ -92,6 +99,12 @@ pub enum UpdateError {
     NothingReady,
     #[error("this copy wasn't installed, so it can't be updated")]
     NotInstalled,
+    #[error("{missing_mb} MB are missing on the disk")]
+    NoRoom { missing_mb: u32 },
+    #[error("another program holds one of the files")]
+    Held,
+    #[error("the installer doesn't say whether it can install (exit code {0:?})")]
+    Unanswered(Option<i32>),
     #[error(transparent)]
     Io(#[from] io::Error),
 }
@@ -391,11 +404,22 @@ impl Updates {
         }
         self.remove("previous");
         fs::create_dir_all(self.root().join("previous"))?;
-        for file in [DOCK_EXE, WATCHDOG_EXE] {
-            fs::copy(program.join(file), self.previous(file))?;
-        }
         let guard = self.root().join(GUARD_EXE);
-        fs::copy(exe, &guard)?;
+        let copies = [
+            (program.join(DOCK_EXE), self.previous(DOCK_EXE)),
+            (program.join(WATCHDOG_EXE), self.previous(WATCHDOG_EXE)),
+            (exe.to_owned(), guard.clone()),
+        ];
+        for (from, to) in &copies {
+            if let Err(err) = fs::copy(from, to) {
+                self.drop_copies();
+                return Err(if err.kind() == io::ErrorKind::StorageFull {
+                    self.no_room_for(copies.iter().map(|(from, _)| from.as_path()))
+                } else {
+                    err.into()
+                });
+            }
+        }
         // One from an earlier update would speak for this one.
         self.take(STARTED, HELD)?;
         self.write(
@@ -417,7 +441,55 @@ impl Updates {
         Ok(command)
     }
 
-    /// The hand-over didn't happen: the dock goes on as it is.
+    /// Asks the installer that is ready whether it could install now: room
+    /// on the disk, and every file free to be replaced. Changes nothing, and
+    /// the dock runs on. After [`Self::prepare`], whose copies need room too
+    /// and which has checked that the installer is ours.
+    pub fn can_install(&self) -> Result<(), UpdateError> {
+        let code = ends_with(
+            Command::new(self.installer()).args(["/S", "/CHECK"]),
+            ASKED,
+            A_MOMENT,
+        );
+        match code {
+            Some(0) => Ok(()),
+            Some(EXIT_HELD) => Err(UpdateError::Held),
+            Some(code) if code > EXIT_ROOM => Err(UpdateError::NoRoom {
+                missing_mb: (code - EXIT_ROOM).unsigned_abs(),
+            }),
+            code => Err(UpdateError::Unanswered(code)),
+        }
+    }
+
+    /// What is missing when not even `copies` have room.
+    fn no_room_for<'a>(&self, copies: impl Iterator<Item = &'a Path>) -> UpdateError {
+        let bytes: u64 = copies
+            .filter_map(|file| fs::metadata(file).ok())
+            .map(|file| file.len())
+            .sum();
+        let more = match self.can_install() {
+            Err(UpdateError::NoRoom { missing_mb }) => missing_mb,
+            _ => 0,
+        };
+        let missing_mb = u32::try_from(bytes.div_ceil(1024 * 1024)).unwrap_or(u32::MAX);
+        UpdateError::NoRoom {
+            missing_mb: missing_mb.saturating_add(more),
+        }
+    }
+
+    fn drop_copies(&self) {
+        self.remove("previous");
+        self.remove(GUARD_EXE);
+    }
+
+    /// The hand-over didn't happen: the dock goes on as it is, and what was
+    /// put in place for it doesn't stay on a disk that may be full.
+    pub fn give_up(&self) {
+        self.abandon();
+        self.drop_copies();
+    }
+
+    /// The hand-over's note goes: nothing is being installed.
     pub fn abandon(&self) {
         if let Err(err) = self.take(TRYING, A_MOMENT) {
             warn!(%err, "update: its note stays; the next start takes it away");
@@ -660,17 +732,23 @@ fn start(program: &Path, patience: Patience) -> io::Result<Child> {
 
 /// Runs a program to its end and says whether it succeeded in time.
 fn run(command: &mut Command, within: Duration, look: Duration) -> bool {
+    ends_with(command, within, look) == Some(0)
+}
+
+/// Runs a program to its end and gives its exit code; `None` if it didn't
+/// start or was ended because it took too long.
+fn ends_with(command: &mut Command, within: Duration, look: Duration) -> Option<i32> {
     let mut child = match quiet(command).spawn() {
         Ok(child) => child,
         Err(err) => {
             warn!(%err, ?command, "update: not started");
-            return false;
+            return None;
         }
     };
     let until = Instant::now() + within;
     while Instant::now() < until {
         match child.try_wait() {
-            Ok(Some(status)) => return status.success(),
+            Ok(Some(status)) => return status.code(),
             Ok(None) => std::thread::sleep(look),
             Err(err) => {
                 warn!(%err, "update: can't be waited for");
@@ -679,7 +757,7 @@ fn run(command: &mut Command, within: Duration, look: Duration) -> bool {
         }
     }
     end(&mut child);
-    false
+    None
 }
 
 fn end(child: &mut Child) {
@@ -730,7 +808,11 @@ fn roll_back(updates: &Updates, program: &Path, patience: Patience) {
         patience.look,
     );
     for file in [DOCK_EXE, WATCHDOG_EXE] {
-        put_back(&updates.previous(file), &program.join(file), patience);
+        // An installer that couldn't install has put its files back itself,
+        // and what kept it from replacing one would keep us from it too.
+        if !same(&updates.previous(file), &program.join(file)) {
+            put_back(&updates.previous(file), &program.join(file), patience);
+        }
     }
     for file in USER_FILES {
         let kept = updates.previous(file);
@@ -738,6 +820,10 @@ fn roll_back(updates: &Updates, program: &Path, patience: Patience) {
             put_back(&kept, &updates.data.join(file), patience);
         }
     }
+}
+
+fn same(one: &Path, other: &Path) -> bool {
+    fs::read(one).is_ok_and(|one| fs::read(other).is_ok_and(|other| one == other))
 }
 
 /// Copied beside and moved over, so the file there is always whole.
@@ -1304,6 +1390,59 @@ mod tests {
                 );
                 Ok(())
             }
+        }
+
+        /// KD-284: asked before the dock closes, and what it says.
+        #[test]
+        fn the_installer_says_what_is_in_the_way() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 0", "exit 0")?;
+            let answers = |code: &str| {
+                script(
+                    &pc.updates.installer(),
+                    &format!("[ \"$1 $2\" = \"/S /CHECK\" ] && exit {code}; exit 9"),
+                )
+                .map(|()| pc.updates.can_install())
+            };
+            assert!(matches!(answers("0")?, Ok(())));
+            assert!(matches!(answers("2")?, Err(UpdateError::Held)));
+            // An exit code has 8 bits here, so no more than that it isn't taken
+            // for a held file.
+            assert!(matches!(
+                answers("3")?,
+                Err(UpdateError::Unanswered(Some(3)))
+            ));
+            pc.updates.give_up();
+            assert!(!pc.updates.root().join(GUARD_EXE).exists());
+            assert!(!pc.updates.root().join("previous").exists());
+            assert!(!pc.updates.root().join(TRYING).exists());
+            assert_eq!(pc.updates.ready("0.1.0").as_deref(), Some("0.2.0"));
+            Ok(())
+        }
+
+        /// KD-283: the installer has put the old files back itself, and one
+        /// of them can't be written.
+        #[test]
+        fn a_file_that_is_as_it_was_is_not_put_back() -> Result<(), UpdateError> {
+            let pc = Pc::new("exit 0", "exit 0")?;
+            script(
+                &pc.updates.installer(),
+                &format!(
+                    "echo installer $1 $2 >> {}\nexit 2",
+                    pc.dir.path().join("log").display()
+                ),
+            )?;
+            // A folder in the way of the copy beside it: put back, it would
+            // be tried for as long as files are waited for.
+            let program = pc.dir.path().join("program");
+            for file in [DOCK_EXE, WATCHDOG_EXE] {
+                fs::create_dir(program.join(file).with_extension("back"))?;
+            }
+            let began = Instant::now();
+            assert_eq!(pc.guard(), Outcome::RolledBack);
+            assert!(began.elapsed() < QUICK.files);
+            pc.wait_for("old dock")?;
+            assert!(pc.log()?.ends_with("old dock\n"));
+            Ok(())
         }
 
         #[test]

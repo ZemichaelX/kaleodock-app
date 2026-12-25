@@ -149,6 +149,18 @@ OutFile "${OUTFILE}"
 ; update ends with an exit code that says so (the update then goes back).
 AllowSkipFiles off
 
+; What the installer puts in its folder: ACT is a macro, done for each of them.
+!macro KALEO_EACH ACT
+  !insertmacro ${ACT} "${MAINBINARYNAME}.exe"
+  {{#each binaries}}
+    !insertmacro ${ACT} "{{this}}"
+  {{/each}}
+  {{#each resources_dirs}}
+    !insertmacro ${ACT} "{{this}}"
+  {{/each}}
+  !insertmacro ${ACT} "uninstall.exe"
+!macroend
+
 ; We don't actually use this value as default install path,
 ; it's just for nsis to append the product name folder in the directory selector
 ; https://nsis.sourceforge.io/Reference/InstallDir
@@ -421,6 +433,7 @@ FunctionEnd
 !define MUI_WELCOMEPAGE_TEXT "$(kaleoWelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_PRE SkipIfPassive
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW KaleoWelcomeShow
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE KaleoWelcomeLeave
 !insertmacro MUI_PAGE_WELCOME
 
 ; Kaleo Dock: the next page is Installing, so the button reads Install
@@ -534,6 +547,32 @@ FunctionEnd
   !include "{{this}}"
 {{/each}}
 
+!include "${TAURIDIR}\nsis\replace.nsh"
+
+; Kaleo Dock: copies the files, in a second run of this installer that nobody
+; sees (`/S /COPY`). NSIS answers a write that fails with a box of its own and
+; stops where it is: here that ends the second run with an exit code, and the
+; first one puts the old files back.
+Function KaleoCopy
+  SetOutPath $INSTDIR
+
+  ; Copy main executable
+  File "${MAINBINARYSRCPATH}"
+
+  ; Copy resources
+  {{#each resources_dirs}}
+    CreateDirectory "$INSTDIR\\{{this}}"
+  {{/each}}
+  {{#each resources}}
+    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
+  {{/each}}
+
+  ; Copy external binaries
+  {{#each binaries}}
+    File /a "/oname={{this}}" "{{no-escape @key}}"
+  {{/each}}
+FunctionEnd
+
 Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   ${IfNot} ${Errors}
@@ -593,6 +632,33 @@ Function .onInit
   !if "${ALLOWDOWNGRADES}" == "false"
     !error "allowDowngrades false needs the reinstall page this template removed"
   !endif
+
+  ; Kaleo Dock: the two runs nobody sees. They end here.
+  ${If} ${Silent}
+    ${GetOptions} $CMDLINE "/COPY" $KaleoPart
+    ${IfNot} ${Errors}
+      ; Any other end than Quit is a failure too.
+      SetErrorLevel 2
+      Call KaleoCopy
+      SetErrorLevel 0
+      Quit
+    ${EndIf}
+    ; An update asks before the dock closes whether it can be installed:
+    ; crates/core/src/update.rs has what the exit codes say.
+    ${GetOptions} $CMDLINE "/CHECK" $KaleoPart
+    ${IfNot} ${Errors}
+      Call KaleoCheck
+      ${If} $KaleoMissing > 0
+        IntOp $KaleoMissing $KaleoMissing + ${KALEO_EXIT_ROOM}
+        SetErrorLevel $KaleoMissing
+      ${ElseIf} $KaleoHeld != ""
+        SetErrorLevel 2
+      ${Else}
+        SetErrorLevel 0
+      ${EndIf}
+      Quit
+    ${EndIf}
+  ${EndIf}
 FunctionEnd
 
 ; Sections run in the order they are declared,
@@ -608,37 +674,33 @@ Var InstalledDirCount
 Section Install
   SetOutPath $INSTDIR
 
+  ; Kaleo Dock: first whether it can be done, while a dock that runs still
+  ; runs. By hand the Welcome page has asked already.
+  Call KaleoCheck
+  ${If} $KaleoMissing > 0
+  ${OrIf} $KaleoHeld != ""
+    Call KaleoGiveUp
+  ${EndIf}
+  nsis_tauri_utils::FindProcessCurrentUser "${MAINBINARYNAME}.exe"
+  Pop $KaleoRan
+
   !ifmacrodef NSIS_HOOK_PREINSTALL
     !insertmacro NSIS_HOOK_PREINSTALL
   !endif
 
+  ; Kaleo Dock: with nobody there to answer, a dock that can't be closed is an
+  ; end with an exit code. The macro below would leave the window standing.
+  ${If} $KaleoDockLeft <> 0
+    ${If} $PassiveMode = 1
+    ${OrIf} ${Silent}
+      Call KaleoGiveUp
+    ${EndIf}
+  ${EndIf}
   !insertmacro CheckIfAppIsRunning "$INSTDIR\${MAINBINARYNAME}.exe" "${PRODUCTNAME}"
 
-  ; Copy main executable
-  File "${MAINBINARYSRCPATH}"
-
-  ; Copy resources
-  {{#each resources_dirs}}
-    CreateDirectory "$INSTDIR\\{{this}}"
-  {{/each}}
-  {{#each resources}}
-    File /a "/oname={{this.[1]}}" "{{no-escape @key}}"
-  {{/each}}
-
-  ; Copy external binaries
-  {{#each binaries}}
-    File /a "/oname={{this}}" "{{no-escape @key}}"
-  {{/each}}
-
-  ; Kaleo Dock: said to be installed only with its programs there. A virus
-  ; scanner can take one away the moment it is written.
-  ${IfNot} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
-  ${OrIfNot} ${FileExists} "$INSTDIR\kaleo-watchdog.exe"
-    ${If} $PassiveMode <> 1
-      MessageBox MB_OK|MB_ICONSTOP "$(kaleoProgramGone)" /SD IDOK
-    ${EndIf}
-    Abort "$(kaleoProgramGone)"
-  ${EndIf}
+  ; Kaleo Dock: the old files step aside, the new ones come, and if one can't,
+  ; the old ones step back.
+  Call KaleoReplace
 
   ; Create file associations
   {{#each file_associations as |association| ~}}
@@ -656,7 +718,13 @@ Section Install
   {{/each}}
 
   ; Create uninstaller
+  ClearErrors
   WriteUninstaller "$INSTDIR\uninstall.exe"
+  ${If} ${Errors}
+    Call KaleoGiveUp
+  ${EndIf}
+  ; Kaleo Dock: the new version is whole, the old one can go
+  !insertmacro KALEO_EACH KALEO_FORGET
 
   ; Save $INSTDIR in registry for future installations
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" $INSTDIR

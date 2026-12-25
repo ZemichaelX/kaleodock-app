@@ -15,6 +15,13 @@
 #      new version comes up, and as the guard starts, briefly and for long.
 #   4. An update that crashes is undone: this version is back with the
 #      settings as they were, About says so, and it isn't offered again.
+#   5. A program file that another program holds: the installer says so
+#      before anything closes, and an update that meets it only then shows no
+#      box and has the version before back within a minute (KD-283).
+#   6. On a disk that is too small, over an older version: exit code 2, the
+#      dock runs on. On one that fills up while files are copied: the older
+#      version is back and its dock runs again (KD-284).
+# A case that can't be judged says NOT JUDGED, and the last lines count them.
 param(
     # The older build's installer and this one's, each signed (.sig).
     [Parameter(Mandatory)] [string]$Older,
@@ -32,6 +39,8 @@ $script:failures = 0
 function Assert([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
 }
+$script:unjudged = @()
+function Skip-Case([string]$Name, [string]$Why) { Write-Host "  NOT JUDGED $Name`: $Why"; $script:unjudged += $Name }
 function Get-VersionOf([string]$Installer) {
     if ((Split-Path $Installer -Leaf) -notmatch '_(\d+\.\d+\.\d+)_') { throw "no version in $Installer" }
     return $Matches[1]
@@ -202,6 +211,59 @@ function Assert-OneDock($Guard, [string]$When) {
     Assert (-not (Test-Path (Join-Path $updateDir 'failed.json'))) "$When`: the version isn't marked as one that didn't start"
 }
 
+# Runs an installer without a word and gives its exit code. It never waits
+# for longer than 4 minutes: one that shows a box would stand there for good.
+function Invoke-Installer([string]$Installer, [string]$Arguments, [scriptblock]$Meanwhile = $null) {
+    $process = Start-Process -FilePath $Installer -ArgumentList $Arguments -PassThru
+    # Opened now, or the exit code is lost.
+    $null = $process.Handle
+    if ($Meanwhile) { & $Meanwhile $process }
+    if (-not $process.WaitForExit(240000)) { $process.Kill($true); return 'still there after 4 minutes' }
+    return $process.ExitCode
+}
+
+# --- a small disk (KD-284) ----------------------------------------------------
+$diskFile = Join-Path $folder 'small.vhdx'
+$diskLetter = 'K'
+function Invoke-DiskPart([string[]]$Lines) {
+    $script = Join-Path $folder 'diskpart.txt'
+    Set-Content -Path $script -Value $Lines -Encoding ascii
+    $said = diskpart /s $script
+    if ($LASTEXITCODE -ne 0) { throw "diskpart: $($said -join ' ')" }
+}
+function New-SmallDisk([int]$Mb) {
+    Invoke-DiskPart @("create vdisk file=`"$diskFile`" maximum=$Mb type=expandable", 'attach vdisk', 'create partition primary', 'format fs=ntfs quick label=small', "assign letter=$diskLetter")
+    Wait-Until -What 'the small disk' -Condition { Test-Path "${diskLetter}:\" } | Out-Null
+}
+function Remove-SmallDisk {
+    if (-not (Test-Path $diskFile)) { return }
+    try { Invoke-DiskPart @("select vdisk file=`"$diskFile`"", 'detach vdisk') } catch { Write-Host "clean-up: $($_.Exception.Message)" }
+    Remove-Item $diskFile -Force -ErrorAction SilentlyContinue
+}
+function Get-FolderMb([string]$Path) { [int][Math]::Ceiling((Get-ChildItem $Path -Recurse -File | Measure-Object Length -Sum).Sum / 1MB) }
+
+# The older version on a new small disk with $FreeMb left beside it and its
+# dock on screen. Returns the program and the log's length before that.
+function Start-OnSmallDisk([int]$FreeMb) {
+    # What NTFS keeps for itself, too.
+    New-SmallDisk ($script:olderMb + $FreeMb + 20)
+    $code = Invoke-Installer $Older "/S /D=${diskLetter}:\Kaleo"
+    if ($code -ne 0) { throw "the older version doesn't install on the small disk (exit code $code)" }
+    $program = "${diskLetter}:\Kaleo\kaleo-dock.exe"
+    # The newer version's can't be read by an older one.
+    Remove-Item $settingsFile -Force -ErrorAction SilentlyContinue
+    [void](Invoke-WarmUpIfSkipped $program)
+    [void](Start-Dock $program)
+    return $program
+}
+function Assert-OlderIsWhole([string]$Program, $Was, [string]$When) {
+    $now = Get-Fingerprints (Split-Path $Program)
+    Assert (($now -join "`n") -eq ($Was -join "`n")) "$When`: every file of the older version is as it was"
+}
+function Get-Fingerprints([string]$Path) {
+    @(Get-ChildItem $Path -Recurse -File | Where-Object Name -ne 'install.log' | Sort-Object FullName | ForEach-Object { "$($_.FullName) $((Get-FileHash $_.FullName).Hash)" })
+}
+
 $dockAt = Join-Path $script:DataDir 'update-test-dock.txt'
 $began = Get-LogLength
 try {
@@ -233,6 +295,7 @@ try {
     $null = Install-Dock $Older
     $script:dock = Find-InstalledDock
     Assert ((Get-InstalledVersion) -like "$oldVersion*") "installed: $(Get-InstalledVersion)"
+    $script:olderMb = Get-FolderMb (Split-Path $script:dock)
     [void](Invoke-WarmUpIfSkipped $script:dock)
     Publish-Update $Newer
     $since = Get-LogLength
@@ -302,6 +365,34 @@ try {
         Assert-OneDock $guard 'held for good'
     } finally { $guard.Hold.Dispose() }
     Assert ((Get-InstalledVersion) -like "$newVersion*") "installed: $(Get-InstalledVersion)"
+
+    # KD-283: held as a virus scanner may hold it, readable for everyone.
+    Write-Host '== Another program holds a program file'
+    $watchdog = Join-Path (Split-Path $script:dock) 'kaleo-watchdog.exe'
+    $dock = @(Get-Docks)[0].Id
+    $hold = [IO.File]::Open($watchdog, 'Open', 'Read', 'Read')
+    try {
+        $code = Invoke-Installer $Newer '/S /CHECK'
+        Assert ($code -eq 2) "asked first, the installer says that it can't install (exit code $code)"
+        Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $dock) 'the dock runs on'
+        $was = Read-Settings
+        $guard = Start-Guard
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        try { Wait-Until -TimeoutMs 150000 -What 'the version before' -Condition { (Read-LogSince $guard.Since) -match 'dock_visible_ms=' } | Out-Null } catch { }
+        $seconds = [int]$clock.Elapsed.TotalSeconds
+        $log = Read-LogSince $guard.Since
+        Assert ($log -match 'update: the installer ended installed=false') 'the update ended by itself, without a box'
+        Assert ($log -match 'dock_visible_ms=' -and $seconds -le 60) "the version before is back within a minute (after $seconds s)"
+        [void](Wait-Guard $guard 'with a program file held')
+        Assert ((Get-Docks).Count -eq 1) "one dock runs (was: $((Get-Docks).Count))"
+        Assert (@(Get-Process -Name 'setup' -ErrorAction SilentlyContinue).Count -eq 0) 'nothing of the installer is left'
+        Assert (@(Get-ChildItem (Split-Path $script:dock) -Filter '*.old').Count -eq 0) 'no old file is left aside'
+        Assert-Kept $was 'after a held program file'
+    } finally { $hold.Dispose() }
+    $code = Invoke-Installer $Newer '/S /CHECK'
+    Assert ($code -eq 0) "let go, the installer could install (exit code $code)"
+    # It only failed because of this script.
+    Remove-Item (Join-Path $updateDir 'failed.json') -Force -ErrorAction SilentlyContinue
     $update = $guard
 
     Write-Host "== An update that doesn't start"
@@ -341,6 +432,49 @@ try {
     Invoke-SettingsButton 'Check now'
     Wait-Until -TimeoutMs 60000 -What 'the look after it' -Condition { (Read-LogSince $since) -match "update: this one didn't start before; left alone|update: downloaded" } | Out-Null
     Assert ((Read-LogSince $since) -match 'left alone') "$badVersion isn't offered again"
+
+    # Last: from here on this account's Kaleo is the one on the small disk.
+    Write-Host '== Over an older version on a disk without room'
+    $newerMb = Get-FolderMb (Split-Path $script:dock)
+    Stop-LeftDocks
+    Wait-Until -What 'the docks gone' -Condition { (Get-Docks).Count -eq 0 } | Out-Null
+    $program = Start-OnSmallDisk 20
+    $was = Get-Fingerprints (Split-Path $program)
+    $dock = @(Get-Docks)[0].Id
+    $code = Invoke-Installer $Newer '/S /CHECK'
+    Assert ($code -gt 1000000 -and $code -lt 1000000 + $newerMb + 60) "asked first, the installer says how many MB are missing (exit code $code, the new version has $newerMb MB)"
+    $code = Invoke-Installer $Newer '/S'
+    Assert ($code -eq 2) "it ends with exit code 2 (was: $code)"
+    Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $dock) 'the dock was never closed'
+    Assert-OlderIsWhole $program $was 'without room'
+    Stop-LeftDocks
+    Wait-Until -What 'the docks gone' -Condition { (Get-Docks).Count -eq 0 } | Out-Null
+    Remove-SmallDisk
+
+    Write-Host '== The disk fills up while the files are copied'
+    $program = Start-OnSmallDisk ($newerMb + 90)
+    $was = Get-Fingerprints (Split-Path $program)
+    $since = Get-LogLength
+    $script:filled = $false
+    $code = Invoke-Installer $Newer '/S' {
+        param($Process)
+        # The old files step aside right before the new ones are copied.
+        while (-not $Process.HasExited -and -not (Test-Path "$program.old")) { Start-Sleep -Milliseconds 5 }
+        if ($Process.HasExited) { return }
+        $file = [IO.File]::Create("${diskLetter}:\filler")
+        try {
+            $file.SetLength([IO.DriveInfo]::new("$diskLetter").AvailableFreeSpace - 1MB)
+            $script:filled = $true
+        } catch { Write-Host "  the disk couldn't be filled: $($_.Exception.Message)" } finally { $file.Dispose() }
+    }
+    if (-not $script:filled -or $code -eq 0) {
+        Skip-Case 'the disk fills up while the files are copied' "it was filled too late (filled: $($script:filled), exit code $code)"
+    } else {
+        Assert ($code -eq 2) "it ends with exit code 2 (was: $code)"
+        Assert-OlderIsWhole $program $was 'after a copy that broke off'
+        try { Wait-Until -TimeoutMs 60000 -What 'its dock' -Condition { (Read-LogSince $since) -match 'dock_visible_ms=' } | Out-Null } catch { }
+        Assert ((Read-LogSince $since) -match 'dock_visible_ms=' -and (Get-Docks).Count -eq 1) "its dock runs again (running: $((Get-Docks).Count))"
+    }
 } catch {
     Assert $false $_.Exception.Message
 } finally {
@@ -349,8 +483,10 @@ try {
     if (Test-Path $settingsFile) { Copy-Item $settingsFile $OutDir }
     Stop-LeftDocks
     Stop-Server
+    Remove-SmallDisk
     Remove-Item $dockAt -ErrorAction SilentlyContinue
 }
 try { Wait-Until -What 'the taskbar after the last Quit' -Condition { Test-TaskbarVisible } | Out-Null } catch { }
 Assert (Test-TaskbarVisible) 'the taskbar is back after Quit'
+if ($script:unjudged) { Write-Host "$($script:unjudged.Count) case(s) NOT JUDGED: $($script:unjudged -join '; ')" }
 if ($script:failures) { throw "$($script:failures) check(s) failed" }
