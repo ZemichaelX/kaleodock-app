@@ -201,9 +201,32 @@ function Measure-InUseMemory([string]$Exe, [string]$Label, [int]$PartsAt = 0) {
         Start-Sleep -Seconds 45
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
         $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
-        $tile = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any) |
-            Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
-        if ($null -eq $tile) { throw "$Label`: the dock has no network tile to open the Control Center from" }
+        # The script's first look through UI Automation can come back before
+        # the page's parts are in it (KD-374, run 51821602055): look again
+        # for up to 10 s, and say how long it took and what was seen.
+        $took = [Diagnostics.Stopwatch]::StartNew()
+        $tile = $null; $looks = 0; $seen = @()
+        while ($null -eq $tile -and $took.ElapsedMilliseconds -lt 10000) {
+            if ($looks) { Start-Sleep -Milliseconds 500 }
+            $looks++
+            $all = @([Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any))
+            $seen = @($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
+            $tile = $all | Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
+        }
+        if ($looks -gt 1 -or $took.ElapsedMilliseconds -gt 1000) {
+            Write-Host "  ${Label}: the network tile took $looks look(s), $($took.ElapsedMilliseconds) ms; found: $($null -ne $tile)"
+        }
+        if ($null -eq $tile) {
+            $r = Get-WindowRect $hwnd
+            $picture = Join-Path $env:RUNNER_TEMP 'no-network-tile.png'
+            if ($r.Right -gt $r.Left -and $r.Bottom -gt $r.Top) {
+                $bitmap = Get-ScreenBitmap $r.Left $r.Top ($r.Right - $r.Left) ($r.Bottom - $r.Top)
+                try { $bitmap.Save($picture) } finally { $bitmap.Dispose() }
+            }
+            Write-Host "  ${Label}: the dock window $hwnd at $($r.Left),$($r.Top)-$($r.Right),$($r.Bottom), visible $([KaleoCi.Native]::IsWindowVisible($hwnd)); its layers: $(Get-WindowLayers $hwnd)"
+            Write-Host "  ${Label}: what the last look named ($($seen.Count)): $($seen -join ' | ')"
+            throw "$Label`: the dock has no network tile to open the Control Center from (picture: no-network-tile.png)"
+        }
         $r = $tile.Current.BoundingRectangle
         $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
         Move-Pointer $x $y
