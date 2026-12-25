@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
 import { Icon } from "../design/Icon";
 import { Guard, Later } from "../fault/Guard";
@@ -444,8 +445,13 @@ function useTimer(
   const ticking = (state.running !== null || (held && state.last !== null)) && shown;
   useEffect(() => {
     if (!ticking || fixedNow !== undefined) return undefined;
+    // Now, then each second: the time it kept while nothing ticked is
+    // old. The core has the page read it before a show (`useLook`); this
+    // is for a show that did not wait for the page.
+    const first = window.setTimeout(read, 0);
     const timer = window.setInterval(read, 1000);
     return () => {
+      window.clearTimeout(first);
       window.clearInterval(timer);
     };
   }, [ticking, fixedNow, read]);
@@ -498,12 +504,25 @@ function useSecond(on: boolean, fixedNow: number | undefined): number {
  * scale changed).
  */
 /**
+ * How long the page waits for a frame before it says a look is drawn. A
+ * window that is hidden may be given no frame at all, and the show waits
+ * for this word.
+ */
+const FRAME_WAIT_MS = 60;
+
+/**
  * The look the core picked from what is behind the Island. Each one is
  * drawn (the attributes are on the root and a frame has passed) before the
  * core hears of it, because a show waits for that: the Island never shows
  * in one tone and turns to another.
+ *
+ * The core tells the look before every show, also the one the page has:
+ * while the window is hidden nothing on it moves, so what it last drew is
+ * as old as the hide. `fresh` reads the time again, in the same draw as
+ * the look, and the show then waits for that draw too (KD-335: a timer
+ * came back reading 19:03 where 16:30 was left, then jumped).
  */
-function useLook(core: IslandCore): GlassLook | null {
+function useLook(core: IslandCore, fresh: RefObject<() => void>): GlassLook | null {
   const [look, setLook] = useState<GlassLook | null>(null);
   const { onLook, lookDrawn } = core;
   useEffect(() => {
@@ -511,7 +530,9 @@ function useLook(core: IslandCore): GlassLook | null {
     let live = true;
     let stop: (() => void) | null = null;
     void onLook((next) => {
-      if (live) setLook(next);
+      if (!live) return;
+      fresh.current();
+      setLook(next);
     }).then((unlisten) => {
       if (live) stop = unlisten;
       else unlisten();
@@ -520,15 +541,22 @@ function useLook(core: IslandCore): GlassLook | null {
       live = false;
       stop?.();
     };
-  }, [onLook]);
+  }, [onLook, fresh]);
   useEffect(() => {
     if (!look || !lookDrawn) return;
-    // After the frame that carries it.
-    const frame = requestAnimationFrame(() => {
+    let said = false;
+    const say = () => {
+      if (said) return;
+      said = true;
       void lookDrawn().catch(() => undefined);
-    });
+    };
+    // After the frame that carries it, or after a moment where no frame
+    // comes: what is drawn is on the page by then either way.
+    const frame = requestAnimationFrame(say);
+    const late = window.setTimeout(say, FRAME_WAIT_MS);
     return () => {
       cancelAnimationFrame(frame);
+      window.clearTimeout(late);
     };
   }, [look, lookDrawn]);
   return look;
@@ -854,7 +882,9 @@ export function Island({
   fixedMusic?: NowPlayingView | null | undefined;
 }) {
   const { shown, told } = useShown(core);
-  const look = useLook(core);
+  // What reads the time again before a show (see `useLook`).
+  const fresh = useRef<() => void>(() => undefined);
+  const look = useLook(core, fresh);
   const { controls } = core;
   const [intent, setIntent] = useState<Intent>("idle");
   const open = expanded(intent);
@@ -869,6 +899,10 @@ export function Island({
   const [hold, setHold] = useState<Kind | null>(null);
   const music = useMusic(core.nowPlaying, fixedMusic);
   const timer = useTimer(controls?.timers, shown, hold === "timer", fixedNow, core.sessionEnded);
+  const readAgain = timer.read;
+  useEffect(() => {
+    fresh.current = readAgain;
+  }, [readAgain]);
   useSceneTimer(core, controls?.timers);
   const sources = useSources(core);
   const next = useNextEvent(core.agenda, fixedNow);
