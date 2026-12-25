@@ -601,6 +601,7 @@ Record 'Both killed, then the trial is over: the next start restores the taskbar
 Record 'A panic restores the taskbar' {
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
     $run = Start-Dock $bench 'panic'
+    & "$PSScriptRoot/crash-report.ps1" -Expect -ProcessId $run.Process.Id -Why 'A panic restores the taskbar'
     Wait-Until -TimeoutMs 20000 -What 'panic exit' -Condition { $run.Process.HasExited } | Out-Null
     Assert-Restored
     Assert ((Get-Content $script:LogFile -Raw) -match 'panic; taskbar restored') 'panic hook should log its restore'
