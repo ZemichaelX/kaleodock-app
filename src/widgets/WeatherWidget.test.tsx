@@ -402,7 +402,7 @@ describe("an answer with something missing", () => {
 
   it("dates an old forecast, and shows no hour of a later day as now", async () => {
     const made = { health: "old", updatedMs: now - 73 * HOUR } as const;
-    expect(await large({}, made)).toContain("3 d old");
+    expect(await large({}, made)).toContain("3d old");
     expect(await large({}, made, now + 72 * HOUR)).toContain("MET Norway sent old data. Trying again soon.");
     expect(await large({}, {}, now - 5 * HOUR)).not.toContain("18°");
   });
