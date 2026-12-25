@@ -55,6 +55,7 @@ fn run(work: &Work<Ask>, changed: &Wake, service: &Wake, tell: &impl Fn(Answer, 
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
     use std::sync::mpsc::channel;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -66,7 +67,11 @@ mod tests {
     fn a_stopped_service_isnt_tried_again() {
         let service = ServiceWatch::new("WlanSvc", Arc::new(|| {}));
         if !worth_waiting_for(&service) {
-            println!("NOT JUDGED a_stopped_service_isnt_tried_again: Wi-Fi's service runs here");
+            // Straight to stderr: a test's own output isn't shown when it passes.
+            let _ = writeln!(
+                std::io::stderr(),
+                "NOT JUDGED a_stopped_service_isnt_tried_again: Wi-Fi's service runs here"
+            );
             return;
         }
         let (tell, news) = channel();
