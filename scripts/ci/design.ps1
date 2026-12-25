@@ -83,6 +83,32 @@ $script:failures = 0
 function Assert([bool]$Condition, [string]$What) {
     if ($Condition) { Write-Host "  ok   $What" } else { Write-Host "  FAIL $What"; $script:failures++ }
 }
+# A case with nothing to judge: never an ok. The last lines count them.
+$script:notJudged = [System.Collections.Generic.List[string]]::new()
+function Write-NotJudged([string]$What) {
+    Write-Host "  NOT JUDGED: $What"
+    $script:notJudged.Add($What)
+}
+
+# Keep awake's power request, as Windows lists it.
+function Test-AwakeRequest { ((powercfg /requests) -join "`n") -match 'Keep awake is on' }
+
+# The request ends with the dock, however it ends. $WasOn: Windows listed it
+# just before the dock was quit. In job 160004081235 Keep awake had never
+# been turned on, and "the request ends" said ok all the same. One that stays
+# is red; how long it stays, and which processes are still there, says why.
+function Assert-AwakeRequestEnds([bool]$WasOn) {
+    if (-not $WasOn) { Write-NotJudged "$script:prefix the power request ends with the dock: there was none before Quit"; return }
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $stays = Test-AwakeRequest
+    Assert (-not $stays) "$script:prefix the power request ends with the dock"
+    if (-not $stays) { return }
+    $left = @(Get-Process -Name 'kaleo-*', 'WerFault*' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) $($_.Id)" })
+    Write-Host "    still running: $(if ($left.Count) { $left -join ', ' } else { 'no process of Kaleo Dock, no WerFault' })"
+    while ($clock.Elapsed.TotalSeconds -lt 30 -and (Test-AwakeRequest)) { Start-Sleep -Milliseconds 250 }
+    $gone = -not (Test-AwakeRequest)
+    Write-Host "    the request $(if ($gone) { 'was gone' } else { 'was still there' }) $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s after the dock had ended"
+}
 
 $Uia = [Windows.Automation.AutomationElement]
 $Tree = [Windows.Automation.TreeScope]
@@ -2478,7 +2504,7 @@ $Do
                                 } | Out-Null
                                 & $shoot '-off'
                                 if ($down) {
-                                    Write-Host "  NOT JUDGED: $script:prefix Notifications with access on. $down"
+                                    Write-NotJudged "$script:prefix Notifications with access on. $down"
                                 } else {
                                     & $access 'Allow'
                                     Assert ((& $windows "Post 'Weekly review' 'Reminder for Sunday 10:00'; Post 'Daniel Okoye' 'Are we still on for tonight?'") -eq 2) "$script:prefix Windows holds the two test notifications"
@@ -2670,13 +2696,10 @@ $Do
                         } catch {
                             Assert $false "$script:prefix $($set.Shot): clean-up: $($_.Exception.Message)"
                         } finally {
+                            $awakeWas = $set.Shot -eq 'f-keep-awake' -and (Test-AwakeRequest)
                             Stop-Dock $exe $run.Process
                         }
-                        if ($set.Shot -eq 'f-keep-awake') {
-                            # The request ends with the dock, however it ends.
-                            $requests = (powercfg /requests) -join "`n"
-                            Assert ($requests -notmatch 'Keep awake is on') "$script:prefix the power request ends with the dock"
-                        }
+                        if ($set.Shot -eq 'f-keep-awake') { Assert-AwakeRequestEnds $awakeWas }
                     }
                 }
             }
@@ -4075,4 +4098,6 @@ try {
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
+if ($script:notJudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) NOT JUDGED" }
+Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) judged nothing$(if ($script:notJudged.Count) { ": $($script:notJudged -join '; ')" })"
 if ($script:failures -gt 0) { throw "$script:failures check(s) failed" }
