@@ -625,6 +625,114 @@ Record 'A time brings its Scene and takes it away' {
     Stop-Dock $script:Dock $run.Process
 }
 
+# A game: a program of its own with the whole screen, and as Windows lists
+# the games it has seen for its Game Bar.
+$GameExe = Join-Path $env:LOCALAPPDATA 'KaleoCiGame\kaleo-ci-game.exe'
+$GameKey = 'HKCU:\System\GameConfigStore\Children\kaleo-ci-game'
+function New-Game {
+    New-Item -ItemType Directory -Force -Path (Split-Path $GameExe) | Out-Null
+    & (Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe') /nologo /target:winexe "/out:$GameExe" /r:System.Windows.Forms.dll /r:System.Drawing.dll (Join-Path $PSScriptRoot 'FullGame.cs') | Out-Host
+    Assert (Test-Path $GameExe) 'the game for this test was not built'
+    New-Item -Path $GameKey -Force | Out-Null
+    Set-ItemProperty -Path $GameKey -Name 'MatchedExeFullPath' -Value $GameExe
+}
+function Start-Game {
+    $game = Start-Process $GameExe -PassThru
+    $null = $game.Handle
+    try { Wait-Until -TimeoutMs 30000 -What 'the game in front' -Condition { Test-FullWindowInFront $game } | Out-Null } catch { Stop-FullWindow $game; throw }
+    return $game
+}
+function Start-WithGames {
+    $settings = Read-Settings
+    $settings.scenes = [pscustomobject]@{ on = $null; keys = $true; games = $true; scenes = @{} }
+    Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    Move-Pointer 5 5
+    return Start-SceneDock
+}
+function Wait-ToastWords([string[]]$Words) {
+    Wait-Until -TimeoutMs 30000 -What 'the toast' -Condition { (Get-Toast) -ne [IntPtr]::Zero } | Out-Null
+    $script:names = @()
+    try {
+        Wait-Until -TimeoutMs 5000 -What 'its words' -Condition {
+            $script:names = @(Get-ToastNames | ForEach-Object { $_.Current.Name })
+            -not ($Words | Where-Object { $_ -notin $script:names })
+        } | Out-Null
+    } catch { throw "the toast should say $($Words -join ' / '), it says $($script:names -join ' / ')" }
+}
+
+Record 'The first Scene a game brings says why, once the game leaves the screen, and goes back (KD-292)' {
+    New-Game
+    $run = Start-WithGames
+    $at = Get-LogLength
+    $game = Start-Game
+    try {
+        Wait-Scene 'game' 15000 'Game with the game'
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        while ($clock.ElapsedMilliseconds -lt 8000) {
+            Assert (Test-FullWindowInFront $game) 'the game lost the screen: nothing was judged'
+            Assert ((Get-Toast) -eq [IntPtr]::Zero) 'no toast should show over the game'
+            Start-Sleep -Milliseconds 200
+        }
+        Assert ($null -eq (Read-Settings).scenes.gameHint) 'it should not count as said before it is'
+        # What Alt+Tab does to it.
+        [KaleoCi.Native]::ShowWindow([KaleoCi.Native]::GetForegroundWindow(), 6) | Out-Null
+        Wait-ToastWords 'Game turned on by itself', 'It does that with a full-screen game. Alt+0 goes back to your desktop.', 'Go back', 'Not for games'
+        Save-Screen 'first-by-itself'
+        Send-ToastClick 'Go back'
+        Wait-Scene $null 10000 'the Desktop, by Go back'
+        $now = Read-Settings
+        Assert ($now.scenes.games -eq $true) 'Go back should leave the switch for games on'
+        Assert ($now.scenes.gameHint -eq $true) 'that it was said should be saved'
+        # Still running, and left by hand: it stays left.
+        Start-Sleep -Seconds 4
+        Assert ($null -eq (Read-Settings).scenes.on) 'Game should stay off after Go back'
+    } finally { Stop-FullWindow $game }
+    # The second time it comes and says nothing.
+    Move-Pointer 5 5
+    Start-Sleep -Seconds 4
+    $game = Start-Game
+    try { Wait-Scene 'game' 90000 'Game with the game again' } finally { Stop-FullWindow $game }
+    Wait-Scene $null 15000 'the Desktop after it'
+    Start-Sleep -Seconds 6
+    Assert ((Get-ToastsSince $at) -eq 1) "one toast in all, there were $(Get-ToastsSince $at)"
+    Stop-Dock $script:Dock $run.Process
+}
+
+Record 'Said only after the game is closed, it turns Game off for games (KD-292)' {
+    $run = Start-WithGames
+    $game = Start-Game
+    try { Wait-Scene 'game' 15000 'Game with the game' } finally { Stop-FullWindow $game }
+    Wait-ToastWords 'Game was on while you played', 'It turns on by itself with a full-screen game.', 'Not for games'
+    Assert ($script:names -notcontains 'Go back') 'there is nothing to go back from'
+    Assert ($null -eq (Read-Settings).scenes.on) 'the Desktop should be back with the game closed'
+    Send-ToastClick 'Not for games'
+    Wait-Until -TimeoutMs 10000 -What 'the switch for games off' -Condition { $now = Read-Settings; $null -ne $now -and $now.scenes.games -eq $false } | Out-Null
+    Move-Pointer 5 5
+    $game = Start-Game
+    try {
+        Start-Sleep -Seconds 6
+        Assert (Test-FullWindowInFront $game) 'the game lost the screen: nothing was judged'
+        Assert ($null -eq (Read-Settings).scenes.on) 'a game should turn nothing on any more'
+    } finally { Stop-FullWindow $game }
+    Stop-Dock $script:Dock $run.Process
+}
+Remove-Item -Path $GameKey -Recurse -Force -ErrorAction SilentlyContinue
+
+Record 'The first Scene an app brings says why, and Not by itself takes its app away (KD-292)' {
+    Set-When 'code' $app
+    Move-Pointer 5 5
+    $run = Start-SceneDock
+    $opened = Start-Process $chosen -PassThru
+    try {
+        Wait-Scene 'code' 15000 'Code with its app'
+        Wait-ToastWords 'Code turned on by itself', 'The app you chose for it is open. Alt+0 goes back to your desktop.', 'Go back', 'Not by itself'
+        Send-ToastClick 'Not by itself'
+        Wait-Until -TimeoutMs 10000 -What 'the Desktop, and Code without its app' -Condition { $now = Read-Settings; $null -ne $now -and $null -eq $now.scenes.on -and $null -eq $now.scenes.scenes.code.when } | Out-Null
+        Assert ($null -eq (Read-Settings).scenes.gameHint) 'games are not told of with it'
+    } finally { Stop-Process -Id $opened.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Dock $script:Dock $run.Process
+}
+
 [KaleoCi.Quiet]::Set($userProfile)
 $results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) {

@@ -396,6 +396,13 @@ impl Auto {
             .map(|(at, _)| at)
     }
 
+    /// What kind of reason wins now.
+    #[must_use]
+    pub fn kind(&self, now: Instant) -> Option<Kind> {
+        let best = self.best(now).and_then(|at| self.held.get(at));
+        best.map(|one| one.cause.kind())
+    }
+
     /// The switch to make with `on` on and `back` to go back to.
     #[must_use]
     pub fn next(&self, on: Option<SceneId>, back: Option<Back>, now: Instant) -> Option<Move> {

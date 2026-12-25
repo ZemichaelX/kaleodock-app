@@ -10,11 +10,12 @@
 //! ([`SceneQuiet`]).
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::Thread;
 use std::time::{Duration, Instant};
 
 use kaleo_core::apps::PinnedApp;
 use kaleo_core::notifications::{Action, Part, Source};
-use kaleo_core::scenes::auto::{Auto, Move, Playing, Reason, When};
+use kaleo_core::scenes::auto::{Auto, Kind, Move, Playing, Reason, When};
 use kaleo_core::scenes::{QuietAsk, QuietNews, SceneId, SceneQuiet, ScenesSettings};
 use kaleo_core::settings::{Settings, WriteError};
 use kaleo_core::widgets::PlacedWidget;
@@ -23,7 +24,7 @@ use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{info, warn};
 
-use super::{ScenesChanged, ScenesView};
+use super::{ScenesChanged, ScenesView, SelfHint};
 use crate::ipc::QuietView;
 
 #[derive(Default)]
@@ -43,15 +44,55 @@ pub(super) struct Now {
     unsaved: Option<&'static str>,
     /// A full-screen app is in front: the keys are its own meanwhile.
     pub fullscreen: bool,
-    /// The first Scene by key has come and its toast hasn't
+    /// The first Scene by key, or by itself, has come and its toast hasn't
     /// ([`take_hint`]).
-    hint: bool,
+    hint: Option<Hint>,
+    /// The one that waits until no app has the whole screen
+    /// ([`say_why`]).
+    waits_to_say: Option<Thread>,
+}
+
+/// Which first Scene is told of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hint {
+    Key,
+    Itself(SceneId, Kind),
+}
+
+impl Now {
+    /// Whether the switch to what is on in `saved` is a first one that the
+    /// user is told of.
+    fn first(&self, who: Who, saved: &ScenesSettings) -> Option<Hint> {
+        if saved.key_hint && !self.scenes.key_hint {
+            return Some(Hint::Key);
+        }
+        // One that goes back by itself has nothing to go back to.
+        let (Who::Kaleo, Some(scene), Some(_)) = (who, saved.on, saved.back) else {
+            return None;
+        };
+        let why = self.auto.kind(Instant::now())?;
+        let told = *saved.clone().self_told(why);
+        (!told && self.waits_to_say.is_none()).then_some(Hint::Itself(scene, why))
+    }
 }
 
 /// What the first Scene by key says, and what its two buttons send back.
 const HINT: &str = "Alt+0 goes back to your desktop.";
 const GO_BACK: &str = "scene-back";
 const KEYS_OFF: &str = "scene-keys-off";
+/// The same for the first one by itself.
+const GO_BEFORE: &str = "scene-before";
+const NOT_FOR_GAMES: &str = "scene-not-for-games";
+/// And its mode ([`SceneId::mode`]).
+const NOT_BY_ITSELF: &str = "scene-not-by-itself-";
+
+/// How often [`say_why`] looks, beside the dock's word that a full-screen
+/// app has gone, which can come late or not at all (KD-211).
+const LOOK_AT_THE_SCREEN: Duration = Duration::from_secs(5);
+/// A game may leave the screen for a moment while it starts, and one that
+/// closed takes its Scene with it a moment later (`auto::GONE`): what is said
+/// is what is true after both.
+const SCREEN_IS_FREE: Duration = Duration::from_secs(4);
 
 /// Listing the Start menu takes milliseconds. After this long the shell
 /// hangs, and the next switch may ask it again.
@@ -136,28 +177,110 @@ fn switched(to: Option<SceneId>, why: &'static str, by_key: bool) {
     });
 }
 
-/// Whether the toast of the first Scene by key is still to come, once. The
-/// wallpaper's thread asks, when it knows whether its own question goes
-/// with it: never two toasts for one switch.
-pub fn take_hint() -> bool {
-    with(|now| std::mem::take(&mut now.hint))
+/// Whether the toast of the first Scene by key, or by itself, is still to
+/// come, once. The wallpaper's thread asks, when it knows whether its own
+/// question goes with it: never two toasts for one switch.
+pub fn take_hint() -> Option<Hint> {
+    with(|now| now.hint.take())
 }
 
 /// That toast: how to go back, and `more`, a question that is due at the
 /// same moment, in the same toast.
-pub fn say_hint(more: Option<Part>) {
-    let buttons = [("Go back", GO_BACK), ("Turn these keys off", KEYS_OFF)]
-        .map(|(label, id)| Action {
-            label: label.to_owned(),
-            id: id.to_owned(),
-        })
-        .into();
+pub fn say_hint(hint: Hint, more: Option<Part>) {
+    match hint {
+        Hint::Key => {
+            let buttons = vec![
+                button("Go back", GO_BACK.to_owned()),
+                button("Turn these keys off", KEYS_OFF.to_owned()),
+            ];
+            put(HINT, "", buttons, more);
+        }
+        Hint::Itself(scene, why) => say_why(scene, why, more),
+    }
+}
+
+fn button(label: &str, id: String) -> Action {
+    Action {
+        label: label.to_owned(),
+        id,
+    }
+}
+
+fn put(title: &str, text: &str, buttons: Vec<Action>, more: Option<Part>) {
     match more {
         Some(more) => {
-            crate::notifications::ask_both(Source::Trial, HINT, "", buttons, more);
+            crate::notifications::ask_both(Source::Trial, title, text, buttons, more);
         }
-        None => crate::notifications::ask(Source::Trial, HINT, "", buttons),
+        None => crate::notifications::ask(Source::Trial, title, text, buttons),
     }
+}
+
+/// Says why `scene` turned on by itself once no app has the whole screen: a
+/// game brings it, and what the person then finds with Alt+Tab is another
+/// desktop. On a thread of its own, asleep in between. That it was said is
+/// saved with the toast, so a PC switched off during the game is told next
+/// time.
+fn say_why(scene: SceneId, why: Kind, more: Option<Part>) {
+    let spawned = std::thread::Builder::new()
+        .name("scene why".into())
+        .spawn(move || {
+            with(|now| now.waits_to_say = Some(std::thread::current()));
+            loop {
+                if !kaleo_core::win::cover::fullscreen_in_front() {
+                    std::thread::sleep(SCREEN_IS_FREE);
+                    if !kaleo_core::win::cover::fullscreen_in_front() {
+                        break;
+                    }
+                }
+                std::thread::park_timeout(LOOK_AT_THE_SCREEN);
+            }
+            let (still_on, alt_0) = with(|now| {
+                now.waits_to_say = None;
+                let scenes = &now.scenes;
+                let back = scenes.back.filter(|_| scenes.on == Some(scene));
+                (
+                    back.is_some(),
+                    back.is_some_and(|back| back.to.is_none())
+                        && scenes.keys
+                        && !now.taken.contains(&0),
+                )
+            });
+            if crate::exiting() {
+                return;
+            }
+            let Some(hint) = SelfHint::new(scene, why, still_on, alt_0) else {
+                if let Some(more) = more {
+                    crate::notifications::ask(more.source, &more.title, &more.body, more.actions);
+                }
+                return;
+            };
+            info!(?why, still_on, "scenes: the first by itself; says why");
+            let mut buttons = Vec::new();
+            if hint.go_back {
+                buttons.push(button("Go back", GO_BEFORE.to_owned()));
+            }
+            buttons.push(button(
+                hint.not_again,
+                if why == Kind::Game {
+                    NOT_FOR_GAMES.to_owned()
+                } else {
+                    format!("{NOT_BY_ITSELF}{}", scene.mode())
+                },
+            ));
+            put(&hint.title, hint.text, buttons, more);
+            save("scene: told why", move |settings| {
+                *settings.scenes.self_told(why) = true;
+            });
+        });
+    if let Err(err) = spawned {
+        warn!(%err, "scenes: nobody says why it turned on");
+    }
+}
+
+/// Leaves a Scene that turned on by itself for what was on before it.
+fn go_before(why: &'static str) {
+    let back = with(|now| now.scenes.back);
+    switch(back.and_then(|back| back.to), why);
 }
 
 /// A button of one of Kaleo's toasts: whether it was that toast's.
@@ -173,7 +296,32 @@ pub fn answered(button: &str) -> bool {
             switch(None, "the toast's Turn these keys off");
             set_keys(false);
         }
-        _ => return false,
+        GO_BEFORE => go_before("the toast's Go back"),
+        // Game goes too, if a game brought it: what brings it no more would
+        // not take it away either.
+        NOT_FOR_GAMES => {
+            info!("scenes: games turn none on, from the toast");
+            if with(|now| now.scenes.on == Some(SceneId::Game) && now.scenes.back.is_some()) {
+                go_before("the toast's Not for games");
+            }
+            set_games(false);
+        }
+        _ => {
+            let Some(scene) = button
+                .strip_prefix(NOT_BY_ITSELF)
+                .and_then(|mode| SceneId::ALL.into_iter().find(|scene| scene.mode() == mode))
+            else {
+                return false;
+            };
+            info!(
+                ?scene,
+                "scenes: it doesn't turn on by itself, from the toast"
+            );
+            if with(|now| now.scenes.on == Some(scene) && now.scenes.back.is_some()) {
+                go_before("the toast's Not by itself");
+            }
+            set_when(scene, None);
+        }
     }
     true
 }
@@ -303,7 +451,7 @@ fn change(
                         with(|now| now.auto.by_hand(&settings.scenes.turned_down));
                     }
                     if made {
-                        with(|now| now.hint |= settings.scenes.key_hint && !now.scenes.key_hint);
+                        with(|now| now.hint = now.first(who, &settings.scenes).or(now.hint));
                         info!(to = ?settings.scenes.on, why, "scenes: switched");
                         show(settings);
                         start_timer(settings);
@@ -647,6 +795,13 @@ pub fn fullscreen(open: bool) {
     if changed {
         hold_keys();
         super::auto::look();
+        if !open {
+            with(|now| {
+                if let Some(waits) = &now.waits_to_say {
+                    waits.unpark();
+                }
+            });
+        }
     }
 }
 
