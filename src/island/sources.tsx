@@ -42,6 +42,14 @@ export interface IslandSourcesCore {
     listen: (listener: (apps: DockAppInfo[]) => void) => Promise<() => void>;
     /** One app's icon, a `data:` URL, or null. */
     icon: (key: string) => Promise<string | null>;
+    /**
+     * Heard each time the core has made icons. The app list comes before
+     * an app's icon is made, so `icon` asked as the app opens can find
+     * none yet: the launch message then takes the icon from here.
+     */
+    onIcons?: (
+      listener: (icons: readonly { key: string; url: string }[]) => void,
+    ) => Promise<() => void>;
   };
   minutesToFull: () => Promise<number | null>;
   agenda: IslandAgendaCore;
@@ -196,6 +204,34 @@ export function useSources(core: IslandSourcesCore) {
 
   useFeed(core.tray.read, core.tray.listen, onTray);
   useFeed(core.apps.read, core.apps.listen, onApps);
+
+  // An app opened for the first time since the dock started has no icon
+  // made when its window is told: the ask above found none, and the
+  // message kept the plain glyph for all its 2.5 s (KD-387). The icon is
+  // taken as soon as the core says it is there.
+  const onIcons = core.apps.onIcons;
+  useEffect(() => {
+    if (!onIcons) return undefined;
+    let live = true;
+    let stop: (() => void) | null = null;
+    void onIcons((icons) => {
+      if (!live) return;
+      updateLaunch((value) => {
+        if (value.icon) return value;
+        const made = icons.find((icon) => icon.key === value.key);
+        return made ? { ...value, icon: made.url } : value;
+      });
+    })
+      .then((unlisten) => {
+        if (live) stop = unlisten;
+        else unlisten();
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      stop?.();
+    };
+  }, [onIcons, updateLaunch]);
 
   const quiet = tray?.quiet?.on === true && !tray.quiet.pending;
   const quietUntil = useQuietUntil(core.quietUntil, quiet);

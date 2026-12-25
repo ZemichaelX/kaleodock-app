@@ -341,6 +341,63 @@ describe("Island transients and Do Not Disturb", () => {
     expect(island.apps.icon).toHaveBeenCalledWith("discord");
   });
 
+  it("the launch message takes the icon when it comes after the app list (KD-387)", async () => {
+    const { island, send } = feeding();
+    // The app's first opening since the dock started: no icon is made yet.
+    island.apps.icon = vi.fn(() => Promise.resolve(null));
+    let icons: ((made: readonly { key: string; url: string }[]) => void) | null = null;
+    const stopped = vi.fn();
+    const sources = island.apps as typeof island.apps & {
+      onIcons?: (
+        listener: (made: readonly { key: string; url: string }[]) => void,
+      ) => Promise<() => void>;
+    };
+    sources.onIcons = vi.fn(
+      (listener: (made: readonly { key: string; url: string }[]) => void) => {
+        icons = listener;
+        return Promise.resolve(stopped);
+      },
+    );
+    const { unmount } = render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
+    await act(async () => {
+      send.apps?.([app("notepad", "Notepad", 1)]);
+      await Promise.resolve();
+    });
+    await act(async () => {
+      send.apps?.([app("notepad", "Notepad", 1), app("discord", "Discord", 1)]);
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("group").getAttribute("data-kind")).toBe("launched");
+    expect(shown().getByText("Discord")).toBeTruthy();
+    // Asked, and none there: the plain glyph, no picture.
+    expect(island.apps.icon).toHaveBeenCalledWith("discord");
+    expect(document.querySelector(".island-app-icon")).toBeNull();
+    // Another app's icon changes nothing.
+    await act(async () => {
+      icons?.([{ key: "notepad", url: "data:image/png;base64,Tk8=" }]);
+      await Promise.resolve();
+    });
+    expect(document.querySelector(".island-app-icon")).toBeNull();
+    // Its own icon is made: the message shows it at once.
+    await act(async () => {
+      icons?.([{ key: "discord", url: "data:image/png;base64,REk=" }]);
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector(".island-app-icon")?.getAttribute("src"),
+    ).toBe("data:image/png;base64,REk=");
+    // A later batch does not swap the picture it has.
+    await act(async () => {
+      icons?.([{ key: "discord", url: "data:image/png;base64,WFg=" }]);
+      await Promise.resolve();
+    });
+    expect(
+      document.querySelector(".island-app-icon")?.getAttribute("src"),
+    ).toBe("data:image/png;base64,REk=");
+    unmount();
+    expect(stopped).toHaveBeenCalled();
+  });
+
   it("Do Not Disturb stays while on, below everything else", async () => {
     const { island, send } = feeding();
     render(<Island core={island} fixedNow={NOW} fixedMusic={null} />);
