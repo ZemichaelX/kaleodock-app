@@ -369,7 +369,7 @@ try {
     # KD-283: held as a virus scanner may hold it, readable for everyone.
     Write-Host '== Another program holds a program file'
     $watchdog = Join-Path (Split-Path $script:dock) 'kaleo-watchdog.exe'
-    # Not $dock: out here that is $script:dock, the program's path.
+    # Never $dock: at this level that is $script:dock, the program's path.
     $running = @(Get-Docks)[0].Id
     $hold = [IO.File]::Open($watchdog, 'Open', 'Read', 'Read')
     try {

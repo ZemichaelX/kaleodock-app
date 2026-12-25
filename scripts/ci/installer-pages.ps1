@@ -468,7 +468,8 @@ function Test-UninstallerPages {
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
-        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or (Get-MainButton $hwnd).Text -eq 'Close'
+        # The button reads Close from the start, and is off until it is done.
+        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or ((Get-MainButton $hwnd).Text -eq 'Close' -and (Get-MainButton $hwnd).Enabled)
     } | Out-Null
     if ([KaleoCi.Pages]::IsWindowVisible($hwnd)) {
         Assert-PageColour $hwnd 'uninstall done'
@@ -477,6 +478,7 @@ function Test-UninstallerPages {
     }
     Wait-Until -TimeoutMs 30000 -What 'app removed' -Condition { -not (Test-Path $dock) } | Out-Null
     Assert $true 'uninstall removes the app'
+    Wait-Until -TimeoutMs 15000 -What 'the uninstaller closed' -Condition { -not [KaleoCi.Pages]::IsWindow($hwnd) } | Out-Null
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
@@ -566,6 +568,8 @@ function Select-Answer([int[]]$Ids) {
     $button = $Ids | ForEach-Object { [KaleoCi.Pages]::GetDlgItem($answered, $_) } | Where-Object { $_ -ne [IntPtr]::Zero } | Select-Object -First 1
     if (-not $button) { throw "the box has no button $($Ids -join ' or ')" }
     $name = [KaleoCi.Pages]::Text($button) -replace '&', ''
+    # Said: the press that got no answer in run 51752052594 came without this.
+    Write-Host "  the box was in front by itself: $([KaleoCi.Native]::GetForegroundWindow() -eq $answered)"
     [void][KaleoCi.Pages]::SetForegroundWindow($answered)
     Start-Sleep -Milliseconds 250
     [KaleoCi.Pages]::Click($button)
