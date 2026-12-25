@@ -1066,9 +1066,12 @@ fn create(app: &AppHandle) {
         Ok((_, hwnd)) => hwnd,
         Err(err) => {
             warn!(%err, "license: no window");
+            // The menu it was chosen in kept the keyboard for it.
+            crate::apps::return_keyboard();
             return;
         }
     };
+    kaleo_core::win::apps::add_work_window(hwnd);
     // Other windows cover it, so it has to be found again: by a click on
     // what shows of it, and while no dock runs on Windows' own taskbar and
     // in its Alt+Tab. With the dock, that taskbar isn't there: the dock's

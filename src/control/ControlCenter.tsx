@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode, RefObject } from "react";
 import { ClockFlyout } from "../clock/ClockFlyout";
 import { HiddenIcons } from "../tray/HiddenIcons";
@@ -8,16 +8,17 @@ import type { IconName } from "../design/icons";
 import { batteryIcon, networkIcon, soundIcon } from "../design/iconState";
 import type { ControlCore, ControlView, PanelCore, PanelView, SettingsTile, TrayView } from "../ipc/core";
 import { useCoreValue } from "../ipc/useCoreValue";
+import { later } from "./later";
 import { batteryLine, networkTile, outputLabels } from "./text";
 import "./ControlCenter.css";
 
 // The notifications list, loaded when the bell first opens it: most
 // sessions never do, and the popups' window is lighter without it.
-const BellPanel = lazy(() => import("../notifications/BellPanel"));
+const BellPanel = later(() => import("../notifications/BellPanel"));
 // And the File shelf's flyout, when its tile first opens it.
-const ShelfPanel = lazy(() => import("../shelf/ShelfWidget"));
+const ShelfPanel = later(() => import("../shelf/ShelfWidget"));
 // And the keyboard layouts, when the language tile first opens them.
-const LanguagePanel = lazy(() => import("../language/LanguagePanel"));
+const LanguagePanel = later(() => import("../language/LanguagePanel"));
 
 /** Slider steps for the arrow keys and Page Up and Down, as Windows' own. */
 const STEP = 2;
@@ -596,19 +597,13 @@ export function Panel({ core }: PanelProps) {
       {panel.kind === "control" && <ControlCenter core={core} tray={tray} control={control} />}
       {panel.kind === "hidden" && <HiddenIcons core={core} />}
       {panel.kind === "notifications" && core.notifications ? (
-        <Suspense fallback={null}>
-          <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
-        </Suspense>
+        <BellPanel core={core.notifications} inPanel takeFocus={shown && keyboard} />
       ) : null}
       {panel.kind === "shelf" && core.shelf ? (
-        <Suspense fallback={null}>
-          <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
-        </Suspense>
+        <ShelfPanel core={core.shelf} inPanel takeFocus={shown && keyboard} />
       ) : null}
       {panel.kind === "language" && core.language ? (
-        <Suspense fallback={null}>
-          <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
-        </Suspense>
+        <LanguagePanel core={core.language} onPicked={close} takeFocus={shown && keyboard} />
       ) : null}
     </section>
   );

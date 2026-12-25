@@ -19,9 +19,11 @@
 //! looks whether it is one. Everything here runs on the main thread.
 
 use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
 
+use kaleo_core::win::handoff::{self, Took};
 use kaleo_core::win::popup;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
@@ -111,6 +113,48 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
 /// The popups' window, once made.
 pub fn window() -> Option<HWND> {
     HOST.get().map(|host| host.hwnd)
+}
+
+/// Gives the window, and the page in it, the keyboard, for the menu or the
+/// panel that is on screen now. It never holds the UI thread: the page is
+/// asked first and gets the keyboard once it answers, a millisecond or two
+/// later, or once it is done drawing (`kaleo_core::win::handoff`). `wanted`
+/// says whether what asked is still open.
+pub fn take_keyboard(
+    app: &AppHandle,
+    hwnd: HWND,
+    wanted: impl Fn() -> bool + 'static,
+    done: impl FnOnce(Took) + 'static,
+) {
+    let app = app.clone();
+    handoff::take(
+        hwnd,
+        Box::new(wanted),
+        Box::new(move |mut took| {
+            // The window had the keyboard already, or Windows gave it to
+            // nobody: the page is given the focus by itself.
+            if !took.page_has_it {
+                let started = Instant::now();
+                focus_page(&app);
+                took.held = took.held.max(started.elapsed());
+            }
+            done(took);
+        }),
+    );
+}
+
+fn focus_page(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        let webview: &tauri::Webview = window.as_ref();
+        if let Err(err) = webview.set_focus() {
+            warn!(%err, "popups: the page could not take the keyboard");
+        }
+    }
+}
+
+/// `time` in whole milliseconds, for a log line.
+pub fn ms(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The window lost the keyboard: an open menu or panel closes (only they

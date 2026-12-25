@@ -38,18 +38,28 @@ $QuietWaitMs = if ($env:GITHUB_ACTIONS -eq 'true') { 150000 } else { 30000 }
 $results = [System.Collections.Generic.List[object]]::new()
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
+    $before = if (Test-Path $SettingsFile) { Get-Content $SettingsFile -Raw } else { $null }
+    $broken = $false
     try {
         & $Body
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
         Write-Host "PASS $Name"
     } catch {
+        $broken = $true
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
         Write-Host "::error::FAIL $Name : $_"
-        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 30 | ForEach-Object { Write-Host "  log: $_" } }
+        if (Test-Path $script:LogFile) { Get-Content $script:LogFile -Tail 80 | ForEach-Object { Write-Host "  log: $_" } }
     } finally {
         Get-Process kaleo-dock -ErrorAction SilentlyContinue | Stop-Process -Force
         Start-Sleep -Milliseconds 500
         if (Test-Path $script:Watchdog) { Start-Process -FilePath $script:Watchdog -ArgumentList '--restore' -Wait -NoNewWindow }
+        # A case that broke off can leave its Scene on. The next one starts
+        # from what this one found, so one fault is red once, not three times
+        # (run 51793807572). A case that passed leaves what it leaves.
+        if ($broken -and $null -ne $before) {
+            Set-Content -Path $SettingsFile -Value $before -Encoding utf8NoBOM -NoNewline
+            Write-Host '  the settings are as they were before this case'
+        }
         Write-Host '::endgroup::'
     }
 }

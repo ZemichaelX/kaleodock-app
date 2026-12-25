@@ -3,7 +3,7 @@
 //! won't draw the desktop). The caller's thread must have COM initialised.
 
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use windows::Win32::Foundation::{GENERIC_READ, RECT};
 use windows::Win32::Graphics::Imaging::{
@@ -21,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
-use tracing::debug;
+use tracing::{debug, info};
 
 use super::monitor::from_win;
 use crate::appbar::Rect;
@@ -30,6 +30,9 @@ use crate::tone::{Fit, Linear, Placement, average, coverage, with_background};
 /// The longer side of the picture as read. The dock's strip is a few
 /// percent of the screen's height, so this still gives it several rows.
 const READ_SIDE: u32 = 256;
+
+/// A look at the wallpaper that takes longer is said in the log.
+const SLOW: Duration = Duration::from_secs(1);
 
 /// What Windows shows on one monitor.
 #[derive(Clone, Debug, PartialEq)]
@@ -295,7 +298,30 @@ impl Sampler {
     /// The colour behind `area` on `monitor` (both physical pixels), in
     /// linear light. None when the wallpaper can't be read.
     pub fn behind(&mut self, monitor: Rect, area: Rect) -> Option<Linear> {
-        let shown = shown_on(monitor)
+        let asked = Instant::now();
+        let shown = shown_on(monitor);
+        let told = asked.elapsed();
+        let colour = self.colour(shown, monitor, area);
+        // Until this answers the dock keeps the ink it had. Once it took ten
+        // seconds, and nothing said whether Windows or the picture did.
+        if asked.elapsed() > SLOW {
+            info!(
+                windows_ms = told.as_millis(),
+                picture_ms = asked.elapsed().saturating_sub(told).as_millis(),
+                "tone: slow to read the wallpaper"
+            );
+        }
+        colour
+    }
+
+    /// The colour behind `area`, from what Windows said it shows.
+    fn colour(
+        &mut self,
+        shown: windows::core::Result<Shown>,
+        monitor: Rect,
+        area: Rect,
+    ) -> Option<Linear> {
+        let shown = shown
             .inspect_err(|err| debug!(%err, "tone: the wallpaper setting could not be read"))
             .ok()?;
         if self.last.as_ref().is_none_or(|(last, _)| *last != shown) {

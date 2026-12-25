@@ -305,6 +305,7 @@ unsafe extern "system" fn frameless_proc(
         WM_NCDESTROY => {
             // SAFETY: last message the window gets: unhook.
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(frameless_proc), SUBCLASS_ID) };
+            super::apps::drop_work_window(hwnd);
         }
         _ => {}
     }
