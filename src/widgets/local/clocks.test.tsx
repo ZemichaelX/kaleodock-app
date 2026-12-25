@@ -388,6 +388,24 @@ describe("Time until", () => {
     expect(asOf([away], NOW)).toEqual([untilNewYear(2027)]);
   });
 
+  it("says the year of a date in another year from 61 days on (KD-303)", () => {
+    const said = (size: "S" | "M" | "L", now: number, one = untilNewYear(2028)) => {
+      const { container, unmount } = render(<TimeUntilWidget id={1} size={size} calendar={calendar} takeKeyboard={vi.fn()} countdowns={[one]} now={now} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    for (const size of ["S", "M", "L"] as const) {
+      // 363 days ahead, on 2 January: "1 Jan" alone reads as yesterday.
+      expect(said(size, new Date(2027, 0, 2, 9).getTime())).toMatch(/1 Jan 2028.* 00:00/);
+      expect(said(size, new Date(2027, 9, 31, 12).getTime())).toContain("1 Jan 2028");
+      // 60 days and nearer, the next January is the one meant.
+      expect(said(size, new Date(2027, 10, 2, 0).getTime())).not.toContain("2028");
+      // Within the year the month says enough, however far.
+      expect(said(size, new Date(2027, 0, 2, 9).getTime(), { ...untilNewYear(2028), name: "Trip", at: new Date(2027, 10, 20).getTime() })).not.toContain("2027");
+    }
+  });
+
   it("sets a wait of years smaller and says its year", () => {
     const far = { ...release, at: NOW + 1234.8 * DAY };
     for (const [size, look] of [
