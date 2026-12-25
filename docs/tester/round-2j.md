@@ -401,8 +401,8 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 **Does a real PC do this too? Not known: line 77.** Pointed out by lane 5. Seen by me in 4 pictures of #390's design run (job 160179408138), plainest in `100-dark-license-c-trial-over`: under "Your 7 days are up" the sentence of a Windows message box behind the card runs through "Your Windows taskbar is already back". The Dark ones are the worst; in Light it is fainter. `docs/architecture.md` ("What can be read decides") says popups lie on Windows' own blur; here there is none.
 
 - **The contrast check can't see it.** It measures ink against the ground, and by lane 5's reading the faintest text has 6.26:1. Two lines of text on top of each other are still hard to read.
-- **Why on the runner:** Windows shows the see-through card there without any blur.
-- **Why it could reach a buyer:** by the code the check of the blur only knows black. Glass with no blur at all counts as real (`judge` in `glass/blur.rs`), so nothing turns solid. And the license window's own blur isn't looked at. Which PCs have no blur with transparency effects on isn't known.
+- **Why on the runner (corrected 21:00):** the test switches the blur off for these pictures itself (`KALEO_BLUR=off` in `design.ps1`), because this machine draws it black. So the pictures prove no fault of the app. My first text said Windows did it. S3 holds only if line 77 shows it on a real PC.
+- **Why it could still reach a buyer, a guess:** by the code the check of the blur only knows black. Glass with no blur at all counts as real (`judge` in `glass/blur.rs`), so nothing turns solid. And the license window's own blur isn't looked at. Which PCs have no blur with transparency effects on isn't known.
 
 **[#400](https://github.com/ZemichaelX/kaleodock-app/pull/400) (0bd6b69e, lane 5), read:** the license card's check sets its own scale and tone, which mends the red "440 wide" in #390's design run, and a look at the blur that is dropped is logged with its reason. As asked, no change to what the app does. It merges with the second wave (b9e338bf) without a conflict and isn't in it. In that wave the "440 wide" case can be red once more for that reason alone.
 
@@ -417,3 +417,20 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 **[#390](https://github.com/ZemichaelX/kaleodock-app/pull/390) at 8897750d.** Lane 3 found two faults by looking at its pictures: a white window had no edge on the light card, and a card under a resting pointer lit up beside the chosen one. Both mends read, 10 switcher tests green. To be judged by the pictures of run [51820434339](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51820434339), the first with 18 windows, still queued. How the blur looks behind the switcher is NOT JUDGED: line 28.
 
 **It no longer merges with the second wave (7a367518).** One conflict, in `popup_blur.rs` against #399. "switcher" has to go into both lists there, BLURRED and the new IN_WINDOW. Lane 3 knows.
+
+## THE FIRST WAVE'S DESIGN SHOTS, 25 DECEMBER, 21:00 (job 160187519930, e0f6b731)
+
+404 pictures. I opened all at 100%, the text size ones of Settings and the license window, and all that differ from the design run I read in round 2J. Not opened again: most widgets, tray, edge and 125% pictures, which differ by less than 3%.
+
+**KD-371, S4: Settings in Light is grey, not off-white. Does a real PC do this too?** Not known: line 60. In all 7 Settings pictures the ground is #D9D8D6 where the token is #F8F6F1 (`--kd-page-raised`). Before KD-343's mend it was #A6A5A3. Every text can be read.
+
+- **Cause, by the code:** Settings' 85% cover lies over a black blur, and nothing turns Settings solid where the blur stays black, as the menus and panels do since #386. It is the only one of these windows that ignores the test's switch, so it alone shows the black.
+- **Who could see it:** a PC that draws the blur black, as the owner's did behind the license window. Lane 5 offers the mend.
+
+**Red, both known:** `100-black-blur` is KD-368 (#399). "The card is 440 wide" was the check's own fault (#400). So KD-343 and KD-351 are still not judged on Windows.
+
+**NOT JUDGED: 151 popups,** while the job's last line said "0 judged nothing". That line was wrong. Lane 5 mended it in #400 at 6a897f9c, which is later than the second wave's 7a367518, so the running job will say 0 again. Place: the owner's PC, lines 15 and 77.
+
+**Still there:** Kaleo's Alt+Tab in Dark over a light window can't be read (KD-344) and its boxes are empty (KD-345). #390 isn't in the second wave either. It is off until the user turns it on.
+
+**Never in a picture:** Settings in Dark, and the license window in Dark at 125% and at larger text sizes. A gap, not a pass.

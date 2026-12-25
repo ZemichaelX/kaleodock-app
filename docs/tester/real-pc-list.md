@@ -125,7 +125,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
-| 60 | All ten pages. **LD** | No grey page in Light: in all 7 Light pictures of the design run it is #A6A5A3 (**KD-343**). Only General has a Light picture, so the other nine pages are new to everyone. Switches, wells and links easy to see (KD-232, 324, 332) | A | Owner's PC | Lead, lane 5 |
+| 60 | All ten pages. **LD** | No grey page in Light: in all 7 Light pictures of the design run it is #A6A5A3 (**KD-343**), and #D9D8D6 since its mend, still grey (**KD-371**). It should be off-white, #F8F6F1. Only General has a Light picture, so the other nine pages are new to everyone. Switches, wells and links easy to see (KD-232, 324, 332) | A | Owner's PC | Lead, lane 5 |
 | 61 | Transparency off in Windows, then on again. Then Energy saver | The dock follows Light or Dark each time (the design run went red here) | A | Owner's PC | Lead |
 | 62 | Text size 150% and 200% | Nothing cut in the dock, menus, toasts and Settings | A | Owner's PC | Lead |
 | 63 | "Start with Windows" off, restart, on, restart | It does what it says, and Windows' own Startup page agrees | A | Owner's PC | Lane 5 |
