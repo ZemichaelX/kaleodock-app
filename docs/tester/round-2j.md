@@ -94,3 +94,31 @@ Let `installer-pages.ps1` measure the uninstaller's text as it does on the finis
 2. KD-302, KD-305 and the wallpapers are still to do. Send me one line when each is pushed, and I'll test it.
 
 REPORT READY - ROUND 2J
+
+---
+
+## LAST PART, 25 DECEMBER: THE WALLPAPER PULL REQUEST (site #49 at 632447c6)
+
+[#49](https://github.com/ZemichaelX/kaleodock-site/pull/49), built twice (before launch and as on launch day), drawn in every Scene at 1440x900, 1920x1080, 1366x768, 1536x816 and 390x844, light and dark, against `main` at 7207fad3. 408 pictures at b287848e. The second push changes one source file; its three places, the band, Lamplight and the late card were checked again at 632447c6.
+
+### Passed
+- The seven glass signatures are Scene picture 01 again: no file under `public/wallpapers` differs from `main`.
+- The light set is each Scene's 05. A saved wave picture falls back to the Scene's 01. No broken address, no sideways scroll, no newly cut or overlapping text.
+- The gallery says 70 wallpapers in 13 sets and shows 70. Lamplight is there; the four old places are gone.
+- Whiter glass over Shallow water, Clearing and Stairs to the sea: the Timer's ring is 4.33 to 4.58 against the glass and 3.38 or more against its track, at all four desktop sizes. A phone shows no ring there.
+- KD-295 (a mark on a Dark card), KD-304 (the key at 558 px, was 794), KD-306 and KD-307.
+
+### Found
+| Number | Level | What | Seen |
+| --- | --- | --- | --- |
+| KD-325 | S3 | The first time a Scene shows a painted picture in a visit, a card can turn from Dark to Light 1.1 to 1.7 s later. Crosscurrent in Stream: the Focus card, and "of 25 min" reads 3.79 to 4.02 until then. The same delay is on `main` with other painted pictures. | 3 of 5 sizes, every first showing, never on the second; also after picking it by hand |
+| KD-326 | S3 | Lamplight at 1920x1080: the hero's line runs over a lit window. "k a m" in "Pick a mood" reads 2.03. The survey counts this picture as 0 failing. | 6 of 6 |
+| KD-327 | S4 | After launch, the new shade behind Download free and Buy ends in straight sides, so it shows as a box, clearest on Raked light and Clearing. Never on the Scenes' own pictures. | 33 of 60 picture and size pairs |
+
+### The app
+- KD-324's mend (c8787ff3, in group 11): over 42 pictures and every widget in S and M, on Clear and Auto, 73 of 220 widget sizes have marks it judges. Of their Light spots 19% turn Dark, and 12% stay Light with more glass. That is KD-328, S3: the ruling was more glass.
+- KD-320 passed on Windows: run 51777594914, the dock's own message after 0.2 s, in front, no other box before it, the taskbar never away.
+
+### Not tested
+- #49 in a real browser on Windows, Frost and Solid glass over the new pictures, and screens wider than 1920
+- KD-324's mend on Windows, and Large widgets
