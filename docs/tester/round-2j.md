@@ -136,3 +136,17 @@ REPORT READY - ROUND 2J
 - **KD-329 NOT JUDGED.** Only Windows can show it: the new case in `wallpaper.ps1` in tonight's full run.
 
 What the shared tone costs: 17% of the widgets on those desktops get more glass than before, and 47 of 15,120 need 80% or more. A widget moved across the screen turned all six in 42 of 2,100 tries, one moved by 40 px in 2. Working out six widgets takes about 1 ms here.
+
+---
+
+## RECHECK, 25 DECEMBER: SITE #50 AT a07c2117
+
+[#50](https://github.com/ZemichaelX/kaleodock-site/pull/50), built before launch and as on launch day, against 632447c6. #49 is merged (aa9d6227); `main` is file for file what was tested.
+
+- **KD-325 PASSED.** No card changes tone after a switch: 0 in 50 switches (the 05 pictures at 1366, 1440, 1536 and 1920, and seven other painted ones at 1440). The old build beside it still did, at 1455 ms. The checker's phone case, dark, Lamplight to Raked light, went from 180 failing to 0.
+- **KD-326 PASSED.** Lamplight at 1920x1080: the hero's line reads 4.92 or more, was 2.03. The other 59 picture and size pairs are still right.
+- **KD-327 PASSED.** The shade behind Download free fades on all four sides.
+- **Next to it:** the Scenes' own pictures take the same tones as before at 1440 and 390. The first switch has no more long tasks than before. The checker finds 0 failing at 390 dark and 1920 light, after launch.
+- **The uninstall guide** says what the uninstaller on `next` does. Read in its code, not run.
+
+Not tested: a real phone, and #50 on the live site.
