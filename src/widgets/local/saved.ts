@@ -31,7 +31,7 @@ const TIME = "kaleo.at.";
 /** What Kaleo writes down itself every few minutes, not the user: the day's use of the PC and the battery's health. No copy. */
 const OWN = ["kd.use.", "kd.battery."];
 
-const COPIED = ["kd.", "kaleo.focus.", "kaleo.weather."];
+const COPIED = ["kd.", "kaleo.focus.", "kaleo.online.", "kaleo.weather."];
 
 const copied = (key: string) => COPIED.some((start) => key.startsWith(start)) && !OWN.some((start) => key.startsWith(start));
 

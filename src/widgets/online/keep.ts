@@ -2,6 +2,7 @@
 // id, on this PC. The dock's tile of the same widget reads it too.
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { pruneSaved, put } from "../local/saved";
 
 const KEY = "kaleo.online.";
 /** The library's previews all have this id (src/library/sample.ts): nothing of theirs is kept. */
@@ -17,12 +18,7 @@ export function load<T>(id: number, valid: (value: unknown) => value is T): T | 
 }
 
 export function save(id: number, value: unknown): void {
-  if (id === PREVIEW) return;
-  try {
-    window.localStorage.setItem(KEY + String(id), JSON.stringify(value));
-  } catch {
-    // Storage full or off: the choice holds until the app restarts.
-  }
+  if (id !== PREVIEW) put(KEY + String(id), JSON.stringify(value));
 }
 
 /** What the widget drawn has picked before the user picks. Only the library's previews have one. */
@@ -64,13 +60,5 @@ export function useKept<T>(
 
 /** Forgets what widgets that are gone kept. */
 export function prune(ids: readonly number[]): void {
-  try {
-    const keep = new Set(ids.map((id) => KEY + String(id)));
-    for (let at = window.localStorage.length - 1; at >= 0; at -= 1) {
-      const key = window.localStorage.key(at);
-      if (key?.startsWith(KEY) && !keep.has(key)) window.localStorage.removeItem(key);
-    }
-  } catch {
-    // Storage off: nothing kept to forget.
-  }
+  pruneSaved(KEY, ids);
 }
