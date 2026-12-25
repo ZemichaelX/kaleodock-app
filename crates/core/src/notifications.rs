@@ -19,6 +19,8 @@ use std::collections::VecDeque;
 
 use serde::{Deserialize, Serialize};
 
+use crate::scenes::SceneId;
+
 /// A toast shows this long, unless the pointer keeps it open (Figma's
 /// progress line runs out in this time).
 pub const TOAST_MS: u64 = 6000;
@@ -89,6 +91,10 @@ pub struct Note {
     /// hairline: two things to ask at one moment are one toast, never two.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub more: Option<Part>,
+    /// The Scene it is about ([`Store::ask_scene`]): its toast shows that
+    /// Scene's icon in place of its source's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scene: Option<SceneId>,
 }
 
 /// The second part of a toast that asks two things: its own title, line
@@ -130,6 +136,16 @@ pub const SNOOZE: &str = "snooze";
 pub const STOP: &str = "stop";
 /// What a toast's Dismiss answers with.
 pub const DISMISS: &str = "dismiss";
+
+/// A toast's second part, as short as its first is kept.
+fn cut(part: Part) -> Part {
+    Part {
+        source: part.source,
+        title: plain(&part.title, 80),
+        body: plain(&part.body, 200),
+        actions: part.actions.into_iter().take(2).collect(),
+    }
+}
 
 /// What ran out: the Island's quick timer, a round of the Focus widget,
 /// or one of its breaks.
@@ -506,13 +522,30 @@ impl Store {
         now_ms: u64,
     ) -> Toast {
         self.question = Some(self.next + 1);
-        let more = Part {
-            source: more.source,
-            title: plain(&more.title, 80),
-            body: plain(&more.body, 200),
-            actions: more.actions.into_iter().take(2).collect(),
-        };
-        self.post_with(source, title, body, actions, Some(more), now_ms)
+        self.post_with(
+            source,
+            title,
+            body,
+            actions,
+            (Some(cut(more)), None),
+            now_ms,
+        )
+    }
+
+    /// As [`Store::ask`], about `scene`, whose icon the toast shows, with
+    /// or without a second question (as [`Store::ask_both`]).
+    pub fn ask_scene(
+        &mut self,
+        scene: SceneId,
+        title: &str,
+        body: &str,
+        actions: Vec<Action>,
+        more: Option<Part>,
+        now_ms: u64,
+    ) -> Toast {
+        self.question = Some(self.next + 1);
+        let with = (more.map(cut), Some(scene));
+        self.post_with(Source::Trial, title, body, actions, with, now_ms)
     }
 
     /// Whose a press on `action` of note `id` is: the second part's, if it
@@ -544,7 +577,7 @@ impl Store {
         actions: Vec<Action>,
         now_ms: u64,
     ) -> Toast {
-        self.post_with(source, title, body, actions, None, now_ms)
+        self.post_with(source, title, body, actions, (None, None), now_ms)
     }
 
     fn post_with(
@@ -553,7 +586,7 @@ impl Store {
         title: &str,
         body: &str,
         actions: Vec<Action>,
-        more: Option<Part>,
+        (more, scene): (Option<Part>, Option<SceneId>),
         now_ms: u64,
     ) -> Toast {
         self.next += 1;
@@ -567,6 +600,7 @@ impl Store {
             stays: false,
             rows: Vec::new(),
             more,
+            scene,
         };
         self.notes.push_back(note.clone());
         while self.notes.len() > KEPT {
@@ -741,6 +775,7 @@ impl Store {
                     stays: true,
                     rows: Vec::new(),
                     more: None,
+                    scene: None,
                 };
                 self.alarm = Some((front.widget, front.at_ms, note));
             }
@@ -783,6 +818,7 @@ impl Store {
                     })
                     .collect(),
                 more: None,
+                scene: None,
             };
             self.missed = Some((alarms.to_vec(), note));
         }
@@ -1349,6 +1385,22 @@ mod tests {
         assert_eq!(store.toast_done(), Toast::Hide);
     }
 
+    /// The orchestrator, 25 Dec: a toast about a Scene showed the license
+    /// key's icon.
+    #[test]
+    fn a_question_about_a_scene_says_which() {
+        let mut store = Store::default();
+        store.set_quiet(true);
+        let title = "Game turned on by itself";
+        let toast = store.ask_scene(SceneId::Game, title, "", Vec::new(), None, NOW);
+        assert_eq!(shown(&toast), Some(title));
+        let scene = |store: &Store, id| store.note(id).and_then(|note| note.scene);
+        assert_eq!(scene(&store, 1), Some(SceneId::Game));
+        // The next one is about nothing of the kind.
+        store.ask(Source::Trial, "Change it?", "", Vec::new(), NOW);
+        assert_eq!(scene(&store, 2), None);
+    }
+
     #[test]
     fn a_plain_note_has_no_second_part_and_says_so_in_no_json() {
         let mut store = Store::default();
@@ -1590,6 +1642,7 @@ mod tests {
                 stays: false,
                 rows: Vec::new(),
                 more: None,
+                scene: None,
             },
         }
     }

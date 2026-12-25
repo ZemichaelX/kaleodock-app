@@ -2312,6 +2312,11 @@ pub struct ToastNote {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[specta(optional)]
     pub more: Option<ToastPart>,
+    /// The Scene it is about, whose icon it shows. Left out of every other
+    /// toast.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[specta(optional)]
+    pub scene: Option<crate::scenes::SceneName>,
 }
 
 /// The second part of a toast that asks two things: its own title, line
@@ -2412,6 +2417,7 @@ impl From<kaleo_core::notifications::Note> for ToastNote {
                     })
                     .collect(),
             }),
+            scene: note.scene.map(Into::into),
         }
     }
 }
