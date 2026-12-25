@@ -487,10 +487,11 @@ process far more than this VM's software renderer does. So, from step 3:
   Windows PowerShell 5.1.
 - **CI catches growth at Normal.** The perf job also measures with the trim
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
-  the memory at 45 s and the commit after use, 5 MB allowed on each. They
-  track what pages, renderers and surfaces cost, which the trimmed reading
-  hides. The memory after use (120 s) is written down, not judged: Windows
-  takes pages back from about 105 s to 150 s, so it swings by 14 MB.
+  the memory at 45 s and the commit after use (the middle reading from 75 to
+  105 s, where nothing moves), 5 MB allowed on each. They track what pages,
+  renderers and surfaces cost, which the trimmed reading hides. The memory
+  at 120 s is written down, not judged: Windows takes pages back from about
+  105 s to 160 s, so it swings by 14 MB (KD-323).
 
 What step 3 cut, at Normal on CI:
 
