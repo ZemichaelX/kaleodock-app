@@ -566,3 +566,10 @@ Red: 2 failed, 3 not judged. 430 pictures. I looked through the popups, the edge
 ## KD-375, THE MEND READ ([#406](https://github.com/ZemichaelX/kaleodock-app/pull/406), 3b9104a1)
 
 Now at f02f7a67, check script only. Each of the three switches waits up to 2 min 15 s for the answer of Windows, then 30 s for the Island. The log says how long each took, and a timeout stays red either way. The answer counts only with "on=true" and "pending=false", as asked. Not run on Windows, so KD-375 stays open.
+
+## SCENES AND THE BEHAVIOUR MATRIX IN THE SECOND WAVE, 25 DECEMBER, 22:28 (7a367518)
+
+- **Scenes 160232837058: PASSED on the runner,** 20 of 20 cases, nothing skipped or unjudged. In them: the keys, the first Scene's toast with Go back, settings that can't be read at the start, full screen without a known game (KD-211), KD-117, KD-118 and the three of KD-292.
+- **Behaviour matrix 160232837601: PASSED on the runner,** 100 scenarios, each 20 of 20. Win+T and Win+B opened Start by accident 0 of 80 times. This was cancelled in the first wave, so it is the first reading on these changes.
+- No UI stall over 250 ms in either.
+- Only Do Not Disturb (160232837013) is still running.
