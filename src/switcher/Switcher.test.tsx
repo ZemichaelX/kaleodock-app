@@ -101,6 +101,11 @@ describe("the switcher's styles", () => {
   const css = readFileSync("src/switcher/Switcher.css", "utf8");
   const rule = (selector: string) => new RegExp(`${selector.replaceAll(/[.[\]="]/g, "\\$&")} \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
 
+  // base.css lights up an option under the pointer: a second card looked chosen.
+  it("lights no card up under a pointer that rests there", () => {
+    expect(rule(".switcher")).toContain("pointer-events: none;");
+  });
+
   // KD-259: a card's rim (2) and padding (6) put its picture 8px in.
   it("puts the help line on the pictures' left edge", () => {
     expect(rule(".switcher-card")).toMatch(/padding: 6px;[\s\S]*border: 2px solid/);

@@ -10,6 +10,9 @@
   gap: 14px;
   box-sizing: border-box;
   width: 944px;
+  /* The keys choose here and the mouse does nothing: no card lights up
+     under a pointer that happens to rest there. */
+  pointer-events: none;
   /* 1 px less inside the glass's rim. */
   padding: 15px 15px 13px;
   border-radius: 24px;
@@ -115,7 +118,10 @@
   color: var(--kd-accent-on-tile);
 }
 
-/* A window without a picture (it is minimised): its app's icon, large. */
+/* Windows draws the window's live picture over it, whole, so the box shows
+   beside a tall one. The line round it is an edge for a light window on a
+   light card. A window without a picture (it is minimised) has its app's
+   icon in it. */
 .switcher-thumb {
   display: grid;
   place-items: center;
@@ -123,12 +129,7 @@
   height: 124px;
   border-radius: 4px;
   background: var(--kd-raised);
-}
-
-/* Where Windows draws the window's live picture, over the page: whole, so
-   a tall window's leaves room beside it, as in the dock's previews. */
-.switcher-thumb[data-picture] {
-  background: none;
+  box-shadow: 0 0 0 1px var(--kd-line-divider);
 }
 
 .switcher-thumb-icon {
