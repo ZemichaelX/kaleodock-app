@@ -392,8 +392,10 @@ fn shape() {
     let scale = crate::page_scale::at(LABEL, hwnd);
     // The blur first: Windows' glass shows only inside the shape it is
     // given once it is there (`backdrop::on`).
-    popup::blur_behind(hwnd);
+    crate::dock::popup_blur(hwnd);
     popup::round(hwnd, width, height, px(RADIUS, scale));
+    // At rest it is seen whether that blur is one (KD-371).
+    crate::popup_blur::ask_window(window.app_handle(), hwnd, crate::popup_blur::SETTINGS);
     shade();
 }
 

@@ -221,6 +221,11 @@ pub fn window_theme(label: &str) -> Theme {
     })
 }
 
+/// A cell's side at `scale`, in pixels.
+pub fn cell(scale: f64) -> u32 {
+    u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1)
+}
+
 /// The look for a popup about to show at `rect` (physical pixels): read
 /// from the screen there, which must not hold the popup itself (it is
 /// hidden or veiled). While the surfaces are solid the popup is too, and
@@ -236,7 +241,7 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         };
     }
     let started = Instant::now();
-    let cell = u32::try_from(to_px(CELL_DIP, scale)).unwrap_or(16).max(1);
+    let cell = cell(scale);
     let cells = screen::cells_in(rect, cell);
     let settings = crate::glass::settings();
     let apps_dark = theme::apps_use_dark();

@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { lazy } from "react";
 import { commands, events } from "./bindings";
+import type { Solid } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
@@ -502,14 +503,17 @@ export const tauriCore: DockCore = {
     }),
 };
 
-/** Windows' transparency effects, for every page. */
-export const tauriSolid: SolidSource = {
-  getSolid: () => commands.getSolid(),
+/**
+ * What is drawn solid, for every page: for Settings and the license window
+ * (`windows`) also where Windows' blur stays black.
+ */
+export const tauriSolid = (page: keyof Solid): SolidSource => ({
+  getSolid: async () => (await commands.getSolid())[page],
   onSolid: (listener) =>
     events.solidChanged.listen((event) => {
-      listener(event.payload);
+      listener(event.payload[page]);
     }),
-};
+});
 
 /** The PC's clock and its time zone, for every page. */
 export const tauriZone: ZoneSource = {

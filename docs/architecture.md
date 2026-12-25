@@ -996,6 +996,12 @@ it, which the solid fill would cover anyway.
   if Windows won't list them the blur is taken as drawn, as before.
   `KALEO_BLUR=off` (screenshots on such a PC) keeps the glass, without the
   blur. The design job proves it where the blur draws black (`100-no-blur`).
+- Settings and the license window have Windows' blur behind windows of their
+  own. Each looks at it as the popups do (`popup_blur`), and one black blur
+  found anywhere holds for all: the popups and these two turn solid, since
+  their glass over black is a dull grey (KD-371). It is written down for the
+  next start. The dock has no blur and keeps its glass. `Solid` says both to
+  the pages: `everywhere`, and `windows` for these two.
 - The tone rule is untouched. While solid, nothing shows through a popup,
   so it takes the dock's tone instead of reading the screen, and never
   needs glass/guard. Switched back on, the next popup reads the screen

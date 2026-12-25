@@ -45,6 +45,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
+use kaleo_core::appbar::Rect;
 use kaleo_core::license::held::{
     Freed, Gone, Held, Hold, LONGEST_WAIT_MS, Next, Now, Reply, Settled, Stored, Trouble, Typed,
     prepare,
@@ -1140,6 +1141,13 @@ pub fn sized(height: u32) {
     crate::page_scale::apply(&window);
     let first = !window.is_visible().unwrap_or(false);
     if first {
+        let rect = Rect {
+            left: x,
+            top: y,
+            right: x + width,
+            bottom: y + height,
+        };
+        crate::popup_blur::behind_license(rect, scale);
         // As Settings: on screen behind its veil first, then the blur, then
         // the shape that lifts the veil. Made before the window was on
         // screen, the blur came out black on some PCs (KD-343).
@@ -1151,6 +1159,8 @@ pub fn sized(height: u32) {
     }
     crate::dock::popup_blur(hwnd);
     popup::round(hwnd, width, height, px(RADIUS, scale));
+    // At rest it is seen whether that blur is one (KD-371).
+    crate::popup_blur::ask_window(app, hwnd, crate::popup_blur::LICENSE);
     if first {
         popup::take_foreground(hwnd);
     }
