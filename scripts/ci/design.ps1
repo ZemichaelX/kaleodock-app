@@ -97,8 +97,16 @@ function Test-AwakeRequest { ((powercfg /requests) -join "`n") -match 'Keep awak
 # just before the dock was quit. In job 160004081235 Keep awake had never
 # been turned on, and "the request ends" said ok all the same. One that stays
 # is red; how long it stays, and which processes are still there, says why.
-function Assert-AwakeRequestEnds([bool]$WasOn) {
+#
+# Asked only once the process is over for Windows, which is when its handles
+# are closed and the request with them. HasExited, which Stop-Dock waits for,
+# is true as soon as there is an exit code, while Windows may still be
+# clearing up: in job 160090839817 one look of four was still told of it.
+function Assert-AwakeRequestEnds([bool]$WasOn, $Process) {
     if (-not $WasOn) { Write-NotJudged "$script:prefix the power request ends with the dock: there was none before Quit"; return }
+    $over = [Diagnostics.Stopwatch]::StartNew()
+    if (-not $Process.WaitForExit(5000)) { Assert $false "$script:prefix the dock's process is over within 5 s of its exit code"; return }
+    Write-Host "    the dock's process was over $($over.ElapsedMilliseconds) ms after Quit had returned"
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $stays = Test-AwakeRequest
     Assert (-not $stays) "$script:prefix the power request ends with the dock"
@@ -2699,7 +2707,7 @@ $Do
                             $awakeWas = $set.Shot -eq 'f-keep-awake' -and (Test-AwakeRequest)
                             Stop-Dock $exe $run.Process
                         }
-                        if ($set.Shot -eq 'f-keep-awake') { Assert-AwakeRequestEnds $awakeWas }
+                        if ($set.Shot -eq 'f-keep-awake') { Assert-AwakeRequestEnds $awakeWas $run.Process }
                     }
                 }
             }
