@@ -39,6 +39,9 @@ use crate::ipc::GlassLook;
 /// The popups with Windows' blur behind them, by their name in
 /// `tone::look_behind`.
 const BLURRED: [&str; 4] = ["menu", "panel", "previews", "tooltip"];
+/// Everything that shows in the popups' window: a dragged icon too, which
+/// has no blur.
+const IN_WINDOW: [&str; 5] = ["menu", "panel", "previews", "tooltip", "dragged icon"];
 /// Those that are looked at. The previews show other apps' pictures, where a
 /// dark terminal is as good as the Dark fill over black; so does Kaleo's
 /// Alt+Tab, which reads nothing behind it.
@@ -125,7 +128,15 @@ pub fn look(what: &str, look: GlassLook) -> GlassLook {
 
 /// The popup `what` is about to show over `cells`, the screen in `area` in
 /// cells of `cell` pixels. Main thread.
+///
+/// Only what takes the popups' window ends the look at the one before it.
+/// The Island, a toast and Settings have windows of their own and read the
+/// screen while a menu is open (the Island about once a second): they change
+/// nothing here, or hardly a menu would ever be looked at (KD-368).
 pub fn behind(what: &'static str, area: Rect, cell: u32, cells: Vec<Linear>, look: GlassLook) {
+    if !IN_WINDOW.contains(&what) {
+        return;
+    }
     let known =
         !JUDGED.contains(&what) || stays_black() || REAL.with_borrow(|real| real.contains(&what));
     let seq = SEQ.get().wrapping_add(1);
@@ -255,6 +266,49 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
                 crate::preview::retone(look);
                 crate::flyout::retone(look);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opens(what: &'static str) {
+        let area = Rect {
+            left: 0,
+            top: 0,
+            right: 32,
+            bottom: 32,
+        };
+        let look = GlassLook {
+            dark: false,
+            guard: 0,
+        };
+        behind(what, area, 16, vec![Linear([1.0; 3]); 4], look);
+    }
+
+    fn looked_at() -> Option<&'static str> {
+        BEHIND.with_borrow(|was| was.as_ref().map(|was| was.what))
+    }
+
+    /// The Island picks its tone about once a second. That once dropped the
+    /// menu the look was for, so a black blur was never found (KD-368).
+    #[test]
+    fn a_window_of_its_own_never_ends_the_look_at_an_open_menu() {
+        opens("menu");
+        for other in ["island", "toast", "settings"] {
+            opens(other);
+            assert_eq!(looked_at(), Some("menu"), "{other}");
+        }
+        // These take the popups' window from the menu.
+        opens("panel");
+        assert_eq!(looked_at(), Some("panel"));
+        for other in ["previews", "dragged icon"] {
+            opens("tooltip");
+            assert_eq!(looked_at(), Some("tooltip"));
+            opens(other);
+            assert_eq!(looked_at(), None, "{other}");
         }
     }
 }

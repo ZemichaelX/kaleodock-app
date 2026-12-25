@@ -214,16 +214,36 @@ fn open_page(app: &AppHandle, page: Option<String>) {
             create(&handle, page.as_deref().unwrap_or("general"), asked);
             return;
         };
-        if let Some(page) = page
-            && let Err(err) = window.eval(format!("location.hash = \"{page}\""))
-        {
-            warn!(%err, page, "settings window: it stays on its page");
+        let shown = OPEN.with_borrow(|open| open.shown);
+        info!(
+            page = page.as_deref().unwrap_or("as it was"),
+            shown, "settings window: open already, sent to a page"
+        );
+        if let Some(page) = page {
+            go_to(&window, page);
         }
         // Not shown yet: it shows once its page has drawn.
-        if OPEN.with_borrow(|open| open.shown) {
+        if shown {
             come_forward();
         }
     });
+}
+
+/// Sends the open window to `page`. A script sent to a page has no answer
+/// of its own, so it is asked for one: the address it has afterwards.
+fn go_to(window: &WebviewWindow, page: String) {
+    let script = format!("location.hash = \"{page}\"; location.hash");
+    let answer = format!("\"#{page}\"");
+    let asked = window.eval_with_callback(script, move |now| {
+        if now == answer {
+            info!(page, "settings window: at that page");
+        } else {
+            warn!(page, "settings window: it stays on its page");
+        }
+    });
+    if let Err(err) = asked {
+        warn!(%err, "settings window: the page can't be reached");
+    }
 }
 
 /// The window's size on a screen with the work area `area`, at `scale`.
@@ -287,6 +307,7 @@ fn middle(area: Rect, scale: f64) -> Rect {
 fn create(app: &AppHandle, page: &str, asked: Instant) {
     let Some((screen, scale)) = monitor::primary_monitor() else {
         warn!("settings window: no main screen");
+        crate::apps::return_keyboard();
         return;
     };
     let area = monitor::work_area(screen).unwrap_or(screen);
@@ -307,9 +328,12 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
         Ok(made) => made,
         Err(err) => {
             warn!(%err, "settings window: not made");
+            // The menu it was chosen in kept the keyboard for it.
+            crate::apps::return_keyboard();
             return;
         }
     };
+    kaleo_core::win::apps::add_work_window(hwnd);
     OPEN.with_borrow_mut(|open| open.made = Some(Instant::now()));
     info!(page, ms = millis(asked), "settings window: made");
     window.on_window_event(|event| match event {
