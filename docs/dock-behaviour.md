@@ -765,7 +765,10 @@ menus, tooltip, the dragged tile and its label) uses one style,
   much as the faintest text needs. The pixels are averaged and
   dropped at once; nothing is kept. Previews and the dragged tile keep the
   look read when they first show (read again while on screen, they would
-  read themselves).
+  read themselves). "Let go to cancel" travels with the pointer over
+  whatever is there, so its label is solid (page/raised in the tone that was
+  picked), whatever the glass style. Differs: Figma 682:56984 draws it in
+  Clear glass, which can't be read over a window of the other tone (KD-377).
 
 ## The matrix
 

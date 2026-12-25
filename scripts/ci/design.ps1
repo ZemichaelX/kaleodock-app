@@ -956,58 +956,73 @@ function Test-PopupTone {
                 $backdrop = $null
             }
         }
-        # Over the black window still up: Mail dragged off the dock. The label's
-        # look is read once, as the icon leaves the dock, and the patch it is
-        # read from reaches about 110 px below the pointer. Pulled off slowly,
-        # that patch holds part of the light dock too, and which ink wins
-        # depends on how far up the pointer was (KD-377): it only has to be
-        # readable. Pulled straight up, the patch is all black: Dark, and no
-        # thicker glass. Its first step stays on the dock, where the drag
-        # begins and takes the pointer.
-        foreach ($pull in @(
-                @{ Shot = 'd-dragged-off-over-black'; How = 'pulled slowly off the dock'; Steps = @(1..10 | ForEach-Object { 20 * $_ }); Rest = 16; Clear = $false }
-                @{ Shot = 'd2-dragged-straight-up-over-black'; How = 'pulled straight up over black'; Steps = @(10, 300); Rest = 100; Clear = $true }
-            )) {
-            Move-Pointer $c.X $c.Y
-            Send-PointerTo $c.X $c.Y
-            Start-Sleep -Milliseconds 100
-            $since = Get-LogLength
-            [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
-            try {
-                foreach ($up in $pull.Steps) {
-                    Send-PointerTo $c.X ($c.Y - $up)
-                    Start-Sleep -Milliseconds $pull.Rest
-                }
-                Wait-Until -TimeoutMs 2000 -What "the dragged icon by the pointer, $($pull.How)" -Condition { Test-FlyoutShown } | Out-Null
-                Start-Sleep -Milliseconds 400
-                $look = Get-PopupLook $since 'dragged icon'
-                Assert ($null -ne $look -and $look.Worst -ge 4.5) "$script:prefix the dragged icon's label, $($pull.How), is readable: $($look.Tone), thicker glass $($look.Guard), its ink at $($look.Worst):1"
-                if ($pull.Clear) {
-                    Assert ($null -ne $look -and $look.Tone -eq 'Dark' -and -not $look.Guard) "$script:prefix the dragged icon's label is Dark over black alone, on plain glass"
-                }
-                $label = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
-                    [Windows.Automation.TreeScope]::Descendants,
-                    (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
-                if ($label -and $look) {
-                    $box = $label.Current.BoundingRectangle
-                    $y = [int]($box.Top + $box.Height / 2)
-                    Assert-InkContrast $look.Tone @(@{ X = [int]$box.Left + 5; Y = $y }, @{ X = [int]$box.Right - 6; Y = $y }) "dragged icon label, $($pull.How)"
-                } else {
-                    Assert $false "$script:prefix the dragged icon's label found, $($pull.How)"
-                }
-                $g = Get-WindowRect (Get-FlyoutHwnd)
-                Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) ($g.Bottom + 24) "$script:prefix-$($pull.Shot)"
-                Send-PointerTo 0 0
-                Start-Sleep -Milliseconds 50
-            } finally {
-                [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
-            }
-            # Let go off the dock: the icon springs back to its place.
-            Wait-Until -TimeoutMs 2000 -What 'the dragged icon gone' -Condition { -not (Test-FlyoutShown) } | Out-Null
-            Start-Sleep -Milliseconds 400
-        }
         Stop-Backdrop $backdrop
         $backdrop = $null
+
+        # Mail dragged off the dock, then carried on over a window of the
+        # other tone. The label's tone is picked once, as the icon leaves the
+        # dock, so what counts is its ink as drawn wherever it is taken, not
+        # which tone it got (KD-377). Off the dock both ways: slowly, where
+        # part of the dock is still in the patch the tone is read from, and
+        # straight up, clear of it. The first step stays on the dock, where
+        # the drag begins and takes the pointer.
+        $wide = [KaleoCi.Native]::GetSystemMetrics(0)
+        $split = [int](($c.X + $wide) / 2)
+        $across = [int](($split + $wide) / 2)
+        foreach ($over in @(
+                @{ Shot = 'd-dragged-off-over-black'; Near = '#000000'; Far = '#FFFFFF'; From = 'black'; To = 'white' }
+                @{ Shot = 'e-dragged-off-over-white'; Near = '#FFFFFF'; Far = '#000000'; From = 'white'; To = 'black' }
+            )) {
+            $backdrop = Start-Backdrop $over.Near $split $over.Far
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            foreach ($pull in @(
+                    @{ Shot = 'slowly'; Steps = @(1..15 | ForEach-Object { 20 * $_ }); Rest = 16 }
+                    @{ Shot = 'straight-up'; Steps = @(10, 300); Rest = 100 }
+                )) {
+                Move-Pointer $c.X $c.Y
+                Send-PointerTo $c.X $c.Y
+                Start-Sleep -Milliseconds 100
+                $since = Get-LogLength
+                [KaleoCi.Native]::mouse_event(0x0002, 0, 0, 0, [UIntPtr]::Zero)
+                try {
+                    foreach ($up in $pull.Steps) {
+                        Send-PointerTo $c.X ($c.Y - $up)
+                        Start-Sleep -Milliseconds $pull.Rest
+                    }
+                    Wait-Until -TimeoutMs 2000 -What "the dragged icon by the pointer, over $($over.From), $($pull.Shot)" -Condition { Test-FlyoutShown } | Out-Null
+                    foreach ($place in @(
+                            @{ X = $c.X; Name = "over $($over.From)"; Shot = '1' }
+                            @{ X = $across; Name = "picked over $($over.From), carried over $($over.To)"; Shot = "2-carried-over-$($over.To)" }
+                        )) {
+                        Send-PointerTo $place.X ($c.Y - 300)
+                        Start-Sleep -Milliseconds 400
+                        $look = Get-PopupLook $since 'dragged icon'
+                        $label = [Windows.Automation.AutomationElement]::FromHandle((Get-FlyoutHwnd)).FindFirst(
+                            [Windows.Automation.TreeScope]::Descendants,
+                            (New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::ToolTip)))
+                        if ($label -and $look) {
+                            $box = $label.Current.BoundingRectangle
+                            $y = [int]($box.Top + $box.Height / 2)
+                            Assert ([math]::Abs($box.Left + $box.Width / 2 - $place.X) -lt 60) "$script:prefix the dragged icon's label is by the pointer, $($place.Name)"
+                            Assert-InkContrast $look.Tone @(@{ X = [int]$box.Left + 5; Y = $y }, @{ X = [int]$box.Right - 6; Y = $y }) "dragged icon's label, $($place.Name), $($pull.Shot)"
+                        } else {
+                            Assert $false "$script:prefix the dragged icon's label found, $($place.Name), $($pull.Shot)"
+                        }
+                        $g = Get-WindowRect (Get-FlyoutHwnd)
+                        Save-Region ($g.Left - 32) ($g.Top - 24) ($g.Right + 32) ($g.Bottom + 24) "$script:prefix-$($over.Shot)-$($pull.Shot)-$($place.Shot)"
+                    }
+                    Send-PointerTo 0 0
+                    Start-Sleep -Milliseconds 50
+                } finally {
+                    [KaleoCi.Native]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)
+                }
+                # Let go off the dock: the icon springs back to its place.
+                Wait-Until -TimeoutMs 2000 -What 'the dragged icon gone' -Condition { -not (Test-FlyoutShown) } | Out-Null
+                Start-Sleep -Milliseconds 400
+            }
+            Stop-Backdrop $backdrop
+            $backdrop = $null
+        }
 
         # Windows' blur on again: the tooltip waits for its layout in a
         # window whose blur covers its whole rectangle, so it must read what
