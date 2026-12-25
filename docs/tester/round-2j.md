@@ -741,3 +741,47 @@ Left alone for 330 minutes, with the page process restarted eight times. No cras
 **The full run 51843048295 has started.** At 00:05 the Windows build was running.
 
 **Decided by the orchestrator (26 December, 00:08):** that red is read and accepted, since the app doesn't ship with three page processes. KD-382 is judged by the full run's own recycle runs. #414 (233866e7) and #413 (f5dbdfa9) are passed by the code here and get a branch of their own on 33dcbd6a and one run of the Design shots, about 02:30, when the full run's short jobs are through. If KD-358 is green at 100, 125 and 150%, both land in the morning together with the mends for the full run's reds. No other new runs tonight.
+
+## THE FULL RUN 51843048295 (33dcbd6a), FIRST PART, 26 DECEMBER, 02:00
+
+44 of 53 jobs that had to run have an end: 42 green, 2 red. I read the logs of the green ones for lines that failed or judged nothing, and opened every new or clearly changed picture of the Design shots (474 in all). Still running: Performance, four shorter memory runs and the four long ones.
+
+### Red
+
+**KD-386, S3, the Lead: "End task" in an app's menu does nothing.** Dock behaviour matrix 160302005165, 0 of 20; 20 of 20 in the six earlier runs I opened, and nothing in it has changed since. The dock's log: `pids=1 ended=0 kept=1 refused=0`.
+- The dock keeps every process that has the dock among its parents. The test app was started by the script, not by the dock, so it should have been ended.
+- Likely cause (a guess, the log has no numbers): the rule follows parent numbers without asking whether that parent is still the same process. Windows gives old numbers out again. Run here with such a chain, the function answers "ours".
+- **Does a real PC do this too? By the code yes, and every day:** an app opened from the dock has the dock as its parent, so End task never ends it. Not run on Windows. The row only shows with Windows' own End task setting on. A way around: Close window, or Task Manager.
+- No test ends an app that was opened from the dock. On the real PC list as line 79.
+
+**KD-384, S4, lane 5:** the wrong check, as expected. Its mend #413 is in tonight's design run.
+
+### Passed on Windows
+
+- **KD-380: PASSED.** After End task with a name of Do Not Disturb that can't be read, it is sent again and the user's own state is back.
+- **KD-376: PASSED.** A rest on an app right after the start opens its previews, whole and solid.
+- **KD-377: PASSED on the runner.** The label of an app dragged off is easy to read over black and white and carried from one to the other, slowly and straight up, 15.7:1 at least.
+- **KD-359, the band wallpaper:** one tone from the first picture on at 100, 125 and 150%. The tray reached the band each time.
+- **KD-362, 367:** Settings in front 10 of 10 times. First of the three Smoke runs wanted.
+- **KD-373:** UI Automation's first use took 0.9 and 2.5 s and is over before the first message. Both jobs green. Line 78 stays.
+- **KD-371, 372** again right in the pictures.
+
+### Not passed though green
+
+**KD-358, S3, lane 3:** without #414 our card came at 125% after 249 ms and at 150% after 250 ms, where 250 are allowed (100%: 216). A quicker machine, not a mend. The design run with #414 decides.
+
+### New
+
+**KD-387, S4, lane 4: the Island says "Notepad, Launched" with a plain screen glyph in place of the app's icon.** At 100 and 125% here, and at 125% in the third wave, where I missed it. The dock tells of the app first and makes its icon after that; the Island asks once and gets nothing. **A real PC does this too, by the code:** the first time an app that isn't pinned is opened after the dock started. The next times are right.
+
+### Still not judged
+
+- KD-337: its case did not come up again. KD-375: Windows was quick, so the long wait did not run; nothing got worse.
+- A real lock and unlock (the runner can't), a second screen, a window with higher rights than the dock, a tray icon that changes, Esc with a taskbar menu open: as before, on the real PC list.
+- Blur: this machine draws none, 179 surfaces, lines 15, 28 and 77.
+- A message of the runner's own Windows (a paging file) covers part of the widgets, license and Settings pictures. Not Kaleo's. The covered cards were whole in the third wave.
+
+### Memory so far
+
+Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
+
