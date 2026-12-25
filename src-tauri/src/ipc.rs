@@ -1693,6 +1693,8 @@ pub struct SwitcherBox {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
+    /// How many rows of windows the screen has room for.
+    pub rows: u32,
     pub seq: u32,
     /// The windows the filter lets through, most recent first.
     pub windows: Vec<SwitcherItem>,

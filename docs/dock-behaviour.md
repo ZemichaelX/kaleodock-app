@@ -443,6 +443,9 @@ Notes, row by row:
   behind it once, before it shows, and takes the tone and guard its titles
   and help line need there, as the menu and the previews do. The CI `design`
   job opens it over a white and a black window, and looks inside the boxes.
+- With more windows than fit the screen, the switcher shows as many whole
+  rows as there is room for, those round the chosen window, and the help
+  line says which ("5 to 16 of 17").
 
 ## App menu (right-click)
 

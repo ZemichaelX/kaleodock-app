@@ -5,6 +5,9 @@ import { lookAttributes } from "../design/look";
 import type { GlassLook, SwitcherBox, SwitcherCore, SwitcherView } from "../ipc/core";
 import "./Switcher.css";
 
+/** Cards in a row (Switcher.css: 216 px each in 944). */
+const IN_A_ROW = 4;
+
 /** A window in the switcher: its title, its app, and the app's icon. */
 export interface SwitcherWindow {
   id: string;
@@ -25,6 +28,8 @@ export interface SwitcherProps {
   filter: string;
   /** How many windows are open, filtered or not. */
   total: number;
+  /** How many rows the screen has room for: those round the chosen window show. */
+  rows: number;
   look: GlassLook;
   ref?: Ref<HTMLElement>;
 }
@@ -35,10 +40,17 @@ export interface SwitcherProps {
  * reads the keys, so this page only shows what it is told. Narrator reads
  * it as a list box whose chosen option is named.
  */
-export function Switcher({ windows, selected, filter, total, look, ref }: SwitcherProps) {
+export function Switcher({ windows, selected, filter, total, rows, look, ref }: SwitcherProps) {
   const ids = useId();
   const optionId = (at: number) => `${ids}-${String(at)}`;
   const chosen = windows[selected];
+  // The first row that shows: it moves only as far as the chosen window needs.
+  const [was, setWas] = useState(0);
+  const row = Math.floor(selected / IN_A_ROW);
+  const first = Math.min(Math.max(was, row - rows + 1), row);
+  if (first !== was) setWas(first);
+  const from = first * IN_A_ROW;
+  const shown = windows.slice(from, from + rows * IN_A_ROW);
   return (
     <section
       ref={ref}
@@ -68,13 +80,15 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
           aria-label="Open windows"
           aria-activedescendant={chosen ? optionId(selected) : undefined}
         >
-          {windows.map((window, at) => (
+          {shown.map((window, at) => (
             <div
               key={window.id}
-              id={optionId(at)}
+              id={optionId(from + at)}
               className="switcher-card"
               role="option"
-              aria-selected={at === selected}
+              aria-selected={from + at === selected}
+              aria-posinset={from + at + 1}
+              aria-setsize={windows.length}
               aria-label={window.title === window.app ? window.title : `${window.title}, ${window.app}`}
             >
               <div className="switcher-card-head">
@@ -99,6 +113,9 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
           {filter
             ? `${String(windows.length)} of ${String(total)} windows. Backspace clears the filter.`
             : "Hold Alt and press Tab to move, Shift+Tab to go back. Type to filter. Let go of Alt to switch."}
+          {shown.length < windows.length ? (
+            <span>{`${String(from + 1)} to ${String(from + shown.length)} of ${String(windows.length)}`}</span>
+          ) : null}
         </p>
       ) : null}
     </section>
@@ -182,6 +199,7 @@ export function SwitcherPopup({ core }: { core: SwitcherCore }) {
       selected={view.selected}
       filter={view.filter}
       total={view.total}
+      rows={view.rows}
       look={view.look}
     />
   );

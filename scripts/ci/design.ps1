@@ -3618,7 +3618,8 @@ function Test-Search {
 # three Notepads), Filtering ("note" typed) and No match ("qwzx"). Each is
 # closed with Esc before Alt is let go, so nothing switches. Then over a
 # window all white and one all black (KD-344: in Dark over a light window its
-# titles were at 1.4:1), and what its boxes show (KD-345: nothing).
+# titles were at 1.4:1), and what its boxes show (KD-345: nothing). Last, more windows than the
+# screen has room for.
 function Get-SwitcherHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock switcher') }
 
 function Open-Switcher([string]$What) {
@@ -3740,6 +3741,36 @@ function Test-SwitcherPictures([double]$Scale) {
     } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
 
+# More windows than fit: the card stays on the screen, whole, and the
+# chosen window in it, with its picture.
+function Test-SwitcherMany([double]$Scale) {
+    $exe = Join-Path $work 'Swatch.exe'
+    $windows = @()
+    try {
+        $windows = 1..18 | ForEach-Object { Start-Process $exe -ArgumentList "Many$_", '#2E9E5B' -PassThru }
+        [void](Wait-Button '^Swatch, 18 windows' 20000)
+        try {
+            Open-Switcher 'more windows than fit'
+            1..15 | ForEach-Object { Send-Keys ([byte[]](0x09)); Start-Sleep -Milliseconds 60 }
+            Start-Sleep -Milliseconds 600
+            $hwnd = Get-SwitcherHwnd
+            $r = Get-WindowRect $hwnd
+            $area = Get-WorkArea
+            Assert ($r.Top -gt $area.Top -and $r.Bottom -lt $area.Bottom) "$script:prefix many: the card is on the screen with room over and under it ($($r.Top) to $($r.Bottom) in $($area.Top) to $($area.Bottom))"
+            $selected = New-Object Windows.Automation.PropertyCondition([Windows.Automation.SelectionItemPattern]::IsSelectedProperty, $true)
+            $chosen = $Uia::FromHandle($hwnd).FindFirst($Tree::Descendants, $selected)
+            Assert ($null -ne $chosen -and $chosen.Current.Name -match '^Many') "$script:prefix many: the 17th window is chosen ($(if ($chosen) { $chosen.Current.Name }))"
+            if ($chosen) {
+                $c = $chosen.Current.BoundingRectangle
+                Assert ($c.Top -ge $r.Top -and $c.Bottom -le $r.Bottom) "$script:prefix many: and in sight ($([int]$c.Top) to $([int]$c.Bottom))"
+                $seen = Get-ScreenColour ([int]($c.X + 108 * $Scale)) ([int]($c.Y + 98 * $Scale))
+                Assert (Test-Near $seen '#2E9E5B') "$script:prefix many: with its picture ($(Format-Colour $seen))"
+            }
+            Save-Popup $hwnd 'g-many'
+        } finally { Close-Switcher }
+    } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
+}
+
 function Test-Switcher {
     $file = Join-Path $script:DataDir 'settings.json'
     $was = Get-Content $file -Raw
@@ -3778,6 +3809,7 @@ function Test-Switcher {
                     Test-SwitcherOver 'black' '#000000'
                     $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
                     Test-SwitcherPictures ($percent / 100)
+                    if ($tone -eq 'dark') { Test-SwitcherMany ($percent / 100) }
                 } catch {
                     Assert $false "$script:prefix $($_.Exception.Message)"
                     (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcuts|switcher|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }

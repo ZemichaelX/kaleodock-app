@@ -5981,6 +5981,8 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
+	/**  How many rows of windows the screen has room for. */
+	rows: number,
 	seq: number,
 	/**  The windows the filter lets through, most recent first. */
 	windows: SwitcherItem_Deserialize[],
@@ -5998,6 +6000,8 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
+	/**  How many rows of windows the screen has room for. */
+	rows: number,
 	seq: number,
 	/**  The windows the filter lets through, most recent first. */
 	windows: SwitcherItem_Serialize[],

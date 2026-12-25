@@ -25,7 +25,9 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use kaleo_core::alt_tab::{QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room};
+use kaleo_core::alt_tab::{
+    QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room, rows_that_fit,
+};
 use kaleo_core::appbar::{Rect, to_px};
 use kaleo_core::preview::fit;
 use kaleo_core::win::apps::hwnd_of;
@@ -71,6 +73,8 @@ struct Open {
     pictures: HashMap<String, Picture>,
     /// Read from what was behind the card before it showed.
     look: GlassLook,
+    /// The room on the screen from top to bottom, in DIP.
+    height: f64,
     /// Each window's app icon, by window.
     icons: HashMap<String, Option<String>>,
     total: usize,
@@ -249,12 +253,15 @@ impl Switcher {
             popup::settle();
         }
         info!(windows = total, back, "shortcuts: Alt+Tab");
-        let room = centred(work_area(dock.monitor), most_room(total), dock.scale);
+        let area = work_area(dock.monitor);
+        let height = f64::from(area.height()) / dock.scale;
+        let room = centred(area, most_room(total, height), dock.scale);
         let look = crate::tone::look_behind(room, dock.scale, "switcher");
         self.open = Some(Open {
             list,
             pictures: self.pictures_of(pictured),
             look,
+            height,
             icons,
             total,
             at: Instant::now(),
@@ -304,6 +311,7 @@ impl Switcher {
             })
             .collect();
         set_shown(Some(SwitcherView {
+            rows: rows_that_fit(open.height, !open.list.filter().is_empty()),
             seq: self.seq,
             windows,
             selected: u32::try_from(open.list.selected_at()).unwrap_or(0),
