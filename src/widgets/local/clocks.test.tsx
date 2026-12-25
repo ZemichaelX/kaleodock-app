@@ -15,6 +15,7 @@ import { TimeZonesWidget } from "./TimeZonesWidget";
 import { load } from "./store";
 import { LocalTile } from "./tiles";
 import { lightOn, nextSun, sinceSun } from "./sunday";
+import type { Trip } from "./trips";
 import { pack, tripStore } from "./trips";
 import { DAY, HOUR, MINUTE, daysBetween, fromFields, spanText, timeText } from "./when";
 
@@ -455,6 +456,25 @@ describe("Trip countdown", () => {
     expect(screen.getByText("Leaving at 18:40")).toBeTruthy();
     fireEvent.click(screen.getByLabelText("One more packed"));
     expect(screen.getByText("1 of 2")).toBeTruthy();
+  });
+
+  it("says the year of a trip in another year from 61 days on (KD-309)", () => {
+    const trip: Trip = { place: "Lisbon", name: "", at: new Date(2028, 0, 1, 18, 40).getTime(), back: new Date(2028, 0, 9).getTime(), note: "", packed: 0, toPack: 0 };
+    const said = (size: "S" | "M" | "L", now: number, format = calendar) => {
+      const { container, unmount } = render(<TripWidget id={1} size={size} calendar={format} takeKeyboard={vi.fn()} trip={trip} now={now} />);
+      const text = container.textContent;
+      unmount();
+      return text;
+    };
+    const january = new Date(2027, 0, 2, 9).getTime();
+    expect(said("S", january)).toContain("Sat 1 Jan 2028, 18:40");
+    expect(said("M", january)).toContain("Sat 1 Jan 2028");
+    expect(said("L", january)).toMatch(/Sat 1 Jan 2028.*back Sun 9 Jan 2028/);
+    for (const size of ["S", "M", "L"] as const) expect(said(size, new Date(2027, 11, 1, 9).getTime())).not.toContain("2028");
+    // The day of the week goes before the time does, and the date stays.
+    const american = { ...calendar, locale: "en-US", hour12: true } as CalendarView;
+    expect(said("S", january, american)).toContain("Jan 1, 2028, 6:40 PM");
+    expect(said("S", january, { ...calendar, locale: "pt-BR" })).toMatch(/1 de jan\. de 2028$/);
   });
 
   it("packs within the list and refuses a broken entry", () => {

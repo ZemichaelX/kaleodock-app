@@ -10,6 +10,7 @@
 //   comes after the name's first word is its state, as in wifi-off.
 // - No word of ours alone on a last line (KD-245), none cut, and no line
 //   taller than its box (KD-231, KD-239, KD-244).
+// - A line trimmed to its capitals leaves room for tails where it is cut.
 // - A button looks different under the pointer, and again while it is
 //   pressed (KD-230).
 //
