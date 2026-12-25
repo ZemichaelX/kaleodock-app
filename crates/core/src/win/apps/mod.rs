@@ -1386,6 +1386,11 @@ fn end_app(state: &State, key: &str) {
         pids = ended.found,
         ended = ended.gone,
         kept = ended.kept,
+        kept_ours = ended.kept_ours,
+        kept_shell = ended.kept_shell,
+        kept_unknown = ended.kept_unknown,
+        kept_pids = ?ended.kept_pids,
+        own_pid = state.own_pid,
         refused = ended.refused,
         "apps: end task"
     );

@@ -60,6 +60,18 @@ pub fn may_end(
     Ok(())
 }
 
+/// Whether the process a child names as its parent can still be that
+/// parent: Windows reuses a process's number once it has ended, so a parent
+/// that started after its child is another process with the old number.
+/// Either start unknown: taken as the parent, as before.
+#[must_use]
+pub fn still_parent(child_started: Option<u64>, parent_started: Option<u64>) -> bool {
+    match (child_started, parent_started) {
+        (Some(child), Some(parent)) => parent <= child,
+        _ => true,
+    }
+}
+
 /// Whether `own_pid` is among the parents of `pid`.
 fn under(pid: u32, own_pid: u32, parent: impl Fn(u32) -> Option<u32>) -> bool {
     let mut at = pid;
@@ -134,6 +146,31 @@ mod tests {
         // A loop in the parents ends the walk.
         assert_eq!(may_end(500, 200, Some("probe.exe"), tree), Ok(()));
         assert_eq!(may_end(500, 200, Some("msedgewebview2.exe"), tree), Ok(()));
+    }
+
+    #[test]
+    fn a_parent_that_started_after_its_child_is_another_process() {
+        assert!(still_parent(Some(200), Some(100)));
+        assert!(still_parent(Some(200), Some(200)));
+        assert!(!still_parent(Some(100), Some(200)));
+        assert!(still_parent(None, Some(200)));
+        assert!(still_parent(Some(100), None));
+    }
+
+    #[test]
+    fn a_reused_number_doesnt_make_the_dock_a_parent() {
+        // 900's parent has ended and its number, 200, is now the dock's:
+        // the caller's walk drops that link (`still_parent`), so even the
+        // dock's own program names are ended.
+        let reused = |pid: u32| match pid {
+            900 => None,
+            _ => tree(pid),
+        };
+        assert_eq!(may_end(900, 200, Some("probea.exe"), reused), Ok(()));
+        assert_eq!(
+            may_end(900, 200, Some("msedgewebview2.exe"), reused),
+            Ok(())
+        );
     }
 
     #[test]
