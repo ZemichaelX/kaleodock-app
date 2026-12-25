@@ -9,6 +9,11 @@
 # (while it waits for its page it is clipped to one pixel) and what a click
 # in its middle reaches.
 #
+# Then, with Settings open behind another program's window that has the
+# keyboard, the menu brings it forward ten times, and it stays there. The
+# dock used to give the keyboard back to that program as the menu closed, on
+# another thread: where that came second, Settings ended up behind it.
+#
 # Then a change that can't be saved (KD-163): the user is told once, the page
 # keeps showing it, and it is in the file once that can be written. The build
 # before only wrote a log line, and the change was gone.
@@ -41,6 +46,18 @@ function Test-SettingsShown {
 function Test-InSettings([string]$Name) {
     $named = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $Name)
     $null -ne [Windows.Automation.AutomationElement]::FromHandle((Get-SettingsHwnd)).FindFirst([Windows.Automation.TreeScope]::Descendants, $named)
+}
+
+# What a click in the middle of the Settings window reaches, for a red line.
+function Get-SettingsMiddle {
+    $hwnd = Get-SettingsHwnd
+    if ($hwnd -eq [IntPtr]::Zero) { return 'there is no Settings window' }
+    $r = Get-WindowRect $hwnd
+    $at = Get-WindowAtPoint ([int](($r.Left + $r.Right) / 2)) ([int](($r.Top + $r.Bottom) / 2))
+    if ($at -eq $hwnd) { return 'in its middle: itself' }
+    $class = New-Object System.Text.StringBuilder 128
+    [void][KaleoCi.Native]::GetClassNameW($at, $class, $class.Capacity)
+    return "in its middle: a window of class $class"
 }
 
 # When the first line matching $Pattern was logged, or nothing.
@@ -113,16 +130,65 @@ foreach ($case in @(
         # Settings at the page it was on.
         Select-FromDockMenu $case.Then
         try { Wait-Until -TimeoutMs 5000 -What $library -Condition { (Test-SettingsShown) -and (Test-InSettings $library) } | Out-Null } catch { }
-        Assert ((Test-SettingsShown) -and (Test-InSettings $library)) "$entry, then $($case.Then): the open window is at the library"
+        # Two questions, so a red line says which one it is.
+        Assert (Test-SettingsShown) "$entry, then $($case.Then): the open window is in front ($(Get-SettingsMiddle))"
+        Assert (Test-InSettings $library) "$entry, then $($case.Then): the open window is at the library"
         Assert ([regex]::Matches((Read-LogSince $since), 'settings window: made').Count -eq 1) "$entry, then $($case.Then): one window made"
     } catch {
         Assert $false "$entry`: $($_.Exception.Message)"
     } finally {
-        if ($script:failures) { (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus:|surfaces:|settings window' } | ForEach-Object { Write-Host "    log | $($_.Trim())" } }
+        if ($script:failures) { (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus:|surfaces:|settings window|apps: ' } | ForEach-Object { Write-Host "    log | $($_.Trim())" } }
         Stop-Dock $dock $run.Process
     }
     Assert (Test-TaskbarVisible) "$entry`: the taskbar is back after Quit"
 }
+
+Write-Host "== Settings comes in front of another program's window, and stays"
+$since = Get-LogLength
+$run = Start-Dock $dock
+$other = $null
+$rounds = 10
+$behind = @()
+try {
+    Wait-Until -What 'menus ready' -Condition { (Read-LogSince $since) -match 'menus ready' } | Out-Null
+    Select-FromDockMenu 'Settings'
+    Wait-Until -TimeoutMs 10000 -What 'Settings at General' -Condition { (Test-SettingsShown) -and (Test-InSettings $general) } | Out-Null
+    $other = Start-Backdrop '#D8D4CC'
+    $program = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop')
+    $given = 0
+    for ($round = 1; $round -le $rounds; $round++) {
+        # The person works in the other program: it is in front of Settings,
+        # with the keyboard.
+        $box = Get-WindowRect $program
+        Send-Click ($box.Left + 3) ($box.Bottom - 3)
+        Wait-Until -TimeoutMs 5000 -What 'the other program in front of Settings' -Condition {
+            [KaleoCi.Native]::GetForegroundWindow() -eq $program -and -not (Test-SettingsShown)
+        } | Out-Null
+        Start-Sleep -Milliseconds 300
+        $from = Get-LogLength
+        $entry, $page = if ($round % 2) { 'Widgets', $library } else { 'Scenes', $scenes }
+        Select-FromDockMenu $entry
+        try { Wait-Until -TimeoutMs 5000 -What $page -Condition { (Test-SettingsShown) -and (Test-InSettings $page) } | Out-Null } catch { }
+        # What comes late would come now.
+        Start-Sleep -Milliseconds 700
+        $log = Read-LogSince $from
+        if ($log -match 'apps: keyboard given back') { $given++ }
+        if (-not (Test-SettingsShown) -or -not (Test-InSettings $page)) {
+            $behind += "$round ($entry; $(Get-SettingsMiddle); at its page: $(Test-InSettings $page))"
+            $log -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+        }
+    }
+    Assert ($behind.Count -eq 0) "Settings is in front at its page after the menu's choice, $($rounds - $behind.Count) of $rounds times$(if ($behind) { ": not in round $($behind -join ', ')" })"
+    # True or false whichever of the two came second that time.
+    Assert ($given -eq 0) "the other program isn't given the keyboard while Settings comes forward (it was, $given of $rounds times)"
+} catch {
+    Assert $false "Settings in front of another program: $($_.Exception.Message)"
+    (Read-LogSince $since) -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | Select-Object -Last 20 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+} finally {
+    if ($other -and -not $other.HasExited) { Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue }
+    Stop-Dock $dock $run.Process
+}
+Assert (Test-TaskbarVisible) 'Settings in front of another program: the taskbar is back after Quit'
 
 # A button of the Settings window by its name, once it is there.
 function Get-SettingsButton([string]$Name) {

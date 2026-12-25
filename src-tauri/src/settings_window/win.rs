@@ -287,6 +287,7 @@ fn middle(area: Rect, scale: f64) -> Rect {
 fn create(app: &AppHandle, page: &str, asked: Instant) {
     let Some((screen, scale)) = monitor::primary_monitor() else {
         warn!("settings window: no main screen");
+        crate::apps::return_keyboard();
         return;
     };
     let area = monitor::work_area(screen).unwrap_or(screen);
@@ -307,6 +308,8 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
         Ok(made) => made,
         Err(err) => {
             warn!(%err, "settings window: not made");
+            // The menu it was chosen in kept the keyboard for it.
+            crate::apps::return_keyboard();
             return;
         }
     };
