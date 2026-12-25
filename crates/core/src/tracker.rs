@@ -120,6 +120,10 @@ pub struct Tracker {
     /// The last window of another program that had the keyboard: where the
     /// keyboard goes back to from the dock.
     last_window: Option<u64>,
+    /// Settings or the license window, while it is the last window that had
+    /// the keyboard: a person works in them as in an app's, so the keyboard
+    /// goes back there and not to the app behind it.
+    own_window: Option<u64>,
     clock: u64,
     expected: Vec<Expect>,
 }
@@ -157,10 +161,21 @@ impl Tracker {
             .map(|window| window.id)
     }
 
-    /// Where the keyboard goes when the dock gives it back.
+    /// Where the keyboard goes when the dock gives it back. `there` says
+    /// whether a window can take it: one of ours that was closed or
+    /// minimised can't, and the app's window gets it.
     #[must_use]
-    pub fn returns_to(&self) -> Option<u64> {
-        self.last_window
+    pub fn returns_to(&self, there: impl Fn(u64) -> bool) -> Option<u64> {
+        [self.own_window, self.last_window]
+            .into_iter()
+            .flatten()
+            .find(|window| there(*window))
+    }
+
+    /// Settings or the license window has the keyboard now. The rest of the
+    /// record sees the dock ([`Front::Dock`]), as before.
+    pub fn own_window_in_front(&mut self, id: u64) {
+        self.own_window = Some(id);
     }
 
     /// A window was shown or changed. Returns whether anything changed.
@@ -229,6 +244,7 @@ impl Tracker {
         self.front = Some(front);
         if let Front::Window(id) = front {
             self.last_window = Some(id);
+            self.own_window = None;
             let used = self.tick();
             if let Some(window) = self.find_mut(id) {
                 window.used = used;
@@ -669,7 +685,7 @@ mod tests {
         tracker.set_front(Front::Window(1));
         tracker.set_front(Front::Dock);
         assert_eq!(tracker.shown_front(), Some(1));
-        assert_eq!(tracker.returns_to(), Some(1));
+        assert_eq!(tracker.returns_to(|_| true), Some(1));
         // But a click decides from the live front, the dock: Enter on it
         // brings it back instead of minimising it.
         let (live, _) = tracker.live(Front::Dock, &probes(&[(1, false)]), Instant::now());
@@ -677,6 +693,28 @@ mod tests {
         // Minimised meanwhile: no longer shown in front.
         tracker.set_minimized(1, true);
         assert_eq!(tracker.shown_front(), None);
+    }
+
+    /// Settings over a browser, the dock's menu opened and closed with Esc:
+    /// the keyboard went to the browser, which then covered Settings.
+    #[test]
+    fn the_keyboard_goes_back_to_settings_where_it_came_from_there() {
+        let mut tracker = Tracker::default();
+        tracker.set_front(Front::Window(1));
+        tracker.set_front(Front::Dock);
+        tracker.own_window_in_front(7);
+        // The menu takes the keyboard.
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.returns_to(|_| true), Some(7));
+        // The dock itself shows the app in front as it did.
+        assert_eq!(tracker.front(), Front::Dock);
+        // Closed or minimised meanwhile: to the app.
+        assert_eq!(tracker.returns_to(|id| id != 7), Some(1));
+        // The person went to an app since: that one.
+        tracker.set_front(Front::Window(2));
+        tracker.set_front(Front::Dock);
+        assert_eq!(tracker.returns_to(|_| true), Some(2));
+        assert_eq!(tracker.returns_to(|_| false), None);
     }
 
     #[test]
