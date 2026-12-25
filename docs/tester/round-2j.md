@@ -346,7 +346,7 @@ Read, and the 45 core tests of `glass` run here on this commit: all green, among
 
 The build, the checks and both Taskbar safety jobs are green. Smoke, Apps in the dock and the Glitch watcher are red. All three were green in the last full run, [51793807572](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51793807572). The rest was still running when I read it.
 
-- **KD-365, S3. Settings can end up behind another window.** With Settings open, a choice of Settings, Widgets or Scenes in the dock's menu has to bring it forward. In 4 of 6 tries it wasn't in front at the library within 5 s: 1 of 3 in Smoke (160187519500), 3 of 3 in Apps in the dock (160187520000). In the last full run it was right 6 of 6 times. A real PC can do it too, by the code. Around it: move or minimise the window that covers it.
+- **KD-362, S3. Settings can end up behind another window.** With Settings open, a choice of Settings, Widgets or Scenes in the dock's menu has to bring it forward. In 4 of 6 tries it wasn't in front at the library within 5 s: 1 of 3 in Smoke (160187519500), 3 of 3 in Apps in the dock (160187520000). In the last full run it was right 6 of 6 times. A real PC can do it too, by the code. Around it: move or minimise the window that covers it.
   - By the code: the closing menu gives the keyboard back to the program that had it, on another thread, while Settings comes forward. That was so before. [#383](https://github.com/ZemichaelX/kaleodock-app/pull/383) (KD-337) now looks whether that program is in front and, if not, switches to it a second way, so it covers Settings. That this is what happened in these runs isn't proven: the log lines that would show it weren't printed.
   - The mend is in draft [#396](https://github.com/ZemichaelX/kaleodock-app/pull/396) (948227d9), and [#397](https://github.com/ZemichaelX/kaleodock-app/pull/397) (dd368023) on top makes the second switch give way. Read, and the 15 core tests of the tracker are green here at dd368023. Not run on Windows, not passed.
 - **KD-366, S3, not proven. A dark strip on the old edge as the dock changes edge.** Glitch watcher (160187519849): in 1 of 11 changes, Bottom to Top, the job reports 48 px on the old edge and 70 px of dock on the new one in the same frame. The two pictures it kept don't show both at once: one has the strip and no dock at the top, the next has the dock and no strip. So it is either one frame of something dark on the old edge or a slip of the check. The strip has the dock's own colour (#16171C), without the shadow a resting dock has. Does a real PC do it too? Line 76.
@@ -363,7 +363,7 @@ Built here and looked at in 80 views: 10 sizes from 768x1024 to 1512x803, before
 
 New, all older than #51 but the second:
 
-- **KD-362, S4.** The hint "That's Scenes. Alt + 0 brings your desktop back" lies over the end of the Scenes keys, and "Alt + key" is gone: 65 px at 768x1024, 25 at 810x1080, 16 at 820x1180, 2 at 834x1194. The live site has it too, at the same four sizes.
+- **KD-365, S4.** The hint "That's Scenes. Alt + 0 brings your desktop back" lies over the end of the Scenes keys, and "Alt + key" is gone: 65 px at 768x1024, 25 at 810x1080, 16 at 820x1180, 2 at 834x1194. The live site has it too, at the same four sizes.
 - **KD-364, S4.** Chill's stone in the square crop has a pale rim around it, like something cut out, plainest at its upper right. The larger crops don't have it.
 - **KD-363, S3. Four texts below 4.5:1 (3:1 for large ones) at tablet sizes, also once the Scene has settled.** CI doesn't run these sizes. #50's build has the first two rows as well; I didn't run the third there, the Site Builder did.
   - 1194x834 before launch, Night: the Weather card's "64°", "New York" and "Partly cloudy". They read 1.68, 2.52 and 4.49, during the switch from Chill and after it. Three runs, the same each time. The Site Builder's list doesn't have this one.
@@ -371,3 +371,10 @@ New, all older than #51 but the second:
   - 820x1180 after launch, Game: "14-day refund, no reason needed" (2.11).
 
 Not looked at: #51's CI (it is a draft), its preview on Vercel, Safari and a real tablet.
+
+## 25 DECEMBER, 19:55
+
+- **Two numbers changed places.** KD-362 is the Settings window that ends up behind another, KD-365 the site's Scenes hint over the keys. The sections above are changed.
+- **KD-362** is with the Lead and lane 5, with three asks: the check in two halves with a picture and a log line, a reading of what can cover Settings or lose its page, and Smoke three more times on e0f6b731. The wave doesn't land on `next` before it is read.
+- **KD-346: PASSED on the test machine**, at e0f6b731 (Full screen job 160187519957, its log read). Under a clear overlay, on before the dock or after it, nothing of Kaleo or of Windows' taskbar was over the full-screen window in 47 or 48 looks, and dock and Island were back within 22 ms. The job goes red with the fault put back. **Line 41 stays open:** a real overlay on a real PC. A second screen was not judged.
+- **KD-337** was not judged in this run: its Task Manager case needs line 33.
