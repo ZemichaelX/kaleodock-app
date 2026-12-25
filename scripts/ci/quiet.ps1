@@ -585,6 +585,40 @@ if (-not $Stall) {
         }
     }
 
+    # KD-380, as job 160232837013 had it: Windows takes the put-back's name
+    # and has only garbage for it, saved too. Staged in the watchdog's
+    # helper: garbage from the start, the first name it sends is lost, the
+    # second lands.
+    Record 'Do Not Disturb: a put-back Windows makes garbage of is sent again when the dock is killed (watchdog, KD-380)' {
+        $words = Join-Path $env:RUNNER_TEMP 'kaleo-quiet-garbled.txt'
+        Set-Content -Path $words -Value 0 -NoNewline
+        $env:KALEO_CI_QUIET_STALL = $words
+        try {
+            [KaleoCi.Quiet]::Set($Off)
+            $run = Start-QuietDock $script:BenchDock $script:AutoCue
+            Send-QuietCue $true
+            Wait-Quiet 'priority-only' 5000 { [KaleoCi.Quiet]::Get() -eq $Priority }
+            Wait-Quiet 'the journal says Kaleo''s own' 5000 { (Get-QuietOrigin) -eq 'auto' }
+            $log = Join-Path $script:DataDir 'logs\watchdog.log'
+            $lines = 'Windows has no name that can be read; Kaleo''s own last switch stands in', 'sent again \(try 2\)'
+            $before = foreach ($line in $lines) { [regex]::Matches((Get-Content $log -Raw), $line).Count }
+            Set-Content -Path $words -Value 'mangled' -NoNewline
+            & $script:EndTask $run
+            Wait-Quiet 'off again, the journal gone' 5000 {
+                ([KaleoCi.Quiet]::Get() -eq $Off) -and ((Get-QuietJournal) -eq 'missing')
+            }
+            $said = Get-Content $log -Raw
+            for ($i = 0; $i -lt $lines.Count; $i++) {
+                $count = [regex]::Matches($said, $lines[$i]).Count
+                Assert ($count -eq $before[$i] + 1) "the watchdog's log should say once: $($lines[$i]) (says it $($count - $before[$i]) times)"
+            }
+            Assert (Test-TaskbarVisible) 'the taskbar should be back'
+        } finally {
+            Remove-Item Env:KALEO_CI_QUIET_STALL -ErrorAction SilentlyContinue
+            Remove-Item $words -ErrorAction SilentlyContinue
+        }
+    }
+
     Record 'Do Not Disturb: when the watchdog dies too, the next start keeps a switch by hand' {
         [KaleoCi.Quiet]::Set($Off)
         $run = Start-QuietDock
