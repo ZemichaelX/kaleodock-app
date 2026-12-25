@@ -24,7 +24,10 @@
 #                  the menu, the memory level going Low and back, or a UI
 #                  Automation client reading the whole dock, with or without
 #                  letting go of what it read), to find which one makes
-#                  memory grow. Reported, not judged.
+#                  memory grow. Judged by the same limit, over its last
+#                  20 minutes: over it, the job is red (KD-321). How each
+#                  process grew stands beside it, in one step or over
+#                  several readings, as those are two different findings.
 #
 # The budget, 150 MB, is for the whole process tree: the app, the watchdog
 # and every WebView2 process (browser, renderers, GPU, utility, crash
@@ -54,13 +57,16 @@
 # objects shows by its kind.
 #
 # -BenchDir/-Bench run the bench build with WebView2 options instead
-# (bench.rs), to measure what each saves. Reported, not judged. With the
+# (bench.rs), to measure what each saves. Judged as the probes are, but for
+# the storms (storm-events, storm-invoke): 50 events or commands a second
+# swing the page process by up to 8 MB from one reading to the next, more
+# than five readings can see through, so they say NOT JUDGED. With the
 # bench's page-stats, each page's JavaScript heap, elements and Tauri
 # listeners are tabled from the dock's log, to tell growth in our pages
 # from growth inside WebView2.
 #
-# One bench run is judged: `recycle-at-threshold[=MB]` (the long runs that
-# prove the page process recycle, recycle.rs). The bench recycles the page
+# One bench run is judged its own way: `recycle-at-threshold[=MB]` (the long
+# runs that prove the page process recycle, recycle.rs). The bench recycles the page
 # process whenever it has grown MB (20 if not given) past where it
 # settled, seen or not, so the run shows a sawtooth instead of a rise. Each
 # recycle and each settled value is read from the dock's log. It fails
@@ -275,7 +281,7 @@ $dock = Find-InstalledDock
 Get-Process kaleo-dock -ErrorAction SilentlyContinue | ForEach-Object {
     Start-Process -FilePath $dock -ArgumentList '--quit' -Wait
 }
-$judged = $Mode -in @('idle', 'active') -and -not $BenchDir
+$storm = $BenchDir -and @($Bench -split ',' | Where-Object { $_ -like 'storm-*' }).Count
 $name = $Mode
 if ($BenchDir) {
     $dock = Join-Path $BenchDir 'kaleo-dock-bench.exe'
@@ -395,6 +401,23 @@ $growth = foreach ($role in $roles) {
     }
 }
 $most = $growth | Sort-Object { [math]::Max($_.WsSlope, $_.CommitSlope) } -Descending | Select-Object -First 1
+# How each process's committed memory grew over the same readings: in one
+# step (a buffer it took once) or over several (a climb, that goes on).
+$grew = foreach ($role in $roles) {
+    $values = @($last | ForEach-Object { Get-RoleMB $_ $role 'CommitMB' })
+    if ($values.Count -lt 3 -or $values[-1] - $values[0] -lt 0.5) { continue }
+    $rises = 0.0; $largest = 0.0; $at = 0
+    for ($i = 1; $i -lt $values.Count; $i++) {
+        $rise = $values[$i] - $values[$i - 1]
+        if ($rise -gt 0) { $rises += $rise }
+        if ($rise -gt $largest) { $largest = $rise; $at = $i }
+    }
+    $from = [math]::Round($x[$at - 1]); $to = [math]::Round($x[$at])
+    $slope = Get-Slope $x ([double[]]$values)
+    $how = if ($largest -ge 0.8 * $rises) { "one step, minute $from to $to" } else { "over several readings, the largest rise $('{0:0.0}' -f $largest) MB, minute $from to $to" }
+    "$role $('{0:+0.0}' -f ($values[-1] - $values[0])) MB ($('{0:+0.000;-0.000;0}' -f $slope) a minute): $how"
+}
+$grewLine = if (@($grew).Count) { "Committed memory, how it grew: $($grew -join '; ')." } else { 'Committed memory: no process grew by 0.5 MB or more.' }
 $verdict = if ($wsSlope -gt $MaxSlopeMBPerMinute -or $commitSlope -gt $MaxSlopeMBPerMinute) { 'still rising' } else { 'levelled off' }
 
 # The long runs: against days. The rate that would take the tree from its
@@ -546,7 +569,7 @@ $use = if ($Mode -eq 'idle') { 'Left alone.' } else {
 function Get-Minute($Sample) { [math]::Round(($Sample.AtSeconds - 30) / 60) }
 $marks = @($samples | Where-Object { (Get-Minute $_) -in @(0, 10, (Get-Minute $samples[$samples.Count - 1])) })
 $treeRows = foreach ($s in (@($marks) + @($inUse) | Sort-Object AtSeconds)) {
-    $how = if ($s.When -like '*in use') { 'in use' } else { 'idle' }
+    $how = if ($s.When -match ', (in use|search open)$') { $Matches[1] } else { 'idle' }
     "| $(Get-Minute $s) | $how | $($s.Processes) | $($s.CommitMB) | $($s.PrivateWsMB) | $($s.SharedSplitMB) | $($s.WorkingSetMB) |"
 }
 $readings = @($samples) + @($inUse)
@@ -599,6 +622,8 @@ $($commitRows -join "`n")
 
 Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$verdict**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
 
+$grewLine
+
 $longLine
 $recycleLine
 $objectTable
@@ -625,8 +650,11 @@ if ($Mode -eq 'active' -and $script:done -gt 0) {
     if ($script:done -lt $dueInAll * 0.9) { throw "the dock was used $($script:done) times of $dueInAll; fewer rounds grow less, so this run can't be judged" }
     if ($missedAll -gt $script:done * 3 / 10) { throw "the dock missed $missedAll of $($script:done * 3) panel, preview and menu opens; the soak didn't exercise it" }
 }
-# A probe finds what grows and a bench run what an option saves; only the
-# hour-long runs of the shipped build are judged.
+# A probe whose action didn't happen would grow nothing and pass.
+if ($Mode -like 'probe-*') {
+    $missedAll = ($script:missed.Values | Measure-Object -Sum).Sum
+    if ($script:done -eq 0 -or $missedAll -gt $script:done * 3 / 10) { throw "the probe's action happened $($script:done - $missedAll) times of $($script:done); this run can't be judged" }
+}
 if ($recycleRun) {
     if ($over.Count) {
         throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
@@ -634,7 +662,10 @@ if ($recycleRun) {
     if ($recycleFailed.Count) { throw "the recycle run failed: $($recycleFailed -join '; ')" }
     return
 }
-if (-not $judged) { return }
+if ($storm) {
+    Write-Host "NOT JUDGED: whether memory rises under a storm of events or commands. Its readings swing more than the limit (+$MaxSlopeMBPerMinute MB a minute) can be told from; this run says nothing about it."
+    if (-not $over.Count) { return }
+}
 if ($over.Count) {
     throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
 }
@@ -643,5 +674,5 @@ if ($longFailed.Count) {
     throw "memory still rises over the last third, faster than the $BudgetMB MB budget allows for $DaysAhead days: $($longFailed -join '; ')"
 }
 if ($verdict -ne 'levelled off') {
-    throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000}' -f $wsSlope) MB/min working set, $('{0:+0.000}' -f $commitSlope) MB/min committed); most growth in $($most.Role)"
+    throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000;-0.000;0}' -f $wsSlope) MB/min working set, $('{0:+0.000;-0.000;0}' -f $commitSlope) MB/min committed); most growth in $($most.Role). $grewLine"
 }
