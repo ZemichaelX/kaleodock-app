@@ -1029,8 +1029,11 @@ fn create(app: &AppHandle) {
     if app.get_webview_window(LABEL).is_some() {
         return;
     }
+    // Not above every other window, as Settings isn't: a person may have to
+    // look the key up in another one.
     let builder =
         crate::surfaces::builder(app, LABEL, "index.html?view=license", "Kaleo Dock license")
+            .always_on_top(false)
             .focused(true);
     if let Err(err) = crate::surfaces::build(builder) {
         warn!(%err, "license: no window");
@@ -1089,13 +1092,20 @@ pub fn sized(height: u32) {
         warn!(%err, "license: not placed");
     }
     crate::page_scale::apply(&window);
-    popup::round(hwnd, width, height, px(RADIUS, scale));
-    popup::blur_behind(hwnd);
     let first = !window.is_visible().unwrap_or(false);
     if first {
+        // As Settings: on screen behind its veil first, then the blur, then
+        // the shape that lifts the veil. Made before the window was on
+        // screen, the blur came out black on some PCs (KD-343).
+        popup::veil(hwnd);
         if let Err(err) = window.show() {
             warn!(%err, "license: not shown");
         }
+        popup::settle();
+    }
+    crate::dock::popup_blur(hwnd);
+    popup::round(hwnd, width, height, px(RADIUS, scale));
+    if first {
         popup::take_foreground(hwnd);
     }
 }

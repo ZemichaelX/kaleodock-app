@@ -198,8 +198,8 @@ pub fn showing() -> bool {
     on
 }
 
-/// Transparency effects went off with a menu open: nothing shows through
-/// it now, so it takes the dock's tone, as a menu opened now would. Main
+/// Transparency effects went off with a menu open, or its blur stays black:
+/// nothing shows through it now, so it takes the dock's tone, as a menu opened now would. Main
 /// thread.
 pub fn retone(look: GlassLook) {
     with_menus(|menus| {
@@ -655,11 +655,11 @@ impl Menus {
             revealed: false,
         });
         popup::veil(self.hwnd);
-        popups::blur(true);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
         popup::show(self.hwnd);
+        popups::blur(true);
         let within = if self.painted {
             DRAWN_WITHIN
         } else {

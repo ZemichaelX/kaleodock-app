@@ -31,7 +31,7 @@ export interface State {
 
 /**
  * The popups, by the test that draws them: what the core calls each
- * (`tone::look_behind`), and its card's classes, for a test that draws only
+ * (`tone::look_behind`; the license window reads nothing), and its card's classes, for a test that draws only
  * what is on it. A file that draws other things too says so: only the card
  * itself is the popup's then.
  */
@@ -40,6 +40,7 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "control/ControlCenter": ["panel", "cc"],
   "flyout/Flyout": ["tooltip", "tooltip"],
   "language/language": ["panel", "language-list", "and more"],
+  "license/LicenseWindow": ["license", "kd-lic"],
   "menu/Menu": ["menu", "menu"],
   "notifications/bell": ["panel", "note-list", "and more"],
   "notifications/notifications": ["panel", "note-list", "and more"],
@@ -50,7 +51,7 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "tray/HiddenIcons": ["panel", "cc cc-hidden"],
 };
 
-/** The windows with no popup or widget of their own: the dock, the Island, the toast, the license window and the rest of Settings. */
+/** The windows with no popup or widget of their own: the dock, the Island, the toast and the rest of Settings. */
 const PAGES = /src\/(?:(?:dock|island|license|moments|privacy|scenes|switcher|wallpapers)\/(?!DockWidgets)\w+|notifications\/notifications)(?:\.core)?\.test/;
 
 /** These are drawn in a page of Settings. */

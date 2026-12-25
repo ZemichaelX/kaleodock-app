@@ -285,6 +285,19 @@ fn ready() -> bool {
     PANELS.with(|cell| cell.try_borrow().is_ok_and(|panels| panels.is_some()))
 }
 
+/// The blur behind the panel that is open stays black: it goes on in
+/// `look`. Main thread.
+pub fn retone(look: GlassLook) {
+    with_panels(|panels| {
+        if let Some(open) = panels.open.as_mut()
+            && open.look != look
+        {
+            open.look = look;
+            panels.publish();
+        }
+    });
+}
+
 /// What is open now, for a page that (re)loads.
 pub fn current() -> Option<PanelView> {
     SHOWN.lock().ok().and_then(|shown| shown.clone())
