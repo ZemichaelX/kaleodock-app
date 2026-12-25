@@ -189,6 +189,34 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
     }
 }
 
+# The dock's network tile. This is the script's first question to a page
+# through UI Automation, and the page's own parts can still be missing from
+# the answer (run 51821602055: the tile wasn't in it, and the log didn't say
+# what was). So the first answer is written down when the tile isn't in it.
+# With other buttons of the dock and no tile, the tile is missing: red at
+# once. With no button at all the page hasn't answered yet: asked again for
+# up to 8 s, as corners.ps1 and quiet.ps1 do, and it is said how long it took.
+function Find-NetworkTile([IntPtr]$Hwnd, [string]$Label) {
+    $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    for ($look = 1; ; $look++) {
+        $parts = @([Windows.Automation.AutomationElement]::FromHandle($Hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any) | ForEach-Object { $_ })
+        $tile = $parts | Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
+        $ms = $clock.ElapsedMilliseconds
+        if ($null -ne $tile) {
+            if ($look -gt 1) { Write-Host "  $Label | the network tile was in answer $look, $ms ms after the first question" }
+            return $tile
+        }
+        $buttons = @($parts | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name })
+        # Counts only: a button can carry the name of an app or a network.
+        $saw = "$($parts.Count) parts, $($buttons.Count) named buttons, after $ms ms"
+        if ($look -eq 1) { Write-Host "  $Label | no network tile in the first answer: $saw" }
+        if ($buttons.Count) { throw "$Label`: the dock has no network tile to open the Control Center from ($saw)" }
+        if ($ms -ge 8000) { throw "$Label`: the dock's page gave UI Automation no button at all ($saw)" }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 # Task Manager's Memory while in use (decisions.md, memory budget): the
 # dock started, 45 s on, the Control Center opened from the network tile,
 # read 2 s later with the widgets on the desktop still updating. With
@@ -200,10 +228,7 @@ function Measure-InUseMemory([string]$Exe, [string]$Label, [int]$PartsAt = 0) {
     try {
         Start-Sleep -Seconds 45
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
-        $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
-        $tile = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, $any) |
-            Where-Object { $_.Current.Name -match '^(Ethernet|Wi-Fi)' } | Select-Object -First 1
-        if ($null -eq $tile) { throw "$Label`: the dock has no network tile to open the Control Center from" }
+        $tile = Find-NetworkTile $hwnd $Label
         $r = $tile.Current.BoundingRectangle
         $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
         Move-Pointer $x $y
@@ -315,12 +340,24 @@ try {
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
-    $inUseMemory = @(
-        Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)'
-        # The same again from the bench build, which says what it is made of:
-        # our own process read 36 MB here on 24 Dec 2026, 22 to 26 before.
-        Measure-InUseMemory $bench 'Bench: 21 widgets, in use (Control Center open)' 58
-    )
+    # One that can't be read is red at the end, after everything else has been
+    # measured: in run 51821602055 it took hover and the ten minutes with it.
+    $notJudged = @()
+    $inUseMemory = @()
+    foreach ($case in @(
+            @{ Exe = $dock; Label = '21 widgets on the desktop, in use (Control Center open)'; PartsAt = 0 }
+            # The same again from the bench build, which says what it is made
+            # of: our own process read 36 MB here on 24 Dec 2026, 22 to 26
+            # before.
+            @{ Exe = $bench; Label = 'Bench: 21 widgets, in use (Control Center open)'; PartsAt = 58 }
+        )) {
+        try {
+            $inUseMemory += Measure-InUseMemory $case.Exe $case.Label $case.PartsAt
+        } catch {
+            $notJudged += "$_"
+            Write-Host "NOT JUDGED $($case.Label): $_"
+        }
+    }
     # What the 21 cost while in view, split. Not held to the budget: these
     # say where the first row's CPU goes. Each time still widgets of the
     # same sizes stand in, so as much is drawn and as many are out.
@@ -748,3 +785,4 @@ $grew = @(foreach ($check in @(
 if ($grew.Count) {
     throw "Memory kept at Normal grew: $($grew -join '; ') (scripts/ci/memory-baseline.json). Find what grew in the table by process; raise the baseline only for a reason written in the PR."
 }
+if ($notJudged.Count) { throw "NOT JUDGED, $($notJudged.Count): $($notJudged -join '; ')" }

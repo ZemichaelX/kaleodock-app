@@ -1788,9 +1788,11 @@ jobs:
           $landing = '${{ github.event_name }}' -ne 'workflow_dispatch'
           ./scripts/ci/measure.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build) -BaselineInstaller $baseline -BaselineName e74b22b -Landing:$landing
       - name: The hang detector catches a freeze (bench build)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: ./scripts/ci/hang-selftest.ps1 -BenchDir (Resolve-Path bench-build)
       - name: The owner's memory check (memory.ps1, shortened, in Windows PowerShell 5.1)
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/memory.ps1 -StartAfter 20 -EndAfter 60 2>&1 | Out-String
