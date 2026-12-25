@@ -13,9 +13,18 @@ afterEach(() => {
 
 const placement = { edge: "right", windowWidthPx: 108, windowHeightPx: 1000 } as DockPlacement;
 
-/** A page whose box the test sets, with the browser's whole numbers beside it. */
-function page(box: DOMRect, inner = { width: 87, height: 800 }) {
-  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(box);
+/**
+ * A page whose box the test sets, with the browser's whole numbers beside
+ * it. The box is the layout's own size, as the computed style gives it;
+ * `drawn` is the box as drawn, where a transform has made it another.
+ */
+function page(box: DOMRect, inner = { width: 87, height: 800 }, drawn: DOMRect = box) {
+  const computed = {
+    width: box.width > 0 ? `${String(box.width)}px` : "auto",
+    height: box.height > 0 ? `${String(box.height)}px` : "auto",
+  } as CSSStyleDeclaration;
+  vi.spyOn(window, "getComputedStyle").mockReturnValue(computed);
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(drawn);
   vi.stubGlobal("innerWidth", inner.width);
   vi.stubGlobal("innerHeight", inner.height);
 }
@@ -26,6 +35,14 @@ describe("the page's size", () => {
     const sizes = pageSizes(document.body);
     expect(sizes.inner).toEqual({ width: 87, height: 800 });
     expect(pageSize(sizes)).toEqual({ width: 88, height: 800.8 });
+  });
+
+  it("is the layout's size while the band pulses, not the box as drawn (KD-316)", () => {
+    // The pulse scales the band to 0.985: drawn 86.68 wide, laid out 88.
+    page(new DOMRect(0, 0, 88, 800.8), undefined, new DOMRect(0.66, 6, 88 * 0.985, 800.8 * 0.985));
+    expect(pageSize(pageSizes(document.body))).toEqual({ width: 88, height: 800.8 });
+    // And the glass stays where it was: the same correction as at rest.
+    expect(pageFit(pageSizes(document.body), placement, 1.25).beyondRight).toBe(1.6);
   });
 
   it("is the visual viewport's before the box is laid out", () => {

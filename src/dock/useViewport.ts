@@ -14,13 +14,29 @@ export interface PageSizes {
   inner: Viewport;
 }
 
+/**
+ * The size an element is laid out at, with its fraction and before any
+ * transform: what `right` and `bottom` inside it are measured from. The
+ * dock's band pulses (it scales to 0.985 and back), and the box as drawn,
+ * `getBoundingClientRect`, shrinks with it; read then, the glass would
+ * be placed for a page 1.5% smaller than it is (KD-316). The computed
+ * width and height are the layout's own. 0 by 0 where there is none (not
+ * laid out, or a page that computes no style).
+ */
+export function layoutSize(box: Element | null): Viewport {
+  if (!box) return { width: 0, height: 0 };
+  const style = getComputedStyle(box);
+  const width = Number.parseFloat(style.width);
+  const height = Number.parseFloat(style.height);
+  return Number.isFinite(width) && Number.isFinite(height) ? { width, height } : { width: 0, height: 0 };
+}
+
 /** Every reading of the page's size, for the log line that says which was used. */
 export function pageSizes(box: Element | null): PageSizes {
   const inner = { width: window.innerWidth, height: window.innerHeight };
   const seen = window.visualViewport;
   const visual = seen ? { width: seen.width, height: seen.height } : inner;
-  const rect = box?.getBoundingClientRect();
-  return { box: { width: rect?.width ?? 0, height: rect?.height ?? 0 }, visual, inner };
+  return { box: layoutSize(box), visual, inner };
 }
 
 /**
