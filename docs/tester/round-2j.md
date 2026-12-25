@@ -628,4 +628,4 @@ Job 160232837013: 21 passed, 1 failed, 0 not judged. With it the second wave has
 
 ## 25 DECEMBER, 23:00
 
-The rest until 11:00 is cancelled, all lanes work on tonight. KD-336 goes to lane 2 tonight. KD-357 stays with lane 5: no mend on a guess, line 73 of the real PC list or a run's log has to show the cause. Site #50 is live (535af3cf), its files are the same as 6ba112f, the commit checked here.
+The rest until 11:00 is cancelled, all lanes work on tonight. KD-336 goes to lane 2 tonight. KD-357 goes from lane 5 to lane 4. Its cause isn't proven: a run's log, a failing test or line 73 of the real PC list has to show it before a mend. Lane 5 works on KD-380. Site #50 is live (535af3cf), its files are the same as 6ba112f, the commit checked here.
