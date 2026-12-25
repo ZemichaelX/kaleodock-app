@@ -17,7 +17,7 @@ It now picks its tone from what is behind it, the way the Island does:
 
 - **The bell's list** reads Windows' notifications **when it opens**, and only with the user's notification access on. Kaleo never changes that switch and never asks for it.
   - Access off: one line, "Windows notifications show here once access is on.", and a button that opens Windows' page (`ms-settings:privacy-notifications`). Kaleo's own notifications still show under it.
-  - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1 h", "3 d").
+  - Access on: grouped by app, the newest group first, each with how old it is ("now", "2 min", "1h", "3d").
   - A group's close removes those notifications. **Clear all** removes everything, Windows' too, as Windows' own notification centre does.
   - What Windows held is kept in memory only while the list is open, so one of Kaleo's own that arrives meanwhile can be added without a new read. Closing the list drops it, and a read that comes back after the list closed is dropped whole. The list's read is copied for the Notifications widget only while one is out (`notifications::widget_wanted`); with none out, nothing of Windows' outlives the list. Nothing is written to disk or logged in words, and nothing leaves the PC.
   - Until Windows has answered the list's first read, the list shows Kaleo's own and says nothing about access (`access` is null): it never says access is off for want of an answer.

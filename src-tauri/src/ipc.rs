@@ -2665,7 +2665,7 @@ pub struct NotificationsItem {
     pub key: NotificationKey,
     pub title: String,
     pub body: String,
-    /// "now", "2 min", "1h", "3 d".
+    /// "now", "2 min", "1h", "3d".
     pub age: String,
 }
 

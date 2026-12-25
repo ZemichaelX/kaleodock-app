@@ -224,7 +224,7 @@ pub struct Item {
     pub key: ItemKey,
     pub title: String,
     pub body: String,
-    /// "now", "2 min", "1h", "3 d".
+    /// "now", "2 min", "1h", "3d".
     pub age: String,
 }
 
@@ -338,7 +338,7 @@ pub fn age(at_ms: u64, now_ms: u64) -> String {
         0 => "now".to_owned(),
         1..=59 => format!("{minutes} min"),
         60..=1439 => format!("{}h", minutes / 60),
-        _ => format!("{} d", minutes / 1440),
+        _ => format!("{}d", minutes / 1440),
     }
 }
 
@@ -1245,7 +1245,7 @@ mod tests {
         assert_eq!(age(NOW - 59 * 60_000, NOW), "59 min");
         assert_eq!(age(NOW - 60 * 60_000, NOW), "1h");
         assert_eq!(age(NOW - 23 * 3_600_000, NOW), "23h");
-        assert_eq!(age(NOW - 3 * 86_400_000, NOW), "3 d");
+        assert_eq!(age(NOW - 3 * 86_400_000, NOW), "3d");
         // A clock that went back never shows a negative age.
         assert_eq!(age(NOW + 5000, NOW), "now");
     }

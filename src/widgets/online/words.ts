@@ -9,12 +9,12 @@ const DAY = 24 * HOUR;
 
 export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
 
-/** "3 min", "2h", "4 d"; "under 1 min" for less. */
+/** "3 min", "2h", "4d"; "under 1 min" for less. */
 export function age(ms: number): string {
   if (ms < MINUTE) return "under 1 min";
   if (ms < HOUR) return `${String(Math.floor(ms / MINUTE))} min`;
   if (ms < 2 * DAY) return lengthText(Math.floor(ms / HOUR) * 60);
-  return `${String(Math.floor(ms / DAY))} d`;
+  return `${String(Math.floor(ms / DAY))}d`;
 }
 
 /** "3 min ago", or "just now". */
@@ -49,7 +49,7 @@ function oldness(reading: Reading<unknown>, now: number): string {
 
 /**
  * What a widget says beside an old reading, or null while it is fresh:
- * "Offline, 2 h old". Short enough for S.
+ * "Offline, 2h old". Short enough for S.
  */
 export function stale(reading: Reading<unknown>, now: number): string | null {
   // Every age is counted by the PC's clock.

@@ -106,7 +106,7 @@ export function left(deploy: Deploy, deploys: readonly Deploy[], now: number): s
   const before = deploys.find((one) => one !== deploy && one.stage === "ready" && one.production === deploy.production && one.seconds !== null);
   if (!busy(deploy) || before?.seconds == null) return null;
   const ms = (deploy.startedMs ?? now) + before.seconds * 1000 - now;
-  return ms <= 0 ? null : `about ${String(Math.ceil(ms / MINUTE))} min left`;
+  return ms <= 0 ? null : `about ${lengthText(Math.ceil(ms / MINUTE))} left`;
 }
 
 /** "2 min", "3h", "4d", "now": the age at the end of a row. */

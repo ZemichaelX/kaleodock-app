@@ -10,6 +10,7 @@ import { load, save } from "./keep";
 import { quietOnlineCore } from "./quiet";
 import { OnlineFace } from "./registry";
 import { OnlineTile } from "./tiles";
+import { age } from "./words";
 
 const ID = 7;
 const NOW = recorded.vercel.deploys.updatedMs;
@@ -324,8 +325,13 @@ describe("words", () => {
 
   it("takes the last one's time to say how long is left", () => {
     expect(left(deploy, netlifyDeploys, NOW)).toBe("about 2 min left");
+    expect(left(deploy, netlifyDeploys.map((one) => (one === deploy ? one : { ...one, seconds: 76 * 60 })), NOW)).toBe("about 1h 15m left");
     expect(left(deploy, netlifyDeploys, NOW + HOUR)).toBeNull();
     expect(left(deploy, [deploy], NOW)).toBeNull();
+  });
+
+  it("writes an age as every other length: 45 min, 3h, 3d (KD-277)", () => {
+    expect([0.75 * HOUR, 3 * HOUR, 73 * HOUR].map((ms) => age(ms))).toEqual(["45 min", "3h", "3d"]);
   });
 
   it("goes by the site's own deploys, not previews", () => {

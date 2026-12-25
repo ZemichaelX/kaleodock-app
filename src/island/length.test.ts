@@ -41,8 +41,10 @@ describe("a length of time is written in one place", () => {
   }
 
   // A stopwatch reading is not a length in words: a build that took
-  // "2m 10s" or "1h 04m" counts seconds and keeps its two digits.
-  const STOPWATCH = new Set(["src/widgets/online/words.ts"]);
+  // "2m 10s" or "1h 04m" counts seconds and keeps its two digits. Those
+  // lines, in that file, and nothing else of it.
+  const STOPWATCH = "src/widgets/online/words.ts";
+  const stopwatch = (file: string, line: string) => file === STOPWATCH && line.includes("two(");
 
   const BY_HAND: readonly [RegExp, string][] = [
     [/\} h\b/, 'hours with a space, as in "2 h"'],
@@ -50,16 +52,16 @@ describe("a length of time is written in one place", () => {
     [/\d h["'`]/, 'hours with a space, as in "2 h"'],
     [/\}m[`"']/, 'minutes as a bare "m", as in "43m"'],
     [/\}m \$\{/, 'minutes as a bare "m", as in "43m"'],
-    [/, "m"\)/, 'minutes as a bare "m", as in "43m"'],
   ];
 
   it("nothing outside length.ts writes hours with a space or minutes as a bare m", () => {
     const found: string[] = [];
     for (const file of scripts("src")) {
-      if (file === "src/island/length.ts" || STOPWATCH.has(file) || file.includes("/fixtures/")) continue;
+      if (file === "src/island/length.ts" || file.includes("/fixtures/")) continue;
       readFileSync(file, "utf8")
         .split("\n")
         .forEach((line, index) => {
+          if (stopwatch(file, line)) return;
           for (const [pattern, what] of BY_HAND) {
             if (pattern.test(line)) found.push(`${file}:${String(index + 1)}: ${what}`);
           }
@@ -69,8 +71,6 @@ describe("a length of time is written in one place", () => {
   });
 
   it("the stopwatch's file still has its reading, or it leaves the list above", () => {
-    for (const file of STOPWATCH) {
-      expect(readFileSync(file, "utf8")).toMatch(/\}m \$\{two\(/);
-    }
+    expect(readFileSync(STOPWATCH, "utf8")).toMatch(/\}m \$\{two\(/);
   });
 });
