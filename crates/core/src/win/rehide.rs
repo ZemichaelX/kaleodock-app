@@ -201,6 +201,10 @@ unsafe extern "system" fn on_show(
         }
     }
     TARGET.set(Some(target));
+    // Said, so that what watches the taskbar (a check, or a person reading
+    // the log) can tell Windows' own show, answered here, from a taskbar
+    // that something of ours holds up.
+    tracing::debug!("taskbar: Windows showed it again; hiding it");
     // SAFETY: posts a hide to the taskbar window; any handle is accepted.
     let _ = unsafe { ShowWindowAsync(hwnd, SW_HIDE) };
 }
