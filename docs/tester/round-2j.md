@@ -150,3 +150,5 @@ What the shared tone costs: 17% of the widgets on those desktops get more glass 
 - **The uninstall guide** says what the uninstaller on `next` does. Read in its code, not run.
 
 Not tested: a real phone, and #50 on the live site.
+
+**One red in #50's CI.** The kd job failed on `kd031` (run 51794704545): "Edit open, Alt+1: dock items kept moving after the switch landed", 9 moves. Here it passed 12 of 12 at a07c2117 and 12 of 12 at 632447c6, 5 of each at a quarter of the speed. The last 17 finished kd jobs before it were green. #50 changes nothing in the dock, so it is most likely the check's timing. Not proven: the job has to run again.
