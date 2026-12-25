@@ -576,30 +576,65 @@ function Select-Answer([int[]]$Ids) {
     Wait-Until -TimeoutMs 10000 -What "the box to go after $name (the press didn't arrive)" -Condition { -not [KaleoCi.Pages]::IsWindow($answered) } | Out-Null
     Write-Host "  chose $name"
 }
-# What the installer and Microsoft's are at, for a wait that didn't end.
+# Where Windows says that WebView2 is here, every place there is, as it is:
+# with no value, an empty one and a key that isn't there told apart.
+function Get-WebView2Places {
+    $at = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE', 'HKCU:\SOFTWARE\WOW6432Node') {
+        $key = Get-Item "$root\$at" -ErrorAction SilentlyContinue
+        "$($root -replace ':', '') $(if (-not $key) { 'no key' } elseif ($key.GetValueNames() -notcontains 'pv') { 'no pv' } else { "pv = '$($key.GetValue('pv'))' ($($key.GetValueKind('pv')))" })"
+    }
+}
+function Get-MicrosoftsPrograms {
+    (Get-Process -Name 'MicrosoftEdge*', 'setup' -ErrorAction SilentlyContinue | Sort-Object Id | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', '
+}
+# What the installer and Microsoft's are at, for a wait that didn't end well.
 function Show-Getting {
     Write-Host "  the installer's page: $(((Get-Controls $script:setup).Text | Where-Object { $_ }) -join ' | ')"
-    Write-Host "  Microsoft's: $((Get-Process -Name 'MicrosoftEdge*', 'setup' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', ')"
-    foreach ($log in "$env:ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:LOCALAPPDATA\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:TEMP\msedge_installer.log") {
-        if (Test-Path $log) { Write-Host "  the end of $log`:"; Get-Content $log -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" } }
-        else { Write-Host "  there is no $log" }
+    Write-Host "  Microsoft's: $(Get-MicrosoftsPrograms)"
+    Write-Host "  this script reads: $((Get-WebView2Places) -join '; ')"
+    # The same with the rights that the installer has.
+    $asked = Join-Path $env:TEMP 'webview2-as-installer.cmd'
+    $told = Join-Path $env:TEMP 'webview2-as-installer.txt'
+    Remove-Item $told -ErrorAction SilentlyContinue
+    $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
+    $lines = foreach ($root in 'HKLM\SOFTWARE\WOW6432Node', 'HKCU\SOFTWARE') { "reg query `"$root\$key`" /v pv >> `"$told`" 2>&1" }
+    Set-Content $asked -Value (@('@echo off') + $lines + "echo done>> `"$told`"") -Encoding ascii
+    try {
+        [void][KaleoCi.Pages]::StartWithoutAdmin($asked)
+        Wait-Until -TimeoutMs 15000 -What "the look with the installer's rights" -Condition { (Get-Content $told -ErrorAction SilentlyContinue) -contains 'done' } | Out-Null
+    } catch { Write-Host "  $_" }
+    Get-Content $told -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  with the installer's rights: $_" }
+    $since = (Get-Date).AddMinutes(-20)
+    $logs = foreach ($place in "$env:ProgramData\Microsoft\EdgeUpdate", "$env:LOCALAPPDATA\Microsoft\EdgeUpdate", $env:TEMP) {
+        Get-ChildItem $place -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'edge' -and $_.LastWriteTime -gt $since }
+    }
+    if (-not $logs) { Write-Host '  Microsoft wrote no log in the last 20 minutes' }
+    foreach ($log in $logs) {
+        Write-Host "  the end of $($log.FullName):"
+        Get-Content $log.FullName -Tail 60 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" }
     }
 }
 # The finish page after Retry. The box coming back is an answer too: the
 # download failed again, and nobody will press anything here.
 function Wait-FinishOrBox([int]$TimeoutMs) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $said = ''
+    $said = $was = ''
     while ($clock.ElapsedMilliseconds -lt $TimeoutMs) {
+        $is = "$((Get-WebView2Places | Where-Object { $_ -match 'pv = ' }) -join '; ') | $(Get-MicrosoftsPrograms)"
+        if ($is -ne $was) { Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') WebView2: $is"; $was = $is }
         if ((Get-MainButton $script:setup).Text -eq 'Finish') { return }
         $now = "$((Get-Controls $script:setup).Text -match 'WebView2' | Select-Object -Last 1)"
         if ($now -and $now -ne $said) { Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s its page says: $now"; $said = $now }
         $box = [KaleoCi.Pages]::MessageBox('Kaleo Dock Setup')
         if ($box -ne [IntPtr]::Zero) {
             $text = [KaleoCi.Pages]::Text([KaleoCi.Pages]::GetDlgItem($box, 0xFFFF)) -replace '\s+', ' '
+            $after = [int]$clock.Elapsed.TotalSeconds
+            Write-Host "  $(Get-Date -Format 'HH:mm:ss.fff') the box is back: $text"
+            $script:box = $box
             Save-Shot $box 'webview2-5-again'
             Show-Getting
-            throw "after $([int]$clock.Elapsed.TotalSeconds) s online the box is back: $text"
+            throw "after $after s online the box is back: $text"
         }
         Start-Sleep -Milliseconds 100
     }
@@ -655,7 +690,15 @@ function Test-WithoutWebView2 {
     $before = Get-Received
     $clock.Restart()
     Select-Answer 4
-    Wait-FinishOrBox 890000
+    try { Wait-FinishOrBox 890000 } catch {
+        # Red either way. Whether a person gets on from there is said too.
+        Assert $false $_.Exception.Message
+        if ($_.Exception.Message -notmatch 'the box is back') { return }
+        Write-Host '== The box came back: Retry once more, as a person would'
+        Select-Answer 4
+        Wait-FinishOrBox 600000
+        Write-Host '  the second Retry got to the finish page'
+    }
     $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, ((Get-Received) - $before) / 1MB
     Write-Host $line
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
