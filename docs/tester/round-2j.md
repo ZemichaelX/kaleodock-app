@@ -152,3 +152,23 @@ What the shared tone costs: 17% of the widgets on those desktops get more glass 
 Not tested: a real phone, and #50 on the live site.
 
 **One red in #50's CI.** The kd job failed on `kd031` (run 51794704545): "Edit open, Alt+1: dock items kept moving after the switch landed", 9 moves. Here it passed 12 of 12 at a07c2117 and 12 of 12 at 632447c6, 5 of each at a quarter of the speed. The last 17 finished kd jobs before it were green. #50 changes nothing in the dock, so it is most likely the check's timing. Not proven: the job has to run again.
+
+---
+
+## EVERY HERO CROP OF EVERY SCENE, 25 DECEMBER (site main aa9d6227)
+
+432 files: 108 crops of 31 wallpapers. In each crop all sizes and formats show the same picture. All 108 looked at by eye, the eight built-in pictures also in the live page.
+
+A new check finds a wallpaper's subject again in each of its crops and says how much of it lies inside the picture. It judges 19 wallpapers and gives NOT JUDGED for 12 that have no single subject. A second one measures how much of the subject the page's own UI covers.
+
+| Number | Level | What |
+| --- | --- | --- |
+| KD-340 | S2 (the orchestrator's) | Stream's 1536 crop: the discs aren't found, 0%. The only desktop crop like it; every other one has its whole subject. |
+| KD-341 | S4 | Phone, Night and Chill: the sculpture is cut through. Night shows the moon's lower tip and, apart from it, a gold speck at the right edge beside the email form. Chill shows 31% of its stone. `decisions.md` (round 25c) says a sculpture that doesn't fit is cropped out and its light stays. Seen at 360, 390 and 430 wide (Night). |
+| KD-342 | S4 | Focus at 768x1024 and 1024x768: 75 to 78% of the stones lie behind the email form. Round 30 made that square crop so that no sculpture sits under the UI. The other Scenes lie behind it by up to 26% there. |
+
+**By the written rules, so no finding:** Game's phone crop has no crystals, only their light. Eight more gallery pictures lose their subject on a phone.
+
+**Two decisions pull against KD-340.** Round 32b describes Stream's 1536 crop as "a tail of discs at the right edge", and round 25c says UI never sits on the sculpture. With exactly the 1920 framing, about a fifth of the discs would lie under the dock at 1512 by 803, by calculation.
+
+**Not judged:** 2560x1440, and the page after launch, where the email form is gone.
