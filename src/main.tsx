@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
+import { startStorm } from "./bench/storm";
 import { Panel } from "./control/ControlCenter";
 import { Dock } from "./dock/Dock";
 import { PageGuard } from "./fault/Guard";
@@ -85,17 +86,8 @@ const license = query.get("view") === "license";
 // (src-tauri/src/settings_window.rs).
 const settings = query.get("view") === "settings";
 
-// The measurement build's storms (src-tauri/src/bench.rs): the dock page
-// takes a no-op event, or calls a no-op command, 50 times a second, so CI
-// can tell whether either one alone grows WebView2's memory.
-const storm = query.get("storm");
-if (storm === "events") {
-  void listen("kaleo-bench-storm", () => undefined);
-} else if (storm === "invoke") {
-  window.setInterval(() => {
-    void tauriCore.getPlacement().catch(() => undefined);
-  }, 20);
-}
+// The measurement build's storms (src/bench/storm.ts).
+startStorm(query.get("storm"), (event, take) => listen(event, take), () => tauriCore.getPlacement());
 
 // What the window lies over, for its glass.
 const over = widgets ? "widgets" : island || toast ? "desk" : popups || license || settings ? null : "dock";

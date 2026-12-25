@@ -59,12 +59,24 @@
 #
 # -BenchDir/-Bench run the bench build with WebView2 options instead
 # (bench.rs), to measure what each saves. Judged as the probes are, but for
-# the storms (storm-events, storm-invoke): 50 events or commands a second
-# swing the page process by up to 8 MB from one reading to the next, more
-# than five readings can see through, so they say NOT JUDGED. With the
-# bench's page-stats, each page's JavaScript heap, elements and Tauri
-# listeners are tabled from the dock's log, to tell growth in our pages
-# from growth inside WebView2.
+# the storms, below. With the bench's page-stats, each page's JavaScript
+# heap, elements and Tauri listeners are tabled from the dock's log, to
+# tell growth in our pages from growth inside WebView2.
+#
+# The storms (storm-events, storm-invoke: 50 events or commands a second)
+# are judged by their floors. Each event leaves garbage in the page, which
+# climbs until WebView2 clears it and climbs again, up to 9 MB at the same
+# moments in every run. A reading every 5 minutes met that saw at another
+# height each time, and a slope through five of them said nothing. The same
+# storm in a plain Chromium shows the saw: a clearing about every 4
+# minutes, a thorough one every 8. So these are read every minute, and the
+# lowest reading of each $FloorMinutes minutes, after a thorough one, is
+# what the page keeps. The floors' slope is judged with twice its standard
+# error either way: all of it over the limit is red, all of it under is
+# held, and a limit in between is NOT JUDGED, as is a run with fewer than
+# $MinFloors floors or one whose storm didn't reach the page (the page
+# counts it, page-stats writes it down). NOT JUDGED is red: a run that says
+# nothing must not read as a pass.
 #
 # One bench run is judged its own way: `recycle-at-threshold[=MB]` (the long
 # runs that prove the page process recycle, recycle.rs). The bench recycles the page
@@ -102,6 +114,8 @@ param(
     [string]$Bench = '',
     [switch]$LongRun,
     [int]$DaysAhead = 7,
+    [int]$FloorMinutes = 10,
+    [int]$MinFloors = 6,
     [double]$BackWithinMB = 3
 )
 $ErrorActionPreference = 'Stop'
@@ -293,6 +307,23 @@ function Get-Slope([double[]]$Minutes, [double[]]$Values) {
     return $num / $den
 }
 
+# The lowest of $Values in each $Window minutes, with its minute. A last
+# part with less than half the readings is left out: too few to meet a floor.
+function Get-Floors([double[]]$Minutes, [double[]]$Values, [int]$Window) {
+    $from = ($Minutes | Measure-Object -Minimum).Minimum
+    $floors = [ordered]@{}
+    $reads = @{}
+    for ($i = 0; $i -lt $Minutes.Count; $i++) {
+        $part = "$([math]::Floor(($Minutes[$i] - $from + 0.01) / $Window))"
+        if (-not $floors.Contains($part) -or $Values[$i] -lt $floors[$part].MB) {
+            $floors[$part] = [pscustomobject]@{ Minute = $Minutes[$i]; MB = $Values[$i] }
+        }
+        $reads[$part] = 1 + $reads[$part]
+    }
+    $most = ($reads.Values | Measure-Object -Maximum).Maximum
+    return @($floors.Keys | Where-Object { $reads[$_] -ge $most / 2 } | ForEach-Object { $floors[$_] })
+}
+
 Write-Host "Installing $Installer"
 $null = Install-Dock $Installer
 $dock = Find-InstalledDock
@@ -438,6 +469,45 @@ $grew = foreach ($role in $roles) {
 $grewLine = if (@($grew).Count) { "Committed memory, how it grew: $($grew -join '; ')." } else { 'Committed memory: no process grew by 0.5 MB or more.' }
 $verdict = if ($wsSlope -gt $MaxSlopeMBPerMinute -or $commitSlope -gt $MaxSlopeMBPerMinute) { 'still rising' } else { 'levelled off' }
 
+# The storms: what the page keeps, by its floors (see the top).
+$stormLine = ''
+$stormRises = @()
+$stormUnjudged = @()
+if ($storm) {
+    $lines = foreach ($measure in @(@{ Name = 'private memory'; Field = 'CommitMB' }, @{ Name = 'private working set'; Field = 'PrivateWsMB' })) {
+        $floors = Get-Floors $x ([double[]]@($last | ForEach-Object { $_.($measure.Field) })) $FloorMinutes
+        $fit = Get-SlopeFit ([double[]]@($floors | ForEach-Object { $_.Minute })) ([double[]]@($floors | ForEach-Object { $_.MB }))
+        $line = "$($measure.Name), the floors of every $FloorMinutes minutes ($(($floors | ForEach-Object { '{0:0.0}' -f $_.MB }) -join ', ') MB): $('{0:+0.000;-0.000;0}' -f $fit.Slope) MB a minute, give or take $('{0:0.000}' -f (2 * $fit.Error)); limit +$MaxSlopeMBPerMinute"
+        if ($floors.Count -lt $MinFloors) {
+            $stormUnjudged += "$($measure.Name) has $($floors.Count) floors of the $MinFloors it takes"
+            $line += ': **NOT JUDGED**'
+        } elseif ($fit.Slope - 2 * $fit.Error -gt $MaxSlopeMBPerMinute) {
+            $stormRises += $line
+            $line += ': **rising**'
+        } elseif ($fit.Slope + 2 * $fit.Error -le $MaxSlopeMBPerMinute) {
+            $line += ': held'
+        } else {
+            $stormUnjudged += "$($measure.Name)'s floors can't be told from the limit"
+            $line += ': **NOT JUDGED**'
+        }
+        "- $line"
+    }
+    # Whether it blew: the page's own count, from page-stats in the log.
+    $counts = @(foreach ($line in ((Read-LogSince $logStart) -split "`n")) {
+            if ($line -match '^(\S+)\s.*bench: page stats.*page="?dock"?.*?storm\\?":(\d+)') {
+                [pscustomobject]@{ At = [DateTimeOffset]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture); Count = [long]$Matches[2] }
+            }
+        })
+    $rate = 0.0
+    if ($counts.Count -ge 2) {
+        $seconds = ($counts[-1].At - $counts[0].At).TotalSeconds
+        if ($seconds -gt 0) { $rate = ($counts[-1].Count - $counts[0].Count) / $seconds }
+    }
+    $blew = if ($counts.Count -lt 2) { "The page wrote down no count of the storm." } else { "The page took $('{0:0.0}' -f $rate) a second, of the 50 asked." }
+    if ($rate -lt 40) { $stormUnjudged += "the storm didn't reach the page as asked ($blew)" }
+    $stormLine = "The storm. $blew What the page keeps, last $JudgeMinutes minutes:`n`n$($lines -join "`n")`n"
+}
+
 # The long runs: against days. The rate that would take the tree from its
 # last reading to the budget in $DaysAhead days; the slope less twice its
 # error must stay under it.
@@ -566,13 +636,14 @@ $pageLog = Read-LogSince $logStart
 $pageRows = foreach ($line in ($pageLog -split "`n" | Where-Object { $_ -match 'bench: page stats' })) {
     if ($line -match '^(\S+)\s.*page="?(\w+)"?.*stats=(\{.*\})') {
         try {
-            $stats = $Matches[3] | ConvertFrom-Json
-            "| $($Matches[1].Substring(11, 8)) | $($Matches[2]) | $($stats.heapKB) | $($stats.heapTotalKB) | $($stats.elements) | $($stats.windowKeys) | $($stats.tauriListeners) | $($stats.tauriCallbacks) |"
+            # The log writes the quotes inside a text as \".
+            $stats = $Matches[3].Replace('\"', '"') | ConvertFrom-Json
+            "| $($Matches[1].Substring(11, 8)) | $($Matches[2]) | $($stats.heapKB) | $($stats.heapTotalKB) | $($stats.elements) | $($stats.windowKeys) | $($stats.tauriListeners) | $($stats.tauriCallbacks) | $($stats.storm) |"
         } catch { }
     }
 }
 if (@($pageRows).Count) {
-    $pageTable = "Each page, from the bench's page-stats (time UTC):`n`n| Time | Page | JS heap KB | JS heap total KB | Elements | Window properties | Tauri listeners | Tauri callbacks |`n|---|---|---|---|---|---|---|---|`n$($pageRows -join "`n")"
+    $pageTable = "Each page, from the bench's page-stats (time UTC):`n`n| Time | Page | JS heap KB | JS heap total KB | Elements | Window properties | Tauri listeners | Tauri callbacks | Storm |`n|---|---|---|---|---|---|---|---|---|`n$($pageRows -join "`n")"
 }
 # From minute 5 on: before that the start itself still settles.
 function Get-FirstSettled { $samples | Where-Object { [math]::Round(($_.AtSeconds - 30) / 60) -ge 5 } | Select-Object -First 1 }
@@ -599,7 +670,8 @@ $readings = @($samples) + @($inUse)
 $over = @($readings | Where-Object { $_.PrivateWsMB -ge $BudgetMB })
 $commitGrowthLine = ''
 $commitGrown = $false
-if ($Mode -eq 'idle') {
+# Not a storm: two single readings of its saw can be 9 MB apart with nothing kept.
+if ($Mode -eq 'idle' -and -not $storm) {
     $atFive = Get-FirstSettled
     $atEnd = $samples[$samples.Count - 1]
     if ($atFive -and (Get-Minute $atEnd) -ge 60) {
@@ -638,10 +710,11 @@ $commitHeader
 $commitRule
 $($commitRows -join "`n")
 
-Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$verdict**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
+Last $JudgeMinutes minutes: private working set $('{0:+0.000;-0.000;0}' -f $wsSlope) MB a minute, committed $('{0:+0.000;-0.000;0}' -f $commitSlope) MB a minute (limit +$MaxSlopeMBPerMinute): **$(if ($storm) { 'judged by its floors, below' } else { $verdict })**. Most growth: $($most.Role) ($('{0:+0.000;-0.000;0}' -f $most.WsSlope) WS, $('{0:+0.000;-0.000;0}' -f $most.CommitSlope) commit MB a minute).
 
 $grewLine
 
+$stormLine
 $longLine
 $recycleLine
 $objectTable
@@ -680,16 +753,19 @@ if ($recycleRun) {
     if ($recycleFailed.Count) { throw "the recycle run failed: $($recycleFailed -join '; ')" }
     return
 }
-if ($storm) {
-    Write-Host "NOT JUDGED: whether memory rises under a storm of events or commands. Its readings swing more than the limit (+$MaxSlopeMBPerMinute MB a minute) can be told from; this run says nothing about it."
-    if (-not $over.Count) { return }
-}
 if ($over.Count) {
     throw "the dock's process tree went over $BudgetMB MB: $(($over | ForEach-Object { "$($_.When): private $($_.CommitMB), private WS $($_.PrivateWsMB)" }) -join '; ')"
 }
 if ($commitGrown) { throw $commitGrowthLine }
 if ($longFailed.Count) {
     throw "memory still rises over the last third, faster than the $BudgetMB MB budget allows for $DaysAhead days: $($longFailed -join '; ')"
+}
+# A storm's one slope through the whole saw says nothing: its floors do.
+if ($storm) {
+    if ($stormRises.Count) { throw "memory rises under the storm: $($stormRises -join '; ')" }
+    if ($stormUnjudged.Count) { throw "NOT JUDGED: whether memory rises under the storm. $($stormUnjudged -join '; ')." }
+    Write-Host 'The storm: held, 0 judged nothing.'
+    return
 }
 if ($verdict -ne 'levelled off') {
     throw "memory still rises over the last $JudgeMinutes minutes ($('{0:+0.000;-0.000;0}' -f $wsSlope) MB/min working set, $('{0:+0.000;-0.000;0}' -f $commitSlope) MB/min committed); most growth in $($most.Role). $grewLine"
