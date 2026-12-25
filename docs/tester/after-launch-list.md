@@ -10,4 +10,3 @@ Bugs and wishes the orchestrator or the owner has put off until after launch. No
 | Moving a setup (pins, widgets, Scenes) to a new PC | Wish | The site says so in one line until then | 24 December, the owner |
 | Quick note, a game's last day and a Bluetooth device's last day show no year | S4 | Those widgets | Before 25 December |
 | Badges and progress on app icons | Wish | On the Roadmap | Before 25 December |
-| KD-336: with 17 pins on the left or right edge the icons shrink to about 16 px | S3 | A side dock with many pins | 25 December: may follow in the first update. The orchestrator is asking again who has it |

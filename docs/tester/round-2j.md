@@ -625,3 +625,7 @@ Job 160232837013: 21 passed, 1 failed, 0 not judged. With it the second wave has
 #392 6fda271a, #395 45159482, #389 36d60aaf and #384 7c101d52 merge onto the third wave with #405 to #409, no conflict: tree 1252d776. It compiles for Windows, 1235 core tests, 4070 page tests and the type check pass. #392 has no open point; KD-352 stays not passed until line 58.
 
 **Also in no wave:** the last commit of [#385](https://github.com/ZemichaelX/kaleodock-app/pull/385), d32a1959. It makes the panels' check red when a case judged nothing. One line, no conflict (tree 56739d9f), and in the second wave that check had 0 not judged. #400's last commit isn't needed any more, #407 does the same.
+
+## 25 DECEMBER, 23:00
+
+The rest until 11:00 is cancelled, all lanes work on tonight. KD-336 goes to lane 2 tonight. KD-357 stays with lane 5: no mend on a guess, line 73 of the real PC list or a run's log has to show the cause. Site #50 is live (535af3cf), its files are the same as 6ba112f, the commit checked here.
