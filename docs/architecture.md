@@ -670,6 +670,26 @@ trims the renderer's working set but not its committed memory. The growth
 is inside WebView2, so the dock recycles the process (`recycle.rs`, the
 rules in `kaleo_core::recycle`).
 
+What one opening costs (KD-321; the 40-minute probes of CI runs 51727127596
+and 51752052594, one action back to back, committed memory of the whole tree
+from minute 10 on):
+
+| Action | Openings a minute | MB a minute | A single opening |
+|---|---|---|---|
+| The dock's menu | 24 | 0.138, 0.086 | 5.8, 3.6 KB |
+| Control Center | 16 | 0.144, 0.132 | 9.0, 8.4 KB |
+| Previews | 20 | 0.083, 0.062 | 4.1, 3.1 KB |
+
+It is a climb, in the page process, and it doesn't come back when the menu
+closes. The pages hold nothing more: elements and callbacks are the same at
+minute 0 and 40, listeners from minute 15, the JavaScript heap moves between
+6 and 8 MB, and Task Manager's Memory stays flat (32 to 34 MB with the
+menu). Beside it the graphics process takes 1.0 MB more once, at a different
+minute in each run, and then stays. 100 menus a day are about half a
+megabyte, which the recycle below gives back. Over its limit a probe makes
+its job red: 0.2 MB a minute for these three, 2.0 for the UI Automation ones,
+0.1 for the rest.
+
 When it runs. All of these at once, and nothing polls:
 
 - nobody can see the dock, one of two ways:
