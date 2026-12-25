@@ -1197,9 +1197,15 @@ impl DockController {
         }
         let guards = watch == FullscreenWatch::GuardingOverlay;
         if guards != (self.fullscreen_watch == FullscreenWatch::GuardingOverlay) {
+            // The watch's new state and what was heard say why the guard
+            // ended: the overlay went (Off), an app took the screen
+            // (Watching), or Windows sent a notice of its own (Waiting).
             info!(
                 guards,
-                "dock: a clear window is over the whole screen, or went; while one is the dock looks at each change of the window in front"
+                watch = ?watch,
+                heard = ?heard,
+                overlay,
+                "dock: a clear window is over the whole screen and the dock guards under it, or that guard ended; while it guards the dock looks at each change of the window in front"
             );
         }
         self.fullscreen_watch = watch;
