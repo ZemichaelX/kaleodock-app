@@ -416,7 +416,8 @@ FunctionEnd
   ; - the installer's note of where the app was,
   ; - what comes back by itself: the WebView2 profile but for what the user
   ;   put into widgets, the logs, a downloaded update and the downloaded
-  ;   wallpapers (a picked one is downloaded again when its Scene is on).
+  ;   wallpapers (a picked one is downloaded again when its Scene is on), and
+  ;   what was found out about this PC's blur,
   ; - the calendar's secret link, as the accounts.
   ; Settings, what is in the widgets, the app times (usage.json), the last
   ; songs (played.json) and the license key stay for a reinstall, in
@@ -439,6 +440,8 @@ FunctionEnd
       !insertmacro KALEO_KEEP_WIDGET_CONTENTS
       RMDir /r "$LOCALAPPDATA\KaleoDock\logs"
       RMDir /r "$LOCALAPPDATA\KaleoDock\update"
+      ; What the dock found out about this PC's blur: it does so again.
+      Delete "$LOCALAPPDATA\KaleoDock\blur.json"
       ${If} $KaleoTaskbarNotSeen = 1
         ; The safety net puts the user's own wallpaper back too, by the
         ; journal in this folder: only the pictures go.

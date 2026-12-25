@@ -64,6 +64,39 @@ pub fn judge(fill: [u8; 4], cells: &[(Linear, Linear)]) -> Blur {
     }
 }
 
+/// Whether the screen `around` a card of `fill` is near black, so nothing
+/// behind the card may be anything else by now: a video that faded out, a
+/// screen that is going off. Then what its glass shows says nothing. Also with
+/// nothing read.
+#[must_use]
+pub fn dark_around(fill: [u8; 4], around: &[Linear]) -> bool {
+    let on_black = over(fill, [0.0; 3]);
+    let near =
+        |cell: &&Linear| furthest(over(fill, cell.to_rgb().map(f64::from)), on_black) <= APART;
+    around.iter().filter(near).count() * 2 >= around.len()
+}
+
+/// The strips above, below, left and right of `card`, `wide` across, as far
+/// as they are on `screen`.
+#[must_use]
+pub fn strips(card: Rect, wide: i32, screen: Rect) -> Vec<Rect> {
+    let strip = |left: i32, top: i32, right: i32, bottom: i32| Rect {
+        left: left.max(screen.left),
+        top: top.max(screen.top),
+        right: right.min(screen.right),
+        bottom: bottom.min(screen.bottom),
+    };
+    [
+        strip(card.left, card.top - wide, card.right, card.top),
+        strip(card.left, card.bottom, card.right, card.bottom + wide),
+        strip(card.left - wide, card.top, card.left, card.bottom),
+        strip(card.right, card.top, card.right + wide, card.bottom),
+    ]
+    .into_iter()
+    .filter(|strip| strip.width() > 0 && strip.height() > 0)
+    .collect()
+}
+
 /// Pairs the cells read of `area` (in rows of `cell` pixels, `tone::cells`)
 /// before and now, only those that lie within `card` as a whole.
 #[must_use]
@@ -140,6 +173,15 @@ mod tests {
     use super::*;
 
     const LIGHT_62: [u8; 4] = GLASS_GUARD_LIGHT;
+
+    fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
 
     fn cell(rgb: [u8; 3]) -> Linear {
         Linear::from_rgb(rgb)
@@ -227,6 +269,31 @@ mod tests {
     }
 
     #[test]
+    fn a_screen_gone_black_around_the_card_says_nothing() {
+        let bright = cell([200; 3]);
+        assert!(dark_around(LIGHT_62, &[cell([0; 3]); 8]));
+        assert!(dark_around(LIGHT_62, &[cell([20; 3]); 8]));
+        assert!(dark_around(LIGHT_62, &[]));
+        assert!(!dark_around(LIGHT_62, &[bright; 8]));
+        let dock_below = [bright, bright, bright, cell([0; 3])];
+        assert!(!dark_around(LIGHT_62, &dock_below));
+    }
+
+    #[test]
+    fn the_strips_around_a_card_stay_on_the_screen() {
+        let screen = rect(0, 0, 1000, 800);
+        assert_eq!(
+            strips(rect(0, 100, 200, 300), 32, screen),
+            [
+                rect(0, 68, 200, 100),
+                rect(0, 300, 200, 332),
+                rect(200, 100, 232, 300),
+            ]
+        );
+        assert!(strips(screen, 32, screen).is_empty());
+    }
+
+    #[test]
     fn it_takes_six_cells() {
         let black = painted(LIGHT_62, [0; 3]);
         let of = |count: usize| vec![(cell([200; 3]), black); count];
@@ -247,12 +314,6 @@ mod tests {
 
     #[test]
     fn only_cells_within_the_card_count() {
-        let rect = |left, top, right, bottom| Rect {
-            left,
-            top,
-            right,
-            bottom,
-        };
         // 10 by 4 cells were read; the card starts within the first row and
         // the first column, and ends with the last ones.
         let area = rect(100, 100, 260, 164);
