@@ -254,14 +254,17 @@ function Test-HiddenDock([string]$Edge) {
         return
     }
     # A control, before any drag: the plain pointer rested on the same
-    # point. Run 51684211434 showed the hidden dock's strip under that
-    # point on every edge and Windows naming the desktop there all the
-    # same. Whether the dock comes out for the pointer in this very
-    # staging, and what Windows finds under it as it arrives, says whether
-    # that is the drag's or the strip's. A note, never a verdict.
-    $edge = Get-EdgePoint $Edge
-    Move-To $edge.X $edge.Y
-    $under = @([KaleoCi.DropProbe]::At($edge.X, $edge.Y))
+    # point. Whether the dock comes out for it in this very staging, and
+    # what Windows finds under it as it arrives, says whether a file that
+    # brings nothing out is the drag's doing or the staging's. A note,
+    # never a verdict.
+    # In a variable of its own: PowerShell does not tell `$edge` from the
+    # parameter `$Edge`, a string, and a point assigned to it became text.
+    # Until this line the file was held at 0,0, never at the dock's edge.
+    $spot = Get-EdgePoint $Edge
+    if ($null -eq $spot -or "$($spot.X)" -eq '' -or "$($spot.Y)" -eq '') { Skip-Case $what "no point for the $Edge edge"; return }
+    Move-To $spot.X $spot.Y
+    $under = @([KaleoCi.DropProbe]::At($spot.X, $spot.Y))
     $place = [KaleoCi.DropProbe]::Place((Get-DockHwnd))
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $came = -1
@@ -269,7 +272,7 @@ function Test-HiddenDock([string]$Edge) {
         if (Test-DockIn) { $came = [int]$clock.ElapsedMilliseconds; break }
         Start-Sleep -Milliseconds 20
     }
-    Note "control, the plain pointer at $($edge.X),$($edge.Y): the dock $(if ($came -ge 0) { "came out after $came ms" } else { 'did not come out within 1.5 s' })"
+    Note "control, the plain pointer at $($spot.X),$($spot.Y): the dock $(if ($came -ge 0) { "came out after $came ms" } else { 'did not come out within 1.5 s' })"
     Note "control, as the pointer arrived Windows found under it: $(if ($under.Count) { $under[0] } else { 'nothing' })"
     Note "control, the hidden dock then: $place"
     Send-PointerTo ([int]([KaleoCi.Native]::GetSystemMetrics(0) / 2)) ([int]([KaleoCi.Native]::GetSystemMetrics(1) / 2))
@@ -286,7 +289,7 @@ function Test-HiddenDock([string]$Edge) {
         Send-Button $false
         return
     }
-    Move-To $edge.X $edge.Y
+    Move-To $spot.X $spot.Y
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $out = -1
     while ($clock.ElapsedMilliseconds -le 1500) {
@@ -295,7 +298,7 @@ function Test-HiddenDock([string]$Edge) {
     }
     Check ($out -ge 0) "the dock comes out within 1.5 s of the file resting at its edge$(if ($out -ge 0) { " (after $out ms)" })"
     if ($out -lt 0) {
-        Write-DropChain $edge.X $edge.Y "at the $Edge edge of the hidden dock"
+        Write-DropChain $spot.X $spot.Y "at the $Edge edge of the hidden dock"
         # Whether the hidden dock's strip is under that point at all.
         Note "the hidden dock: $([KaleoCi.DropProbe]::Place((Get-DockHwnd)))"
     }
