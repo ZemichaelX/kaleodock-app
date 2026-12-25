@@ -571,7 +571,7 @@ Record 'A picture whose file is gone: one question, once more after its time ran
     $asked = Get-Questions $at
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
     Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=Some') 'the way back should be in the same toast'
-    Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
+    Assert ((Read-LogSince $at) -match 'notifications: posted .*second=Some') 'both should be one toast of two parts'
     Assert ((Get-ToastsSince $at) -eq 1) "one toast for both, there were $(Get-ToastsSince $at)"
     # Two things to read take their time: 12 seconds at least.
     Wait-Until -TimeoutMs 30000 -What 'the toast gone by itself' -Condition { $null -ne (Get-ToastSeconds $at) } | Out-Null
