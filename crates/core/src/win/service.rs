@@ -6,12 +6,12 @@
 
 use std::ffi::c_void;
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
+use windows::Win32::Foundation::{ERROR_SERVICE_DOES_NOT_EXIST, ERROR_SUCCESS};
 use windows::Win32::System::Services::{
     CloseServiceHandle, OpenSCManagerW, OpenServiceW, PSC_NOTIFICATION_REGISTRATION,
-    SC_EVENT_STATUS_CHANGE, SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_NOTIFY_RUNNING,
-    SERVICE_NOTIFY_STOPPED, SERVICE_QUERY_STATUS, SubscribeServiceChangeNotifications,
-    UnsubscribeServiceChangeNotifications,
+    QueryServiceStatus, SC_EVENT_STATUS_CHANGE, SC_HANDLE, SC_MANAGER_CONNECT,
+    SERVICE_NOTIFY_RUNNING, SERVICE_NOTIFY_STOPPED, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+    SERVICE_STATUS, SubscribeServiceChangeNotifications, UnsubscribeServiceChangeNotifications,
 };
 use windows::core::{HSTRING, PCWSTR, Result};
 
@@ -31,7 +31,7 @@ pub struct ServiceWatch {
     registration: PSC_NOTIFICATION_REGISTRATION,
     // After the registration has ended (`Drop`): the service, then the wake
     // it called.
-    _service: Handle,
+    service: Handle,
     _wake: Box<Wake>,
 }
 
@@ -62,9 +62,29 @@ impl ServiceWatch {
         }
         Ok(Self {
             registration,
-            _service: service,
+            service,
             _wake: wake,
         })
+    }
+
+    /// Whether the service runs now; one that starts or stops doesn't.
+    pub fn runs(&self) -> Result<bool> {
+        let mut status = SERVICE_STATUS::default();
+        // SAFETY: a live service handle and a valid out pointer.
+        unsafe { QueryServiceStatus(self.service.0, &raw mut status) }?;
+        Ok(status.dwCurrentState == SERVICE_RUNNING)
+    }
+}
+
+/// Whether trying again is of no use for what isn't there: its service is
+/// stopped, and `watch` hears when it starts, or this PC has no such
+/// service. Each try asks Windows some sixty things, which an idle dock
+/// shouldn't (KD-219).
+#[must_use]
+pub fn worth_waiting_for(watch: &Result<ServiceWatch>) -> bool {
+    match watch {
+        Ok(watch) => matches!(watch.runs(), Ok(false)),
+        Err(err) => err.code() == ERROR_SERVICE_DOES_NOT_EXIST.to_hresult(),
     }
 }
 
@@ -97,7 +117,18 @@ mod tests {
 
     #[test]
     fn a_service_that_isnt_there_is_an_error() {
-        assert!(ServiceWatch::new("KaleoNoSuchService", Arc::new(|| {})).is_err());
+        let watch = ServiceWatch::new("KaleoNoSuchService", Arc::new(|| {}));
+        assert!(watch.is_err());
+        assert!(worth_waiting_for(&watch));
+    }
+
+    #[test]
+    fn a_service_that_runs_is_tried_again() -> Result<()> {
+        // Windows doesn't run without this one.
+        let watch = ServiceWatch::new("RpcSs", Arc::new(|| {}));
+        assert!(!worth_waiting_for(&watch));
+        assert!(watch?.runs()?);
+        Ok(())
     }
 
     /// Only on a CI machine: it restarts Windows' sound for real.
@@ -127,6 +158,7 @@ mod tests {
                 news.recv_timeout(Duration::from_secs(30)).is_ok(),
                 "{what} wasn't heard: {done:?}"
             );
+            assert_eq!(watch.runs()?, what == "start", "after {what}");
         }
         drop(watch);
         Ok(())

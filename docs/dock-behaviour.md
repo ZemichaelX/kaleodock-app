@@ -201,7 +201,9 @@ Start (Kitset search, 20 px in the 44 px slot; tooltip and Narrator name
   (pinned in the Scene that is on). It is drawn in the search card, not
   as a window of its own, so search keeps the keyboard and stays open
   for the next app. Esc closes the menu first, then search; a press
-  elsewhere or Tab closes it too. An app of the Start menu that the dock
+  elsewhere or Tab closes it too. A press that closes the menu does
+  nothing else: the click it becomes is not handed to the row under it
+  (KD-287). An app of the Start menu that the dock
   doesn't show is pinned from its Start entry; one the dock shows, as its
   own menu would pin it. Windows, sums and commands have no menu.
 - Open windows: a window whose title matches is listed under "Windows"
@@ -589,38 +591,6 @@ Figma "Window previews" (464:27495).
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
-
-## A file dragged over the dock
-
-As on the Windows 11 taskbar: a file (or anything else another program
-drags) rested on a running app's icon brings the app forward, so it can
-be dropped in the app's window.
-
-| The file rests about 600 ms on | What happens |
-|---|---|
-| The icon of an app with one window | That window comes forward (restored if it was minimised). It is never minimised, also when it is in front already |
-| The icon of an app with several windows | Its previews open |
-| A preview | That window comes forward and the previews close |
-| The icon of an app that isn't running | Nothing. Opening the file with the app comes after launch |
-| Start, Search, "More apps", a widget, the glass | Nothing |
-| The File shelf's tile | Nothing while it rests; a drop there parks the file, as before |
-
-- Moving about on one icon doesn't start the wait over; moving to another
-  icon does. Leaving the dock cancels it. Once a rest has counted, staying
-  longer does nothing more.
-- A drop on an app's icon does nothing.
-- No icon grows, lights up or shows its name while a file is dragged over
-  it: the page hears no pointer while another program drags, and nothing
-  is drawn for the rest either.
-- Previews a drag opened follow the file as they follow the pointer: they
-  stay while it is on their icon or on them, and close soon after it has
-  left both.
-- How: the dock's window hears the drag from Tauri (`DragDropEvent` in
-  `app.rs`), the page says which app's icon the file is on, once per
-  change (`src/dock/useFileHold.ts`), and the core waits and acts
-  (`kaleo_core::drag_hold` is the rule, `src-tauri/src/drag_hold.rs` the
-  timer). Over the previews, their pointer hook says where the file is.
-  Nothing runs while no file is over the dock.
 
 ## Tooltip
 

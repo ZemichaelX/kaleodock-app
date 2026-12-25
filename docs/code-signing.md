@@ -69,8 +69,9 @@ certificate yet.
 - The first downloads still show SmartScreen's "Windows protected your PC",
   but with our name as publisher instead of "Unknown publisher". The warning
   fades as clean downloads build reputation, usually within weeks.
-- To speed that up, submit each release to Microsoft's file submission
-  portal as a software developer.
+- Each release also goes to Microsoft's file submission page, signed or not:
+  docs/launch-day-app.md, Send the installer to Microsoft. That page is about
+  wrong detections. It doesn't promise that the warning goes sooner.
 - Renewing the certificate with the same identity keeps most reputation; a
   new identity starts over.
 - Smart App Control (Windows 11 clean installs) may block the app until
