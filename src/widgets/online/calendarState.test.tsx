@@ -26,15 +26,15 @@ const never = (more: Partial<AgendaView>): AgendaView => old({ updatedMs: 0, eve
 
 describe("the calendar's state", () => {
   it.each([
-    [old({ health: "offline" }), "No answer, 2 h old", "2 h old"],
-    [old({ health: "refused" }), "No answer, 2 h old", "2 h old"],
-    [old({ health: "limited" }), "On hold, 2 h old", "2 h old"],
+    [old({ health: "offline" }), "No answer, 2h old", "2h old"],
+    [old({ health: "refused" }), "No answer, 2h old", "2h old"],
+    [old({ health: "limited" }), "On hold, 2h old", "2h old"],
     [old({ health: "missing" }), "Link stopped working", "Check link"],
     [old({ health: "offline", clockWrong: true }), "PC clock is wrong", "Check clock"],
     // The PC slept, and it is still to be read.
-    [old({ health: "good", failed: false, nextMs: NOW - 1.75 * HOUR }), "2 h old", "2 h old"],
+    [old({ health: "good", failed: false, nextMs: NOW - 1.75 * HOUR }), "2h old", "2h old"],
     // From before there was more than `failed`.
-    [old({ health: null, nextMs: null, clockWrong: null }), "No answer, 2 h old", "2 h old"],
+    [old({ health: null, nextMs: null, clockWrong: null }), "No answer, 2h old", "2h old"],
   ])("is told on the widget and on the tile", (view, widget, tile) => {
     expect(calendarOld(view, NOW)).toBe(widget);
     expect(calendarTold(view, NOW)?.short).toBe(tile);
@@ -90,7 +90,7 @@ describe("every calendar widget and tile", () => {
       await Promise.resolve();
     });
     // In sight, not only under the pointer.
-    expect(container.textContent).toContain("No answer, 2 h old");
+    expect(container.textContent).toContain("No answer, 2h old");
   });
 
   it.each(faces)("%s %s says that the link stopped working", async (_, __, face) => {
@@ -104,13 +104,13 @@ describe("every calendar widget and tile", () => {
   it.each([TodayTile, WeekAgendaTile, NextEventTile, JoinTile])("a tile says it, and Narrator hears it", async (Tile) => {
     const core = { meetings: coreOf(old({ health: "offline" })) } as unknown as OnlineCore;
     render(<Tile id={1} calendar={gb} core={core} now={NOW} frame={({ label, children }) => <div aria-label={label}>{children}</div>} />);
-    expect(await screen.findByText("2 h old")).toBeTruthy();
-    expect(screen.getByLabelText(/, no answer, 2 h old$/)).toBeTruthy();
+    expect(await screen.findByText("2h old")).toBeTruthy();
+    expect(screen.getByLabelText(/, no answer, 2h old$/)).toBeTruthy();
   });
 
   it.each(["M", "L"] as const)("Month %s says it over its events", (size) => {
     render(<MonthWidget size={size} calendar={gb} core={{ takeKeyboard: () => undefined }} agenda={old({ health: "offline" })} now={NOW} />);
-    expect(screen.getByText(/No answer, 2 h old$/)).toBeTruthy();
+    expect(screen.getByText(/No answer, 2h old$/)).toBeTruthy();
   });
 
   it.each(["M", "L"] as const)("Month %s asks for the link again", (size) => {
@@ -121,7 +121,7 @@ describe("every calendar widget and tile", () => {
 
   it.each(["S", "M", "L"] as const)("Join %s still says there are no calls", async (size) => {
     render(<JoinWidget size={size} calendar={gb} core={coreOf(old({ health: "offline", events: [] }))} now={NOW} />);
-    expect(await screen.findByText("No calls in the next seven days. No answer, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No calls in the next seven days. No answer, 2h old")).toBeTruthy();
   });
 
   it("asks again once the clock was put right", async () => {

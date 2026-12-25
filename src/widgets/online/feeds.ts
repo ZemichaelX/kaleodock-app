@@ -12,6 +12,7 @@ import type { Reading } from "./core";
 import { useKept } from "./keep";
 import { plural } from "./words";
 import { dates } from "../../zone/dates";
+import { lengthText } from "../../island/length";
 
 export type { FeedStories, FeedStory };
 
@@ -171,11 +172,9 @@ export function minutesOf(links: readonly Link[]): number | null {
   return known.length === 0 ? null : known.reduce((sum, link) => sum + (link.minutes ?? 0), 0);
 }
 
-/** "48 min", "2 h 5 min". */
+/** "48 min", "2h 5m". */
 export function long(minutes: number): string {
-  if (minutes < 60) return `${String(minutes)} min`;
-  const rest = minutes % 60;
-  return `${String(Math.floor(minutes / 60))} h${rest === 0 ? "" : ` ${String(rest)} min`}`;
+  return lengthText(minutes);
 }
 
 /** Midnights between two times, on this PC's clock. */

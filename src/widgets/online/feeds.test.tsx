@@ -126,7 +126,7 @@ describe("RSS feed", () => {
   it("says when its reading is old, and which feed is silent", async () => {
     const value = blogs.value ?? { feeds: [], stories: [] };
     draw("rssFeed", "M", fake({ ...blogs, health: "offline", updatedMs: NOW - 2 * HOUR }));
-    expect(await screen.findByText("No answer, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No answer, 2h old")).toBeTruthy();
     cleanup();
     const feeds = value.feeds.map((feed, at) => (at === 2 ? { ...feed, health: "offline" as const } : feed));
     draw("rssFeed", "L", fake({ ...blogs, value: { ...value, feeds } }));
@@ -275,7 +275,7 @@ describe("Read later", () => {
     press(/^Read later/);
     await paste("a.example/tides");
     expect(screen.getByText("Added Tides")).toBeTruthy();
-    expect(screen.getByText("1 h 5 min")).toBeTruthy();
+    expect(screen.getByText("1h 5m")).toBeTruthy();
     expect(keptLinks().at(-1)).toBe("Tides");
     await paste("a.example/tides");
     expect(screen.getByText("That one is saved already.")).toBeTruthy();
@@ -375,7 +375,7 @@ describe("the words", () => {
     const links: Saved["links"] = first ? [first, { ...first, minutes: null }] : [];
     expect(minutesOf(links)).toBe(12);
     expect(minutesOf(links.slice(1))).toBeNull();
-    expect([48, 60, 125].map(long)).toEqual(["48 min", "1 h", "2 h 5 min"]);
+    expect([48, 60, 125].map(long)).toEqual(["48 min", "1h", "2h 5m"]);
   });
 
   it("title a page that has none by its address", () => {

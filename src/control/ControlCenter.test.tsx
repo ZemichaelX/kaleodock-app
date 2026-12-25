@@ -309,7 +309,7 @@ describe("Panel", () => {
             {
               app: "Timer",
               source: "timer" as const,
-              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
             },
           ],
         }),
@@ -376,7 +376,7 @@ describe("Panel", () => {
           {
             app: "Timer",
             source: "timer",
-            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
           },
         ],
       });

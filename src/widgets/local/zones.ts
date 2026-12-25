@@ -50,7 +50,7 @@ export function zoneTime(zone: string, home: string, now: number): ZoneTime {
   return { minutes: ((minutes % 1440) + 1440) % 1440, ahead: there - offset(home, now) };
 }
 
-/** "+5h", "-3h", "+5h 30m", "Same time". */
+/** "+5h", "-3h", "+5h 30m", "+45 min", "Same time". */
 export function aheadText(minutes: number): string {
   if (minutes === 0) return "Same time";
   return `${minutes > 0 ? "+" : "-"}${lengthText(Math.abs(minutes))}`;
