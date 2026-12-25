@@ -175,7 +175,7 @@ describe("Vercel deploys", () => {
     expect(core.vercel.deploys).toHaveBeenCalledWith(SITES.vercel[0]);
     const rows = screen.getAllByRole("button").map((row) => row.getAttribute("aria-label"));
     expect(rows.slice(1)).toEqual([
-      "main, Tighten result card gaps, Ready, 2m",
+      "main, Tighten result card gaps, Ready, 2 min",
       "feat/saved-searches, Add saved searches, Building, now",
     ]);
     expect(text()).toContain("1 building");
@@ -261,8 +261,8 @@ describe("Netlify deploys", () => {
     expect(names()).toEqual([
       "Add guide pages. main, started 1 min ago, about 3 min left. Open it",
       "Fix nav contrast, Failed, 4 min ago",
-      "Pricing copy, 2 h ago, Ready",
-      "New screenshots, Failed, 24 h ago",
+      "Pricing copy, 2h ago, Ready",
+      "New screenshots, Failed, 24h ago",
     ]);
   });
 
@@ -292,7 +292,7 @@ describe.each(["vercel", "netlify"] as const)("%s, when a reading didn't come", 
 
   it.each(SIZES)("keeps the old one at %s and says how old", async (size) => {
     await show(service, size, fake({ deploys: reading(own, "offline", NOW - 2 * HOUR) }));
-    expect(text()).toContain("No answer, 2 h old");
+    expect(text()).toContain("No answer, 2h old");
   });
 
   it.each(SIZES)("says why there is none at %s", async (size) => {
@@ -338,7 +338,7 @@ describe("words", () => {
   it("writes ages short, and days by their name", () => {
     expect([0, 59, 90, 3 * 60, 47 * 60, 49 * 60].map((minutes) => shortAge(NOW - minutes * 60_000, NOW))).toEqual([
       "now",
-      "59m",
+      "59 min",
       "1h",
       "3h",
       "47h",

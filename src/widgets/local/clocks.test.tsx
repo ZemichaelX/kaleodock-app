@@ -221,7 +221,7 @@ describe("Alarm", () => {
     const core = shell({ widget: 3, at: at(5, 21, 28) + 9_000, ring: at(5, 21, 28), again: at(5, 21, 38) });
     render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(screen.getByText("Today, snoozed, in 5m")).toBeTruthy();
+    expect(screen.getByText("Today, snoozed, in 5 min")).toBeTruthy();
     expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), wall: null, id: 1, alarm: true, name: "" }]));
   });
 
@@ -307,7 +307,7 @@ describe("spans and dates", () => {
     expect(spanText(5 * DAY + 11 * HOUR + 33 * MINUTE)).toBe("5d 11h");
     expect(spanText(9 * HOUR + 33 * MINUTE)).toBe("9h 33m");
     expect(spanText(2 * DAY + 5 * MINUTE)).toBe("2d");
-    expect(spanText(30_000)).toBe("0m");
+    expect(spanText(30_000)).toBe("0 min");
   });
 
   it("read fields and count midnights", () => {

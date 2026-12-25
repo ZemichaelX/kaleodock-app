@@ -62,9 +62,9 @@ export interface Times {
   beside: string | null;
 }
 
-/** Hours aren't turned into days: "29h", "5h 12m", "0m". */
+/** Hours aren't turned into days: "29h", "5h 12m", "0 min". */
 export function hoursText(ms: number): string {
-  if (ms < 24 * HOUR) return ms < MINUTE ? "0m" : spanText(ms);
+  if (ms < 24 * HOUR) return spanText(ms);
   return `${String(Math.floor(ms / HOUR))}h`;
 }
 

@@ -4210,7 +4210,7 @@ export type NotificationsItem = {
 	key: NotificationKey,
 	title: string,
 	body: string,
-	/**  "now", "2 min", "1 h", "3 d". */
+	/**  "now", "2 min", "1h", "3 d". */
 	age: string,
 };
 

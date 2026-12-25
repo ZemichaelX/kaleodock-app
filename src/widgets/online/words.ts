@@ -1,6 +1,7 @@
 // Small words the online widgets share: how long ago, how long it took,
 // and what is wrong when a reading didn't come.
 import type { Reading } from "./core";
+import { lengthText } from "../../island/length";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -8,11 +9,11 @@ const DAY = 24 * HOUR;
 
 export const plural = (count: number, one: string): string => (count === 1 ? one : `${one}s`);
 
-/** "3 min", "2 h", "4 d"; "under 1 min" for less. */
+/** "3 min", "2h", "4 d"; "under 1 min" for less. */
 export function age(ms: number): string {
   if (ms < MINUTE) return "under 1 min";
   if (ms < HOUR) return `${String(Math.floor(ms / MINUTE))} min`;
-  if (ms < 2 * DAY) return `${String(Math.floor(ms / HOUR))} h`;
+  if (ms < 2 * DAY) return lengthText(Math.floor(ms / HOUR) * 60);
   return `${String(Math.floor(ms / DAY))} d`;
 }
 

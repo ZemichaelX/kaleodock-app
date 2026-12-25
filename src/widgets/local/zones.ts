@@ -6,6 +6,7 @@ import { fold } from "../../language/fold";
 import { localesOf } from "../../tray/clock";
 import { dates, homeZone } from "../../zone/dates";
 import type { Dates } from "../../zone/dates";
+import { lengthText } from "../../island/length";
 
 const MINUTE = 60_000;
 
@@ -49,14 +50,10 @@ export function zoneTime(zone: string, home: string, now: number): ZoneTime {
   return { minutes: ((minutes % 1440) + 1440) % 1440, ahead: there - offset(home, now) };
 }
 
-/** "+5h", "-3h", "+5h 30m", "Same time". */
+/** "+5h", "-3h", "+5h 30m", "+45 min", "Same time". */
 export function aheadText(minutes: number): string {
   if (minutes === 0) return "Same time";
-  const size = Math.abs(minutes);
-  const rest = size % 60;
-  const hours = Math.floor(size / 60);
-  const text = [hours > 0 ? `${String(hours)}h` : "", rest > 0 ? `${String(rest)}m` : ""].filter((part) => part !== "").join(" ");
-  return `${minutes > 0 ? "+" : "-"}${text}`;
+  return `${minutes > 0 ? "+" : "-"}${lengthText(Math.abs(minutes))}`;
 }
 
 /** Whether the page knows `zone`. */

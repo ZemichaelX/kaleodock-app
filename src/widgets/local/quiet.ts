@@ -7,6 +7,7 @@ import { useAsked } from "./useAsked";
 import { useHeard } from "./useHeard";
 import { momentsOf, wallAt } from "../../zone/moments";
 import { DAY, HOUR, MINUTE, midnight, timeText } from "./when";
+import { lengthText } from "../../island/length";
 
 const nothing = () => Promise.resolve(null);
 const both = () => null;
@@ -86,5 +87,5 @@ export function quietText(calendar: CalendarView, { quiet, until }: Pick<QuietSt
 /** "24 min left", "8h 20m left". */
 export function quietLeft(until: Stretch, now: number): string {
   const minutes = Math.max(1, Math.ceil((until.to - now) / MINUTE));
-  return minutes < 60 ? `${String(minutes)} min left` : `${String(Math.floor(minutes / 60))}h${minutes % 60 === 0 ? "" : ` ${String(minutes % 60)}m`} left`;
+  return `${lengthText(minutes)} left`;
 }

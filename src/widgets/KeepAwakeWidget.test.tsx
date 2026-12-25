@@ -37,7 +37,7 @@ describe("Keep awake", () => {
     expect(clockLeft(100)).toBe("1:40");
     expect(clockLeft(5)).toBe("0:05");
     expect(wordsLeft(100)).toBe("1h 40m");
-    expect(wordsLeft(40)).toBe("40m");
+    expect(wordsLeft(40)).toBe("40 min");
     expect(wordsLeft(120)).toBe("2h");
   });
 
@@ -70,7 +70,7 @@ describe("Keep awake", () => {
     );
     expect(getByText("1h 40m")).toBeTruthy();
     expect(getByText("Screen stays on until 23:30")).toBeTruthy();
-    expect(getByRole("radio", { name: "2 h" }).getAttribute("aria-checked")).toBe("true");
+    expect(getByRole("radio", { name: "2h" }).getAttribute("aria-checked")).toBe("true");
     fireEvent.click(getByRole("radio", { name: "Until I stop" }));
     expect(core.start).toHaveBeenCalledWith(null);
   });

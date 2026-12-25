@@ -2,6 +2,7 @@ import type { AgendaGuest, AgendaView, LinkAnswer, LinkLeft, WidgetSize } from "
 import { localesOf, shortTimeFormatter } from "../tray/clock";
 import { apart } from "./apart";
 import { dates } from "../zone/dates";
+import { lengthText } from "../island/length";
 
 /** The Island shows an event from this long before it starts (docs/island-2.md). */
 export const SOON = 30 * 60_000;
@@ -163,14 +164,10 @@ export function untilWord(
   if (event.allDay) return dayWord(words, Math.max(event.startMs, now), now);
   if (event.startMs <= now) return "Now";
   const minutes = Math.ceil((event.startMs - now) / 60_000);
-  if (minutes < 60) return `In ${String(minutes)} min`;
+  if (minutes < 60) return `In ${lengthText(minutes)}`;
   if (daysApart(now, event.startMs) > 0)
     return dayWord(words, event.startMs, now);
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  return rest === 0
-    ? `In ${String(hours)} h`
-    : `In ${String(hours)} h ${String(rest)} min`;
+  return `In ${lengthText(minutes)}`;
 }
 
 /** "22:15 to 23:00", or the start alone when the event has no length. */

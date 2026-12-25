@@ -9,6 +9,7 @@ import { eventNow, morning, quietLeft, quietText, useQuiet } from "./quiet";
 import type { FixedQuiet } from "./quiet";
 import { useHeard } from "./useHeard";
 import { MINUTE, timeText } from "./when";
+import { lengthText } from "../../island/length";
 
 interface QuietWidgetProps {
   size: WidgetSize;
@@ -86,7 +87,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const chips = (
     <span className="kl-actions">
       {length("30 min", 30)}
-      {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length("1 h", 60)}
+      {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length(lengthText(60), 60)}
       {chip("Until morning", () => dawn.at, until?.to === dawn.at, dawn.wall)}
     </span>
   );

@@ -97,7 +97,7 @@ describe("Battery", () => {
   });
 
   it("words each state as Windows would", () => {
-    expect(duration(45)).toBe("45m");
+    expect(duration(45)).toBe("45 min");
     expect(duration(120)).toBe("2h");
     expect(timeLine({ ...reading, minutesLeft: null })).toBe("Working it out");
     expect(timeLine({ ...reading, plugged: true, percent: 100 })).toBe("Fully charged");

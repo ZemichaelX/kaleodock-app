@@ -300,9 +300,9 @@ describe("when GitHub doesn't answer", () => {
 
   it.each(KINDS)("%s keeps the last reading and says how old it is", async (kind) => {
     for (const [health, words] of [
-      ["offline", "No answer, 2 h old"],
-      ["limited", "On hold, 2 h old"],
-      ["refused", "No answer, 2 h old"],
+      ["offline", "No answer, 2h old"],
+      ["limited", "On hold, 2h old"],
+      ["refused", "No answer, 2h old"],
     ] as const) {
       for (const size of SIZES) {
         const { core } = fake(trouble(health));

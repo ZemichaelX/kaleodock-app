@@ -242,9 +242,9 @@ describe("Uptime", () => {
   it("writes the time without the parts that are nothing", () => {
     expect(wholeSpan(NOW - since)).toBe("3d 6h 15m");
     expect(wholeSpan(3 * DAY)).toBe("3d");
-    expect(wholeSpan(40 * MINUTE)).toBe("40m");
+    expect(wholeSpan(40 * MINUTE)).toBe("40 min");
     expect(hoursText(12.6 * HOUR)).toBe("13h");
-    expect(hoursText(40 * MINUTE)).toBe("40m");
+    expect(hoursText(40 * MINUTE)).toBe("40 min");
   });
 
   it("says since when, by weekday while that is clear", () => {

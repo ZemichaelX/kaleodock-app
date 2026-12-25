@@ -16,9 +16,9 @@ const control: ControlView = {
 
 describe("duration", () => {
   it("writes hours and minutes as the Control Center does", () => {
-    expect(duration(310)).toBe("5 h 10 min");
+    expect(duration(310)).toBe("5h 10m");
     expect(duration(45)).toBe("45 min");
-    expect(duration(120)).toBe("2 h");
+    expect(duration(120)).toBe("2h");
     expect(duration(0)).toBe("1 min");
   });
 });
@@ -26,7 +26,7 @@ describe("duration", () => {
 describe("batteryLine", () => {
   it("gives the time left on battery, once Windows has one", () => {
     const battery = { percent: 82, charging: false, plugged: false };
-    expect(batteryLine(battery, control)).toBe("About 5 h 10 min left");
+    expect(batteryLine(battery, control)).toBe("About 5h 10m left");
     expect(batteryLine(battery, { ...control, minutesLeft: null })).toBe("Working out the time left");
     expect(batteryLine(battery, null)).toBe("Working out the time left");
   });

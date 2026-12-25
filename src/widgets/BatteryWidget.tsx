@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Switch } from "../design/Switch";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
+import { lengthText } from "../island/length";
 
 /** The battery as the dock sends it: every field present. */
 export type BatteryReading = BatteryWidgetView_Serialize;
@@ -98,13 +99,9 @@ export function useBattery(read: Read, fixed: BatteryReading | undefined): Box |
 /** The chart's span, minutes. */
 const DAY = 24 * 60;
 
-/** "5h 10m", "45m", "2h": as the tray's tooltip writes them. */
+/** "5h 10m", "45 min", "2h": the one way the app writes a length of time. */
 export function duration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  if (rest === 0) return `${String(hours)}h`;
-  return `${String(hours)}h ${String(rest)}m`;
+  return lengthText(minutes);
 }
 
 const MODES: Record<PowerModeView, string> = {

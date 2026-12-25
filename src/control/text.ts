@@ -1,14 +1,15 @@
 import type { ControlView, TrayView } from "../ipc/core";
+import { lengthText } from "../island/length";
 
 type Battery = NonNullable<TrayView["battery"]>;
 type Network = TrayView["wifi"];
 
-/** Minutes as the Control Center writes them (Figma 882:43124): "5 h 10 min". */
+/**
+ * Minutes as the app writes a length of time (src/island/length.ts,
+ * KD-277): "45 min", "5h 10m", "2h". Never under a minute.
+ */
 export function duration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = Math.round(minutes % 60);
-  if (hours === 0) return `${String(Math.max(1, rest))} min`;
-  return rest === 0 ? `${String(hours)} h` : `${String(hours)} h ${String(rest)} min`;
+  return lengthText(Math.max(1, minutes));
 }
 
 /** The line beside the charge: time left, time to full, or the power state. */

@@ -310,11 +310,11 @@ describe("Weather widget", () => {
       unmount();
     };
     const old = { updatedMs: now - 2 * HOUR };
-    await says("No answer, 2 h old", { ...old, health: "offline" });
-    await says("No answer, 2 h old", { ...old, health: "refused" });
-    await says("On hold, 2 h old", { ...old, health: "limited" });
+    await says("No answer, 2h old", { ...old, health: "offline" });
+    await says("No answer, 2h old", { ...old, health: "refused" });
+    await says("On hold, 2h old", { ...old, health: "limited" });
     // Nothing failed yet, but nobody answered since it ran out.
-    await says("2 h old", { ...old, nextMs: now - HOUR });
+    await says("2h old", { ...old, nextMs: now - HOUR });
     await says("PC clock is wrong", { clockWrong: true });
   });
 

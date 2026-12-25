@@ -85,4 +85,5 @@ export function leftOf(to: number, now: number): { count: number; unit: "min" | 
   return { count: Math.max(1, Math.floor(to / MINUTE) - Math.floor(now / MINUTE)), unit: "min" };
 }
 
-export const lengthText = (minutes: number): string => (minutes % 60 === 0 ? `${String(minutes / 60)} h` : `${String(minutes)} min`);
+// The one way the app writes a length of time (KD-277).
+export { lengthText } from "../../island/length";

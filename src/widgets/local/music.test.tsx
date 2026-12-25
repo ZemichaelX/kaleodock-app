@@ -279,10 +279,10 @@ describe("Sleep timer", () => {
     const asked = core();
     render(<SleepWidget size="M" calendar={calendar} core={asked} />);
     await settle();
-    fireEvent.click(screen.getByRole("button", { name: "1 h" }));
+    fireEvent.click(screen.getByRole("button", { name: "1h" }));
     expect(asked.startSleep).toHaveBeenCalledWith(60, true);
     expect(text()).toContain("Music pauses at 22:27");
-    expect(screen.getByRole("button", { name: "1 h" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "1h" }).getAttribute("aria-pressed")).toBe("true");
     expect(load(sleepStore, 0)).toEqual({ minutes: 60, fade: true });
     fireEvent.click(screen.getByRole("button", { name: "60 min left. Stop" }));
     expect(asked.stopSleep).toHaveBeenCalledTimes(1);
@@ -352,7 +352,7 @@ describe("Sleep timer", () => {
     expect(leftOf(at + 30 * MINUTE, at)).toEqual({ count: 30, unit: "min" });
     expect(leftOf(at + 30 * MINUTE, at + 20_000)).toEqual({ count: 29, unit: "min" });
     expect(leftOf(at + 59_500, at)).toEqual({ count: 60, unit: "sec" });
-    expect([15, 60, 90, 120].map(lengthText)).toEqual(["15 min", "1 h", "90 min", "2 h"]);
+    expect([15, 60, 90, 120].map(lengthText)).toEqual(["15 min", "1h", "1h 30m", "2h"]);
   });
 
   it("forgets a choice it can't use", () => {

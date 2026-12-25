@@ -27,6 +27,7 @@ import {
   start as startWatch,
 } from "../widgets/stopwatch";
 import { useReading } from "../widgets/useReading";
+import { lengthText } from "../island/length";
 
 /** Tiles sharing a CPU reading: the busiest app if any asks for it. */
 const either = (a: boolean, b: boolean): boolean => a || b;
@@ -63,8 +64,7 @@ export function dockClock(ms: number): string {
 
 /** "10h 24m": hours and minutes, for a clock too long for a small tile. */
 function hoursMinutes(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
+  return lengthText(Math.floor(ms / 60_000));
 }
 
 /**

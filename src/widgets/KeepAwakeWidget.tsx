@@ -3,6 +3,7 @@ import { Icon } from "../design/Icon";
 import { Switch } from "../design/Switch";
 import type { CalendarView, KeepAwakeSwitches, KeepAwakeView, WidgetSize } from "../ipc/bindings";
 import { shortTimeFormatter } from "../tray/clock";
+import { lengthText } from "../island/length";
 
 /** What Keep awake asks of the core. */
 export interface KeepAwakeCore {
@@ -25,8 +26,8 @@ interface KeepAwakeWidgetProps {
 
 /** The quick durations (Figma 101:815). */
 export const DURATIONS: readonly { minutes: number | null; label: string }[] = [
-  { minutes: 60, label: "1 h" },
-  { minutes: 120, label: "2 h" },
+  { minutes: 60, label: lengthText(60) },
+  { minutes: 120, label: lengthText(120) },
   { minutes: null, label: "Until I stop" },
 ];
 
@@ -42,12 +43,9 @@ export function clockLeft(minutes: number): string {
   return `${String(Math.floor(minutes / 60))}:${String(minutes % 60).padStart(2, "0")}`;
 }
 
-/** "1h 40m", as M shows it; "40m" under an hour, "2h" on the hour. */
+/** "1h 40m", as M shows it; "40 min" under an hour, "2h" on the hour. */
 export function wordsLeft(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  return rest === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(rest)}m`;
+  return lengthText(minutes);
 }
 
 /** Keep awake as the page knows it: read once, then told of changes. */
