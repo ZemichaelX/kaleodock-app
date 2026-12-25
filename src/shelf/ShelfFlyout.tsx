@@ -2,8 +2,9 @@ import { useRef } from "react";
 import { Icon } from "../design/Icon";
 import { useFirstFocus, useFocusAfterRemoval } from "../notifications/focus";
 import { useHalfRow } from "../notifications/halfRow";
-import { dragOut, NotKept, Thumb } from "./FileShelf";
+import { dragOut, ShelfNote, Thumb } from "./FileShelf";
 import { ShelfIcon } from "./ShelfIcon";
+import { shelfNote } from "./types";
 import type { ShelfActions, ShelfView } from "./types";
 import "./shelf.css";
 
@@ -122,7 +123,7 @@ export function ShelfFlyout({
           })}
         </ul>
       )}
-      {view.notKept ? <NotKept /> : null}
+      {shelfNote(view) ? <ShelfNote text={shelfNote(view)} /> : null}
       {/* An empty shelf has no foot: its head says "No files" already, and
           there is nothing to clear. */}
       {empty ? null : (

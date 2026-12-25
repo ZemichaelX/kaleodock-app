@@ -1,7 +1,7 @@
 import type { DragEvent, ReactNode, Ref } from "react";
 import { GLYPH_ICON, ShelfIcon } from "./ShelfIcon";
 import { countParts } from "./ShelfTile";
-import { NOT_KEPT } from "./types";
+import { shelfNote } from "./types";
 import type { ShelfActions, ShelfItem, ShelfView } from "./types";
 import "./shelf.css";
 
@@ -45,11 +45,14 @@ function Head({ children }: { children?: ReactNode }) {
   );
 }
 
-/** While what is parked can't be kept: the one line that says so. */
-export function NotKept() {
+/**
+ * The one line the shelf has to say: that what is parked can't be kept,
+ * or that the oldest files came off to make room.
+ */
+export function ShelfNote({ text }: { text: string }) {
   return (
     <span className="shelf-label shelf-note" role="status">
-      {NOT_KEPT}
+      {text}
     </span>
   );
 }
@@ -111,7 +114,8 @@ export function ShelfFace({
   const empty = view.items.length === 0;
   // S has room for the count only: there the line is the face's own name
   // and its tooltip.
-  const label = `File shelf, ${view.count}${view.notKept && size === "S" ? `. ${NOT_KEPT}` : ""}`;
+  const note = shelfNote(view);
+  const label = `File shelf, ${view.count}${note && size === "S" ? `. ${note}` : ""}`;
   if (size === "S") {
     const { figure, word } = countParts(view);
     return (
@@ -121,7 +125,7 @@ export function ShelfFace({
         data-size="S"
         role="group"
         aria-label={label}
-        title={view.notKept ? NOT_KEPT : undefined}
+        title={note || undefined}
         onPointerEnter={actions.look}
       >
         <Head />
@@ -151,7 +155,7 @@ export function ShelfFace({
         ) : (
           <span className="shelf-grid">
             {/* The line takes the room of the grid's second row. */}
-            {view.items.slice(0, view.notKept ? 2 : 4).map((item) => (
+            {view.items.slice(0, note ? 2 : 4).map((item) => (
               <Row
                 key={item.path}
                 item={item}
@@ -161,7 +165,7 @@ export function ShelfFace({
             ))}
           </span>
         )}
-        {view.notKept ? <NotKept /> : null}
+        {note ? <ShelfNote text={note} /> : null}
       </div>
     );
   }
@@ -174,7 +178,7 @@ export function ShelfFace({
         ))}
         <DropZone more={!empty} />
       </span>
-      {view.notKept ? <NotKept /> : null}
+      {note ? <ShelfNote text={note} /> : null}
       <span className="shelf-foot">
         <span className="shelf-label shelf-total">
           {empty ? "Files you park for later" : view.total || view.summary}
