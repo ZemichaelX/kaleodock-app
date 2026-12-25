@@ -577,16 +577,14 @@ forward yet; they come after launch (KD-290).
   icon does. Leaving the dock cancels it. Once a rest has counted, staying
   longer does nothing more.
 - A drop on an app's icon does nothing.
-- A dock that hides is meant to come out for a file as it does for the
-  pointer: the file rests at the dock's edge for the same short moment
-  (120 ms) and the dock slides in, on every edge; it stays while the file
-  is over it and hides again 800 ms after the file has left, unless
-  previews the drag opened hold it. The rule is there (`drag_hold.rs`
-  tells the dock's hide rule of a drag as the page tells it of the
-  pointer, KD-285), but **it has not been seen to work on Windows**: it
-  needs the dock's window to be told of the drag, which is the open fault
-  below, and the check for it held the file in the screen's corner, not
-  at the dock's edge, until that was found (run 51692858724).
+- A dock that hides comes out for a file as it does for the pointer:
+  the file rests at the dock's edge for the same short moment (120 ms)
+  and the dock slides in, on every edge; it stays while the file is over
+  it and hides again 800 ms after the file has left, unless previews the
+  drag opened hold it (`drag_hold.rs` tells the dock's hide rule of a
+  drag as the page tells it of the pointer, KD-285). Seen on Windows on
+  all four edges: out after 119 to 152 ms, where the plain pointer takes
+  115 to 120 ms (run 51698611372).
 - No icon grows, lights up or shows its name while a file is dragged over
   it: the page hears no pointer while another program drags, and nothing
   is drawn for the rest either.
@@ -611,21 +609,28 @@ forward yet; they come after launch (KD-290).
   itself. A window of any other process is left alone. What sits on a
   window comes off first, and the target goes on again whenever those
   windows can have changed: when the web view is built, when its page has
-  loaded, and when the dock has drawn. Never on a timer. One line in the log says
-  what each window answered, only when that changes; no path and no file
-  name is ever logged. The widgets' window (Pinned files, the shelf on the
-  desktop) still relies on the library's and gets the same once the dock's
-  is proven.
-- **Open: not yet seen to work on Windows.** With the target on Kaleo's
-  own windows only, Windows let it on and a file over an icon was still
-  answered None, for both kinds of file (run 51692858724): the two windows
-  the pointer is over belong to the web view's browser process, and a
-  target above them is not given the drag. The target now goes on those
-  two as well, as the web view library's does when it makes a web view;
-  that has not run on Windows yet. Until it has, neither a rest on an icon
-  nor a drop on the File shelf's tile in the dock is known to work. A
-  dropped file does leave the dock alone: its page neither loads anything
-  nor shows the file.
+  loaded, and when the dock has drawn. Never on a timer. One line in the
+  log says what each window answered, only when that changes; no path and
+  no file name is ever logged.
+- It has to be on the web view's windows. A file over an icon is over two
+  windows of the web view's browser process (`Chrome_RenderWidgetHostHWND`
+  and `Chrome_WidgetWin_1`), and Windows offers the drag to those. With
+  the target only on Kaleo's own windows above them, Windows let it on
+  and the file was still answered None (run 51692858724). With it on
+  those two as well, the file is answered Copy and the dock is told (run
+  51698611372). A fifth window under the dock, `Intermediate D3D Window`,
+  belongs to yet another process and is left alone.
+- Seen on Windows (run 51698611372, all cases judged): a rest on an icon
+  brings the window forward after about 595 ms, for a program's list of
+  files and for File Explorer's kind alike; a rest on an app with two
+  windows opens the previews and a rest on one picks it; a quick pass
+  brings nothing forward; a drop on the File shelf's tile parks the file;
+  a drop on an icon leaves the dock as it is, and its page loads nothing.
+  Windows never refused to bring a window forward in the middle of a drag.
+- Not done yet: the widgets' window (Pinned files, the shelf on the
+  desktop) still relies on the library's target and very likely has the
+  fault the dock had. And a dragged file is told "copy" over the whole
+  dock, also over an icon, where a drop does nothing.
 
 ## Tooltip
 
