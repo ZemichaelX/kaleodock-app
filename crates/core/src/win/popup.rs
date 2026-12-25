@@ -15,9 +15,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible, KillTimer, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-    TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
+    GetCursorPos, GetForegroundWindow, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible,
+    KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer,
+    SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -157,6 +157,13 @@ pub fn take_foreground(hwnd: HWND) -> bool {
         }
     }
     false
+}
+
+/// Whether `hwnd` is the window in front.
+#[must_use]
+pub fn is_front(hwnd: HWND) -> bool {
+    // SAFETY: no arguments; it only asks.
+    unsafe { GetForegroundWindow() == hwnd }
 }
 
 /// One try of [`take_foreground`], without the wait: the empty input event,

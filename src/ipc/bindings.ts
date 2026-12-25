@@ -85,10 +85,10 @@ export const commands = {
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
-	 *  Windows' transparency effects are off: every surface is drawn solid.
-	 *  A page asks once, as it starts, then follows `SolidChanged`.
+	 *  What is drawn solid. A page asks once, as it starts, then follows
+	 *  `SolidChanged`.
 	 */
-	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<Solid>("get_solid", undefined, options),
 	/**
 	 *  Whether the page's clock is in the zone the PC is in. `seen` is what the
 	 *  page has: moments in minutes since 1970, each with how many minutes
@@ -5854,13 +5854,22 @@ export type SleepView_Serialize = {
 	keptOn: string | null,
 };
 
+/**  What is drawn solid (surface/cover) in place of glass. */
+export type Solid = {
+	/**  Every surface: Windows' transparency effects are off, for one. */
+	everywhere: boolean,
+	/**
+	 *  Settings and the license window, which have Windows' blur behind
+	 *  them: also where that blur stays black, which would draw them grey.
+	 */
+	windows: boolean,
+};
+
 /**
- *  Windows' transparency effects were switched: `true` when they are off
- *  and every surface is drawn solid (surface/cover), `false` back to glass.
- *  Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
- *  changes at once.
+ *  What is solid has changed. Each page sets it on its root
+ *  (`data-surface="solid"`), so whatever is on screen changes at once.
  */
-export type SolidChanged = boolean;
+export type SolidChanged = Solid;
 
 /**  A playback device plugged in now. */
 export type SoundOutputView = {
