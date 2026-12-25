@@ -7,7 +7,8 @@ import { at, sensor } from "../island/testing";
 import { boxParts } from "./pointer";
 import { missedLines, Toast, TOAST_MS, TWO_QUESTIONS_MS } from "./Toast";
 import { LEAVE_MS, ToastWindow, type ToastCore } from "./ToastWindow";
-import type { ListView, Note } from "./types";
+import type { SceneName } from "../ipc/bindings";
+import { SCENE_ICON, type ListView, type Note } from "./types";
 
 function actions() {
   return {
@@ -466,6 +467,25 @@ describe("Kaleo's toast", () => {
     const six = Array.from({ length: 6 }, (_, each) => ({ label: `A${String(each)}`, atMs: at(9, each) }));
     expect(missedLines(six, missed)).toHaveLength(5);
     expect(missedLines(six, missed).at(-1)).toBe("and 2 more");
+  });
+
+  // The orchestrator, 25 Dec: a toast about a Scene showed the license key's icon.
+  it("about a Scene shows that Scene's icon, and Kaleo's key for anything else of its own", () => {
+    const icon = (scene?: SceneName) => {
+      const note: Note = { id: 8, source: "trial", title: "On", body: "", atMs: 0, actions: [], stays: false, rows: [], locale: "en-GB", hour12: false };
+      const { container, unmount } = render(<Toast note={scene ? { ...note, scene } : note} actions={told()} />);
+      const drawn = container.querySelector(".kd-icon");
+      const name = drawn?.getAttribute("data-icon");
+      // An icon the toast's page hasn't loaded would be an empty square.
+      expect(drawn?.childElementCount, name ?? "").toBeGreaterThan(0);
+      unmount();
+      return name;
+    };
+    const scenes = Object.keys(SCENE_ICON) as SceneName[];
+    expect(new Set(scenes.map((scene) => icon(scene))).size).toBe(7);
+    expect(scenes.map((scene) => icon(scene))).not.toContain("key");
+    expect(icon("game")).toBe("gamepad");
+    expect(icon()).toBe("key");
   });
 
   describe("with a second question (two things to ask at one moment)", () => {

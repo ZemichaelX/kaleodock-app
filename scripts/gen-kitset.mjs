@@ -169,6 +169,8 @@ const USED = {
   // The license window (Figma 640:46671): the key field, its errors, the
   // success mark, and the note on what the check sends (687:63742).
   key: ["line", [16]],
+  // The toast about a Scene that came by itself: Stream's.
+  broadcast: ["line", [16]],
   "close-circle": ["line", [16]],
   "alert-triangle": ["line", [16]],
   "check-circle": ["line", [20, 24]],
@@ -223,7 +225,7 @@ const USED = {
 const ONLINE = {
   "alert-triangle": ["line", [20]],
   bookmark: ["line", [16, 20]],
-  broadcast: ["line", [16, 20]],
+  broadcast: ["line", [20]],
   calendar: ["line", [20]],
   "calendar-today": ["line", [16, 20]],
   chats: ["line", [16]],

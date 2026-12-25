@@ -5947,6 +5947,11 @@ export type ToastNote_Deserialize = {
 	 *  every other toast.
 	 */
 	more?: ToastPart | null,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName | null,
 };
 
 /**  One of Kaleo's own notifications, as its toast shows it. */
@@ -5973,6 +5978,11 @@ export type ToastNote_Serialize = {
 	 *  every other toast.
 	 */
 	more?: ToastPart,
+	/**
+	 *  The Scene it is about, whose icon it shows. Left out of every other
+	 *  toast.
+	 */
+	scene?: SceneName,
 };
 
 /**

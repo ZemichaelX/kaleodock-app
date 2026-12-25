@@ -193,7 +193,7 @@ pub fn say_hint(hint: Hint, more: Option<Part>) {
                 button("Go back", GO_BACK.to_owned()),
                 button("Turn these keys off", KEYS_OFF.to_owned()),
             ];
-            put(HINT, "", buttons, more);
+            put(on(), HINT, "", buttons, more);
         }
         Hint::Itself(scene, why) => say_why(scene, why, more),
     }
@@ -206,12 +206,17 @@ fn button(label: &str, id: String) -> Action {
     }
 }
 
-fn put(title: &str, text: &str, buttons: Vec<Action>, more: Option<Part>) {
-    match more {
-        Some(more) => {
+/// A toast about `scene`, with its icon. With no Scene on any more it is one
+/// of Kaleo's own like any other.
+fn put(scene: Option<SceneId>, title: &str, text: &str, buttons: Vec<Action>, more: Option<Part>) {
+    match (scene, more) {
+        (Some(scene), more) => {
+            crate::notifications::ask_scene(scene, title, text, buttons, more);
+        }
+        (None, Some(more)) => {
             crate::notifications::ask_both(Source::Trial, title, text, buttons, more);
         }
-        None => crate::notifications::ask(Source::Trial, title, text, buttons),
+        (None, None) => crate::notifications::ask(Source::Trial, title, text, buttons),
     }
 }
 
@@ -267,7 +272,7 @@ fn say_why(scene: SceneId, why: Kind, more: Option<Part>) {
                     format!("{NOT_BY_ITSELF}{}", scene.mode())
                 },
             ));
-            put(&hint.title, hint.text, buttons, more);
+            put(Some(scene), &hint.title, hint.text, buttons, more);
             save("scene: told why", move |settings| {
                 *settings.scenes.self_told(why) = true;
             });
