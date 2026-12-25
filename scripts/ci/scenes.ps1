@@ -22,6 +22,7 @@ param(
 Add-Type -AssemblyName System.Drawing
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 Add-Type -Path (Join-Path $PSScriptRoot 'Quiet.cs')
+. "$PSScriptRoot\SavedQuiet.ps1"
 Add-Type -Namespace KaleoCi -Name SceneKeys -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 '@
@@ -89,7 +90,13 @@ function Switch-Scene([int]$Number, $Expected) {
 }
 
 function Wait-Profile([string]$Wanted, [string]$What) {
-    Wait-Until -TimeoutMs $QuietWaitMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
+    try {
+        Wait-Until -TimeoutMs $QuietWaitMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
+    } catch {
+        Write-Host "  not in time: $What"
+        Show-Quiet
+        throw
+    }
     Write-Host "  Windows' Do Not Disturb: $([KaleoCi.Quiet]::Get()) ($What)"
 }
 
