@@ -12,25 +12,10 @@ permissions:
 env:
   _NT_SYMBOL_PATH: ${{ github.workspace }}\symbols\app
 jobs:
-  before:
-    name: Before (the build of 70c4b90f)
-    runs-on: windows-2025
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with: { name: kaleo-dock-symbols, path: symbols, run-id: 51773940914, github-token: "${{ github.token }}" }
-      - uses: actions/download-artifact@v4
-        with: { name: kaleo-dock-installer, path: installer, run-id: 51773940914, github-token: "${{ github.token }}" }
-      - shell: pwsh
-        run: ./scripts/ci/panel-keyboard.ps1 -Installer (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-      - if: always()
-        shell: pwsh
-        run: Get-ChildItem "$env:LOCALAPPDATA/KaleoDock/logs" -ErrorAction SilentlyContinue | ForEach-Object { "== $($_.Name)"; Get-Content $_.FullName -Tail 400 }
   after:
     name: After (this branch)
     runs-on: windows-2025
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - shell: pwsh
@@ -44,6 +29,12 @@ jobs:
       - run: pnpm build
       - run: pnpm sidecar
       - run: cargo test -p kaleo-core --lib handoff
+      - run: pnpm tauri build --no-bundle --features bench
+      - shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force bench-build | Out-Null
+          Copy-Item target/release/kaleo-dock.exe bench-build/kaleo-dock-bench.exe
+          Copy-Item target/release/kaleo-watchdog.exe bench-build/kaleo-watchdog.exe
       - run: pnpm tauri build
       - shell: pwsh
         run: |
@@ -56,3 +47,6 @@ jobs:
       - if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+      - if: ${{ !cancelled() }}
+        shell: pwsh
+        run: ./scripts/ci/recycle.ps1 -Installer (Get-ChildItem target/release/bundle/nsis/*.exe | Select-Object -First 1).FullName -BenchDir (Resolve-Path bench-build) -OutDir "$env:RUNNER_TEMP/recycle" -Cue lock -Runs 2
