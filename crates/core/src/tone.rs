@@ -13,6 +13,8 @@
 //! (`pick_patch`), cell by cell, and takes glass/guard where Clear glass
 //! can't hold its ink at 4.5:1 over every cell (a mixed patch).
 
+use std::sync::LazyLock;
+
 use crate::appbar::Rect;
 use crate::glass::Fills;
 use crate::tokens::{INK_DARK, INK_LIGHT};
@@ -210,17 +212,18 @@ pub fn average(bgra: &[u8], width: u32, height: u32, part: Part) -> Option<Linea
     };
     let (x0, x1) = span(part.left, part.right, width);
     let (y0, y1) = span(part.top, part.bottom, height);
+    let linear = &*LINEAR;
     let mut sum = [0.0; 3];
     let mut count = 0_u32;
     for y in y0..y1 {
-        for x in x0..x1 {
-            let at = usize::try_from((y * width + x) * 4).ok()?;
-            let pixel = bgra.get(at..at + 3)?;
+        let from = usize::try_from((y * width + x0) * 4).ok()?;
+        let to = usize::try_from((y * width + x1) * 4).ok()?;
+        for pixel in bgra.get(from..to)?.chunks_exact(4) {
             for (channel, value) in [pixel[2], pixel[1], pixel[0]].into_iter().enumerate() {
-                sum[channel] += to_linear(value);
+                sum[channel] += linear[usize::from(value)];
             }
-            count += 1;
         }
+        count += x1 - x0;
     }
     (count > 0).then(|| Linear(sum.map(|s| s / f64::from(count))))
 }
@@ -408,8 +411,18 @@ fn luminance(colour: &Linear) -> f64 {
     0.2126 * colour.0[0] + 0.7152 * colour.0[1] + 0.0722 * colour.0[2]
 }
 
+/// What each of 8 bits is in linear light: a look at the screen asks for
+/// millions, and working one out takes a power.
+static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
+    let mut linear = [0.0; 256];
+    for (value, slot) in (0..=u8::MAX).zip(&mut linear) {
+        *slot = srgb_to_linear(f64::from(value) / 255.0);
+    }
+    linear
+});
+
 pub(crate) fn to_linear(value: u8) -> f64 {
-    srgb_to_linear(f64::from(value) / 255.0)
+    LINEAR[usize::from(value)]
 }
 
 fn srgb_to_linear(c: f64) -> f64 {
