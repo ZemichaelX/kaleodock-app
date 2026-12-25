@@ -8,9 +8,9 @@
 # it. Exits non-zero on any failure.
 #
 # The installer comes first, as users get it: with the owner's wallpapers
-# from the release a Scene shows its real one, and a build without them (one
-# of the pack was missing there) changes and says nothing. The rest runs the
-# measurement build in its place, which reads the list beside the pictures.
+# from the release a Scene shows its real one. The rest runs the measurement
+# build in its place, which reads the list beside the pictures: first with an
+# empty one, where a Scene changes and says nothing, then the made-up ones.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -254,28 +254,33 @@ if ($real) {
         Assert-OnlyWayBack @((Read-LogSince $at) -split "`n")
         Stop-Dock $script:Dock $run.Process
     }
-} else {
-    Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
-        [KaleoCi.Walls]::Set($Own, $Fit)
-        Wait-Up $Own | Out-Null
-        $run = Start-SceneDock
-        $at = Get-LogLength
-        Send-SceneKey $Numbers.chill
-        Wait-Until -TimeoutMs 10000 -What 'the Scene on' -Condition { (Read-Settings).scenes.on -eq 'chill' } | Out-Null
-        Start-Sleep -Seconds 2
-        Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
-        Assert (-not (Get-Owed)) 'there should be no journal'
-        $lines = @((Read-LogSince $at) -split "`n")
-        Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
-        Assert-OnlyWayBack $lines
-        Stop-Dock $script:Dock $run.Process
-    }
 }
 
-# From here on with the made-up pictures: the measurement build reads their
-# list beside them.
+# From here on the measurement build, which reads its list beside the
+# pictures: first this repository's own, which has none (a build without the
+# pack), then the made-up ones.
 Copy-Item (Join-Path $BenchDir 'kaleo-dock-bench.exe') $script:Dock -Force
 New-Item -ItemType Directory -Force -Path $library | Out-Null
+Copy-Item (Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\library.json') $library -Force
+Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
+    Assert (@((Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json).wallpapers).Count -eq 0) "the repository's own list should have none"
+    Set-SceneOn $null
+    [KaleoCi.Walls]::Set($Own, $Fit)
+    Wait-Up $Own | Out-Null
+    $run = Start-SceneDock
+    $at = Get-LogLength
+    Send-SceneKey $Numbers.chill
+    Wait-Until -TimeoutMs 10000 -What 'the Scene on' -Condition { (Read-Settings).scenes.on -eq 'chill' } | Out-Null
+    Start-Sleep -Seconds 2
+    Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
+    Assert (-not (Get-Owed)) 'there should be no journal'
+    $lines = @((Read-LogSince $at) -split "`n")
+    Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
+    Assert-OnlyWayBack $lines
+    Stop-Dock $script:Dock $run.Process
+}
+
+# From here on with the made-up pictures and their list.
 Copy-Item (Join-Path $Pictures '*.jpg'), (Join-Path $Pictures 'library.json') $library -Force
 
 Record 'A Scene shows its own, a Scene to a Scene never the user''s, Alt+0 brings it back' {

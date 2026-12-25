@@ -468,7 +468,8 @@ function Test-UninstallerPages {
     Save-Shot $hwnd 'uninstall-1-confirm'
     (Get-MainButton $hwnd).Hwnd | ForEach-Object { [KaleoCi.Pages]::Click($_) }
     Wait-Until -TimeoutMs 60000 -What 'uninstall done' -Condition {
-        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or (Get-MainButton $hwnd).Text -eq 'Close'
+        # The button reads Close from the start, and is off until it is done.
+        -not [KaleoCi.Pages]::IsWindowVisible($hwnd) -or ((Get-MainButton $hwnd).Text -eq 'Close' -and (Get-MainButton $hwnd).Enabled)
     } | Out-Null
     if ([KaleoCi.Pages]::IsWindowVisible($hwnd)) {
         Assert-PageColour $hwnd 'uninstall done'
@@ -477,6 +478,7 @@ function Test-UninstallerPages {
     }
     Wait-Until -TimeoutMs 30000 -What 'app removed' -Condition { -not (Test-Path $dock) } | Out-Null
     Assert $true 'uninstall removes the app'
+    Wait-Until -TimeoutMs 15000 -What 'the uninstaller closed' -Condition { -not [KaleoCi.Pages]::IsWindow($hwnd) } | Out-Null
     Assert (Test-TaskbarVisible) 'taskbar is visible after uninstall'
 }
 
@@ -558,7 +560,53 @@ function Wait-MessageBox([string]$Title, [int]$TimeoutMs, [string]$What) {
     Write-Host "  it says: $($text -replace '\s+', ' ')"
     return $text
 }
-function Select-Answer([int]$Id) { [KaleoCi.Pages]::Click([KaleoCi.Pages]::GetDlgItem($script:box, $Id)) }
+# Presses the first of these buttons that the box has, once, and sees the box
+# go. A press may be lost on a box that isn't in front (BM_CLICK), so it is
+# brought there first; one that is lost all the same is said, never repeated.
+function Select-Answer([int[]]$Ids) {
+    $answered = $script:box
+    $button = $Ids | ForEach-Object { [KaleoCi.Pages]::GetDlgItem($answered, $_) } | Where-Object { $_ -ne [IntPtr]::Zero } | Select-Object -First 1
+    if (-not $button) { throw "the box has no button $($Ids -join ' or ')" }
+    $name = [KaleoCi.Pages]::Text($button) -replace '&', ''
+    # Said: the press that got no answer in run 51752052594 came without this.
+    Write-Host "  the box was in front by itself: $([KaleoCi.Native]::GetForegroundWindow() -eq $answered)"
+    [void][KaleoCi.Pages]::SetForegroundWindow($answered)
+    Start-Sleep -Milliseconds 250
+    [KaleoCi.Pages]::Click($button)
+    Wait-Until -TimeoutMs 10000 -What "the box to go after $name (the press didn't arrive)" -Condition { -not [KaleoCi.Pages]::IsWindow($answered) } | Out-Null
+    Write-Host "  chose $name"
+}
+# What the installer and Microsoft's are at, for a wait that didn't end.
+function Show-Getting {
+    Write-Host "  the installer's page: $(((Get-Controls $script:setup).Text | Where-Object { $_ }) -join ' | ')"
+    Write-Host "  Microsoft's: $((Get-Process -Name 'MicrosoftEdge*', 'setup' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', ')"
+    foreach ($log in "$env:ProgramData\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:LOCALAPPDATA\Microsoft\EdgeUpdate\Log\MicrosoftEdgeUpdate.log", "$env:TEMP\msedge_installer.log") {
+        if (Test-Path $log) { Write-Host "  the end of $log`:"; Get-Content $log -Tail 40 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "    $_" } }
+        else { Write-Host "  there is no $log" }
+    }
+}
+# The finish page after Retry. The box coming back is an answer too: the
+# download failed again, and nobody will press anything here.
+function Wait-FinishOrBox([int]$TimeoutMs) {
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    $said = ''
+    while ($clock.ElapsedMilliseconds -lt $TimeoutMs) {
+        if ((Get-MainButton $script:setup).Text -eq 'Finish') { return }
+        $now = "$((Get-Controls $script:setup).Text -match 'WebView2' | Select-Object -Last 1)"
+        if ($now -and $now -ne $said) { Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s its page says: $now"; $said = $now }
+        $box = [KaleoCi.Pages]::MessageBox('Kaleo Dock Setup')
+        if ($box -ne [IntPtr]::Zero) {
+            $text = [KaleoCi.Pages]::Text([KaleoCi.Pages]::GetDlgItem($box, 0xFFFF)) -replace '\s+', ' '
+            Save-Shot $box 'webview2-5-again'
+            Show-Getting
+            throw "after $([int]$clock.Elapsed.TotalSeconds) s online the box is back: $text"
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    Save-Shot $script:setup 'webview2-5-waiting'
+    Show-Getting
+    throw "Timed out after $TimeoutMs ms waiting for: the finish page"
+}
 function Start-Installing {
     $setup = Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer))
     [void]$setup.Handle
@@ -607,7 +655,7 @@ function Test-WithoutWebView2 {
     $before = Get-Received
     $clock.Restart()
     Select-Answer 4
-    Wait-Until -TimeoutMs 900000 -What 'the finish page' -Condition { (Get-MainButton $script:setup).Text -eq 'Finish' } | Out-Null
+    Wait-FinishOrBox 890000
     $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, ((Get-Received) - $before) / 1MB
     Write-Host $line
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
@@ -630,8 +678,7 @@ function Test-WithoutWebView2 {
     Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again') 'the message names what is missing and what to do'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there'
     Save-Shot $script:box 'webview2-4-start'
-    Select-Answer 2 # the only button of a box with OK alone
-    if (-not $started.WaitForExit(5000)) { Select-Answer 1 }
+    Select-Answer 2, 1 # 2 is the only button of a box with OK alone
     Assert ($started.WaitForExit(20000)) 'Kaleo Dock ends after OK'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
 }

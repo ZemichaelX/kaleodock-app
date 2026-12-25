@@ -55,6 +55,14 @@ on:
         description: "With installs: how many times"
         type: string
         default: "60"
+      without_webview2:
+        description: "Only this: try a finished run's installer on a PC without WebView2, offline and online. That run's id"
+        type: string
+        default: ""
+      update_only:
+        description: "Only this: the whole update from an older build, about 90 minutes"
+        type: boolean
+        default: false
       build_only:
         description: "Only the checks and the Windows build (installer, bench and symbols), no Windows test job: an installer of a branch for a Windows 10 run"
         type: boolean
@@ -66,8 +74,8 @@ concurrency:
   # So has a run on Windows 10's kind of shell, and its facts-only run
   # another, so that asking for the facts never cancels a run under way;
   # and so has the job that installs many times, one for each run it takes
-  # the installer from.
-  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}
+  # the installer from, and each of the other two that run alone.
+  group: ci-${{ github.ref }}${{ (inputs.long_memory || inputs.memory) && '-memory' || '' }}${{ inputs.windows10 && (inputs.windows10 == 'facts' && '-windows10-facts' || '-windows10') || '' }}${{ inputs.installs && format('-installs-{0}', inputs.installs) || '' }}${{ inputs.without_webview2 && '-without-webview2' || '' }}${{ inputs.update_only && '-update' || '' }}
   # On `next` a newer push waits for the full tier that is running, and
   # only the newest waiting run is kept, so every batch gets a finished
   # run. Other branches cancel their older run.
@@ -97,7 +105,7 @@ jobs:
     # Not in a run on Windows 10's kind of shell: that one takes a finished
     # run's installer and builds nothing. The same for the other three jobs
     # that start by themselves; every job after them is skipped with them.
-    if: ${{ !inputs.windows10 && !inputs.installs }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Checks (fmt, clippy, tests, deny, TypeScript)
     runs-on: ubuntu-24.04
     steps:
@@ -159,7 +167,7 @@ jobs:
         run: node --test scripts/release/*.test.mjs
 
   windows:
-    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs }}
+    if: ${{ (github.event_name != 'pull_request' || !github.event.pull_request.draft) && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Windows build and installer
     runs-on: windows-2025
     steps:
@@ -268,7 +276,7 @@ jobs:
     # the feature, and take "live" tokens only.
     name: Windows installer for license testing (sandbox tokens)
     runs-on: windows-2025
-    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs }}
+    if: ${{ !inputs.build_only && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/next') && !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.97.0
@@ -1383,10 +1391,11 @@ jobs:
     # version 12) finds this one, installs it and keeps every setting; then
     # an update that doesn't start, undone (update-path.ps1). The key is made
     # for this run and the host is the runner itself: nothing of the owner's.
-    # By hand only, with `update`: it builds the app twice, about 90 minutes.
+    # By hand only, with `update`, or alone with `update_only` (the build job
+    # is skipped then): it builds the app twice, about 90 minutes.
     name: Update (an older build to this one with its settings, and back from one that doesn't start)
     needs: windows
-    if: ${{ github.event_name == 'workflow_dispatch' && !inputs.build_only && inputs.update }}
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && !inputs.build_only && (inputs.update_only || (inputs.update && needs.windows.result == 'success')) }}
     runs-on: windows-2025
     timeout-minutes: 90
     env:
@@ -1451,7 +1460,7 @@ jobs:
     # Whether the Island pointer job below has to run: always on `next` and
     # by hand; on a PR only if it touches the Island's pointer path, so a
     # PR that does can be judged without the whole full tier.
-    if: ${{ !inputs.windows10 && !inputs.installs }}
+    if: ${{ !inputs.windows10 && !inputs.installs && !inputs.without_webview2 && !inputs.update_only }}
     name: Island pointer, whether to run
     runs-on: ubuntu-latest
     outputs:
@@ -1772,6 +1781,36 @@ jobs:
         if: always()
         shell: pwsh
         run: ./scripts/ci/ui-stalls.ps1
+
+  # Start the workflow by hand with without_webview2 = the id of a finished
+  # run: the last step of the Installer pages job alone, in minutes.
+  without-webview2:
+    name: A PC without WebView2, offline and online
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.without_webview2 != '' }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # The installer, from the run named in without_webview2.
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-installer
+          path: installer
+          run-id: ${{ inputs.without_webview2 }}
+          github-token: ${{ github.token }}
+      - name: A PC without WebView2, offline and online
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages" -WithoutWebView2
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: without-webview2
+          path: ${{ runner.temp }}/installer-pages/
 
   # --- Windows 10's kind of shell, by hand only ---------------------------
   # Every job above runs on windows-2025, which has Windows 11's shell. The
