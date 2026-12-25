@@ -172,3 +172,27 @@ A new check finds a wallpaper's subject again in each of its crops and says how 
 **Two decisions pull against KD-340.** Round 32b describes Stream's 1536 crop as "a tail of discs at the right edge", and round 25c says UI never sits on the sculpture. With exactly the 1920 framing, about a fifth of the discs would lie under the dock at 1512 by 803, by calculation.
 
 **Not judged:** 2560x1440, and the page after launch, where the email form is gone.
+
+---
+
+## KD-343, READ AHEAD OF ITS PULL REQUEST, 25 DECEMBER (next 935af6e0)
+
+Popups and the license window over a black blur. Read in the code, and measured on the Design shots of run 51778400579. No fix exists yet, so nothing here is passed.
+
+1. **The Design shots show the black license window too.** All three Light states: card #191919 with dark text, as on the owner's PC. The check printed "not judged, this machine draws the blur black". The tester had not reported it.
+2. **Why there:** `license.rs` calls `popup::blur_behind` itself. The popups go through `dock::popup_blur`, which keeps to `KALEO_BLUR=off`.
+3. **After the trial** `app.rs` returns before `solid::start`, so the license window never turns solid, not even where the app would find that no adapter draws the blur.
+4. **The accent call alone doesn't explain it.** Settings makes the same `blur_behind` call, `ACCENT_DISABLED` included. Microsoft's page on `DWMWA_USE_HOSTBACKDROPBRUSH` says nothing about it.
+5. **Settings' cover carries the license's texts.** Least text contrast, by calculation: Light over black 6.6 (now 1.0), Dark over white 4.9 (now 1.2). Accent marks at least 4.4, all Scenes.
+
+| Popup, solid, 16 px cells | Cells that are bare fill, within 4 |
+| --- | --- |
+| Menu | 53 to 56% |
+| Search | 59 to 81% |
+| Previews | 33 to 45% |
+| Control Center | 31% |
+| Start's tooltip | 25 to 39% |
+
+A bar of 40 percent gives no verdict in the Control Center or a tooltip. Previews can mislead it: a dark terminal, #0C0C0C, is within 4 of Dark guard over black, and the pictures fill about 43% of the card.
+
+**Not judged:** whether a new glass brings a real blur. The Windows 11 runners draw it black, so only a PC with a graphics card can show it.
