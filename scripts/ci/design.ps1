@@ -1570,24 +1570,44 @@ function Get-GlassBrightness([double]$Scale) {
     return $sum / $count
 }
 
+# Light all over, with one dark band 440 to 540 DIP from the dock's end:
+# past the 420 the dock looks at until its page has said how long its tray
+# is, and under any full tray of the test build (560 and more).
+function New-BandWallpaper([double]$Scale) {
+    $path = Join-Path $work "wallpaper-band-$([int]($Scale * 100)).bmp"
+    $bitmap = New-Object Drawing.Bitmap 1920, 1080
+    $g = [Drawing.Graphics]::FromImage($bitmap)
+    $g.Clear([Drawing.Color]::FromArgb(225, 225, 225))
+    $band = New-Object Drawing.SolidBrush ([Drawing.Color]::FromArgb(20, 20, 20))
+    $end = 1920 - 32 * $Scale
+    $g.FillRectangle($band, [int]($end - 540 * $Scale), 0, [int](100 * $Scale), 1080)
+    $band.Dispose(); $g.Dispose()
+    $bitmap.Save($path, [Drawing.Imaging.ImageFormat]::Bmp)
+    $bitmap.Dispose()
+    return $path
+}
+
 # KD-359: the dock's first picture has the tone it keeps, however long its
 # tray is. In run 51793807572 one more tray icon turned the whole dock dark
 # over the light wallpaper, and no check looked. With the test build's full
 # tray, over both wallpapers, from the moment the dock is seen and for five
 # seconds with nothing changed: every look at its glass has the wallpaper's
 # tone. At 150% the tray always reaches the dark spot that turned it, with or
-# without the chevron. The glass is at least 55% of its colour where it is
+# without the chevron. Over the band the tray grows past the dark on every
+# start at every scale, as it did in that run. The glass is at least 55% of its colour where it is
 # thick, so 150 of 255 tells the tones apart over either wallpaper.
 function Test-FirstTone {
     if (-not $BenchDir) { Write-NotJudged 'the dock keeps the tone of its first picture: no bench build given'; return }
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
-    foreach ($tone in 'light', 'dark') {
+    foreach ($picture in 'light', 'dark', 'band') {
+        $tone = if ($picture -eq 'dark') { 'dark' } else { 'light' }
         Set-Tone $tone
         foreach ($percent in 100, 125, 150) {
             Set-DisplayScale $percent
             $scale = $percent / 100
-            $script:prefix = "$percent-$tone-first-tone"
-            Write-Host "== The dock's first picture and the tone it keeps at $percent%, $tone"
+            if ($picture -eq 'band') { Set-Wallpaper (New-BandWallpaper $scale) }
+            $script:prefix = "$percent-$picture-first-tone"
+            Write-Host "== The dock's first picture and the tone it keeps at $percent%, the $picture wallpaper"
             Move-Pointer 0 0
             $env:KALEO_TRAY_SAMPLE = New-TraySample 82 $false $false @{ state = 'connected'; name = 'Home'; bars = 4 } 64 $false $false 'en-GB' $false
             $at = Get-LogLength
@@ -1618,6 +1638,10 @@ function Test-FirstTone {
                 Assert ($wrong.Count -eq 0) "$script:prefix the dock is $tone in its first picture and stays so ($seen)"
                 $logged = @($lines | ForEach-Object { if ($_ -match 'tone: (Light|Dark), guard') { $Matches[1] } } | Select-Object -Unique)
                 Assert ($logged.Count -eq 1 -and $logged[0] -eq $tone) "$script:prefix the dock logs that one tone ($($logged -join ', '))"
+                # Its glass is thicker only where the tray is over the band.
+                if ($picture -eq 'band' -and -not @($lines -match 'guard: Some\(\d+\) \}\) tray=Some').Count) {
+                    Write-NotJudged "$script:prefix a tray that grows after the start: the log never says it reached the band"
+                }
             } catch {
                 Assert $false "$script:prefix`: $($_.Exception.Message)"
             } finally {
