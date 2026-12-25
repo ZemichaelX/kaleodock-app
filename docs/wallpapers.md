@@ -130,7 +130,7 @@ settings gives way to the Desktop's Four petals or the Scene's own 01. Nothing
 downloads, and what is on the screen stays until they pick another.
 
 Revision 3 of the pack (25 Dec 2026, 74 wallpapers): seven new abstract ones
-are each Scene's 05 in place of the waves, and Blue hour, Stairs to the sea,
+are each Scene's 05 in place of the waves, and Lamplight, Stairs to the sea,
 Shallow water, Clearing and Morning table came in. Out went the seven waves,
 Dusk skyline, Fog towers, Alpine dawn and Pine mist. The signatures, each
 Scene's 01, are the same files as before.
