@@ -548,6 +548,68 @@ fn the_dock_is_judged_from_where_its_tray_begins() {
     assert_eq!(lines.iter().map(|(_, at)| at.top).min(), Some(500));
 }
 
+/// KD-359: over a light wallpaper with one dark spot the dock turned Dark as
+/// soon as its tray reached the spot, because Dark needs less extra glass
+/// than Light. Its tone is the wallpaper's, whatever stands on it; the spot
+/// only asks for more glass.
+#[test]
+fn the_docks_tone_is_the_same_however_long_its_tray_is() {
+    let looks = |spot: [u8; 3], around: [u8; 3], style| {
+        let ground = wallpaper(move |x, _| {
+            if (0.50..0.58).contains(&x) {
+                spot
+            } else {
+                around
+            }
+        });
+        let desk = desk(&ground, style, ToneChoice::Auto, "desktop");
+        let trays = [None].into_iter().chain((300..1800).step_by(20).map(Some));
+        let looks = trays.flat_map(|tray| {
+            [Vec::new(), vec![WidgetKind::Weather]].map(|kinds| {
+                desk.look(&Surface {
+                    shows: Shows::Dock(kinds, tray),
+                    area: DOCK,
+                })
+            })
+        });
+        looks.collect::<Vec<_>>()
+    };
+    let (light, dark) = ([225; 3], [20; 3]);
+    for (spot, around, tone) in [(dark, light, Tone::Light), (light, dark, Tone::Dark)] {
+        for style in STYLES {
+            let looks = looks(spot, around, style);
+            assert!(looks.iter().all(|look| look.tone == tone), "{style:?}");
+        }
+        // The spot was under a line: else this shows nothing.
+        let clear = looks(spot, around, GlassStyle::Clear);
+        assert!(clear.iter().any(|look| look.guard.is_some()));
+        assert!(clear.iter().any(|look| look.guard.is_none()));
+    }
+}
+
+/// Nothing read yet, or not to be read: Windows' own theme, never the other.
+#[test]
+fn a_dock_over_an_unread_wallpaper_is_in_windows_theme() {
+    for (apps_dark, tone) in [(false, Tone::Light), (true, Tone::Dark)] {
+        for style in STYLES {
+            let glass = GlassSettings {
+                style,
+                tone: ToneChoice::Auto,
+            };
+            let desk = Desk {
+                glass,
+                tone: crate::glass::desk_look(glass, None, apps_dark).tone,
+                solid: false,
+                ground: None,
+                scene: "desktop",
+            };
+            for dock in docks() {
+                assert_eq!(desk.look(&dock).tone, tone, "{style:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_unread_wallpaper_counts_as_both_bright_and_black() {
     let texts = Shows::Dock(Vec::new(), None).texts("desktop");

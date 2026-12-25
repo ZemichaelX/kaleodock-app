@@ -12,7 +12,7 @@ use crate::widgets::WidgetKind;
 /// The Scenes, in the order of [`TEXTS`]: each has its own accent.
 pub(super) const SCENES: [&str; 8] = ["focus", "game", "stream", "chill", "night", "code", "create", "desktop"];
 
-pub(super) static TEXTS: [[Text; 42]; 8] = [
+pub(super) static TEXTS: [[Text; 43]; 8] = [
     // focus
     [
         Text { light: Pair { ink: [106, 66, 8, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [255, 211, 138, 255], ground: [0, 0, 0, 0] }, mark: false },
@@ -56,6 +56,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [27, 106, 93, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [127, 216, 198, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [27, 106, 93, 255], ground: [31, 122, 107, 92] }, dark: Pair { ink: [127, 216, 198, 255], ground: [31, 122, 107, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // game
@@ -101,6 +102,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [188, 20, 36, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [255, 155, 130, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [188, 20, 36, 255], ground: [255, 90, 54, 92] }, dark: Pair { ink: [255, 155, 130, 255], ground: [255, 90, 54, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // stream
@@ -146,6 +148,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [75, 104, 13, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [198, 242, 78, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [75, 104, 13, 255], ground: [156, 199, 47, 92] }, dark: Pair { ink: [198, 242, 78, 255], ground: [156, 199, 47, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // chill
@@ -191,6 +194,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [151, 67, 26, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [245, 179, 154, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [151, 67, 26, 255], ground: [216, 84, 47, 92] }, dark: Pair { ink: [245, 179, 154, 255], ground: [216, 84, 47, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // night
@@ -236,6 +240,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [129, 82, 9, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [255, 217, 154, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [129, 82, 9, 255], ground: [242, 180, 90, 92] }, dark: Pair { ink: [255, 217, 154, 255], ground: [242, 180, 90, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // code
@@ -281,6 +286,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [90, 71, 204, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [207, 200, 255, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [90, 71, 204, 255], ground: [139, 124, 246, 92] }, dark: Pair { ink: [207, 200, 255, 255], ground: [139, 124, 246, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // create
@@ -326,6 +332,7 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [171, 44, 96, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [255, 194, 216, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [171, 44, 96, 255], ground: [232, 85, 139, 92] }, dark: Pair { ink: [255, 194, 216, 255], ground: [232, 85, 139, 92] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
     // desktop
@@ -371,12 +378,13 @@ pub(super) static TEXTS: [[Text; 42]; 8] = [
         Text { light: Pair { ink: [42, 91, 186, 255], ground: [251, 250, 247, 26] }, dark: Pair { ink: [157, 189, 255, 255], ground: [14, 16, 20, 51] }, mark: true },
         Text { light: Pair { ink: [42, 91, 186, 255], ground: [45, 98, 201, 84] }, dark: Pair { ink: [157, 189, 255, 255], ground: [45, 98, 201, 84] }, mark: true },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [0, 0, 0, 0] }, dark: Pair { ink: [181, 177, 169, 255], ground: [0, 0, 0, 0] }, mark: false },
+        Text { light: Pair { ink: [74, 79, 86, 255], ground: [22, 24, 27, 20] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
         Text { light: Pair { ink: [74, 79, 86, 255], ground: [251, 250, 247, 107] }, dark: Pair { ink: [181, 177, 169, 255], ground: [244, 241, 234, 20] }, mark: false },
     ],
 ];
 
 /// Every text there is.
-pub(super) const ALL: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41];
+pub(super) const ALL: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42];
 
 /// The tray's own, in every dock.
 const TRAY: &[usize] = &[11, 21, 26, 30, 32, 38];
@@ -384,8 +392,9 @@ const TRAY: &[usize] = &[11, 21, 26, 30, 32, 38];
 /// Each popup's, by its name in `tone::look_behind`.
 static POPUPS: &[(&str, &[usize])] = &[
     ("dragged icon", &[11, 26]),
+    ("license", &[3, 17, 26, 27, 32, 35, 41]),
     ("menu", &[11, 19, 26, 32]),
-    ("panel", &[12, 13, 15, 20, 23, 25, 26, 29, 32, 40, 41]),
+    ("panel", &[12, 13, 15, 20, 23, 25, 26, 29, 32, 40, 42]),
     ("previews", &[11]),
     ("settings", &[3, 17, 26, 27, 32, 36]),
     ("tooltip", &[11, 26]),

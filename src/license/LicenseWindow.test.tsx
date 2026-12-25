@@ -56,6 +56,9 @@ function fakeCore(
     close: vi.fn(),
     startDock: vi.fn(),
     open: vi.fn(),
+    onStartedAgain: vi.fn<LicenseCore["onStartedAgain"]>(() =>
+      Promise.resolve(() => undefined),
+    ),
   } satisfies LicenseCore;
 }
 
@@ -229,7 +232,10 @@ describe("LicenseWindow", () => {
       { daysLeft: 1, ends: "tomorrow at 10:42" },
       "Free trial: ends tomorrow at 10:42",
     ],
-    [{ daysLeft: 1, ends: "today at 18:40" }, "Free trial: ends today at 18:40"],
+    [
+      { daysLeft: 1, ends: "today at 18:40" },
+      "Free trial: ends today at 18:40",
+    ],
     [{ daysLeft: 1, ends: null }, "Free trial: 1 day left"],
   ])("says when the trial ends: %o", (part, title) => {
     const view = { ...trial, ...part };
@@ -247,9 +253,7 @@ describe("LicenseWindow", () => {
     const jumped = { ...ended, clockJumped: true };
     render(<LicenseWindow core={fakeCore(jumped)} view={jumped} />);
     expect(screen.getByRole("heading").textContent).toBe("Your 7 days are up");
-    expect(
-      screen.getByText("If that’s too early, write to us."),
-    ).toBeTruthy();
+    expect(screen.getByText("If that’s too early, write to us.")).toBeTruthy();
   });
 
   // KD-282: the end is held back while a game has the screen.
@@ -418,6 +422,46 @@ describe("LicenseWindow", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.keyDown(window, { key: "Escape" });
     expect(core.close).toHaveBeenCalledTimes(2);
+  });
+
+  it("stays open after Buy, with the cursor in the key box", () => {
+    for (const view of [trial, ended]) {
+      const core = fakeCore(view);
+      const { unmount } = render(<LicenseWindow core={core} view={view} />);
+      const link = screen.getByRole("button", { name: "Buy a license" });
+      link.focus();
+      fireEvent.click(link);
+      expect(core.open.mock.calls).toEqual([["buy"]]);
+      expect(core.close).not.toHaveBeenCalled();
+      expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+      unmount();
+    }
+  });
+
+  it("keeps the cursor in the key box when the card itself is clicked", () => {
+    const core = fakeCore(trial);
+    render(<LicenseWindow core={core} view={trial} />);
+    const field = screen.getByLabelText("License key");
+    // What the browser would do unless told not to: take the focus away.
+    expect(fireEvent.mouseDown(screen.getByRole("heading"))).toBe(false);
+    expect(document.activeElement).toBe(field);
+    expect(fireEvent.mouseDown(field)).toBe(true);
+    const close = screen.getByRole("button", { name: "Close" });
+    expect(fireEvent.mouseDown(close)).toBe(true);
+  });
+
+  it("puts the cursor in the key box when Kaleo Dock is started again", async () => {
+    for (const view of [trial, ended]) {
+      const core = fakeCore(view);
+      const { unmount } = render(<LicenseWindow core={core} view={view} />);
+      await settle();
+      screen.getByRole("button", { name: "Contact support" }).focus();
+      act(() => {
+        core.onStartedAgain.mock.calls[0]?.[0]();
+      });
+      expect(document.activeElement).toBe(screen.getByLabelText("License key"));
+      unmount();
+    }
   });
 
   it("reads the view from the core when none is given", async () => {
@@ -850,9 +894,19 @@ describe("key characters", () => {
 describe("the window's foot", () => {
   it("has its links in one colour, the ended trial's too (KD-260)", async () => {
     const { readFileSync } = await import("node:fs");
-    const css = readFileSync("src/license/license.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const css = readFileSync("src/license/license.css", "utf8").replace(
+      /\/\*[\s\S]*?\*\//g,
+      "",
+    );
     // The text colour, not background-color (KD-276).
-    const links = [...css.matchAll(/([^{}]*\.kd-lic-link[^{}]*)\{([^{}]*)\}/g)].filter((rule) => /(^|\s)color:/.test(rule[2] ?? ""));
-    expect(links.map((rule) => [rule[1]?.trim(), /(?:^|\s)color: ([^;]+)/.exec(rule[2] ?? "")?.[1]])).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
+    const links = [
+      ...css.matchAll(/([^{}]*\.kd-lic-link[^{}]*)\{([^{}]*)\}/g),
+    ].filter((rule) => /(^|\s)color:/.test(rule[2] ?? ""));
+    expect(
+      links.map((rule) => [
+        rule[1]?.trim(),
+        /(?:^|\s)color: ([^;]+)/.exec(rule[2] ?? "")?.[1],
+      ]),
+    ).toEqual([[".kd-lic-link", "var(--kd-accent-text)"]]);
   });
 });

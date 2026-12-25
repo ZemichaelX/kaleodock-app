@@ -55,9 +55,13 @@ mod now_playing;
 #[cfg(windows)]
 mod page_crash;
 #[cfg(windows)]
+mod page_focus;
+#[cfg(windows)]
 mod page_scale;
 #[cfg(windows)]
 mod panel;
+#[cfg(windows)]
+mod popup_blur;
 #[cfg(windows)]
 mod popups;
 #[cfg(windows)]

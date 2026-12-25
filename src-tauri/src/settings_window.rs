@@ -101,7 +101,7 @@ fn commit_of(whole: Option<&str>) -> String {
 }
 
 #[cfg(windows)]
-fn commit() -> String {
+pub fn commit() -> String {
     commit_of(option_env!("KALEO_COMMIT"))
 }
 

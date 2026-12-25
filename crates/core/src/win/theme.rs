@@ -1,7 +1,8 @@
 //! The system appearance settings the native parts of the dock follow.
 
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1,
+    CreateDXGIFactory1, DXGI_ADAPTER_DESC1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIAdapter1, IDXGIDevice,
+    IDXGIFactory1,
 };
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
@@ -9,7 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SPI_GETCLIENTAREAANIMATION, SPI_GETHIGHCONTRAST, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SystemParametersInfoW,
 };
-use windows::core::{HSTRING, w};
+use windows::core::{HSTRING, Interface, w};
 
 use crate::adapters::{Adapter, draw_blur};
 
@@ -28,6 +29,39 @@ pub fn transparency_on() -> bool {
 /// (`crate::adapters`). `None` if Windows wouldn't list its adapters.
 /// Lists them only, so nothing is drawn or loaded beyond DXGI itself.
 pub fn blur_drawn() -> Option<bool> {
+    let adapters = adapters()?.into_iter().map(|(_, desc)| Adapter {
+        vendor: desc.VendorId,
+        software: u32::try_from(DXGI_ADAPTER_FLAG_SOFTWARE.0)
+            .is_ok_and(|flag| desc.Flags & flag != 0),
+    });
+    Some(draw_blur(adapters))
+}
+
+/// Every graphics adapter here with its driver's version, as
+/// "10de:2684 32.0.15.6094": to tell whether one of them changed. Empty if
+/// Windows wouldn't list them.
+#[must_use]
+pub fn graphics() -> Vec<String> {
+    adapters()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(adapter, desc)| {
+            // SAFETY: the adapter is live and the id a static; Windows gives
+            // the driver's version by value.
+            let version = unsafe { adapter.CheckInterfaceSupport(&IDXGIDevice::IID) };
+            let version = version.map_or_else(
+                |_| "unknown".to_owned(),
+                |version| {
+                    let part = |shift: u32| (version >> shift) & 0xFFFF;
+                    format!("{}.{}.{}.{}", part(48), part(32), part(16), part(0))
+                },
+            );
+            format!("{:x}:{:x} {version}", desc.VendorId, desc.DeviceId)
+        })
+        .collect()
+}
+
+fn adapters() -> Option<Vec<(IDXGIAdapter1, DXGI_ADAPTER_DESC1)>> {
     // SAFETY: no arguments; the factory is released when it drops.
     let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
     let mut adapters = Vec::new();
@@ -39,14 +73,10 @@ pub fn blur_drawn() -> Option<bool> {
         };
         // SAFETY: the adapter is live; the description is returned by value.
         if let Ok(desc) = unsafe { adapter.GetDesc1() } {
-            adapters.push(Adapter {
-                vendor: desc.VendorId,
-                software: u32::try_from(DXGI_ADAPTER_FLAG_SOFTWARE.0)
-                    .is_ok_and(|flag| desc.Flags & flag != 0),
-            });
+            adapters.push((adapter, desc));
         }
     }
-    Some(draw_blur(adapters))
+    Some(adapters)
 }
 
 /// A DWORD from the user's Personalize settings, if it is there.

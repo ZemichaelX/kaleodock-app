@@ -35,8 +35,8 @@ use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
 use crate::cover::{
-    Cover, Filler, Looks, Seen, ShellState, app_has_screen, hides, ordinary_maximised,
-    seen_through, shell_says_fullscreen, shell_word_counts,
+    Cover, Filler, Looks, Seen, ShellState, app_has_screen, guards_under_overlay, hides,
+    ordinary_maximised, seen_through, shell_says_fullscreen, shell_word_counts,
 };
 
 /// Windows' own maximise and restore animations end within this.
@@ -382,6 +382,28 @@ pub fn shell_answer() -> ShellState {
     }
 }
 
+/// Windows' own word, as the dock takes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ShellWord {
+    /// Windows counts a full-screen app (or a game, or a presentation) in
+    /// front now, and its word counts ([`shell_says_fullscreen`]).
+    fullscreen: bool,
+    /// A clear overlay fills a screen and no app has it by that word: the
+    /// dock guards ([`guards_under_overlay`], KD-346).
+    overlay: bool,
+}
+
+/// Windows' word and whether the dock guards under an overlay: one look
+/// at the windows that fill a screen for both.
+fn shell_word() -> ShellWord {
+    let state = shell_answer();
+    let fillers = fillers();
+    ShellWord {
+        fullscreen: shell_says_fullscreen(state, fillers.iter().copied()),
+        overlay: guards_under_overlay(state, &fillers),
+    }
+}
+
 /// Whether Windows itself counts a full-screen app (or a game, or a
 /// presentation) in front now. Checked when the shell says a full-screen
 /// app opened: that notice also comes, with no app filling the screen,
@@ -389,7 +411,6 @@ pub fn shell_answer() -> ShellState {
 ///
 /// "Busy" alone does not count while the only window that fills a screen
 /// is a clear, click-through overlay ([`shell_says_fullscreen`], KD-333).
-/// The windows are looked at only when Windows says busy.
 #[must_use]
 pub fn shell_sees_fullscreen() -> bool {
     let state = shell_answer();
@@ -414,19 +435,42 @@ fn fillers() -> Vec<Filler> {
             frame_bounds(*hwnd)
                 .is_some_and(|frame| screens.iter().any(|screen| hides(frame, *screen)))
         })
-        .map(|hwnd| {
-            let ex = ex_style(hwnd);
-            let looks = looks(hwnd);
-            // Clear: blended with what is under it, or drawn on a surface
-            // Windows cannot vouch for.
-            let clear = (looks.layered && looks.alpha != Some(u8::MAX))
-                || ex & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
-            Filler {
-                overlay: ex & WS_EX_TRANSPARENT.0 != 0 && clear,
-                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
-            }
-        })
+        .map(filler)
         .collect()
+}
+
+/// `hwnd`, which fills a screen, as the rule for Windows' "busy" sees it.
+fn filler(hwnd: HWND) -> Filler {
+    let ex = ex_style(hwnd);
+    let looks = looks(hwnd);
+    // Clear: blended with what is under it, or drawn on a surface Windows
+    // cannot vouch for.
+    let clear =
+        (looks.layered && looks.alpha != Some(u8::MAX)) || ex & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
+    Filler {
+        overlay: ex & WS_EX_TRANSPARENT.0 != 0 && clear,
+        ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+    }
+}
+
+/// Whether the dock has stepped back for a full-screen app.
+pub(crate) fn dock_is_back() -> bool {
+    DOCK_STEPPED_BACK.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Whether `hwnd` covers the whole of the screen it is on.
+pub(crate) fn covers_its_screen(hwnd: HWND) -> bool {
+    frame_bounds(hwnd)
+        .is_some_and(|frame| monitor::bounds_for(hwnd).is_some_and(|screen| hides(frame, screen)))
+}
+
+/// Whether `hwnd` is a clear, click-through window over the whole of the
+/// screen it is on: an overlay. Asked as such a window is shown, so a
+/// dock that started before the overlay asks again (KD-346). One read of
+/// its styles for any other window.
+#[must_use]
+pub fn is_overlay_over_a_screen(hwnd: HWND) -> bool {
+    ex_style(hwnd) & WS_EX_TRANSPARENT.0 != 0 && covers_its_screen(hwnd) && filler(hwnd).overlay
 }
 
 /// Whether a game draws the whole screen itself. A topmost window over
@@ -445,6 +489,10 @@ pub struct Fullscreen {
     /// The dock's own look: an app's window, the top one there, fills the
     /// whole monitor ([`app_fills`]).
     pub window: bool,
+    /// A clear overlay fills a screen and no app has it by Windows' word
+    /// ([`guards_under_overlay`]): the dock guards for one that starts
+    /// under it (KD-346).
+    pub overlay: bool,
 }
 
 impl Fullscreen {
@@ -460,9 +508,23 @@ impl Fullscreen {
 /// Whether an app has the whole of `monitor` (physical pixels) now.
 #[must_use]
 pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
+    let word = shell_word();
     Fullscreen {
-        shell: shell_counts(Some(monitor)),
+        shell: word_counts(word.fullscreen, Some(monitor)),
         window: app_fills(monitor),
+        overlay: word.overlay,
+    }
+}
+
+/// Whether an app has the screen by Windows' word alone, before the dock
+/// knows which monitor it is on.
+#[must_use]
+pub fn fullscreen_anywhere() -> Fullscreen {
+    let word = shell_word();
+    Fullscreen {
+        shell: word.fullscreen,
+        window: false,
+        overlay: word.overlay,
     }
 }
 
@@ -471,7 +533,12 @@ pub fn fullscreen_on(monitor: Rect) -> Fullscreen {
 /// with several screens it counts unless the dock's own look finds an app
 /// filling another screen.
 fn shell_counts(here: Option<Rect>) -> bool {
-    if !shell_sees_fullscreen() {
+    word_counts(shell_sees_fullscreen(), here)
+}
+
+/// [`shell_counts`], with Windows' word already asked (`says`).
+fn word_counts(says: bool, here: Option<Rect>) -> bool {
+    if !says {
         return false;
     }
     let screens = screens();

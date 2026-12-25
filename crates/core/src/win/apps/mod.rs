@@ -41,9 +41,9 @@ use ::windows::Win32::UI::WindowsAndMessaging::{
     EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
     HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
     PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, TranslateMessage,
-    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST, WM_SYSCOMMAND,
-    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, SwitchToThisWindow,
+    TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST,
+    WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use ::windows::core::w;
 use tracing::{debug, info, warn};
@@ -58,7 +58,7 @@ use crate::apps::{
 use crate::scenes::{Pins, SavePins, SceneId, ShowPins};
 use crate::shortcuts::AppKeys;
 pub use crate::tracker::ClickInput;
-use crate::tracker::{Decision, Front, Probe, Seen, Tracker, decide};
+use crate::tracker::{Decision, Front, Probe, Seen, Tracker, came_forward, decide, gives_way};
 
 /// The dock hears about changes this close together once (about a frame).
 const PUBLISH_AFTER: Duration = Duration::from_millis(15);
@@ -611,7 +611,15 @@ unsafe extern "system" fn on_front_moved(
         return;
     }
     // SAFETY: takes no arguments.
-    if hwnd == unsafe { GetForegroundWindow() } {
+    if hwnd != unsafe { GetForegroundWindow() } {
+        return;
+    }
+    // While the dock is back any move of the window in front can give the
+    // screen up. While it only guards, which under an overlay lasts as
+    // long as the overlay (KD-346), a move tells it something only when
+    // the window now covers its screen: a window dragged about is no
+    // reason to look, however many moves it makes.
+    if crate::win::cover::dock_is_back() || crate::win::cover::covers_its_screen(hwnd) {
         stir_fullscreen(EVENT_OBJECT_LOCATIONCHANGE);
     }
 }
@@ -635,6 +643,31 @@ fn stir_fullscreen(event: u32) {
     if telling && FULLSCREEN_WATCHED.load(SeqCst) && !FULLSCREEN_STIRRED.swap(true, SeqCst) {
         super::shell_window::tell(super::shell_window::ShellEvent::FullscreenStirred);
     }
+}
+
+/// The windows of ours a person works in as in an app's: Settings and the
+/// license window, by handle.
+static WORK_WINDOWS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::new());
+
+/// `hwnd` is Settings or the license window, just made. A menu or a panel
+/// opened while it is in front gives the keyboard back to it.
+pub fn add_work_window(hwnd: HWND) {
+    if let Ok(mut windows) = WORK_WINDOWS.lock() {
+        windows.push(hwnd.0 as isize);
+    }
+}
+
+/// A window of ours is gone (`frameless`): Windows may use its handle again.
+pub(crate) fn drop_work_window(hwnd: HWND) {
+    if let Ok(mut windows) = WORK_WINDOWS.lock() {
+        windows.retain(|window| *window != hwnd.0 as isize);
+    }
+}
+
+fn is_work_window(hwnd: HWND) -> bool {
+    WORK_WINDOWS
+        .lock()
+        .is_ok_and(|windows| windows.contains(&(hwnd.0 as isize)))
 }
 
 static WINDOW_CLOSED: std::sync::Mutex<Vec<WindowClosed>> = std::sync::Mutex::new(Vec::new());
@@ -704,6 +737,12 @@ unsafe extern "system" fn on_event(
         return;
     }
     stir_fullscreen(event);
+    // An overlay that starts after the dock: the dock asked whether an
+    // app has the screen before it was there, and nothing else has it ask
+    // again (KD-346). One read of the window's styles for any other.
+    if event == EVENT_OBJECT_SHOW && crate::win::cover::is_overlay_over_a_screen(hwnd) {
+        super::shell_window::tell(super::shell_window::ShellEvent::FullscreenAsk);
+    }
     if event == EVENT_SYSTEM_FOREGROUND {
         follow_front();
     }
@@ -736,7 +775,11 @@ unsafe extern "system" fn on_event(
                     super::shell_window::tell(super::shell_window::ShellEvent::TaskbarInFront);
                 }
                 let front = front_now(state.own_pid);
-                state.tracker.set_front(front)
+                let changed = state.tracker.set_front(front);
+                if front == Front::Dock && is_work_window(hwnd) {
+                    state.tracker.own_window_in_front(id(hwnd));
+                }
+                changed
             }
             EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND => state
                 .tracker
@@ -1127,18 +1170,9 @@ fn handle(state: &mut State, command: Command) {
             }
         }
         Command::Windows(key, action) => act_on_windows(state, &key, action),
-        Command::ReturnKeyboard => {
-            let front = front_now(state.own_pid);
-            match (front, state.tracker.returns_to()) {
-                (Front::Dock, Some(window)) if windows::probe(hwnd_of(window)).is_some() => {
-                    info!("apps: keyboard given back to the window that had it");
-                    bring_forward(state, window);
-                }
-                _ => debug!(?front, "apps: the dock has no keyboard to give back"),
-            }
-        }
+        Command::ReturnKeyboard => give_keyboard_back(state),
         Command::FocusWindow(window) => {
-            bring_forward(state, window);
+            bring_forward(state, window, Asked::ByName);
         }
         Command::CloseWindow(window) => close(window),
         Command::CloseApp(key) => {
@@ -1183,6 +1217,43 @@ fn handle(state: &mut State, command: Command) {
         }
         Command::Start => toggle_start(state),
         Command::ShowDesktop => show_desktop(),
+    }
+}
+
+/// A menu, a panel or the dock itself is done with the keyboard: it goes to
+/// the window that had it, unless another program has taken it since.
+fn give_keyboard_back(state: &mut State) {
+    let front = front_now(state.own_pid);
+    let to = state.tracker.returns_to(|window| {
+        let hwnd = hwnd_of(window);
+        let minimised = windows::probe(hwnd);
+        if is_work_window(hwnd) {
+            // Nothing restores ours on the way: minimised, it would have
+            // the keyboard where nobody sees it.
+            minimised == Some(false) && windows::is_shown(hwnd)
+        } else {
+            minimised.is_some()
+        }
+    });
+    let Some(window) = to.filter(|_| front == Front::Dock) else {
+        debug!(?front, "apps: the dock has no keyboard to give back");
+        return;
+    };
+    let ours = is_work_window(hwnd_of(window));
+    let given = if ours {
+        crate::win::popup::take_foreground(hwnd_of(window));
+        // SAFETY: takes no arguments.
+        unsafe { GetForegroundWindow() == hwnd_of(window) }
+    } else {
+        bring_forward(state, window, Asked::GiveBack)
+    };
+    if given {
+        info!(ours, "apps: keyboard given back to the window that had it");
+    } else {
+        info!(
+            ours,
+            "apps: keyboard not taken back by the window that had it"
+        );
     }
 }
 
@@ -1439,7 +1510,7 @@ fn click(state: &mut State, key: &str, input: ClickInput) -> Option<(Decision, &
             }
         }
         Decision::Focus(window) => {
-            if bring_forward(state, window) {
+            if bring_forward(state, window, Asked::ByName) {
                 "brought to the front"
             } else {
                 "Windows kept another window in front"
@@ -1506,13 +1577,40 @@ fn act_on_windows(state: &mut State, key: &str, action: WindowAction) {
         && action != WindowAction::Close
         && let Some(&last) = windows.last()
     {
-        bring_forward(state, last);
+        bring_forward(state, last, Asked::ByName);
     }
 }
 
+/// How long a window is given to be in front after the ask: a restore is
+/// posted to its own program, which answers in its own time.
+const FRONT_WAIT: Duration = Duration::from_millis(120);
+/// And after Windows' own switch, which restores the window itself.
+const SWITCH_WAIT: Duration = Duration::from_millis(250);
+/// How often the window in front is read while waiting.
+const FRONT_LOOK: Duration = Duration::from_millis(10);
+
+/// Why a window is brought forward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    /// The person asked for this window.
+    ByName,
+    /// The dock is done with the keyboard. Nobody asked for the window, so
+    /// one that came forward meanwhile is not covered with it.
+    GiveBack,
+}
+
 /// Brings a window to the front, restoring it if minimised, and records
-/// that the dock asked for it. Returns whether Windows agreed.
-fn bring_forward(state: &mut State, window: u64) -> bool {
+/// that the dock asked for it. Returns whether it is in front now: read
+/// from Windows, not taken from its answer to the ask.
+///
+/// For the window of a program that runs as administrator (Task Manager)
+/// Windows says yes to the ask and does nothing, and it does not let a
+/// program with ordinary rights restore such a window at all. The click
+/// was then logged as "brought to the front" with nothing on the screen
+/// (KD-337). Where the window is not in front a moment after the ask, it
+/// is switched to the way Alt+Tab does it: Windows restores and activates
+/// it itself, whoever runs it.
+fn bring_forward(state: &mut State, window: u64, asked: Asked) -> bool {
     let hwnd = hwnd_of(window);
     state.tracker.expect(window, false, Instant::now());
     // SAFETY: plain query on a window handle; a stale handle just fails.
@@ -1521,10 +1619,44 @@ fn bring_forward(state: &mut State, window: u64) -> bool {
         let _ = unsafe { ShowWindowAsync(hwnd, SW_RESTORE) };
     }
     let agreed = crate::win::popup::take_foreground(hwnd);
-    if !agreed {
+    let mut front = agreed && comes_forward(state.own_pid, window, FRONT_WAIT);
+    if !front && asked == Asked::GiveBack {
+        // SAFETY: takes no arguments.
+        let work = is_work_window(unsafe { GetForegroundWindow() });
+        if gives_way(front_now(state.own_pid), window, work) {
+            info!("apps: another window came forward meanwhile; the keyboard stays with it");
+            return false;
+        }
+    }
+    if !front {
+        // SAFETY: plain call on a window handle; a stale handle just fails.
+        unsafe { SwitchToThisWindow(hwnd, true) };
+        front = comes_forward(state.own_pid, window, SWITCH_WAIT);
+        info!(
+            agreed,
+            front, "apps: the window was not in front after the ask; switched to as Alt+Tab does"
+        );
+    }
+    if !front {
         warn!("apps: Windows did not bring the window to the front");
     }
-    agreed
+    front
+}
+
+/// Waits up to `within` for `window` to be in front ([`came_forward`]).
+fn comes_forward(own_pid: u32, window: u64, within: Duration) -> bool {
+    let began = Instant::now();
+    loop {
+        // SAFETY: plain query on a window handle; a stale handle reads false.
+        let minimised = unsafe { IsIconic(hwnd_of(window)) }.as_bool();
+        if came_forward(front_now(own_pid), window, minimised) {
+            return true;
+        }
+        if began.elapsed() >= within {
+            return false;
+        }
+        std::thread::sleep(FRONT_LOOK);
+    }
 }
 
 /// Asks a window to close, as its title bar's close button would.

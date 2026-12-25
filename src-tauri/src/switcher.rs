@@ -204,12 +204,12 @@ impl Switcher {
             moved: 0,
         });
         popup::veil(self.hwnd);
-        popups::blur(true);
         let room = centred(work_area(dock.monitor), ROOM_DIP, dock.scale);
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "switcher: could not place the window");
         }
         popup::show(self.hwnd);
+        popups::blur(true);
         self.publish();
     }
 
@@ -238,7 +238,11 @@ impl Switcher {
             total: u32::try_from(open.total).unwrap_or(u32::MAX),
             look: crate::ipc::GlassLook {
                 dark: crate::tone::current().is_dark(),
-                guard: 0,
+                guard: if crate::popup_blur::stays_black() {
+                    100
+                } else {
+                    0
+                },
             },
         }));
     }

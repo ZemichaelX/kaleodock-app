@@ -1,5 +1,7 @@
-/* The license window (Figma 640:46671, 687:63742): one Clear glass card,
-   440 wide, that the window fits. The blur behind it is the window's. */
+/* The license window (Figma 640:46671, 687:63742): one glass card, 440 wide,
+   that the window fits, in Settings' cover: it stays open over whatever is
+   behind it too, and reads there also where Windows draws its blur black.
+   The blur is the window's. */
 
 html:has(.kd-lic),
 body:has(.kd-lic) {
@@ -7,6 +9,17 @@ body:has(.kd-lic) {
   text-wrap: pretty;
   background: transparent;
   overflow: hidden;
+}
+
+/* As much of glass/guard as Settings has (settings.css says why). */
+html:not([data-surface="solid"]) .kd-lic {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 85%);
+}
+
+@media (prefers-color-scheme: dark) {
+  html:not([data-surface="solid"]) .kd-lic {
+    --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 83%);
+  }
 }
 
 .kd-lic {
@@ -35,6 +48,31 @@ body:has(.kd-lic) {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+/* Settings' bar (settings.css): 3 px drawn in 8, no track. In high contrast
+   Windows' own is drawn. */
+@media not (forced-colors: active) {
+  .kd-lic-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-track {
+    margin-block: 4px;
+    background: none;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-thumb {
+    border: solid transparent;
+    border-width: 0 3px 0 2px;
+    border-radius: 5px;
+    background: var(--kd-ink-tertiary);
+    background-clip: padding-box;
+  }
+
+  .kd-lic-scroll::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--kd-ink-secondary);
+  }
 }
 
 .kd-lic-main {

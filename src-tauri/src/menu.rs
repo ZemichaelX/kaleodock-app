@@ -31,7 +31,7 @@ use kaleo_core::menu::{
 use kaleo_core::settings::DockHide;
 use kaleo_core::win::shadow::SurfaceShadow;
 use kaleo_core::win::{monitor, popup};
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
@@ -198,8 +198,8 @@ pub fn showing() -> bool {
     on
 }
 
-/// Transparency effects went off with a menu open: nothing shows through
-/// it now, so it takes the dock's tone, as a menu opened now would. Main
+/// Transparency effects went off with a menu open, or its blur stays black:
+/// nothing shows through it now, so it takes the dock's tone, as a menu opened now would. Main
 /// thread.
 pub fn retone(look: GlassLook) {
     with_menus(|menus| {
@@ -655,11 +655,11 @@ impl Menus {
             revealed: false,
         });
         popup::veil(self.hwnd);
-        popups::blur(true);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "menus: could not place the menu");
         }
         popup::show(self.hwnd);
+        popups::blur(true);
         let within = if self.painted {
             DRAWN_WITHIN
         } else {
@@ -739,19 +739,30 @@ impl Menus {
         );
         self.shadow
             .show(self.hwnd, open.rect, RADIUS_DIP, open.scale, open.look.dark);
-        let active = popup::take_foreground(self.hwnd);
-        if !active {
-            warn!("menus: Windows kept the keyboard elsewhere");
-        }
-        if let Some(app) = APP.get()
-            && let Some(window) = app.get_webview_window(popups::LABEL)
-        {
-            let webview: &tauri::Webview = window.as_ref();
-            if let Err(err) = webview.set_focus() {
-                warn!(%err, "menus: the menu could not take the keyboard");
+        debug!(seq, "menus: revealed");
+        let Some(app) = APP.get() else {
+            return;
+        };
+        // Never on this thread's time: the page may still be drawing.
+        let wanted = move || {
+            SHOWN
+                .lock()
+                .is_ok_and(|shown| shown.as_ref().is_some_and(|menu| menu.seq == seq))
+        };
+        popups::take_keyboard(app, self.hwnd, wanted, move |took| {
+            if !took.agreed {
+                warn!("menus: Windows kept the keyboard elsewhere");
             }
-        }
-        debug!(seq, active, "menus: revealed");
+            debug!(
+                seq,
+                agreed = took.agreed,
+                tries = took.tries,
+                waited = popups::ms(took.waited),
+                held = popups::ms(took.held),
+                ms = popups::ms(took.total),
+                "menus: keyboard"
+            );
+        });
     }
 
     /// Takes the menu off the screen without giving the keyboard back.
@@ -788,11 +799,20 @@ impl Menus {
                 Owner::Widget(id) if open.on_desk => crate::widgets::refocus(id),
                 _ => crate::shortcut::refocus_dock(),
             }
-        } else {
+        } else if !opens_a_window(&open.owner, choice) {
             crate::apps::return_keyboard();
         }
         Some((open.seq, open.chosen?))
     }
+}
+
+/// Whether the choice opens a window of ours that comes forward with the
+/// keyboard, or brings it forward if it is open already. The keyboard isn't
+/// given back then: that is asked for on another thread, and where it came
+/// second the app that had the keyboard ended up over the Settings window
+/// just asked for. Whoever can't make the window gives it back.
+fn opens_a_window(owner: &Owner, choice: Option<u32>) -> bool {
+    *owner == Owner::Dock && matches!(choice, Some(LICENSE | LIBRARY | SCENES | SETTINGS))
 }
 
 /// The dock's own menu (right-click on the empty glass or on Start), with
@@ -1075,6 +1095,25 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), rows.len() + 1);
+    }
+
+    /// The keyboard goes to the window, never first back to the app: that
+    /// put the app over Settings when it came second.
+    #[test]
+    fn a_choice_that_opens_a_window_of_ours_gives_no_keyboard_back() {
+        for label in ["Widgets", "Scenes", "Settings", "License"] {
+            let row = dock_rows(None, false, true, "License")
+                .into_iter()
+                .find(|row| row.label == label)
+                .map(|row| row.id);
+            assert!(row.is_some(), "{label}");
+            assert!(opens_a_window(&Owner::Dock, row), "{label}");
+            // The same number in another menu is another choice.
+            assert!(!opens_a_window(&Owner::MoreWidgets, row), "{label}");
+        }
+        for choice in [None, Some(HIDE_DOCK), Some(ALT_TAB), Some(COPY_DIAGNOSTICS)] {
+            assert!(!opens_a_window(&Owner::Dock, choice), "{choice:?}");
+        }
     }
 
     #[test]

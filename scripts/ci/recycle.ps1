@@ -211,6 +211,7 @@ function Test-CoverShown([byte[]]$Grab) {
 
 Add-Type -Namespace KaleoCi -Name Session -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool LockWorkStation();
+[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.UIntPtr extra);
 '@
 
 # Locks the session for real.
@@ -446,7 +447,7 @@ try {
                 $problems += 'a crash of the new page process soon after a recycle was not counted as a crash'
                 # What the dock said instead, for whoever reads a red run:
                 # the recycle and every page process line since.
-                foreach ($line in @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'page process|memory: recycle|page_crash' } | Select-Object -Last 15)) {
+                foreach ($line in @((Read-LogSince $offset) -split "`n" | Where-Object { $_ -match 'page process|memory: |page_crash' } | Select-Object -Last 15)) {
                     Write-Host "  dock log: $(("$line" -replace '^\S+\s+', '').Trim())"
                 }
             }
@@ -457,6 +458,30 @@ try {
         $verdictLine = if ($problems.Count) { $problems -join '; ' } else { 'ok' }
         Note "Crash $(if ($fresh.Count) { "of page process $($fresh -join ' ') " })within seconds of a recycle: $verdictLine."
         if ($problems.Count) { $failures.Add("crash after a recycle: $verdictLine") }
+    }
+
+    # A recycle waits while the dock has the keyboard: whoever is moving
+    # through it with the arrows would lose their place. The dock's shortcut
+    # brings it there. (The window library no longer knows, KD-334: the app
+    # asks Windows.)
+    if ($Cue -eq 'lock' -and -not $process.HasExited) {
+        $offset = Get-LogLength
+        $keys = [byte[]](0x11, 0x5B, 0x12, 0x44) # Ctrl+Win+Alt+D
+        foreach ($key in $keys) { [KaleoCi.Session]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 1 } else { 0 }), [UIntPtr]::Zero) }
+        [array]::Reverse($keys)
+        foreach ($key in $keys) { [KaleoCi.Session]::keybd_event($key, 0, $(if ($key -eq 0x5B) { 3 } else { 2 }), [UIntPtr]::Zero) }
+        $line = 'ok'
+        try {
+            Wait-Until -TimeoutMs 5000 -What 'the dock with the keyboard' -Condition { (Read-LogSince $offset) -match 'shortcut: dock focused' } | Out-Null
+            $offset = Get-LogLength
+            Send-Bench 'KaleoBenchRecycle'
+            try {
+                Wait-Until -TimeoutMs 15000 -What 'a word on the recycle' -Condition { (Read-LogSince $offset) -match 'memory: (recycled page process|recycle skipped)' } | Out-Null
+            } finally { Send-Bench 'KaleoBenchUnlock' }
+            if ((Read-LogSince $offset) -notmatch 'recycle skipped \(the dock has the keyboard\)') { $line = 'it did not wait for the keyboard' }
+        } catch { $line = $_.Exception.Message }
+        Note "A recycle while the dock has the keyboard: $line."
+        if ($line -ne 'ok') { $failures.Add("the keyboard in the dock: $line") }
     }
 } finally {
     if ($null -ne $cover) { Stop-Process -Id $cover.Id -Force -ErrorAction SilentlyContinue }

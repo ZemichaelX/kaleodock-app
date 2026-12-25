@@ -292,7 +292,7 @@ pub fn rearm_keys(why: shortcut_keys::Rearm) {
 
 /// Whether the dock's window has the keyboard now (a shortcut brought it
 /// forward; a click never does).
-fn dock_in_front(app: &AppHandle) -> bool {
+pub fn dock_in_front(app: &AppHandle) -> bool {
     let Some(hwnd) = app
         .get_webview_window(dock::LABEL)
         .and_then(|window| window.hwnd().ok())

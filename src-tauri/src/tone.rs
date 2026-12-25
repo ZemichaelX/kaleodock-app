@@ -225,7 +225,8 @@ pub fn window_theme(label: &str) -> Theme {
 /// from the screen there, which must not hold the popup itself (it is
 /// hidden or veiled). While the surfaces are solid the popup is too, and
 /// takes the dock's tone; if the screen can't be read, Windows' app theme
-/// with guard. `what` is the popup's name: its own texts are the ones that
+/// with guard. Where Windows' blur stays black, the popups that have it are
+/// solid as well (`popup_blur`). `what` is the popup's name: its own texts are the ones that
 /// have to be read there.
 pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
     if crate::solid::wanted() {
@@ -252,8 +253,11 @@ pub fn look_behind(rect: Rect, scale: f64, what: &'static str) -> GlassLook {
         read_us,
         "popup tone: picked"
     );
-    GlassLook {
+    let look = GlassLook {
         dark: look.tone.is_dark(),
         guard: look.guard.unwrap_or(0),
-    }
+    };
+    let look = crate::popup_blur::look(what, look);
+    crate::popup_blur::behind(what, rect, cell, cells, look);
+    look
 }
