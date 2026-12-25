@@ -204,6 +204,30 @@ describe("Desktop widgets", () => {
     expect(widget.style.left).toBe("640px");
   });
 
+  it("lines up with the widget it comes beside, before it is let go (KD-338)", async () => {
+    vi.stubGlobal("innerWidth", 1920);
+    vi.stubGlobal("innerHeight", 1032);
+    const { core } = await mounted({
+      ...base,
+      items: [
+        { id: 1, kind: "date", size: "M", x: 600, y: 24 },
+        { id: 2, kind: "quickNote", size: "S", x: 600, y: 400 },
+      ],
+    });
+    const widget = screen.getByRole("group", { name: "Date widget" });
+    fireEvent.pointerDown(widget, { pointerId: 1, button: 0, clientX: 10, clientY: 10 });
+    // 1 px over the note and 7 px to its left.
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    expect(widget.style.transform).toBe("translate(0px, 196px)");
+    // The pointer still has it: away from the note it follows again.
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 60, clientY: 90 });
+    expect(widget.style.transform).toBe("translate(50px, 80px)");
+    fireEvent.pointerMove(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    fireEvent.pointerUp(widget, { pointerId: 1, clientX: 3, clientY: 10 + 213 });
+    expect(core.move).toHaveBeenCalledWith(1, 600, 400 - 16 - 164);
+    vi.unstubAllGlobals();
+  });
+
   it("a cancelled drag gives the clip back", async () => {
     const { core } = await mounted();
     const widget = screen.getByRole("group", { name: "Date widget" });
