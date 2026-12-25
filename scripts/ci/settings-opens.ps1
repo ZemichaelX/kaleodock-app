@@ -176,7 +176,7 @@ try {
         # What comes late would come now.
         Start-Sleep -Milliseconds 700
         $log = Read-LogSince $from
-        if ($log -match 'apps: keyboard given back') { $given++ }
+        if ($log -match 'apps: keyboard (given back|not taken back)') { $given++ }
         if (-not (Test-SettingsShown) -or -not (Test-InSettings $page)) {
             $behind += "$round ($entry; $(Get-SettingsMiddle); at its page: $(Test-InSettings $page))"
             $log -split "`n" | Where-Object { $_ -match 'menus:|settings window|apps: ' } | ForEach-Object { Write-Host "    log | $($_.Trim())" }

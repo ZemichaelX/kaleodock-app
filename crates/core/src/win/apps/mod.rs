@@ -653,9 +653,14 @@ static WORK_WINDOWS: std::sync::Mutex<Vec<isize>> = std::sync::Mutex::new(Vec::n
 /// opened while it is in front gives the keyboard back to it.
 pub fn add_work_window(hwnd: HWND) {
     if let Ok(mut windows) = WORK_WINDOWS.lock() {
-        // The ones closed since go.
-        windows.retain(|window| windows::probe(HWND(*window as _)).is_some());
         windows.push(hwnd.0 as isize);
+    }
+}
+
+/// A window of ours is gone (`frameless`): Windows may use its handle again.
+pub(crate) fn drop_work_window(hwnd: HWND) {
+    if let Ok(mut windows) = WORK_WINDOWS.lock() {
+        windows.retain(|window| *window != hwnd.0 as isize);
     }
 }
 
@@ -663,7 +668,6 @@ fn is_work_window(hwnd: HWND) -> bool {
     WORK_WINDOWS
         .lock()
         .is_ok_and(|windows| windows.contains(&(hwnd.0 as isize)))
-        && windows::window_pid(hwnd) == std::process::id()
 }
 
 static WINDOW_CLOSED: std::sync::Mutex<Vec<WindowClosed>> = std::sync::Mutex::new(Vec::new());
@@ -1220,22 +1224,36 @@ fn handle(state: &mut State, command: Command) {
 /// the window that had it, unless another program has taken it since.
 fn give_keyboard_back(state: &mut State) {
     let front = front_now(state.own_pid);
-    let own_pid = state.own_pid;
     let to = state.tracker.returns_to(|window| {
         let hwnd = hwnd_of(window);
-        windows::probe(hwnd).is_some()
-            && (windows::window_pid(hwnd) != own_pid || windows::is_shown(hwnd))
+        let minimised = windows::probe(hwnd);
+        if is_work_window(hwnd) {
+            // Nothing restores ours on the way: minimised, it would have
+            // the keyboard where nobody sees it.
+            minimised == Some(false) && windows::is_shown(hwnd)
+        } else {
+            minimised.is_some()
+        }
     });
     let Some(window) = to.filter(|_| front == Front::Dock) else {
         debug!(?front, "apps: the dock has no keyboard to give back");
         return;
     };
     let ours = is_work_window(hwnd_of(window));
-    info!(ours, "apps: keyboard given back to the window that had it");
-    if ours {
+    let given = if ours {
         crate::win::popup::take_foreground(hwnd_of(window));
+        // SAFETY: takes no arguments.
+        unsafe { GetForegroundWindow() == hwnd_of(window) }
     } else {
-        bring_forward(state, window, Asked::GiveBack);
+        bring_forward(state, window, Asked::GiveBack)
+    };
+    if given {
+        info!(ours, "apps: keyboard given back to the window that had it");
+    } else {
+        info!(
+            ours,
+            "apps: keyboard not taken back by the window that had it"
+        );
     }
 }
 
