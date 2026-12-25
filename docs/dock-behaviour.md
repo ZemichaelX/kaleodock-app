@@ -602,6 +602,10 @@ Figma "Window previews" (464:27495).
 - More than fit on the screen: the wheel moves by whole tiles.
 - The previews close when a menu opens, when the app is clicked, or 250 ms
   after the pointer leaves both the app and the previews.
+- They can open about two seconds after the dock starts. A rest of the
+  pointer on an app, or a click on one with several windows, from before then
+  is kept, and its previews open as soon as they can, unless the pointer has
+  left the app or the dock or 10 seconds have passed (KD-376).
 
 ## A file dragged over the dock
 

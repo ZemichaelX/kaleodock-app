@@ -384,11 +384,7 @@ pub fn page_loaded() {
         let front = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
         crate::dock::hwnd().is_some_and(|dock| dock == front)
     } else {
-        let (x, y) = popup::pointer();
-        crate::dock::geometry().is_some_and(|dock| {
-            let on = dock.window;
-            x >= on.left && x < on.right && y >= on.top && y < on.bottom
-        })
+        crate::dock::pointer_on_it()
     };
     let tile = request.tile;
     if !early_click_stands(at.elapsed(), still_there) {

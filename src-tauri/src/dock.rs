@@ -524,6 +524,15 @@ pub fn geometry() -> Option<Geometry> {
     geometry
 }
 
+/// The pointer is over the dock's window now. Main thread only.
+pub fn pointer_on_it() -> bool {
+    let (x, y) = kaleo_core::win::popup::pointer();
+    geometry().is_some_and(|dock| {
+        let on = dock.window;
+        x >= on.left && x < on.right && y >= on.top && y < on.bottom
+    })
+}
+
 /// The dock's window. Main thread only.
 pub fn hwnd() -> Option<HWND> {
     let mut hwnd = None;
