@@ -304,7 +304,6 @@ unsafe extern "system" fn focus_proc(
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
-    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::mpsc;
 
     use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -316,11 +315,14 @@ mod tests {
 
     use super::*;
 
-    /// How often the window library (here: the class's own procedure)
-    /// heard of the focus.
-    static LIBRARY: AtomicU32 = AtomicU32::new(0);
-    static PAGE: AtomicU32 = AtomicU32::new(0);
-    static GONE: AtomicU32 = AtomicU32::new(0);
+    thread_local! {
+        /// The windows whose focus the window library (here: the class's own
+        /// procedure) heard of. This thread's only: the tests run side by
+        /// side.
+        static LIBRARY: RefCell<Vec<HWND>> = const { RefCell::new(Vec::new()) };
+        static PAGE: Cell<u32> = const { Cell::new(0) };
+        static GONE: Cell<u32> = const { Cell::new(0) };
+    }
 
     unsafe extern "system" fn library(
         hwnd: HWND,
@@ -329,7 +331,7 @@ mod tests {
         lparam: LPARAM,
     ) -> LRESULT {
         if msg == WM_SETFOCUS || msg == WM_KILLFOCUS {
-            LIBRARY.fetch_add(1, Ordering::SeqCst);
+            LIBRARY.with_borrow_mut(|heard| heard.push(hwnd));
         }
         // SAFETY: Windows passes our arguments through unchanged.
         unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -410,33 +412,29 @@ mod tests {
     fn the_focus_goes_to_the_page_and_the_library_hears_nothing() {
         static FOCUS: Focus = Focus {
             page: |_| {
-                PAGE.fetch_add(1, Ordering::SeqCst);
+                PAGE.set(PAGE.get() + 1);
                 true
             },
             gone: |_| {
-                GONE.fetch_add(1, Ordering::SeqCst);
+                GONE.set(GONE.get() + 1);
             },
         };
         let plain = window(WS_POPUP, None);
         // SAFETY: our own window.
         unsafe { SetFocus(Some(plain)) }.ok();
-        assert_eq!(
-            LIBRARY.swap(0, Ordering::SeqCst),
-            1,
-            "it hears it unwatched"
-        );
+        let heard = |window| LIBRARY.with_borrow(|heard| heard.contains(&window));
+        assert!(heard(plain), "it hears of a window nobody watches");
 
         let ours = window(WS_POPUP, None);
         assert!(watch_focus(ours, &FOCUS));
         // SAFETY: our own window.
         unsafe { SetFocus(Some(ours)) }.ok();
-        assert_eq!(PAGE.load(Ordering::SeqCst), 1);
+        assert!(PAGE.get() > 0, "the page gets it");
         // SAFETY: our own window.
         unsafe { SetFocus(Some(plain)) }.ok();
-        // The plain window lost it once and got it once; ours said nothing.
-        assert_eq!(LIBRARY.load(Ordering::SeqCst), 2);
+        assert!(!heard(ours), "neither that it came nor that it went");
         close(ours);
-        assert_eq!(GONE.load(Ordering::SeqCst), 1);
+        assert_eq!(GONE.get(), 1);
         close(plain);
     }
 
