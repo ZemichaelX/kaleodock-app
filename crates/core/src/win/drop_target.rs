@@ -32,15 +32,17 @@
 //! - One line in the log when what the windows answered changes; no path
 //!   and no file name in any line, ever.
 //! - Everything here runs on the UI thread: Windows calls a target on the
-//!   thread that registered it.
+//!   thread that registered it. The one exception is [`warm`], which
+//!   registers nothing that stays.
 
 use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::time::Instant;
 
-use tracing::info;
+use tracing::{debug, info};
 
 use crate::drag_hold::Place;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
@@ -49,16 +51,18 @@ use windows::Win32::System::Com::{
     CoTaskMemFree, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
 };
 use windows::Win32::System::Ole::{
-    CF_HDROP, IDropTarget, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
+    CF_HDROP, IDropTarget, OleInitialize, OleUninitialize, RegisterDragDrop, ReleaseStgMedium,
+    RevokeDragDrop,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Shell::{
     DragQueryFileW, HDROP, IShellItemArray, SHCreateShellItemArrayFromDataObject, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetClassNameW, GetWindowThreadProcessId, IsChild,
+    CreateWindowExW, DestroyWindow, EnumChildWindows, GetClassNameW, GetWindowThreadProcessId,
+    IsChild, WINDOW_EX_STYLE, WS_POPUP,
 };
-use windows::core::BOOL;
+use windows::core::{BOOL, PCWSTR, w};
 
 /// What a drag of files does over the surface. Places are in the top
 /// window's own pixels, as the web view library gives them.
@@ -159,6 +163,7 @@ impl Taken {
     /// changed (the web view is built, its page has loaded, the surface
     /// is shown). UI thread.
     pub fn look_again(&self) {
+        let began = Instant::now();
         // SAFETY: takes no arguments.
         let here = unsafe { GetCurrentProcessId() };
         let windows = windows_under(self.top);
@@ -209,17 +214,110 @@ impl Taken {
             }
         }
         let line = answers.join("; ");
+        let ms = began.elapsed().as_millis();
         let mut said = self.said.borrow_mut();
         if *said != line {
             info!(
                 windows = answers.len(),
                 ours = ours.len(),
+                ms,
                 each = %line,
                 "drop target: the surface's windows take a file drag for Kaleo"
             );
             *said = line;
+        } else if ms >= SLOW_LOOK_MS {
+            // The same answer as before is not said again, but a look
+            // that held the UI thread is: this runs where the dock draws.
+            info!(ms, "drop target: a look at the surface's windows was slow");
         }
     }
+}
+
+/// A look at a surface's windows that takes this long is said in the log
+/// even when nothing changed: it runs on the UI thread.
+const SLOW_LOOK_MS: u128 = 50;
+
+/// Has Windows set its drag-and-drop up before the UI thread needs it.
+///
+/// The first time a program registers a drop target, Windows sets its
+/// drag-and-drop up, and that is slow: in run 51752052594 the UI thread
+/// did not answer for 485 ms before the dock's first show, inside
+/// `RegisterDragDrop` (in `dataexchange` and `twinapi.appcore`), called
+/// from the look after the page's load. Every later look is quick: two
+/// of them, with four registrations between them, lie 1.2 ms apart in
+/// the same run's log.
+///
+/// So the first registration is made here, on a thread of its own, on a
+/// window nobody sees, and taken off again at once. Call it as the
+/// program starts, well before a surface's window is made.
+///
+/// Whether this spares the UI thread rests on Windows keeping that
+/// set-up for the whole program and not for each thread. That is not
+/// shown yet: the `ms` of the looks in the log says, and so does the
+/// stall watcher.
+pub fn warm() {
+    let spawned = std::thread::Builder::new()
+        .name("drop-target-warm".to_owned())
+        .spawn(warm_here);
+    if let Err(err) = spawned {
+        debug!(%err, "drop target: no thread to set Windows' drag-and-drop up early");
+    }
+}
+
+/// [`warm`]'s work, on its own thread: nothing made here outlives it.
+fn warm_here() {
+    let began = Instant::now();
+    // SAFETY: this thread's own apartment, left again below.
+    if let Err(err) = unsafe { OleInitialize(None) } {
+        debug!(%err, "drop target: drag-and-drop was not set up early");
+        return;
+    }
+    // SAFETY: a popup of a class Windows has by itself, never shown.
+    let window = unsafe {
+        CreateWindowExW(
+            WINDOW_EX_STYLE::default(),
+            w!("STATIC"),
+            PCWSTR::null(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            None,
+            None,
+            None,
+            None,
+        )
+    };
+    match window {
+        Ok(window) => {
+            // A target that tells nobody: `tell` is gone before it is asked.
+            let tell: Rc<dyn Fn(Drag)> = Rc::new(|_| {});
+            let target: IDropTarget = target::Target::new(
+                window,
+                Rc::downgrade(&tell),
+                Rc::new(RefCell::new(Vec::new())),
+            )
+            .into();
+            // SAFETY: our own window, on the thread that made it; `target`
+            // is a live COM object.
+            let registered = unsafe { RegisterDragDrop(window, &target) };
+            if registered.is_ok() {
+                // SAFETY: what was registered just above, on this thread.
+                let _ = unsafe { RevokeDragDrop(window) };
+            }
+            // SAFETY: our own window, on the thread that made it.
+            let _ = unsafe { DestroyWindow(window) };
+            debug!(
+                ms = began.elapsed().as_millis(),
+                registered = registered.is_ok(),
+                "drop target: Windows' drag-and-drop was set up off the UI thread"
+            );
+        }
+        Err(err) => debug!(%err, "drop target: no window to set drag-and-drop up early"),
+    }
+    // SAFETY: pairs with the OleInitialize above, on the same thread.
+    unsafe { OleUninitialize() };
 }
 
 impl Drop for Taken {

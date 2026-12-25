@@ -799,6 +799,10 @@ fn build_and_run(
         })
         .setup(move |app| {
             startup::mark("tauri_setup");
+            // Before any surface's window is made: the first drop target a
+            // program registers is slow, and must not be the UI thread's.
+            #[cfg(windows)]
+            kaleo_core::win::drop_target::warm();
             #[cfg(windows)]
             log_raw_input();
             events.mount_events(app);
