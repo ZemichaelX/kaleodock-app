@@ -577,25 +577,44 @@ forward yet; they come after launch (KD-290).
   icon does. Leaving the dock cancels it. Once a rest has counted, staying
   longer does nothing more.
 - A drop on an app's icon does nothing.
-- A dock that hides comes out for a file as it does for the pointer: the
-  file rests at the dock's edge for the same short moment (120 ms) and the
-  dock slides in, on every edge. It stays while the file is over it and
-  hides again 800 ms after the file has left, unless previews the drag
-  opened hold it. The page hears no pointer during a drag, so the drag is
-  told to the dock's hide rule as the pointer is: arriving, and leaving
-  (`drag_hold.rs`, KD-285).
+- A dock that hides is meant to come out for a file as it does for the
+  pointer: the file rests at the dock's edge for the same short moment
+  (120 ms) and the dock slides in, on every edge; it stays while the file
+  is over it and hides again 800 ms after the file has left, unless
+  previews the drag opened hold it. The rule is there (`drag_hold.rs`
+  tells the dock's hide rule of a drag as the page tells it of the
+  pointer, KD-285), but **it does not work on Windows yet**: at the
+  outermost pixels of the screen a drag is handed the desktop, not the
+  hidden dock's 2 px strip, although the strip is under the file on every
+  edge (run 51684211434). Why Windows passes the strip by for a drag is
+  open.
 - No icon grows, lights up or shows its name while a file is dragged over
   it: the page hears no pointer while another program drags, and nothing
   is drawn for the rest either.
 - Previews a drag opened follow the file as they follow the pointer: they
   stay while it is on their icon or on them, and close soon after it has
   left both.
-- How: the dock's window hears the drag from Tauri (`DragDropEvent` in
-  `app.rs`), the page says which app's icon the file is on, once per
-  change (`src/dock/useFileHold.ts`), and the core waits and acts
-  (`kaleo_core::drag_hold` is the rule, `src-tauri/src/drag_hold.rs` the
-  timer). Over the previews, their pointer hook says where the file is.
-  Nothing runs while no file is over the dock.
+- How: the dock's window hears the drag through a drop target of
+  Kaleo's own (`kaleo_core::win::drop_target`), the page says which app's
+  icon the file is on, once per change (`src/dock/useFileHold.ts`), and
+  the core waits and acts (`kaleo_core::drag_hold` is the rule,
+  `src-tauri/src/drag_hold.rs` the timer). Over the previews, their
+  pointer hook says where the file is. Nothing runs while no file is over
+  the dock.
+- Why a target of Kaleo's own: the web view library registers one on the
+  web view's windows once, when the web view is made. On the dock a drag
+  stops at `Chrome_WidgetWin_0`, which is registered and answers None to
+  every file, a program's own list and File Explorer's kind alike (run
+  51684211434), so Tauri's `DragDropEvent` never came and neither a rest
+  on an icon nor a drop on the File shelf's tile could work. Kaleo puts
+  its own target on the dock's windows of its own process (never the
+  browser's), taking off what sits there, and again whenever those windows
+  can have changed: when the web view is built, when its page has loaded,
+  and when the dock has drawn. Never on a timer. One line in the log says
+  what each window answered, only when that changes; no path and no file
+  name is ever logged. The widgets' window (Pinned files, the shelf on the
+  desktop) still relies on the library's and gets the same once the dock's
+  is proven.
 
 ## Tooltip
 

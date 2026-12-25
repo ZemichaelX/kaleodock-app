@@ -3,19 +3,25 @@
 //! icon, the app's window comes forward so the file can be dropped in it.
 //! With several windows the previews open, and a rest on one picks it.
 //!
-//! The dock's window hears the drag from Tauri (`DragDropEvent`). Where the
-//! icons are is the page's to know, so the page is told where the file is
-//! and answers with the app under it, once per change. Over the previews
+//! The dock's window hears the drag through a drop target of Kaleo's own
+//! (`kaleo_core::win::drop_target`, `take_drops`): the one the web view
+//! library registers refuses every file on the dock (run 51684211434), so
+//! Tauri's `DragDropEvent` never came. That event is still taken where it
+//! does come (`dragged`). Where the icons are is the page's to know, so the
+//! page is told where the file is and answers with the app under it, once
+//! per change. Over the previews
 //! the pointer hook they already have says where the file is. Nothing here
 //! runs while no file is dragged over the dock: no timer, no thread.
 //!
 //! A drop on an icon does nothing yet, and the File shelf's tile keeps its
 //! drop (`app.rs` hands every drop to the shelf as before).
 
+use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::drag_hold::{Hold, OnApp, Target, Wait, on_app};
+use kaleo_core::win::drop_target::{Drag, Taken};
 use tauri::AppHandle;
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
@@ -80,6 +86,55 @@ pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
         tauri::DragDropEvent::Leave => left_dock(app, false),
         _ => {}
     }
+}
+
+thread_local! {
+    /// The dock's windows that take a file drag for Kaleo. Main thread.
+    static TAKEN: RefCell<Option<Taken>> = const { RefCell::new(None) };
+}
+
+/// The dock's own windows take a file drag for Kaleo from now on: what a
+/// drag does over them is told here, and a drop goes on to the File shelf
+/// as Tauri's did (`app.rs`). `top` is the dock's window. Main thread.
+///
+/// Windows calls the target from inside the message loop, where the dock
+/// may be in the middle of something of its own. So nothing is done in
+/// that call: each step is queued for the main thread, in order, the way
+/// Tauri queued its own drag events.
+pub fn take_drops(app: &AppHandle, top: windows::Win32::Foundation::HWND) {
+    let app = app.clone();
+    let taken = Taken::new(top, move |drag| {
+        let handle = app.clone();
+        if let Err(err) = app.run_on_main_thread(move || told(&handle, drag)) {
+            warn!(%err, "drag hold: a step of the drag was not passed on");
+        }
+    });
+    TAKEN.with(|kept| *kept.borrow_mut() = Some(taken));
+}
+
+/// One step of a drag over the dock's windows, on the main thread.
+fn told(app: &AppHandle, drag: Drag) {
+    match drag {
+        Drag::Enter { x, y, .. } | Drag::Over { x, y } => {
+            over_dock(app, f64::from(x), f64::from(y));
+        }
+        Drag::Leave => left_dock(app, false),
+        Drag::Drop { paths, x, y } => {
+            left_dock(app, true);
+            crate::shelf::dropped(app, crate::dock::LABEL, &paths, f64::from(x), f64::from(y));
+        }
+    }
+}
+
+/// The dock's windows can have changed (its page has loaded, the dock has
+/// drawn): Kaleo's drop target goes on them again. Main thread; nothing
+/// happens before `take_drops`.
+pub fn look_again() {
+    TAKEN.with(|kept| {
+        if let Some(taken) = kept.borrow().as_ref() {
+            taken.look_again();
+        }
+    });
 }
 
 /// A file is dragged over the dock's window, at this place on its page
