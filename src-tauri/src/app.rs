@@ -720,38 +720,6 @@ fn start_dock(
     }
 }
 
-/// A file dragged over or dropped on one of the windows.
-#[cfg(windows)]
-fn on_drag(window: &tauri::Window, event: &WindowEvent) {
-    let WindowEvent::DragDrop(drag) = event else {
-        return;
-    };
-    // Over the dock: a rest on a running app's icon brings its window
-    // forward (`drag_hold.rs`). The drop itself is the File shelf's, below,
-    // as before.
-    if window.label() == dock::LABEL {
-        crate::drag_hold::dragged(window.app_handle(), drag);
-    }
-    let tauri::DragDropEvent::Drop { paths, position } = drag else {
-        return;
-    };
-    // Files dropped on the widgets: Pinned files takes them.
-    if window.label() == crate::widgets::LABEL {
-        crate::local::files::dropped(window.app_handle(), paths, position.x, position.y);
-    }
-    // And the File shelf, on the desktop or as a tile in the dock: the one
-    // under the drop takes them.
-    if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
-        crate::shelf::dropped(
-            window.app_handle(),
-            window.label(),
-            paths,
-            position.x,
-            position.y,
-        );
-    }
-}
-
 fn build_and_run(
     taskbar: &SharedTaskbar,
     dock_settings: DockSettings,
@@ -783,8 +751,29 @@ fn build_and_run(
             {
                 api.prevent_close();
             }
+            // Files dropped on the widgets: Pinned files takes them.
             #[cfg(windows)]
-            on_drag(window, event);
+            if let WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
+                if window.label() == crate::widgets::LABEL {
+                    crate::local::files::dropped(
+                        window.app_handle(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
+                // And the File shelf, on the desktop or as a tile in the
+                // dock: the one under the drop takes them.
+                if window.label() == crate::widgets::LABEL || window.label() == dock::LABEL {
+                    crate::shelf::dropped(
+                        window.app_handle(),
+                        window.label(),
+                        paths,
+                        position.x,
+                        position.y,
+                    );
+                }
+            }
         })
         .setup(move |app| {
             startup::mark("tauri_setup");

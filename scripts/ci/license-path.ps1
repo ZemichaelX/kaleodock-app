@@ -258,13 +258,19 @@ Invoke-Case '3c. The same with every spot taken: the window says so, the key sta
     Write-State 'token=1728000', "checked=$(25 * 3600)"
     Start-Site 'full'
     Start-Bench
-    Wait-Dock 30 'the dock started, licensed'
+    # Its daily check is due, and here the refusal can come before the dock
+    # has drawn once: then the dock was never on screen, only licensed.
+    Wait-Log 'license: active on this PC' 30 'the start, licensed'
     Wait-Log 'other PCs have every spot' 60 'the refusal'
     Assert-WindowSays 'Your key is on 3 other PCs'
     Assert-WindowSays 'Try again'
     Assert-WindowSaysNot 'Buy a license'
     Assert-TaskbarSeen 'with no spot left'
-    Assert-NeverEnded
+    # The copy that ran says one thing for both ("the trial is over, or the
+    # key couldn't be checked") as it goes. The new copy says which: with the
+    # key still here it waits for the site, without it the trial is over.
+    Wait-Log "the saved key's token can't be used; the site checks the key" 30 'the key still here in the new copy'
+    if ((Get-Since) -match 'the trial is over with no key') { throw "the saved key was taken for the trial's end" }
     $script:offset = Get-LogLength
     Start-Site 'reactivate'
     Wait-Dock 60 'the dock back once a spot was free'

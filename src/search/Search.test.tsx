@@ -336,6 +336,47 @@ describe("Start search", () => {
     expect(core.closePanel).toHaveBeenCalledWith(4);
   });
 
+  it("a click elsewhere only closes the menu: it opens nothing (KD-287)", async () => {
+    const { core } = await mounted();
+    await type("word");
+    fireEvent.contextMenu(screen.getByRole("option", { name: "WordPad, App" }));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // A whole click on another app's row, as a hand makes it: the press,
+    // the release and the click that follows.
+    const other = screen.getByRole("option", { name: "Microsoft Word, App" });
+    fireEvent.pointerDown(other, { button: 0 });
+    fireEvent.mouseDown(other, { button: 0 });
+    fireEvent.pointerUp(other, { button: 0 });
+    fireEvent.mouseUp(other, { button: 0 });
+    fireEvent.click(other, { button: 0 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(core.choose).not.toHaveBeenCalled();
+    expect(core.closePanel).not.toHaveBeenCalled();
+    // The next click is an ordinary one again.
+    fireEvent.pointerDown(other, { button: 0 });
+    fireEvent.click(other, { button: 0 });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "start:word",
+    });
+  });
+
+  it("a press that closes the menu and never becomes a click leaves the next click alone", async () => {
+    const { core } = await mounted();
+    await type("word");
+    fireEvent.contextMenu(screen.getByRole("option", { name: "WordPad, App" }));
+    // Pressed on the field and let go somewhere else: no click follows.
+    fireEvent.pointerDown(screen.getByRole("combobox"), { button: 0 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    const row = screen.getByRole("option", { name: "WordPad, App" });
+    fireEvent.pointerDown(row, { button: 0 });
+    fireEvent.click(row, { button: 0 });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "start:wordpad",
+    });
+  });
+
   it("has no menu for a window, a sum or a command", async () => {
     await mounted();
     await type("release");

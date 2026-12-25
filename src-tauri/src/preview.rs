@@ -264,12 +264,6 @@ fn on_move(x: i32, y: i32) {
             previews.close_later();
         }
         previews.away = away;
-        // A file dragged here from the dock: a rest on a tile picks that
-        // window (`drag_hold.rs`). The web view hears no pointer during a
-        // drag, so the place comes from this hook.
-        if crate::drag_hold::dragging() {
-            crate::drag_hold::on_tile(previews.tile_at(x, y));
-        }
     });
 }
 
@@ -693,23 +687,6 @@ impl Previews {
         if !check_later(self.token) {
             self.hide();
         }
-    }
-
-    /// The window whose tile is at the screen point `x`, `y`: one wholly
-    /// in view, as only those are drawn.
-    fn tile_at(&self, x: i32, y: i32) -> Option<String> {
-        let card = self.card.filter(|_| self.visible)?;
-        let (x, y) = (x - card.left, y - card.top);
-        let tiles = &self.preview.as_ref()?.tiles;
-        let tile = tiles.iter().find(|tile| {
-            let frame = tile.frame;
-            tile.shown
-                && x >= frame.x
-                && x < frame.x + frame.width
-                && y >= frame.y
-                && y < frame.y + frame.height
-        })?;
-        Some(tile.id.clone())
     }
 
     /// The screen point `x`, `y` (physical pixels) is on the card.
