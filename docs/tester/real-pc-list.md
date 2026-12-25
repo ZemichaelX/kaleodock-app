@@ -1,0 +1,154 @@
+# The real PC list
+
+Everything that no real Windows PC with a graphics card has shown yet. Made on 25 December 2026 from rounds 2A to 2J, the last full run ([51793807572](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51793807572), `next` 935af6e0, still running at 14:50 UTC) and the last finished design run ([51778400579](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51778400579)).
+
+**How it works**
+
+- Every line is **open, which means red**. It closes only when a real PC has shown it. A green CI job closes nothing here.
+- The launch waits until this list is empty.
+- **Runs it:** the orchestrator, on the owner's PC, unless "Place" says otherwise. **Mends it** says who gets it if it's wrong.
+- **Look with your eyes.** Black, grey, cut, crowded or hard to read is a finding, whatever it was meant to be. Take a picture.
+
+**Builds**
+
+| Name | What it is |
+| --- | --- |
+| **A** | The CI installer with KD-343's mend |
+| **B** | A release build with the license, GitHub and Netlify keys in it |
+| **C** | B, plus a newer version of it to update to |
+
+A CI installer takes no license key and shows no update row, so A can't show those lines.
+
+**Do these first, in this order:** 9, 10, 15, 17, 18, 19, 22, 23, 40, 41, 60, 72. They are the ones that can lose a buyer or their taskbar.
+
+**Do twice:** lines marked **LD** once with Windows in Light and once in Dark, each over a white window, a black window and the wallpaper.
+
+## 1. Install
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 1 | Download the installer in Edge, then in Chrome. Start it | The browser's and Windows' boxes say what our install page says. Every step on that page is right | B | Owner's PC | Lane 5, Site Builder |
+| 2 | Start it on a new Windows 11 PC with Smart App Control on | Write down exactly what Windows says | B | A fresh Windows 11 | Lane 5 |
+| 3 | Install, with a clock running | Done in about 30 seconds. No admin question | A | Owner's PC | Lane 5 |
+| 4 | Install over the version that is there | Pins, widgets, Scenes and settings are as before | A | Owner's PC | Lane 5 |
+| 5 | Install while another Windows account is signed in too | It installs for this account and leaves the other alone | A | Owner's PC, second account | Lane 5 |
+| 6 | Install on Windows 10 | It installs, the dock comes, the taskbar comes back after Quit | A | A Windows 10 PC | Lead |
+
+## 2. First start and the dock
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 7 | Finish the installer with "Run Kaleo Dock" ticked | The taskbar goes only once the dock is there. No empty screen, no black block | A | Owner's PC | Lead |
+| 8 | Restart the PC with "Start with Windows" on | The same, straight after sign-in. The dock comes by itself | A | Owner's PC | Lead |
+| 9 | The dock, at all four edges, S, M and L. **LD** | Clear glass with a real blur. No black, no square corners, no pale strip. All icons easy to see, a dark icon on a dark dock too | A | Owner's PC | Lead |
+| 10 | Quit. Then End task in Task Manager. Then restart Explorer | Windows' taskbar is back each time, in its old place and with its old hide setting | A | Owner's PC | Lead |
+| 11 | Lock and unlock. Sleep and wake. Close and open a laptop's lid | The dock is drawn at once, never empty. Win+1 to Win+0 still work | A | Owner's PC, a laptop | Lead |
+| 12 | Change the display scale with the dock on. Unplug and plug a screen | The dock moves and stays sharp. Open menus close | A | Owner's PC | Lead |
+| 13 | Move along the icons, for a minute | Smooth. No jumps, no icon that shakes | A | Owner's PC | Lead |
+| 14 | Leave it alone for 10 minutes with a few widgets out, then use it for an hour | Task Manager: under 1% CPU, under 150 MB at both times | A | Owner's PC | Lead |
+
+## 3. License window
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 15 | Dock menu, "Enter license key". **LD** | Every word easy to read, also the grey ones. No black card (**KD-343**). In Dark over a white window too: by calculation that was 1.2 to 1 before the mend | A | Owner's PC | Lead |
+| 16 | The same at text size 200%, in a low window | It scrolls. The bar is Kaleo's thin one, not a white Windows one (**KD-347**) | A | Owner's PC | Lead |
+| 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back | A | Owner's PC | Lead |
+| 18 | Buy, get the mail, type the key | The owner's own purchase. The key comes, the window thanks, the dock stays | B | Owner's PC, by the owner | Lead, Site Builder |
+| 19 | Type a wrong key. Type a key with the network off | A clear sentence that says what to do | B | Owner's PC | Lead |
+| 20 | The trial ends while a game is on | Nothing happens until the game is closed (KD-282) | A | Owner's PC | Lead |
+| 21 | The trial's reminder | The toast shows once, is easy to read and says the right day | A | Owner's PC | Lane 5 |
+
+## 4. Menus and panels
+
+All of these stood over a blur that the test machines can't draw. No check has judged how one of them looks.
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 22 | Right-click an app, the dock and a tray icon. **LD** | A soft blur behind, never sharp text through text (**KD-348**), never black | A | Owner's PC | Lead |
+| 23 | Rest on an app with one window, with three and with nine. **LD** | Live pictures of the windows, titles easy to read. Click one, close one | A | Owner's PC | Lead |
+| 24 | Rest on an icon for its name. **LD** | The name is easy to read at once | A | Owner's PC | Lead |
+| 25 | Search from the dock, type, find nothing. **LD** | Same glass, every row easy to read | A | Owner's PC | Lead |
+| 26 | Clock, hidden icons and the "More" menu of a full dock. **LD** | Same glass. Days of the other months still easy to read | A | Owner's PC | Lead |
+| 27 | Control Center. **LD** | Wi-Fi, Bluetooth, volume and brightness are right and work. Do not disturb says On or Off, not a grey "Waiting for Windows" (**KD-349**) | A | Owner's PC | Lead |
+| 28 | Turn on Kaleo's Alt+Tab, hold Alt, press Tab. **LD** | Titles and the help line easy to read over a white window (**KD-344**). A picture of each window (**KD-345**) | A | Owner's PC | Lead |
+| 29 | The bell, with Windows notifications in it | The apps' names and pictures. Clear all empties it | A | Owner's PC | Lane 4 |
+| 30 | A timer that runs out, over a white and a black window | The toast is easy to read. Snooze and Stop work | A | Owner's PC | Lane 4 |
+| 31 | The Island: rest on it, open it, click beside it | It grows smoothly. A click beside it reaches the window behind | A | Owner's PC | Lane 4 |
+| 32 | Drag a file onto an app, a preview, the shelf and a hidden dock. Then the four steps in [round 2J, part 4](round-2j.md) | The icon under the file reacts, its window comes, the file lands (KD-285, 300, 302, 305) | A | Owner's PC, second screen, network drive | Lane 4 |
+| 33 | Start a program as administrator, click it in the dock | Its window comes to the front (KD-337) | A build with [#383](https://github.com/ZemichaelX/kaleodock-app/pull/383) | Owner's PC | Lane 4 |
+| 34 | Win+T, Win+B, arrows, Esc with a menu of Windows' own taskbar open | The ring shows where you are. Esc closes the menu first | A | Owner's PC | Lead |
+| 35 | Tray icons: an app that changes its picture, a white icon, an app you end in Task Manager | The new picture shows, the white icon is easy to see, the dead one goes | A | Owner's PC | Lead |
+| 36 | Right-click an app whose recent file is on a network drive that is off | The menu opens at once, the dock doesn't freeze (KD-281) | A | Owner's PC, network drive | Lead |
+| 37 | Narrator over the dock, a menu, Search, the license window. Then Magnifier | Each thing has a name. The end of the trial is read out. Memory stays under 150 MB (KD-321) | A | Owner's PC | Lead, lane 2 |
+| 38 | TranslucentTB or ExplorerPatcher next to Kaleo, then freeze Explorer | One bar only. The taskbar is back after Quit | A | Owner's PC | Lead |
+
+## 5. Scenes and full screen
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 39 | Alt+1 to Alt+7, then Alt+0 | Apps, widgets, colour and wallpaper change together. Alt+0 brings your own back. The dock and all text are easy to read on each wallpaper | A | Owner's PC | Lane 5 |
+| 40 | A real game, borderless and then exclusive | Nothing of Kaleo over it, also after Alt+Tab out and back. The dock is back when it closes | A | Owner's PC | Lane 4 |
+| 41 | The same with NVIDIA's overlay, Discord's overlay or a recorder on **before** the game starts | The same (**KD-346**: on the test machine dock and Island stay over the game) | A | Owner's PC | Lane 4 |
+| 42 | A game with a launcher, and one that takes a minute to fill the screen | The dock goes when the game fills the screen, not before | A | Owner's PC | Lane 4 |
+| 43 | A film in full screen on the second screen, then on the main one | The dock leaves only the screen the film is on (KD-211, KD-274) | A | Owner's PC, second screen | Lane 4 |
+| 44 | Close the first game | One toast about the Game Scene, after the game and not over it. "Go back" and "Not for games" work (KD-292) | A | Owner's PC | Lane 5 |
+| 45 | Do not disturb: turn it on in Windows, go into Stream and out, quit in Stream | Yours stays on. The one Kaleo turned on goes off again | A | Owner's PC | Lane 5 |
+| 46 | Warm screen, in Night and by hand, then Quit | The screen gets warmer and goes back. A game's colours stay | A | Owner's PC | Lead |
+| 47 | Start music, then a call in Teams, Zoom or Discord | The music stops and comes back | A | Owner's PC | Lane 4 |
+| 48 | Wallpapers: get one, use your own folder, quit in a Scene | It loads and fits both screens. Your own is back after Quit | B | Owner's PC | Lane 3 |
+
+## 6. Widgets
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 49 | Put 12 widgets on the desktop, S, M and L. **LD** | They land beside each other and not over desktop icons. Every line easy to read, nothing cut | A | Owner's PC | Lane 2 |
+| 50 | The four styles: Clear, Prism, Frost, Solid. **LD** | Each looks different and none is black. Text easy to read on a busy picture | A | Owner's PC | Lane 2 |
+| 51 | Battery and Energy saver on a laptop | Right number. With Energy saver on, still easy to read (KD-214) | A | A laptop | Lane 2 |
+| 52 | GPU temperature, beside Task Manager | The same number, within 2 degrees, or a sentence that there is none | A | Owner's PC, then AMD and Intel | Lane 2 |
+| 53 | Bluetooth headphones, an Xbox and a PlayStation controller | A charge, or a sentence that it isn't shared | A | Owner's PC with the devices | Lane 2 |
+| 54 | Brightness: a laptop, and a monitor on a desktop PC | It dims, or says that it can't | A | A laptop, a desktop PC | Lane 2 |
+| 55 | Mic and Audio mixer: speak, unplug the headset, restart the sound service | The level moves, then the right device is there (KD-215 to 220, 224) | A | Owner's PC | Lane 2 |
+| 56 | Colour picker over another app and on the second screen | It copies the colour under the mouse | A | Owner's PC, second screen | Lane 2 |
+| 57 | Weather, Next event, GitHub and Netlify with a real account | They connect and show the right thing. Signed out, they say how to connect | B | Owner's PC, by the owner | Lane 3 |
+| 58 | A mobile network, on a laptop with a SIM | Its name and bars | A | A laptop with a SIM | Lead |
+| 59 | A film of numbers that change: Stopwatch, CPU, Now playing | The text beside them doesn't jump | A | Owner's PC | Lane 2 |
+
+## 7. Settings
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 60 | All ten pages. **LD** | No grey page in Light: in all 7 Light pictures of the design run it is #A6A5A3 (**KD-343**). Only General has a Light picture, so the other nine pages are new to everyone. Switches, wells and links easy to see (KD-232, 324, 332) | A | Owner's PC | Lead, lane 5 |
+| 61 | Transparency off in Windows, then on again. Then Energy saver | The dock follows Light or Dark each time (the design run went red here) | A | Owner's PC | Lead |
+| 62 | Text size 150% and 200% | Nothing cut in the dock, menus, toasts and Settings | A | Owner's PC | Lead |
+| 63 | "Start with Windows" off, restart, on, restart | It does what it says, and Windows' own Startup page agrees | A | Owner's PC | Lane 5 |
+| 64 | Send feedback, About | A mail opens with both versions in it | A | Owner's PC | Lane 5 |
+
+## 8. Update
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 65 | About, with a newer version out. **LD** | The window is easy to read. After the update everything is as before | C | Owner's PC | Lane 5 |
+| 66 | The same with a full disk, then with a file held open | It says how much room is missing, or which file. The old version still runs (KD-283, KD-284) | C | Owner's PC | Lane 5 |
+| 67 | An update that won't start | The old one comes back by itself. The taskbar was never gone | C, with a broken newer version | Owner's PC | Lane 5 |
+
+## 9. Uninstall
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 68 | Uninstall from Windows' Apps page, in a Scene | Your taskbar, wallpaper, Do not disturb and screen colour are back | A | Owner's PC | Lane 5 |
+| 69 | Install again without "Also remove my settings", then with it | First time everything is there, second time it's new | A | Owner's PC | Lane 5 |
+| 70 | Uninstall with a license, then use the key on another PC | The place is free | B | Owner's PC and one more | Lead |
+
+## 10. The site
+
+| No. | Open | Must be seen | Build | Place | Mends it |
+| --- | --- | --- | --- | --- | --- |
+| 71 | The home page on an iPhone and an Android phone, in Firefox and at 2560x1440 | Nothing cut. Edit, the chips and the form work with a finger | Live site | Two real phones, the owner's PC | Site Builder |
+| 72 | The page after launch: download, buy, the mail, the refund page | Each step leads to the next one | Launch settings | Owner's PC, by the owner | Site Builder |
+
+## Lines the owner's PC can't close
+
+2, 5 (needs a second account), 6, 11 and 51 (a laptop), 52 (AMD and Intel), 54, 58, 70, 71. Each needs a place, or a decision to say on the site that it isn't known.
+
+A real year of use, and what happens on the days a year apart, can't be seen before launch at all.

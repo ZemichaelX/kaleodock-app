@@ -196,3 +196,41 @@ Popups and the license window over a black blur. Read in the code, and measured 
 A bar of 40 percent gives no verdict in the Control Center or a tooltip. Previews can mislead it: a dark terminal, #0C0C0C, is within 4 of Dark guard over black, and the pictures fill about 43% of the card.
 
 **Not judged:** whether a new glass brings a real blur. The Windows 11 runners draw it black, so only a PC with a graphics card can show it.
+
+---
+
+## EVERY WINDOW IN THE PICTURES, 25 DECEMBER
+
+**Broken in the pictures. Does a real PC do this too?** The license window (black, KD-343), Settings in Light (grey, KD-343), Alt+Tab (empty pictures, and pale text on grey), menus and previews (sharp text behind their own text), Do not disturb (grey, "Waiting for Windows").
+
+478 pictures looked at by eye: 402 of the design run [51778400579](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51778400579) and 76 of the full run [51793807572](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51793807572). Light and Dark, 100 and 125%, text up to 200%.
+
+| Number | Level | What | On a real PC? | Mends it |
+| --- | --- | --- | --- | --- |
+| KD-344 | S2 | Alt+Tab in Dark over a light window can't be read | Yes, by the code | Lead |
+| KD-345 | S2 | Alt+Tab shows no pictures of the windows | Yes, by the code | Lead |
+| KD-346 | S2 | With a clear overlay already on screen, the dock and the Island stay over a full-screen window | Likely. List, line 41 | Lane 4 |
+| KD-347 | S4 | License window: a white Windows scroll bar | Yes, by the code | Lead |
+| KD-348 | S3, open | Menus, previews and names: what is behind shows sharp through them | Not known. List, line 22 | Lead |
+| KD-349 | S4, open | Control Center: "Do not disturb, Waiting for Windows" in every picture | Probably not. List, line 27 | Lead |
+
+**KD-344.** Pictures `100-dark-switcher-a, b, c` and the same at 125%, 6 of 6. Titles #F4F1EA on #CFCFD0: 1.4 to 1. The help line and "Backspace to edit" are fainter still. The rule is 4.5. `switcher.rs` takes Windows' Light or Dark and always sends `guard: 0`. It is the only popup that never looks at what is behind it. A working blur over a white window stays white, so it won't help. By calculation Light over a dark window is as bad. Alt+Tab is off until someone turns it on.
+
+**KD-345.** Pictures `switcher-a` and `-b`, Light and Dark, 8 of 8: a plain box where each window should be. Expected: `Switcher.css` calls it "Where the window's live picture is drawn", as in Figma 689:64838. Nothing draws it: the only code that asks Windows for window pictures is the dock's previews and Peek. The previews show real pictures in the same run. No check looks inside the boxes.
+
+**KD-346.** Full screen job, 1 of 1 for this case, 3 lines red. A clear, click-through overlay covers the screen first, as NVIDIA, Discord or a recorder keep one. Then a borderless window fills the screen. At a dock tile Windows finds Kaleo Dock, and the Island still showed 3.3 s later. Without the overlay all four edges are right. The first half of KD-333's case is right too: with only the overlay there, the dock and the Island stay for 10 s. The dock's log says nothing of a full-screen app. **Guess:** Windows gives no second notice while the overlay counts as full screen, so the dock never looks. Source: "A fullscreen game gets the whole screen" (home, FAQ).
+
+**KD-347.** `text-200-small-screen-license`. `license.css` has no rule for the bar. Settings had the same and has its own bar since KD-332.
+
+**Two known ones seen again:** after glass is turned off and on, or Energy saver goes off, the dock stays Dark in a Light Windows. Those two reds are with the Lead already.
+
+**Looked wrong, is right:** Clock and Search open Light over a white window in Dark. Widgets stand over desktop icons because the test puts them there. Installer pages, previews, tray, hidden icons and all widget cards: nothing cut or crowded.
+
+**Never in a picture, so never seen by me:** nine Settings pages in Light and seven in Dark, the update window, the bell's list, the Island opened, the thank-you after a key. All are in the list.
+
+## FULL RUN 51793807572, UP TO 14:50 UTC
+
+- **KD-329 PASSED on Windows.** "A saved wallpaper that left the library: nothing changes by itself." 26 of 26 wallpaper cases passed.
+- **Full screen: 3 red,** all KD-346.
+- **NOT JUDGED, now in the list:** a second screen (43), a tray icon's new picture, a white icon, an app that dies (35), Esc with a menu of the taskbar open (34), a real lock (11), a real update (65).
+- **Still going:** Design shots, Scenes, Do not disturb, Island pointer, behaviour matrix, Glitch watcher, Performance, First start, the memory jobs.
