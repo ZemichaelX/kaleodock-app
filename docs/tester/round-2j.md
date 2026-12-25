@@ -407,3 +407,13 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 **[#400](https://github.com/ZemichaelX/kaleodock-app/pull/400) (0bd6b69e, lane 5), read:** the license card's check sets its own scale and tone, which mends the red "440 wide" in #390's design run, and a look at the blur that is dropped is logged with its reason. As asked, no change to what the app does. It merges with the second wave (b9e338bf) without a conflict and isn't in it. In that wave the "440 wide" case can be red once more for that reason alone.
 
 **The second wave has a new run: [51821602055](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51821602055) at 7a367518.** The Lead landed #400 on top and cancelled 51820677478 before any job had started. Between b9e338bf and 7a367518 only #400's two files differ, so what I tested for the wave still holds, and "440 wide" should be gone.
+
+## #390 AND KD-370, 25 DECEMBER, 20:50
+
+**The four calendar reds in #390's design run come from one refusal.** The check reads its calendar from GitHub's file server, which answered 503 at 16:51:43.846. The link was never kept, so the three looks after it had no calendar either. Neither #390 nor the test machine is to blame.
+
+**KD-370, S4: a calendar's server is down, and the widget blames the link.** Found by lane 3, confirmed in that log. At a 503, Next event says "That link did not load. Check that it ends in .ics and is the secret address", though the link may be fine. Mend: [#401](https://github.com/ZemichaelX/kaleodock-app/pull/401) (a58016c2). Read: at 429 and 5xx it now says the server has a problem and to try again in a few minutes; 4xx and a redirect still point to the link. 2,418 widget tests are green here, and the app compiles for Windows with its tests. Not run on Windows, so not passed.
+
+**[#390](https://github.com/ZemichaelX/kaleodock-app/pull/390) at 8897750d.** Lane 3 found two faults by looking at its pictures: a white window had no edge on the light card, and a card under a resting pointer lit up beside the chosen one. Both mends read, 10 switcher tests green. To be judged by the pictures of run [51820434339](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51820434339), the first with 18 windows, still queued. How the blur looks behind the switcher is NOT JUDGED: line 28.
+
+**It no longer merges with the second wave (7a367518).** One conflict, in `popup_blur.rs` against #399. "switcher" has to go into both lists there, BLURRED and the new IN_WINDOW. Lane 3 knows.
