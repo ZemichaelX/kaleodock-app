@@ -3760,6 +3760,11 @@ export type LinkAnswer = "connected" |
 "notLoaded" | 
 /**  Its server wasn't reached, so nobody can say whether the link is good. */
 "notReached" | 
+/**
+ *  Its server answered that it can't right now: nothing said against the
+ *  link.
+ */
+"busy" | 
 /**  The calendar read fine, but its link couldn't be kept. */
 "notSaved" | 
 /**
