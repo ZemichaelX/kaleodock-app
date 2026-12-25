@@ -333,6 +333,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Install, start, quit, End task, uninstall
         shell: pwsh
         run: |
@@ -362,6 +365,10 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/time-zone.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - name: Logs
         if: always()
         shell: pwsh
@@ -394,6 +401,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Run the safety tests
         shell: pwsh
         run: |
@@ -402,6 +412,10 @@ jobs:
         env:
           # Reads TranslucentTB's latest release without the API's anonymous limit.
           GH_TOKEN: ${{ github.token }}
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -743,6 +757,9 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Open, click, preview, pin and close apps
         shell: pwsh
         run: |
@@ -784,6 +801,10 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/dock-menu.ps1 -Installer $installer
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -814,7 +835,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Run the scenarios in docs/dock-behaviour.md
@@ -822,7 +843,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -851,7 +872,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Windows over the dock, off it, maximised and minimised
@@ -859,7 +880,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/in-the-way.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -895,7 +916,7 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: The tile holds the taskbar up and lets it go
@@ -903,7 +924,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/windows-tray.ps1 -Installer $installer -BenchDir (Resolve-Path bench-build)
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -991,7 +1012,7 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Drag magnify 200 times
@@ -999,7 +1020,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/matrix.ps1 -Installer $installer -Only drag-magnify -Runs 200
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -1094,7 +1115,7 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         if: steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
@@ -1113,7 +1134,7 @@ jobs:
         with:
           name: memory-soak-${{ strategy.job-index }}
           path: ${{ runner.temp }}/memory-soak/
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always() && steps.scope.outputs.run == 'true'
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
@@ -1147,11 +1168,18 @@ jobs:
         with:
           name: kaleo-dock-bench
           path: bench-build
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Shoot every dock part
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/design.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/design" -BenchDir (Resolve-Path bench-build)
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1445,11 +1473,18 @@ jobs:
           $newer = (Get-ChildItem "$env:RUNNER_TEMP/update-build/newer/*-setup.exe").FullName
           pnpm tauri signer sign -f "$env:RUNNER_TEMP/update-build/ci.key" -p ci $newer | Out-Null
           if ($LASTEXITCODE -ne 0) { throw 'not signed' }
+      - name: Crash dumps for the dock and its watchdog (CI only)
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Update, and go back from one that doesn't start
         shell: pwsh
         run: |
           $built = "$env:RUNNER_TEMP/update-build"
           ./scripts/ci/update-path.ps1 -Older (Get-ChildItem "$built/older/*-setup.exe").FullName -Newer (Get-ChildItem "$built/newer/*-setup.exe").FullName -Key "$built/ci.key" -KeyPassword ci -OutDir "$env:RUNNER_TEMP/update-path"
+      - name: Did the dock or its watchdog end with an exception
+        if: always()
+        shell: pwsh
+        run: ./scripts/ci/crash-report.ps1 -Report
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1734,7 +1769,7 @@ jobs:
           path: baseline
           run-id: 49280494514
           github-token: ${{ github.token }}
-      - name: Crash dumps for the dock (CI only)
+      - name: Crash dumps for the dock and its watchdog (CI only)
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Arm
       - name: Measure
@@ -1765,7 +1800,7 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/waiting-memory.ps1 -Installer $installer
-      - name: Did the dock end with an exception
+      - name: Did the dock or its watchdog end with an exception
         if: always()
         shell: pwsh
         run: ./scripts/ci/crash-report.ps1 -Report
