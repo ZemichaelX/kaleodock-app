@@ -1790,7 +1790,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        way: [limited-online, standard-online, standard-offline-first, elevated-online, standard-kaleo]
+        way: [limited-online, limited-offline-first, admin-online, admin-kaleo]
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:

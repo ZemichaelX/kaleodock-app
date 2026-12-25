@@ -112,6 +112,8 @@ public static class Pages {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int length, out int needed);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, int disable, IntPtr sidsToDisable, int delete, IntPtr privilegesToDelete, int restrict, IntPtr sidsToRestrict, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref IntPtr info, int length);
+    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TOKEN_MANDATORY_LABEL info, int length);
+    [StructLayout(LayoutKind.Sequential)] struct TOKEN_MANDATORY_LABEL { public IntPtr Sid; public int Attributes; }
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
@@ -147,6 +149,14 @@ public static class Pages {
                 string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
                 if (!ConvertStringSidToSidW(sid, out user)) throw new System.ComponentModel.Win32Exception();
                 if (!SetTokenInformation(limited, 4, ref user, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenOwner
+                // Medium integrity, as every program has that nobody said Yes
+                // to. The runner's own is high, and there Windows leaves out
+                // what is registered for the account alone: Microsoft's
+                // installer of WebView2 took its own work back (run 51765361320).
+                var level = new TOKEN_MANDATORY_LABEL();
+                if (!ConvertStringSidToSidW("S-1-16-8192", out level.Sid)) throw new System.ComponentModel.Win32Exception();
+                level.Attributes = 0x20; // SE_GROUP_INTEGRITY
+                if (!SetTokenInformation(limited, 25, ref level, Marshal.SizeOf(level))) throw new System.ComponentModel.Win32Exception(); // TokenIntegrityLevel
                 if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;" + sid + ")", 1, out descriptor, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
                 if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted)) throw new System.ComponentModel.Win32Exception();
                 if (!SetTokenInformation(limited, 6, ref dacl, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenDefaultDacl

@@ -9,9 +9,14 @@
 #   standard-offline-first  the same, but its first try has no line
 #   elevated-online         with administrator rights
 #   standard-kaleo          our installer, silent, in a real standard account
+#   limited-offline-first   the check's token, first without a line
+#   admin-online            a real administrator's account that nobody said
+#                           Yes in: Windows' account control gives its
+#                           ordinary programs the lesser token
+#   admin-kaleo             our installer there, silent, first without a line
 param(
     [Parameter(Mandatory)] [string]$Installer,
-    [Parameter(Mandatory)] [ValidateSet('limited-online', 'standard-online', 'standard-offline-first', 'elevated-online', 'standard-kaleo')] [string]$Way
+    [Parameter(Mandatory)] [ValidateSet('limited-online', 'standard-online', 'standard-offline-first', 'elevated-online', 'standard-kaleo', 'limited-offline-first', 'admin-online', 'admin-kaleo')] [string]$Way
 )
 . $PSScriptRoot/Kaleo.ps1
 . $PSScriptRoot/Win32.ps1
@@ -39,18 +44,19 @@ Remove-WebView2
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $profileFolder = $env:USERPROFILE
 $credential = $null
-if ($Way -like 'standard-*') {
+if ($Way -like 'standard-*' -or $Way -like 'admin-*') {
     $name = 'kaleostandard'
     $secret = ConvertTo-SecureString "Kd!$([guid]::NewGuid().ToString('N').Substring(0, 20))" -AsPlainText -Force
     New-LocalUser -Name $name -Password $secret -AccountNeverExpires -PasswordNeverExpires | Out-Null
     Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue
+    if ($Way -like 'admin-*') { Add-LocalGroupMember -SID 'S-1-5-32-544' -Member $name }
     $credential = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$name", $secret)
     $sid = (Get-LocalUser $name).SID.Value
     # Its registry stays loaded as long as something of it runs.
     $stay = Start-Process "$env:SystemRoot\System32\PING.EXE" -ArgumentList '-n 3000 127.0.0.1' -Credential $credential -LoadUserProfile -WorkingDirectory $shared -WindowStyle Hidden -PassThru
     Wait-Until -TimeoutMs 60000 -What 'its registry' -Condition { Test-Path "Registry::HKEY_USERS\$sid\Software" } | Out-Null
     $profileFolder = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
-    Write-Host "A standard account of its own, administrator: $([bool](Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }))"
+    Write-Host "An account of its own, administrator: $([bool](Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction SilentlyContinue | Where-Object { $_.SID.Value -eq $sid }))"
 }
 
 # Every program that Microsoft's updater knows of, for the PC and the account.
@@ -75,7 +81,8 @@ function Invoke-Way([string]$What, [string]$Program, [string]$Arguments) {
     if ($credential) {
         $lines += "set `"USERPROFILE=$profileFolder`"", "set `"LOCALAPPDATA=$profileFolder\AppData\Local`"", "set `"APPDATA=$profileFolder\AppData\Roaming`"", "set `"TEMP=$profileFolder\AppData\Local\Temp`"", "set `"TMP=$profileFolder\AppData\Local\Temp`"", "set `"USERNAME=$name`""
     }
-    $lines += "`"$Program`" $Arguments", "> `"$ended`" echo %errorlevel%"
+    $rights = Join-Path $shared 'rights.txt'
+    $lines += "whoami /groups | findstr /C:`"Mandatory Label`" /C:`"S-1-5-32-544`" > `"$rights`"", "`"$Program`" $Arguments", "> `"$ended`" echo %errorlevel%"
     Set-Content $cmd -Value $lines -Encoding ascii
     $clock = [Diagnostics.Stopwatch]::StartNew()
     if ($credential) { $null = Start-Process $cmd -Credential $credential -LoadUserProfile -WorkingDirectory $shared -WindowStyle Hidden -PassThru }
@@ -87,6 +94,7 @@ function Invoke-Way([string]$What, [string]$Program, [string]$Arguments) {
         Start-Sleep -Milliseconds 50
     }
     Write-Host ('  {0,6:N1} s it ended with {1}' -f $clock.Elapsed.TotalSeconds, (Get-Content $ended -Raw -ErrorAction SilentlyContinue))
+    Get-Content $rights -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "  its rights: $($_ -replace '\s+', ' ')" }
     $until = $clock.Elapsed.TotalSeconds + 20
     while ($clock.Elapsed.TotalSeconds -lt $until) { Show-Change $clock; Start-Sleep -Milliseconds 50 }
     $pv = (Get-Item "Registry::HKEY_USERS\$sid\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue)?.GetValue('pv')
@@ -97,12 +105,17 @@ function Invoke-Way([string]$What, [string]$Program, [string]$Arguments) {
     }
 }
 try {
-    if ($Way -eq 'standard-offline-first') {
+    if ($Way -like '*-offline-first') {
         Set-Online $false
         Invoke-Way 'offline' $small '/silent /install'
         Set-Online $true
     }
-    if ($Way -eq 'standard-kaleo') {
+    if ($Way -eq 'admin-kaleo') {
+        Set-Online $false
+        Invoke-Way 'our installer, offline' (Join-Path $shared 'setup.exe') '/S'
+        Set-Online $true
+    }
+    if ($Way -like '*-kaleo') {
         Invoke-Way 'our installer, online' (Join-Path $shared 'setup.exe') '/S'
         Write-Host "  Kaleo Dock is installed: $(Test-Path "$profileFolder\AppData\Local\Kaleo Dock\kaleo-dock.exe")"
     } else {
