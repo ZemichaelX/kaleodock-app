@@ -1,5 +1,6 @@
 //! Windows side of the watchdog.
 
+use std::cell::Cell;
 use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::process::{ExitCode, Stdio};
@@ -107,8 +108,14 @@ fn quiet_call(call: QuietCall) -> ExitCode {
     let dropped = matches!(call, QuietCall::Set(..)) && !app_is_running();
     let shell = shell_quiet(call);
     let garbled = Garbled(shell);
+    let mangled = Mangled {
+        shell,
+        puts: Cell::new(0),
+    };
     let hours: &dyn QuietHours = if ci_word("KALEO_CI_QUIET_STALL", "garbled") {
         &garbled
+    } else if ci_word("KALEO_CI_QUIET_STALL", "mangled") {
+        &mangled
     } else {
         &shell
     };
@@ -193,7 +200,8 @@ pub(crate) fn ci_stall(variable: &str) {
 
 /// The same file's other words (scripts/ci/quiet.ps1): while it holds
 /// "away", Windows can't be reached at all, as after a slow sign-in; while
-/// it holds "garbled", it says garbage for the profile ([`Garbled`]).
+/// it holds "garbled", it says garbage for the profile ([`Garbled`]), and
+/// while it holds "mangled", it saved garbage too ([`Mangled`]).
 fn ci_word(variable: &str, word: &str) -> bool {
     std::env::var_os(variable)
         .and_then(|path| std::fs::read_to_string(path).ok())
@@ -218,6 +226,44 @@ impl QuietHours for Garbled {
 
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
         self.0.set_profile(profile)
+    }
+
+    fn note(&self, line: &str) {
+        self.0.note(line);
+    }
+}
+
+/// Windows as CI job 160232837013 found it (KD-380): it has only garbage,
+/// saved too, it makes garbage of the first name it is sent, and takes the
+/// second as it is.
+struct Mangled {
+    shell: ShellQuietHours,
+    puts: Cell<u32>,
+}
+
+impl QuietHours for Mangled {
+    fn profile(&self) -> Result<String, QuietError> {
+        if self.puts.get() > 1 {
+            return self.shell.profile();
+        }
+        ask_or_saved(
+            || Ok("stray".encode_utf16().collect()),
+            || Err("staged garbage".to_owned()),
+            || std::thread::sleep(self.shell.wait),
+            log_quiet,
+        )
+    }
+
+    fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+        self.puts.set(self.puts.get() + 1);
+        if self.puts.get() > 1 {
+            return self.shell.set_profile(profile);
+        }
+        Ok(())
+    }
+
+    fn note(&self, line: &str) {
+        self.shell.note(line);
     }
 }
 
