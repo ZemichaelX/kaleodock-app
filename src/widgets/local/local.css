@@ -1255,6 +1255,14 @@ input.kl-amount[class*="kd-w-display"] {
   text-overflow: ellipsis;
 }
 
+/* Trimmed to their capitals, and cut there: room for the accent of an É
+   and the tails of g and p, without moving what is beside them. */
+.kl-place[class*="kd-w-display"],
+.kl-sticky > .kl-sticky-big {
+  margin-block: -0.28em -0.24em;
+  padding-block: 0.28em 0.24em;
+}
+
 /* Notes and lists */
 .kl-ink {
   color: var(--kd-ink-primary);

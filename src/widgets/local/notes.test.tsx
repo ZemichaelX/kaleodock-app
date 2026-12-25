@@ -204,6 +204,12 @@ describe("sticky notes", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "New sticky note" }).disabled).toBe(true);
   });
 
+  it("are big when short, over two lines too", () => {
+    // Looked at by scripts/readable.mjs as well: the tails of the last line.
+    const { container } = render(<StickyWidget id={1} size="S" calendar={calendar} takeKeyboard={none} notes={[{ id: 1, text: "Épinards, renew the passport", due: "2028-01-01" }]} />);
+    expect(container.querySelector(".kl-sticky-big")?.textContent).toBe("Épinards, renew the passport");
+  });
+
   it("are written, changed and thrown away", () => {
     render(<StickyWidget id={1} size="S" calendar={calendar} takeKeyboard={none} />);
     fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
