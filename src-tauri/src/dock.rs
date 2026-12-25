@@ -378,6 +378,10 @@ thread_local! {
     /// not in it: a look that comes back while the controller is busy has
     /// to be freed all the same (KD-353).
     static LOOK_OUT: Cell<LookOut> = const { Cell::new(LookOut::No) };
+    /// Why the dock asked whether an app has the screen, where the answer
+    /// came back while the controller was busy and was lost: the dock
+    /// asks once more, for the same reason ([`fullscreen_ask_back`]).
+    static ASK_LOST: Cell<Option<&'static str>> = const { Cell::new(None) };
 }
 
 /// Whether an app has `monitor` now, by Windows' word or the dock's own
@@ -411,6 +415,33 @@ fn fullscreen_look_back(seen: Fullscreen) {
             "dock: a look for a full-screen app came back while the dock was busy; it looks again"
         );
         shell_window::tell(ShellEvent::FullscreenLookAgain);
+    }
+}
+
+/// The answer to an ask whether an app has the screen came back with
+/// `seen`. UI thread.
+///
+/// Where the controller cannot take it (it is busy), the answer is lost
+/// and the dock is told to ask once more, which reaches it as soon as it
+/// is free. An ask at a start that went missing left a dock that started
+/// under a clear overlay without its guard (KD-346), and one that started
+/// over a game on top of it.
+fn fullscreen_ask_back(why: &'static str, seen: Fullscreen) {
+    let handed = DOCK.with(|cell| {
+        cell.try_borrow_mut().is_ok_and(|mut dock| {
+            if let Some(dock) = dock.as_mut() {
+                dock.fullscreen_answered(why, seen);
+            }
+            true
+        })
+    });
+    if !handed {
+        warn!(
+            why,
+            "dock: the answer whether an app has the whole screen came back while the dock was busy; it asks again"
+        );
+        ASK_LOST.set(Some(why));
+        shell_window::tell(ShellEvent::FullscreenAsk);
     }
 }
 
@@ -1111,7 +1142,7 @@ impl DockController {
     /// which at a start or a change of screens can be busy for seconds, and
     /// on the UI thread that held the dock's first frame (run 51752052594,
     /// 1513 ms waiting for Windows' answer). The answer comes back to
-    /// [`Self::fullscreen_answered`].
+    /// [`Self::fullscreen_answered`], by way of [`fullscreen_ask_back`].
     fn fullscreen_ask(&self, why: &'static str) {
         let monitor = self.fullscreen_monitor();
         let app = self.app.clone();
@@ -1119,13 +1150,20 @@ impl DockController {
             .name("fullscreen-ask".to_owned())
             .spawn(move || {
                 let seen = fullscreen_seen_on(monitor);
-                let _ = app.run_on_main_thread(move || {
-                    with_dock(|dock| dock.fullscreen_answered(why, seen));
-                });
+                let _ = app.run_on_main_thread(move || fullscreen_ask_back(why, seen));
             });
         if let Err(err) = asked {
             warn!(%err, why, "dock: no thread to ask whether an app has the whole screen");
         }
+    }
+
+    /// Asks again on the window tracker's word of an overlay, or for an
+    /// ask whose answer was lost, with that ask's own reason.
+    fn fullscreen_ask_again(&self) {
+        let why = ASK_LOST
+            .take()
+            .unwrap_or("a clear window came over a screen");
+        self.fullscreen_ask(why);
     }
 
     /// Windows' word and the dock's own look, asked for by
@@ -1275,7 +1313,7 @@ impl DockController {
                 self.fullscreen_looks_out = self.fullscreen_looks_out.saturating_sub(1);
                 self.fullscreen_look();
             }
-            ShellEvent::FullscreenAsk => self.fullscreen_ask("a clear window came over a screen"),
+            ShellEvent::FullscreenAsk => self.fullscreen_ask_again(),
             ShellEvent::FullscreenLookAgain => self.fullscreen_look(),
             ShellEvent::FullscreenStirred => {
                 kaleo_core::win::apps::fullscreen_looked();
