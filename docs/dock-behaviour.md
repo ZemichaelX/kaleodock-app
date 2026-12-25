@@ -583,11 +583,10 @@ forward yet; they come after launch (KD-290).
   is over it and hides again 800 ms after the file has left, unless
   previews the drag opened hold it. The rule is there (`drag_hold.rs`
   tells the dock's hide rule of a drag as the page tells it of the
-  pointer, KD-285), but **it does not work on Windows yet**: at the
-  outermost pixels of the screen a drag is handed the desktop, not the
-  hidden dock's 2 px strip, although the strip is under the file on every
-  edge (run 51684211434). Why Windows passes the strip by for a drag is
-  open.
+  pointer, KD-285), but **it has not been seen to work on Windows**: it
+  needs the dock's window to be told of the drag, which is the open fault
+  below, and the check for it held the file in the screen's corner, not
+  at the dock's edge, until that was found (run 51692858724).
 - No icon grows, lights up or shows its name while a file is dragged over
   it: the page hears no pointer while another program drags, and nothing
   is drawn for the rest either.
@@ -615,6 +614,16 @@ forward yet; they come after launch (KD-290).
   name is ever logged. The widgets' window (Pinned files, the shelf on the
   desktop) still relies on the library's and gets the same once the dock's
   is proven.
+- **Open: it does not work on Windows yet.** Windows lets Kaleo's target
+  on (`WRY_WEBVIEW` and `Chrome_WidgetWin_0`, both answer "ours"), and a
+  file over an icon is still answered None, for both kinds of file (run
+  51692858724). The two windows the pointer is actually over belong to the
+  browser's process and carry no target; a target on the first window of
+  Kaleo's own process above them is not given the drag, whether it is the
+  library's or Kaleo's. So until this is solved neither a rest on an icon
+  nor a drop on the File shelf's tile in the dock works on Windows. A
+  dropped file does leave the dock alone: its page neither loads anything
+  nor shows the file.
 
 ## Tooltip
 

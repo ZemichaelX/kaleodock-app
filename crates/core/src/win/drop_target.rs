@@ -343,6 +343,13 @@ mod target {
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
             let paths = data.as_ref().map(super::paths_of).unwrap_or_default();
+            // That Windows asked at all, and how many files there were:
+            // never which. Without it a drag nobody was told of can't be
+            // told from one that never came.
+            tracing::debug!(
+                files = paths.len(),
+                "drop target: a drag came over one of the surface's windows"
+            );
             self.paths.borrow_mut().clone_from(&paths);
             if !paths.is_empty() {
                 let (x, y) = super::place(self.top, at);
