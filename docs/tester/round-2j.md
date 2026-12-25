@@ -734,8 +734,10 @@ Read and tested here, it holds. Not run on Windows, so KD-358 stays open.
 
 ## THE LAST OLD MEMORY RUN (160133230067): RED
 
-Left alone for 330 minutes, with the page process restarted eight times. No crash, 92.3 MB at most (limit 150). After a restart the page should settle within 3 MB of its first 84.4 MB. Four of eight didn't: 90.9, 92.0, 90.9 and 88.6 MB. It goes up and down and doesn't climb. The run had three page processes, the app ships with one, so it doesn't settle KD-382. Tonight's full run does. If it's red there too, it's a fault of the app or the limit is wrong.
+Left alone for 330 minutes, with the page process restarted eight times. No crash, 92.3 MB at most (limit 150). After a restart the page should settle within 3 MB of its first 84.4 MB. Four of eight didn't: 90.9, 92.0, 90.9 and 88.6 MB. It goes up and down and doesn't climb. Second reason for the red, seen by the orchestrator and missed here at first: private bytes grew by 10.3 MB from minute 15 to 330, where 10 are allowed, and levelled off in the last 110 minutes. The run had three page processes, the app ships with one, so it doesn't settle KD-382. Tonight's full run does. If it's red there too, it's a fault of the app or the limit is wrong.
 
 **KD-385, S4, lane 2: memory jobs that measured nothing ended green.** Found by lane 2: the long recycle jobs of 24 and 25 December before today ran for seconds, because memory wasn't asked for, and still showed success. By lane 2's count the restart has passed one of its four real long runs. Such a job has to be red or skipped. From now on no green memory job counts here without its running time.
 
 **The full run 51843048295 has started.** At 00:05 the Windows build was running.
+
+**Decided by the orchestrator (26 December, 00:08):** that red is read and accepted, since the app doesn't ship with three page processes. KD-382 is judged by the full run's own recycle runs. #414 (233866e7) and #413 (f5dbdfa9) are passed by the code here and get a branch of their own on 33dcbd6a and one run of the Design shots, about 02:30, when the full run's short jobs are through. If KD-358 is green at 100, 125 and 150%, both land in the morning together with the mends for the full run's reds. No other new runs tonight.
