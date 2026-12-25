@@ -218,7 +218,16 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
     };
     let same = BEHIND.with_borrow(|was| was.as_ref().is_some_and(|was| was.seq == seq));
     // It closed or moved meanwhile: what was read may not have been it.
-    if !same || popup::card(hwnd) != Some(card) || crate::solid::is_solid() {
+    let moved = popup::card(hwnd) != Some(card);
+    let solid = crate::solid::is_solid();
+    if !same || moved || solid {
+        debug!(
+            what,
+            same,
+            moved,
+            solid,
+            "popups: what its blur is wasn't settled, the next one is looked at"
+        );
         return;
     }
     match verdict {

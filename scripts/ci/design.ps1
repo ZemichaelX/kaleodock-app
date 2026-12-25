@@ -3302,6 +3302,8 @@ function Test-LicenseFound {
     $cover = $null
 
     $script:prefix = '100-license-found-trial-over'
+    $script:licenseScale = 1
+    $script:licenseTone = 'light'
     $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 8 * 86400000
     Set-Content -Path $licenseFile -Value "{`"trialStartedMs`": $started}"
     $at = Get-LogLength
