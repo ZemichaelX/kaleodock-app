@@ -101,7 +101,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 42 | A game with a launcher, and one that takes a minute to fill the screen | The dock goes when the game fills the screen, not before | A | Owner's PC | Lane 4 |
 | 43 | A film in full screen on the second screen, then on the main one | The dock leaves only the screen the film is on (KD-211, KD-274) | A | Owner's PC, second screen | Lane 4 |
 | 44 | Close the first game | One toast about the Game Scene, after the game and not over it. "Go back" and "Not for games" work (KD-292) | A | Owner's PC | Lane 5 |
-| 45 | Do not disturb: turn it on in Windows, go into Stream and out, quit in Stream | Yours stays on. The one Kaleo turned on goes off again | A | Owner's PC | Lane 5 |
+| 45 | Do not disturb: turn it on in Windows, go into Stream and out, quit in Stream. Then press 30 min in the Do not disturb widget and end Kaleo Dock in Task Manager, three times | Yours stays on. The one Kaleo turned on goes off again, each time (**KD-380**: once on the test machine it stayed stuck) | A | Owner's PC | Lane 5 |
 | 46 | Warm screen, in Night and by hand, then Quit | The screen gets warmer and goes back. A game's colours stay | A | Owner's PC | Lead |
 | 47 | Start music, then a call in Teams, Zoom or Discord | The music stops and comes back | A | Owner's PC | Lane 4 |
 | 48 | Wallpapers: get one, use your own folder, quit in a Scene | It loads and fits both screens. Your own is back after Quit | B | Owner's PC | Lane 3 |

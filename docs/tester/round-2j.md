@@ -606,3 +606,22 @@ Put together here in that order: the third wave be772329 (it holds the second, 7
 - Not run on Windows, that is what the night is for.
 
 KD-379 waits until after launch, see [after-launch-list.md](after-launch-list.md).
+
+## THE SECOND WAVE'S DO NOT DISTURB, 25 DECEMBER, 23:00
+
+Job 160232837013: 21 passed, 1 failed, 0 not judged. With it the second wave has ended.
+
+**KD-380, S3. After the dock is killed, Do not disturb can stay stuck, and Kaleo can't put it back.**
+
+- **Steps:** press 30 min in the widget, end the dock's task. The watchdog should put Do not disturb back to off.
+- **Expected:** off again. The project's rule: "changes Kaleo makes on its own are put back".
+- **Actual:** 13 s after the first try, a second one failed too, and Kaleo's note of what it owes was still there. Windows and what it saved both gave five stray characters (`a92d a7fa 8df6 e442 0005`) in place of a name.
+- **What the log and the code show:** Windows saved the stray characters in the same second as the watchdog's put-back (18:57:39). The code sends only a real name and keeps it alive for the call, so the fault looks like Windows' own. What Kaleo does wrong: it stops there. It knows the right name and doesn't send it again. By the code the next start stops at the same place, until the user switches it in Windows.
+- **How often:** 1 of 22 cases in this run. The code names one earlier run with the same stray answers (51529172648). Not known: how it is on a real PC, and whether Windows holds notifications back while it is stuck.
+- **Place:** line 45 of the real PC list. Mend: lane 5, when the orchestrator says so.
+
+## THE LANDING WITH THE FOUR MISSED PULL REQUESTS
+
+#392 6fda271a, #395 45159482, #389 36d60aaf and #384 7c101d52 merge onto the third wave with #405 to #409, no conflict: tree 1252d776. It compiles for Windows, 1235 core tests, 4070 page tests and the type check pass. #392 has no open point; KD-352 stays not passed until line 58.
+
+**Also in no wave:** the last commit of [#385](https://github.com/ZemichaelX/kaleodock-app/pull/385), d32a1959. It makes the panels' check red when a case judged nothing. One line, no conflict (tree 56739d9f), and in the second wave that check had 0 not judged. #400's last commit isn't needed any more, #407 does the same.
