@@ -274,6 +274,11 @@ describe("Start search", () => {
     await mounted();
     await type("qwzx");
     expect(screen.getByText("No results for “qwzx”")).toBeTruthy();
+    // Read out by a screen reader, with the keyboard still in the box.
+    const said = screen.getByRole("status");
+    expect(said.textContent).toContain("No results for “qwzx”");
+    expect(said.textContent).toContain("Check the spelling");
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
     expect(screen.queryAllByRole("option")).toHaveLength(0);
     expect(screen.getByRole("combobox").getAttribute("aria-expanded")).toBe(
       "false",
