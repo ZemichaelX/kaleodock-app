@@ -157,6 +157,43 @@ describe("the File shelf on the core", () => {
     vi.useRealTimers();
   });
 
+  it("says in one line how many of the oldest files came off to make room (KD-308)", async () => {
+    // Past a hundred the oldest links went without a word.
+    const line = "The 3 oldest files came off the shelf to make room.";
+    const { core } = shelfCore({ ...FULL, madeRoom: line });
+    const { unmount } = render(<ShelfWidget size="L" core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    unmount();
+    const medium = render(<ShelfWidget size="M" core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    medium.unmount();
+    // S has room for the count only: the line is its name and tooltip.
+    const small = render(<ShelfWidget size="S" core={core} />);
+    await settle();
+    expect(screen.getByRole("group", { name: `File shelf, 2 files. ${line}` }).getAttribute("title")).toBe(line);
+    small.unmount();
+    const flyout = render(<ShelfPanel core={core} />);
+    await settle();
+    expect(screen.getByRole("status").textContent).toBe(line);
+    flyout.unmount();
+    expect(line).not.toMatch(/[!\u2014]|seamless|unlock|elevate/i);
+    // Nothing went: no line, also where the core sends an empty one.
+    const none = shelfCore({ ...FULL, madeRoom: "" });
+    const quiet = render(<ShelfWidget size="L" core={none.core} />);
+    await settle();
+    expect(screen.queryByRole("status")).toBeNull();
+    quiet.unmount();
+    // One line at most: that nothing is kept is about every file, and
+    // comes first.
+    const both = shelfCore({ ...FULL, notKept: true, madeRoom: line });
+    render(<ShelfWidget size="L" core={both.core} />);
+    await settle();
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status").textContent).toBe("Files you add now won’t be kept after a restart.");
+  });
+
   it("says in one line when what is parked now can't be kept, and only then", async () => {
     // The tester's addition to KD-057.
     const line = "Files you add now won’t be kept after a restart.";

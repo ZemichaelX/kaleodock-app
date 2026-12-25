@@ -34,6 +34,20 @@ export interface ShelfView {
    * parked now is not kept after a restart, and the shelf says so.
    */
   notKept?: boolean;
+  /**
+   * "The 3 oldest files came off the shelf to make room.", when the last
+   * parking went past the 100 the shelf holds (KD-308); empty or missing
+   * otherwise. The core writes it.
+   */
+  madeRoom?: string;
+}
+
+/**
+ * The one line the shelf has to say, if any: that nothing is kept comes
+ * first, since it is about every file; then that it made room.
+ */
+export function shelfNote(view: Pick<ShelfView, "notKept" | "madeRoom">): string {
+  return view.notKept ? NOT_KEPT : (view.madeRoom ?? "");
 }
 
 /** The one line the shelf shows while what is parked can't be kept. */
