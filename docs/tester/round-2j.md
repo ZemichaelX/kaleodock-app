@@ -395,3 +395,13 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 - **KD-362:** lane 5 found that it is the window and not the page: "Widgets, then Settings" fails too, and it never changes the page. The log line that would prove the cause comes with this wave. Lane 5 would call it S2.
 - **KD-366** is lane 2's: the check's own backdrop moved with the work area (#398). Open until a run with #398 is clean and line 76 has shown no strip.
 - **The first wave's other reds, logs read:** recycle, lock (160187519995) is KD-361 again. Popup corners (160187520115) has 0 of 72 corners off, and only the upload of the pictures failed.
+
+## KD-369, S3: A FOREIGN WINDOW'S TEXT RUNS THROUGH THE LICENSE WINDOW
+
+**Does a real PC do this too? Not known: line 77.** Pointed out by lane 5. Seen by me in 4 pictures of #390's design run (job 160179408138), plainest in `100-dark-license-c-trial-over`: under "Your 7 days are up" the sentence of a Windows message box behind the card runs through "Your Windows taskbar is already back". The Dark ones are the worst; in Light it is fainter. `docs/architecture.md` ("What can be read decides") says popups lie on Windows' own blur; here there is none.
+
+- **The contrast check can't see it.** It measures ink against the ground, and by lane 5's reading the faintest text has 6.26:1. Two lines of text on top of each other are still hard to read.
+- **Why on the runner:** Windows shows the see-through card there without any blur.
+- **Why it could reach a buyer:** by the code the check of the blur only knows black. Glass with no blur at all counts as real (`judge` in `glass/blur.rs`), so nothing turns solid. And the license window's own blur isn't looked at. Which PCs have no blur with transparency effects on isn't known.
+
+**[#400](https://github.com/ZemichaelX/kaleodock-app/pull/400) (0bd6b69e, lane 5), read:** the license card's check sets its own scale and tone, which mends the red "440 wide" in #390's design run, and a look at the blur that is dropped is logged with its reason. As asked, no change to what the app does. It merges with the second wave (b9e338bf) without a conflict and isn't in it. In that wave the "440 wide" case can be red once more for that reason alone.
