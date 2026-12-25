@@ -18,7 +18,8 @@
 # Hidden icons flyout holding a test app's tray icon, at both scales over
 # both wallpapers; Start search (empty, typing, keyboard selection, several
 # windows, no results, a calculation) likewise; Kaleo's Alt+Tab switcher
-# (default, filtering, no match) likewise; more apps than fit at 150%; the
+# (default, filtering, no match) likewise, its texts over a white and a black
+# window and the live pictures in its boxes; more apps than fit at 150%; the
 # desktop widgets; and the dock on the top, left and right edges with what
 # opens from it, at both scales over both wallpapers, then moved round
 # every edge while it runs. And Windows' text size at 150% and 200%, at a
@@ -794,6 +795,36 @@ static class App {
     & $csc /nologo /target:winexe "/out:$(Join-Path $work "$name.exe")" /r:System.Windows.Forms.dll $source | Out-Host
 }
 
+# A window in one colour, for the pictures in Kaleo's Alt+Tab, minimised if
+# asked; its icon is all magenta.
+$swatchIcon = Join-Path $work 'Swatch.ico'
+$bitmap = New-Object Drawing.Bitmap 256, 256
+$graphics = [Drawing.Graphics]::FromImage($bitmap)
+$graphics.Clear([Drawing.Color]::FromArgb(255, 0, 255))
+$graphics.Dispose()
+$png = New-Object IO.MemoryStream
+$bitmap.Save($png, [Drawing.Imaging.ImageFormat]::Png)
+$bitmap.Dispose()
+# One picture of 256 x 256 (0 stands for it), a PNG, right after the header.
+$head = [byte[]](0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 32, 0) + [BitConverter]::GetBytes([int]$png.Length) + [BitConverter]::GetBytes(22)
+[IO.File]::WriteAllBytes($swatchIcon, [byte[]]($head + $png.ToArray()))
+$source = Join-Path $work 'Swatch.cs'
+Set-Content -Path $source -Value @'
+using System; using System.Drawing; using System.Reflection; using System.Windows.Forms;
+[assembly: AssemblyTitle("Swatch")]
+[assembly: AssemblyProduct("Swatch")]
+static class App {
+    [STAThread] static void Main(string[] args) {
+        Application.Run(new Form {
+            Text = args[0], BackColor = ColorTranslator.FromHtml(args[1]), Width = 640, Height = 400,
+            StartPosition = FormStartPosition.Manual, Left = 40, Top = 40,
+            WindowState = args.Length > 2 ? FormWindowState.Minimized : FormWindowState.Normal
+        });
+    }
+}
+'@
+& $csc /nologo /target:winexe "/out:$(Join-Path $work 'Swatch.exe')" "/win32icon:$swatchIcon" /r:System.Windows.Forms.dll /r:System.Drawing.dll $source | Out-Host
+
 # --- Popup tone ------------------------------------------------------------
 
 # WCAG contrast of two opaque colours.
@@ -817,6 +848,8 @@ $script:ink = @{ Light = $inks[0]; Dark = $inks[1] }
 # The faintest one a small text is drawn in: what reads in it reads in all.
 $faint = [regex]::Matches($tokens, '--kd-ink-tertiary:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
 $script:faintInk = @{ Light = $faint[0]; Dark = $faint[1] }
+$second = [regex]::Matches($tokens, '--kd-ink-secondary:\s*(#[0-9A-Fa-f]{6})') | Select-Object -First 2 | ForEach-Object { [Drawing.ColorTranslator]::FromHtml($_.Groups[1].Value) }
+$script:secondInk = @{ Light = $second[0]; Dark = $second[1] }
 
 # A card's faintest ink at 4.5:1 on its bare glass as it is on screen: in its
 # padding, left, right and at the top. Judged on every machine, also where it
@@ -3377,7 +3410,9 @@ function Test-Search {
 # Kaleo's Alt+Tab switcher (Figma 689:64838), turned on in settings.json,
 # at 100% and 125% over both wallpapers: Default (Alt held after Tab, over
 # three Notepads), Filtering ("note" typed) and No match ("qwzx"). Each is
-# closed with Esc before Alt is let go, so nothing switches.
+# closed with Esc before Alt is let go, so nothing switches. Then over a
+# window all white and one all black (KD-344: in Dark over a light window its
+# titles were at 1.4:1), and what its boxes show (KD-345: nothing).
 function Get-SwitcherHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock switcher') }
 
 function Open-Switcher([string]$What) {
@@ -3399,6 +3434,104 @@ function Save-Switcher([string]$Name) {
     # Each key redraws the cards: let them and their icons land.
     Start-Sleep -Milliseconds 600
     Save-Popup (Get-SwitcherHwnd) $Name
+}
+
+# KD-344: the switcher's titles and its help line at 4.5:1 over a window all
+# white and one all black, in the tone it picked for what is behind it: by
+# the dock's own word for its hardest text, and on the glass as drawn.
+function Test-SwitcherOver([string]$Kind, [string]$Colour) {
+    $backdrop = Start-Backdrop $Colour
+    try {
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Move-Pointer 0 0
+        Start-Sleep -Milliseconds 300
+        $since = Get-LogLength
+        try {
+            Open-Switcher "a $Kind window behind it"
+            Start-Sleep -Milliseconds 600
+            $look = Get-PopupLook $since 'switcher'
+            Assert ($null -ne $look) "$script:prefix over $Kind`: Alt+Tab looked at what is behind it"
+            if ($look) {
+                Assert ($look.Worst -ge 4.5) "$script:prefix over $Kind`: its hardest text keeps $($look.Worst):1"
+                $r = Get-WindowRect (Get-SwitcherHwnd)
+                $middle = [int](($r.Top + $r.Bottom) / 2)
+                $points = @(@{ X = $r.Left + 6; Y = $middle }, @{ X = $r.Right - 7; Y = $middle }, @{ X = [int](($r.Left + $r.Right) / 2); Y = $r.Top + 6 }, @{ X = $r.Right - 60; Y = $r.Bottom - 20 })
+                $seen = foreach ($p in $points) { Get-ScreenColour $p.X $p.Y }
+                foreach ($ink in @{ Name = 'titles'; Colour = $script:ink[$look.Tone] }, @{ Name = 'help line'; Colour = $script:secondInk[$look.Tone] }) {
+                    $least = ($seen | ForEach-Object { Get-Contrast $ink.Colour $_ } | Measure-Object -Minimum).Minimum
+                    Assert ($least -ge 4.5) "$script:prefix over $Kind`: its $($ink.Name) in $($look.Tone) at $([math]::Round($least, 2)):1 or more on the glass as drawn ($(($seen | ForEach-Object { Format-Colour $_ }) -join ', '))"
+                }
+            }
+            Save-Popup (Get-SwitcherHwnd) "d-over-$Kind"
+        } finally { Close-Switcher }
+    } finally { Stop-Backdrop $backdrop }
+}
+
+# The switcher's box of the window named `$Name`, on the screen: under its
+# title, 200 x 124 (Figma 689:64838). None while the filter leaves it out.
+function Get-SwitcherBox([string]$Name, [double]$Scale) {
+    $kind = New-Object Windows.Automation.PropertyCondition($Uia::ControlTypeProperty, [Windows.Automation.ControlType]::ListItem)
+    $card = $Uia::FromHandle((Get-SwitcherHwnd)).FindAll($Tree::Descendants, $kind) | Where-Object { $_.Current.Name -match "^$Name\b" } | Select-Object -First 1
+    if (-not $card) { return $null }
+    $r = $card.Current.BoundingRectangle
+    [pscustomobject]@{ X = [int]($r.X + 108 * $Scale); Y = [int]($r.Y + 98 * $Scale); Side = [int](90 * $Scale) }
+}
+
+function Test-Near([Drawing.Color]$Seen, [string]$Wanted) {
+    $w = [Drawing.ColorTranslator]::FromHtml($Wanted)
+    return [math]::Max([math]::Abs($Seen.R - $w.R), [math]::Max([math]::Abs($Seen.G - $w.G), [math]::Abs($Seen.B - $w.B))) -le 12
+}
+
+# KD-345: each box shows its window, live, and a minimised window's holds
+# its icon, large: two windows in a colour of their own and a minimised one.
+function Test-SwitcherPictures([double]$Scale) {
+    $exe = Join-Path $work 'Swatch.exe'
+    $windows = @()
+    try {
+        $windows += Start-Process $exe -ArgumentList 'Red', '#C83232' -PassThru
+        $windows += Start-Process $exe -ArgumentList 'Blue', '#2850C8' -PassThru
+        $windows += Start-Process $exe -ArgumentList 'Away', '#2E9E5B', 'min' -PassThru
+        [void](Wait-Button '^Swatch, 3 windows')
+        Start-Sleep -Milliseconds 1500 # its icon
+        try {
+            Open-Switcher 'the pictures'
+            Start-Sleep -Milliseconds 600
+            foreach ($w in @{ Name = 'Red'; Colour = '#C83232' }, @{ Name = 'Blue'; Colour = '#2850C8' }) {
+                $box = Get-SwitcherBox $w.Name $Scale
+                Assert ($null -ne $box) "$script:prefix pictures: a card for $($w.Name)"
+                if (-not $box) { continue }
+                foreach ($x in ($box.X - $box.Side / 2), $box.X, ($box.X + $box.Side / 2)) {
+                    $seen = Get-ScreenColour ([int]$x) $box.Y
+                    Assert (Test-Near $seen $w.Colour) "$script:prefix pictures: $($w.Name)'s box shows its window, $($w.Colour) ($(Format-Colour $seen) at $([int]$x),$($box.Y))"
+                }
+            }
+            $box = Get-SwitcherBox 'Away' $Scale
+            Assert ($null -ne $box) "$script:prefix pictures: a card for the minimised window"
+            if ($box) {
+                $near = [int](14 * $Scale)
+                foreach ($at in @(($box.X - $near), $box.Y), @($box.X, ($box.Y - $near)), @(($box.X + $near), $box.Y)) {
+                    $seen = Get-ScreenColour $at[0] $at[1]
+                    Assert (Test-Near $seen '#FF00FF') "$script:prefix pictures: the minimised window's box holds its icon, large ($(Format-Colour $seen) at $($at -join ','))"
+                }
+                $seen = Get-ScreenColour ($box.X - $box.Side) $box.Y
+                Assert (-not (Test-Near $seen '#FF00FF') -and -not (Test-Near $seen '#2E9E5B')) "$script:prefix pictures: and nothing beside it ($(Format-Colour $seen))"
+            }
+            Save-Popup (Get-SwitcherHwnd) 'e-pictures'
+            # The pictures follow their cards as the filter moves them.
+            Send-Text 'blue'
+            Start-Sleep -Milliseconds 600
+            Assert ($null -eq (Get-SwitcherBox 'Red' $Scale)) "$script:prefix pictures: typing blue leaves Red out"
+            $box = Get-SwitcherBox 'Blue' $Scale
+            Assert ($null -ne $box) "$script:prefix pictures: typing blue leaves Blue"
+            if ($box) {
+                $seen = Get-ScreenColour $box.X $box.Y
+                Assert (Test-Near $seen '#2850C8') "$script:prefix pictures: Blue's picture is in its card's new place ($(Format-Colour $seen))"
+                $seen = Get-ScreenColour ($box.X + [int](228 * $Scale)) $box.Y
+                Assert (-not (Test-Near $seen '#C83232') -and -not (Test-Near $seen '#2850C8')) "$script:prefix pictures: and no other is left beside it ($(Format-Colour $seen))"
+            }
+            Save-Popup (Get-SwitcherHwnd) 'f-pictures-filtered'
+        } finally { Close-Switcher }
+    } finally { $windows | Stop-Process -Force -ErrorAction SilentlyContinue }
 }
 
 function Test-Switcher {
@@ -3435,6 +3568,10 @@ function Test-Switcher {
                         Send-Text 'qwzx'
                         Save-Switcher 'c-no-match'
                     } finally { Close-Switcher }
+                    Test-SwitcherOver 'white' '#FFFFFF'
+                    Test-SwitcherOver 'black' '#000000'
+                    $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+                    Test-SwitcherPictures ($percent / 100)
                 } catch {
                     Assert $false "$script:prefix $($_.Exception.Message)"
                     (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'shortcuts|switcher|WARN' } | Select-Object -Last 12 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
