@@ -298,6 +298,7 @@ fn over_dock(app: &AppHandle, x: f64, y: f64) {
             debug!("drag hold: a file is over the dock");
         }
         state.dragging = true;
+        state.hold.arrived();
         let arrived = !std::mem::replace(&mut state.over_dock, true);
         let moved = state.told != Some(at);
         state.told = Some(at);
@@ -333,7 +334,8 @@ fn left_dock(app: &AppHandle, dropped: bool) {
         debug!(dropped, "drag hold: the file left the dock");
         state.told = None;
         state.icon = None;
-        state.over(None);
+        let now = state.now();
+        state.hold.left(now);
         if dropped {
             state.dragging = false;
             state.opened.take()
@@ -359,12 +361,18 @@ fn tell(app: &AppHandle, at: Option<(f64, f64)>) {
 pub fn on_icon(icon: Option<(String, PxRect)>) {
     let (close, keep) = {
         let mut state = state();
-        if !state.dragging {
+        // The page answers a moment after it is told where the file is.
+        // An answer that comes once the file has left the dock is about
+        // a place the file is no longer at: not heard (KD-302).
+        if !state.dragging || !state.hold.here() {
             return;
         }
         let key = icon.as_ref().map(|(key, _)| key.clone());
         state.icon.clone_from(&icon);
-        state.over(key.clone().map(Target::App));
+        let now = state.now();
+        if let Some(wait) = state.hold.on_icon(key.clone(), now) {
+            wait_for(wait);
+        }
         // Previews this drag opened follow the file as they follow the
         // pointer: back on their app they stay, off it they close soon.
         match (&state.opened, &key) {
@@ -389,7 +397,8 @@ pub fn dragging() -> bool {
         debug!("drag hold: the drag ended elsewhere");
         state.dragging = false;
         state.opened = None;
-        state.over(None);
+        let now = state.now();
+        state.hold.left(now);
     }
     state.dragging
 }

@@ -12,7 +12,7 @@ function core() {
   const said: PxRect[][] = [];
   let ask: (() => void) | undefined;
   const stopped = vi.fn();
-  const told: Required<DropPlacesCore> = {
+  const told: Required<Pick<DropPlacesCore, "placesAsked" | "sayPlaces">> = {
     placesAsked: (hear) => {
       ask = hear;
       return Promise.resolve(stopped);
@@ -63,6 +63,47 @@ describe("where a dropped file is taken", () => {
     ask();
     expect(said).toHaveLength(2);
     expect(said[1]).toEqual([{ x: 456, y: 20, width: 48, height: 48 }]);
+  });
+
+  it("says where the place is now each time the file moves, and nothing while it stands still (KD-305)", async () => {
+    const said: PxRect[][] = [];
+    let moved: (() => void) | undefined;
+    const told: DropPlacesCore = {
+      placesAsked: () => Promise.resolve(() => undefined),
+      fileMoved: (hear) => {
+        moved = hear;
+        return Promise.resolve(() => undefined);
+      },
+      sayPlaces: (places) => {
+        said.push(places);
+      },
+    };
+    // A dock that hides: asked as the file reaches the strip, its glass
+    // still off the screen, so the tile is told 96 px too far down.
+    const at = { current: box(400, 116, 48, 48) };
+    render(<Place at={at} with={told} />);
+    await act(() => Promise.resolve());
+    expect(said[said.length - 1]).toEqual([{ x: 400, y: 116, width: 48, height: 48 }]);
+    // The dock has slid in; the file never left the window. Its next
+    // step finds the tile where it stands now.
+    at.current = box(400, 20, 48, 48);
+    moved?.();
+    expect(said[said.length - 1]).toEqual([{ x: 400, y: 20, width: 48, height: 48 }]);
+    // More steps over a dock that stands still say nothing.
+    const before = said.length;
+    moved?.();
+    moved?.();
+    expect(said).toHaveLength(before);
+  });
+
+  it("says where the place is once something on the page has finished sliding", async () => {
+    const { told, said } = core();
+    const at = { current: box(400, 116, 48, 48) };
+    render(<Place at={at} with={told} />);
+    await act(() => Promise.resolve());
+    at.current = box(400, 20, 48, 48);
+    window.dispatchEvent(new Event("transitionend"));
+    expect(said[said.length - 1]).toEqual([{ x: 400, y: 20, width: 48, height: 48 }]);
   });
 
   it("says there is none when the place goes, and stops hearing the core", async () => {

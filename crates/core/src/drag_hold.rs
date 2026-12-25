@@ -59,6 +59,9 @@ pub struct Hold {
     /// One per change of `over`, so a wait begun for an earlier one knows
     /// that it is stale.
     turn: u64,
+    /// The file is over the dock's own window now. Only then does the
+    /// page's word on which icon it is on count (KD-302).
+    here: bool,
 }
 
 impl Hold {
@@ -70,7 +73,39 @@ impl Hold {
             since: 0,
             done: false,
             turn: 0,
+            here: false,
         }
+    }
+
+    /// The file is over the dock's window.
+    pub const fn arrived(&mut self) {
+        self.here = true;
+    }
+
+    /// The file left the dock's window, or was dropped on it: whatever it
+    /// rested on, it rests there no more.
+    pub fn left(&mut self, now: u64) {
+        self.here = false;
+        let _ = self.over(None, now);
+    }
+
+    /// Whether the file is over the dock's window now.
+    #[must_use]
+    pub const fn here(&self) -> bool {
+        self.here
+    }
+
+    /// The dock's page says which app's icon the file is on (`None`: on
+    /// none). The page answers a moment after it is told where the file
+    /// is, so its word can come when the file has already left the dock:
+    /// a quick pass across an icon. Such a late word is not heard, or it
+    /// would start a wait that nothing ends and bring a window forward
+    /// for a file that is long gone (KD-302).
+    pub fn on_icon(&mut self, app: Option<String>, now: u64) -> Option<Wait> {
+        if !self.here {
+            return None;
+        }
+        self.over(app.map(Target::App), now)
     }
 
     /// The drag is over `target` at `now` (ms, any steady clock); `None`
@@ -285,5 +320,75 @@ mod tests {
             bottom: 10,
         };
         assert!(!taken_at(&[none], (10, 10)));
+    }
+
+    #[test]
+    fn the_page_s_word_after_the_file_has_left_starts_no_wait() {
+        let mut hold = Hold::new();
+        hold.arrived();
+        let wait = Wait {
+            turn: 1,
+            ms: HOLD_MS,
+        };
+        assert_eq!(hold.on_icon(Some("notepad".into()), 0), Some(wait));
+        // The file leaves the dock 30 ms later: a quick pass.
+        hold.left(30);
+        // The page's answer to the last place it was told comes after.
+        assert_eq!(hold.on_icon(Some("notepad".into()), 40), None);
+        assert_eq!(hold.target(), None);
+        // Nothing is due, however long anyone waits.
+        assert_eq!(hold.due(wait.turn, 700), None);
+        assert_eq!(hold.due(wait.turn + 1, 2_000), None);
+    }
+
+    #[test]
+    fn twenty_quick_passes_over_an_icon_bring_nothing_forward() {
+        let mut hold = Hold::new();
+        let mut waits = Vec::new();
+        for pass in 0..20_u64 {
+            let at = pass * 100;
+            hold.arrived();
+            waits.extend(hold.on_icon(Some("notepad".into()), at));
+            hold.left(at + 20);
+            // Each pass's late word, and one that comes twice.
+            waits.extend(hold.on_icon(Some("notepad".into()), at + 35));
+            waits.extend(hold.on_icon(Some("notepad".into()), at + 50));
+        }
+        assert_eq!(waits.len(), 20);
+        for wait in waits {
+            assert_eq!(hold.due(wait.turn, 10_000), None);
+        }
+    }
+
+    #[test]
+    fn a_file_that_comes_back_over_the_dock_is_heard_again() {
+        let mut hold = Hold::new();
+        hold.arrived();
+        hold.left(10);
+        assert_eq!(hold.on_icon(Some("notepad".into()), 20), None);
+        hold.arrived();
+        let wait = hold.on_icon(Some("notepad".into()), 100);
+        assert!(wait.is_some());
+        let wait = wait.unwrap_or(Wait { turn: 0, ms: 0 });
+        assert_eq!(
+            hold.due(wait.turn, 100 + HOLD_MS),
+            Some(Target::App("notepad".into()))
+        );
+    }
+
+    #[test]
+    fn a_preview_counts_though_the_file_is_off_the_dock_s_window() {
+        // The previews are a window of their own: the file is over them,
+        // not over the dock, and a rest on one still picks it.
+        let mut hold = Hold::new();
+        hold.arrived();
+        hold.left(10);
+        let wait = hold.over(Some(Target::Tile("w1".into())), 20);
+        assert!(wait.is_some());
+        let wait = wait.unwrap_or(Wait { turn: 0, ms: 0 });
+        assert_eq!(
+            hold.due(wait.turn, 20 + HOLD_MS),
+            Some(Target::Tile("w1".into()))
+        );
     }
 }

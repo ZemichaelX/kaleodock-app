@@ -418,6 +418,60 @@ function Test-DeskDrops([string]$After, [int]$Round) {
     }
 }
 
+# KD-305: a dock that hides is asked where its File shelf's tile is as the
+# file reaches the strip at the screen's edge, when its glass still stands
+# off the screen. It must say again once it has slid in, or the tile is
+# told too far out and refuses the file. The dock runs with "hide always"
+# and the shelf pinned to it.
+function Test-HiddenTile([string]$Edge, [int]$Round) {
+    $case = "a drop on the File shelf's tile of a hidden dock on the $Edge edge"
+    Write-Host "== A file dropped on the File shelf's tile of a dock that was hidden, on the $Edge edge"
+    try { Set-DockEdge $Edge } catch { Skip-Case $case "the dock did not move to the $Edge edge: $($_.Exception.Message)"; return }
+    $middle = [pscustomobject]@{ X = [int]([KaleoCi.Native]::GetSystemMetrics(0) / 2); Y = [int]([KaleoCi.Native]::GetSystemMetrics(1) / 2) }
+    Send-PointerTo $middle.X $middle.Y
+    $script:at = $middle
+    try {
+        Wait-Until -TimeoutMs 10000 -What 'the dock hidden by itself' -Condition { -not (Test-DockIn) } | Out-Null
+    } catch { Skip-Case $case 'the dock did not hide by itself'; return }
+    $spot = Get-EdgePoint $Edge
+    if ($null -eq $spot -or "$($spot.X)" -eq '' -or "$($spot.Y)" -eq '') { Skip-Case $case "no point for the $Edge edge"; return }
+    $folder = Join-Path $notes "hidden-$Round"
+    New-Item -ItemType Directory -Force -Path $folder | Out-Null
+    $file = Join-Path $folder 'carried.txt'
+    Set-Content -Path $file -Value "carried by drag-hold.ps1 to a hidden dock, round $Round"
+    $own = $null
+    try { $own = Start-DragWindows 'list' $file } catch { Skip-Case $case "the drag's windows did not come up: $($_.Exception.Message)"; return }
+    try {
+        $log = Get-LogLength
+        if (-not (Start-Drag)) { Skip-Case $case "the drag did not begin: $((Get-Said) -join ', ')"; Send-Button $false; return }
+        Move-To $spot.X $spot.Y
+        $out = $false
+        try { Wait-Until -TimeoutMs 2000 -What 'the dock out for the file' -Condition { Test-DockIn } | Out-Null; $out = $true } catch { }
+        if (-not $out) { Skip-Case $case 'the dock did not come out for the file, so its tile could not be reached'; [void](Complete-Drag); return }
+        # Slid in and at rest.
+        Start-Sleep -Milliseconds 500
+        $tile = Wait-AppButton '^File shelf' 5000
+        $had = Get-ShelfCount
+        if ($null -eq $tile -or $had -lt 0) { Skip-Case $case 'the dock that came out shows no File shelf tile'; [void](Complete-Drag); return }
+        $on = Get-Centre $tile
+        Move-To $on.X $on.Y
+        Start-Sleep -Milliseconds 300
+        Check ((Get-Answer) -eq 'Copy') "on the $Edge edge, over the tile of the dock that came out the drag is answered Copy (it is '$(Get-Answer)')"
+        if ((Get-Answer) -ne 'Copy') { Write-DropChain $on.X $on.Y "on the File shelf's tile, $Edge edge" }
+        Send-Button $false
+        if (-not (Wait-Said '^ended')) { Skip-Case $case "the drag did not end when the button was let go: $((Get-Said) -join ', ')"; return }
+        $now = -1
+        try { Wait-Until -TimeoutMs 5000 -What 'the tile counting one more' -Condition { (Get-ShelfCount) -eq ($had + 1) } | Out-Null; $now = $had + 1 } catch { $now = Get-ShelfCount }
+        Check ($now -eq $had + 1) "on the $Edge edge, the tile of the dock that had been hidden holds one file more within 5 s of the drop ($had before, $now now)"
+        foreach ($line in @((Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'the places that take a file changed|shelf: files parked' })) { Write-Host "    log | $($line.Trim())" }
+        Write-HoldLog $log
+        Save-Screen "hidden-tile-$Edge"
+    } finally {
+        Send-Button $false
+        if ($own -and -not $own.HasExited) { Stop-Process -Id $own.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # Whether the dock is in view: hidden, its window is clipped to a strip a
 # few pixels deep at the screen's edge.
 function Test-DockIn {
@@ -647,6 +701,37 @@ try {
         Start-Sleep -Milliseconds 250
         Move-To $TargetAt.X $TargetAt.Y
         Check ((Wait-Front $notepad 1200) -lt 0) 'a file that rested 250 ms on the icon and left: Notepad did not come forward'
+        Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
+        Write-HoldLog $from
+    }
+
+    # KD-302: the page answers a moment after it is told where the file is,
+    # so its word on the icon can come when the file has already left. A
+    # late word that started a wait brought the window forward for a file
+    # long gone. Twenty flicks across the icon in two steps each way.
+    Write-Host '== A file flicked across an icon twenty times brings nothing forward'
+    $flick = 'twenty quick flicks across the icon'
+    $from = Get-LogLength
+    if (-not (Start-Drag)) {
+        Skip-Case $flick "the drag did not begin: $((Get-Said) -join ', ')"
+        Send-Button $false
+    } elseif ((Get-Front) -eq $notepad) {
+        Skip-Case $flick 'Notepad was in front before the file reached the dock'
+        [void](Complete-Drag)
+    } else {
+        $above = [pscustomobject]@{ X = $icon.X; Y = [math]::Max(0, $icon.Y - 220) }
+        Move-To $above.X $above.Y
+        $came = 0
+        for ($n = 1; $n -le 20; $n++) {
+            Move-To $icon.X $icon.Y 2 6
+            Move-To $above.X $above.Y 2 6
+            Start-Sleep -Milliseconds 40
+            if ((Get-Front) -eq $notepad) { $came = $n; break }
+        }
+        # Longer than a rest would take, in case a wait was started.
+        if ($came -eq 0 -and (Wait-Front $notepad 1200) -ge 0) { $came = 21 }
+        Check ($came -eq 0) "twenty flicks across Notepad's icon and Notepad did not come forward$(if ($came -eq 21) { ': it came after the last flick' } elseif ($came) { ": it came at flick $came" })"
+        Check (-not (Test-PreviewsShown)) 'no previews opened for a file that only passed'
         Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
         Write-HoldLog $from
     }
@@ -999,6 +1084,30 @@ try {
     # Past start-up, whose first hide waits.
     Start-Sleep -Seconds 3
     foreach ($edge in 'bottom', 'top', 'left', 'right') { Test-HiddenDock $edge }
+
+    # KD-305: the same dock with the File shelf pinned to it. The dock
+    # starts again for it.
+    if ($windows -and -not $windows.HasExited) { Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue }
+    $windows = $null
+    try { Stop-Dock $dock $run.Process } catch { Fail "quit before the hidden dock's tile: $($_.Exception.Message)" }
+    $run = $null
+    if (Test-Path $shelfFile) { Move-Item $shelfFile $shelfKept -Force }
+    $settingsWas = Add-ShelfTile
+    try {
+        $env:KALEO_LOG = 'debug'
+        $run = Start-Dock $dock
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 3
+        Test-HiddenTile 'bottom' 1
+        Test-HiddenTile 'left' 2
+    } finally {
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $dock $run.Process } catch { Fail "quit after the hidden dock's tile: $($_.Exception.Message)" } }
+        $run = $null
+        Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $settingsWas -Encoding utf8NoBOM -NoNewline
+        Remove-Item $shelfFile -ErrorAction SilentlyContinue
+        if (Test-Path $shelfKept) { Move-Item $shelfKept $shelfFile -Force }
+    }
 } catch {
     Fail $_.Exception.Message
 } finally {

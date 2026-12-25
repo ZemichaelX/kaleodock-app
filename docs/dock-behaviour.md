@@ -676,6 +676,18 @@ forward yet; they come after launch (KD-290).
   drag and nothing more. The dock is told of the file either way: a rest
   on an icon and a hidden dock coming out do not hang on the answer. Not
   run on Windows yet.
+- A place can move while a file is held (KD-305). A dock that hides is
+  asked as the file reaches the strip at the screen's edge, where its
+  glass still stands off the screen, and then slides in with the file
+  never leaving the window; icons can shift along the dock too. So the
+  page says its places again each time it is told the file has moved,
+  and when something on it has finished sliding. It never says the same
+  twice, so a file over a dock that stands still costs nothing.
+- The page's word on which icon the file is on counts only while the
+  file is over the dock (KD-302). The page answers a moment after it is
+  told where the file is, so on a quick pass its answer comes when the
+  file has already left; heard then, it started a wait that nothing
+  ended, and the window came forward for a file long gone.
 - The widgets' window has the same target and the same bound (KD-298):
   a file let go on the File shelf on the desktop is parked and one let go
   on Pinned files is pinned, and a dragged file is told "copy" over those
