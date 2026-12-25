@@ -327,12 +327,14 @@ GPU, utility, crash handler).
   shared by five processes counts five times. Reported, not held to the
   budget.
 
-The hour-long memory runs (`memory-soak` in CI) read all four every 5
+The hour-long memory runs (`memory-soak` in CI) read all four every 2
 minutes, idle and in use, and also with the dock in use (the pointer on it,
 the Control Center open) at minute 0, 10 and 60. They fail on any reading of
 the private working set (Task Manager's Memory) at or over 150 MB, if idle
-private bytes grow by more than 10 MB from minute 5 to minute 60, or if
-memory still rises over the last 20 minutes (decisions.md, memory budget).
+private bytes grow by more than 10 MB from minute 6 to minute 60, or if
+memory still rises over the last 40 minutes by more than 0.1 MB a minute
+(decisions.md, memory budget). Read more often, the dock is still used the
+same 108 times in the hour.
 
 ### Start-up and idle cost of what ships
 

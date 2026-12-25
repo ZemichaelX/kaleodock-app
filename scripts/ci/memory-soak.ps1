@@ -1,6 +1,6 @@
 # Memory over an hour: does it level off? Starts the installed dock and
 # reads its memory (every process: the app, the watchdog, each WebView2
-# process) every 5 minutes for 60 minutes.
+# process) every 2 minutes for 60 minutes.
 #
 #   -Mode idle    the dock is left alone, with two Notepad windows open.
 #   -Mode active  about every 30 s: the Control Center opens and closes,
@@ -9,10 +9,16 @@
 #                 Automation finds where once, at the start.
 #
 # Each reading is taken after 15 s without input, so the dock is in the
-# same idle state each time. Fails if, over the last 20 minutes, the
-# memory still rises: a least-squares slope above 0.1 MB a minute (2 MB in
-# 20 minutes), in the private working set or in committed memory. Names
-# the process that grew most either way.
+# same idle state each time. Fails if, over the last 40 minutes, the
+# memory still rises: a least-squares slope above 0.1 MB a minute (4 MB in
+# 40 minutes), in the private working set or in committed memory. Names
+# the process that grew most either way. 21 readings over 40 minutes, not
+# 5 over 20: one reading swings by 1 to 2 MB, enough to flip five.
+#
+# -RoundsPerMinute keeps the use the same however often it is read: the
+# dock is left alone before each reading, so more readings alone would mean
+# fewer rounds, less growth and an easier test. 0 is a round about every
+# 30 s for as long as there is time.
 #
 #   -Mode probe-*  one action back to back (the Control Center, the previews,
 #                  the menu, the memory level going Low and back, or a UI
@@ -27,7 +33,7 @@
 # and judge. Private memory (committed, Task Manager's Commit size, summed)
 # has no cap, as WebView2 commits far more than it uses; it is a leak
 # signal: left idle, it may grow by at most $MaxIdleCommitGrowthMB MB from
-# the 5 to the 60 minute reading. Nothing may trim the working set only for
+# the first reading from 5 minutes on to the 60 minute one. Nothing may trim the working set only for
 # a test or a reading (decisions.md, memory budget); the dock's idle Low
 # memory target is product behaviour and is measured as shipped. The working set with shared pages split between
 # the processes sharing them (Memory.ps1) and the summed working set are
@@ -77,8 +83,9 @@ param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [ValidateSet('idle', 'active', 'probe-control-center', 'probe-previews', 'probe-menu', 'probe-memory-level', 'probe-uia', 'probe-uia-collected')] [string]$Mode,
     [int]$Minutes = 60,
-    [int]$EveryMinutes = 5,
-    [int]$JudgeMinutes = 20,
+    [int]$EveryMinutes = 2,
+    [int]$JudgeMinutes = 40,
+    [double]$RoundsPerMinute = 0,
     [double]$MaxSlopeMBPerMinute = 0.1,
     [string]$OutDir = (Join-Path $env:RUNNER_TEMP 'memory-soak'),
     [double]$BudgetMB = 150,
@@ -328,7 +335,16 @@ try {
     for ($minute = $EveryMinutes; $minute -le $Minutes; $minute += $EveryMinutes) {
         $readAt = $minute * 60 + 30
         # Use until 15 s before the reading, then leave it alone.
-        while ($clock.Elapsed.TotalSeconds -lt $readAt - 35) {
+        # With a rate, the rounds due by this reading, spread over the time.
+        $due = if ($RoundsPerMinute -and $Mode -ne 'idle') { [math]::Floor($RoundsPerMinute * $minute + 0.001) } else { 0 }
+        while ($due -gt $script:done -and $clock.Elapsed.TotalSeconds -lt $readAt - 35) {
+            $began = $clock.Elapsed.TotalSeconds
+            $each = ($readAt - 35 - $began) / ($due - $script:done)
+            Use-Dock
+            $wait = [math]::Min($began + $each, $readAt - 15) - $clock.Elapsed.TotalSeconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
+        }
+        while (-not $due -and $clock.Elapsed.TotalSeconds -lt $readAt - 35) {
             if ($Mode -ne 'idle') { Use-Dock }
             # A probe repeats its one action back to back.
             $pause = if ($Mode -eq 'active') { 20 } else { 1 }
@@ -517,11 +533,13 @@ $pageRows = foreach ($line in ($pageLog -split "`n" | Where-Object { $_ -match '
 if (@($pageRows).Count) {
     $pageTable = "Each page, from the bench's page-stats (time UTC):`n`n| Time | Page | JS heap KB | JS heap total KB | Elements | Window properties | Tauri listeners | Tauri callbacks |`n|---|---|---|---|---|---|---|---|`n$($pageRows -join "`n")"
 }
-$first = $samples[1]
+# From minute 5 on: before that the start itself still settles.
+function Get-FirstSettled { $samples | Where-Object { [math]::Round(($_.AtSeconds - 30) / 60) -ge 5 } | Select-Object -First 1 }
+$first = Get-FirstSettled
 $end = $samples[$samples.Count - 1]
 $per100 = if ($script:done -gt 0) { ($end.CommitMB - $first.CommitMB) * 100 / $script:done } else { 0 }
 $use = if ($Mode -eq 'idle') { 'Left alone.' } else {
-    "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '). Committed memory from minute $EveryMinutes on: $('{0:+0.0;-0.0;0}' -f $per100) MB per 100 rounds."
+    "Rounds of use: $script:done. Missed: $(($script:missed.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join ', '). Committed memory from minute $([math]::Round(($first.AtSeconds - 30) / 60)) on: $('{0:+0.0;-0.0;0}' -f $per100) MB per 100 rounds."
 }
 # The whole tree against the budget: at start, at 10 minutes and at the
 # end, idle and in use.
@@ -534,17 +552,19 @@ $treeRows = foreach ($s in (@($marks) + @($inUse) | Sort-Object AtSeconds)) {
 $readings = @($samples) + @($inUse)
 # The budget is Task Manager's Memory (private working set) over the whole
 # tree. Private bytes have no cap; at idle they are a leak signal: at most
-# $MaxIdleCommitGrowthMB MB more at the 60 minute reading than at 5.
+# $MaxIdleCommitGrowthMB MB more at the 60 minute reading than at the first
+# from 5 minutes on. A reading at minute 5 itself isn't there to compare
+# with when it is read every 2.
 $over = @($readings | Where-Object { $_.PrivateWsMB -ge $BudgetMB })
 $commitGrowthLine = ''
 $commitGrown = $false
 if ($Mode -eq 'idle') {
-    $atFive = $samples | Where-Object { (Get-Minute $_) -eq 5 } | Select-Object -First 1
+    $atFive = Get-FirstSettled
     $atEnd = $samples[$samples.Count - 1]
     if ($atFive -and (Get-Minute $atEnd) -ge 60) {
         $commitGrowth = [math]::Round($atEnd.CommitMB - $atFive.CommitMB, 1)
         $commitGrown = $commitGrowth -gt $MaxIdleCommitGrowthMB
-        $commitGrowthLine = "Private bytes at idle, minute 5 to minute $(Get-Minute $atEnd): $($atFive.CommitMB) to $($atEnd.CommitMB) MB, $('{0:+0.0;-0.0;0}' -f $commitGrowth) MB (limit +$MaxIdleCommitGrowthMB): $(if ($commitGrown) { '**grew**' } else { 'held' })."
+        $commitGrowthLine = "Private bytes at idle, minute $(Get-Minute $atFive) to minute $(Get-Minute $atEnd): $($atFive.CommitMB) to $($atEnd.CommitMB) MB, $('{0:+0.0;-0.0;0}' -f $commitGrowth) MB (limit +$MaxIdleCommitGrowthMB): $(if ($commitGrown) { '**grew**' } else { 'held' })."
     }
 }
 $peak = [pscustomobject]@{
@@ -601,6 +621,8 @@ if ($env:GITHUB_STEP_SUMMARY) { $summary | Out-File -Append $env:GITHUB_STEP_SUM
 
 if ($Mode -eq 'active' -and $script:done -gt 0) {
     $missedAll = ($script:missed.Values | Measure-Object -Sum).Sum
+    $dueInAll = [math]::Floor($RoundsPerMinute * $Minutes + 0.001)
+    if ($script:done -lt $dueInAll * 0.9) { throw "the dock was used $($script:done) times of $dueInAll; fewer rounds grow less, so this run can't be judged" }
     if ($missedAll -gt $script:done * 3 / 10) { throw "the dock missed $missedAll of $($script:done * 3) panel, preview and menu opens; the soak didn't exercise it" }
 }
 # A probe finds what grows and a bench run what an option saves; only the
