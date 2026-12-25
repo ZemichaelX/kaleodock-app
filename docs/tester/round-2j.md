@@ -668,3 +668,7 @@ Read, 47 tests of the Do not disturb rules pass here (one of them mine), it comp
 Everything before the Windows build is gone through. It wasn't repeated here. The rest needs two release builds. `release.yml` isn't on `main` yet, so no tag builds anything until the pull request for 1.0.0 brings it.
 
 **KD-381, S4, site. "About 30 seconds" to install doesn't hold for a PC without WebView2.** The home page's Install step and the thank-you page before launch say it (read on main, 535af3cf). On such a PC the installer first fetches about 300 MB: about 1 minute at 50 Mbit/s and 4 at 10 Mbit/s, by lane 5's sums. Windows 11 has WebView2 already; an older Windows 10 may not. The install guide already says that the installer downloads WebView2 first, but not that it takes longer. Wanted: "That can take a few minutes." after that sentence.
+
+## THE LANDING, SECOND TRY, 25 DECEMBER, 23:15
+
+20c5d204 is right: the plain merge with the four extra pull requests (tree 1252d776) and the one generated line, the same file as made here. #412, #411 and #385's last commit merge clean on top (tree 70889e7c) and wait for the orchestrator's yes. Two of the four long memory runs have ended green, two are still going.
