@@ -711,7 +711,7 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 | 150% | 156 ms | 179 ms | 394 ms | Windows' |
 
 - The pictures aren't the reason any more, they add 2 to 4 ms. Two steps cost most: the look at the screen for Light or Dark (99 to 153 ms), and placing, rounding and the shadow (74 to 215 ms). How much of that is the test machine's slow graphics isn't proven.
-- With 2 to 4 windows it takes 173 to 202 ms, so every case has little air on this machine.
+- With 2 to 4 windows it takes 173 to 202 ms. 150 of those are on purpose: a quicker Alt+Tab switches at once and shows nothing.
 - Nobody is left without Alt+Tab: Windows' own takes the keys.
 
 **Passed on the test machine:** KD-344 (Alt+Tab reads over white and black), KD-345 (pictures of the windows), KD-371 (Settings and the license window are off-white, not grey, where the blur is black), KD-372 (Settings turns solid with transparency off and with Energy saver, and back). Lines 15, 28, 60 and 61 stay for a real PC.
@@ -721,3 +721,21 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 **Red as expected, mends not in this wave:** the previews of the second start (KD-376), the dragged icon's label (KD-377). The three unjudged band cases are the known log line (#407).
 
 **Looks broken, and does a real PC do this too?** Text behind menus, panels and Alt+Tab shows sharp and runs through ours, worst in Alt+Tab over a terminal. The test switches the blur off for these pictures. With real blur it should be soft: KD-378, lines 15, 28 and 77.
+
+## KD-358'S SECOND MEND ([#414](https://github.com/ZemichaelX/kaleodock-app/pull/414), 233866e7), 26 DECEMBER, 00:10
+
+Read and tested here, it holds. Not run on Windows, so KD-358 stays open.
+
+- **The shadow** is worked out only at its corners and repeated between them. 1,078 shadows of my own choice (seven scales, all corner sizes, both tones) are the same as the whole drawing, pixel for pixel. The largest took 7 ms here instead of 65.
+- **The look at the screen** takes its values from a table: the same for all 256.
+- Kaleo keeps the keys as soon as the card is on screen, before its shadow is drawn.
+- 1,237 core tests pass, it compiles for Windows and merges clean with #413.
+- To look at in its pictures: the shadows round the dock and the panels, since they use the same code.
+
+## THE LAST OLD MEMORY RUN (160133230067): RED
+
+Left alone for 330 minutes, with the page process restarted eight times. No crash, 92.3 MB at most (limit 150). After a restart the page should settle within 3 MB of its first 84.4 MB. Four of eight didn't: 90.9, 92.0, 90.9 and 88.6 MB. It goes up and down and doesn't climb. The run had three page processes, the app ships with one, so it doesn't settle KD-382. Tonight's full run does. If it's red there too, it's a fault of the app or the limit is wrong.
+
+**KD-385, S4, lane 2: memory jobs that measured nothing ended green.** Found by lane 2: the long recycle jobs of 24 and 25 December before today ran for seconds, because memory wasn't asked for, and still showed success. By lane 2's count the restart has passed one of its four real long runs. Such a job has to be red or skipped. From now on no green memory job counts here without its running time.
+
+**The full run 51843048295 has started.** At 00:05 the Windows build was running.
