@@ -49,6 +49,7 @@ import type {
   AppIcon,
   ControlView_Serialize as ControlView,
   PanelOpener,
+  PageFit,
   PanelView,
   PxRect,
   RadioTile,
@@ -116,6 +117,7 @@ export type {
   AppIcon,
   ControlView,
   PanelOpener,
+  PageFit,
   PanelView,
   PxRect,
   RadioTile,
@@ -188,6 +190,8 @@ export interface DockCore extends IconSource {
   reportHoverFrame: (latencyUs: number) => Promise<void>;
   /** Whether the dock follows reduced motion; logged by the core. */
   reportMotion: (reduced: boolean) => Promise<void>;
+  /** The page in its window, for the log: its sizes, the scale and how far it reaches past the window (KD-265). */
+  reportPageFit?: (fit: PageFit) => Promise<void>;
   /** How far from the dock's end the tray begins, in physical px. */
   reportTray: (px: number) => Promise<void>;
   /** The dock was launched again while running. */
@@ -446,6 +450,7 @@ export const tauriCore: DockCore = {
   setRaised: (lifted, icons) => commands.setDockRaised(lifted, icons),
   reportHoverFrame: (latencyUs) => commands.reportHoverFrame(latencyUs),
   reportMotion: (reduced) => commands.reportMotion(reduced),
+  reportPageFit: (fit) => commands.reportPageFit(fit),
   reportTray: (px) => commands.reportTray(px),
   onPulse: (listener) =>
     events.dockPulse.listen(() => {

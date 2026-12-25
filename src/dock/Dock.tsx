@@ -19,7 +19,7 @@ import { usePlacement } from "./usePlacement";
 import { usePulse } from "./usePulse";
 import { useRaised } from "./useRaised";
 import { useReducedMotion } from "./useReducedMotion";
-import { useViewport } from "./useViewport";
+import { useFitReport, useViewport } from "./useViewport";
 import "./Dock.css";
 
 interface DockProps {
@@ -45,7 +45,10 @@ export function Dock({ core, tray, widgets, probe = false }: DockProps) {
   const glow = useRef<HTMLSpanElement>(null);
   usePulse(core, band, glow);
   const onRaised = useRaised(core, glass);
-  const page = useViewport();
+  // The size of the band, the box the glass is placed in, with its
+  // fraction: at 125% a whole number put the glass a pixel off (KD-265).
+  const page = useViewport(band, placement);
+  useFitReport(core.reportPageFit, band, placement, page);
   const [hovering, setHovering] = useState(false);
   const [widgetsBehind, setWidgetsBehind] = useState<readonly number[]>([]);
   const cancelTiming = useRef<(() => void) | undefined>(undefined);

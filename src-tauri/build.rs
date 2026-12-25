@@ -290,6 +290,7 @@ const COMMANDS: &[&str] = &[
     "preview_drawn",
     "report_hover_frame",
     "report_motion",
+    "report_page_fit",
     "report_tray",
     "return_keyboard",
     "keys_on",
