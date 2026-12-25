@@ -545,3 +545,20 @@ Not looked at: 1194x834 after launch and CI's five sizes for contrast, the previ
 - **KD-375, NOT JUDGED: the gap between two capsules at 175 %.** The job is red for it. The test switched Do Not Disturb on to make the second capsule, and the Island didn't show it within the 30 s the script waits. Windows' own answer to that switch took 121 s, as it did at the other scales in both waves, where the capsule still came within the 30 s. Once in two waves, on the same product code (nothing in Do Not Disturb, moments, the tray or this script differs between e0f6b731 and 7a367518). In the log the dock was still waiting for Windows, and it shows only what Windows has confirmed. So the runner's slow Windows is the likely reason, not proven. The wait of 2 min 15 s for Do Not Disturb is approved, so the script should wait as long, and say how long it took. Place: the job again on 7a367518, or the full run on `next`. Owner: lane 4.
 - Judged and clean: 288 checks beside the Island at 100, 125, 150 and 175 %, 33 in the gap at 100, 125 and 150 %, 42 as a program not run as administrator. No UI stall.
 - Known, by hand only: the pointer over an administrator's window.
+
+## THE SECOND WAVE'S DESIGN SHOTS, 25 DECEMBER, 22:30 (job 160232837642, 7a367518)
+
+Red: 2 failed, 3 not judged. 430 pictures. I looked through the popups, the edges, search, Alt+Tab, tray, widgets, Island, toast and text size ones, small, on sheets.
+
+- **KD-368: PASSED on the runner.** With a menu open over a white window the blur is found black, the glass is made anew, found black again, and the popups go solid while the menu is still open. Menu, app menu, previews, tooltip, Control Center, clock and Alt+Tab read at 7.64 to 1 or more, and look clean in the pictures. **KD-343's safety net** is proved there too. The real thing is line 15.
+- **KD-351: PASSED on the runner for what it asks.** The finding is written down with the app's version, Windows' build and the graphics driver, and the next start says "blur stayed black at an earlier start so popups are solid". That start's first popup was never seen, see KD-376.
+- **KD-371, still there as expected:** the license window grey beside the solid popups (#D7D7D4, 5.72 to 1), Settings grey in all its pictures. #402 is in the third wave.
+- **KD-376, S4, lane 5.** `100-black-blur-again`: the first popup of the second start never came. The pointer went onto Mail before "popups ready" and moved only once. Found by the orchestrator.
+- **KD-377, S4, lane 5. The dragged icon's label keeps the tone it got at the dock.** The label's Light or Dark is read once, when the drag leaves the dock (`ghost` in `flyout.rs`), and the area read still holds a piece of the dock. After that only its place changes.
+  - Seen three times in this run: Light over a black window (`100-popup-d`, 6.25 to 1), Dark over a white window (`100-dark-k`, 4.59 to 1), Dark half over a white one (`100-light-k`).
+  - In the first wave it was Dark over black with a guard of 55 %, so the area was mixed there as well. Which side wins hangs on where the pointer was at that moment. Nothing in the tone or the label's code changed between the waves, so it isn't #394.
+  - By the code it can get worse than seen: with a clear label picked over a dark wallpaper and then dragged over a white window, nothing guards the text. Not seen, not measured.
+- **KD-359: still NOT JUDGED.** The dock's first picture is Light and stays so at 100, 125 and 150 %, but the case that matters, a tray that grows after the start, never reached the dark band. Lane 5.
+- **KD-378, NOT JUDGED: how a popup looks with Windows' real blur.** 158 lines say "drawn: not judged, this machine draws the blur black", and the job's last line counts only the 3 of KD-359. The runner can't judge it. Place: the owner's PC, lines 15, 28 and 77. The last line should count them. Lane 5.
+- **Known and still there, the mend is in the third wave:** Alt+Tab in Dark over a white window can't be read (KD-344) and its boxes are empty (KD-345).
+- Nothing else broken. The sharp see-through glass is the test's own switch, and widgets lie over desktop icons because the test puts them there.
