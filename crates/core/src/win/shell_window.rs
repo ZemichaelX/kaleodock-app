@@ -105,6 +105,10 @@ pub enum ShellEvent {
     /// dock asks again whether an app has the screen, and guards for one
     /// that starts under it (KD-346).
     FullscreenAsk,
+    /// A look for a full-screen app came back while the dock was busy, so
+    /// its answer was lost: the dock looks once more (KD-353). As every
+    /// event here it is tried again each turn until the dock is free.
+    FullscreenLookAgain,
 }
 
 impl ShellEvent {
@@ -132,6 +136,7 @@ impl ShellEvent {
             Self::FullscreenLook => 20,
             Self::FullscreenStirred => 21,
             Self::FullscreenAsk => 22,
+            Self::FullscreenLookAgain => 23,
         }
     }
 
@@ -159,6 +164,7 @@ impl ShellEvent {
             20 => Self::FullscreenLook,
             21 => Self::FullscreenStirred,
             22 => Self::FullscreenAsk,
+            23 => Self::FullscreenLookAgain,
             _ => return None,
         })
     }
@@ -466,6 +472,7 @@ mod tests {
             ShellEvent::FullscreenLook,
             ShellEvent::FullscreenStirred,
             ShellEvent::FullscreenAsk,
+            ShellEvent::FullscreenLookAgain,
         ] {
             assert_eq!(ShellEvent::from_code(event.code()), Some(event));
         }

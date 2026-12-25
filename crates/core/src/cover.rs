@@ -198,6 +198,78 @@ pub const FULLSCREEN_RETRIES: u8 = 4;
 /// filling the screen says nothing else. Back within a second, then.
 pub const FULLSCREEN_WATCH_MS: u64 = 500;
 
+/// A look for a full-screen app that the dock sent out on a thread of
+/// its own: one at a time, so a dock that guards for hours never has two
+/// under way.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum LookOut {
+    /// None.
+    #[default]
+    No,
+    /// One, not answered yet.
+    Out,
+    /// One, and the windows changed again since: look once more after it.
+    Again,
+    /// One, and Windows said since that an app opened or closed, or was
+    /// asked afresh: what the look finds is older than that word, so it
+    /// is not taken, and the dock looks once more.
+    Stale,
+}
+
+/// What the dock does with a look that came back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LookBack {
+    /// Its answer is taken.
+    pub take: bool,
+    /// The dock looks once more.
+    pub again: bool,
+}
+
+impl LookOut {
+    /// A look is wanted: what is out now, and whether to send one.
+    #[must_use]
+    pub fn wanted(self) -> (Self, bool) {
+        match self {
+            Self::No => (Self::Out, true),
+            Self::Out => (Self::Again, false),
+            Self::Again | Self::Stale => (self, false),
+        }
+    }
+
+    /// Windows said that an app opened or closed, or was asked afresh.
+    #[must_use]
+    pub fn overtaken(self) -> Self {
+        match self {
+            Self::No => Self::No,
+            Self::Out | Self::Again | Self::Stale => Self::Stale,
+        }
+    }
+
+    /// The look came back; `handed`: its answer could be handed to the
+    /// dock, which was not busy.
+    ///
+    /// The look is freed either way. An answer that could not be handed
+    /// over is lost, and the dock looks once more: were the look left out
+    /// no later one would ever be sent, and after a game the dock would
+    /// stay away with Windows' taskbar hidden until Kaleo starts again
+    /// (KD-353).
+    #[must_use]
+    pub fn came_back(self, handed: bool) -> (Self, LookBack) {
+        let back = if handed {
+            LookBack {
+                take: self != Self::Stale,
+                again: matches!(self, Self::Again | Self::Stale),
+            }
+        } else {
+            LookBack {
+                take: false,
+                again: true,
+            }
+        };
+        (Self::No, back)
+    }
+}
+
 /// What the dock does after a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FullscreenStep {
@@ -1008,6 +1080,74 @@ mod tests {
                 SetAndLookIn(true, FULLSCREEN_WATCH_MS),
             ]
         );
+    }
+
+    /// KD-353: a look whose answer cannot be handed to the dock (it was
+    /// busy) is freed all the same, and the dock looks once more: the
+    /// next look goes out and its answer is taken.
+    #[test]
+    fn a_look_whose_answer_cannot_be_taken_is_freed_and_asked_again() {
+        for out in [LookOut::Out, LookOut::Again, LookOut::Stale] {
+            let (after, back) = out.came_back(false);
+            assert_eq!(after, LookOut::No, "{out:?} is still out");
+            assert_eq!(
+                back,
+                LookBack {
+                    take: false,
+                    again: true
+                },
+                "{out:?}"
+            );
+            // The next look goes out, and its answer is taken.
+            let (next, send) = after.wanted();
+            assert!(send, "{out:?}: no look after the lost one");
+            assert_eq!(
+                next.came_back(true),
+                (
+                    LookOut::No,
+                    LookBack {
+                        take: true,
+                        again: false
+                    }
+                )
+            );
+        }
+    }
+
+    /// One look at a time. A change during a look is looked at after it;
+    /// a look that Windows' word overtook is not taken and is made again.
+    #[test]
+    fn one_look_at_a_time_and_none_older_than_windows_word() {
+        let (out, send) = LookOut::No.wanted();
+        assert_eq!((out, send), (LookOut::Out, true));
+        // A second ask while it is out sends nothing.
+        let (again, send) = out.wanted();
+        assert_eq!((again, send), (LookOut::Again, false));
+        assert_eq!(again.wanted(), (LookOut::Again, false));
+        assert_eq!(
+            again.came_back(true).1,
+            LookBack {
+                take: true,
+                again: true
+            }
+        );
+        // Windows' word in between.
+        assert_eq!(LookOut::No.overtaken(), LookOut::No);
+        for one in [out, again] {
+            let stale = one.overtaken();
+            assert_eq!(stale, LookOut::Stale);
+            assert_eq!(stale.wanted(), (LookOut::Stale, false));
+            assert_eq!(
+                stale.came_back(true),
+                (
+                    LookOut::No,
+                    LookBack {
+                        take: false,
+                        again: true
+                    }
+                )
+            );
+        }
     }
 
     /// The guard goes by the overlay: with one over a screen and no app

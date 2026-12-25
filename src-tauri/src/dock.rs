@@ -24,14 +24,14 @@
 //! ([`kaleo_core::autohide`] decides when). Hidden, its window keeps only a
 //! clear strip along the edge, which hears the pointer arrive.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::{Arc, OnceLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::{DockLayout, Edge, Rect, area_beside};
 use kaleo_core::autohide::{Action, AutoHide, Event, STRIP_PX, Timer, edge_strip};
-use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch};
+use kaleo_core::cover::{FullscreenHeard, FullscreenStep, FullscreenWatch, LookOut};
 use kaleo_core::keep_awake::screen_on_is_a_wake;
 use kaleo_core::recycle::Change;
 use kaleo_core::settings::{DockHide, DockSettings};
@@ -260,8 +260,6 @@ struct DockController {
     display_off_at: Option<Instant>,
     /// What the dock still looks for after a full-screen notice (KD-211).
     fullscreen_watch: FullscreenWatch,
-    /// A look for a full-screen app that is on its way.
-    fullscreen_look_out: LookOut,
     /// Looks posted and not yet heard: at most one at a time.
     fullscreen_looks_out: u8,
     /// The dock page is loading again after a page process recycle: the
@@ -375,6 +373,11 @@ struct Raised {
 
 thread_local! {
     static DOCK: RefCell<Option<DockController>> = const { RefCell::new(None) };
+    /// The look for a full-screen app that is on its way
+    /// ([`DockController::fullscreen_look`]). Kept beside the controller,
+    /// not in it: a look that comes back while the controller is busy has
+    /// to be freed all the same (KD-353).
+    static LOOK_OUT: Cell<LookOut> = const { Cell::new(LookOut::No) };
 }
 
 /// Whether an app has `monitor` now, by Windows' word or the dock's own
@@ -384,21 +387,31 @@ fn fullscreen_seen_on(monitor: Option<Rect>) -> Fullscreen {
     monitor.map_or_else(cover::fullscreen_anywhere, cover::fullscreen_on)
 }
 
-/// A look that is on its way on a thread of its own
-/// ([`DockController::fullscreen_look`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-enum LookOut {
-    /// None.
-    #[default]
-    No,
-    /// One, not answered yet.
-    Out,
-    /// One, and the windows changed again since: look once more after it.
-    Again,
-    /// One, and Windows said since that an app opened or closed, or was
-    /// asked afresh: what the look finds is older than that word, so it
-    /// is not taken, and the dock looks once more.
-    Stale,
+/// A look for a full-screen app came back with `seen`. UI thread.
+///
+/// The look is freed whether or not the controller can take its answer.
+/// Where it cannot (it is busy, inside a call that pumps messages), the
+/// answer is lost and the dock is told to look once more, which reaches
+/// it as soon as it is free.
+fn fullscreen_look_back(seen: Fullscreen) {
+    let handed = DOCK.with(|cell| {
+        cell.try_borrow_mut().is_ok_and(|mut dock| {
+            if let Some(dock) = dock.as_mut() {
+                dock.fullscreen_looked(seen);
+            } else {
+                LOOK_OUT.set(LookOut::No);
+            }
+            true
+        })
+    });
+    if !handed {
+        let (out, _) = LOOK_OUT.get().came_back(false);
+        LOOK_OUT.set(out);
+        warn!(
+            "dock: a look for a full-screen app came back while the dock was busy; it looks again"
+        );
+        shell_window::tell(ShellEvent::FullscreenLookAgain);
+    }
 }
 
 /// Runs `f` on the dock controller, if it exists and isn't busy.
@@ -654,7 +667,6 @@ pub fn start(
         fullscreen: false,
         display_off_at: None,
         fullscreen_watch: FullscreenWatch::Off,
-        fullscreen_look_out: LookOut::No,
         fullscreen_looks_out: 0,
         reloading: false,
         hide_sent: None,
@@ -1041,43 +1053,39 @@ impl DockController {
     /// guard for hours with a look at every change of the window in front
     /// (KD-346). One look at a time: a change that comes while one is out
     /// is looked at once it is back, so the last look is never older than
-    /// the last change. The answer comes to [`Self::fullscreen_looked`].
+    /// the last change. The answer comes to [`Self::fullscreen_looked`],
+    /// by way of [`fullscreen_look_back`].
     fn fullscreen_look(&mut self) {
         if self.fullscreen_watch == FullscreenWatch::Off {
             return;
         }
-        match self.fullscreen_look_out {
-            LookOut::No => {}
-            LookOut::Out => {
-                self.fullscreen_look_out = LookOut::Again;
-                return;
-            }
-            LookOut::Again | LookOut::Stale => return,
+        let (out, send) = LOOK_OUT.get().wanted();
+        LOOK_OUT.set(out);
+        if !send {
+            return;
         }
-        self.fullscreen_look_out = LookOut::Out;
         let monitor = self.fullscreen_monitor();
         let app = self.app.clone();
         let asked = std::thread::Builder::new()
             .name("fullscreen-look".to_owned())
             .spawn(move || {
                 let seen = fullscreen_seen_on(monitor);
-                let _ = app.run_on_main_thread(move || {
-                    with_dock(|dock| dock.fullscreen_looked(seen));
-                });
+                let _ = app.run_on_main_thread(move || fullscreen_look_back(seen));
             });
         if let Err(err) = asked {
             warn!(%err, "dock: no thread to look whether an app has the whole screen");
-            self.fullscreen_look_out = LookOut::No;
+            LOOK_OUT.set(LookOut::No);
         }
     }
 
     /// What [`Self::fullscreen_look`] found.
     fn fullscreen_looked(&mut self, seen: Fullscreen) {
-        let was = std::mem::take(&mut self.fullscreen_look_out);
-        if was != LookOut::Stale && self.fullscreen_watch != FullscreenWatch::Off {
+        let (out, back) = LOOK_OUT.get().came_back(true);
+        LOOK_OUT.set(out);
+        if back.take && self.fullscreen_watch != FullscreenWatch::Off {
             self.fullscreen_found(seen);
         }
-        if was != LookOut::Out {
+        if back.again {
             self.fullscreen_look();
         }
     }
@@ -1146,10 +1154,8 @@ impl DockController {
         let (watch, step) = self
             .fullscreen_watch
             .step_under(heard, self.fullscreen, overlay);
-        if !matches!(heard, FullscreenHeard::Looked { .. })
-            && self.fullscreen_look_out != LookOut::No
-        {
-            self.fullscreen_look_out = LookOut::Stale;
+        if !matches!(heard, FullscreenHeard::Looked { .. }) {
+            LOOK_OUT.set(LOOK_OUT.get().overtaken());
         }
         let guards = watch == FullscreenWatch::GuardingOverlay;
         if guards != (self.fullscreen_watch == FullscreenWatch::GuardingOverlay) {
@@ -1270,6 +1276,7 @@ impl DockController {
                 self.fullscreen_look();
             }
             ShellEvent::FullscreenAsk => self.fullscreen_ask("a clear window came over a screen"),
+            ShellEvent::FullscreenLookAgain => self.fullscreen_look(),
             ShellEvent::FullscreenStirred => {
                 kaleo_core::win::apps::fullscreen_looked();
                 if self.fullscreen_watch.hears_windows() {
