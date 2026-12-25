@@ -13,6 +13,7 @@ import { useOnline } from "./core";
 import type { Reading } from "./core";
 import { useKept } from "./keep";
 import { dates } from "../../zone/dates";
+import { lengthText } from "../../island/length";
 
 export type { Deploy, KeyAccount, Site };
 
@@ -108,11 +109,11 @@ export function left(deploy: Deploy, deploys: readonly Deploy[], now: number): s
   return ms <= 0 ? null : `about ${String(Math.ceil(ms / MINUTE))} min left`;
 }
 
-/** "2m", "3h", "4d", "now": the age at the end of a row. */
+/** "2 min", "3h", "4d", "now": the age at the end of a row. */
 export function shortAge(then: number, now: number): string {
   const minutes = Math.floor((now - then) / MINUTE);
   if (minutes < 1) return "now";
-  if (minutes < 60) return `${String(minutes)}m`;
+  if (minutes < 60) return lengthText(minutes);
   return minutes < 48 * 60 ? `${String(Math.floor(minutes / 60))}h` : `${String(Math.floor(minutes / 1440))}d`;
 }
 

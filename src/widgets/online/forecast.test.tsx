@@ -113,10 +113,10 @@ describe("the widgets", () => {
 
   it.each(EVERY)("%s at %s says how old an old forecast is", async (kind, size) => {
     draw(kind, size, fake(), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("2 h old")).toBeTruthy();
+    expect(await screen.findByText("2h old")).toBeTruthy();
     cleanup();
     draw(kind, size, fake(forecast, { health: "offline" }), FORECAST_NOW + 2 * HOUR);
-    expect(await screen.findByText("No answer, 2 h old")).toBeTruthy();
+    expect(await screen.findByText("No answer, 2h old")).toBeTruthy();
   });
 
   it("does without gusts, which MET seldom gives outside the Nordics", async () => {
