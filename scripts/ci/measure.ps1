@@ -189,13 +189,33 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
     }
 }
 
+# A picture of the dock's window as it is on screen, for the artifact and in
+# the log as KALEO_SHOT: was the tile there to see? Says so if it can't.
+function Save-DockPicture([IntPtr]$Hwnd) {
+    try {
+        $taken = @(Get-ChildItem $env:RUNNER_TEMP -Filter 'no-network-tile*.png').Count
+        $name = if ($taken) { "no-network-tile-$($taken + 1)" } else { 'no-network-tile' }
+        $r = Get-WindowRect $Hwnd
+        $file = Join-Path $env:RUNNER_TEMP "$name.png"
+        $bitmap = Get-ScreenBitmap $r.Left $r.Top ($r.Right - $r.Left) ($r.Bottom - $r.Top)
+        try { $bitmap.Save($file, [Drawing.Imaging.ImageFormat]::Png) } finally { $bitmap.Dispose() }
+        $data = [Convert]::ToBase64String([IO.File]::ReadAllBytes($file))
+        $size = 12000
+        $count = [Math]::Ceiling($data.Length / $size)
+        for ($i = 0; $i -lt $count; $i++) {
+            Write-Host "KALEO_SHOT $name $($i + 1)/$count $($data.Substring($i * $size, [Math]::Min($size, $data.Length - $i * $size)))"
+        }
+    } catch { Write-Host "  no picture of the dock: $_" }
+}
+
 # The dock's network tile. This is the script's first question to a page
 # through UI Automation, and the page's own parts can still be missing from
 # the answer (run 51821602055: the tile wasn't in it, and the log didn't say
 # what was). So the first answer is written down when the tile isn't in it.
 # With other buttons of the dock and no tile, the tile is missing: red at
 # once. With no button at all the page hasn't answered yet: asked again for
-# up to 8 s, as corners.ps1 and quiet.ps1 do, and it is said how long it took.
+# up to 8 s, as corners.ps1 and quiet.ps1 do, and it is said how long it
+# took (KD-374). Either way a picture shows the dock at the first answer.
 function Find-NetworkTile([IntPtr]$Hwnd, [string]$Label) {
     $any = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::IsControlElementProperty, $true)
     $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -210,7 +230,10 @@ function Find-NetworkTile([IntPtr]$Hwnd, [string]$Label) {
         $buttons = @($parts | Where-Object { $_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name })
         # Counts only: a button can carry the name of an app or a network.
         $saw = "$($parts.Count) parts, $($buttons.Count) named buttons, after $ms ms"
-        if ($look -eq 1) { Write-Host "  $Label | no network tile in the first answer: $saw" }
+        if ($look -eq 1) {
+            Write-Host "  $Label | no network tile in the first answer: $saw"
+            Save-DockPicture $Hwnd
+        }
         if ($buttons.Count) { throw "$Label`: the dock has no network tile to open the Control Center from ($saw)" }
         if ($ms -ge 8000) { throw "$Label`: the dock's page gave UI Automation no button at all ($saw)" }
         Start-Sleep -Milliseconds 100

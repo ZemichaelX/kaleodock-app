@@ -1820,6 +1820,7 @@ jobs:
             ${{ runner.temp }}/measurements.json
             ${{ runner.temp }}/hover.json
             ${{ runner.temp }}/memory.json
+            ${{ runner.temp }}/no-network-tile*.png
       - name: Logs
         if: always()
         shell: pwsh
