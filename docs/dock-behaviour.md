@@ -439,7 +439,9 @@ Notes, row by row:
   `alt-tab-off` and `alt-tab-on`.
 - In each box of the switcher Windows draws the window's live picture, whole
   and never enlarged, as in the dock's previews. A minimised window has no
-  picture: its box holds the app's icon at 40 px. The switcher reads what is
+  picture: its box holds the app's icon at 40 px. The pictures are asked for
+  right after the switcher shows, and only for the cards in sight, so many
+  windows don't cost it the 250 ms above. The switcher reads what is
   behind it once, before it shows, and takes the tone and guard its titles
   and help line need there, as the menu and the previews do. The CI `design`
   job opens it over a white and a black window, and looks inside the boxes.

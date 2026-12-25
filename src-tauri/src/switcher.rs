@@ -7,12 +7,13 @@
 //! clipped to one clear pixel, the UI lays the cards out and answers
 //! `switcher_drawn` with its size, and only then is the window sized,
 //! placed and revealed. Only then does the hook keep the keys
-//! (`shortcut_keys::switcher_shown`); until it does they go to Windows.
+//! (`shortcut_keys::switcher_shown`); until it does they go to Windows. So
+//! nothing before that may take longer the more windows are open.
 //!
 //! The windows' pictures are DWM's own, live, as in the dock's previews
 //! (`kaleo_core::win::thumbnail`): the UI says where it left a box for each,
-//! and they go on as the window is revealed. A minimised window has no
-//! picture; its box holds the app's icon, large.
+//! and only those are asked for, right after the window is revealed. A
+//! minimised window has no picture; its box holds the app's icon, large.
 //!
 //! What is behind the card is read before it shows, as for every popup
 //! (`tone::look_behind`), and the look is kept while it is open.
@@ -21,9 +22,10 @@
 //! titles are shown, never logged.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kaleo_core::alt_tab::{
     QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room, rows_that_fit,
@@ -68,8 +70,10 @@ struct Laid {
 
 struct Open {
     list: SwitchList,
-    /// By window; none for one that is minimised or that Windows has no
-    /// picture of.
+    /// The windows with a box for their picture: not one that is minimised
+    /// or that Windows turned out to have no picture of.
+    pictured: HashSet<String>,
+    /// The pictures of those that had a box so far, by window.
     pictures: HashMap<String, Picture>,
     /// Read from what was behind the card before it showed.
     look: GlassLook,
@@ -79,6 +83,8 @@ struct Open {
     icons: HashMap<String, Option<String>>,
     total: usize,
     at: Instant,
+    /// How long the UI took to lay the first cards out.
+    laid_out: Option<Duration>,
     /// On screen at its laid-out size.
     revealed: bool,
     /// Laid out before [`QUICK_SWITCH`] had passed: shown when it has.
@@ -220,9 +226,10 @@ fn windows_now() -> Vec<SwitcherItem> {
 
 impl Switcher {
     fn open(&mut self, back: bool) {
+        let at = Instant::now();
         let items = windows_now();
         let total = items.len();
-        let pictured: Vec<String> = items
+        let pictured: HashSet<String> = items
             .iter()
             .filter(|item| item.picture)
             .map(|item| item.id.clone())
@@ -259,12 +266,14 @@ impl Switcher {
         let look = crate::tone::look_behind(room, dock.scale, "switcher");
         self.open = Some(Open {
             list,
-            pictures: self.pictures_of(pictured),
+            pictured,
+            pictures: HashMap::new(),
             look,
             height,
             icons,
             total,
-            at: Instant::now(),
+            at,
+            laid_out: None,
             revealed: false,
             pending: None,
             moved: 0,
@@ -276,20 +285,7 @@ impl Switcher {
         popup::show(self.hwnd);
         popups::blur(true);
         self.publish();
-    }
-
-    /// The live pictures of the windows `ids`, not drawn yet.
-    fn pictures_of(&self, ids: Vec<String>) -> HashMap<String, Picture> {
-        ids.into_iter()
-            .filter_map(|id| {
-                let source = hwnd_of(id.parse::<u64>().ok()?);
-                let thumb = Thumbnail::register(self.hwnd, source)
-                    .inspect_err(|err| debug!(%err, "switcher: no picture of a window"))
-                    .ok()?;
-                let size = thumb.source_size()?;
-                Some((id, Picture { thumb, size }))
-            })
-            .collect()
+        debug!(told_ms = ms(at.elapsed()), "switcher: the UI was told");
     }
 
     /// Tells the UI what to show now.
@@ -307,7 +303,7 @@ impl Switcher {
                 title: window.title.clone(),
                 app: window.app.clone(),
                 icon: open.icons.get(&window.id).cloned().flatten(),
-                picture: open.pictures.contains_key(&window.id),
+                picture: open.pictured.contains(&window.id),
             })
             .collect();
         set_shown(Some(SwitcherView {
@@ -329,6 +325,9 @@ impl Switcher {
         let Some(open) = self.open.as_mut() else {
             return;
         };
+        if open.laid_out.is_none() {
+            open.laid_out = Some(open.at.elapsed());
+        }
         let early = QUICK_SWITCH.saturating_sub(open.at.elapsed());
         if !open.revealed && !early.is_zero() {
             // A quick Alt+Tab shows nothing: wait until it can't be one.
@@ -352,13 +351,22 @@ impl Switcher {
         );
         self.shadow
             .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
-        let lost = open.draw_pictures(&laid.boxes, dock.scale);
-        if !open.revealed {
+        let first = !open.revealed;
+        if first {
+            // Said before the pictures, which take longer the more there are.
             open.revealed = true;
             kaleo_core::win::shortcut_keys::switcher_shown();
+        }
+        let shown_ms = ms(open.at.elapsed());
+        let lost = open.draw_pictures(self.hwnd, &laid.boxes, dock.scale);
+        if first {
             info!(
                 seq,
+                cards = laid.boxes.len(),
+                laid_out_ms = ms(open.laid_out.unwrap_or_default()),
+                shown_ms,
                 pictures = open.pictures.len(),
+                pictures_ms = ms(open.at.elapsed()),
                 "shortcuts: Alt+Tab shown"
             );
         }
@@ -406,21 +414,54 @@ impl Switcher {
 }
 
 impl Open {
-    /// Draws each window's picture in the box the UI left for it, and takes
-    /// those the filter left out off. `true`: a window went meanwhile, and
-    /// its picture with it.
-    fn draw_pictures(&mut self, boxes: &[SwitcherBox], scale: f64) -> bool {
-        let before = self.pictures.len();
-        self.pictures.retain(|id, Picture { thumb, size }| {
-            let space = boxes.iter().find(|space| space.id == *id);
-            let shown = space.map(|space| fit(*size, px(space, scale)));
-            thumb
-                .show(shown.unwrap_or_default(), shown.is_some())
-                .inspect_err(|err| debug!(%err, "switcher: a window's picture went"))
-                .is_ok()
-        });
-        self.pictures.len() < before
+    /// Draws each window's picture in the box the UI left for it, asking
+    /// Windows for those not asked for yet, and takes the others off.
+    /// `true`: Windows has no picture for a box, or none any more.
+    fn draw_pictures(&mut self, hwnd: HWND, boxes: &[SwitcherBox], scale: f64) -> bool {
+        let before = self.pictured.len();
+        for (id, picture) in &self.pictures {
+            if !boxes.iter().any(|space| space.id == *id) {
+                // Fails only for a window that went: nothing shows either.
+                let _ = picture.thumb.show(Rect::default(), false);
+            }
+        }
+        for space in boxes {
+            let drawn = match self.pictures.entry(space.id.clone()) {
+                Entry::Occupied(known) => known.get().draw(space, scale),
+                Entry::Vacant(new) => Picture::of(hwnd, &space.id)
+                    .is_some_and(|picture| new.insert(picture).draw(space, scale)),
+            };
+            if !drawn {
+                self.pictures.remove(&space.id);
+                self.pictured.remove(&space.id);
+            }
+        }
+        self.pictured.len() < before
     }
+}
+
+impl Picture {
+    /// The live picture of the window `id` in `hwnd`, not drawn yet.
+    fn of(hwnd: HWND, id: &str) -> Option<Self> {
+        let source = hwnd_of(id.parse::<u64>().ok()?);
+        let thumb = Thumbnail::register(hwnd, source)
+            .inspect_err(|err| debug!(%err, "switcher: no picture of a window"))
+            .ok()?;
+        let size = thumb.source_size()?;
+        Some(Self { thumb, size })
+    }
+
+    /// Draws it in the box `space`; `false` if its window went meanwhile.
+    fn draw(&self, space: &SwitcherBox, scale: f64) -> bool {
+        self.thumb
+            .show(fit(self.size, px(space, scale)), true)
+            .inspect_err(|err| debug!(%err, "switcher: a window's picture went"))
+            .is_ok()
+    }
+}
+
+fn ms(time: Duration) -> u64 {
+    u64::try_from(time.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// The box `space` in the window's own pixels.
