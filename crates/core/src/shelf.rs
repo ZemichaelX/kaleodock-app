@@ -372,12 +372,12 @@ pub fn made_room_words(gone: usize, not_fit: usize) -> String {
         (1, 0) => "The oldest file came off the shelf to make room.".to_owned(),
         (gone, 0) => format!("The {gone} oldest files came off the shelf to make room."),
         (0, not_fit) => format!("The shelf holds {MAX} files. {not_fit} of these did not fit."),
-        (1, not_fit) => format!(
-            "The shelf holds {MAX} files: the file it held came off, and {not_fit} of these did not fit."
-        ),
-        (gone, not_fit) => format!(
-            "The shelf holds {MAX} files: the {gone} files it held came off, and {not_fit} of these did not fit."
-        ),
+        // The longest of them, so the shortest words that still say all
+        // three numbers: with more it ran 15 px past the large shelf's
+        // line (KD-315).
+        (gone, not_fit) => {
+            format!("The shelf holds {MAX} files: {gone} came off, {not_fit} did not fit.")
+        }
     }
 }
 
@@ -706,12 +706,30 @@ mod tests {
         assert_eq!((shelf.made_room(), shelf.not_fit()), (2, 4));
         assert_eq!(
             view(&shelf, |_| None).made_room,
-            "The shelf holds 100 files: the 2 files it held came off, and 4 of these did not fit."
+            "The shelf holds 100 files: 2 came off, 4 did not fit."
         );
         assert_eq!(
             made_room_words(1, 3),
-            "The shelf holds 100 files: the file it held came off, and 3 of these did not fit."
+            "The shelf holds 100 files: 1 came off, 3 did not fit."
         );
+    }
+
+    #[test]
+    fn every_line_about_making_room_is_short_enough_for_the_large_shelf() {
+        // KD-315: the sentence for both at once had 84 letters and ran
+        // 15 px past the large shelf's line, which so holds about 80. At
+        // their largest numbers every line now stays under 60, with room
+        // for wide letters.
+        for line in [
+            made_room_words(1, 0),
+            made_room_words(MAX, 0),
+            made_room_words(0, 9_999),
+            made_room_words(1, 1),
+            made_room_words(MAX, 9_999),
+        ] {
+            assert!(line.chars().count() < 60, "{line}");
+            assert!(!line.contains('!') && !line.contains('\u{2014}'), "{line}");
+        }
     }
 
     fn shelf_of_two() -> Shelf {
