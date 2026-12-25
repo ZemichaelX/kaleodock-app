@@ -334,6 +334,8 @@ Read, and run here on this commit: the 22 core tests and the 9 page tests of the
 
 **My words were wrong in one point: it isn't about the first seconds after a start.** Lane 5 found the cause, and the code fits it. Where neither tone could be read as it was, the dock took the one that needed less extra glass, and that is nearly always Dark. That began as soon as the tray reached a dark spot in the wallpaper: at 125% from 762 px on. So one more tray icon can turn a light dock dark at any time, on a real PC too, and it stays dark. Why the third picture was light isn't proven; its tray was probably shorter.
 
+The second commit, f388f59b, changes only the design case; count from that one.
+
 Read, and the 45 core tests of `glass` run here on this commit: all green, among them one with every tray length and one with an unread wallpaper. Not run on Windows, so KD-359 is **not passed**.
 
 - **As asked.** The tone comes from the wallpaper along the whole dock, or from Windows' own light or dark setting where it can't be read. The tray and the widgets only make the glass thicker.
