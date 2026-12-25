@@ -3472,6 +3472,11 @@ function Save-DockOnEdge([string]$Exe, [string]$Edge, [int]$Percent) {
         $win = Get-WindowRect (Get-DockHwnd)
         Assert ([math]::Abs($off - [math]::Round($script:EdgeGapDip * $scale)) -le 1) "$script:prefix the glass is $script:EdgeGapDip px from the edge at 100% ($off px; glass $($glass.Left),$($glass.Top)-$($glass.Right),$($glass.Bottom), dock window $($win.Left),$($win.Top)-$($win.Right),$($win.Bottom), screen $($screen.Left),$($screen.Top)-$($screen.Right),$($screen.Bottom))"
         Assert-KeptClear $Edge $glass
+        # Never a verdict, only a note: what the dock's page measured of
+        # itself in its window (KD-265). Run 51752052594 read 78 px deep
+        # and 9 px from the right edge at 125%, where 10 is meant, and
+        # these numbers were in the dock's log only.
+        (Read-LogSince 0) -split "`n" | Where-Object { $_ -match 'dock: the page in its window' } | Select-Object -Last 1 | ForEach-Object { Write-Host "  $script:prefix log | $($_.Trim())" }
         Save-Region ($glass.Left - 24) ($glass.Top - 24) ($glass.Right + 24) ($glass.Bottom + 24) "$script:prefix-a-rest"
 
         $c = Get-Centre (Wait-Button '^Notepad, 2 windows')
