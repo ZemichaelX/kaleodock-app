@@ -709,7 +709,8 @@ fn start_event_storm(app: &AppHandle) {
 
 /// What `page-stats` reads in each page: the JavaScript heap (precise with
 /// `--enable-precise-memory-info`), the elements, the window's properties,
-/// the event listeners Tauri holds for the page and its pending callbacks.
+/// the event listeners Tauri holds for the page and its pending callbacks,
+/// and how many events or commands of a storm reached it (src/bench/storm.ts).
 const PAGE_STATS: &str = r"(() => {
   const memory = performance.memory;
   const listeners = window.__internal_unstable_listeners_object_id__;
@@ -721,6 +722,7 @@ const PAGE_STATS: &str = r"(() => {
     windowKeys: Object.getOwnPropertyNames(window).length,
     tauriListeners: listeners ? Object.getOwnPropertyNames(listeners).reduce((n, e) => n + Object.getOwnPropertyNames(listeners[e]).length, 0) : 0,
     tauriCallbacks: callbacks ? callbacks.size : null,
+    storm: window.kaleoStorm === undefined ? null : window.kaleoStorm,
   });
 })()";
 
