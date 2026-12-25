@@ -515,6 +515,36 @@ describe("a saved key the site has to check", () => {
     onlyWaits();
   });
 
+  // Tester round 2H: a game holds the end back (KD-282), the dock runs, and
+  // the window said that the dock starts by itself.
+  it.each([
+    [null, "check", "Checking your license"],
+    ["offline", "check", "Connect once to check your license"],
+    ["clockWrong", "check", "This PC’s clock is wrong"],
+    ["unconfirmed", "check", "We couldn’t confirm your key"],
+    ["revoked", "ended", "This key is no longer active"],
+  ] as const)(
+    "says what happens while the dock still runs: %s",
+    (trouble, standing, heading) => {
+      const off = { ...check, standing, trouble };
+      const { container, unmount } = render(
+        <LicenseWindow core={fakeCore(off)} view={off} />,
+      );
+      expect(title()).toBe(heading);
+      expect(container.textContent).toMatch(/starts? by itself/);
+      expect(container.textContent).not.toMatch(/The dock stays/);
+      unmount();
+
+      const held = { ...off, gated: false };
+      const still = render(<LicenseWindow core={fakeCore(held)} view={held} />);
+      expect(title()).toBe(heading);
+      expect(still.container.textContent).not.toMatch(/by itself/);
+      expect(still.container.textContent).toMatch(
+        /The dock stays until no app has the whole screen\. .*your Windows taskbar comes back until/,
+      );
+    },
+  );
+
   it("says the PC's clock is wrong", () => {
     const ahead = { ...check, trouble: "clockWrong" as const };
     render(<LicenseWindow core={fakeCore(ahead)} view={ahead} />);

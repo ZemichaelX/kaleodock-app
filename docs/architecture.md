@@ -1696,7 +1696,9 @@ answers, each once, for a day and for 40 days.
 the trial is over, or the 30-day check failed, the dock goes and the license
 window comes up, but not over a game, a film or a slide show:
 `cover::fullscreen_in_front` is asked every minute, for 4 hours at most.
-Nothing else delays the end, Do not disturb neither.
+Nothing else delays the end, Do not disturb neither. While it waits, the
+license window says that the dock stays until then, not that it starts by
+itself (`STILL_ON` in `LicenseWindow.tsx`).
 
 **The days left are the hours left, rounded up** (KD-288): 7 at the start. In
 the last 24 hours the time stands in their place, "Ends today at 18:40". The
