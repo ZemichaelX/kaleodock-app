@@ -799,6 +799,6 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 
 - **Performance 160302005520: green, whole.** Idle 0.03 to 0.17% CPU for the plain dock, 0.17% with 21 widgets as installed; start 0.60 to 0.73 s, 1.56 s with a cold web view. **KD-374: PASSED**, everything it used to miss was measured.
 - Its log says "3 stalls, longest 800 ms". Not a finding: two are made by the test on purpose, one came before the dock was on screen. KD-388 stays at one case.
-- **Four shorter memory runs: clean,** 60 and 90 minutes each by their own readings. 94.9 MB at most of 150, no growth, no stall.
+- **Four shorter memory runs: clean,** 60 and 90 minutes each by their own readings. 94.9 MB at most of 150, no stall. The storm runs held flat. **The hour in use was close:** 160302005538 grew by 0.095 MB a minute of private bytes over its last 40 minutes, limit 0.1 (144 to about 149 MB in the hour). It passed, but only the 5.5-hour run in use (160302005554) can say whether it levels off. Corrected: this line first said "no growth"; lane 2 pointed at the number.
 - Count: 47 green, 2 red (KD-386, KD-384), 4 running.
 - Left: the four long memory runs, two of them for KD-382. They started at 00:39 and end at about 06:20.
