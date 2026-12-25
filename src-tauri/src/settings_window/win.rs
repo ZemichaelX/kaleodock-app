@@ -333,6 +333,7 @@ fn create(app: &AppHandle, page: &str, asked: Instant) {
             return;
         }
     };
+    kaleo_core::win::apps::add_work_window(hwnd);
     OPEN.with_borrow_mut(|open| open.made = Some(Instant::now()));
     info!(page, ms = millis(asked), "settings window: made");
     window.on_window_event(|event| match event {
