@@ -2,7 +2,8 @@ name: Rehearsal of launch day (never merged)
 
 # release.yml from tag to files, twice (1.0.0 and 1.0.1), with keys made for
 # this run and made-up pictures, then what a buyer does with them. Nothing is
-# published: only this run's artifacts.
+# published: only this run's artifacts. It starts only with a push whose
+# last commit says [rehearse], so the branch can be kept up to date.
 on:
   push:
     branches: [lane-5/launch-rehearsal]
@@ -13,6 +14,7 @@ permissions:
 jobs:
   made-up:
     name: Throwaway keys and a made-up pack
+    if: ${{ contains(github.event.head_commit.message, '[rehearse]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -88,7 +90,13 @@ jobs:
           Expect 'Nothing set' @('KALEO_LICENSE_PUBLIC_KEY', 'KALEO_UPDATE_URL', 'KALEO_UPDATE_PUBLIC_KEY', 'KALEO_GITHUB_CLIENT_ID', 'KALEO_NETLIFY_CLIENT_ID', 'TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD') { node scripts/release/check.mjs }
           $env:RELEASE_TAG = 'v1.0.2'
           Expect 'Another tag' @('v1.0.2', '1.0.0') { node scripts/release/check.mjs }
-          Expect 'No pack' @('wallpapers-v1', 'kaleodock-releases', 'wallpapers-small.zip', 'missing 147 files') { node scripts/release/wallpapers.mjs --must }
+          # The owner's pack is uploaded since; a release that isn't there stands
+          # in for the day before that.
+          $library = 'crates/core/src/wallpapers/library.rs'
+          $was = Get-Content $library -Raw
+          Set-Content $library -NoNewline ($was -replace '/wallpapers-v1"', '/wallpapers-none"')
+          Expect 'No pack' @('wallpapers-none', 'kaleodock-releases', 'missing 149 files') { node scripts/release/wallpapers.mjs --must }
+          Set-Content $library -NoNewline $was
           Write-Host "== What kaleodock.com answers for its key today"
           try { (Invoke-WebRequest https://kaleodock.com/api/license/public-key -SkipHttpErrorCheck).Content } catch { $_.Exception.Message }
           if ($failed) { throw "$failed not as it should be" }
@@ -106,7 +114,9 @@ jobs:
           'KALEO_NETLIFY_CLIENT_ID=rehearsal-netlify-id' >> $env:GITHUB_ENV
           Copy-Item "$made/pack/lists/*.json" scripts/release/wallpapers/ -Force
           $wallpapers = Get-Content scripts/release/wallpapers.mjs -Raw
-          Set-Content scripts/release/wallpapers.mjs -NoNewline ($wallpapers -replace 'https://github.com/ZemichaelX/kaleodock-releases/releases/download/wallpapers-v1', 'http://127.0.0.1:8098')
+          $stood = '${RELEASE}/${file}'
+          if (-not $wallpapers.Contains($stood)) { throw 'wallpapers.mjs asks another way now' }
+          Set-Content scripts/release/wallpapers.mjs -NoNewline $wallpapers.Replace($stood, 'http://127.0.0.1:8098/${file}')
           $check = Get-Content scripts/release/check.mjs -Raw
           Set-Content scripts/release/check.mjs -NoNewline ($check -replace 'https://kaleodock.com/api/license/public-key', 'http://127.0.0.1:8098/public-key')
           Start-Process node -ArgumentList 'rehearsal/stand-in.mjs', "$made/pack", (Get-Content "$made/keys/license.raw" -Raw) -WindowStyle Hidden
