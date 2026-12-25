@@ -44,4 +44,11 @@ if ($Report) {
             Where-Object { $_ -match '^(ExceptionCode|ExceptionAddress|ExceptionFlags|NumberParameters|   Parameter)|^[0-9a-f]{2} |^\s*\.?\s*\d+\s+Id:' } |
             Select-Object -First 160 | ForEach-Object { Write-Host "   $_" }
     }
+    # A dock that ends with an exception is a fault, also when the user sees
+    # nothing of it: in run 51752052594 every Quit was one, with exit code 0,
+    # and the jobs that printed it stayed green (KD-322). No job that calls
+    # this makes the dock crash on purpose.
+    if ($events.Count -or $files.Count) {
+        throw "Kaleo Dock ended with an exception: $($events.Count) event(s), $($files.Count) dump(s); see above"
+    }
 }
