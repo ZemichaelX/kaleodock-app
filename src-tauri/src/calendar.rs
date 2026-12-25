@@ -167,17 +167,27 @@ fn ended(answer: Option<&Answer>, now: i64) -> Outcome {
 /// Reads the calendar at `link` and keeps the next week of it, and the
 /// month around it; or how that failed.
 fn fetch(link: &str) -> Result<Read, Outcome> {
+    ask(link)
+        .map_err(|(outcome, _)| outcome)
+        .and_then(|answer| events_in(&answer))
+}
+
+/// What the server at `link` sent, or how that failed, with its status.
+fn ask(link: &str) -> Result<Answer, (Outcome, Option<u16>)> {
     let answer = net::calendar(link, USER_AGENT);
-    let now = now_ms();
-    let outcome = ended(answer.as_ref(), now);
-    let response = match (outcome, answer) {
-        (Outcome::Fresh, Some(answer)) => answer,
+    match (ended(answer.as_ref(), now_ms()), answer) {
+        (Outcome::Fresh, Some(answer)) => Ok(answer),
         (outcome, answer) => {
             let status = answer.map(|answer| answer.status);
             warn!(?outcome, ?status, "calendar: not read");
-            return Err(outcome);
+            Err((outcome, status))
         }
-    };
+    }
+}
+
+/// The calendar in what the server sent.
+fn events_in(response: &Answer) -> Result<Read, Outcome> {
+    let now = now_ms();
     let zones = WindowsZones::default();
     let within = |back, ahead| ical::parse(&response.body, &zones, now - back, now + ahead);
     let read = within(BACK_MS, AHEAD_MS)
@@ -486,6 +496,17 @@ pub fn month() -> AgendaView {
     }
 }
 
+/// Why a pasted link isn't kept. A server that is down or asked too often
+/// says nothing about the link, so nobody is sent to look for another one.
+fn not_kept(outcome: Outcome, status: Option<u16>) -> LinkAnswer {
+    match outcome {
+        Outcome::Offline => LinkAnswer::NotReached,
+        Outcome::Limited(_) => LinkAnswer::Busy,
+        _ if status.is_some_and(|status| status >= 500) => LinkAnswer::Busy,
+        _ => LinkAnswer::NotLoaded,
+    }
+}
+
 /// Reads the calendar at `link` and, if it is one, keeps the link and tells
 /// the pages. Otherwise nothing changes.
 pub fn connect(link: &str) -> LinkAnswer {
@@ -493,10 +514,12 @@ pub fn connect(link: &str) -> LinkAnswer {
         return LinkAnswer::NotLoaded;
     };
     let asked = loaded_state().linked.ask();
-    let read = match fetch(&link) {
-        Ok(read) => read,
-        Err(Outcome::Offline) => return LinkAnswer::NotReached,
-        Err(_) => return LinkAnswer::NotLoaded,
+    let answer = match ask(&link) {
+        Ok(answer) => answer,
+        Err((outcome, status)) => return not_kept(outcome, status),
+    };
+    let Ok(read) = events_in(&answer) else {
+        return LinkAnswer::NotLoaded;
     };
     let view = {
         let mut state = state();
@@ -543,8 +566,8 @@ mod tests {
     use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 
     use super::{
-        Answer, EVERY_MS, For, KeptLink, Left, LinkLeft, Linked, Outcome, Read, State, ended, keep,
-        normalise, shown_by, view,
+        Answer, EVERY_MS, For, KeptLink, Left, LinkAnswer, LinkLeft, Linked, Outcome, Read, State,
+        ended, keep, normalise, not_kept, shown_by, view,
     };
     use crate::online::OnlineHealth;
 
@@ -638,6 +661,26 @@ mod tests {
         }
         assert_eq!(end(429), Outcome::Limited(None));
         assert_eq!(ended(None, 0), Outcome::Offline);
+    }
+
+    /// GitHub's own file server said 503 once, and the widget told to check
+    /// the link.
+    #[test]
+    fn a_server_that_is_down_says_nothing_against_the_link() {
+        let said = |status| {
+            let answer = Answer {
+                status,
+                ..Answer::default()
+            };
+            not_kept(ended(Some(&answer), 0), Some(status))
+        };
+        for status in [429, 500, 502, 503, 504] {
+            assert_eq!(said(status), LinkAnswer::Busy, "{status}");
+        }
+        for status in [302, 400, 401, 403, 404, 410] {
+            assert_eq!(said(status), LinkAnswer::NotLoaded, "{status}");
+        }
+        assert_eq!(not_kept(ended(None, 0), None), LinkAnswer::NotReached);
     }
 
     #[test]

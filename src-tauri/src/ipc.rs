@@ -3527,6 +3527,9 @@ pub enum LinkAnswer {
     NotLoaded,
     /// Its server wasn't reached, so nobody can say whether the link is good.
     NotReached,
+    /// Its server answered that it can't right now: nothing said against the
+    /// link.
+    Busy,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one

@@ -27,15 +27,20 @@ export interface AgendaEvent {
 }
 
 /** Why a pasted calendar link wasn't kept. */
-export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "notSaved">;
+export type LinkProblem = Extract<LinkAnswer, "notLoaded" | "notReached" | "busy" | "notSaved">;
 
 /** Whether the form stays open to say what went wrong. */
 export const isProblem = (answer: LinkAnswer): answer is LinkProblem =>
-  answer === "notLoaded" || answer === "notReached" || answer === "notSaved";
+  answer === "notLoaded" || answer === "notReached" || answer === "busy" || answer === "notSaved";
 
 /** What the form says then. */
 export function linkProblem(answer: LinkProblem, size: WidgetSize): string {
   if (answer === "notSaved") return "Couldn’t save the link. Try again.";
+  // The server's own trouble: the link may be fine.
+  if (answer === "busy")
+    return size === "S"
+      ? "The calendar had a problem. Try again in a few minutes."
+      : "Your calendar’s server has a problem right now. Try again in a few minutes.";
   // Without a connection nobody can say whether the link is good.
   if (answer === "notReached")
     return size === "S"

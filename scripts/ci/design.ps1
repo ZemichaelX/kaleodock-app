@@ -2821,6 +2821,27 @@ function Test-Widgets {
                                 Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                             }
                             $shown = { @(& $texts | Where-Object { $_ -eq 'Design review' }).Count -ge 3 }
+                            # The calendar is on GitHub's file server, which now
+                            # and then answers 503. The widget says to try again
+                            # then, and so does this, three times.
+                            $connected = {
+                                param([string]$What)
+                                foreach ($try in 1..4) {
+                                    $script:busy = $false
+                                    Wait-Until -TimeoutMs 30000 -What $What -Condition {
+                                        $script:busy = @(& $texts | Where-Object { $_ -like '*Try again in a few minutes.' }).Count -gt 0
+                                        $script:busy -or (& $shown)
+                                    } | Out-Null
+                                    if (-not $script:busy) { return }
+                                    Write-Host "    note: $script:prefix the calendar's server is busy (try $try)"
+                                    if ($try -lt 4) {
+                                        Start-Sleep -Seconds 10
+                                        & $press 'Try again'
+                                        Start-Sleep -Milliseconds 500
+                                    }
+                                }
+                                throw "${What}: its server was busy four times"
+                            }
                             $first = $percent -eq 100 -and $tone -eq 'light'
                             if ($first) {
                                 Wait-Until -TimeoutMs 10000 -What 'Add your calendar' -Condition { (& $named 'Paste link').Count -eq 1 -and (& $named 'Paste calendar link').Count -eq 2 } | Out-Null
@@ -2839,7 +2860,7 @@ function Test-Widgets {
                                 & $press 'Back'
                                 Set-Clipboard -Value "$raw/scripts/ci/half-hourly.ics"
                                 & $press 'Paste link'
-                                Wait-Until -TimeoutMs 30000 -What 'the calendar read' -Condition $shown | Out-Null
+                                & $connected 'the calendar read'
                                 Assert (Test-Path (Join-Path $script:DataDir 'calendar.json')) "$script:prefix the link is kept on the PC"
                             } else {
                                 Wait-Until -TimeoutMs 30000 -What 'the calendar read at start' -Condition $shown | Out-Null
@@ -2869,7 +2890,7 @@ function Test-Widgets {
                                 Wait-Until -TimeoutMs 6000 -What 'the Island closing' -Condition { -not [KaleoCi.Native]::IsWindowVisible($script:islandHwnd) } | Out-Null
                                 # Pasted again, for the other runs.
                                 & $press 'Paste link'
-                                Wait-Until -TimeoutMs 30000 -What 'the calendar read again' -Condition $shown | Out-Null
+                                & $connected 'the calendar read again'
                             }
                         } elseif ($set.Shot -eq 'n-mic-level') {
                             $texts = { @($root.FindAll($Tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) }
