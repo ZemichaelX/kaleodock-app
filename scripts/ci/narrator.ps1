@@ -23,8 +23,8 @@
 #
 # NOT JUDGED, never green in disguise: Narrator doesn't run here, it did no
 # work while the focus moved, the figures stood still, the keys didn't reach
-# the dock, or the number is too close to the limit to say. The last line
-# counts them.
+# the dock, or the number is too close to the limit to say. The job is red then,
+# and the last line counts them.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [int]$ControlMinutes = 10,
@@ -349,4 +349,5 @@ $open = @($cases | Where-Object Result -eq 'NOT JUDGED')
 if ($open.Count) { Write-Host "::warning::Narrator: $($open.Count) of $($cases.Count) cases NOT JUDGED ($($open.Why | Select-Object -Unique))" }
 $last = "Narrator: $(@($cases | Where-Object Result -eq 'PASS').Count) passed, $($failed.Count) failed, $($open.Count) judged nothing$(if ($open.Count) { ": $(($open | ForEach-Object Name) -join ', ')" })"
 Write-Host $last
-if ($failed.Count) { throw $last }
+# A case that judged nothing is no pass, so it is red as well.
+if ($failed.Count -or $open.Count) { throw $last }
