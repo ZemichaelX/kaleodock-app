@@ -32,7 +32,7 @@ export function HistoryTile({ core: { history }, frame, now: fixed }: TileProps)
       <>
         <TileIcon name="calendar-today" />
         <span className="dock-w-label kd-on-ink">{yearWord(first.year)}</span>
-        <span className="dock-w-label kd-on-dock-story">{first.text}</span>
+        <span className="dock-w-label kd-on-dock-story" dir="auto">{first.text}</span>
         <Small forms={[yearWord(first.year)]} />
       </>
     ),

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { off } from "../../focus";
 import { Icon } from "../../design/Icon";
 import { shortTimeFormatter } from "../../tray/clock";
 import { useTick } from "../local/ticker";
@@ -28,8 +29,7 @@ function EndStream({ core }: { core: ObsCore }) {
     <button
       type="button"
       className="kd-wbtn kd-w-title kd-on-wide"
-      disabled={state === "ending"}
-      onClick={() => {
+      {...off(state === "ending", () => {
         if (state !== "sure") {
           setState("sure");
           return;
@@ -38,7 +38,7 @@ function EndStream({ core }: { core: ObsCore }) {
         void core.act("endStream").then((done) => {
           setState((now) => (now === "ending" && !done ? "failed" : now));
         });
-      }}
+      })}
     >
       <Icon name="close" size={16} />
       <span aria-live="polite">

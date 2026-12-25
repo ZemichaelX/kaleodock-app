@@ -85,7 +85,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
     return (
       <div className="kd-week-s">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <span className="kd-week-number kd-w-display-l">{facts.week}</span>
@@ -100,7 +100,7 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
     return (
       <div className="kd-week-m">
         <span className="kd-week-head kd-w-label">
-          <Icon name="calendar-week" size={20} />
+          <Icon name="calendar-week" size={16} />
           Week
         </span>
         <div className="kd-week-row">
@@ -128,16 +128,18 @@ export function WeekNumber({ size, calendar, day: fixed }: WeekNumberProps) {
   }
   return (
     <div className="kd-week-l">
+      <span className="kd-week-head kd-w-label">
+        <Icon name="calendar-week" size={16} />
+        Week
+        <span className="kd-chip kd-w-label">
+          <Icon name="calendar" size={12} />
+          {facts.year}
+        </span>
+      </span>
       <div className="kd-week-top">
-        <div className="kd-week-title">
-          <div className="kd-week-this">
-            <span className="kd-w-display-xl">{`Week ${String(facts.week)}`}</span>
-            <span className="kd-w-label">{`${long.format(first)} to ${long.format(last)}`}</span>
-          </div>
-          <span className="kd-chip kd-w-label">
-            <Icon name="calendar" size={12} />
-            {facts.year}
-          </span>
+        <div className="kd-week-this">
+          <span className="kd-w-display-xl">{facts.week}</span>
+          <span className="kd-w-label">{`${long.format(first)} to ${long.format(last)}`}</span>
         </div>
         <div className="kd-week-grid" role="list" aria-label={`Weeks of ${String(facts.year)}`}>
           {Array.from({ length: facts.weeks }, (_, index) => {

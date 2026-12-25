@@ -4,7 +4,7 @@ import type { Found, LocalCore, WebSearch } from "./core";
 import { AppIcon } from "./AppIcon";
 import { Glyph } from "./Glyph";
 import type { Row } from "./search";
-import { ENGINES, KINDS, fewOf, foundIcon, sections, useFound } from "./search";
+import { ENGINES, FILES, KINDS, fewOf, foundIcon, sections, useFound } from "./search";
 
 type FindCore = Pick<LocalCore, "find" | "apps" | "takeKeyboard">;
 
@@ -45,11 +45,13 @@ export function FoundRow({ core, row, active, small, onPress }: { core: Pick<Loc
  * one with Enter or a press (Figma 213:2677). The last row looks the words
  * up on the web, in the browser.
  */
-export function Finder({ core, room, placeholder, engine, autoFocus, children, onOpened, onLeave, fixed }: FinderProps) {
+export function Finder({ core, room: most, placeholder, engine, autoFocus, children, onOpened, onLeave, fixed }: FinderProps) {
   const [query, setQuery] = useState(fixed?.query ?? "");
   const [at, setAt] = useState(0);
-  const { found, busy } = useFound(core, query, fixed?.found);
+  const { found, busy, all } = useFound(core, query, fixed?.found);
   const asked = query.trim();
+  // The line that some files are missing takes a row's place.
+  const room = all || most === "all" ? most : most - 1;
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLSpanElement>(null);
   const { takeKeyboard } = core;
@@ -126,7 +128,7 @@ export function Finder({ core, room, placeholder, engine, autoFocus, children, o
         <span ref={list} className="kl-scroll kl-founds" aria-busy={busy}>
           {heads.filter((head) => head.rows.length > 0).map(({ title, rows: some }) => (
             <span key={title} className="kl-found-part">
-              {title === "" ? null : <span className="kd-w-caption">{title}</span>}
+              {title === "" ? null : <span className="kd-w-caption">{title === FILES && !all ? `${title}. Too many to search them all.` : title}</span>}
               {some.map((row) => (
                 <FoundRow key={`${row.kind} ${row.id}`} core={core} row={row} active={rows[active] === row} small={room !== "all"} onPress={() => { open(row); }} />
               ))}
@@ -141,6 +143,7 @@ export function Finder({ core, room, placeholder, engine, autoFocus, children, o
               </span>
             </button>
           ) : null}
+          {all || heads.some(({ title }) => title === FILES) ? null : <span className="kd-w-caption">Too many files to search them all.</span>}
         </span>
       )}
     </div>

@@ -80,6 +80,18 @@
   object-fit: contain;
 }
 
+/* A glyph in one ink that can't be seen on a list of this tone (KD-192:
+   a light one on the light tile was 1.21:1, a dark one on the dark tile
+   1.63:1): the tone's own ink behind it, as in the dock. The panel's tone
+   is on its root. The picture keeps its 20 px box and draws 2 px in. */
+[data-tone="light"] .hidden-picture:is([data-faint="light"], [data-faint="both"]),
+[data-tone="dark"] .hidden-picture:is([data-faint="dark"], [data-faint="both"]) {
+  box-sizing: border-box;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--kd-ink-primary);
+}
+
 .hidden-caption {
   margin: 0;
   color: var(--kd-ink-secondary);

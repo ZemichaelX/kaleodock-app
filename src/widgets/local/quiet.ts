@@ -24,7 +24,7 @@ export interface QuietState {
 }
 
 export interface FixedQuiet {
-  quiet: Quiet;
+  quiet: Quiet | null;
   until: Stretch | null;
 }
 
@@ -77,8 +77,8 @@ export function eventNow(view: AgendaView | null, now: number): { title: string;
 
 /** "Until 22:00", "On", "Off". */
 export function quietText(calendar: CalendarView, { quiet, until }: Pick<QuietState, "quiet" | "until">): string {
-  if (!quiet) return "–";
-  if (quiet.pending) return "Waiting";
+  // Not asked yet is not "off" (KD-249).
+  if (!quiet || quiet.pending) return "Waiting";
   if (!quiet.on) return "Off";
   return until ? `Until ${timeText(calendar, until.to)}` : "On";
 }

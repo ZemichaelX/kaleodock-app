@@ -62,7 +62,7 @@ export function DevServersWidget({ size, calendar, core, fixed, now: fixedNow }:
       <div className="kl" data-size="S">
         <Head icon="server" title="Dev servers" />
         {running ? (
-          <span className="kl-foot kl-stack kl-gap-8">
+          <span className="kl-drink">
             <span className="kl-time">
               <span className="kd-w-display-l kl-digits">{count}</span>
               <span className="kd-w-label">running</span>

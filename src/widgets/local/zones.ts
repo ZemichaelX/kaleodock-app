@@ -1,6 +1,6 @@
 // Time zones for World clock and the widgets that name a place: everything
 // comes from the time zones the page already knows, so nothing goes online.
-import { zoneCity } from "../AnalogClock";
+import { zoneCity } from "../zoneCity";
 import { apart } from "../apart";
 import { fold } from "../../language/fold";
 import { localesOf } from "../../tray/clock";

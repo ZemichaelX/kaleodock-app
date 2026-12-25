@@ -11,6 +11,7 @@ import type { AlarmAnswer, LocalCore } from "./core";
 import { countdownStore, first, leftUntil, put, waited } from "./countdowns";
 import { asOf } from "./newYear";
 import { bestHour } from "./overlap";
+import { TimeZonesWidget } from "./TimeZonesWidget";
 import { load } from "./store";
 import { LocalTile } from "./tiles";
 import { lightOn, nextSun, sinceSun } from "./sunday";
@@ -409,10 +410,16 @@ describe("Time zones", () => {
     const best = bestHour("America/New_York", ["America/New_York", "Europe/Lisbon", "Asia/Tokyo"], now);
     expect(best?.at).toBe(Date.UTC(2026, 11, 7, 14));
     expect(best?.zones).toEqual(["America/New_York", "Europe/Lisbon"]);
-    // In the hour itself it is now.
-    expect(bestHour("America/New_York", ["America/New_York"], Date.UTC(2026, 11, 7, 14, 20))?.at).toBe(Date.UTC(2026, 11, 7, 14));
+    // In the hour itself it is now, to the minute.
+    expect(bestHour("America/New_York", ["America/New_York"], Date.UTC(2026, 11, 7, 14, 20))?.at).toBe(Date.UTC(2026, 11, 7, 14, 20));
     // Half-hour zones count hours as their own clock does.
     expect(bestHour("Asia/Kolkata", ["Asia/Kolkata"], now)?.at).toBe(Date.UTC(2026, 11, 7, 3, 30));
+  });
+
+  it("says the time it is beside Now, not the full hour before it (KD-247)", () => {
+    const now = Date.UTC(2026, 11, 7, 12, 44);
+    render(<TimeZonesWidget id={1} size="L" calendar={calendar} takeKeyboard={vi.fn()} home={{ name: "Here", zone: "Europe/London" }} places={[{ name: "Lisbon", zone: "Europe/Lisbon" }]} now={now} />);
+    expect(screen.getByText(/^Now 12:44 Here, 12:44 Lisbon$/)).toBeTruthy();
   });
 });
 

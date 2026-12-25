@@ -37,8 +37,10 @@ describe("Week number", () => {
   });
 
   it("L: every week of the year, this one marked", () => {
-    const { getByText, getAllByRole } = render(<WeekNumber size="L" calendar={gb} day={day} />);
-    expect(getByText("Week 49")).toBeTruthy();
+    const { container, getByText, getAllByRole } = render(<WeekNumber size="L" calendar={gb} day={day} />);
+    // Its header is a line of its own, as every widget's (KD-256).
+    expect(container.querySelector(".kd-week-head")?.textContent).toBe("Week2026");
+    expect(container.querySelector(".kd-w-display-xl")?.textContent).toBe("49");
     expect(getByText("30 November to 6 December")).toBeTruthy();
     expect(getByText("Day 339 of 365")).toBeTruthy();
     expect(getByText("4 weeks left")).toBeTruthy();
@@ -57,23 +59,23 @@ describe("Week number", () => {
   // The week, then what counts days, on the six days around New Year.
   it.each([
     ["ISO weeks", gb, [
-      [2026, 11, 29, "Week 53", "2026", "99% done", "The last week", "Day 363 of 365"],
-      [2026, 11, 30, "Week 53", "2026", "100% done", "The last week", "Day 364 of 365"],
-      [2026, 11, 31, "Week 53", "2026", "100% done", "The last week", "Day 365 of 365"],
-      [2027, 0, 1, "Week 53", "2026", "2027, 0% done", "The last week of 2026", "Day 1 of 365 in 2027"],
-      [2027, 0, 2, "Week 53", "2026", "2027, 1% done", "The last week of 2026", "Day 2 of 365 in 2027"],
-      [2027, 0, 3, "Week 53", "2026", "2027, 1% done", "The last week of 2026", "Day 3 of 365 in 2027"],
-      [2027, 0, 4, "Week 1", "2027", "1% done", "51 weeks left", "Day 4 of 365"],
+      [2026, 11, 29, "53", "2026", "99% done", "The last week", "Day 363 of 365"],
+      [2026, 11, 30, "53", "2026", "100% done", "The last week", "Day 364 of 365"],
+      [2026, 11, 31, "53", "2026", "100% done", "The last week", "Day 365 of 365"],
+      [2027, 0, 1, "53", "2026", "2027, 0% done", "The last week of 2026", "Day 1 of 365 in 2027"],
+      [2027, 0, 2, "53", "2026", "2027, 1% done", "The last week of 2026", "Day 2 of 365 in 2027"],
+      [2027, 0, 3, "53", "2026", "2027, 1% done", "The last week of 2026", "Day 3 of 365 in 2027"],
+      [2027, 0, 4, "1", "2027", "1% done", "51 weeks left", "Day 4 of 365"],
     ]],
     ["US weeks", us, [
-      [2026, 11, 26, "Week 52", "2026", "99% done", "The last week", "Day 360 of 365"],
-      [2026, 11, 27, "Week 1", "2027", "2026, 99% done", "51 weeks left in 2027", "Day 361 of 365 in 2026"],
-      [2026, 11, 29, "Week 1", "2027", "2026, 99% done", "51 weeks left in 2027", "Day 363 of 365 in 2026"],
-      [2026, 11, 30, "Week 1", "2027", "2026, 100% done", "51 weeks left in 2027", "Day 364 of 365 in 2026"],
-      [2026, 11, 31, "Week 1", "2027", "2026, 100% done", "51 weeks left in 2027", "Day 365 of 365 in 2026"],
-      [2027, 0, 1, "Week 1", "2027", "0% done", "51 weeks left", "Day 1 of 365"],
-      [2027, 0, 2, "Week 1", "2027", "1% done", "51 weeks left", "Day 2 of 365"],
-      [2027, 0, 3, "Week 2", "2027", "1% done", "50 weeks left", "Day 3 of 365"],
+      [2026, 11, 26, "52", "2026", "99% done", "The last week", "Day 360 of 365"],
+      [2026, 11, 27, "1", "2027", "2026, 99% done", "51 weeks left in 2027", "Day 361 of 365 in 2026"],
+      [2026, 11, 29, "1", "2027", "2026, 99% done", "51 weeks left in 2027", "Day 363 of 365 in 2026"],
+      [2026, 11, 30, "1", "2027", "2026, 100% done", "51 weeks left in 2027", "Day 364 of 365 in 2026"],
+      [2026, 11, 31, "1", "2027", "2026, 100% done", "51 weeks left in 2027", "Day 365 of 365 in 2026"],
+      [2027, 0, 1, "1", "2027", "0% done", "51 weeks left", "Day 1 of 365"],
+      [2027, 0, 2, "1", "2027", "1% done", "51 weeks left", "Day 2 of 365"],
+      [2027, 0, 3, "2", "2027", "1% done", "50 weeks left", "Day 3 of 365"],
     ]],
   ] as const)("keeps the week's year and the day's apart around New Year: %s", (_, calendar, rows) => {
     for (const [year, month, date, week, weeksOf, done, left, count] of rows) {

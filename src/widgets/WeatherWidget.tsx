@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
-import type { IconSize } from "../design/Icon";
 import type { IconName } from "../design/icons";
 import type {
   CalendarView,
@@ -9,12 +8,12 @@ import type {
   WidgetSize,
 } from "../ipc/bindings";
 import { localesOf } from "../tray/clock";
-import { useOnline } from "./online/core";
 import type { Reading } from "./online/core";
 import { usePlace } from "./online/usePlace";
-import type { PlaceNow } from "./online/usePlace";
 import { missing, stale } from "./online/words";
 import { useMinute } from "./useMinute";
+import { useWeather } from "./useWeather";
+import type { WeatherCore } from "./useWeather";
 import type { Place } from "./weather";
 import {
   current,
@@ -29,16 +28,6 @@ import {
 } from "./weather";
 import { dates } from "../zone/dates";
 
-/** What the Weather widget asks of the core. */
-export interface WeatherCore {
-  read: (latitude: number, longitude: number) => Promise<Reading<WeatherView>>;
-  /** Windows is back on the network. */
-  backOnline: () => Promise<unknown>;
-  search: (query: string) => Promise<CityView[]>;
-  /** The widgets window takes the keyboard, so the search field gets the typing. */
-  takeKeyboard: () => void;
-}
-
 interface WeatherWidgetProps {
   id: number;
   size: WidgetSize;
@@ -46,15 +35,6 @@ interface WeatherWidgetProps {
   core: WeatherCore;
   /** For tests and the design shots. */
   now?: number;
-}
-
-/** The forecast for the place, asked for again when MET's answer runs out. */
-export function useWeather(
-  core: Pick<WeatherCore, "read" | "backOnline">,
-  place: PlaceNow,
-): Reading<WeatherView> | null {
-  const read = useMemo(() => (place ? () => core.read(place.latitude, place.longitude) : null), [core, place]);
-  return useOnline(read, core.backOnline);
 }
 
 /** What stands in for the forecast: it is on its way, or why it isn't. */
@@ -268,7 +248,7 @@ export function WeatherWidget({
   const view = reading?.value ?? null;
   const hour = view ? current(view, now) : null;
   const fahrenheit = view?.fahrenheit ?? false;
-  const city = (glyph: IconName, px: IconSize) => (
+  const city = (glyph: IconName) => (
     <button
       type="button"
       className="kd-weather-place kd-w-label"
@@ -277,7 +257,7 @@ export function WeatherWidget({
         setPicking(true);
       }}
     >
-      <Icon name={glyph} size={px} />
+      <Icon name={glyph} size={16} />
       <span>{place.name}</span>
     </button>
   );
@@ -285,7 +265,7 @@ export function WeatherWidget({
   if (!reading || !view || !hour) {
     return (
       <div className="kd-weather" data-size={size} data-quiet="">
-        {city("map-pin", 16)}
+        {city("map-pin")}
         <span className="kd-weather-wait kd-w-label" role="status">
           {noWeather(reading)}
         </span>
@@ -303,7 +283,7 @@ export function WeatherWidget({
   if (size === "S") {
     return (
       <div className="kd-weather" data-size="S">
-        {city(icon, 20)}
+        {city(icon)}
         <span className="kd-weather-now">
           <span className="kd-w-display-l">
             {degrees(hour.temperature ?? 0, fahrenheit)}
@@ -323,7 +303,7 @@ export function WeatherWidget({
     return (
       <div className="kd-weather" data-size="M">
         <span className="kd-weather-head">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           {old && <span className="kd-w-caption kd-weather-old">{old}</span>}
         </span>
         <span className="kd-weather-body">
@@ -357,7 +337,7 @@ export function WeatherWidget({
     <div className="kd-weather" data-size="L">
       <span className="kd-weather-top">
         <span className="kd-weather-now">
-          {city("map-pin", 16)}
+          {city("map-pin")}
           <span className="kd-w-display-xl">
             {degrees(hour.temperature ?? 0, fahrenheit)}
           </span>

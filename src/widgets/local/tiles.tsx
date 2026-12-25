@@ -234,7 +234,7 @@ function UntilTile({ id, frame, now: fixedNow }: TileProps) {
   const main = asOf(list, now)[0];
   if (!main) return null;
   const left = main.at <= now ? "Now" : spanText(untilMinute(main.at, now));
-  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="timer" figure={left} /> });
+  return frame({ label: `Time until ${main.name === "" ? "your date" : main.name}, ${left}`, children: <Shown icon="calendar-clock" figure={left} /> });
 }
 
 function ZonesTile({ id, calendar, frame, now: fixedNow }: TileProps) {
@@ -593,11 +593,11 @@ function BatteryHealthTile({ id, core, frame }: TileProps) {
 }
 
 /** A tile that is a line of words, cut when it is long. */
-function Line({ icon, line, words, short }: { icon: GlyphName; line: string; words?: string; short: readonly string[] }) {
+function Line({ icon, line, theirs, words, short }: { icon: GlyphName; line: string; theirs?: boolean; words?: string; short: readonly string[] }) {
   return (
     <>
       <Face name={icon} />
-      <span className="dock-w-label kl-tile-name">{line}</span>
+      <span className="dock-w-label kl-tile-name" dir={theirs ? "auto" : undefined}>{line}</span>
       {words ? <span className="dock-w-label kl-tile-words">{words}</span> : null}
       <Small forms={short} />
     </>
@@ -619,7 +619,7 @@ function QuoteTile({ id, frame, now: fixedNow }: TileProps) {
   const [skipped] = useStore(skipStore, id, undefined);
   const quote = quotes?.[placeFor(now, quotes.length, skipped)];
   if (!quote) return frame({ label: "Quote of the day", children: <Line icon="quote" line="Quote of the day" short={["Quote"]} /> });
-  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} words={quote.author} short={["Quote"]} /> });
+  return frame({ label: `${quote.text} ${quote.author}`, children: <Line icon="quote" line={shortQuote(quote.text)} theirs words={quote.author} short={["Quote"]} /> });
 }
 
 function WordTile({ frame, now: fixedNow }: TileProps) {
@@ -815,9 +815,9 @@ function QuietTile({ calendar, core, frame, now: fixedNow }: TileProps) {
 function SessionTile({ core, frame, now: fixedNow }: TileProps) {
   const { games, now } = useGames(core, undefined, fixedNow);
   const session = lastSession(games, now);
-  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="timer" figure="No game open" short={["None"]} /> });
+  if (!session?.on) return frame({ label: "Session timer, no game is open", children: <Shown icon="gamepad" figure="No game open" short={["None"]} /> });
   const played = session.to - session.from;
-  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="timer" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
+  return frame({ label: `Session timer, ${session.name}, ${lengthOf(played)}`, children: <Shown icon="gamepad" figure={playedClock(played)} short={[lengthOf(played)]} words="playing" /> });
 }
 
 function GamesTile({ calendar, core, frame, now: fixedNow }: TileProps) {
@@ -1138,7 +1138,7 @@ function ClipsTile({ core, frame }: TileProps) {
     children: (
       <>
         {what && "colour" in what && !paused ? <span className="kl-swatch kl-clip-colour" style={{ background: what.colour }} data-side="glyph" /> : <Face name={paused ? "pause" : "clipboard-list"} />}
-        <span className="dock-w-label kl-tile-name kl-tile-device">{words}</span>
+        <span className="dock-w-label kl-tile-name kl-tile-device" dir={what && !paused ? "auto" : undefined}>{words}</span>
         <Small forms={paused ? ["Paused", "Off"] : what ? [words, "Clip"] : ["None"]} />
       </>
     ),

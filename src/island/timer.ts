@@ -22,6 +22,7 @@ import {
   quickStart,
   saveQuick,
 } from "./quickTimer";
+import { lengthText } from "./length";
 
 // The timers the Island shows and acts on (Figma Level=Hover, State=Timer
 // 728:113282: +1 min and pause): each Focus widget's timer, and the
@@ -87,12 +88,12 @@ export function endedSession(was: IslandTimer | null, running: IslandTimer | nul
 
 /** "of 25 min, round 2" (Figma 728:113182); a break says which. */
 export function timerCaption(focus: Focus): string {
-  const minutes = String(Math.round(length(focus.phase, focus.round) / 60_000));
+  const whole = lengthText(length(focus.phase, focus.round) / 60_000);
   if (focus.phase === "focus")
-    return `of ${minutes} min, round ${String(focus.round)}`;
+    return `of ${whole}, round ${String(focus.round)}`;
   return focus.round >= ROUNDS
-    ? `of ${minutes} min, long break`
-    : `of ${minutes} min, break`;
+    ? `of ${whole}, long break`
+    : `of ${whole}, break`;
 }
 
 /** Whether a storage key is a timer's: a change to it is read again. */
@@ -141,7 +142,7 @@ function quickView(now: number): IslandTimer | null {
     key: "quick",
     left: quickLeft(quick, now),
     running: quickRunning(quick),
-    caption: `of ${String(quick.minutes)} min`,
+    caption: `of ${lengthText(quick.minutes)}`,
     kind: "timer",
     endsAt: quick.since === null ? null : quick.since + quick.left,
     minutes: quick.minutes,

@@ -832,7 +832,7 @@ $script:rates = [Collections.Generic.List[double]]::new()
 $script:traced = [Collections.Generic.HashSet[string]]::new()
 try {
     Note "## $Name"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Remove-Item (Join-Path $script:DataDir 'settings.json') -ErrorAction SilentlyContinue
     $backdrop = Start-Backdrop '#D8D4CC'
     function Start-Watched {
