@@ -442,3 +442,23 @@ To check when it comes: a look at Settings or the license window must not drop t
 ## #390 WITH THE SECOND WAVE IN IT (c9d25475), 25 DECEMBER, 20:45
 
 **The merge is right.** Against a plain merge of 7a367518 and 8897750d only `popup_blur.rs` differs: "switcher" stands in both lists, and #399's test names it. On this commit 4,056 page tests and 1,233 core tests are green, and the app compiles for Windows with its tests. Not run on Windows, so KD-344, 345 and 358 are **not passed**: run 51820434339 on 8897750d is the first to show pictures.
+
+## KD-371, THE MEND CHECKED ([#402](https://github.com/ZemichaelX/kaleodock-app/pull/402), 391078e5), 25 DECEMBER, 21:00: STILL FAILING FOR SETTINGS
+
+**Settings stays grey.** I built the page and opened it in Chromium with the core answering "solid" for these windows, over black:
+
+| Window | Not solid | Solid | Should be |
+| --- | --- | --- | --- |
+| Settings, Light | #D9D8D6 | **#D9D8D6** | #F8F6F1 |
+| Settings, Dark | #0D0E12 | **#0D0E12** | #181A1F |
+| License, Light | #D9D8D5 | #F8F6F1 | #F8F6F1 |
+| License, Dark | #0C0E11 | #181A1F | #181A1F |
+
+- **Cause:** `settings.css` counts on the "solid" rule coming later. In the build it comes earlier, because the stylesheet of Settings is loaded after the main one. Both weigh the same, so the 85% cover wins. `license.css` shuts its own rule off when solid and is safe.
+- **Older than this mend:** with Windows' transparency effects off or Energy saver on, Settings keeps the 85% cover as well, while its Glass page says "everything is solid".
+
+**Right, by the code:** each window has a look of its own and none ends another's, so KD-368 doesn't come back. One black blur found anywhere is shared, written down, and turns what is open solid. No verdict while another window is in front.
+
+**The two limits lane 5 chose, measured:** Settings and the license window only decide where a fifth of what is behind and half of what is around is brighter than about 150 of 255; a menu does from 14 on. A real blur is called black only at 13 or darker under light spots. So a wrong "black" is very unlikely. The price: over a dark wallpaper these two stay undecided until a menu finds it.
+
+203 page tests, 63 glass tests, the types and the Windows compile are green. Not run on Windows.
