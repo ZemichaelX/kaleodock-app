@@ -64,6 +64,7 @@ public static class Pages {
         }, IntPtr.Zero);
         return box;
     }
+    public static void Close(IntPtr hwnd) { PostMessageW(hwnd, 0x0010, IntPtr.Zero, IntPtr.Zero); } // WM_CLOSE
     public static List<IntPtr> Children(IntPtr parent) {
         var found = new List<IntPtr>();
         EnumChildWindows(parent, (h, l) => { found.Add(h); return true; }, IntPtr.Zero);
@@ -668,6 +669,26 @@ function Show-WebView2Left {
         Write-Host "  $($files.Count) files left in $($place -replace [regex]::Escape($script:buyerFolder), '~')$(if ($files) { ": $(($files | Select-Object -First 12 | ForEach-Object { $_.FullName.Substring($place.Length) }) -join ', ')" })"
     }
 }
+# Kaleo's own message at a start without WebView2. Tauri has one too, titled
+# "Error", which the dock then waits behind until its OK (run 51768016432: a
+# minute, till the watchdog ended it). Nobody should meet that one: each is
+# shown, closed as a person would, and counted.
+function Wait-DocksMessage([int]$TimeoutMs) {
+    $script:others = 0
+    Wait-Until -TimeoutMs $TimeoutMs -What 'what a start without WebView2 says' -Condition {
+        $other = Find-Window 'Error'
+        if ($other -ne [IntPtr]::Zero -and [KaleoCi.Pages]::IsWindowVisible($other)) {
+            $script:others++
+            $all = [Windows.Automation.AutomationElement]::FromHandle($other).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            Write-Host "  a box titled Error, of $((Get-Owner $other).ProcessName): $((($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique) -join ' | ') -replace '\s+', ' ')"
+            Save-Shot $other "webview2-4-other-$script:others"
+            [KaleoCi.Pages]::Close($other)
+            Wait-Until -TimeoutMs 10000 -What 'that box to go' -Condition { -not [KaleoCi.Pages]::IsWindow($other) } | Out-Null
+        }
+        [KaleoCi.Pages]::MessageBox('Kaleo Dock') -ne [IntPtr]::Zero
+    } | Out-Null
+    return Wait-MessageBox 'Kaleo Dock' 5000 'what a start without WebView2 says'
+}
 # What the installer and Microsoft's are at, for a wait that didn't end well.
 function Show-Getting {
     Write-Host "  the installer's page: $(((Get-Controls $script:setup).Text | Where-Object { $_ }) -join ' | ')"
@@ -806,11 +827,13 @@ function Test-WithoutWebView2 {
     $offset = Get-LogLength
     $clock.Restart()
     Invoke-AsBuyer "`"$dock`""
-    $text = Wait-MessageBox 'Kaleo Dock' 120000 'what a start without WebView2 says'
+    $text = Wait-DocksMessage 120000
     $started = Get-Owner $script:box
     Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
     $names = $text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again'
     Assert $names 'the message names what is missing and what to do'
+    Assert ($script:others -eq 0) "no other box came before it ($script:others)"
+    Assert ($clock.Elapsed.TotalSeconds -lt 20) "it came at once, not after a minute ($([int]$clock.Elapsed.TotalSeconds) s)"
     if (-not $names) {
         # The dock's own words since its start, and the watchdog's.
         Write-Host "  $($started.ProcessName) says it"
