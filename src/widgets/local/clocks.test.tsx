@@ -221,7 +221,7 @@ describe("Alarm", () => {
     const core = shell({ widget: 3, at: at(5, 21, 28) + 9_000, ring: at(5, 21, 28), again: at(5, 21, 38) });
     render(<AlarmWidget id={3} size="S" calendar={calendar} core={core} />);
     await act(() => vi.advanceTimersByTimeAsync(1));
-    expect(screen.getByText("Today, snoozed, in 5 min")).toBeTruthy();
+    expect(screen.getByText("Snoozed, in 5 min")).toBeTruthy();
     expect(core.setRings).toHaveBeenLastCalledWith(3, expect.arrayContaining([{ at: at(5, 21, 38), wall: null, id: 1, alarm: true, name: "" }]));
   });
 
