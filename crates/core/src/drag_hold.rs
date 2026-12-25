@@ -119,6 +119,29 @@ pub const fn in_window(origin: (i32, i32), at: (i32, i32)) -> (i32, i32) {
     (at.0.wrapping_sub(origin.0), at.1.wrapping_sub(origin.1))
 }
 
+/// A place on a window's page where a dropped file is taken (the File
+/// shelf's tile in the dock), in the window's own pixels as the page
+/// counts them. The right and bottom edges are the first pixels outside.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+/// Whether a file let go at `at` would be taken: whether one of the
+/// window's `places` is there. A drag is answered Copy there and None
+/// everywhere else, so the pointer never promises a copy where a drop
+/// does nothing (KD-300). Windows only hands over a drop where the last
+/// answer was not None, so this is also what lets a drop through.
+#[must_use]
+pub fn taken_at(places: &[Place], at: (i32, i32)) -> bool {
+    places.iter().any(|place| {
+        at.0 >= place.left && at.0 < place.right && at.1 >= place.top && at.1 < place.bottom
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +237,53 @@ mod tests {
     fn a_window_on_a_screen_left_of_and_above_the_main_one_counts_the_same() {
         assert_eq!(in_window((-1920, -200), (-1900, -150)), (20, 50));
         assert_eq!(in_window((-1920, -200), (10, 10)), (1930, 210));
+    }
+
+    const TILE: Place = Place {
+        left: 400,
+        top: 20,
+        right: 448,
+        bottom: 68,
+    };
+
+    #[test]
+    fn a_file_is_taken_on_the_shelf_s_tile_and_nowhere_else() {
+        assert!(taken_at(&[TILE], (424, 44)));
+        // An app's icon beside it, and the dock's bare glass.
+        assert!(!taken_at(&[TILE], (315, 44)));
+        assert!(!taken_at(&[TILE], (424, 80)));
+        // A dock with no shelf on it takes a file nowhere.
+        assert!(!taken_at(&[], (424, 44)));
+    }
+
+    #[test]
+    fn a_place_ends_one_pixel_before_its_right_and_bottom_edges() {
+        assert!(taken_at(&[TILE], (400, 20)));
+        assert!(taken_at(&[TILE], (447, 67)));
+        assert!(!taken_at(&[TILE], (448, 44)));
+        assert!(!taken_at(&[TILE], (424, 68)));
+        assert!(!taken_at(&[TILE], (399, 44)));
+        assert!(!taken_at(&[TILE], (424, 19)));
+    }
+
+    #[test]
+    fn any_of_a_window_s_places_takes_a_file_and_an_empty_one_takes_none() {
+        let other = Place {
+            left: 600,
+            top: 100,
+            right: 800,
+            bottom: 300,
+        };
+        assert!(taken_at(&[TILE, other], (700, 200)));
+        assert!(taken_at(&[TILE, other], (424, 44)));
+        assert!(!taken_at(&[TILE, other], (500, 200)));
+        // A place with no size, as a tile that is not laid out yet.
+        let none = Place {
+            left: 10,
+            top: 10,
+            right: 10,
+            bottom: 10,
+        };
+        assert!(!taken_at(&[none], (10, 10)));
     }
 }

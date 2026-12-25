@@ -516,6 +516,14 @@ function Write-DropChain([int]$X, [int]$Y, [string]$Where) {
     }
 }
 
+# What the drag is answered where the file is now: the last answer its
+# source was given. '' when nothing was said.
+function Get-Answer {
+    $answers = @(Get-Said | Where-Object { $_ -match '^answer=' } | ForEach-Object { $_ -replace '^answer=', '' })
+    if ($answers.Count) { return $answers[-1] }
+    return ''
+}
+
 $dock = $null
 $run = $null
 $windows = $null
@@ -573,6 +581,9 @@ try {
         Check (-not (Test-TaskbarVisible)) "Windows' taskbar stayed hidden while the file was over the dock"
         Check (-not (Test-PreviewsShown)) 'no previews opened for an app with one window'
         Write-DropChain $icon.X $icon.Y "on Notepad's icon"
+        # KD-300: a drop on an app's icon does nothing, so the pointer must
+        # not promise a copy there. The window came forward all the same.
+        Check ((Get-Answer) -eq 'None') "over an app's icon the drag is answered None, not Copy (it is '$(Get-Answer)')"
         $alive = @(Get-Said | Where-Object { $_ -match '^ended' }).Count -eq 0
         Check $alive 'the drag did not end when the window came forward'
         Check (Complete-Drag) 'the drag was still alive: the drop arrived on the other window'
@@ -626,7 +637,9 @@ try {
         if (-not (Wait-Said '^ended')) {
             Skip-Case $dropped "the drag did not end when the button was let go: $((Get-Said) -join ', ')"
         } else {
-            Note "the drag said: $((Get-Said | Where-Object { $_ -match '^ended' }) -join ', ')"
+            $ended = (Get-Said | Where-Object { $_ -match '^ended' }) -join ', '
+            Note "the drag said: $ended"
+            Check ($ended -match 'effect=None') "a file let go on an app's icon is not taken: the drag ends with None ($ended)"
             # Time for a page that was going anywhere to have gone.
             Start-Sleep -Milliseconds 1500
             Check (-not $run.Process.HasExited) 'the dock is still running after the drop'
@@ -734,6 +747,7 @@ try {
                 Move-To $on.X $on.Y
                 Start-Sleep -Milliseconds 300
                 Write-DropChain $on.X $on.Y "on the File shelf's tile"
+                Check ((Get-Answer) -eq 'Copy') "over the File shelf's tile the drag is answered Copy (it is '$(Get-Answer)')"
                 Send-Button $false
                 if (-not (Wait-Said '^ended')) {
                     Skip-Case $parked "the drag did not end when the button was let go: $((Get-Said) -join ', ')"

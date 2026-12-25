@@ -23,6 +23,12 @@
 //! - What sits on such a window comes off first (it is what refuses the
 //!   drag) and ours goes on. On leaving, only what we registered is taken
 //!   off, and only from windows that are still there.
+//! - A drag that carries files is answered Copy only where the surface's
+//!   page has said a dropped file is taken ([`Taken::places_are`]: the
+//!   File shelf's tile in the dock) and None everywhere else, so the
+//!   pointer never promises a copy over an app's icon, where a drop does
+//!   nothing (KD-300). The app is told of the drag either way: a rest on
+//!   an icon does not hang on the answer.
 //! - One line in the log when what the windows answered changes; no path
 //!   and no file name in any line, ever.
 //! - Everything here runs on the UI thread: Windows calls a target on the
@@ -35,6 +41,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use tracing::info;
+
+use crate::drag_hold::Place;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
@@ -97,6 +105,9 @@ pub struct Taken {
     /// The browser process of the surface's own web view, once the web
     /// view has said which it is.
     web_view: Cell<Option<u32>>,
+    /// Where on the surface's page a dropped file is taken, as the page
+    /// last said. Every target of the surface answers by it.
+    places: Rc<RefCell<Vec<Place>>>,
     ours: RefCell<Vec<(HWND, IDropTarget)>>,
     said: RefCell<String>,
 }
@@ -110,6 +121,7 @@ impl Taken {
             top,
             tell: Rc::new(tell),
             web_view: Cell::new(None),
+            places: Rc::new(RefCell::new(Vec::new())),
             ours: RefCell::new(Vec::new()),
             said: RefCell::new(String::new()),
         };
@@ -123,6 +135,21 @@ impl Taken {
     pub fn web_view_is(&self, process: u32) {
         self.web_view.set(Some(process));
         self.look_again();
+    }
+
+    /// Where on the surface's page a dropped file is taken, in the page's
+    /// own pixels: a drag is answered Copy there and None elsewhere from
+    /// now on. None before the page has said, and none again when it says
+    /// there are none. UI thread.
+    pub fn places_are(&self, places: Vec<Place>) {
+        let mut have = self.places.borrow_mut();
+        if *have != places {
+            tracing::debug!(
+                places = places.len(),
+                "drop target: the places that take a file changed"
+            );
+            *have = places;
+        }
     }
 
     /// Looks at the surface's windows again and puts Kaleo's target on
@@ -151,7 +178,12 @@ impl Taken {
             let at = ours.iter().position(|(have, _)| *have == hwnd);
             let target: IDropTarget = match at {
                 Some(at) => ours[at].1.clone(),
-                None => target::Target::new(self.top, Rc::downgrade(&self.tell)).into(),
+                None => target::Target::new(
+                    self.top,
+                    Rc::downgrade(&self.tell),
+                    Rc::clone(&self.places),
+                )
+                .into(),
             };
             // SAFETY: a window of this process or of the web view Kaleo
             // started, asked from the UI thread; Windows checks the
@@ -327,7 +359,7 @@ fn place(top: HWND, at: &POINTL) -> (i32, i32) {
 mod target {
     use std::cell::RefCell;
     use std::path::PathBuf;
-    use std::rc::Weak;
+    use std::rc::{Rc, Weak};
 
     use windows::Win32::Foundation::{HWND, POINTL};
     use windows::Win32::System::Com::IDataObject;
@@ -337,7 +369,7 @@ mod target {
     use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
     use windows_core::{Ref, implement};
 
-    use super::Drag;
+    use super::{Drag, Place};
 
     /// One window's target. A drag that carries files is answered Copy,
     /// as the web view library answered it, and told to the app; any
@@ -352,14 +384,21 @@ mod target {
         /// came in: a drop hands these on and asks the drag nothing more,
         /// so nothing can hold Windows up inside the drop.
         paths: RefCell<Vec<PathBuf>>,
+        /// Where a dropped file is taken, shared with the surface.
+        places: Rc<RefCell<Vec<Place>>>,
     }
 
     impl Target {
-        pub(super) fn new(top: HWND, tell: Weak<dyn Fn(Drag)>) -> Self {
+        pub(super) fn new(
+            top: HWND,
+            tell: Weak<dyn Fn(Drag)>,
+            places: Rc<RefCell<Vec<Place>>>,
+        ) -> Self {
             Self {
                 top,
                 tell,
                 paths: RefCell::new(Vec::new()),
+                places,
             }
         }
 
@@ -373,11 +412,17 @@ mod target {
             !self.paths.borrow().is_empty()
         }
 
-        fn answer(&self, effect: *mut DROPEFFECT) {
+        /// Whether files let go at `at` (the page's pixels) are taken.
+        fn taken(&self, at: (i32, i32)) -> bool {
+            self.carries() && crate::drag_hold::taken_at(&self.places.borrow(), at)
+        }
+
+        /// Copy where a drop would be taken, None everywhere else.
+        fn answer(effect: *mut DROPEFFECT, taken: bool) {
             if !effect.is_null() {
                 // SAFETY: Windows' own out-value, checked for null.
                 unsafe {
-                    *effect = if self.carries() {
+                    *effect = if taken {
                         DROPEFFECT_COPY
                     } else {
                         DROPEFFECT_NONE
@@ -404,11 +449,11 @@ mod target {
                 "drop target: a drag came over one of the surface's windows"
             );
             self.paths.borrow_mut().clone_from(&paths);
+            let (x, y) = super::place(self.top, at);
             if !paths.is_empty() {
-                let (x, y) = super::place(self.top, at);
                 self.say(Drag::Enter { paths, x, y });
             }
-            self.answer(effect);
+            Target::answer(effect, self.taken((x, y)));
             Ok(())
         }
 
@@ -418,11 +463,11 @@ mod target {
             at: &POINTL,
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
+            let (x, y) = super::place(self.top, at);
             if self.carries() {
-                let (x, y) = super::place(self.top, at);
                 self.say(Drag::Over { x, y });
             }
-            self.answer(effect);
+            Target::answer(effect, self.taken((x, y)));
             Ok(())
         }
 
@@ -441,14 +486,22 @@ mod target {
             at: &POINTL,
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
-            self.answer(effect);
+            let (x, y) = super::place(self.top, at);
+            let taken = self.taken((x, y));
+            Target::answer(effect, taken);
             // The paths read as the drag came in: nothing is asked of the
             // drag here, and nothing is done with the files. They are
             // handed on and Windows gets its answer at once.
             let paths = std::mem::take(&mut *self.paths.borrow_mut());
             if !paths.is_empty() {
-                let (x, y) = super::place(self.top, at);
-                self.say(Drag::Drop { paths, x, y });
+                // Windows hands a drop over only where the last answer
+                // was not None; one that came all the same, where nothing
+                // takes a file, is a drag that ended.
+                self.say(if taken {
+                    Drag::Drop { paths, x, y }
+                } else {
+                    Drag::Leave
+                });
             }
             Ok(())
         }

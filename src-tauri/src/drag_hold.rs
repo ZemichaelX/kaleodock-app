@@ -20,9 +20,9 @@ use std::cell::RefCell;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use kaleo_core::drag_hold::{Hold, OnApp, Target, Wait, on_app};
+use kaleo_core::drag_hold::{Hold, OnApp, Place, Target, Wait, on_app};
 use kaleo_core::win::drop_target::{Drag, Taken};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_specta::Event;
 use tracing::{debug, info, warn};
 
@@ -144,15 +144,62 @@ pub fn take_drops(
 /// One step of a drag over the dock's windows, on the main thread.
 fn told(app: &AppHandle, drag: Drag) {
     match drag {
-        Drag::Enter { x, y, .. } | Drag::Over { x, y } => {
+        Drag::Enter { x, y, .. } => {
+            // The page says where a dropped file is taken, in case that
+            // has moved since it last said.
+            if let Err(err) = crate::ipc::DropPlacesAsked.emit_to(app, crate::dock::LABEL) {
+                warn!(%err, "drag hold: the dock's page was not asked where it takes a file");
+            }
             over_dock(app, f64::from(x), f64::from(y));
         }
+        Drag::Over { x, y } => over_dock(app, f64::from(x), f64::from(y)),
         Drag::Leave => left_dock(app, false),
         Drag::Drop { paths, x, y } => {
             left_dock(app, true);
             crate::shelf::dropped(app, crate::dock::LABEL, &paths, f64::from(x), f64::from(y));
         }
     }
+}
+
+/// A window's page says where a dropped file is taken on it (physical
+/// pixels): the File shelf's tile in the dock. A dragged file is told
+/// "copy" there and "no drop" everywhere else on the dock (KD-300). Any
+/// thread; the dock's page only, the other windows keep the web view
+/// library's answer for now.
+pub fn places(window: &tauri::WebviewWindow, places: Vec<PxRect>) {
+    if window.label() != crate::dock::LABEL {
+        return;
+    }
+    let places: Vec<Place> = places
+        .into_iter()
+        .map(|rect| Place {
+            left: rect.x,
+            top: rect.y,
+            right: rect.x.saturating_add(rect.width),
+            bottom: rect.y.saturating_add(rect.height),
+        })
+        .collect();
+    let told = window.app_handle().run_on_main_thread(move || {
+        TAKEN.with(|kept| {
+            if let Some(taken) = kept.borrow().as_ref() {
+                taken.places_are(places);
+            }
+        });
+    });
+    if let Err(err) = told {
+        warn!(%err, "drag hold: where the dock takes a file was not passed on");
+    }
+}
+
+/// The dock's page is loading anew: what the old page said about where a
+/// file is taken no longer holds, and the new one says so itself. Main
+/// thread.
+pub fn page_started() {
+    TAKEN.with(|kept| {
+        if let Some(taken) = kept.borrow().as_ref() {
+            taken.places_are(Vec::new());
+        }
+    });
 }
 
 /// The dock's windows can have changed (its page has loaded, the dock has

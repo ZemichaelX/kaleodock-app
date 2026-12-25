@@ -694,6 +694,15 @@ const tauriShelf: ShelfCore = {
   takeDropped: () => {
     void commands.shelfTakeDropped();
   },
+  // Where a dropped file is taken, so a dragged one is told "copy" there
+  // and nowhere else (src/shelf/dropPlaces.ts).
+  placesAsked: (hear) =>
+    events.dropPlacesAsked.listen(() => {
+      hear();
+    }),
+  sayPlaces: (places) => {
+    void commands.dropPlaces(places);
+  },
   openFlyout: (anchor, keyboard) => {
     void commands.openShelf(anchor, keyboard);
   },

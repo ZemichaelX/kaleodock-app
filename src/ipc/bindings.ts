@@ -214,6 +214,14 @@ export const commands = {
 	 *  forward, or opens its previews when it has several (`drag_hold.rs`).
 	 */
 	dockDragIcon: (key: string | null, anchor: PxRect | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor }, options),
+	/**
+	 *  Where on this window's page a dropped file is taken (a File shelf's
+	 *  tile or widget), in physical pixels: all of them, or none. A dragged
+	 *  file is told "copy" there and "no drop" everywhere else on the window
+	 *  (KD-300). The page says so when such a place comes, goes or moves, and
+	 *  when it is asked (`DropPlacesAsked`).
+	 */
+	dropPlaces: (places: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("drop_places", { places }, options),
 	/**  The dots now, for the dock's page when it loads. */
 	privacyView: (options?: InvokeOptions) => __TAURI_INVOKE<PrivacyView>("privacy_view", undefined, options),
 	/**
@@ -1127,6 +1135,7 @@ export const events = {
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -2104,6 +2113,13 @@ export type DragPlace = {
 	x: number | null,
 	y: number | null,
 };
+
+/**
+ *  A file is being dragged over this window: its page says where a
+ *  dropped file would be taken, with `drop_places`. Only that window is
+ *  told, once as the file comes over it.
+ */
+export type DropPlacesAsked = null;
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {

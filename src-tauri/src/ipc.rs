@@ -1253,6 +1253,27 @@ fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>) {
     let _ = (key, anchor);
 }
 
+/// A file is being dragged over this window: its page says where a
+/// dropped file would be taken, with `drop_places`. Only that window is
+/// told, once as the file comes over it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type, Event)]
+pub struct DropPlacesAsked;
+
+/// Where on this window's page a dropped file is taken (a File shelf's
+/// tile or widget), in physical pixels: all of them, or none. A dragged
+/// file is told "copy" there and "no drop" everywhere else on the window
+/// (KD-300). The page says so when such a place comes, goes or moves, and
+/// when it is asked (`DropPlacesAsked`).
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn drop_places(window: tauri::WebviewWindow, places: Vec<PxRect>) {
+    #[cfg(windows)]
+    crate::drag_hold::places(&window, places);
+    #[cfg(not(windows))]
+    let _ = (window, places);
+}
+
 /// The File shelf under a drop takes what was dropped: its links are
 /// kept. Nothing passes through the page: the core holds the paths for a
 /// moment and the page only says "mine". Gives how many are new.
@@ -8039,6 +8060,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         open_shelf,
         shelf_take_dropped,
         dock_drag_icon,
+        drop_places,
         privacy_view,
         show_privacy_flyout,
         privacy_open_settings,
@@ -8370,6 +8392,7 @@ fn events() -> tauri_specta::Events {
         ShelfChanged,
         ShelfDropped,
         DockDragOver,
+        DropPlacesAsked,
         PrivacyChanged,
         LanguageChanged,
         KeysToDock,

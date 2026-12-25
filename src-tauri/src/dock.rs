@@ -559,12 +559,16 @@ fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HW
                             PageLoadEvent::Started => "page_started",
                             PageLoadEvent::Finished => "page_loaded",
                         });
-                        if matches!(payload.event(), PageLoadEvent::Finished) {
-                            // A loaded page can have new windows under the
-                            // dock's (also after a recycle).
-                            let _ = tauri::Manager::app_handle(&window)
-                                .run_on_main_thread(crate::drag_hold::look_again);
-                        }
+                        // A page that starts loading takes with it what
+                        // the old one said about where a file is taken; a
+                        // loaded page can have new windows under the dock's
+                        // (also after a recycle).
+                        let _ = tauri::Manager::app_handle(&window).run_on_main_thread(
+                            match payload.event() {
+                                PageLoadEvent::Started => crate::drag_hold::page_started,
+                                PageLoadEvent::Finished => crate::drag_hold::look_again,
+                            },
+                        );
                     },
                 ),
             )
