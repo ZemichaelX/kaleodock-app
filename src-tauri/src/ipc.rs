@@ -1671,6 +1671,21 @@ pub struct SwitcherItem {
     pub app: String,
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
+    /// Windows draws the window's live picture in the box left for it.
+    /// Otherwise (it is minimised) the box holds the icon, large.
+    pub picture: bool,
+}
+
+/// The box the switcher's UI left for the picture of window `id`, in DIP
+/// from the card's top left corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherBox {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
@@ -1694,14 +1709,15 @@ pub struct SwitcherView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
-/// The switcher's UI laid `seq` out at `width` x `height` (DIP).
+/// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+/// boxes for the windows' pictures.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height);
+    crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, boxes);
 }
 
 /// The switcher on screen now, for a UI that (re)loads.

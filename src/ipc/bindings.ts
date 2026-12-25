@@ -181,8 +181,11 @@ export const commands = {
 	searchIcons: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("search_icons", { keys }, options),
 	/**  Enter or a click in Start search: search closes and this happens. */
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
-	/**  The switcher's UI laid `seq` out at `width` x `height` (DIP). */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height }, options),
+	/**
+	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+	 *  boxes for the windows' pictures.
+	 */
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
 	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
@@ -5911,6 +5914,18 @@ export type StretchView = {
 	to: number | null,
 };
 
+/**
+ *  The box the switcher's UI left for the picture of window `id`, in DIP
+ *  from the card's top left corner.
+ */
+export type SwitcherBox = {
+	id: string,
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
 /**  The switcher changed, or went (`None`). */
 export type SwitcherChanged = SwitcherChanged_Serialize | SwitcherChanged_Deserialize;
 
@@ -5932,6 +5947,11 @@ export type SwitcherItem_Deserialize = {
 	app: string,
 	/**  Its app's icon, as a data URL; `None` while it loads. */
 	icon?: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 */
+	picture: boolean,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -5943,6 +5963,11 @@ export type SwitcherItem_Serialize = {
 	app: string,
 	/**  Its app's icon, as a data URL; `None` while it loads. */
 	icon: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 */
+	picture: boolean,
 };
 
 /**

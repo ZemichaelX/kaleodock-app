@@ -9,6 +9,14 @@
 //! placed and revealed. Only then does the hook keep the keys
 //! (`shortcut_keys::switcher_shown`); until it does they go to Windows.
 //!
+//! The windows' pictures are DWM's own, live, as in the dock's previews
+//! (`kaleo_core::win::thumbnail`): the UI says where it left a box for each,
+//! and they go on as the window is revealed. A minimised window has no
+//! picture; its box holds the app's icon, large.
+//!
+//! What is behind the card is read before it shows, as for every popup
+//! (`tone::look_behind`), and the look is kept while it is open.
+//!
 //! Everything here runs on the main thread, where the window lives. Window
 //! titles are shown, never logged.
 
@@ -17,20 +25,23 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use kaleo_core::alt_tab::{QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick};
+use kaleo_core::alt_tab::{QUICK_SWITCH, SwitchKey, SwitchList, SwitchWindow, is_quick, most_room};
 use kaleo_core::appbar::{Rect, to_px};
+use kaleo_core::preview::fit;
+use kaleo_core::win::apps::hwnd_of;
 use kaleo_core::win::popup;
 use kaleo_core::win::shadow::SurfaceShadow;
+use kaleo_core::win::thumbnail::Thumbnail;
 use tauri::AppHandle;
 use tauri_specta::Event;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use windows::Win32::Foundation::HWND;
 
-use crate::ipc::{APPS, ICONS, SwitcherChanged, SwitcherItem, SwitcherView};
+use crate::ipc::{
+    APPS, GlassLook, ICONS, SwitcherBox, SwitcherChanged, SwitcherItem, SwitcherView,
+};
 use crate::popups::{self, Role};
 
-/// The card's width (Figma 689:64838) and the most it may be tall, in DIP.
-const ROOM_DIP: (f64, f64) = (944.0, 640.0);
 const RADIUS_DIP: f64 = 24.0;
 /// Timer id on the window ("KDSW").
 const REVEAL_TIMER: usize = 0x4B44_5357;
@@ -39,8 +50,27 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 /// A copy of what the UI shows, for `current` to read from any thread.
 static SHOWN: Mutex<Option<SwitcherView>> = Mutex::new(None);
 
+/// A window's live picture, and the window's size in pixels.
+struct Picture {
+    thumb: Thumbnail,
+    size: (i32, i32),
+}
+
+/// What the UI said of layout `seq`: the card's size and the boxes for the
+/// pictures, in DIP.
+struct Laid {
+    seq: u32,
+    size: (f64, f64),
+    boxes: Vec<SwitcherBox>,
+}
+
 struct Open {
     list: SwitchList,
+    /// By window; none for one that is minimised or that Windows has no
+    /// picture of.
+    pictures: HashMap<String, Picture>,
+    /// Read from what was behind the card before it showed.
+    look: GlassLook,
     /// Each window's app icon, by window.
     icons: HashMap<String, Option<String>>,
     total: usize,
@@ -48,7 +78,7 @@ struct Open {
     /// On screen at its laid-out size.
     revealed: bool,
     /// Laid out before [`QUICK_SWITCH`] had passed: shown when it has.
-    pending: Option<(u32, (f64, f64))>,
+    pending: Option<Laid>,
     moved: u32,
 }
 
@@ -122,8 +152,27 @@ pub fn key(key: SwitchKey) {
 
 /// The UI laid `seq` out at `width` x `height` (DIP): sized, placed and
 /// revealed, centred on the dock's screen.
-pub fn drawn(seq: u32, width: f64, height: f64) {
-    with_switcher(|switcher| switcher.reveal(seq, (width, height)));
+pub fn drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
+    with_switcher(|switcher| {
+        switcher.reveal(Laid {
+            seq,
+            size: (width, height),
+            boxes,
+        });
+    });
+}
+
+/// The surfaces turned solid with the switcher open: it takes `look`, as
+/// one opened now would. Main thread.
+pub fn retone(look: GlassLook) {
+    with_switcher(|switcher| {
+        if let Some(open) = switcher.open.as_mut()
+            && open.look != look
+        {
+            open.look = look;
+            switcher.publish();
+        }
+    });
 }
 
 /// Closes the switcher at once, choosing nothing.
@@ -153,6 +202,7 @@ fn windows_now() -> Vec<SwitcherItem> {
                         title: window.title.clone(),
                         app: app.name.clone(),
                         icon: icons.get(&app.key).cloned(),
+                        picture: !window.minimized,
                     },
                 );
             }
@@ -168,6 +218,11 @@ impl Switcher {
     fn open(&mut self, back: bool) {
         let items = windows_now();
         let total = items.len();
+        let pictured: Vec<String> = items
+            .iter()
+            .filter(|item| item.picture)
+            .map(|item| item.id.clone())
+            .collect();
         let icons = items
             .iter()
             .map(|item| (item.id.clone(), item.icon.clone()))
@@ -194,8 +249,12 @@ impl Switcher {
             popup::settle();
         }
         info!(windows = total, back, "shortcuts: Alt+Tab");
+        let room = centred(work_area(dock.monitor), most_room(total), dock.scale);
+        let look = crate::tone::look_behind(room, dock.scale, "switcher");
         self.open = Some(Open {
             list,
+            pictures: self.pictures_of(pictured),
+            look,
             icons,
             total,
             at: Instant::now(),
@@ -204,13 +263,26 @@ impl Switcher {
             moved: 0,
         });
         popup::veil(self.hwnd);
-        let room = centred(work_area(dock.monitor), ROOM_DIP, dock.scale);
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "switcher: could not place the window");
         }
         popup::show(self.hwnd);
         popups::blur(true);
         self.publish();
+    }
+
+    /// The live pictures of the windows `ids`, not drawn yet.
+    fn pictures_of(&self, ids: Vec<String>) -> HashMap<String, Picture> {
+        ids.into_iter()
+            .filter_map(|id| {
+                let source = hwnd_of(id.parse::<u64>().ok()?);
+                let thumb = Thumbnail::register(self.hwnd, source)
+                    .inspect_err(|err| debug!(%err, "switcher: no picture of a window"))
+                    .ok()?;
+                let size = thumb.source_size()?;
+                Some((id, Picture { thumb, size }))
+            })
+            .collect()
     }
 
     /// Tells the UI what to show now.
@@ -228,6 +300,7 @@ impl Switcher {
                 title: window.title.clone(),
                 app: window.app.clone(),
                 icon: open.icons.get(&window.id).cloned().flatten(),
+                picture: open.pictures.contains_key(&window.id),
             })
             .collect();
         set_shown(Some(SwitcherView {
@@ -236,18 +309,12 @@ impl Switcher {
             selected: u32::try_from(open.list.selected_at()).unwrap_or(0),
             filter: open.list.filter().to_owned(),
             total: u32::try_from(open.total).unwrap_or(u32::MAX),
-            look: crate::ipc::GlassLook {
-                dark: crate::tone::current().is_dark(),
-                guard: if crate::popup_blur::stays_black() {
-                    100
-                } else {
-                    0
-                },
-            },
+            look: open.look,
         }));
     }
 
-    fn reveal(&mut self, seq: u32, size_dip: (f64, f64)) {
+    fn reveal(&mut self, laid: Laid) {
+        let (seq, size_dip) = (laid.seq, laid.size);
         if seq != self.seq || !(size_dip.0.is_finite() && size_dip.1.is_finite()) {
             return;
         }
@@ -257,7 +324,7 @@ impl Switcher {
         let early = QUICK_SWITCH.saturating_sub(open.at.elapsed());
         if !open.revealed && !early.is_zero() {
             // A quick Alt+Tab shows nothing: wait until it can't be one.
-            open.pending = Some((seq, size_dip));
+            open.pending = Some(laid);
             popup::run_after(self.hwnd, REVEAL_TIMER, early, Some(reveal_due));
             return;
         }
@@ -275,13 +342,21 @@ impl Switcher {
             rect.height(),
             to_px(RADIUS_DIP, dock.scale),
         );
-        let dark = crate::tone::current().is_dark();
         self.shadow
-            .show(self.hwnd, rect, RADIUS_DIP, dock.scale, dark);
+            .show(self.hwnd, rect, RADIUS_DIP, dock.scale, open.look.dark);
+        let lost = open.draw_pictures(&laid.boxes, dock.scale);
         if !open.revealed {
             open.revealed = true;
             kaleo_core::win::shortcut_keys::switcher_shown();
-            info!(seq, "shortcuts: Alt+Tab shown");
+            info!(
+                seq,
+                pictures = open.pictures.len(),
+                "shortcuts: Alt+Tab shown"
+            );
+        }
+        if lost {
+            // Their boxes take the icon.
+            self.publish();
         }
     }
 
@@ -308,15 +383,46 @@ impl Switcher {
     }
 
     fn hide(&mut self) {
-        if self.open.take().is_none() {
+        let Some(open) = self.open.take() else {
             return;
-        }
+        };
         popup::stop_soon(self.hwnd, REVEAL_TIMER);
         self.shadow.hide();
         popup::veil(self.hwnd);
         popup::hide(self.hwnd);
+        // Its pictures go with it, not a frame before it.
+        drop(open);
         popups::release(Role::Switcher);
         set_shown(None);
+    }
+}
+
+impl Open {
+    /// Draws each window's picture in the box the UI left for it, and takes
+    /// those the filter left out off. `true`: a window went meanwhile, and
+    /// its picture with it.
+    fn draw_pictures(&mut self, boxes: &[SwitcherBox], scale: f64) -> bool {
+        let before = self.pictures.len();
+        self.pictures.retain(|id, Picture { thumb, size }| {
+            let space = boxes.iter().find(|space| space.id == *id);
+            let shown = space.map(|space| fit(*size, px(space, scale)));
+            thumb
+                .show(shown.unwrap_or_default(), shown.is_some())
+                .inspect_err(|err| debug!(%err, "switcher: a window's picture went"))
+                .is_ok()
+        });
+        self.pictures.len() < before
+    }
+}
+
+/// The box `space` in the window's own pixels.
+fn px(space: &SwitcherBox, scale: f64) -> Rect {
+    let (left, top) = (to_px(space.x, scale), to_px(space.y, scale));
+    Rect {
+        left,
+        top,
+        right: left + to_px(space.width, scale),
+        bottom: top + to_px(space.height, scale),
     }
 }
 
@@ -325,8 +431,8 @@ impl Switcher {
 unsafe extern "system" fn reveal_due(hwnd: HWND, _msg: u32, id: usize, _time: u32) {
     popup::stop_soon(hwnd, id);
     with_switcher(|switcher| {
-        if let Some((seq, size)) = switcher.open.as_mut().and_then(|open| open.pending.take()) {
-            switcher.reveal(seq, size);
+        if let Some(laid) = switcher.open.as_mut().and_then(|open| open.pending.take()) {
+            switcher.reveal(laid);
         }
     });
 }

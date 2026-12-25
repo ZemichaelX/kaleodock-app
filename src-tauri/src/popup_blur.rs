@@ -32,10 +32,10 @@ use crate::ipc::GlassLook;
 
 /// The popups with Windows' blur behind them, by their name in
 /// `tone::look_behind`.
-const BLURRED: [&str; 4] = ["menu", "panel", "previews", "tooltip"];
-/// Those that are looked at. The previews show other apps' pictures, where a
-/// dark terminal is as good as the Dark fill over black; so does Kaleo's
-/// Alt+Tab, which reads nothing behind it.
+const BLURRED: [&str; 5] = ["menu", "panel", "previews", "switcher", "tooltip"];
+/// Those that are looked at. The previews and Kaleo's Alt+Tab show other
+/// apps' pictures, where a dark terminal is as good as the Dark fill over
+/// black.
 const JUDGED: [&str; 3] = ["menu", "panel", "tooltip"];
 /// From the blur going on to the look at the screen: the page has drawn
 /// (a first one within 400 ms) and faded in.
@@ -186,6 +186,7 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
                 crate::panel::retone(look);
                 crate::preview::retone(look);
                 crate::flyout::retone(look);
+                crate::switcher::retone(look);
             }
         }
     }

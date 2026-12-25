@@ -367,6 +367,28 @@ pub struct SwitchList {
     selected: usize,
 }
 
+/// The card's sizes in DIP (src/switcher/Switcher.css, Figma 689:64838):
+/// its width, what is in a row and the height of one, the room between rows,
+/// and what is over and under them: the padding, the field while filtering,
+/// the help line and the gaps between.
+const CARD_WIDTH: f64 = 944.0;
+const IN_A_ROW: usize = 4;
+const ROW_HEIGHT: f64 = 168.0;
+const ROW_GAP: f64 = 12.0;
+const AROUND: f64 = 15.0 + 40.0 + 14.0 + 14.0 + 16.0 + 13.0;
+
+/// The most room the switcher takes for `windows` windows, in DIP, whatever
+/// is typed: what is behind that is what its texts have to be read on.
+#[must_use]
+pub fn most_room(windows: usize) -> (f64, f64) {
+    let rows = u32::try_from(windows.div_ceil(IN_A_ROW).max(1)).unwrap_or(u32::MAX);
+    let rows = f64::from(rows);
+    (
+        CARD_WIDTH,
+        AROUND + rows * ROW_HEIGHT + (rows - 1.0) * ROW_GAP,
+    )
+}
+
 impl SwitchList {
     /// The windows in z-order (front first) with `foreground` moved to the
     /// top, and the selection on the second one, as Windows has it; on the
@@ -820,6 +842,14 @@ mod tests {
         let chrome = [('с', Some('c')), ('р', Some('h')), ('к', Some('r'))];
         assert_eq!(find(&chrome), "3");
         assert_eq!(find(&[('ж', None), ('ж', None)]), "");
+    }
+
+    /// The card as the page draws it, with the field over its rows.
+    #[test]
+    fn what_is_behind_is_read_as_far_as_the_card_can_reach() {
+        for (windows, height) in [(0, 280.0), (1, 280.0), (4, 280.0), (5, 460.0), (17, 1000.0)] {
+            assert_eq!(most_room(windows), (944.0, height), "{windows}");
+        }
     }
 
     #[test]

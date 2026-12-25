@@ -62,6 +62,7 @@ import type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -130,6 +131,7 @@ export type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -412,8 +414,8 @@ export interface FlyoutCore {
 export interface SwitcherCore {
   getSwitcher: () => Promise<SwitcherView | null>;
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
-  /** Switcher `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
-  switcherDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
+  switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -601,7 +603,7 @@ export const tauriSwitcherCore: SwitcherCore = {
     events.switcherChanged.listen((event) => {
       listener(event.payload);
     }),
-  switcherDrawn: (seq, width, height) => commands.switcherDrawn(seq, width, height),
+  switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
 };
 
 export const tauriTray: TrayCore = {

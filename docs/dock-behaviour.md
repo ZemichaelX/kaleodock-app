@@ -437,6 +437,12 @@ Notes, row by row:
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off` and `alt-tab-on`.
+- In each box of the switcher Windows draws the window's live picture, whole
+  and never enlarged, as in the dock's previews. A minimised window has no
+  picture: its box holds the app's icon at 40 px. The switcher reads what is
+  behind it once, before it shows, and takes the tone and guard its titles
+  and help line need there, as the menu and the previews do. The CI `design`
+  job opens it over a white and a black window, and looks inside the boxes.
 
 ## App menu (right-click)
 

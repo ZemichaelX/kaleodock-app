@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Ref } from "react";
 import { Icon } from "../design/Icon";
 import { lookAttributes } from "../design/look";
-import type { GlassLook, SwitcherCore, SwitcherView } from "../ipc/core";
+import type { GlassLook, SwitcherBox, SwitcherCore, SwitcherView } from "../ipc/core";
 import "./Switcher.css";
 
 /** A window in the switcher: its title, its app, and the app's icon. */
@@ -12,6 +12,8 @@ export interface SwitcherWindow {
   app: string;
   /** The app's icon as a data URL; none while it loads. */
   icon?: string;
+  /** Windows draws its live picture in the card's box; without one (it is minimised) the box holds the icon. */
+  picture?: boolean;
 }
 
 export interface SwitcherProps {
@@ -83,7 +85,11 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
                 )}
                 <span className="switcher-title">{window.title}</span>
               </div>
-              <div className="switcher-thumb" />
+              <div className="switcher-thumb" data-picture={window.picture ? window.id : undefined}>
+                {!window.picture && window.icon ? (
+                  <img className="switcher-thumb-icon" src={window.icon} alt="" width={40} height={40} />
+                ) : null}
+              </div>
             </div>
           ))}
         </div>
@@ -97,6 +103,15 @@ export function Switcher({ windows, selected, filter, total, look, ref }: Switch
       ) : null}
     </section>
   );
+}
+
+/** Where the pictures go: each box left for one, from the card's corner in CSS pixels. */
+function boxesIn(card: HTMLElement): SwitcherBox[] {
+  const from = card.getBoundingClientRect();
+  return [...card.querySelectorAll<HTMLElement>("[data-picture]")].map((space) => {
+    const { left, top, width, height } = space.getBoundingClientRect();
+    return { id: space.dataset.picture ?? "", x: left - from.left, y: top - from.top, width, height };
+  });
 }
 
 /** The switcher from the core, and the latest one only. */
@@ -128,8 +143,9 @@ function useSwitcher(core: SwitcherCore): SwitcherView | null {
 
 /**
  * The switcher in the popups' window: each view is laid out, measured in
- * whole pixels and reported, and the core then sizes, places and shows the
- * window (src-tauri/src/switcher.rs). Only then does the dock keep the
+ * whole pixels and reported with the boxes left for the windows' pictures,
+ * and the core then sizes, places and shows the window and has Windows draw
+ * the pictures in it (src-tauri/src/switcher.rs). Only then does the dock keep the
  * keys; until it does, Alt+Tab is Windows'.
  */
 export function SwitcherPopup({ core }: { core: SwitcherCore }) {
@@ -145,9 +161,10 @@ export function SwitcherPopup({ core }: { core: SwitcherCore }) {
     const box = element.getBoundingClientRect();
     const width = Math.ceil(box.width);
     const height = Math.ceil(box.height);
+    const boxes = boxesIn(element);
     first = requestAnimationFrame(() => {
       second = requestAnimationFrame(() => {
-        void core.switcherDrawn(view.seq, width, height);
+        void core.switcherDrawn(view.seq, width, height, boxes);
       });
     });
     return () => {
@@ -157,9 +174,7 @@ export function SwitcherPopup({ core }: { core: SwitcherCore }) {
   }, [core, view]);
 
   if (!view) return null;
-  const windows = view.windows.map(({ id, title, app, icon }) =>
-    icon ? { id, title, app, icon } : { id, title, app },
-  );
+  const windows = view.windows.map(({ icon, ...window }) => (icon ? { ...window, icon } : window));
   return (
     <Switcher
       ref={rootRef}

@@ -8,9 +8,9 @@ import type { SwitcherProps, SwitcherWindow } from "./Switcher";
 const look = { dark: false, guard: 0 };
 
 const windows: SwitcherWindow[] = [
-  { id: "1", title: "Pricing - Fieldnote", app: "Chrome", icon: "data:image/png;base64,AA==" },
-  { id: "2", title: "pricing-page.tsx - kaleodock-site", app: "Visual Studio Code" },
-  { id: "3", title: "Kaleo Dock - Hero v5", app: "Figma" },
+  { id: "1", title: "Pricing - Fieldnote", app: "Chrome", icon: "data:image/png;base64,AA==", picture: true },
+  { id: "2", title: "pricing-page.tsx - kaleodock-site", app: "Visual Studio Code", icon: "data:image/png;base64,AA==", picture: false },
+  { id: "3", title: "Kaleo Dock - Hero v5", app: "Figma", picture: false },
 ];
 
 function show(props: Partial<SwitcherProps> = {}) {
@@ -32,6 +32,14 @@ describe("Switcher", () => {
     // KD-259: keys are written as "Shift+F6" is elsewhere, without spaces.
     expect(screen.getByText(/Let go of Alt to switch/).textContent).toContain("Shift+Tab to go back");
     expect(screen.queryByText("Filtering windows")).toBeNull();
+  });
+
+  // KD-345: a plain box stood where each window should be.
+  it("leaves the box to Windows for a picture and shows a minimised window's icon in it, large", () => {
+    show();
+    const boxes = screen.getAllByRole("option").map((option) => option.querySelector<HTMLElement>(".switcher-thumb"));
+    expect(boxes.map((box) => box?.dataset.picture)).toEqual(["1", undefined, undefined]);
+    expect(boxes.map((box) => box?.querySelector("img")?.width)).toEqual([undefined, 40, undefined]);
   });
 
   it("moves the selection when told", () => {
@@ -96,8 +104,8 @@ describe("SwitcherPopup", () => {
     const view: SwitcherView = {
       seq: 7,
       windows: [
-        { id: "1", title: "Inbox", app: "Mail", icon: null },
-        { id: "2", title: "Notes.txt", app: "Notepad", icon: "data:image/png;base64,AA==" },
+        { id: "1", title: "Inbox", app: "Mail", icon: null, picture: true },
+        { id: "2", title: "Notes.txt", app: "Notepad", icon: "data:image/png;base64,AA==", picture: false },
       ],
       selected: 1,
       filter: "",
@@ -110,7 +118,9 @@ describe("SwitcherPopup", () => {
     const chosen = screen.getByRole("option", { selected: true });
     expect(chosen.getAttribute("aria-label")).toBe("Notes.txt, Notepad");
     await vi.waitFor(() => {
-      expect(drawn).toHaveBeenCalledWith(7, expect.any(Number), expect.any(Number));
+      expect(drawn).toHaveBeenCalledWith(7, expect.any(Number), expect.any(Number), [
+        { id: "1", x: 0, y: 0, width: 0, height: 0 },
+      ]);
     });
     act(() => {
       send(null);
