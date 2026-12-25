@@ -271,6 +271,8 @@ const COMMANDS: &[&str] = &[
     "open_bell",
     "open_shelf",
     "shelf_take_dropped",
+    "dock_drag_icon",
+    "drop_places",
     "privacy_view",
     "show_privacy_flyout",
     "privacy_open_settings",

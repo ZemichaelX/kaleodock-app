@@ -536,6 +536,11 @@ pub fn settled<R: Runtime>(app: &AppHandle<R>) {
 pub fn frame_drawn() -> bool {
     let mut drawn = false;
     with_dock(|dock| drawn = dock.on_frame_drawn());
+    if drawn {
+        // The dock is in sight with its page drawn: its windows are the
+        // ones a file will be dragged over.
+        crate::drag_hold::look_again();
+    }
     drawn
 }
 
@@ -549,11 +554,21 @@ fn build_window(app: &AppHandle, page: &str) -> tauri::Result<(WebviewWindow, HW
         || {
             crate::surfaces::build(
                 crate::surfaces::builder(app, LABEL, page, "Kaleo Dock").on_page_load(
-                    |_, payload| {
+                    |window, payload| {
                         startup::mark(match payload.event() {
                             PageLoadEvent::Started => "page_started",
                             PageLoadEvent::Finished => "page_loaded",
                         });
+                        // A page that starts loading takes with it what
+                        // the old one said about where a file is taken; a
+                        // loaded page can have new windows under the dock's
+                        // (also after a recycle).
+                        let _ = tauri::Manager::app_handle(&window).run_on_main_thread(
+                            match payload.event() {
+                                PageLoadEvent::Started => crate::drag_hold::page_started,
+                                PageLoadEvent::Finished => crate::drag_hold::look_again,
+                            },
+                        );
                     },
                 ),
             )
@@ -592,6 +607,7 @@ pub fn start(
     let page = "index.html";
     let (window, hwnd) = build_window(app, page)?;
     startup::mark("dock_window_created");
+    crate::drag_hold::take_drops(app, &window, hwnd);
     DOCK.set(Some(DockController {
         app: app.clone(),
         window,

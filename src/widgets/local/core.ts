@@ -1,4 +1,4 @@
-import type { AgendaView, LinkAnswer, MixView } from "../../ipc/bindings";
+import type { AgendaView, LinkAnswer, MixView, PxRect } from "../../ipc/bindings";
 import type { NotificationsCore } from "../../notifications/widgetCore";
 import type { ShelfCore } from "../../shelf/shelfCore";
 import type { NowPlayingCore } from "../nowPlaying";
@@ -775,6 +775,14 @@ export interface LocalCore {
     dropped: (listener: (x: number, y: number) => void) => Promise<() => void>;
     /** Pins the files dropped last. */
     pinDropped: () => void;
+    /**
+     * Where a dropped file is taken, for the core: it tells a dragged
+     * file "copy" there and "no drop" on the rest of the window
+     * (src/shelf/dropPlaces.ts). Without these a drop is never handed
+     * over on Windows.
+     */
+    placesAsked?: (hear: () => void) => Promise<() => void>;
+    sayPlaces?: (places: PxRect[]) => void;
   };
   /** The containers of the Docker engine on this PC; nothing here starts or stops one. */
   readDocker?: () => Promise<Docker | null>;

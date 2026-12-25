@@ -102,6 +102,8 @@
     "allow-shelf-clear",
     "allow-open-shelf",
     "allow-shelf-take-dropped",
+    "allow-drop-places",
+    "allow-dock-drag-icon",
     "allow-privacy-view",
     "allow-show-privacy-flyout",
     "allow-privacy-open-settings",

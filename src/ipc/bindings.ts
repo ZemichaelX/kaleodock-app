@@ -207,6 +207,21 @@ export const commands = {
 	 *  moment and the page only says "mine". Gives how many are new.
 	 */
 	shelfTakeDropped: (options?: InvokeOptions) => __TAURI_INVOKE<number>("shelf_take_dropped", undefined, options),
+	/**
+	 *  The app whose icon a dragged file is on (`key` and its slot in the
+	 *  dock window), or that it is on none. Sent when that changes, not for
+	 *  every move. A rest of about 600 ms on a running app brings its window
+	 *  forward, or opens its previews when it has several (`drag_hold.rs`).
+	 */
+	dockDragIcon: (key: string | null, anchor: PxRect | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("dock_drag_icon", { key, anchor }, options),
+	/**
+	 *  Where on this window's page a dropped file is taken (a File shelf's
+	 *  tile or widget), in physical pixels: all of them, or none. A dragged
+	 *  file is told "copy" there and "no drop" everywhere else on the window
+	 *  (KD-300). The page says so when such a place comes, goes or moves, and
+	 *  when it is asked (`DropPlacesAsked`).
+	 */
+	dropPlaces: (places: PxRect[], options?: InvokeOptions) => __TAURI_INVOKE<void>("drop_places", { places }, options),
 	/**  The dots now, for the dock's page when it loads. */
 	privacyView: (options?: InvokeOptions) => __TAURI_INVOKE<PrivacyView>("privacy_view", undefined, options),
 	/**
@@ -1120,9 +1135,11 @@ export const events = {
 	appsChanged: makeEvent<AppsChanged, AppsChanged>("apps-changed"),
 	clipsChanged: makeEvent<ClipsChanged, ClipsChanged>("clips-changed"),
 	controlChanged: makeEvent<ControlChanged_Serialize, ControlChanged_Deserialize>("control-changed"),
+	dockDragOver: makeEvent<DockDragOver_Serialize, DockDragOver_Deserialize>("dock-drag-over"),
 	dockPlacementChanged: makeEvent<DockPlacementChanged, DockPlacementChanged>("dock-placement-changed"),
 	dockPulse: makeEvent<DockPulse, DockPulse>("dock-pulse"),
 	dragEscape: makeEvent<DragEscape, DragEscape>("drag-escape"),
+	dropPlacesAsked: makeEvent<DropPlacesAsked, DropPlacesAsked>("drop-places-asked"),
 	exportsChanged: makeEvent<ExportsChanged, ExportsChanged>("exports-changed"),
 	filesDropped: makeEvent<FilesDropped, FilesDropped>("files-dropped"),
 	flyoutChanged: makeEvent<FlyoutChanged_Serialize, FlyoutChanged_Deserialize>("flyout-changed"),
@@ -1958,6 +1975,30 @@ export type DockAppInfo = {
 	windows: DockWindowInfo[],
 };
 
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver = DockDragOver_Serialize | DockDragOver_Deserialize;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Deserialize = DragPlace | null;
+
+/**
+ *  A file is being dragged over the dock's window, at this place on its
+ *  page, or has left it or been dropped (`None`). The page answers with
+ *  `dock_drag_icon`: the app whose icon the file is on. Only the dock's
+ *  window is told, and only when the file has moved.
+ */
+export type DockDragOver_Serialize = DragPlace | null;
+
 /**  Screen edge, as the UI sees it. */
 export type DockEdge = "bottom" | "top" | "left" | "right";
 
@@ -2070,6 +2111,19 @@ export type DownloadView_Serialize = {
  *  with `dragApp`, as `escape`).
  */
 export type DragEscape = null;
+
+/**  A place on a window's page, in physical pixels. */
+export type DragPlace = {
+	x: number | null,
+	y: number | null,
+};
+
+/**
+ *  A file is being dragged over this window: its page says where a
+ *  dropped file would be taken, with `drop_places`. Only that window is
+ *  told, once as the file comes over it.
+ */
+export type DropPlacesAsked = null;
 
 /**  A folder that Export progress watches. */
 export type ExportFolder = {

@@ -727,11 +727,21 @@ jobs:
         with:
           name: kaleo-dock-installer
           path: installer
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaleo-dock-bench
+          path: bench-build
       - name: Open, click, preview, pin and close apps
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/apps.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/apps"
+      - name: A file held over an app's icon brings its window forward
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/drag-hold.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/drag-hold" -BenchDir (Resolve-Path bench-build)
       - name: An app's menu with a recent file on a share that doesn't answer
         if: ${{ !cancelled() }}
         shell: pwsh
