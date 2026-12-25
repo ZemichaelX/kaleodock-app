@@ -9,7 +9,7 @@
 
 use super::{Fills, GlassStyle, whole};
 use crate::appbar::Rect;
-use crate::tokens::{GLASS_GUARD_DARK, GLASS_GUARD_LIGHT};
+use crate::tokens::{GLASS_CLEAR_DARK, GLASS_CLEAR_LIGHT, GLASS_GUARD_DARK, GLASS_GUARD_LIGHT};
 use crate::tone::Linear;
 
 /// What the screen says about the blur behind one popup.
@@ -34,20 +34,36 @@ const SAME: f64 = 4.0;
 /// How far the fill over what was behind has to be from the fill over black
 /// for a cell to tell the two apart.
 const APART: f64 = 12.0;
+/// The same two under a cover as thick as Settings' and the license window's,
+/// of which a seventh shows through: a dark blur is nearer to a black one
+/// there, so it takes more to call it black.
+const THICK: u8 = 200;
+const SAME_THICK: f64 = 2.0;
+const APART_THICK: f64 = 20.0;
+
+/// How near is the same and how far is another, for a card of `fill`.
+fn limits(fill: [u8; 4]) -> (f64, f64) {
+    if fill[3] >= THICK {
+        (SAME_THICK, APART_THICK)
+    } else {
+        (SAME, APART)
+    }
+}
 
 /// The verdict on a card of `fill`, from cells of the screen as they were
 /// before it showed and as they are now, one after the other.
 #[must_use]
 pub fn judge(fill: [u8; 4], cells: &[(Linear, Linear)]) -> Blur {
     let on_black = over(fill, [0.0; 3]);
+    let (same, apart) = limits(fill);
     let (mut black, mut lit) = (0, 0);
     for (behind, now) in cells {
         let real = over(fill, behind.to_rgb().map(f64::from));
-        if furthest(real, on_black) <= APART {
+        if furthest(real, on_black) <= apart {
             continue;
         }
         let now = now.to_rgb().map(f64::from);
-        if furthest(now, on_black) <= SAME {
+        if furthest(now, on_black) <= same {
             black += 1;
         } else if share_of(now, on_black, real) >= 0.5 {
             lit += 1;
@@ -71,8 +87,9 @@ pub fn judge(fill: [u8; 4], cells: &[(Linear, Linear)]) -> Blur {
 #[must_use]
 pub fn dark_around(fill: [u8; 4], around: &[Linear]) -> bool {
     let on_black = over(fill, [0.0; 3]);
+    let (_, apart) = limits(fill);
     let near =
-        |cell: &&Linear| furthest(over(fill, cell.to_rgb().map(f64::from)), on_black) <= APART;
+        |cell: &&Linear| furthest(over(fill, cell.to_rgb().map(f64::from)), on_black) <= apart;
     around.iter().filter(near).count() * 2 >= around.len()
 }
 
@@ -143,6 +160,20 @@ pub fn popup_fill(style: GlassStyle, dark: bool, guard: u8) -> [u8; 4] {
         GLASS_GUARD_LIGHT
     };
     let alpha = whole(f64::from(guard.min(100)) * 2.55);
+    [red, green, blue, u8::try_from(alpha).unwrap_or(u8::MAX)]
+}
+
+/// What Settings and the license window are drawn in: 85% of glass/guard's
+/// colour (83% in Dark) over Clear (`settings.css`, `license.css`).
+#[must_use]
+pub fn window_fill(dark: bool) -> [u8; 4] {
+    let ([red, green, blue, _], [.., clear], cover) = if dark {
+        (GLASS_GUARD_DARK, GLASS_CLEAR_DARK, 0.83)
+    } else {
+        (GLASS_GUARD_LIGHT, GLASS_CLEAR_LIGHT, 0.85)
+    };
+    let through = (1.0 - cover) * (1.0 - f64::from(clear) / 255.0);
+    let alpha = whole(255.0 * (1.0 - through));
     [red, green, blue, u8::try_from(alpha).unwrap_or(u8::MAX)]
 }
 
@@ -241,6 +272,36 @@ mod tests {
             .map(|at| (cell(if at % 2 == 0 { [20; 3] } else { [220; 3] }), mean))
             .collect();
         assert_ne!(judge(fill, &cells), Blur::Black);
+    }
+
+    /// The grey Settings was drawn in on a machine whose blur is black, read
+    /// off its picture (Design shots job 160187519930, KD-371).
+    #[test]
+    fn a_grey_settings_window_is_over_black() {
+        let light = window_fill(false);
+        for grey in [[0xD9, 0xD8, 0xD6], [0xDA, 0xD9, 0xD6]] {
+            assert_eq!(judge(light, &card([255; 3], cell(grey), 60)), Blur::Black);
+        }
+        for dark in [false, true] {
+            let fill = window_fill(dark);
+            for behind in [[255; 3], [180, 200, 210]] {
+                let real = card(behind, painted(fill, behind), 60);
+                assert_eq!(judge(fill, &real), Blur::Real, "{dark} {behind:?}");
+                let black = card(behind, painted(fill, [0; 3]), 60);
+                assert_eq!(judge(fill, &black), Blur::Black, "{dark} {behind:?}");
+            }
+        }
+    }
+
+    /// So little shows through that window that light spots in a dark
+    /// picture, blurred, come near to black.
+    #[test]
+    fn a_dark_blur_behind_a_thick_cover_is_not_black() {
+        for dark in [false, true] {
+            let fill = window_fill(dark);
+            let dim = painted(fill, [30; 3]);
+            assert_ne!(judge(fill, &card([220; 3], dim, 60)), Blur::Black, "{dark}");
+        }
     }
 
     #[test]

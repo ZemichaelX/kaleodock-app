@@ -394,6 +394,8 @@ fn shape() {
     // given once it is there (`backdrop::on`).
     crate::dock::popup_blur(hwnd);
     popup::round(hwnd, width, height, px(RADIUS, scale));
+    // At rest it is seen whether that blur is one (KD-371).
+    crate::popup_blur::ask_window(window.app_handle(), hwnd, crate::popup_blur::SETTINGS);
     shade();
 }
 

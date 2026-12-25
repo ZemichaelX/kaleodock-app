@@ -1233,6 +1233,104 @@ function Test-BlackBlur {
     }
 }
 
+# KD-371: Settings and the license window look at their own blur, and what
+# they find holds for all. Settings opened first in a start, before any menu
+# was looked at; then the license window alone, with the trial over and no
+# dock, where nothing else could find it.
+function Test-BlackBlurWindows {
+    Write-Host '== The blur stays black: found by Settings, and by the license window alone (KD-371)'
+    if ($GlassAnyway) { Write-Host "  skipped: Windows draws the blur on this kind of machine, the run on Windows 11 has this case"; return }
+    Set-DisplayScale 100
+    Set-Tone 'light'
+    $script:prefix = '100-black-blur-by-settings'
+    if (-not $BenchDir) { Write-NotJudged "$script:prefix no bench build given"; return }
+    if ($script:blurCheck -like 'blur*') { Write-NotJudged "$script:prefix this machine draws the blur, so none is black"; return }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $found = Join-Path $script:DataDir 'blur.json'
+    $licenseFile = Join-Path $script:DataDir 'license.json'
+    $black = 'popups: blur stays black so popups are solid'
+    Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+    Remove-Item Env:\KALEO_BLUR -ErrorAction SilentlyContinue
+    $backdrop = $null
+    $exe = $bench
+    $process = $null
+    $at = Get-LogLength
+    try {
+        $process = (Start-Dock $bench 'renderer-limit,glass-anyway').Process
+        Wait-Until -TimeoutMs 10000 -What 'panels ready' -Condition { (Read-LogSince $at) -match 'panels ready' } | Out-Null
+        $backdrop = Start-Backdrop '#FFFFFF'
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        Start-Sleep -Milliseconds 300
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        Wait-Until -TimeoutMs 8000 -What 'the black blur being found' -Condition { (Read-LogSince $at) -match $black } | Out-Null
+        $line = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match $black } | Select-Object -First 1
+        # The menu it was opened from is looked at too, if it stood long enough.
+        if ($line -match 'what="?settings') { Assert $true "$script:prefix Settings finds its own blur black, twice" }
+        else { Write-NotJudged "$script:prefix something else found it before Settings could ($("$line".Trim()))" }
+        Start-Sleep -Milliseconds 500
+        $settings = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings'))
+        Assert-WindowSolid $settings 'Light' 'Settings, open all the while,'
+        Save-Region ($settings.Left - 8) ($settings.Top - 8) ($settings.Right + 8) ($settings.Bottom + 8) "$script:prefix-a-settings"
+        Wait-Until -TimeoutMs 5000 -What 'the finding written down' -Condition { Test-Path $found } | Out-Null
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+        $empty = Get-DockEmptyPoint
+        [void](Open-ContextMenu $empty.X $empty.Y)
+        Start-Sleep -Milliseconds 300
+        Assert-CardReads (Get-WindowRect (Get-MenuWindow)) 'light' 'the first menu after it'
+        Assert-WindowSolid (Get-WindowRect (Get-MenuWindow)) 'Light' 'the first menu after it'
+        Save-Popup (Get-MenuWindow) 'b-menu'
+        Send-Keys ([byte[]](0x1B))
+        Stop-Dock $exe $process
+        $process = $null
+
+        $script:prefix = '100-black-blur-by-license'
+        Remove-Item $found -ErrorAction SilentlyContinue
+        $started = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() - 8 * 86400000
+        Set-Content -Path $licenseFile -Value "{`"trialStartedMs`": $started}"
+        Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+        $at = Get-LogLength
+        $exe = $dock
+        $process = Start-Process -FilePath $dock -PassThru
+        Wait-Until -TimeoutMs 30000 -What 'the license window, trial over' -Condition {
+            $w = Get-LicenseHwnd
+            $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+        } | Out-Null
+        Wait-Until -TimeoutMs 8000 -What 'the black blur being found' -Condition { (Read-LogSince $at) -match $black } | Out-Null
+        Assert ((Read-LogSince $at) -match "$black.*what=`"?license") "$script:prefix the license window finds its own blur black, twice"
+        Start-Sleep -Milliseconds 500
+        Assert-WindowSolid (Get-WindowRect (Get-LicenseHwnd)) 'Light' 'the license window, open all the while,'
+        $script:licenseScale = 1
+        $script:licenseTone = 'light'
+        Save-LicenseCard 'a-trial-over'
+        Wait-Until -TimeoutMs 5000 -What 'the finding written down' -Condition { Test-Path $found } | Out-Null
+        Stop-Dock $exe $process
+        $process = $null
+
+        # The next start of that window knows it.
+        $script:prefix = '100-black-blur-by-license-again'
+        $at = Get-LogLength
+        $process = Start-Process -FilePath $dock -PassThru
+        Wait-Until -TimeoutMs 30000 -What 'the license window once more' -Condition {
+            $w = Get-LicenseHwnd
+            $w -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($w)
+        } | Out-Null
+        Start-Sleep -Milliseconds 500
+        Assert ((Read-LogSince $at) -match 'popups: blur stayed black at an earlier start') "$script:prefix the next start knows it"
+        Assert-WindowSolid (Get-WindowRect (Get-LicenseHwnd)) 'Light' 'the license window'
+        Assert ((Read-LogSince $at) -notmatch 'its glass is made anew') "$script:prefix nothing is judged again"
+    } catch {
+        Assert $false "$script:prefix`: $($_.Exception.Message)"
+        (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'popup|blur|settings window|license|WARN' } | Select-Object -Last 25 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+    } finally {
+        if ($backdrop) { Stop-Backdrop $backdrop }
+        Move-Pointer 0 0
+        if ($process) { Stop-Dock $exe $process }
+        Remove-Item $found, $licenseFile -ErrorAction SilentlyContinue
+        Restore-Blur
+    }
+}
+
 # The Island takes its tone from what is behind it, not from the dock. The
 # dock reads the wallpaper behind it; the Island sits at the top of the
 # screen over other programs' windows. The owner's case: Windows in Light
@@ -4229,9 +4327,9 @@ function Test-TextSize {
         } finally { Stop-Dock $dock $run.Process }
     }
 
-    # The same two windows in Dark, at both ends of the text sizes: until
+    # The same two windows in Dark, at the same text sizes: until
     # KD-371 no picture showed Settings in Dark.
-    foreach ($percent in 100, 200) {
+    foreach ($percent in 100, 150, 200) {
         $script:prefix = "text-$percent-dark"
         Write-Host "== Text size $percent% in Dark"
         Set-Tone 'dark'
@@ -4551,6 +4649,7 @@ try {
     Test-PopupTone
     Save-Looks
     Test-BlackBlur
+    Test-BlackBlurWindows
     Save-Looks
     Test-IslandTone
     Save-Looks
