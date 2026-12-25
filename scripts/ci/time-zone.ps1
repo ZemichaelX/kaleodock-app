@@ -48,7 +48,7 @@ function Test-ClockIn($Tile, [string]$Zone) {
 
 try { $dock = Find-InstalledDock } catch { $dock = $null }
 if (-not $dock) {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
 }
 
@@ -57,7 +57,7 @@ if (-not $dock) {
 $was = "$(tzutil /g)".Trim()
 if (-not $was) { throw 'tzutil does not say which time zone this is' }
 Write-Host "== The PC is in $was"
-$since = Get-LogLength
+$since = $start = Get-LogLength
 $run = Start-Dock $dock
 try {
     $script:tile = $null
@@ -80,6 +80,11 @@ try {
         # Said, not failed: the browser tells its pages, but for a change that comes while it starts.
         foreach ($line in ((Read-LogSince $since) -split "`n") -match 'in another zone') { Write-Host "  $($line.Trim())" }
     }
+    # The pages share one process, and the page that gives it a zone first is
+    # the only one that can change it: the dock's, never a popup's.
+    $refused = @((Read-LogSince $start) -split "`n" -match 'stays in another zone|could not be told')
+    Assert ($refused.Count -eq 0) "every page took the zone it was given ($($refused.Count) refused)"
+    foreach ($line in $refused) { Write-Host "  $($line.Trim())" }
 } catch {
     Assert $false $_.Exception.Message
 } finally {

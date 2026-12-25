@@ -3,12 +3,19 @@
 //! starts with the first Now playing widget and then only wakes when
 //! Windows says something changed (a track, play or pause, a seek, another
 //! app): no polling. The widget moves the progress bar between reports.
+//!
+//! No question to Windows waits without a limit (`win::media`, KD-217), so
+//! one player that hangs costs its own song and nothing else. If Windows
+//! has no media session to give at start, it is asked again: after 5 s,
+//! 30 s and 2 min, and from then on only when something wants the music,
+//! at most once a minute (`kaleo_core::media::asks_again`).
 
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use kaleo_core::media::{Playing, Track, source_label};
+use kaleo_core::media::{Playing, Track, ask_again_after, asks_again, source_label};
+use kaleo_core::moments::{Heard, Press, Pressed};
 use kaleo_core::win::apps::shell;
 use kaleo_core::win::media::Media;
 use tauri::AppHandle;
@@ -36,6 +43,11 @@ enum Command {
     Next,
     Previous,
     Read(SyncSender<Option<NowPlayingView>>),
+    /// Which player is current and whether it plays, for a call's pause.
+    Heard(SyncSender<Heard>),
+    /// A pause or a play for one player, by its app's id, and what came
+    /// of it.
+    Press(String, Press, SyncSender<Pressed>),
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -71,6 +83,28 @@ pub fn read() -> Option<NowPlayingView> {
     answer.recv_timeout(FIRST_READ).ok().flatten()
 }
 
+/// The current player and whether it plays; no player at all when
+/// Windows names none. The first call starts the thread.
+pub fn heard() -> Heard {
+    let (reply, answer) = mpsc::sync_channel(1);
+    if !send(Command::Heard(reply)) {
+        return Heard::default();
+    }
+    answer.recv_timeout(FIRST_READ).unwrap_or_default()
+}
+
+/// Pauses the player `source` or plays it again, for a call: only if that
+/// would change something (KD-223). Says what came of it; where the
+/// thread is still busy with it after [`FIRST_READ`], that no answer came
+/// in time, since the press may still go out.
+pub fn press(source: &str, press: Press) -> Pressed {
+    let (reply, answer) = mpsc::sync_channel(1);
+    if !send(Command::Press(source.to_owned(), press, reply)) {
+        return Pressed::NotSent;
+    }
+    answer.recv_timeout(FIRST_READ).unwrap_or(Pressed::NoAnswer)
+}
+
 pub fn toggle() {
     send(Command::Toggle);
 }
@@ -87,6 +121,8 @@ pub fn previous() {
 #[derive(Default)]
 struct Reader {
     view: Option<NowPlayingView>,
+    /// The current player, by its app's id, and whether it plays.
+    heard: Heard,
     /// The cover, for this track, and how many times it was tried.
     art: Option<(Track, Option<String>, u8)>,
     /// Each source app's icon, read once.
@@ -100,13 +136,56 @@ fn run(commands: &Receiver<Command>, wake: Sender<Command>) {
     let wake: kaleo_core::tray::Wake = Arc::new(move || {
         let _ = wake.send(Command::Wake);
     });
-    let media = Media::new(&wake)
-        .inspect_err(|err| warn!(%err, "now playing: Windows' media session is not available"))
-        .ok();
+    let start = || {
+        Media::new(&wake)
+            .inspect_err(|err| warn!(%err, "now playing: Windows' media session is not available"))
+            .ok()
+    };
+    let mut media = start();
     info!(available = media.is_some(), "now playing: started");
+    // The first question, how often it was put, and when last (KD-217:
+    // it was put once, and a failure there lasted until Kaleo restarted).
+    let mut asked = 1;
+    let mut last = Instant::now();
     let mut reader = Reader::default();
     reader.refresh(media.as_ref());
-    while let Ok(command) = commands.recv() {
+    loop {
+        // Without the media session, a clock for the next timed try; with
+        // it, or once those are used up, nothing but Windows' own word.
+        let wait = media
+            .is_none()
+            .then(|| ask_again_after(asked))
+            .flatten()
+            .map(|after| after.saturating_sub(last.elapsed()));
+        let command = match wait {
+            Some(wait) => match commands.recv_timeout(wait) {
+                Ok(command) => Some(command),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            },
+            None => match commands.recv() {
+                Ok(command) => Some(command),
+                Err(_) => return,
+            },
+        };
+        // A command other than Windows' own wake is someone wanting the
+        // music.
+        let wanted = !matches!(command, None | Some(Command::Wake));
+        if media.is_none() && asks_again(asked, last.elapsed(), wanted) {
+            media = start();
+            asked += 1;
+            last = Instant::now();
+            info!(
+                available = media.is_some(),
+                asked, "now playing: asked Windows for its media session again"
+            );
+            if media.is_some() {
+                reader.refresh(media.as_ref());
+            }
+        }
+        let Some(command) = command else {
+            continue;
+        };
         match command {
             Command::Wake => {
                 // Apps report in bursts (title, cover, timeline): read once.
@@ -138,6 +217,13 @@ impl Reader {
             (Command::Read(reply), _) => {
                 let _ = reply.send(self.view.clone());
             }
+            (Command::Heard(reply), _) => {
+                let _ = reply.send(self.heard.clone());
+            }
+            (Command::Press(source, press, reply), media) => {
+                let pressed = media.map_or(Pressed::NotSent, |media| media.press(&source, press));
+                let _ = reply.send(pressed);
+            }
             (Command::Toggle, Some(media)) => media.toggle(),
             (Command::Next, Some(media)) => media.next(),
             (Command::Previous, Some(media)) => media.previous(),
@@ -148,12 +234,16 @@ impl Reader {
     /// Reads again and tells the widgets when anything changed.
     fn refresh(&mut self, media: Option<&Media>) {
         let now = media.and_then(Media::now);
+        let heard = now.as_ref().map_or_else(Heard::default, |playing| Heard {
+            source: playing.track.source.clone(),
+            playing: playing.playing,
+        });
         let view = now.map(|playing| {
             let art = self.art(media, &playing.track);
             let icon = self.icon(&playing.track.source);
             view_of(&playing, art, icon)
         });
-        if view == self.view {
+        if view == self.view && heard == self.heard {
             return;
         }
         debug!(
@@ -162,7 +252,8 @@ impl Reader {
         );
         self.view.clone_from(&view);
         crate::local::played::hear(view.as_ref());
-        crate::moments::music_changed(view.as_ref().is_some_and(|view| view.playing));
+        self.heard.clone_from(&heard);
+        crate::moments::music_changed(heard);
         if let Some(app) = APP.get() {
             // The desktop widgets, the tile of one pinned to the dock, and
             // the Island.

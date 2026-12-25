@@ -198,7 +198,7 @@ function Get-NotepadWindows {
     @(Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero })
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
 $logStart = Get-LogLength

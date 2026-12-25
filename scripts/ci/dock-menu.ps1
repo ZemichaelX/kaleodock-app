@@ -13,7 +13,7 @@ function Assert([bool]$Condition, [string]$What) {
 
 try { $dock = Find-InstalledDock } catch { $dock = $null }
 if (-not $dock) {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $dock = Find-InstalledDock
 }
 $original = Get-DisplayResolution

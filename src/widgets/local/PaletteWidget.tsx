@@ -176,7 +176,7 @@ export function PaletteWidget({ id, size, core, palette: fixed }: PaletteWidgetP
   const everything = colours.map(lineFor).join("\n");
   return (
     <div className="kl" data-size="L">
-      <span className="kl-between">
+      <span className="kl-between kl-head">
         {title}
         <TextButton
           icon={copied === everything ? "check" : "copy"}

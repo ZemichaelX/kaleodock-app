@@ -113,7 +113,7 @@ function Measure-Run([string]$Label, [string]$Exe, [string]$Bench = '', [int]$Op
 }
 
 $installTimer = [Diagnostics.Stopwatch]::StartNew()
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $installMs = $installTimer.ElapsedMilliseconds
 Write-Host ('KALEO_INSTALL {"SilentInstallMs":' + $installMs + '}')
 $dock = Find-InstalledDock
@@ -138,15 +138,18 @@ $warmedBy = 'the installer'
 # it started, and read again. The budget is 150 MB.
 $MemoryBudgetMB = 150
 # $Prefix names the run in the table; $EndSeconds is when the second
-# reading is taken (after start).
-function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600) {
+# reading is taken (after start). With $RowUntil every process is also read
+# each 5 s from the first reading until then, into $script:memoryRow.
+function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '', [int]$EndSeconds = 600, [int]$RowUntil = 0) {
     $opened = @(1..2 | ForEach-Object { Start-Process notepad -PassThru })
     $offset = Get-LogLength
     $run = Start-Dock $Exe $Bench
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    $row = $null
     try {
         Start-Sleep -Seconds 45
         $samples = @(Get-MemorySample "$($Prefix)Idle after start-up" $run.Process.Id $clock.Elapsed.TotalSeconds)
+        if ($RowUntil) { $row = Start-MemoryRow $samples[0].Breakdown $clock $RowUntil }
         # Used: the pointer rests on each slot along the dock, then a menu.
         $win = Get-DockWindowRect
         $y = $win.Bottom - [int](($win.Bottom - $win.Top) / 4)
@@ -173,8 +176,13 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
             }
             Write-Host "KALEO_MEMORY_PARTS $($Prefix)$parts"
         }
+        if ($row) {
+            $script:memoryRow = @(Receive-MemoryRow $Prefix.TrimEnd(' ') $row)
+            $row = $null
+        }
         return $samples
     } finally {
+        if ($row) { Remove-Job $row -Force }
         Stop-Dock $Exe $run.Process
         $opened | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 2
@@ -183,9 +191,12 @@ function Measure-Memory([string]$Exe, [string]$Bench = '', [string]$Prefix = '',
 
 # Task Manager's Memory while in use (decisions.md, memory budget): the
 # dock started, 45 s on, the Control Center opened from the network tile,
-# read 2 s later with the widgets on the desktop still updating.
-function Measure-InUseMemory([string]$Exe, [string]$Label) {
-    $run = Start-Dock $Exe
+# read 2 s later with the widgets on the desktop still updating. With
+# $PartsAt the bench build then says what our own process's part is made of,
+# that many seconds after the start, the Control Center still open.
+function Measure-InUseMemory([string]$Exe, [string]$Label, [int]$PartsAt = 0) {
+    $offset = Get-LogLength
+    $run = Start-Dock $Exe $(if ($PartsAt) { "renderer-limit,memory-parts=$PartsAt" } else { '' })
     try {
         Start-Sleep -Seconds 45
         $hwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock')
@@ -201,6 +212,14 @@ function Measure-InUseMemory([string]$Exe, [string]$Label) {
         Wait-Until -TimeoutMs 5000 -What 'the Control Center' -Condition { Test-PanelShown } | Out-Null
         Start-Sleep -Seconds 2
         $sample = Get-MemorySample $Label $run.Process.Id 47
+        if ($PartsAt) {
+            $parts = ''
+            for ($i = 0; -not $parts -and $i -lt 30; $i++) {
+                Start-Sleep -Seconds 1
+                $parts = [regex]::Match((Read-LogSince $offset), 'bench: memory parts.*').Value
+            }
+            Write-Host "KALEO_MEMORY_PARTS ${Label}: $(if ($parts) { $parts } else { 'NOT JUDGED, nothing in the log' })"
+        }
         Send-Click $x $y
         return $sample
     } finally {
@@ -296,7 +315,12 @@ try {
         Measure-Run 'Installed, 21 widgets on the desktop' $dock
         Measure-Run 'Installed, 21 widgets under a maximised window' $dock '' 1 -Maximised
     )
-    $inUseMemory = @(Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)')
+    $inUseMemory = @(
+        Measure-InUseMemory $dock '21 widgets on the desktop, in use (Control Center open)'
+        # The same again from the bench build, which says what it is made of:
+        # our own process read 36 MB here on 24 Dec 2026, 22 to 26 before.
+        Measure-InUseMemory $bench 'Bench: 21 widgets, in use (Control Center open)' 58
+    )
     # What the 21 cost while in view, split. Not held to the budget: these
     # say where the first row's CPU goes. Each time still widgets of the
     # same sizes stand in, so as much is drawn and as many are out.
@@ -387,7 +411,11 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the reading is
 # the one that tracks what the popups, pages and renderers cost, so it is
 # the one held against the baseline (memory-baseline.json).
-$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120)
+# Windows takes pages back at its own moment, so beside it every process is
+# read each 5 s until 200 s: a high reading with a fall right after it says
+# "too early", one that stays high says "grew". The row judges nothing.
+$memoryRow = @()
+$normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120 200)
 $memory += $normal
 $memory += $inUseMemory
 
@@ -523,7 +551,7 @@ if ($BaselineInstaller -and -not $Landing) {
     for ($round = 1; $round -le 3; $round++) {
         foreach ($build in @(@{ Name = $BaselineName; Installer = $BaselineInstaller }, @{ Name = 'this build'; Installer = $Installer })) {
             Remove-Item $settingsFile -ErrorAction SilentlyContinue
-            Start-Process -FilePath $build.Installer -ArgumentList '/S' -Wait
+            $null = Install-Dock $build.Installer
             $row = Measure-Run "$($build.Name), round $round" (Find-InstalledDock)
             $row | Add-Member -NotePropertyName Build -NotePropertyValue $build.Name
             $ab += $row
@@ -616,6 +644,11 @@ $memoryLines = $memory | ForEach-Object {
     $roles = ($_.Breakdown | Group-Object Role | ForEach-Object { "$($_.Name) $([math]::Round(($_.Group | Measure-Object PrivateWsMB -Sum).Sum, 1))" }) -join ', '
     "| $($_.When) | $($_.AtSeconds) | $($_.Processes) | $($_.PrivateWsMB) | $($_.CommitMB) | $roles |"
 }
+$rowLines = $memoryRow | ForEach-Object {
+    $reading = $_
+    $by = ($reading.ByProcess.Keys | ForEach-Object { "$($_ -replace ' \d+$', '') $($reading.ByProcess[$_])" }) -join ', '
+    "| $($reading.AtSeconds) | $($reading.PrivateWsMB) | $($reading.CommitMB) | $($reading.FreeRamMB) | $by |"
+}
 $summary += @"
 
 
@@ -626,6 +659,12 @@ Memory = Task Manager's Memory column (private working set), summed over every K
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
 $($memoryLines -join "`n")
+
+Kept at Normal, every 5 s (reported, not judged): where memory falls while commit stays, Windows is taking pages back.
+
+| s after start | Memory MB | Commit MB | Free RAM MB | Memory MB by process |
+|---|---|---|---|---|
+$($rowLines -join "`n")
 "@
 $hoverLines = $hover | ForEach-Object {
     "| $($_.Label) | $($_.MedianMs) | $($_.MaxMs) | $($_.FromLow) of $($_.Samples.Count) | $($_.Missed) | $($_.Samples -join ', ') | $($_.LevelSwitchUs -join ', ') |"

@@ -5,6 +5,7 @@ import {
   hintOf,
   itemsOf,
   labelOf,
+  menuOf,
   moved,
   primaryOf,
   viewOf,
@@ -20,6 +21,7 @@ const app = (name: string, extra: Partial<SearchApp> = {}): SearchApp => ({
   windows: [],
   packaged: false,
   located: false,
+  pinned: false,
   ...extra,
 });
 
@@ -148,6 +150,18 @@ describe("Kaleo's commands", () => {
     small.mockRestore();
   });
 
+  // KD-252: "Enter does it. The whole PC."
+  it("says what Enter does for a command in one sentence", () => {
+    const [sound] = found("mute sound", still);
+    if (!sound) throw new Error("no command");
+    expect(hintOf({ kind: "command", id: "x", found: sound })).toBe("Enter mutes the whole PC.");
+    for (const command of ALL_COMMANDS) {
+      const hint = hintOf({ kind: "command", id: "x", found: { command, state: still } });
+      expect(hint, command.key).toMatch(/^Enter [a-z][^.!]*\.$/);
+      expect(hint, command.key).not.toContain("does it");
+    }
+  });
+
   it("says how it stands and what Enter does", () => {
     const [mic] = found("mute mic", { ...still, on: true });
     const [bin] = found("empty bin", { ...still, asks: true });
@@ -163,5 +177,29 @@ describe("Kaleo's commands", () => {
     expect(labelOf(row(bin))).toBe("Empty bin, Enter again to do it");
     expect(actionsOf(row(bin))[0]?.label).toBe("Empty it for good");
     expect(primaryOf(row(bin))).toEqual({ kind: "command", key: "bin" });
+  });
+});
+
+describe("an app's menu in Start search", () => {
+  const item = (found: SearchApp) => ({ kind: "app" as const, id: found.id, app: found });
+
+  it("pins and unpins in the words of the app's menu in the dock", () => {
+    expect(menuOf(item(app("Notepad")))).toMatchObject({
+      label: "Pin to dock",
+      icon: "pin",
+      choice: { kind: "pin", id: "start:Notepad" },
+    });
+    expect(menuOf(item(app("Notepad", { id: "dock:path:n", pinned: true })))).toMatchObject({
+      label: "Unpin from dock",
+      icon: "pin-off",
+      choice: { kind: "unpin", id: "dock:path:n" },
+    });
+  });
+
+  it("is for apps only", () => {
+    expect(menuOf(undefined)).toBeNull();
+    expect(
+      menuOf({ kind: "calc", id: "calc", calc: { expression: "1 + 1", result: "2", copy: "2" } }),
+    ).toBeNull();
   });
 });

@@ -23,7 +23,9 @@ function readOne(text: string): Named | null {
 }
 
 function PairForm({ size, pair, takeKeyboard, onSave, onCancel }: { size: WidgetSize; pair: Pair; takeKeyboard: () => void; onSave: (pair: Pair) => void; onCancel: () => void }) {
-  const [texts, setTexts] = useState({ text: lineFor(pair.text), back: lineFor(pair.back) });
+  // S has room for the code alone: a name was cut there (KD-258).
+  const line = (colour: Named) => (size === "S" ? colour.hex : lineFor(colour));
+  const [texts, setTexts] = useState({ text: line(pair.text), back: line(pair.back) });
   const [text, back] = [readOne(texts.text), readOne(texts.back)];
   const ask = (part: "text" | "back", label: string) => (
     <span className="kl-fields">
@@ -41,7 +43,7 @@ function PairForm({ size, pair, takeKeyboard, onSave, onCancel }: { size: Widget
           label={`Pick the ${label.toLowerCase()} from the screen`}
           onClick={() => {
             void pickColour().then((hex) => {
-              if (hex !== null) setTexts((was) => ({ ...was, [part]: lineFor({ hex, name: nameOf(hex) }) }));
+              if (hex !== null) setTexts((was) => ({ ...was, [part]: line({ hex, name: nameOf(hex) }) }));
             });
           }}
         />
@@ -145,7 +147,7 @@ export function ContrastWidget({ id, size, core, pairs: fixed }: ContrastWidgetP
 
   return (
     <div className="kl" data-size="L">
-      <span className="kl-between">
+      <span className="kl-between kl-head">
         {title}
         <TextButton
           icon="exchange"

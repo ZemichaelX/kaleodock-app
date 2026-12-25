@@ -850,12 +850,7 @@ fn dock_rows(update: Option<String>, hides: bool, alt_tab: bool, license: &str) 
     };
     let restart = update.map(|version| plain(UPDATE, &format!("Restart to update to {version}")));
     let rows = [
-        row(
-            SHOW_DESKTOP,
-            "Show desktop",
-            MenuIcon::None,
-            Some("Win + D"),
-        ),
+        row(SHOW_DESKTOP, "Show desktop", MenuIcon::None, Some("Win+D")),
         checked(HIDE_DOCK, "Hide the dock automatically", hides),
         checked(ALT_TAB, "Use Kaleo Dock's Alt+Tab", alt_tab),
         plain(LIBRARY, "Widgets"),

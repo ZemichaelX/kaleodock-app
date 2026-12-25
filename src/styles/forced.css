@@ -65,6 +65,7 @@
     --kd-nav-active-rim: var(--hc-ink) !important;
     --kd-page-base: var(--hc-ground) !important;
     --kd-page-raised: var(--hc-ground) !important;
+    --kd-raised: var(--hc-ground) !important;
     --kd-page-line: var(--hc-ink) !important;
     --kd-line-divider: var(--hc-ink) !important;
     --kd-surface-cover: var(--hc-ground) !important;
@@ -161,14 +162,10 @@
   .kd-lic-action,
   .kd-lic-secondary,
   .kd-lib-request,
-  .kd-scene-field,
+  .kd-set-field,
   .kd-set-button,
   .kd-set-round,
   .kd-set-segments,
-  .kd-set-track,
-  .moment-switch,
-  .moment-tag-button,
-  .note-switch,
   .note-action,
   .note-clear,
   .note-toast-button,
@@ -181,6 +178,21 @@
   /* The pointer over it: a thicker edge, in the colour of what is chosen. */
   :is(button, [role="button"], .tile, .kd-set-edge, .kd-set-segment):not(:disabled, [aria-disabled="true"], .preview-pick, .menu-row):is(:hover, [data-hover]) {
     box-shadow: inset 0 0 0 2px var(--hc-hover) !important;
+  }
+
+  /* A press, on anything that takes one (the shared look in base.css): a
+     line inside its edge, in the colour of what is chosen, drawn over what
+     it holds (a dock icon, a window's picture), so a press shows here as it
+     does in our own look. */
+  :is(button, a[href], [role="button"], [role="tab"], [role="switch"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="option"], [role="link"]):not(:disabled, [aria-disabled="true"]):active {
+    outline: 2px solid var(--hc-hover) !important;
+    outline-offset: -2px !important;
+  }
+
+  /* A dock app is all icon: the line goes round the icon. */
+  .app:active .app-icon {
+    outline: 2px solid var(--hc-hover);
+    outline-offset: 1px;
   }
 
   .preview-close {
@@ -197,21 +209,16 @@
   }
 
   /* A switch: hollow and off, full and on. Its knob stands out from both. */
-  :is(.kd-toggle, .moment-switch, .note-switch)[aria-checked="false"],
-  .kd-set-toggle:not([aria-checked="true"]) .kd-set-track {
+  .kd-toggle[aria-checked="false"] {
     background: var(--hc-ground) !important;
   }
 
-  .kd-toggle-knob,
-  .moment-switch-knob,
-  .note-switch-knob,
-  .kd-set-knob {
+  .kd-toggle-knob {
     background: var(--hc-ink) !important;
     box-shadow: none !important;
   }
 
-  [aria-checked="true"] > :is(.kd-toggle-knob, .moment-switch-knob, .note-switch-knob),
-  .kd-set-toggle[aria-checked="true"] .kd-set-knob {
+  [aria-checked="true"] > .kd-toggle-knob {
     background: var(--hc-on-pick) !important;
   }
 
@@ -341,5 +348,37 @@
   .start-icon,
   .kd-on-logo path {
     fill: var(--hc-ink) !important;
+  }
+
+  /* Another app's tray icon keeps its own colours here, and the ground
+     is Windows' own, light or dark by its theme and not by our tone. So
+     the well can't be the one measured against our glass: in the text
+     colour it would hide a light icon on a dark theme. It keeps an edge
+     in the text colour, so the part still shows, and is filled with the
+     text colour only where the icon is as light, or as dark, as the
+     ground: the layer over it is the ground itself, there or clear by the
+     ground's own lightness. */
+  .mirror-picture[data-well],
+  .hidden-picture[data-faint] {
+    --hc-on-dark: oklch(from var(--hc-ground) l c h / calc((0.5 - l) * 1000));
+    --hc-on-light: oklch(from var(--hc-ground) l c h / calc((l - 0.5) * 1000));
+    background: var(--hc-ink) !important;
+    box-shadow: inset 0 0 0 1px var(--hc-ink) !important;
+  }
+
+  /* A light icon: nothing behind it on a dark ground. */
+  .mirror-picture[data-well="dark"],
+  .hidden-picture[data-faint="light"] {
+    background:
+      linear-gradient(var(--hc-on-dark), var(--hc-on-dark)) padding-box,
+      var(--hc-ink) !important;
+  }
+
+  /* A dark icon: nothing behind it on a light ground. */
+  .mirror-picture[data-well="light"],
+  .hidden-picture[data-faint="dark"] {
+    background:
+      linear-gradient(var(--hc-on-light), var(--hc-on-light)) padding-box,
+      var(--hc-ink) !important;
   }
 }

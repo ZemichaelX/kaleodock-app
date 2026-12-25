@@ -1,7 +1,7 @@
 import type { AgendaView, LinkAnswer, MixView } from "../../ipc/bindings";
 import type { NotificationsCore } from "../../notifications/widgetCore";
 import type { ShelfCore } from "../../shelf/shelfCore";
-import type { NowPlayingCore } from "../NowPlayingWidget";
+import type { NowPlayingCore } from "../nowPlaying";
 import type { ObsCore } from "../online/obs";
 import type { CitySearch } from "./spots";
 
@@ -472,6 +472,13 @@ export interface Found {
   kind: FoundKind;
 }
 
+/** What a search found among the user's files. */
+export interface FoundFiles {
+  found: Found[];
+  /** False when there are more files than Search reads. */
+  all: boolean;
+}
+
 export type WebSearch = "google" | "bing" | "duckDuckGo";
 
 /** What nothing else in the app does yet: the lock screen, sleep, emptying the clipboard, a File Explorer window. */
@@ -819,7 +826,7 @@ export interface LocalCore {
     /** Apps and pages of Windows Settings. */
     quick: (query: string) => Promise<Found[]>;
     /** The user's files, by name; the first question of a search takes a moment. */
-    files: (query: string) => Promise<Found[]>;
+    files: (query: string) => Promise<FoundFiles>;
     open: (found: Found) => void;
     /** Opens the browser with the words. */
     web: (query: string, engine: WebSearch) => void;

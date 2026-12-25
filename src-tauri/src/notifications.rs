@@ -389,9 +389,10 @@ pub fn widget(read: bool) -> Option<WidgetView> {
             told(Told::Widget);
         }
     }
-    // Do not disturb set in Kaleo until a time says when it ends; a switch
-    // by the user or by Windows has no end to name.
-    let until = crate::local::quiet_until::read().and_then(|(_, to)| u64::try_from(to).ok());
+    // Do not disturb that Kaleo ends by itself says when: set until a time,
+    // or a moment's (a meeting, quiet hours). A switch by the user or by
+    // Windows has no end to name.
+    let until = crate::moments::quiet_until_ms();
     let view = {
         let held = held();
         store().widget(held.0?, &held.1, until)
@@ -532,9 +533,11 @@ pub fn act(id: u64, action: &str) {
     dismiss(&[ItemKey::Kaleo(id)]);
 }
 
-/// Do not disturb has another end: the widget names it.
+/// Do not disturb has another end: the widget names it, and the Island
+/// (KD-262).
 pub fn quiet_end_changed() {
     told(Told::Widget);
+    crate::island::quiet_end_changed();
 }
 
 /// Do Not Disturb went on or off (Windows' own, or Kaleo's quiet): on,
@@ -1149,13 +1152,6 @@ mod window {
         with(|state| state.behind = watch);
     }
 
-    /// Whether an app has the whole screen `hwnd` is on, by Windows' word
-    /// or by the look at its windows the dock takes too.
-    fn app_fills_screen_of(hwnd: HWND) -> bool {
-        monitor::bounds_for(hwnd)
-            .is_some_and(|screen| kaleo_core::win::cover::fullscreen_on(screen).any())
-    }
-
     /// An app fills the screen and the dock said nothing of it, so nobody
     /// will say when it has gone: the toast stays away and looks again in
     /// a moment, one look at a time. A toast whose time ran out meanwhile
@@ -1195,7 +1191,10 @@ mod window {
         // Before the toast comes up it looks at the screen itself where
         // the dock heard of no full-screen app: nothing of Kaleo's over a
         // game (KD-211).
-        if drawn && !shown && due(fullscreen, || app_fills_screen_of(hwnd)) == Due::LookAgain {
+        if drawn
+            && !shown
+            && due(fullscreen, || crate::island::app_fills_screen_of(hwnd)) == Due::LookAgain
+        {
             look_for_room();
             return;
         }

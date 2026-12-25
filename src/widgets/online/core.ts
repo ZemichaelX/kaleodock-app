@@ -10,7 +10,7 @@ import type { MoneyCore } from "./money";
 import type { ObsCore } from "./obs";
 import type { OnlineKind } from "./kinds";
 import { onClockMoved } from "../useMinute";
-import type { WeatherCore } from "../WeatherWidget";
+import type { WeatherCore } from "../useWeather";
 
 /** The online widgets' way to the core: one part for each service. */
 export interface OnlineCore {

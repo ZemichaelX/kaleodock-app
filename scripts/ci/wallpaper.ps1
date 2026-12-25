@@ -54,13 +54,21 @@ New-Picture (Join-Path $Slides 'one.jpg') '#274060'
 New-Picture (Join-Path $Slides 'two.jpg') '#604027'
 
 $results = [System.Collections.Generic.List[object]]::new()
+# A case that could not be judged here is no pass: it says NOT JUDGED in
+# place of PASS, and the last line counts those and names them.
+function Skip-Case([string]$Why) {
+    Write-Host "  NOT JUDGED: $Why"
+    $script:unjudged = $Why
+}
 function Record([string]$Name, [scriptblock]$Body) {
     Write-Host "::group::$Name"
+    $script:unjudged = $null
     $clock = [Diagnostics.Stopwatch]::StartNew()
     try {
         & $Body
-        $results.Add([pscustomobject]@{ Test = $Name; Result = 'pass'; Detail = '' })
-        Write-Host "PASS $Name ($([int]$clock.Elapsed.TotalSeconds) s)"
+        $result = if ($script:unjudged) { 'NOT JUDGED' } else { 'pass' }
+        $results.Add([pscustomobject]@{ Test = $Name; Result = $result; Detail = "$script:unjudged" })
+        Write-Host "$($result.ToUpperInvariant()) $Name ($([int]$clock.Elapsed.TotalSeconds) s)"
     } catch {
         $results.Add([pscustomobject]@{ Test = $Name; Result = 'FAIL'; Detail = "$_" })
         Write-Host "::error::FAIL $Name : $_"
@@ -118,11 +126,37 @@ function Wait-Up([string]$Wanted, [int]$TimeoutMs = 15000) {
     throw "Windows should show $Wanted within $TimeoutMs ms; seen: $($seen -join ', ')"
 }
 # Whether Windows really runs the slideshow: its next picture comes up when
-# Windows is asked for it.
+# Windows is asked for it. Windows names a slideshow some ms before its first
+# picture is up. Until then that one would look like a turn, and Windows may
+# refuse the next one (0x8000FFFF, in 12 of 160 tries with no Kaleo there,
+# for 32 ms at most). So the first is waited for, a refusal is said and asked
+# again, and only another picture of the slideshow's counts.
 function Test-SlidesRun {
-    $first = [KaleoCi.Walls]::File()
-    try { [KaleoCi.Walls]::NextSlide() } catch { Write-Host "  Windows refuses the next picture: $_"; return $false }
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not ($first = [KaleoCi.Walls]::File()) -or (Split-Path $first) -ne $Slides) {
+        if ($clock.ElapsedMilliseconds -ge 10000) {
+            Write-Host "  the slideshow is on and shows none of its pictures after $($clock.ElapsedMilliseconds) ms: $first"
+            return $false
+        }
+        Start-Sleep -Milliseconds 20
+    }
+    Write-Host "  the slideshow's first picture was up after $($clock.ElapsedMilliseconds) ms"
+    $clock.Restart()
+    $refused = 0
+    while ($true) {
+        try { [KaleoCi.Walls]::NextSlide(); break }
+        catch {
+            $refused++
+            if ($refused -eq 1) { Write-Host "  Windows refuses the next picture: $_" }
+            if ($clock.ElapsedMilliseconds -ge 5000) {
+                Write-Host "  Windows still refused after $($clock.ElapsedMilliseconds) ms, asked $refused times"
+                return $false
+            }
+            Start-Sleep -Milliseconds 20
+        }
+    }
+    if ($refused) { Write-Host "  Windows took it after $($clock.ElapsedMilliseconds) ms, refused $refused times" }
+    $clock.Restart()
     while ($clock.ElapsedMilliseconds -lt 10000) {
         $file = [KaleoCi.Walls]::File()
         if ($file -and $file -ne $first -and (Split-Path $file) -eq $Slides) {
@@ -185,14 +219,14 @@ function Get-WatchdogLength { if (Test-Path $WatchdogLog) { (Get-Item $WatchdogL
 function Get-TaskbarSeen { $s = Get-TaskbarStatus $script:Watchdog; $s.primaryTaskbarVisible -and $s.taskbarOnScreen }
 
 # The first start makes the settings.
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
 
-Record 'With no wallpapers in the build, a Scene changes nothing and says nothing' {
+Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
@@ -202,8 +236,13 @@ Record 'With no wallpapers in the build, a Scene changes nothing and says nothin
     Start-Sleep -Seconds 2
     Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
     Assert (-not (Get-Owed)) 'there should be no journal'
-    $said = (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'wallpapers:|notifications: posted' }
-    Assert (-not $said) "it should say nothing: $said"
+    # The first Scene by its key has one toast on purpose, how to go back. It
+    # is told apart by the line before it; a question would be a second one.
+    $lines = @((Read-LogSince $at) -split "`n")
+    $hints = @($lines -match 'scenes: the first by its key; says how to go back').Count
+    $posted = @($lines -match 'notifications: posted')
+    Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
+    Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -281,7 +320,7 @@ Record 'One the user picks in Windows during a Scene stays' {
 function Assert-Slides {
     Assert ([KaleoCi.Walls]::SlidesEvery() -eq 1800000) "it should turn every 30 minutes, not every $([KaleoCi.Walls]::SlidesEvery()) ms"
     if ($script:SlidesRun) { Assert (Test-SlidesRun) 'Windows should turn the slideshow, as it did before Kaleo' }
-    else { Write-Host '  Windows did not turn it before Kaleo either, so only its folder and its time are compared' }
+    else { Skip-Case 'Windows did not turn the slideshow before Kaleo either, so only its folder and its time were compared' }
 }
 $script:SlidesRun = $null
 
@@ -627,6 +666,8 @@ $results | Format-Table -AutoSize -Wrap | Out-String | Write-Host
 if ($env:GITHUB_STEP_SUMMARY) {
     "### A Scene's wallpaper`n`n| Case | Result |`n|---|---|`n$(($results | ForEach-Object { "| $($_.Test) | $($_.Result) $($_.Detail) |" }) -join "`n")" | Out-File -Append $env:GITHUB_STEP_SUMMARY
 }
-$failed = @($results | Where-Object Result -ne 'pass')
+$failed = @($results | Where-Object Result -eq 'FAIL')
+$notJudged = @($results | Where-Object Result -eq 'NOT JUDGED')
+if ($notJudged.Count) { Write-Host "::warning::NOT JUDGED, $($notJudged.Count) of $($results.Count) cases: $(($notJudged | ForEach-Object Test) -join '; ')" }
 if ($failed.Count) { throw "$($failed.Count) of $($results.Count) cases failed: $(($failed | ForEach-Object Test) -join '; ')" }
-Write-Host "All $($results.Count) cases passed"
+Write-Host "$($results.Count - $notJudged.Count) of $($results.Count) cases passed$(if ($notJudged.Count) { ", $($notJudged.Count) NOT JUDGED: $(($notJudged | ForEach-Object Test) -join '; ')" })"

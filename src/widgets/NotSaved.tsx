@@ -28,7 +28,7 @@ export function NotSaved({ id, unsaved, children }: { id: number; unsaved: Unsav
       {mine && !closed ? (
         <div className="kd-unsaved">
           <span className="kd-w-caption" role="status">
-            Not saved yet. {unsaved?.full ? "The disk is full." : "Kaleo keeps trying."}
+            Not saved yet. {unsaved?.full ? "The disk is full." : <span data-rest="">Kaleo keeps trying.</span>}
           </span>
           <GlyphButton
             icon="close"

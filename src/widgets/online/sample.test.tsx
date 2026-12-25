@@ -8,7 +8,7 @@ import { OnlineTile } from "./tiles";
 import { ONLINE_NAMES } from "./kinds";
 import type { OnlineKind } from "./kinds";
 
-const calendar = { locale: "en-US" } as CalendarView;
+const calendar = { locale: "en-US", hour12: true } as CalendarView;
 
 /** The library draws every widget with these readings (src/library/Preview.tsx). */
 describe("the library's previews", () => {
