@@ -1,2 +1,8 @@
 # Windows terms used in docs as plain words.
 doc-valid-idents = ["AppBar", "AppBars", "WinEvent", "WebView2", "DirectComposition", "..", ]
+# The window library is never told of the focus (kaleo_core::win::handoff):
+# its answer is always no.
+disallowed-methods = [
+  { path = "tauri::WebviewWindow::is_focused", reason = "always false here; ask Windows which window is in front (shortcut::dock_in_front)" },
+  { path = "tauri::Window::is_focused", reason = "always false here; ask Windows which window is in front (shortcut::dock_in_front)" },
+]

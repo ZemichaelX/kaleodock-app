@@ -46,10 +46,24 @@ dock runs it is also `WS_EX_APPWINDOW` and no tool window: it has a button on
 Windows' taskbar and stands in Alt+Tab. In every state a second start of Kaleo
 Dock brings it to the front.
 
-Keyboard: a menu or a panel that needs typing asks for it
-(`popup::take_foreground`: an empty input event, then
-`SetForegroundWindow`). The dock's shortcut does the same. A click never
-gives it.
+Keyboard: a menu or a panel that needs typing asks for it (an empty
+input event, then `SetForegroundWindow`). The dock's shortcut does the
+same. A click never gives it.
+
+- A menu or a panel (`handoff::take`) asks once its page answers. The
+  page's own window belongs to the browser's thread and shares its input
+  queue with ours, so a browser still drawing the panel would hold the
+  dock's thread for as long as it takes (KD-334: up to 843 ms). The page is
+  sent an empty message, without waiting; its answer, usually a millisecond
+  or two later, starts the handover. If Windows says no, a timer tries
+  again, up to five times, 15 ms apart. A panel closed meanwhile takes
+  nothing. The log says how it went: `panels: keyboard … waited=… held=…`,
+  where `held` is how long the dock's thread stood still, and each step at
+  debug (`handoff:`).
+- Every web view window gives its focus straight to its page
+  (`page_focus.rs`). The window library is left out: on every focus it
+  asked Windows for all 256 keys one by one, for key events no page of
+  ours uses.
 
 ## Inventory
 
