@@ -591,7 +591,7 @@ pub fn start(
     let page = "index.html";
     let (window, hwnd) = build_window(app, page)?;
     startup::mark("dock_window_created");
-    crate::drag_hold::take_drops(app, hwnd);
+    crate::drag_hold::take_drops(app, &window, hwnd);
     DOCK.set(Some(DockController {
         app: app.clone(),
         window,

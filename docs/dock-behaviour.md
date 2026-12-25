@@ -606,22 +606,24 @@ forward yet; they come after launch (KD-290).
   every file, a program's own list and File Explorer's kind alike (run
   51684211434), so Tauri's `DragDropEvent` never came and neither a rest
   on an icon nor a drop on the File shelf's tile could work. Kaleo puts
-  its own target on the dock's windows of its own process (never the
-  browser's), taking off what sits there, and again whenever those windows
-  can have changed: when the web view is built, when its page has loaded,
-  and when the dock has drawn. Never on a timer. One line in the log says
+  its own target on the dock's windows: those of its own process and those
+  of the dock's own web view's browser process, which the web view names
+  itself. A window of any other process is left alone. What sits on a
+  window comes off first, and the target goes on again whenever those
+  windows can have changed: when the web view is built, when its page has
+  loaded, and when the dock has drawn. Never on a timer. One line in the log says
   what each window answered, only when that changes; no path and no file
   name is ever logged. The widgets' window (Pinned files, the shelf on the
   desktop) still relies on the library's and gets the same once the dock's
   is proven.
-- **Open: it does not work on Windows yet.** Windows lets Kaleo's target
-  on (`WRY_WEBVIEW` and `Chrome_WidgetWin_0`, both answer "ours"), and a
-  file over an icon is still answered None, for both kinds of file (run
-  51692858724). The two windows the pointer is actually over belong to the
-  browser's process and carry no target; a target on the first window of
-  Kaleo's own process above them is not given the drag, whether it is the
-  library's or Kaleo's. So until this is solved neither a rest on an icon
-  nor a drop on the File shelf's tile in the dock works on Windows. A
+- **Open: not yet seen to work on Windows.** With the target on Kaleo's
+  own windows only, Windows let it on and a file over an icon was still
+  answered None, for both kinds of file (run 51692858724): the two windows
+  the pointer is over belong to the web view's browser process, and a
+  target above them is not given the drag. The target now goes on those
+  two as well, as the web view library's does when it makes a web view;
+  that has not run on Windows yet. Until it has, neither a rest on an icon
+  nor a drop on the File shelf's tile in the dock is known to work. A
   dropped file does leave the dock alone: its page neither loads anything
   nor shows the file.
 

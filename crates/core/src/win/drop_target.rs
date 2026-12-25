@@ -13,8 +13,13 @@
 //! So Kaleo registers its own, and looks again at the moments its windows
 //! can have changed (`Taken::look_again`): never on a timer.
 //!
-//! - Only windows of this process under the surface's top window. The
-//!   browser's own windows are never touched.
+//! - Only windows under the surface's top window that belong to this
+//!   process or to the surface's own web view's browser process (the one
+//!   Kaleo started for it, named by the web view itself). A drag is over
+//!   the browser's windows, and with a target only on ours above them it
+//!   was still answered None (run 51692858724); the web view library puts
+//!   its own on them too. A window of any other process is left alone,
+//!   whoever parented it there.
 //! - What sits on such a window comes off first (it is what refuses the
 //!   drag) and ours goes on. On leaving, only what we registered is taken
 //!   off, and only from windows that are still there.
@@ -23,7 +28,7 @@
 //! - Everything here runs on the UI thread: Windows calls a target on the
 //!   thread that registered it.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::path::PathBuf;
@@ -61,22 +66,50 @@ pub enum Drag {
     Drop { paths: Vec<PathBuf>, x: i32, y: i32 },
 }
 
+/// Whose a window under the surface is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    /// This process's.
+    Ours,
+    /// The surface's own web view's browser process's.
+    WebView,
+    /// Anyone else's: never touched.
+    Foreign,
+}
+
+/// Whose a window of `process` is, for this process `here` and the
+/// surface's web view's browser process, once it is known.
+fn whose(process: u32, here: u32, web_view: Option<u32>) -> Whose {
+    if process == here {
+        Whose::Ours
+    } else if web_view == Some(process) {
+        Whose::WebView
+    } else {
+        Whose::Foreign
+    }
+}
+
 /// The surface's windows that take a drag for Kaleo. Kept for as long as
 /// the surface lives; letting it go takes Kaleo's targets off again.
 pub struct Taken {
     top: HWND,
     tell: Rc<dyn Fn(Drag)>,
+    /// The browser process of the surface's own web view, once the web
+    /// view has said which it is.
+    web_view: Cell<Option<u32>>,
     ours: RefCell<Vec<(HWND, IDropTarget)>>,
     said: RefCell<String>,
 }
 
 impl Taken {
     /// Kaleo's target on every window of this process under `top`, which
-    /// is told to `tell`. UI thread.
+    /// is told to `tell`. The web view's own windows follow once
+    /// [`Self::web_view_is`] names their process. UI thread.
     pub fn new(top: HWND, tell: impl Fn(Drag) + 'static) -> Self {
         let taken = Self {
             top,
             tell: Rc::new(tell),
+            web_view: Cell::new(None),
             ours: RefCell::new(Vec::new()),
             said: RefCell::new(String::new()),
         };
@@ -84,36 +117,56 @@ impl Taken {
         taken
     }
 
+    /// The browser process of the surface's own web view, as the web view
+    /// itself names it: its windows under the surface take Kaleo's target
+    /// from now on. UI thread.
+    pub fn web_view_is(&self, process: u32) {
+        self.web_view.set(Some(process));
+        self.look_again();
+    }
+
     /// Looks at the surface's windows again and puts Kaleo's target on
-    /// each: on a window made since, and once more on one that had it,
-    /// since whatever replaced it there cannot be told from outside. For
-    /// the moments the windows can have changed (the web view is built,
-    /// its page has loaded, the surface is shown). UI thread.
+    /// each that is ours or the web view's: on a window made since, and
+    /// once more on one that had it, since whatever replaced it there
+    /// cannot be told from outside. For the moments the windows can have
+    /// changed (the web view is built, its page has loaded, the surface
+    /// is shown). UI thread.
     pub fn look_again(&self) {
-        let windows = own_windows(self.top);
+        // SAFETY: takes no arguments.
+        let here = unsafe { GetCurrentProcessId() };
+        let windows = windows_under(self.top);
         let mut ours = self.ours.borrow_mut();
         // A window that is gone took its registration with it.
-        ours.retain(|(hwnd, _)| windows.contains(hwnd));
+        ours.retain(|(hwnd, _)| windows.iter().any(|(have, _)| have == hwnd));
         let mut answers = Vec::with_capacity(windows.len());
-        for hwnd in windows {
+        for (hwnd, process) in windows {
+            let of = match whose(process, here, self.web_view.get()) {
+                Whose::Ours => "of ours",
+                Whose::WebView => "of the web view",
+                Whose::Foreign => {
+                    answers.push(format!("{}: foreign, left", class_of(hwnd)));
+                    continue;
+                }
+            };
             let at = ours.iter().position(|(have, _)| *have == hwnd);
             let target: IDropTarget = match at {
                 Some(at) => ours[at].1.clone(),
                 None => target::Target::new(self.top, Rc::downgrade(&self.tell)).into(),
             };
-            // SAFETY: a window of this process, on the thread that owns
-            // it; Windows checks the handle. Whatever is registered there
-            // comes off, which is what makes room for ours.
+            // SAFETY: a window of this process or of the web view Kaleo
+            // started, asked from the UI thread; Windows checks the
+            // handle. Whatever is registered there comes off, which is
+            // what makes room for ours.
             let was = unsafe { RevokeDragDrop(hwnd) };
             // SAFETY: as above; `target` is a live COM object, and Windows
             // keeps its own reference to it while it is registered.
             let now = unsafe { RegisterDragDrop(hwnd, &target) };
             answers.push(format!(
-                "{} {} {}",
+                "{} {of}: {}, {}",
                 class_of(hwnd),
                 if was.is_ok() { "taken" } else { "free" },
                 match &now {
-                    Ok(()) => "ours".to_owned(),
+                    Ok(()) => "ours now".to_owned(),
                     Err(err) => format!("refused {:#010x}", err.code().0),
                 }
             ));
@@ -130,7 +183,7 @@ impl Taken {
                 windows = answers.len(),
                 ours = ours.len(),
                 each = %line,
-                "drop target: the surface's own windows take a file drag for Kaleo"
+                "drop target: the surface's windows take a file drag for Kaleo"
             );
             *said = line;
         }
@@ -150,9 +203,9 @@ impl Drop for Taken {
     }
 }
 
-/// The windows under `top` that belong to this process, in the order
+/// The windows under `top` with the process each belongs to, in the order
 /// Windows lists them.
-fn own_windows(top: HWND) -> Vec<HWND> {
+fn windows_under(top: HWND) -> Vec<(HWND, u32)> {
     unsafe extern "system" fn each(hwnd: HWND, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the address of the caller's list, valid for
         // the length of the enumeration, which runs on this thread.
@@ -163,15 +216,15 @@ fn own_windows(top: HWND) -> Vec<HWND> {
     let mut found: Vec<HWND> = Vec::new();
     // SAFETY: `each` matches WNDENUMPROC; `found` outlives the call.
     let _ = unsafe { EnumChildWindows(Some(top), Some(each), LPARAM(&raw mut found as isize)) };
-    // SAFETY: takes no arguments.
-    let here = unsafe { GetCurrentProcessId() };
-    found.retain(|hwnd| {
-        let mut process = 0u32;
-        // SAFETY: a plain handle and an out-value of ours.
-        unsafe { GetWindowThreadProcessId(*hwnd, Some(&raw mut process)) };
-        process == here
-    });
     found
+        .into_iter()
+        .map(|hwnd| {
+            let mut process = 0u32;
+            // SAFETY: a plain handle and an out-value of ours.
+            unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut process)) };
+            (hwnd, process)
+        })
+        .collect()
 }
 
 /// A window's class, for the log: a name Windows or the browser gave it,
@@ -417,7 +470,7 @@ mod tests {
     };
     use windows::core::{BOOL, HSTRING};
 
-    use super::{list_paths, paths_of};
+    use super::{Whose, list_paths, paths_of, whose};
 
     /// A list of files as a drag carries it: Windows' header, then each
     /// path ended by a zero, then one zero more.
@@ -472,6 +525,19 @@ mod tests {
         assert_eq!(read, paths.map(PathBuf::from).to_vec());
         // Longer than the 260 characters old programs stop at.
         assert!(read[2].as_os_str().len() > 300);
+    }
+
+    #[test]
+    fn only_our_own_windows_and_our_web_view_s_are_taken() {
+        // This process is 100; the dock's web view runs in 200.
+        assert_eq!(whose(100, 100, Some(200)), Whose::Ours);
+        assert_eq!(whose(200, 100, Some(200)), Whose::WebView);
+        // Another program's window, even under ours, is left alone.
+        assert_eq!(whose(300, 100, Some(200)), Whose::Foreign);
+        // Until the web view has said which process is its own, its
+        // windows are nobody we know.
+        assert_eq!(whose(200, 100, None), Whose::Foreign);
+        assert_eq!(whose(100, 100, None), Whose::Ours);
     }
 
     #[test]

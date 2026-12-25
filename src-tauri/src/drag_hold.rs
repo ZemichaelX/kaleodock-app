@@ -95,13 +95,18 @@ thread_local! {
 
 /// The dock's own windows take a file drag for Kaleo from now on: what a
 /// drag does over them is told here, and a drop goes on to the File shelf
-/// as Tauri's did (`app.rs`). `top` is the dock's window. Main thread.
+/// as Tauri's did (`app.rs`). `dock` is the dock's window and `top` its
+/// handle. Main thread.
 ///
 /// Windows calls the target from inside the message loop, where the dock
 /// may be in the middle of something of its own. So nothing is done in
 /// that call: each step is queued for the main thread, in order, the way
 /// Tauri queued its own drag events.
-pub fn take_drops(app: &AppHandle, top: windows::Win32::Foundation::HWND) {
+pub fn take_drops(
+    app: &AppHandle,
+    dock: &tauri::WebviewWindow,
+    top: windows::Win32::Foundation::HWND,
+) {
     let app = app.clone();
     let taken = Taken::new(top, move |drag| {
         let handle = app.clone();
@@ -110,6 +115,30 @@ pub fn take_drops(app: &AppHandle, top: windows::Win32::Foundation::HWND) {
         }
     });
     TAKEN.with(|kept| *kept.borrow_mut() = Some(taken));
+    // A drag is over the web view's own windows, which belong to the
+    // browser process Kaleo started for it. The web view names that
+    // process itself, so no other program's window is ever taken for it.
+    let asked = dock.with_webview(|webview| {
+        let mut process = 0u32;
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure; the out-value is ours.
+        let named = unsafe { webview.controller().CoreWebView2() }
+            .and_then(|core| unsafe { core.BrowserProcessId(&raw mut process) });
+        match named {
+            Ok(()) if process != 0 => TAKEN.with(|kept| {
+                if let Some(taken) = kept.borrow().as_ref() {
+                    taken.web_view_is(process);
+                }
+            }),
+            Ok(()) => warn!("drag hold: the dock's web view named no browser process"),
+            Err(err) => {
+                warn!(%err, "drag hold: the dock's web view did not name its browser process");
+            }
+        }
+    });
+    if let Err(err) = asked {
+        warn!(%err, "drag hold: the dock's web view could not be asked for its browser process");
+    }
 }
 
 /// One step of a drag over the dock's windows, on the main thread.
