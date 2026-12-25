@@ -524,3 +524,5 @@ Built here. 80 views as for #51 (10 sizes, before and after launch, the desktop,
 - **KD-363: three of the four texts PASSED, one STILL FAILING.** All Scenes, 0 failing at 820x1180 before and after launch, 768x1024 after and 1194x834 before. The chip at 1024x768 passes. What is left is the dock's "ENG" over Code at 1024x768: 4.43 where 4.5 is asked, the same before and after launch. The text already has the brightest ink, so only a darker ground helps. As a remainder S4.
 
 Not looked at: 1194x834 after launch and CI's five sizes for contrast, the preview on Vercel, Safari, a real tablet.
+
+**The third wave's run is [51832824294](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51832824294) at be772329:** f0918dba with 668d476b (the 150% case) and #403 at 0910b146. Checked: only test scripts differ from f0918dba, and both are in whole. Checks, Windows build and Design shots only.
