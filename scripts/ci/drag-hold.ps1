@@ -370,6 +370,39 @@ function Find-Widget([string]$Name, [int]$TimeoutMs = 15000) {
 # desktop is parked, and one let go on Pinned files is pinned. Each drop
 # carries a file of its own. What the dock's log says is the proof: no
 # file's name is in it, only that one was taken.
+# Puts away what stands over a place on the desktop. The widgets sit
+# behind every window, and in run 51752052594 the runner's own terminal
+# stood over both of them: the file was held and let go over the terminal
+# (CASCADIA_HOSTING_WINDOW_CLASS), and eight checks went red that had
+# judged nothing of the widgets. Only a window that is neither Kaleo's nor
+# one of this script's own is minimised, each is named, and what was put
+# away is returned so that it can be brought back. Nothing is judged here:
+# a place that stays covered fails the case's own checks as before.
+function Clear-Place([int]$X, [int]$Y, [string]$Where, [int[]]$Keep) {
+    $away = @()
+    for ($n = 0; $n -lt 8; $n++) {
+        $top = Get-WindowAtPoint $X $Y
+        if ($top -eq [IntPtr]::Zero) { break }
+        [uint32]$owner = 0
+        [void][KaleoCi.Layers]::GetWindowThreadProcessId($top, [ref]$owner)
+        $process = if ($owner -ne 0) { Get-Process -Id $owner -ErrorAction SilentlyContinue }
+        $name = if ($process) { $process.ProcessName } else { 'unknown' }
+        $class = New-Object Text.StringBuilder 128
+        [void][KaleoCi.Layers]::GetClassNameW($top, $class, 128)
+        # Kaleo's own (the widgets' window and its web view), this script
+        # and its drag windows, and the desktop itself stay. A folder
+        # window of Explorer's is no desktop and goes like any other.
+        $kaleo = $name -match '^(kaleo-dock|kaleo-dock-bench|msedgewebview2)$'
+        $desktop = $name -eq 'explorer' -and "$class" -match '^(Progman|WorkerW|Shell_TrayWnd)$'
+        if ($kaleo -or $desktop -or $owner -eq $PID -or $Keep -contains [int]$owner) { break }
+        Note "$Where is under a window of $name (class $class): it is minimised for these drops"
+        [void][KaleoCi.Native]::ShowWindow($top, 6) # SW_MINIMIZE
+        $away += $top
+        Start-Sleep -Milliseconds 400
+    }
+    return , $away
+}
+
 function Test-DeskDrops([string]$After, [int]$Round) {
     $widgets = @(
         @{ Name = 'File shelf widget'; What = 'the File shelf on the desktop'; Kept = 'shelf: files parked[^\n]*\bnew=1'; Says = 'parks' },
@@ -388,7 +421,10 @@ function Test-DeskDrops([string]$After, [int]$Round) {
         Set-Content -Path $file -Value "carried by drag-hold.ps1 to the desktop, round $Round"
         $own = $null
         try { $own = Start-DragWindows 'list' $file } catch { Skip-Case $case "the drag's windows did not come up: $($_.Exception.Message)"; continue }
+        $away = @()
         try {
+            # The widget has to be what the file is over.
+            $away = Clear-Place $on.X $on.Y $widget.What @([int]$own.Id)
             $log = Get-LogLength
             if (-not (Start-Drag)) {
                 Skip-Case $case "the drag did not begin: $((Get-Said) -join ', ')"
@@ -414,6 +450,8 @@ function Test-DeskDrops([string]$After, [int]$Round) {
         } finally {
             Send-Button $false
             if ($own -and -not $own.HasExited) { Stop-Process -Id $own.Id -Force -ErrorAction SilentlyContinue }
+            # Back as they were, without taking the keyboard.
+            foreach ($window in $away) { [void][KaleoCi.Native]::ShowWindow($window, 4) } # SW_SHOWNOACTIVATE
         }
     }
 }
@@ -1025,14 +1063,34 @@ try {
             # back, and the dock that starts next builds its web view anew.
             $fresh = 'a new browser process'
             $dockPid = $run.Process.Id
-            # The browser process is the dock's own child without a
+            # The browser process is the web view process without a
             # --type; pages, the GPU process and the rest are its children.
-            $browser = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$dockPid" -ErrorAction SilentlyContinue |
-                Where-Object { "$($_.CommandLine)" -notmatch '--type=' })
+            # It is the dock's own child, or, where WebView2 kept the one
+            # an earlier dock started for the same data folder, it names a
+            # dock as its host. Run 51752052594 found none by the parent
+            # alone and judged nothing here, without saying what was there.
+            $views = @(Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue)
+            $tops = @($views | Where-Object { "$($_.CommandLine)" -notmatch '--type=' })
+            $browser = @($tops | Where-Object { $_.ParentProcessId -eq $dockPid })
+            $how = "the dock's own child"
             if ($browser.Count -ne 1) {
+                $browser = @($tops | Where-Object { "$($_.CommandLine)" -match '--webview-exe-name=kaleo-dock' })
+                $how = 'names a dock as its host'
+            }
+            if ($browser.Count -ne 1) {
+                # What is there, for whoever reads this: never the command
+                # line itself, which has the data folder's path in it.
+                Note "the dock is process $dockPid; web view processes:"
+                foreach ($view in $views) {
+                    $line = "$($view.CommandLine)"
+                    $type = if ($line -match '--type=([a-z-]+)') { $Matches[1] } elseif ($line) { 'none' } else { 'unreadable' }
+                    $forDock = if ($line -match '--webview-exe-name=([^\s"]+)') { $Matches[1] } else { 'no host named' }
+                    Write-Host "    web view | process=$($view.ProcessId) parent=$($view.ParentProcessId) type=$type host=$forDock"
+                }
                 Skip-Case "a rest on an icon after $fresh" "the dock has $($browser.Count) browser processes of its own, not one"
                 Skip-Case "a drop on the File shelf's tile after $fresh" 'no browser process to end'
             } else {
+                Note "the dock's browser process is $($browser[0].ProcessId) ($how)"
                 $null = $run.Process.Handle
                 $begun = Get-LogLength
                 Stop-Process -Id $browser[0].ProcessId -Force
