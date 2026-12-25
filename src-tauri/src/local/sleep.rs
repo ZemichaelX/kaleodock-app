@@ -20,6 +20,9 @@ const LOOK_AGAIN: i64 = 60_000;
 const LOOK_AT_TRACK: i64 = 3_000;
 /// The next track would start before a pause this close to the end.
 const BEFORE_NEXT: i64 = 1_000;
+/// A player can be slow to say what it plays, and Now playing then has no
+/// song for half a minute. Only after this long is there no track any more.
+const NO_WORD: i64 = 60_000;
 /// A timer that ended while the PC slept is over: whatever plays now was
 /// started since.
 const TOO_LATE: i64 = 300_000;
@@ -55,6 +58,8 @@ enum End {
     Track {
         name: String,
         at: i64,
+        /// Since when nothing says what plays.
+        silent: Option<i64>,
     },
 }
 
@@ -84,6 +89,7 @@ impl Plan {
             End::Track {
                 name: track.name.clone(),
                 at: now + track.left?,
+                silent: None,
             }
         };
         Some(Self {
@@ -102,11 +108,21 @@ impl Plan {
 
     fn turn(&mut self, track: Option<&Track>, now: i64) -> Turn {
         let mut before = 0;
-        if let End::Track { name, at } = &mut self.end {
+        if let End::Track { name, at, silent } = &mut self.end {
             before = BEFORE_NEXT;
-            let Some((track, left)) = track.and_then(|track| Some((track, track.left?))) else {
+            let Some(track) = track else {
+                let since = *silent.get_or_insert(now);
+                // Nothing to pause as long as nothing says that it plays.
+                return if now - since < NO_WORD {
+                    self.share(before + STEP, now)
+                } else {
+                    Turn::Drop
+                };
+            };
+            let Some(left) = track.left else {
                 return Turn::Drop;
             };
+            *silent = None;
             if track.name != *name {
                 // The next one began by itself, or the user skipped to it:
                 // then its end counts.
@@ -123,7 +139,15 @@ impl Plan {
             Turn::Drop
         } else if left <= before {
             Turn::Pause
-        } else if self.fade && left < FADE {
+        } else {
+            self.share(before, now)
+        }
+    }
+
+    /// Goes on, with the volume its fade has now, as if `least` were left.
+    fn share(&self, least: i64, now: i64) -> Turn {
+        let left = (self.at() - now).max(least);
+        if self.fade && left < FADE {
             // Below a minute, so the cast is exact.
             #[allow(clippy::cast_precision_loss)]
             let share = left as f32 / FADE as f32;
@@ -137,6 +161,9 @@ impl Plan {
         let left = self.at() - now;
         let (left, most) = match self.end {
             End::At(_) => (left, LOOK_AGAIN),
+            End::Track {
+                silent: Some(_), ..
+            } => return Duration::from_millis(LOOK_AT_TRACK.unsigned_abs()),
             End::Track { .. } => (left - BEFORE_NEXT, LOOK_AT_TRACK),
         };
         let next = if self.fade && left > FADE {
@@ -730,8 +757,26 @@ mod tests {
         };
         assert_eq!(plan.turn(Some(&paused), 500_000), Turn::Go(1.0));
         assert_eq!(plan.at(), 560_000);
-        // Nothing left to pause.
-        assert_eq!(plan.turn(None, 501_000), Turn::Drop);
+        // Closed: a minute later there is nothing left to pause.
+        assert_eq!(plan.turn(None, 501_000), Turn::Go(1.0));
+        assert_eq!(plan.turn(None, 560_999), Turn::Go(1.0));
+        assert_eq!(plan.turn(None, 561_000), Turn::Drop);
+    }
+
+    #[test]
+    fn a_player_that_says_nothing_for_a_while_keeps_its_timer() {
+        let mut plan = Plan::new(None, true, Some(&track("a", 100_000)), 0).unwrap();
+        assert_eq!(plan.turn(None, 10_000), Turn::Go(1.0));
+        assert_eq!(plan.wait(10_000), Duration::from_secs(3));
+        // It answers again: its own time counts, and so does the next silence.
+        assert_eq!(plan.turn(Some(&track("a", 60_000)), 40_000), Turn::Go(1.0));
+        assert_eq!(plan.at(), 100_000);
+        assert!(matches!(plan.turn(None, 80_000), Turn::Go(share) if share < 1.0));
+        // Past the end without a word: no pause into the dark, and no hurry.
+        assert!(matches!(plan.turn(None, 101_000), Turn::Go(share) if share < 0.1));
+        assert_eq!(plan.wait(101_000), Duration::from_secs(3));
+        // The next track has begun meanwhile.
+        assert_eq!(plan.turn(Some(&track("b", 180_000)), 110_000), Turn::Pause);
     }
 
     #[test]

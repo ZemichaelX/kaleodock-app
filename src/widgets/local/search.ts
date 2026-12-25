@@ -53,10 +53,12 @@ export interface Section {
   rows: readonly Found[];
 }
 
+export const FILES = "Files";
+
 /** With heads, for L. */
 export function sections(found: readonly Found[]): Section[] {
   const of = (title: string, most: number, ...kinds: FoundKind[]) => ({ title, rows: found.filter((one) => kinds.includes(one.kind)).slice(0, most) });
-  return [of("Apps", 3, "app"), of("Files", 4, "file", "folder"), of("Settings", 3, "setting")].filter(({ rows }) => rows.length > 0);
+  return [of("Apps", 3, "app"), of(FILES, 4, "file", "folder"), of("Settings", 3, "setting")].filter(({ rows }) => rows.length > 0);
 }
 
 /** One of each kind first, where there is only room for a few. */
@@ -72,13 +74,15 @@ export interface Results {
   found: Found[];
   /** The files haven't answered yet. */
   busy: boolean;
+  /** Every file was looked at, so none is missing. */
+  all: boolean;
 }
 
 /** What `query` finds: the apps and settings at once, the files as soon as they are read. */
 export function useFound(core: Pick<LocalCore, "find">, query: string, fixed: Found[] | undefined): Results {
   const asked = query.trim();
   const [quick, setQuick] = useState<{ asked: string; found: Found[] }>({ asked: "", found: [] });
-  const [files, setFiles] = useState<{ asked: string; found: Found[] }>({ asked: "", found: [] });
+  const [files, setFiles] = useState<{ asked: string; found: Found[]; all: boolean }>({ asked: "", found: [], all: true });
   const from = core.find;
   useEffect(() => {
     if (fixed || !from || asked === "") return undefined;
@@ -87,8 +91,8 @@ export function useFound(core: Pick<LocalCore, "find">, query: string, fixed: Fo
       if (!gone) setQuick({ asked, found });
     });
     const timer = window.setTimeout(() => {
-      void from.files(asked).then((found) => {
-        if (!gone) setFiles({ asked, found });
+      void from.files(asked).then(({ found, all }) => {
+        if (!gone) setFiles({ asked, found, all });
       });
     }, REST);
     return () => {
@@ -96,8 +100,8 @@ export function useFound(core: Pick<LocalCore, "find">, query: string, fixed: Fo
       window.clearTimeout(timer);
     };
   }, [from, fixed, asked]);
-  if (fixed) return { found: fixed, busy: false };
-  if (asked === "") return { found: [], busy: false };
+  if (fixed) return { found: fixed, busy: false, all: true };
+  if (asked === "") return { found: [], busy: false, all: true };
   // The last answers stay until the next ones are there, so the rows don't blink.
-  return { found: [...quick.found, ...files.found], busy: Boolean(from) && (quick.asked !== asked || files.asked !== asked) };
+  return { found: [...quick.found, ...files.found], busy: Boolean(from) && (quick.asked !== asked || files.asked !== asked), all: files.all };
 }

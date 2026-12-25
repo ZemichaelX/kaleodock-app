@@ -16,6 +16,12 @@ use super::{Pick, Scene, Shown, WallpaperSettings};
 /// The folder's turn, in the downloads' folder.
 const TURN: &str = "turn.json";
 
+/// How soon a folder that is gone is looked for again: after a minute, then
+/// twice as long each time, up to [`LONGEST_MS`]. A NAS is often there a
+/// minute after sign-in, and one left at home costs next to nothing.
+const SOON_MS: u64 = 60_000;
+const LONGEST_MS: u64 = 8 * SOON_MS;
+
 /// The user's folder, as it was when it was last read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum Contents {
@@ -36,6 +42,8 @@ pub struct Desk {
     /// What was downloaded, and the folder's turn.
     downloaded: PathBuf,
     contents: Contents,
+    /// How many looks in a row found the folder gone.
+    missed: u32,
     turn: Turn,
     /// The main screen's.
     pub shape: Shape,
@@ -61,6 +69,7 @@ impl Desk {
             installed,
             downloaded,
             contents: Contents::Unread,
+            missed: 0,
             turn,
             shape: Shape::default(),
         }
@@ -185,6 +194,7 @@ impl Desk {
         if self.settings().folder.as_ref() != Some(&path) {
             self.picks.settings.folder = Some(path);
             self.contents = Contents::Unread;
+            self.missed = 0;
             self.turn = Turn::default();
         }
         self.pick(scene, Pick::Folder);
@@ -200,14 +210,16 @@ impl Desk {
     /// The folder was read. Its next picture comes up if it is time.
     /// `path` is the one that was read: the user may have chosen another
     /// since. One that can't be read keeps its place for when it is back.
-    pub fn read(&mut self, path: &str, found: io::Result<Pictures>, now_ms: u64) {
+    /// Whether that says anything new: not if it is gone as before.
+    pub fn read(&mut self, path: &str, found: io::Result<Pictures>, now_ms: u64) -> bool {
         if self.settings().folder.as_deref() != Some(path) {
-            return;
+            return false;
         }
         let Ok(pictures) = found else {
-            self.contents = Contents::Gone;
-            return;
+            self.missed = self.missed.saturating_add(1);
+            return std::mem::replace(&mut self.contents, Contents::Gone) != Contents::Gone;
         };
+        self.missed = 0;
         let how = Turning {
             every: self.settings().every,
             shuffle: self.settings().shuffle,
@@ -216,11 +228,13 @@ impl Desk {
             self.save_turn();
         }
         self.contents = Contents::Pictures(pictures);
+        true
     }
 
     /// When the folder has to be read again for its next picture, from now;
-    /// none while no Scene uses it or it doesn't turn. One that is gone or
-    /// has a single picture is looked at once each time round.
+    /// none while no Scene uses it or it doesn't turn. One with a single
+    /// picture is looked at once each time round, and one that is gone within
+    /// minutes, whether it turns or not.
     #[must_use]
     pub fn left_ms(&self, now_ms: u64) -> Option<u64> {
         let settings = self.settings();
@@ -229,7 +243,12 @@ impl Desk {
             return None;
         }
         match self.contents {
-            Contents::Gone => settings.every.ms(),
+            Contents::Gone => {
+                let twice = 1_u64.checked_shl(self.missed.saturating_sub(1));
+                Some(twice.map_or(LONGEST_MS, |twice| {
+                    SOON_MS.saturating_mul(twice).min(LONGEST_MS)
+                }))
+            }
             _ => self.turn.left_ms(settings.every, now_ms),
         }
     }
@@ -552,8 +571,8 @@ mod tests {
         assert!(bench.desk.settings().folder.is_some(), "it is remembered");
     }
 
-    /// A drive that comes and goes: the Scene's own meanwhile, no hurry to
-    /// look again, and the same picture once it is back.
+    /// A drive that comes and goes: the Scene's own meanwhile, and the same
+    /// picture once it is back.
     #[test]
     fn a_folder_that_is_gone_gives_way_and_comes_back() {
         let mut bench = Bench::new();
@@ -566,10 +585,48 @@ mod tests {
         bench.read(5 * HOUR);
         assert_eq!(bench.desk.contents(), &Contents::Gone);
         assert_eq!(bench.up(Scene::Night), own);
-        assert_eq!(bench.desk.left_ms(5 * HOUR), Some(HOUR));
         fs::rename(&away, &mine).unwrap();
         bench.read(6 * HOUR);
         assert_eq!(bench.up(Scene::Night), "b.jpg");
+        assert_eq!(bench.desk.left_ms(6 * HOUR), Some(HOUR));
+    }
+
+    /// A NAS that isn't connected yet at sign-in (KD-221): it is looked for
+    /// again within minutes, also when its pictures never turn.
+    #[test]
+    fn a_folder_that_is_gone_is_looked_for_again_within_minutes() {
+        const MINUTE: u64 = 60_000;
+        for every in [Every::Never, Every::HalfHour, Every::Hour, Every::Day] {
+            let mut bench = Bench::new();
+            let (mine, away) = (bench.mine(), bench.dir.path().join("away"));
+            bench.desk.choose_folder(Scene::Night, mine.clone());
+            bench.desk.set_every(every, 0);
+            bench.read(0);
+            let settings = bench.desk.settings().clone();
+            fs::rename(&mine, &away).unwrap();
+
+            // The next sign-in.
+            bench.desk = open(&bench.dir, settings);
+            let look = |bench: &mut Bench| {
+                let found = folder::pictures(Path::new(&mine));
+                let news = bench.desk.read(&mine, found, 0);
+                (news, bench.desk.left_ms(0).map(|left| left / MINUTE))
+            };
+            assert_eq!(look(&mut bench), (true, Some(1)), "{every:?}");
+            for minutes in [2, 4, 8, 8, 8] {
+                assert_eq!(look(&mut bench), (false, Some(minutes)), "{every:?}");
+            }
+            // A week later still.
+            bench.desk.missed = u32::MAX;
+            assert_eq!(look(&mut bench), (false, Some(8)), "{every:?}");
+
+            fs::rename(&away, &mine).unwrap();
+            assert!(look(&mut bench).0);
+            assert_eq!(bench.up(Scene::Night), "a.jpg");
+            assert_eq!(bench.desk.left_ms(0), every.ms(), "as it turns again");
+            fs::rename(&mine, &away).unwrap();
+            assert_eq!(look(&mut bench), (true, Some(1)), "{every:?}");
+        }
     }
 
     #[test]

@@ -20,7 +20,7 @@ const ICONS: Partial<Record<WidgetKind, IconName>> = {
   clock: "clock",
   focus: "target",
   stopwatch: "timer",
-  liveTimer: "timer",
+  liveTimer: "broadcast",
   waveform: "music",
   nowPlaying: "music",
   recording: "video",

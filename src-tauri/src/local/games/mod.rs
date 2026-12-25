@@ -116,6 +116,25 @@ struct Log {
 }
 
 impl Log {
+    /// A last time after `now` was noted while the clock was ahead. It
+    /// becomes `now`, once, so what is played next comes before it (KD-264).
+    /// One of a store's is noted here, as its own list isn't ours to change.
+    /// True for something to save.
+    fn settle(&mut self, games: &[Game], now: i64) -> bool {
+        let mut changed = false;
+        for at in self.last.values_mut().filter(|at| **at > now) {
+            *at = now;
+            changed = true;
+        }
+        for game in games.iter().filter(|game| game.played > Some(now)) {
+            if !self.last.contains_key(&game.id) {
+                self.last.insert(game.id.clone(), now);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// The game that runs at `now`, by id and name. True for something to
     /// save.
     fn look(&mut self, game: Option<(&str, &str)>, now: i64) -> bool {
@@ -217,9 +236,12 @@ fn running<'a>(games: &'a [Game], open: &[Open], before: Option<&str>) -> Option
 
 /// The games as the widgets show them: the last played first, then those
 /// on their way, then the rest by name.
-fn sorted(mut games: Vec<Game>, last: &HashMap<String, i64>) -> Vec<Game> {
+fn sorted(mut games: Vec<Game>, last: &HashMap<String, i64>, now: i64) -> Vec<Game> {
     for game in &mut games {
-        game.played = game.played.max(last.get(&game.id).copied());
+        let here = last.get(&game.id).copied();
+        // A date to come says nothing beside one of our own.
+        let theirs = game.played.filter(|at| *at <= now || here.is_none());
+        game.played = theirs.max(here).map(|at| at.min(now));
     }
     games.sort_by(|a, b| {
         b.played
@@ -422,11 +444,53 @@ mod tests {
         old.played = Some(5);
         let games = vec![game("z", "Zinc", ""), new, old, game("a", "Arc", "")];
         let last = HashMap::from([("a".to_owned(), 9)]);
-        let ids: Vec<_> = sorted(games, &last)
+        let ids: Vec<_> = sorted(games, &last, 10)
             .into_iter()
             .map(|game| game.id)
             .collect();
         assert_eq!(ids, ["a", "old", "new", "z"]);
+    }
+
+    /// KD-264: played while the clock was a year ahead, it stayed on top and
+    /// "Today" for that year.
+    #[test]
+    fn a_time_to_come_counts_as_now_until_another_game_is_played() {
+        const YEAR: i64 = 365 * 24 * HOUR;
+        let now = 100 * HOUR;
+        let mut steams = game("steam", "Hollow Tide", "");
+        steams.played = Some(now + YEAR);
+        let games = [
+            steams,
+            game("ours", "Ember Run", ""),
+            game("next", "Arc", ""),
+        ];
+        let mut log = Log::default();
+        log.last.insert("ours".to_owned(), now + YEAR);
+        let shown = |log: &Log, now| -> Vec<(String, Option<i64>)> {
+            sorted(games.to_vec(), &log.last, now)
+                .into_iter()
+                .map(|game| (game.id, game.played))
+                .collect()
+        };
+        let one = |id: &str, played| (id.to_owned(), played);
+        // Before anything is noted, too.
+        let first = [
+            one("ours", Some(now)),
+            one("steam", Some(now)),
+            one("next", None),
+        ];
+        assert_eq!(shown(&log, now), first);
+        assert!(log.settle(&games, now));
+        assert!(!log.settle(&games, now + MINUTE));
+        play(&mut log, "next", now + HOUR, now + 2 * HOUR);
+        assert_eq!(
+            shown(&log, now + 3 * HOUR)
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect::<Vec<_>>(),
+            ["next", "ours", "steam"]
+        );
+        assert_eq!(shown(&log, now + 3 * HOUR)[1], one("ours", Some(now)));
     }
 
     #[test]

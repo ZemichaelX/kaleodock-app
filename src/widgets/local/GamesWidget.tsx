@@ -84,7 +84,7 @@ export function GamesWidget({ size, calendar, core, games: fixed, unread: fixedU
         <span className="kl-games">
           {shown.map((game) => (
             <button key={game.id} type="button" className="kl-plain kl-stack" title={words(game)} {...press(game)}>
-              <Art core={core} id={game.id} wide={72} high={70} />
+              <Art core={core} id={game.id} wide={72} high={67} />
               <span className="kd-w-caption kl-ink kl-two">{starting === game.id ? "Starting" : game.name}</span>
             </button>
           ))}

@@ -28,7 +28,8 @@ export interface Best {
 
 /**
  * The soonest hour in the next week when the most of `zones` are at work,
- * `home` among them. The hour under way counts, as "now".
+ * `home` among them. The hour under way counts from now on: "Now" is the
+ * time it is, not the full hour before it (KD-247).
  */
 export function bestHour(home: string, zones: readonly string[], now: number): Best | null {
   // Hours as the home clock counts them: some zones are 30 minutes off.
@@ -36,7 +37,7 @@ export function bestHour(home: string, zones: readonly string[], now: number): B
   const start = Math.floor((now + shift * MINUTE) / HOUR) * HOUR - shift * MINUTE;
   let best: Best | null = null;
   for (let step = 0; step < 7 * 24; step += 1) {
-    const at = start + step * HOUR;
+    const at = step === 0 ? now : start + step * HOUR;
     if (!atWork(home, at)) continue;
     const working = zones.filter((zone) => atWork(zone, at));
     if (!best || working.length > best.zones.length) best = { at, zones: working };

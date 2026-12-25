@@ -21,7 +21,9 @@ const saved: SettingsView = {
   glass: "clear",
   tone: "auto",
   transparency: true,
+  energySaver: false,
   version: "0.1.0",
+  commit: "",
 };
 const trial: LicenseView = {
   standing: "trial",
@@ -49,7 +51,7 @@ const scenes: ScenesView = {
   on: null,
   byItself: false,
   games: true,
-  scenes: [{ id: "focus", quiet: false, when: null }],
+  scenes: [{ id: "focus", quiet: false, when: null, starts: ["Focus timer", "Next event"] }],
   keys: true,
   taken: [],
   unsaved: null,
@@ -561,6 +563,14 @@ describe("Settings > General", () => {
 });
 
 describe("Settings > About", () => {
+  it("names the commit beside the version, except in a release", async () => {
+    await open("About", { ...saved, commit: "71dc5545" });
+    expect(screen.getByText("Kaleo Dock 0.1.0 (71dc5545)")).toBeTruthy();
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(".github/workflows/ci.yml", "utf8")).toContain("KALEO_COMMIT:");
+    expect(readFileSync(".github/workflows/release.yml", "utf8")).not.toContain("KALEO_COMMIT");
+  });
+
   it("has the version, feedback and diagnostics", async () => {
     const { core } = await open("About");
     expect(screen.getByText("Kaleo Dock 0.1.0")).toBeTruthy();

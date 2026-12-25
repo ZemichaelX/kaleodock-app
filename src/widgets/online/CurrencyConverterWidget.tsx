@@ -54,6 +54,7 @@ function Face({ size, ready, takeKeyboard }: Pick<MoneyProps, "size" | "takeKeyb
       type="button"
       className="kd-on-change kd-on-currency-name"
       aria-label={`${nameOf(code)}. Choose another currency`}
+      title={nameOf(code)}
       onClick={() => {
         choose(place);
       }}

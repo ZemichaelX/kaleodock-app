@@ -3,6 +3,8 @@
 
 html:has(.kd-lic),
 body:has(.kd-lic) {
+  /* No word alone on a last line. */
+  text-wrap: pretty;
   background: transparent;
   overflow: hidden;
 }
@@ -89,7 +91,7 @@ body:has(.kd-lic) {
   padding: 0;
   border: 0;
   border-radius: 999px;
-  background: var(--kd-fill-well);
+  background-color: var(--kd-fill-well);
   box-shadow: inset 0 1px 0 var(--kd-rim-highlight);
   color: var(--kd-ink-primary);
 }
@@ -378,16 +380,12 @@ body:has(.kd-lic) {
 .kd-lic-link {
   padding: 0;
   border: 0;
-  background: none;
+  background-color: transparent;
   color: var(--kd-accent-text);
   font: var(--kd-type-text-body-weight) var(--kd-type-text-body-size) /
     var(--kd-type-text-body-line) var(--kd-type-text-body-family);
   text-decoration: underline;
   text-underline-position: from-font;
-}
-
-.kd-lic[data-state="ended"] .kd-lic-foot .kd-lic-link:first-child {
-  color: var(--kd-ink-secondary);
 }
 
 .kd-lic button:focus-visible {

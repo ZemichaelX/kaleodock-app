@@ -61,6 +61,15 @@
   box-shadow: 0 0 0 2px var(--kd-fill-track);
 }
 
+/* The one that is on has its own ring, so the picture answers too. */
+.kd-wall-tile:not(:disabled, [aria-disabled="true"]):hover .kd-wall-picture {
+  opacity: 0.92;
+}
+
+.kd-wall-tile:not(:disabled, [aria-disabled="true"]):active .kd-wall-picture {
+  opacity: 0.8;
+}
+
 .kd-wall-tile[aria-pressed="true"] .kd-wall-picture {
   box-shadow: 0 0 0 3px var(--kd-accent-mark);
 }

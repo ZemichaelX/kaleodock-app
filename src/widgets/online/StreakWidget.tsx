@@ -125,8 +125,8 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
   const reading = useOnline(core.streak, core.backOnline);
   const now = useMinute(fixed);
   const number = new Intl.NumberFormat(calendar.locale);
-  const heading = (label: string, big = false) => (
-    <Head mark={GITHUB.logo(big ? 20 : 16)} label={label} opens="Your GitHub account" onOpen={openAccount} />
+  const heading = (label: string) => (
+    <Head mark={GITHUB.logo(16)} label={label} opens="Your GitHub account" onOpen={openAccount} />
   );
   const streak = reading?.value;
   if (!streak) {
@@ -190,7 +190,7 @@ function Face({ size, calendar, core, now: fixed, openAccount }: GithubWidgetPro
     <div className="kd-on" data-size="L">
       <div className="kd-on-head">
         <button type="button" className="kd-on-change" aria-label="Your GitHub account" onClick={openAccount}>
-          {GITHUB.logo(20)}
+          {GITHUB.logo(16)}
           <span className="kd-w-title kd-on-clip">{streak.login}</span>
         </button>
         <Chip icon="calendar">Last 24 weeks</Chip>

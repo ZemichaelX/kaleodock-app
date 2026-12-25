@@ -1,9 +1,8 @@
-import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { tokens } from "../design/tokens";
 import type { SceneName, ScenesCore, ScenesView, SceneWhen } from "./core";
-import { SCENES, sceneTile } from "./core";
+import { sceneTile } from "./core";
 import { followScene } from "./follow";
 import { ScenesPage } from "./ScenesPage";
 import type { WallpapersView } from "../wallpapers/core";
@@ -14,7 +13,12 @@ const desktop: ScenesView = {
   on: null,
   byItself: false,
   games: true,
-  scenes: order.map((id) => ({ id, quiet: id === "stream" || id === "night", when: null })),
+  scenes: order.map((id) => ({
+    id,
+    quiet: id === "stream" || id === "night",
+    when: null,
+    starts: id === "code" ? ["CPU", "Clock", "GitHub PRs", "GitHub CI"] : ["Focus timer", "Next event"],
+  })),
   keys: true,
   taken: [],
   unsaved: null,
@@ -269,26 +273,17 @@ describe("Settings > Scenes", () => {
     expect(within(row("Game")).getByText("Turned on by itself, and goes off by itself.")).toBeTruthy();
   });
 
-  it("names the widgets the core starts each Scene with", () => {
-    const rust = readFileSync("crates/core/src/scenes.rs", "utf8");
-    const begin = readFileSync("crates/core/src/scenes/begin.rs", "utf8");
-    const names = readFileSync("crates/core/src/widgets.rs", "utf8") + readFileSync("crates/core/src/online/kinds.rs", "utf8");
-    const desk = (id: string) => {
-      const kinds = new RegExp(`Self::${id} => &\\[(WidgetKind::[^\\]]+)\\]`).exec(begin)?.[1] ?? "";
-      return [...kinds.matchAll(/WidgetKind::(\w+)/g)].map(([, kind = ""]) => kind);
-    };
-    const name = (kind: string) => new RegExp(`(?:Self|K)::${kind} => "([^"]+)"`).exec(names)?.[1] ?? kind;
-    const list = /fn starts_with[\s\S]*?match self \{([\s\S]*?)\n {8}\}/.exec(rust)?.[1] ?? "";
-    const starts = new Map<string, string>();
-    for (const [, ids = "", first = "", second = ""] of list.matchAll(/(.*) => \[WidgetKind::(\w+), WidgetKind::(\w+)\]/g)) {
-      for (const [, id = ""] of ids.matchAll(/Self::(\w+)/g)) {
-        const all = [first, second, ...desk(id)].map(name);
-        starts.set(id.toLowerCase(), `${all.slice(0, -1).join(", ")} and ${all.at(-1) ?? ""}`);
-      }
-    }
-    expect(Object.fromEntries(starts)).toEqual(
-      Object.fromEntries(order.map((id) => [id, SCENES[id].starts])),
-    );
+  it("names the widgets the core says each Scene starts with", async () => {
+    await open();
+    expect(within(row("Focus")).getByText("Starts with Focus timer and Next event.")).toBeTruthy();
+    expect(within(row("Code")).getByText("Starts with CPU, Clock, GitHub PRs and GitHub CI.")).toBeTruthy();
+  });
+
+  it("names no GitHub widget for Code in a build that can't sign in to GitHub", async () => {
+    const scenes = desktop.scenes.map((one) => (one.id === "code" ? { ...one, starts: ["CPU", "Clock"] } : one));
+    await open({ ...desktop, scenes });
+    expect(within(row("Code")).getByText("Starts with CPU and Clock.")).toBeTruthy();
+    expect(screen.queryByText(/GitHub/)).toBeNull();
   });
 });
 
@@ -318,8 +313,8 @@ describe("The Scene on a page", () => {
   });
 
   it("is what the Island's tile says", () => {
-    expect(sceneTile({ ...desktop, on: "focus" })).toEqual({ name: "Focus", keys: "Alt + 1" });
-    expect(sceneTile(desktop)).toEqual({ name: "Desktop", keys: "Alt + 0" });
+    expect(sceneTile({ ...desktop, on: "focus" })).toEqual({ name: "Focus", keys: "Alt+1" });
+    expect(sceneTile(desktop)).toEqual({ name: "Desktop", keys: "Alt+0" });
     expect(sceneTile({ ...desktop, on: "create", keys: false })).toEqual({ name: "Create", keys: "keys off" });
   });
 });

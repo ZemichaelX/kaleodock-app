@@ -194,7 +194,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
     return (
       <div className="kl" data-size="L">
         <Head icon="alarm" title="Alarms">
-          {next ? <Chip icon="timer">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
+          {next ? <Chip icon="hourglass">{`Next in ${spanText(untilMinute(next.at, now))}`}</Chip> : null}
         </Head>
         <span className="kl-body kl-gap-8">
           {alarms.list.map((alarm) => {
