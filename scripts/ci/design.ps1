@@ -3727,6 +3727,14 @@ function Open-Switcher([string]$What) {
     Wait-Until -TimeoutMs 5000 -What "the switcher for $What" -Condition {
         (Read-LogSince $since) -match 'shortcuts: Alt\+Tab shown'
     } | Out-Null
+    # How long it took, and of what: Windows gets the keys after 250 ms.
+    Write-SwitcherLog $since
+}
+
+function Write-SwitcherLog([long]$Since) {
+    (Read-LogSince $Since) -split "`n" |
+        Where-Object { $_ -match 'shortcuts: Alt\+Tab|switcher: |picked what="switcher"' } |
+        ForEach-Object { Write-Host "  log | $($_.Trim())" }
 }
 
 function Close-Switcher {
@@ -3848,9 +3856,11 @@ function Test-SwitcherMany([double]$Scale) {
         $windows = 1..18 | ForEach-Object { Start-Process $exe -ArgumentList "Many$_", '#2E9E5B' -PassThru }
         [void](Wait-Button '^Swatch, 18 windows' 20000)
         try {
+            $since = Get-LogLength
             Open-Switcher 'more windows than fit'
             1..15 | ForEach-Object { Send-Keys ([byte[]](0x09)); Start-Sleep -Milliseconds 60 }
             Start-Sleep -Milliseconds 600
+            Assert (-not ((Read-LogSince $since) -match 'Alt\+Tab went to Windows')) "$script:prefix many: Kaleo's own switcher kept the keys"
             $hwnd = Get-SwitcherHwnd
             $r = Get-WindowRect $hwnd
             $area = Get-WorkArea
