@@ -1331,6 +1331,13 @@ export const tauriWidgetsCore: WidgetsCore = {
       pinDropped: () => {
         void commands.pinDropped();
       },
+      placesAsked: (hear) =>
+        events.dropPlacesAsked.listen(() => {
+          hear();
+        }),
+      sayPlaces: (places) => {
+        void commands.dropPlaces(places);
+      },
     },
     agenda: {
       read: () => commands.readAgenda(),

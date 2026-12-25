@@ -89,8 +89,50 @@ pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
 }
 
 thread_local! {
-    /// The dock's windows that take a file drag for Kaleo. Main thread.
-    static TAKEN: RefCell<Option<Taken>> = const { RefCell::new(None) };
+    /// The windows that take a file drag for Kaleo, by the label of the
+    /// surface they belong to: the dock's and the widgets'. Main thread.
+    static TAKEN: RefCell<Vec<(&'static str, Taken)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Does `work` with the surface `label`'s windows, if they take drags.
+fn with_taken(label: &str, work: impl FnOnce(&Taken)) {
+    TAKEN.with(|kept| {
+        if let Some((_, taken)) = kept.borrow().iter().find(|(have, _)| *have == label) {
+            work(taken);
+        }
+    });
+}
+
+/// Keeps `taken` for the surface `label`, in place of any it had.
+fn keep(label: &'static str, taken: Taken) {
+    TAKEN.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        kept.retain(|(have, _)| *have != label);
+        kept.push((label, taken));
+    });
+}
+
+/// A drag is over a web view's own windows, which belong to the browser
+/// process Kaleo started for it. The web view names that process itself,
+/// so no other program's window is ever taken for it.
+fn name_web_view(window: &tauri::WebviewWindow, label: &'static str) {
+    let asked = window.with_webview(move |webview| {
+        let mut process = 0u32;
+        // SAFETY: COM calls on the live controller, on the UI thread where
+        // `with_webview` runs this closure; the out-value is ours.
+        let named = unsafe { webview.controller().CoreWebView2() }
+            .and_then(|core| unsafe { core.BrowserProcessId(&raw mut process) });
+        match named {
+            Ok(()) if process != 0 => with_taken(label, |taken| taken.web_view_is(process)),
+            Ok(()) => warn!(label, "drag hold: the web view named no browser process"),
+            Err(err) => {
+                warn!(%err, label, "drag hold: the web view did not name its browser process");
+            }
+        }
+    });
+    if let Err(err) = asked {
+        warn!(%err, label, "drag hold: the web view could not be asked for its browser process");
+    }
 }
 
 /// The dock's own windows take a file drag for Kaleo from now on: what a
@@ -114,30 +156,69 @@ pub fn take_drops(
             warn!(%err, "drag hold: a step of the drag was not passed on");
         }
     });
-    TAKEN.with(|kept| *kept.borrow_mut() = Some(taken));
-    // A drag is over the web view's own windows, which belong to the
-    // browser process Kaleo started for it. The web view names that
-    // process itself, so no other program's window is ever taken for it.
-    let asked = dock.with_webview(|webview| {
-        let mut process = 0u32;
-        // SAFETY: COM calls on the live controller, on the UI thread where
-        // `with_webview` runs this closure; the out-value is ours.
-        let named = unsafe { webview.controller().CoreWebView2() }
-            .and_then(|core| unsafe { core.BrowserProcessId(&raw mut process) });
-        match named {
-            Ok(()) if process != 0 => TAKEN.with(|kept| {
-                if let Some(taken) = kept.borrow().as_ref() {
-                    taken.web_view_is(process);
-                }
-            }),
-            Ok(()) => warn!("drag hold: the dock's web view named no browser process"),
-            Err(err) => {
-                warn!(%err, "drag hold: the dock's web view did not name its browser process");
-            }
+    keep(crate::dock::LABEL, taken);
+    name_web_view(dock, crate::dock::LABEL);
+}
+
+/// The widgets' window takes a file drag for Kaleo too (KD-298): it had
+/// the fault the dock had, so Pinned files and the File shelf on the
+/// desktop never got a dropped file on Windows. Only the drop matters
+/// here: it goes on to both, and the widget under it takes it, as Tauri's
+/// drop did (`app.rs`). `top` is the window's handle. Main thread, as the
+/// window is made; [`let_go_widgets`] before it is destroyed.
+pub fn take_widget_drops(
+    app: &AppHandle,
+    widgets: &tauri::WebviewWindow,
+    top: windows::Win32::Foundation::HWND,
+) {
+    let app = app.clone();
+    let taken = Taken::new(top, move |drag| {
+        let handle = app.clone();
+        if let Err(err) = app.run_on_main_thread(move || told_widgets(&handle, drag)) {
+            warn!(%err, "drag hold: a step of the drag over the widgets was not passed on");
         }
     });
-    if let Err(err) = asked {
-        warn!(%err, "drag hold: the dock's web view could not be asked for its browser process");
+    keep(crate::widgets::LABEL, taken);
+    name_web_view(widgets, crate::widgets::LABEL);
+}
+
+/// The widgets' window is about to go: Kaleo's targets come off its
+/// windows while they are still there. Main thread.
+pub fn let_go_widgets() {
+    TAKEN.with(|kept| {
+        kept.borrow_mut()
+            .retain(|(have, _)| *have != crate::widgets::LABEL);
+    });
+}
+
+/// The widgets' windows can have changed (their page has loaded or has
+/// drawn): Kaleo's drop target goes on them again. Main thread.
+pub fn widgets_look_again() {
+    with_taken(crate::widgets::LABEL, Taken::look_again);
+}
+
+/// The widgets' page is loading anew: the new page says where it takes a
+/// file. Main thread.
+pub fn widgets_page_started() {
+    with_taken(crate::widgets::LABEL, |taken| taken.places_are(Vec::new()));
+}
+
+/// One step of a drag over the widgets' windows, on the main thread.
+fn told_widgets(app: &AppHandle, drag: Drag) {
+    match drag {
+        Drag::Enter { .. } => {
+            if let Err(err) = crate::ipc::DropPlacesAsked.emit_to(app, crate::widgets::LABEL) {
+                warn!(%err, "drag hold: the widgets' page was not asked where it takes a file");
+            }
+        }
+        Drag::Over { .. } | Drag::Leave => {}
+        Drag::Drop { paths, x, y } => {
+            let (x, y) = (f64::from(x), f64::from(y));
+            // Pinned files takes them, or the File shelf: the one under
+            // the drop.
+            crate::local::files::dropped(app, &paths, x, y);
+            crate::shelf::dropped(app, crate::widgets::LABEL, &paths, x, y);
+        }
     }
 }
 
@@ -162,14 +243,16 @@ fn told(app: &AppHandle, drag: Drag) {
 }
 
 /// A window's page says where a dropped file is taken on it (physical
-/// pixels): the File shelf's tile in the dock. A dragged file is told
-/// "copy" there and "no drop" everywhere else on the dock (KD-300). Any
-/// thread; the dock's page only, the other windows keep the web view
-/// library's answer for now.
+/// pixels): the File shelf's tile in the dock, and on the desktop the
+/// File shelf and Pinned files. A dragged file is told "copy" there and
+/// "no drop" everywhere else on that window (KD-300). Any thread; a
+/// window whose drags Kaleo does not take is not heard.
 pub fn places(window: &tauri::WebviewWindow, places: Vec<PxRect>) {
-    if window.label() != crate::dock::LABEL {
-        return;
-    }
+    let label = match window.label() {
+        crate::dock::LABEL => crate::dock::LABEL,
+        crate::widgets::LABEL => crate::widgets::LABEL,
+        _ => return,
+    };
     let places: Vec<Place> = places
         .into_iter()
         .map(|rect| Place {
@@ -179,15 +262,11 @@ pub fn places(window: &tauri::WebviewWindow, places: Vec<PxRect>) {
             bottom: rect.y.saturating_add(rect.height),
         })
         .collect();
-    let told = window.app_handle().run_on_main_thread(move || {
-        TAKEN.with(|kept| {
-            if let Some(taken) = kept.borrow().as_ref() {
-                taken.places_are(places);
-            }
-        });
-    });
+    let told = window
+        .app_handle()
+        .run_on_main_thread(move || with_taken(label, |taken| taken.places_are(places)));
     if let Err(err) = told {
-        warn!(%err, "drag hold: where the dock takes a file was not passed on");
+        warn!(%err, label, "drag hold: where the window takes a file was not passed on");
     }
 }
 
@@ -195,22 +274,14 @@ pub fn places(window: &tauri::WebviewWindow, places: Vec<PxRect>) {
 /// file is taken no longer holds, and the new one says so itself. Main
 /// thread.
 pub fn page_started() {
-    TAKEN.with(|kept| {
-        if let Some(taken) = kept.borrow().as_ref() {
-            taken.places_are(Vec::new());
-        }
-    });
+    with_taken(crate::dock::LABEL, |taken| taken.places_are(Vec::new()));
 }
 
 /// The dock's windows can have changed (its page has loaded, the dock has
 /// drawn): Kaleo's drop target goes on them again. Main thread; nothing
 /// happens before `take_drops`.
 pub fn look_again() {
-    TAKEN.with(|kept| {
-        if let Some(taken) = kept.borrow().as_ref() {
-            taken.look_again();
-        }
-    });
+    with_taken(crate::dock::LABEL, Taken::look_again);
 }
 
 /// A file is dragged over the dock's window, at this place on its page

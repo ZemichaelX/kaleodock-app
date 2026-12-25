@@ -315,7 +315,7 @@ function Test-StillHears([string]$After, [int]$Round, [long]$From) {
 # The dock's page process recycled by one of the test build's cues, and
 # the cue that ends it. True when the recycle happened; a recycle the dock
 # skipped judges nothing.
-function Invoke-Recycle([string]$Cue, [string]$Back, [string]$What) {
+function Invoke-Recycle([string]$Cue, [string]$Back, [string]$What, [string[]]$Cases) {
     $from = Get-LogLength
     Send-Bench $Cue
     try {
@@ -324,13 +324,98 @@ function Invoke-Recycle([string]$Cue, [string]$Back, [string]$What) {
     $said = @((Read-LogSince $from) -split "`n" | Where-Object { $_ -match 'memory: (recycled page process|recycle skipped|the reloaded dock page)' })
     foreach ($line in $said) { Write-Host "    log | $($line.Trim())" }
     if (-not ($said -match 'recycled page process')) {
-        Skip-Case "a rest on an icon after $What" 'the dock did not recycle its page process'
-        Skip-Case "a drop on the File shelf's tile after $What" 'the dock did not recycle its page process'
+        foreach ($case in $Cases) { Skip-Case "$case after $What" 'the dock did not recycle its page process' }
         return $false
     }
     # The dock's page loads again in a new process and draws.
     Start-Sleep -Seconds 3
     return $true
+}
+
+# The File shelf and Pinned files out on the desktop, as Settings writes
+# them. Returns the settings as they were. The dock must not be running.
+function Add-DeskWidgets {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $was = Get-Content $file -Raw
+    $settings = $was | ConvertFrom-Json
+    if (-not $settings.PSObject.Properties['widgets']) { $settings | Add-Member -NotePropertyName widgets -NotePropertyValue ([pscustomobject]@{ items = @() }) }
+    # To the right of the drag's own two windows.
+    $items = @($settings.widgets.items) +
+        [pscustomobject]@{ id = 9002; kind = 'fileShelf'; size = 'S'; x = 600; y = 40 } +
+        [pscustomobject]@{ id = 9003; kind = 'pinnedFiles'; size = 'S'; x = 600; y = 330 }
+    $settings.widgets | Add-Member -NotePropertyName items -NotePropertyValue $items -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+    return $was
+}
+
+function Get-WidgetsHwnd { [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets') }
+
+# A widget on the desktop by the name it gives a screen reader, or
+# nothing when it does not show within $TimeoutMs.
+function Find-Widget([string]$Name, [int]$TimeoutMs = 15000) {
+    $script:foundWidget = $null
+    try {
+        Wait-Until -TimeoutMs $TimeoutMs -What "the $Name" -Condition {
+            $hwnd = Get-WidgetsHwnd
+            if ($hwnd -eq [IntPtr]::Zero) { return $false }
+            $all = [Windows.Automation.AutomationElement]::FromHandle($hwnd).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+            $script:foundWidget = $all | Where-Object { $_.Current.Name -eq $Name } | Select-Object -First 1
+            $null -ne $script:foundWidget
+        } | Out-Null
+    } catch { }
+    return $script:foundWidget
+}
+
+# KD-298, the widgets' window: a file let go on the File shelf on the
+# desktop is parked, and one let go on Pinned files is pinned. Each drop
+# carries a file of its own. What the dock's log says is the proof: no
+# file's name is in it, only that one was taken.
+function Test-DeskDrops([string]$After, [int]$Round) {
+    $widgets = @(
+        @{ Name = 'File shelf widget'; What = 'the File shelf on the desktop'; Kept = 'shelf: files parked[^\n]*\bnew=1'; Says = 'parks' },
+        @{ Name = 'Pinned files widget'; What = 'Pinned files on the desktop'; Kept = 'pinned files: dropped'; Says = 'pins' }
+    )
+    $n = 0
+    foreach ($widget in $widgets) {
+        $n++
+        $case = "a drop on $($widget.What) after $After"
+        $face = Find-Widget $widget.Name
+        if ($null -eq $face) { Skip-Case $case "the desktop does not show a '$($widget.Name)'"; continue }
+        $on = Get-Centre $face
+        $folder = Join-Path $notes "desk-$Round-$n"
+        New-Item -ItemType Directory -Force -Path $folder | Out-Null
+        $file = Join-Path $folder 'carried.txt'
+        Set-Content -Path $file -Value "carried by drag-hold.ps1 to the desktop, round $Round"
+        $own = $null
+        try { $own = Start-DragWindows 'list' $file } catch { Skip-Case $case "the drag's windows did not come up: $($_.Exception.Message)"; continue }
+        try {
+            $log = Get-LogLength
+            if (-not (Start-Drag)) {
+                Skip-Case $case "the drag did not begin: $((Get-Said) -join ', ')"
+                Send-Button $false
+                continue
+            }
+            Move-To $on.X $on.Y
+            Start-Sleep -Milliseconds 300
+            Check ((Get-Answer) -eq 'Copy') "after $After, over $($widget.What) the drag is answered Copy (it is '$(Get-Answer)')"
+            if ((Get-Answer) -ne 'Copy') { Write-DropChain $on.X $on.Y "on $($widget.What)" }
+            Send-Button $false
+            if (-not (Wait-Said '^ended')) {
+                Skip-Case $case "the drag did not end when the button was let go: $((Get-Said) -join ', ')"
+            } else {
+                $kept = $false
+                try { Wait-Until -TimeoutMs 5000 -What "the dock's log saying the file was taken" -Condition { (Read-LogSince $log) -match $widget.Kept } | Out-Null; $kept = $true } catch { }
+                Check $kept "after $After, $($widget.What) $($widget.Says) a dropped file within 5 s"
+                $loads = @((Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'step="?page_started' }).Count
+                Check ($loads -eq 0) "after $After, no page started loading anything after the drop on $($widget.What)$(if ($loads) { " ($loads load(s) in the log)" })"
+            }
+            foreach ($line in @((Read-LogSince $log) -split "`n" | Where-Object { $_ -match 'shelf: files parked|pinned files: dropped' })) { Write-Host "    log | $($line.Trim())" }
+            Write-HoldLog $log
+        } finally {
+            Send-Button $false
+            if ($own -and -not $own.HasExited) { Stop-Process -Id $own.Id -Force -ErrorAction SilentlyContinue }
+        }
+    }
 }
 
 # Whether the dock is in view: hidden, its window is clipped to a strip a
@@ -793,12 +878,13 @@ try {
             Test-StillHears 'the test build has started' 1 $begun
 
             $begun = Get-LogLength
-            if (Invoke-Recycle 'KaleoBenchRecycle' 'KaleoBenchUnlock' 'the page process was recycled') {
+            $dockCases = 'a rest on an icon', "a drop on the File shelf's tile"
+            if (Invoke-Recycle 'KaleoBenchRecycle' 'KaleoBenchUnlock' 'the page process was recycled' $dockCases) {
                 Test-StillHears 'the page process was recycled' 2 $begun
             }
 
             $begun = Get-LogLength
-            if (Invoke-Recycle 'KaleoBenchHiddenIdle' 'KaleoBenchShow' 'a long hide') {
+            if (Invoke-Recycle 'KaleoBenchHiddenIdle' 'KaleoBenchShow' 'a long hide' $dockCases) {
                 Test-StillHears 'a long hide' 3 $begun
             }
 
@@ -859,6 +945,50 @@ try {
         # The hidden-dock cases drag a program's own list again.
         $windows = Start-DragWindows
     }
+
+    # KD-298, the widgets' window: it had the dock's fault, so a file let go
+    # on Pinned files or on the File shelf on the desktop went nowhere.
+    Write-Host '== A file dropped on the File shelf and on Pinned files on the desktop is kept'
+    $desk = if ($BenchDir) { Join-Path $BenchDir 'kaleo-dock-bench.exe' } else { $dock }
+    if ($windows -and -not $windows.HasExited) { Stop-Process -Id $windows.Id -Force -ErrorAction SilentlyContinue }
+    $windows = $null
+    Get-Process notepad -ErrorAction SilentlyContinue | Stop-Process -Force
+    $pinsFile = Join-Path $script:DataDir 'pins.json'
+    $pinsKept = "$pinsFile.kept-by-drag-hold"
+    if (Test-Path $shelfFile) { Move-Item $shelfFile $shelfKept -Force }
+    if (Test-Path $pinsFile) { Move-Item $pinsFile $pinsKept -Force }
+    $settingsWas = Add-DeskWidgets
+    try {
+        $env:KALEO_LOG = 'debug'
+        $begun = Get-LogLength
+        $run = if ($BenchDir) { Start-Dock $desk 'renderer-limit,recycle-now' } else { Start-Dock $desk }
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        Start-Sleep -Seconds 3
+        try { Wait-Until -TimeoutMs 20000 -What "the widgets' window" -Condition { (Get-WidgetsHwnd) -ne [IntPtr]::Zero } | Out-Null } catch { Note "the widgets' window did not come within 20 s" }
+        $took = @((Read-LogSince $begun) -split "`n" | Where-Object { $_ -match 'drop target:' -and $_ -notmatch 'a drag came over' })
+        foreach ($line in $took) { Write-Host "    log | $($line.Trim())" }
+        Test-DeskDrops 'the dock has started' 1
+        if ($BenchDir) {
+            $deskCases = 'a drop on the File shelf on the desktop', 'a drop on Pinned files on the desktop'
+            $begun = Get-LogLength
+            if (Invoke-Recycle 'KaleoBenchRecycle' 'KaleoBenchUnlock' 'the page process was recycled' $deskCases) {
+                $took = @((Read-LogSince $begun) -split "`n" | Where-Object { $_ -match 'drop target:' -and $_ -notmatch 'a drag came over' })
+                foreach ($line in $took) { Write-Host "    log | $($line.Trim())" }
+                Test-DeskDrops 'the page process was recycled' 2
+            }
+        }
+        Save-Screen 'desk-drops'
+    } finally {
+        Remove-Item Env:\KALEO_LOG -ErrorAction SilentlyContinue
+        if ($run -and -not $run.Process.HasExited) { try { Stop-Dock $desk $run.Process } catch { Fail "quit after the desktop's cases: $($_.Exception.Message)" } }
+        $run = $null
+        Set-Content -Path (Join-Path $script:DataDir 'settings.json') -Value $settingsWas -Encoding utf8NoBOM -NoNewline
+        Remove-Item $shelfFile, $pinsFile -ErrorAction SilentlyContinue
+        if (Test-Path $shelfKept) { Move-Item $shelfKept $shelfFile -Force }
+        if (Test-Path $pinsKept) { Move-Item $pinsKept $pinsFile -Force }
+    }
+    # The hidden-dock cases drag a program's own list again.
+    $windows = Start-DragWindows
 
     # KD-285, with "Hide the dock automatically" on: the dock starts again
     # for it, then goes round the four edges.

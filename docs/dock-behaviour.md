@@ -676,9 +676,12 @@ forward yet; they come after launch (KD-290).
   drag and nothing more. The dock is told of the file either way: a rest
   on an icon and a hidden dock coming out do not hang on the answer. Not
   run on Windows yet.
-- Not done yet: the widgets' window (Pinned files, the shelf on the
-  desktop) still relies on the library's target and very likely has the
-  fault the dock had.
+- The widgets' window has the same target and the same bound (KD-298):
+  a file let go on the File shelf on the desktop is parked and one let go
+  on Pinned files is pinned, and a dragged file is told "copy" over those
+  two and "no drop" on the other widgets. The target goes on as the
+  window is made and comes off before it is destroyed. Not run on Windows
+  yet.
 
 ## Tooltip
 

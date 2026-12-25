@@ -714,7 +714,23 @@ fn create(app: &AppHandle) {
     };
     let built = crate::surfaces::build(
         crate::surfaces::builder(app, LABEL, "index.html?view=widgets", "Kaleo Dock widgets")
-            .always_on_top(false),
+            .always_on_top(false)
+            .on_page_load(|window, payload| {
+                // A page that starts loading takes with it what the old
+                // one said about where a file is taken; a loaded page can
+                // have new windows under the widgets' (also after a
+                // recycle), and Kaleo's drop target goes on them.
+                let _ = window
+                    .app_handle()
+                    .run_on_main_thread(match payload.event() {
+                        tauri::webview::PageLoadEvent::Started => {
+                            crate::drag_hold::widgets_page_started
+                        }
+                        tauri::webview::PageLoadEvent::Finished => {
+                            crate::drag_hold::widgets_look_again
+                        }
+                    });
+            }),
     );
     let (window, hwnd) = match built {
         Ok(built) => built,
@@ -730,6 +746,9 @@ fn create(app: &AppHandle) {
         warn!(%err, "widgets: the window was not placed");
     }
     crate::memory::match_level(app, &window);
+    // A file dropped on Pinned files or on the File shelf: on Windows the
+    // web view library's own target never heard it (KD-298).
+    crate::drag_hold::take_widget_drops(app, &window, hwnd);
     with(|state| {
         state.hwnd = Some(hwnd);
         unwatch(state);
@@ -744,6 +763,8 @@ fn close(app: &AppHandle) {
         unwatch(state);
         state.dragging = false;
     });
+    // Kaleo's drop targets come off while the window is still there.
+    crate::drag_hold::let_go_widgets();
     if let Some(window) = app.get_webview_window(LABEL)
         && let Err(err) = window.destroy()
     {
@@ -768,6 +789,8 @@ pub fn drawn() {
             warn!(%err, "widgets: the window did not settle at the bottom");
         }
         info!("widgets: shown");
+        // A page that has drawn has its windows.
+        crate::drag_hold::widgets_look_again();
         watch_cover();
     }
 }
