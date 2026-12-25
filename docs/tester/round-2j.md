@@ -434,3 +434,7 @@ From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #38
 **Still there:** Kaleo's Alt+Tab in Dark over a light window can't be read (KD-344) and its boxes are empty (KD-345). #390 isn't in the second wave either. It is off until the user turns it on.
 
 **Never in a picture:** Settings in Dark, and the license window in Dark at 125% and at larger text sizes. A gap, not a pass.
+
+**Decided by the orchestrator (25 December, 20:42).** Lane 5 mends KD-371 in a pull request of its own, not in the running second wave. Settings and the license window get the check the popups have. Where the blur is black both go solid, and one black blur found anywhere settles it for all and is remembered. Where it is real, nothing changes in the look. The missing pictures come with it: Settings in Dark, the license window in Dark at 125% and at text sizes 150% and 200%.
+
+To check when it comes: a look at Settings or the license window must not drop the one at an open menu, or KD-368 is back. #401 (KD-370) lands with the next wave. #390 waits for run 51820434339 and for "switcher" in IN_WINDOW.
