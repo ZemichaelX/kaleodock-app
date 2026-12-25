@@ -2,10 +2,11 @@
 
 use super::*;
 
-const POPUPS: [&str; 7] = [
+const POPUPS: [&str; 8] = [
     "menu",
     "panel",
     "previews",
+    "switcher",
     "tooltip",
     "dragged icon",
     "settings",

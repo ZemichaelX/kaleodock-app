@@ -463,15 +463,23 @@ impl From<kaleo_core::island::Input> for IslandInput {
     }
 }
 
-/// Windows' transparency effects were switched: `true` when they are off
-/// and every surface is drawn solid (surface/cover), `false` back to glass.
-/// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
-/// changes at once.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct SolidChanged(pub bool);
+/// What is drawn solid (surface/cover) in place of glass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Solid {
+    /// Every surface: Windows' transparency effects are off, for one.
+    pub everywhere: bool,
+    /// Settings and the license window, which have Windows' blur behind
+    /// them: also where that blur stays black, which would draw them grey.
+    pub windows: bool,
+}
 
-/// Tells every page that the surfaces turn solid or back to glass.
-pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
+/// What is solid has changed. Each page sets it on its root
+/// (`data-surface="solid"`), so whatever is on screen changes at once.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct SolidChanged(pub Solid);
+
+/// Tells every page what is solid from now on.
+pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: Solid) {
     if let Err(err) = SolidChanged(solid).emit(app) {
         tracing::warn!(%err, "could not tell the pages about transparency effects");
     }
@@ -496,18 +504,21 @@ fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: boo
     }
 }
 
-/// Windows' transparency effects are off: every surface is drawn solid.
-/// A page asks once, as it starts, then follows `SolidChanged`.
+/// What is drawn solid. A page asks once, as it starts, then follows
+/// `SolidChanged`.
 #[tauri::command]
 #[specta::specta]
-fn get_solid() -> bool {
+fn get_solid() -> Solid {
     #[cfg(windows)]
     {
-        crate::solid::is_solid()
+        crate::solid::now()
     }
     #[cfg(not(windows))]
     {
-        false
+        Solid {
+            everywhere: false,
+            windows: false,
+        }
     }
 }
 
@@ -1671,6 +1682,21 @@ pub struct SwitcherItem {
     pub app: String,
     /// Its app's icon, as a data URL; `None` while it loads.
     pub icon: Option<String>,
+    /// Windows draws the window's live picture in the box left for it.
+    /// Otherwise (it is minimised) the box holds the icon, large.
+    pub picture: bool,
+}
+
+/// The box the switcher's UI left for the picture of window `id`, in DIP
+/// from the card's top left corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SwitcherBox {
+    pub id: String,
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
 }
 
 /// What Kaleo's Alt+Tab switcher shows. `seq` changes with everything
@@ -1678,6 +1704,8 @@ pub struct SwitcherItem {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct SwitcherView {
+    /// How many rows of windows the screen has room for.
+    pub rows: u32,
     pub seq: u32,
     /// The windows the filter lets through, most recent first.
     pub windows: Vec<SwitcherItem>,
@@ -1694,14 +1722,15 @@ pub struct SwitcherView {
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct SwitcherChanged(pub Option<SwitcherView>);
 
-/// The switcher's UI laid `seq` out at `width` x `height` (DIP).
+/// The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+/// boxes for the windows' pictures.
 #[tauri::command]
 #[specta::specta]
-fn switcher_drawn(seq: u32, width: f64, height: f64) {
+fn switcher_drawn(seq: u32, width: f64, height: f64, boxes: Vec<SwitcherBox>) {
     #[cfg(windows)]
-    crate::switcher::drawn(seq, width, height);
+    crate::switcher::drawn(seq, width, height, boxes);
     #[cfg(not(windows))]
-    let _ = (seq, width, height);
+    let _ = (seq, width, height, boxes);
 }
 
 /// The switcher on screen now, for a UI that (re)loads.
@@ -3516,6 +3545,9 @@ pub enum LinkAnswer {
     NotLoaded,
     /// Its server wasn't reached, so nobody can say whether the link is good.
     NotReached,
+    /// Its server answered that it can't right now: nothing said against the
+    /// link.
+    Busy,
     /// The calendar read fine, but its link couldn't be kept.
     NotSaved,
     /// The user removed the calendar, or pasted another link, while this one

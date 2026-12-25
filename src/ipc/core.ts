@@ -2,6 +2,7 @@
 // so tests can pass a fake one.
 import { lazy } from "react";
 import { commands, events } from "./bindings";
+import type { Solid } from "./bindings";
 import { restingSlotPx } from "../dock/usePreviewTrigger";
 import type { LicenseCore } from "../license/LicenseWindow";
 import type { SettingsCore } from "../settings/core";
@@ -62,6 +63,7 @@ import type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -130,6 +132,7 @@ export type {
   DockAppInfo,
   DockPlacement,
   FlyoutView,
+  SwitcherBox,
   SwitcherView,
   GlassLook,
   HiddenWidget,
@@ -412,8 +415,8 @@ export interface FlyoutCore {
 export interface SwitcherCore {
   getSwitcher: () => Promise<SwitcherView | null>;
   onSwitcher: (listener: (view: SwitcherView | null) => void) => Promise<() => void>;
-  /** Switcher `seq` is laid out at this size (CSS px): the core sizes, places and shows it. */
-  switcherDrawn: (seq: number, width: number, height: number) => Promise<void>;
+  /** Switcher `seq` is laid out at this size (CSS px), with these boxes for the windows' pictures: the core sizes, places and shows it. */
+  switcherDrawn: (seq: number, width: number, height: number, boxes: SwitcherBox[]) => Promise<void>;
 }
 
 /** What the window previews ask of the core. */
@@ -502,14 +505,17 @@ export const tauriCore: DockCore = {
     }),
 };
 
-/** Windows' transparency effects, for every page. */
-export const tauriSolid: SolidSource = {
-  getSolid: () => commands.getSolid(),
+/**
+ * What is drawn solid, for every page: for Settings and the license window
+ * (`windows`) also where Windows' blur stays black.
+ */
+export const tauriSolid = (page: keyof Solid): SolidSource => ({
+  getSolid: async () => (await commands.getSolid())[page],
   onSolid: (listener) =>
     events.solidChanged.listen((event) => {
-      listener(event.payload);
+      listener(event.payload[page]);
     }),
-};
+});
 
 /** The PC's clock and its time zone, for every page. */
 export const tauriZone: ZoneSource = {
@@ -601,7 +607,7 @@ export const tauriSwitcherCore: SwitcherCore = {
     events.switcherChanged.listen((event) => {
       listener(event.payload);
     }),
-  switcherDrawn: (seq, width, height) => commands.switcherDrawn(seq, width, height),
+  switcherDrawn: (seq, width, height, boxes) => commands.switcherDrawn(seq, width, height, boxes),
 };
 
 export const tauriTray: TrayCore = {

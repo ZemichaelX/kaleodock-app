@@ -122,6 +122,15 @@ pub fn is_solid() -> bool {
     SOLID.load(Ordering::SeqCst)
 }
 
+/// What the pages draw solid now.
+pub fn now() -> crate::ipc::Solid {
+    let everywhere = is_solid();
+    crate::ipc::Solid {
+        everywhere,
+        windows: everywhere || crate::popup_blur::stays_black(),
+    }
+}
+
 /// Windows changed a setting or its energy saver, or the user picked another
 /// glass: if the
 /// surfaces turn solid or back, every page and the popups' window follow.
@@ -133,7 +142,7 @@ pub fn settings_changed(app: &AppHandle) {
         return;
     }
     info!(solid, "transparency effects changed: {}", describe(why));
-    crate::ipc::solid_changed(app, solid);
+    crate::ipc::solid_changed(app, now());
     crate::popups::effects_changed();
     if solid {
         // What is open turns solid in place and takes the dock's tone, as
@@ -147,6 +156,7 @@ pub fn settings_changed(app: &AppHandle) {
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
+        crate::switcher::retone(look);
     }
 }
 

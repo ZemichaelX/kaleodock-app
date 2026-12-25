@@ -173,7 +173,7 @@ function render() {
 // never shows the wrong look first. If the core can't say, the page starts as
 // Clear glass and as the Desktop, and still follows changes.
 void Promise.allSettled([
-  followSolid(tauriSolid),
+  followSolid(tauriSolid(license || settings ? "windows" : "everywhere")),
   followGlass(tauriGlass, { over }),
   followScene(tauriScenes),
 ]).then(render);

@@ -85,10 +85,10 @@ export const commands = {
 	/**  The previews on screen now, for a previews UI that (re)loads. */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
-	 *  Windows' transparency effects are off: every surface is drawn solid.
-	 *  A page asks once, as it starts, then follows `SolidChanged`.
+	 *  What is drawn solid. A page asks once, as it starts, then follows
+	 *  `SolidChanged`.
 	 */
-	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("get_solid", undefined, options),
+	getSolid: (options?: InvokeOptions) => __TAURI_INVOKE<Solid>("get_solid", undefined, options),
 	/**
 	 *  Whether the page's clock is in the zone the PC is in. `seen` is what the
 	 *  page has: moments in minutes since 1970, each with how many minutes
@@ -181,8 +181,11 @@ export const commands = {
 	searchIcons: (keys: string[], options?: InvokeOptions) => __TAURI_INVOKE<void>("search_icons", { keys }, options),
 	/**  Enter or a click in Start search: search closes and this happens. */
 	searchChoose: (choice: SearchChoice, options?: InvokeOptions) => __TAURI_INVOKE<void>("search_choose", { choice }, options),
-	/**  The switcher's UI laid `seq` out at `width` x `height` (DIP). */
-	switcherDrawn: (seq: number, width: number | null, height: number | null, options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height }, options),
+	/**
+	 *  The switcher's UI laid `seq` out at `width` x `height` (DIP), with these
+	 *  boxes for the windows' pictures.
+	 */
+	switcherDrawn: (seq: number, width: number | null, height: number | null, boxes: SwitcherBox[], options?: InvokeOptions) => __TAURI_INVOKE<void>("switcher_drawn", { seq, width, height, boxes }, options),
 	/**
 	 *  A click on a tile (or Enter on it): Wi-Fi, sound and battery open the
 	 *  Control Center above the tile (`anchor`, in the dock window), the clock
@@ -3760,6 +3763,11 @@ export type LinkAnswer = "connected" |
 "notLoaded" | 
 /**  Its server wasn't reached, so nobody can say whether the link is good. */
 "notReached" | 
+/**
+ *  Its server answered that it can't right now: nothing said against the
+ *  link.
+ */
+"busy" | 
 /**  The calendar read fine, but its link couldn't be kept. */
 "notSaved" | 
 /**
@@ -5854,13 +5862,22 @@ export type SleepView_Serialize = {
 	keptOn: string | null,
 };
 
+/**  What is drawn solid (surface/cover) in place of glass. */
+export type Solid = {
+	/**  Every surface: Windows' transparency effects are off, for one. */
+	everywhere: boolean,
+	/**
+	 *  Settings and the license window, which have Windows' blur behind
+	 *  them: also where that blur stays black, which would draw them grey.
+	 */
+	windows: boolean,
+};
+
 /**
- *  Windows' transparency effects were switched: `true` when they are off
- *  and every surface is drawn solid (surface/cover), `false` back to glass.
- *  Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
- *  changes at once.
+ *  What is solid has changed. Each page sets it on its root
+ *  (`data-surface="solid"`), so whatever is on screen changes at once.
  */
-export type SolidChanged = boolean;
+export type SolidChanged = Solid;
 
 /**  A playback device plugged in now. */
 export type SoundOutputView = {
@@ -5911,6 +5928,18 @@ export type StretchView = {
 	to: number | null,
 };
 
+/**
+ *  The box the switcher's UI left for the picture of window `id`, in DIP
+ *  from the card's top left corner.
+ */
+export type SwitcherBox = {
+	id: string,
+	x: number | null,
+	y: number | null,
+	width: number | null,
+	height: number | null,
+};
+
 /**  The switcher changed, or went (`None`). */
 export type SwitcherChanged = SwitcherChanged_Serialize | SwitcherChanged_Deserialize;
 
@@ -5932,6 +5961,11 @@ export type SwitcherItem_Deserialize = {
 	app: string,
 	/**  Its app's icon, as a data URL; `None` while it loads. */
 	icon?: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 */
+	picture: boolean,
 };
 
 /**  A window in Kaleo's Alt+Tab switcher. */
@@ -5943,6 +5977,11 @@ export type SwitcherItem_Serialize = {
 	app: string,
 	/**  Its app's icon, as a data URL; `None` while it loads. */
 	icon: string | null,
+	/**
+	 *  Windows draws the window's live picture in the box left for it.
+	 *  Otherwise (it is minimised) the box holds the icon, large.
+	 */
+	picture: boolean,
 };
 
 /**
@@ -5956,6 +5995,8 @@ export type SwitcherView = SwitcherView_Serialize | SwitcherView_Deserialize;
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Deserialize = {
+	/**  How many rows of windows the screen has room for. */
+	rows: number,
 	seq: number,
 	/**  The windows the filter lets through, most recent first. */
 	windows: SwitcherItem_Deserialize[],
@@ -5973,6 +6014,8 @@ export type SwitcherView_Deserialize = {
  *  shown; the UI answers `switcher_drawn` with its size once laid out.
  */
 export type SwitcherView_Serialize = {
+	/**  How many rows of windows the screen has room for. */
+	rows: number,
 	seq: number,
 	/**  The windows the filter lets through, most recent first. */
 	windows: SwitcherItem_Serialize[],

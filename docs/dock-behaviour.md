@@ -437,6 +437,17 @@ Notes, row by row:
   release after the switcher is masked like the Windows key's, so no
   menu bar opens. Given back with the other shortcuts. Scenarios
   `alt-tab-off` and `alt-tab-on`.
+- In each box of the switcher Windows draws the window's live picture, whole
+  and never enlarged, as in the dock's previews. A minimised window has no
+  picture: its box holds the app's icon at 40 px. The pictures are asked for
+  right after the switcher shows, and only for the cards in sight, so many
+  windows don't cost it the 250 ms above. The switcher reads what is
+  behind it once, before it shows, and takes the tone and guard its titles
+  and help line need there, as the menu and the previews do. The CI `design`
+  job opens it over a white and a black window, and looks inside the boxes.
+- With more windows than fit the screen, the switcher shows as many whole
+  rows as there is room for, those round the chosen window, and the help
+  line says which ("5 to 16 of 17").
 
 ## App menu (right-click)
 

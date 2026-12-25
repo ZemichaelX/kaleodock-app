@@ -138,6 +138,8 @@ $userProfile = [KaleoCi.Quiet]::Get()
 $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
+# Before the first toast is looked at, with no dock running.
+Start-UiAutomation
 $settings = Read-Settings
 $settings.widgets.items = @([pscustomobject]@{ id = 1; kind = 'stickyNote'; size = 'M'; x = 24; y = 24 })
 Set-Content -Path $SettingsFile -Value ($settings | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM

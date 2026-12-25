@@ -110,11 +110,6 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
     Some(hwnd)
 }
 
-/// The popups' window, once made.
-pub fn window() -> Option<HWND> {
-    HOST.get().map(|host| host.hwnd)
-}
-
 /// Gives the window, and the page in it, the keyboard, for the menu or the
 /// panel that is on screen now. It never holds the UI thread: the page is
 /// asked first and gets the keyboard once it answers, a millisecond or two

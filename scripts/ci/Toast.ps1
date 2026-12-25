@@ -2,6 +2,20 @@
 # its buttons, as UI Automation has it.
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+# The first use of UI Automation in a script starts it, whatever window it is
+# asked about. Both slow looks at a toast so far were such a first use: about
+# 10 s in run 51793807572 and 5.4 s in run 51821602055, and later toasts of
+# the same jobs were read in time. Whether the start is what took so long
+# isn't proven, so it is spent and timed here, on the desktop, which is no
+# window of Kaleo's. Fast here and slow at the first toast all the same, then
+# it is the toast. A toast's limits are as they were.
+function Start-UiAutomation {
+    $took = [Diagnostics.Stopwatch]::StartNew()
+    $desktop = [Windows.Automation.AutomationElement]::FromHandle([KaleoCi.Native]::FindWindowW('Progman', [NullString]::Value))
+    $from = $took.ElapsedMilliseconds
+    $all = $desktop.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    Write-Host "UI Automation, its first use here, on the desktop: $($took.ElapsedMilliseconds) ms ($from ms to get the window, $($all.Count) parts)"
+}
 function Get-Toast {
     $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
     if ($toast -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($toast)) { $toast } else { [IntPtr]::Zero }
@@ -12,11 +26,13 @@ function Get-ToastNames {
     $toast = Get-Toast
     if ($toast -eq [IntPtr]::Zero) { return @() }
     $took = [Diagnostics.Stopwatch]::StartNew()
-    $all = [Windows.Automation.AutomationElement]::FromHandle($toast).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+    $window = [Windows.Automation.AutomationElement]::FromHandle($toast)
+    $from = $took.ElapsedMilliseconds
+    $all = $window.FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
     $found = $took.ElapsedMilliseconds
     $named = @($all | Where-Object { $_.Current.Name })
     if ($took.ElapsedMilliseconds -gt 1000) {
-        Write-Host "  a look at the toast took $($took.ElapsedMilliseconds) ms ($found ms to find $($all.Count) parts): $(@($named | ForEach-Object { $_.Current.Name }) -join ' | '); on screen after it: $((Get-Toast) -ne [IntPtr]::Zero)"
+        Write-Host "  a look at the toast took $($took.ElapsedMilliseconds) ms ($from ms to get the window, $found ms to find $($all.Count) parts): $(@($named | ForEach-Object { $_.Current.Name }) -join ' | '); on screen after it: $((Get-Toast) -ne [IntPtr]::Zero)"
     }
     return $named
 }
