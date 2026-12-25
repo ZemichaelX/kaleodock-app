@@ -536,3 +536,4 @@ Not looked at: 1194x834 after launch and CI's five sizes for contrast, the previ
 - **KD-337 and #391's lost ask:** neither came up in this run (0 lines each in the logs), so nothing new. Line 33 stays.
 - **The Windows taskbar tile 160232837738:** 10 passed, 1 not judged (Esc with a taskbar menu open).
 - **Glitch watcher, popup corners 160232837590:** green.
+- **KD-374's mend, [#404](https://github.com/ZemichaelX/kaleodock-app/pull/404) at 82eedbcc, read:** the script looks again for up to 10 s, says how long it took, and with no tile it is still red, with a picture and the names it saw. Check scripts only. Not run on Windows.
