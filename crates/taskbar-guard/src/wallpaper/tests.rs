@@ -1000,6 +1000,34 @@ fn a_picture_on_one_of_several_leaves_the_missing_screen_its_own() {
     }
 }
 
+/// KD-180: the screen came back while Kaleo was closed, and a picture on the
+/// other one was taken for a choice for both. Whether the start is with a
+/// Scene or not, and whether Kaleo saw the screen go or not.
+#[test]
+fn one_picked_while_kaleo_was_closed_leaves_the_other_screen_its_own() {
+    for with_scene in [true, false] {
+        for seen in [true, false] {
+            for (bench, way) in Bench::each_way() {
+                bench.scene("focus");
+                bench.unplug("2");
+                if seen {
+                    bench.keeper().screens_changed().unwrap();
+                }
+                bench.keeper().put_back().unwrap();
+                bench.plug("2");
+                bench.windows("1", "mine");
+                if with_scene {
+                    bench.scene("game");
+                }
+                bench.keeper().put_back().unwrap();
+                let told = format!("{way}, a Scene on {with_scene}, seen {seen}");
+                assert_eq!(bench.up(), ["mine", "b"], "{told}");
+                assert!(!bench.keeper().owes(), "{told}");
+            }
+        }
+    }
+}
+
 /// KD-141: the screen came back with the first Scene's picture, which was
 /// taken for the user's, and the slideshow was gone on every screen.
 #[test]
@@ -1076,6 +1104,11 @@ struct May {
     ended: BTreeSet<String>,
     /// What it might have when Kaleo last looked.
     looked: BTreeSet<String>,
+    /// What it had when the user picked a picture for all the others, with
+    /// Kaleo closed: its own still, if one of the missing screens is back
+    /// when Kaleo looks. That one may have been back by then, and the
+    /// picture be for one of two.
+    doubt: BTreeSet<String>,
     /// The user picked it since.
     picked: bool,
     /// The same is on other screens, too: when this one comes back with it,
@@ -1092,6 +1125,7 @@ impl May {
         self.these = BTreeSet::from([file]);
         (self.picked, self.shared) = (true, false);
         self.ended.clear();
+        self.doubt.clear();
     }
 }
 
@@ -1153,8 +1187,22 @@ impl Evening {
         }
     }
 
+    /// Kaleo has looked: a choice that it saw with nobody back was for all.
+    fn has_no_doubt(&mut self) {
+        let now = self.bench.now();
+        let is_back = |(id, one): (&String, &May)| !one.doubt.is_empty() && now.has(id);
+        let some_back = self.may.iter().any(is_back);
+        for one in self.may.values_mut() {
+            let doubt = std::mem::take(&mut one.doubt);
+            if some_back {
+                one.these.extend(doubt);
+            }
+        }
+    }
+
     /// Kaleo has looked at Windows, and written it down if it has a journal.
     fn has_looked(&mut self) {
+        self.has_no_doubt();
         self.unseen = false;
         self.has_turned();
         for one in self.may.values_mut() {
@@ -1192,6 +1240,11 @@ impl Evening {
                 one.these.extend(one.ended.clone());
             }
             if whole {
+                if !picture {
+                    one.doubt.clear();
+                } else if !runs && one.doubt.is_empty() {
+                    one.doubt = one.these.union(&one.ended).cloned().collect();
+                }
                 // Of two that Kaleo sees at once it can't tell the newer.
                 if !self.unseen && !went {
                     one.ended = std::mem::take(&mut one.these);
@@ -1487,6 +1540,7 @@ fn evening(missing: Missing, names: bool, seed: u64) {
     }
     night.bench.fake.left.set(u32::MAX);
     night.put_back();
+    night.has_no_doubt();
     night.has_turned();
     for id in ["1", "2", "3"] {
         if !night.bench.now().has(id) {
