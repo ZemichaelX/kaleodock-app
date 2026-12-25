@@ -697,3 +697,27 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 - **KD-383, S4, Site Builder.** The site's contrast check knows five sizes. With another one it finds nothing to measure, says "0 failing" and passes; seen here with three runs. No tablet size is in the site's CI. Wanted: a run that judges nothing is red and says why, and the Scenes at 1024x768 and 820x1180. In a pull request of its own after #52.
 
 **KD-383: PASSED** ([#53](https://github.com/ZemichaelX/kaleodock-site/pull/53), 8c55b5c5, a draft on #52). Tried here: an unknown size, also beside a known one, options that match no job, and a merge that is empty or measured nothing all end red. A good merge stays green. The Scenes at 1024x768 and 820x1180 are in the CI's plan. Its first CI run hasn't happened yet.
+
+## THE THIRD WAVE'S DESIGN SHOTS (job 160265803949, be772329), 25 DECEMBER, 23:55
+
+466 pictures: 36 new and 141 changed since the second wave, all opened. The other 289 are the same as those opened then. 12 checks failed, 3 judged nothing.
+
+**KD-358, STILL FAILING at 125 and 150%, lane 3.** With 19 windows Windows' own switcher comes instead of Kaleo's. Limit: 250 ms.
+
+| Scale | Page told | Laid out | On screen | |
+|---|---|---|---|---|
+| 100% | 103 ms | 136 ms | 210 ms | Kaleo's, all cases good |
+| 125% | 158 ms | 183 ms | 304 ms | Windows' |
+| 150% | 156 ms | 179 ms | 394 ms | Windows' |
+
+- The pictures aren't the reason any more, they add 2 to 4 ms. Two steps cost most: the look at the screen for Light or Dark (99 to 153 ms), and placing, rounding and the shadow (74 to 215 ms). How much of that is the test machine's slow graphics isn't proven.
+- With 2 to 4 windows it takes 173 to 202 ms, so every case has little air on this machine.
+- Nobody is left without Alt+Tab: Windows' own takes the keys.
+
+**Passed on the test machine:** KD-344 (Alt+Tab reads over white and black), KD-345 (pictures of the windows), KD-371 (Settings and the license window are off-white, not grey, where the blur is black), KD-372 (Settings turns solid with transparency off and with Energy saver, and back). Lines 15, 28, 60 and 61 stay for a real PC.
+
+**KD-384, S4, lane 5: two checks asked for the wrong thing.** The menu after a black blur was held against Settings' colour. And the dock's first picture was judged while Windows' taskbar still lay under it. Both bars at once at the start is meant so: the taskbar goes only when the dock is drawn, 21 to 37 ms later in four starts of the second wave. Mend: [#413](https://github.com/ZemichaelX/kaleodock-app/pull/413) (f5dbdfa9), read, right. Not in tonight's full run, so the menu line will be red there once more.
+
+**Red as expected, mends not in this wave:** the previews of the second start (KD-376), the dragged icon's label (KD-377). The three unjudged band cases are the known log line (#407).
+
+**Looks broken, and does a real PC do this too?** Text behind menus, panels and Alt+Tab shows sharp and runs through ours, worst in Alt+Tab over a terminal. The test switches the blur off for these pictures. With real blur it should be soft: KD-378, lines 15, 28 and 77.
