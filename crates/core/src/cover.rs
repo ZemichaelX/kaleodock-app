@@ -83,6 +83,47 @@ pub fn shell_word_counts(shell: bool, screens: u32, another_filled: bool) -> boo
     shell && (screens <= 1 || !another_filled)
 }
 
+/// A window that fills a whole screen, as the rule for Windows' word
+/// "busy" sees it ([`shell_says_fullscreen`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Filler {
+    /// Clear, and clicks go through it (`WS_EX_TRANSPARENT`): an overlay,
+    /// as a recorder, NVIDIA or Discord keeps over the whole screen for as
+    /// long as it runs.
+    pub overlay: bool,
+    /// Maximised as an ordinary window is ([`ordinary_maximised`]): no
+    /// full-screen app.
+    pub ordinary_maximised: bool,
+}
+
+/// Whether Windows' word `state` says an app has the screen, given the
+/// windows that fill a screen now.
+///
+/// A Direct3D full screen and a presentation always count. "Busy" is what
+/// Windows also says of a clear, click-through window over the whole
+/// screen, which is no app at all: with such an overlay running the Island
+/// went, the Scenes' keys were let go and a hidden dock did not come back,
+/// on and off every few seconds, with nothing on the screen but the
+/// desktop (KD-333). So busy alone does not count while an overlay fills a
+/// screen and nothing else does. With anything else filling one (a game
+/// under the overlay, a full-screen app behind a small window of its own,
+/// KD-274), Windows may be speaking of that, and busy counts as before.
+#[must_use]
+pub fn shell_says_fullscreen(state: ShellState, fillers: impl IntoIterator<Item = Filler>) -> bool {
+    if state != ShellState::Busy {
+        return state.fullscreen();
+    }
+    let (mut overlay, mut other) = (false, false);
+    for filler in fillers {
+        if filler.overlay {
+            overlay = true;
+        } else if !filler.ordinary_maximised {
+            other = true;
+        }
+    }
+    !overlay || other
+}
+
 /// Whether an app has the whole of `monitor`: the top window that reaches
 /// it fills all of it. A topmost one that doesn't fill it, or that is
 /// clear, is passed over: what is under it decides. Windows on other
@@ -496,6 +537,69 @@ mod tests {
             topmost: false,
             ordinary_maximised: false,
             clear: false,
+        }
+    }
+
+    const OVERLAY: Filler = Filler {
+        overlay: true,
+        ordinary_maximised: false,
+    };
+    const GAME: Filler = Filler {
+        overlay: false,
+        ordinary_maximised: false,
+    };
+    const MAXIMISED: Filler = Filler {
+        overlay: false,
+        ordinary_maximised: true,
+    };
+
+    #[test]
+    fn busy_alone_does_not_count_while_only_an_overlay_fills_the_screen() {
+        // KD-333: a recorder's or NVIDIA's clear, click-through window over
+        // the whole screen, and nothing else but the desktop.
+        assert!(!shell_says_fullscreen(ShellState::Busy, [OVERLAY]));
+        // An ordinary maximised window under it is no full-screen app.
+        assert!(!shell_says_fullscreen(
+            ShellState::Busy,
+            [OVERLAY, MAXIMISED]
+        ));
+        // Two overlays are still only overlays.
+        assert!(!shell_says_fullscreen(ShellState::Busy, [OVERLAY, OVERLAY]));
+    }
+
+    #[test]
+    fn busy_counts_as_before_without_an_overlay_or_with_something_else_filling_the_screen() {
+        // No window fills the screen that the look can name: Windows' word
+        // is the only one there is (KD-274).
+        assert!(shell_says_fullscreen(
+            ShellState::Busy,
+            Vec::<Filler>::new()
+        ));
+        assert!(shell_says_fullscreen(ShellState::Busy, [MAXIMISED]));
+        // A game, with or without the overlay over it.
+        assert!(shell_says_fullscreen(ShellState::Busy, [GAME]));
+        assert!(shell_says_fullscreen(ShellState::Busy, [OVERLAY, GAME]));
+    }
+
+    #[test]
+    fn a_direct3d_full_screen_and_a_presentation_count_whatever_fills_the_screen() {
+        for state in [ShellState::Direct3d, ShellState::Presentation] {
+            assert!(shell_says_fullscreen(state, [OVERLAY]), "{state:?}");
+            assert!(
+                shell_says_fullscreen(state, Vec::<Filler>::new()),
+                "{state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_other_answer_of_windows_says_no_full_screen_whatever_fills_the_screen() {
+        for state in ShellState::ALL {
+            if state.fullscreen() {
+                continue;
+            }
+            assert!(!shell_says_fullscreen(state, [GAME]), "{state:?}");
+            assert!(!shell_says_fullscreen(state, [OVERLAY]), "{state:?}");
         }
     }
 
