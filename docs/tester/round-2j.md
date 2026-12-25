@@ -650,3 +650,7 @@ Old code against new in a browser: four edges, S, M and L, 100 to 200 %, 17 and 
 | M or L, 200 % | 0 | 0 |
 
 Picture (left dock, 150 %: M before, M now, S now, L now, and M at 200 % now): `docs/tester/2j/kd-336-side.png`.
+
+## KD-357, THE CAUSE, FIRST STEP ([#411](https://github.com/ZemichaelX/kaleodock-app/pull/411), 677c01ba)
+
+Lane 4 searched the 33 jobs of the second wave: one first look at the wallpaper took 1.1 s, and all of it was reading the picture, not asking Windows (11 ms). That doesn't prove the long look of job 160133229281 was the same. #411 changes nothing the user sees: the log line names each step with its time, without a path or a file name. Read here, and it compiles for Windows on top of tonight's landing. KD-357 stays open until such a line names the slow step.
