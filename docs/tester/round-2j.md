@@ -779,7 +779,8 @@ Left alone for 330 minutes, with the page process restarted eight times. No cras
 - KD-337: its case did not come up again. KD-375: Windows was quick, so the long wait did not run; nothing got worse.
 - A real lock and unlock (the runner can't), a second screen, a window with higher rights than the dock, a tray icon that changes, Esc with a taskbar menu open: as before, on the real PC list.
 - Blur: this machine draws none, 179 surfaces, lines 15, 28 and 77.
-- A message of the runner's own Windows (a paging file) covers part of the widgets, license and Settings pictures. Not Kaleo's. The covered cards were whole in the third wave.
+- A message of the runner's own Windows (a paging file) covers part of the widgets, license and Settings pictures. Not Kaleo's. The covered cards were whole in the third wave. It lies over text-live-100-license, text-live-100-settings and text-live-200-settings, so those three were not fully seen here.
+- Lane 5 read the same job by itself, with the same results, and came to the same two causes for KD-386.
 
 ### Memory so far
 
