@@ -17,6 +17,7 @@
 //! drop (`app.rs` hands every drop to the shelf as before).
 
 use std::cell::RefCell;
+use std::mem::ManuallyDrop;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -91,7 +92,15 @@ pub fn dragged(app: &AppHandle, drag: &tauri::DragDropEvent) {
 thread_local! {
     /// The windows that take a file drag for Kaleo, by the label of the
     /// surface they belong to: the dock's and the widgets'. Main thread.
-    static TAKEN: RefCell<Vec<(&'static str, Taken)>> = const { RefCell::new(Vec::new()) };
+    ///
+    /// What is still in it when the program ends is left alone. Letting it
+    /// go takes the targets off the windows, and as the thread's own
+    /// variables are cleared Windows has already put its drag-and-drop
+    /// away: every Quit ended in an access violation inside
+    /// `RevokeDragDrop` (KD-322, run 51752052594). The end of the program
+    /// ends the registrations with it.
+    static TAKEN: ManuallyDrop<RefCell<Vec<(&'static str, Taken)>>> =
+        const { ManuallyDrop::new(RefCell::new(Vec::new())) };
 }
 
 /// Does `work` with the surface `label`'s windows, if they take drags.
