@@ -686,3 +686,5 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 ## LANDED, 25 DECEMBER, 23:22
 
 `next` is 37b40b97, tree 321825cc, the same files as tried here. The full run is [51842860755](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51842860755). At 23:22 it hadn't started: it stands in one queue with the old memory run 51793807572, whose last job ends about 23:56. #395's newer commit 52fec23c (KD-382) isn't in it yet. The Lead knows that it can still go on without losing time.
+
+**23:24:** #395's 52fec23c is on `next` too. `next` is 33dcbd6a, tree d7f9e4f7, the files tried here. The full run is now [51843048295](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51843048295), it starts about 23:56. The runs before it are cancelled. Its two recycle runs can judge KD-382.
