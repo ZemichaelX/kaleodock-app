@@ -48,6 +48,7 @@ const POPUPS: Record<string, readonly [kind: string, root: string, more?: "and m
   "search/Search": ["panel", "cc cc-search"],
   "settings/SettingsWindow": ["settings", "kd-set"],
   "shelf/shelf": ["panel", "shelf-flyout", "and more"],
+  "switcher/Switcher": ["switcher", "switcher"],
   "tray/HiddenIcons": ["panel", "cc cc-hidden"],
 };
 
