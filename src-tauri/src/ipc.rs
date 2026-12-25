@@ -5493,6 +5493,9 @@ pub struct ShelfContents {
     /// The shelf's file could be neither read nor set aside: what is
     /// parked now is not kept after a restart, and the shelf says so.
     pub not_kept: bool,
+    /// "The 3 oldest files came off the shelf to make room.", when the
+    /// last parking went past the 100 the shelf holds; empty otherwise.
+    pub made_room: String,
 }
 
 #[cfg(windows)]
@@ -5527,6 +5530,7 @@ impl ShelfContents {
             total: view.total,
             summary: view.summary,
             not_kept: view.not_kept,
+            made_room: view.made_room,
         }
     }
 }

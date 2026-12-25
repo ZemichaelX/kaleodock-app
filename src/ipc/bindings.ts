@@ -5530,6 +5530,11 @@ export type ShelfContents_Deserialize = {
 	 *  parked now is not kept after a restart, and the shelf says so.
 	 */
 	notKept: boolean,
+	/**
+	 *  "The 3 oldest files came off the shelf to make room.", when the
+	 *  last parking went past the 100 the shelf holds; empty otherwise.
+	 */
+	madeRoom: string,
 };
 
 /**
@@ -5550,6 +5555,11 @@ export type ShelfContents_Serialize = {
 	 *  parked now is not kept after a restart, and the shelf says so.
 	 */
 	notKept: boolean,
+	/**
+	 *  "The 3 oldest files came off the shelf to make room.", when the
+	 *  last parking went past the 100 the shelf holds; empty otherwise.
+	 */
+	madeRoom: string,
 };
 
 /**
