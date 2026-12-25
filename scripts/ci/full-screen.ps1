@@ -222,17 +222,26 @@ function Send-Cue([string]$Name) {
 }
 
 # A dock tile: its centre, and the point at the screen's edge under it.
+# A dock that has just changed edges, or comes in from hiding, slides: its
+# tile is then named at a place it doesn't stay at, even off the screen, and
+# everything looked at there afterwards is wrong (KD-310). So the box counts
+# once all of it is on the screen and two looks 150 ms apart agree.
 function Get-TilePoints([string]$Edge) {
     $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
-    $script:tile = $null
-    Wait-Until -TimeoutMs 10000 -What 'a dock tile' -Condition {
-        $script:tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
-            Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
-        $null -ne $script:tile
-    } | Out-Null
-    $r = $script:tile.Current.BoundingRectangle
-    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    $script:tileBox = $null
+    Wait-Until -TimeoutMs 10000 -What 'a dock tile that stands still on the screen' -Condition {
+        $tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
+            Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
+        if ($null -eq $tile) { return $false }
+        $first = $tile.Current.BoundingRectangle
+        Start-Sleep -Milliseconds 150
+        $script:tileBox = $tile.Current.BoundingRectangle
+        "$first" -eq "$($script:tileBox)" -and -not $first.IsEmpty -and
+            $first.Left -ge 0 -and $first.Top -ge 0 -and $first.Right -le $w -and $first.Bottom -le $h
+    } | Out-Null
+    $r = $script:tileBox
+    $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     $atEdge = switch ($Edge) {
         'bottom' { @{ X = $x; Y = $h - 1 } }
         'top' { @{ X = $x; Y = 0 } }
