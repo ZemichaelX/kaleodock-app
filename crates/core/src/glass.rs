@@ -27,8 +27,8 @@ use crate::tone::{
     worst,
 };
 pub use readable::{
-    Desk, FaintOn, GLYPH_CONTRAST, Ground, Looks, PopupLook, Shows, Surface, TextLook, Well,
-    fine_size, popup_look, text_look,
+    Desk, FaintOn, GLYPH_CONTRAST, Ground, InTone, Looks, PopupLook, Shows, Surface, TextLook,
+    Well, fine_size, popup_look, text_look, together,
 };
 
 /// What the glass is made of.

@@ -72,6 +72,34 @@ describe("the Wallpapers page", () => {
     expect(screen.getAllByRole("heading", { level: 2 })[0]?.textContent).toBe("Night");
   });
 
+  // The owner's PC, 25 December: with Stream on, the page opened on the
+  // desktop, a pick downloaded and nothing on the screen changed.
+  it("opens on the Scene that is on, so a pick shows at once", async () => {
+    const { core, tell } = await open({ ...sampleWallpapers, on: "night" });
+    const chosen = () => screen.getByRole("radio", { name: "Night", checked: true });
+    expect(chosen()).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Tide/ }));
+    expect(core.change).toHaveBeenCalledWith({ pick: { scene: "night", id: "night/2" } });
+    // The switch stays under the pointer when it is turned off.
+    fireEvent.click(screen.getByRole("switch", { name: "Scenes change the wallpaper" }));
+    tell({ ...sampleWallpapers, on: "night", inScenes: false });
+    expect(chosen()).toBeTruthy();
+  });
+
+  it("opens on the desktop where Scenes leave the wallpaper alone", async () => {
+    await open({ ...sampleWallpapers, on: "night", inScenes: false });
+    expect(screen.getByRole("radio", { name: "Desktop", checked: true })).toBeTruthy();
+  });
+
+  it("says when a pick that isn't up will be", async () => {
+    await open({ ...sampleWallpapers, on: "night" });
+    expect(screen.queryByText(/^You’ll see it while/)).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: "Chill" }));
+    expect(screen.getByText(/^You’ll see it while Chill is on\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "Desktop" }));
+    expect(screen.getByText(/^Night is on, so you’ll see this once it ends\./)).toBeTruthy();
+  });
+
   it("downloads nothing by being looked at", async () => {
     const { core } = await open();
     for (const scene of screen.getAllByRole("radio", { name: /Focus|Game|Night/ }))

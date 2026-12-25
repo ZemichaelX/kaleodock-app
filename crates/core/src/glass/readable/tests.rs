@@ -309,13 +309,14 @@ fn a_widget_that_reads_keeps_the_desks_tone_and_the_plain_glass() {
             for surface in apart(widgets().into_iter().chain(docks()).collect()) {
                 let look = desk.look(&surface);
                 assert_eq!(look, TextLook { tone, guard: None }, "{surface:?}");
+                assert_eq!(together(&[desk.look_in_each(&surface)]), [look]);
             }
         }
     }
 }
 
 #[test]
-fn a_widget_over_the_other_half_takes_the_other_tone_before_any_guard() {
+fn a_surface_over_the_other_half_takes_the_other_tone_before_any_guard() {
     let (_, ground) = wallpapers().remove(3);
     let desk = desk(&ground, GlassStyle::Clear, ToneChoice::Auto, "desktop");
     let look = |top: i32| {
@@ -336,6 +337,77 @@ fn a_widget_over_the_other_half_takes_the_other_tone_before_any_guard() {
     assert_eq!(look(100), plain(Tone::Light));
     // Over both, neither tone reads alone.
     assert!(look(570).guard.is_some());
+}
+
+/// The widgets at the tops `tops` of the wallpaper that is bright above and
+/// dark below, on a desk that is dark.
+fn on_the_desktop(tone: ToneChoice, tops: &[i32]) -> (Desk, Vec<TextLook>) {
+    let (_, ground) = wallpapers().remove(3);
+    let desk = desk(&ground, GlassStyle::Clear, tone, "desktop");
+    let widgets = (0..).step_by(180).zip(tops).map(|(left, top)| Surface {
+        shows: Shows::Widget(WidgetKind::Weather, WidgetSize::S),
+        area: Rect {
+            left,
+            top: *top,
+            right: left + 164,
+            bottom: top + 164,
+        },
+    });
+    let each: Vec<_> = widgets.map(|widget| desk.look_in_each(&widget)).collect();
+    let looks = together(&each);
+    (desk, looks)
+}
+
+/// What a widget needs in each tone, the desk's first: `texts` for its texts
+/// and `all` for its marks too.
+fn needs(desk: Tone, [first, other]: [(Option<u8>, Option<u8>); 2]) -> Vec<InTone> {
+    let one = |tone, (texts, guard)| InTone {
+        texts,
+        look: TextLook { tone, guard },
+    };
+    vec![
+        one(desk, first),
+        one(Tone::from_dark(!desk.is_dark()), other),
+    ]
+}
+
+/// KD-328: a ring that is too faint in the widgets' tone gets its own card
+/// more glass, and turns neither that card nor the others.
+#[test]
+fn a_faint_ring_never_turns_the_widgets() {
+    let ring = needs(Tone::Light, [(None, Some(70)), (None, None)]);
+    let plain = needs(Tone::Light, [(None, None), (None, None)]);
+    let look = |guard| TextLook {
+        tone: Tone::Light,
+        guard,
+    };
+    assert_eq!(together(std::slice::from_ref(&ring)), [look(Some(70))]);
+    assert_eq!(together(&[plain, ring]), [look(None), look(Some(70))]);
+}
+
+/// The owner's PC, 25 December: a Light widget among Dark ones.
+#[test]
+fn the_widgets_on_the_desktop_share_one_tone() {
+    let plain = |tone| TextLook { tone, guard: None };
+    let (desk, looks) = on_the_desktop(ToneChoice::Auto, &[800, 820]);
+    assert_eq!(desk.tone, Tone::Dark);
+    assert_eq!(looks, [plain(Tone::Dark); 2]);
+    // All over the bright part: no guard, though the dock stays dark.
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[100, 120, 140]);
+    assert_eq!(looks, [plain(Tone::Light); 3]);
+    // One is over the other part: it keeps their tone and gets more glass.
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[800, 820, 840, 100]);
+    assert_eq!(looks[..3], [plain(Tone::Dark); 3]);
+    assert_eq!(looks[3].tone, Tone::Dark);
+    assert!(looks[3].guard.is_some());
+    let (_, looks) = on_the_desktop(ToneChoice::Auto, &[100, 120, 140, 800]);
+    assert_eq!(looks[..3], [plain(Tone::Light); 3]);
+    assert_eq!(looks[3].tone, Tone::Light);
+    assert!(looks[3].guard.is_some());
+    // A tone the user asked for is every widget's.
+    let (_, looks) = on_the_desktop(ToneChoice::Light, &[800, 820, 100]);
+    assert!(looks.iter().all(|look| look.tone == Tone::Light));
+    assert_eq!(together(&[]), []);
 }
 
 #[test]
@@ -389,12 +461,14 @@ fn a_ring_that_does_not_read_gets_more_glass() {
         let cells = [[value; 3]];
         let texts = text_look(glass, Tone::Light, &cells, &[main]);
         let both = text_look(glass, Tone::Light, &cells, &[main, ring]);
-        if texts.guard.is_none() && both.guard.is_some() {
+        // KD-328: the ring never turns the card.
+        assert_eq!(both.tone, texts.tone, "{value}");
+        if texts.tone == Tone::Light && texts.guard.is_none() && both.guard.is_some() {
             held += 1;
             let fill = both.guard.map(|percent| guard_at(Tone::Light, percent));
             let fill = fill.unwrap_or_default();
             assert!(
-                reads_at(fill, Tone::Light, [value; 3], &[ring], TEXT_CONTRAST),
+                read_on(fill, Tone::Light, [value; 3], &[ring], What::All),
                 "{value}"
             );
         }

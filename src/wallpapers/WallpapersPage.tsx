@@ -334,15 +334,27 @@ export function WallpaperQuestion({
   );
 }
 
+/** The Scene whose wallpaper is behind the windows now. */
+function upNow(view: WallpapersView): WallpaperScene {
+  return view.inScenes ? view.on : "desktop";
+}
+
 function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
   const now = view.scenes.find((one) => one.scene === scene);
   if (scene !== "desktop") {
     // A build without wallpapers, and no folder picked.
     if (now?.id == null && !now?.folder) return "Your own wallpaper stays up.";
-    return view.inScenes
+    if (!view.inScenes) return "Your own wallpaper stays up in every Scene.";
+    return scene === view.on
       ? "Yours comes back when the Scene ends or Kaleo Dock quits."
-      : "Your own wallpaper stays up in every Scene.";
+      : `You’ll see it while ${nameOf(scene)} is on. Yours comes back when the Scene ends or Kaleo Dock quits.`;
   }
+  const up = upNow(view);
+  const kept = aboutDesktop(now);
+  return up === "desktop" ? kept : `${nameOf(up)} is on, so you’ll see this once it ends. ${kept}`;
+}
+
+function aboutDesktop(now: WallpapersView["scenes"][number] | undefined): string {
   if (now?.folder) return "It changes Windows’ wallpaper, and stays after Kaleo Dock quits.";
   if (now?.id == null) return "Your desktop has what you chose in Windows.";
   return "Kaleo Dock keeps a copy in Pictures\\Kaleo Dock, so it stays if you remove the app.";
@@ -355,7 +367,9 @@ function aboutPick(scene: WallpaperScene, view: WallpapersView): string {
  */
 export function WallpapersPage({ core, locale }: { core: WallpapersCore; locale?: string }) {
   const view = useCoreValue(core.read, core.listen);
-  const [scene, setScene] = useState<WallpaperScene>("desktop");
+  // Until one is chosen: the one that is up, so a pick shows at once.
+  const [chosen, setChosen] = useState<WallpaperScene | null>(null);
+  const scene = chosen ?? (view ? upNow(view) : "desktop");
   const now = view?.scenes.find((one) => one.scene === scene);
   if (!view || !now) return null;
   const { folder } = view;
@@ -380,7 +394,7 @@ export function WallpapersPage({ core, locale }: { core: WallpapersCore; locale?
           label="Scene"
           options={SCENES}
           value={scene}
-          onChange={setScene}
+          onChange={setChosen}
         />
         {/* With no library there is one place to pick from. */}
         {!none && (
@@ -405,6 +419,7 @@ export function WallpapersPage({ core, locale }: { core: WallpapersCore; locale?
             text="Off, your own stays up in all of them."
             on={view.inScenes}
             onChange={(inScenes) => {
+              setChosen(scene);
               core.change({ inScenes });
             }}
           />

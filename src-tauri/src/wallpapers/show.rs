@@ -103,12 +103,17 @@ fn serve(from: &Receiver<Do>) {
                 if matches!(what, Do::Scene) {
                     SCENE_WAITS.store(false, Ordering::SeqCst);
                 }
+                let changes = !matches!(what, Do::Check | Do::Back(_));
                 let trouble = answer(what);
+                if changes {
+                    crate::tone::wallpaper_changed();
+                }
                 say(trouble);
             }
             Err(RecvTimeoutError::Timeout) => {
                 screens = None;
                 answer(Do::Screens);
+                crate::tone::wallpaper_changed();
             }
             Err(RecvTimeoutError::Disconnected) => return,
         }

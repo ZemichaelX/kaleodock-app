@@ -293,6 +293,29 @@ Record 'A Scene shows its own, a Scene to a Scene never the user''s, Alt+0 bring
     Stop-Dock $script:Dock $run.Process
 }
 
+# Windows broadcasts nothing for a wallpaper Kaleo sets, so on the owner's PC
+# the dock and the widgets kept the ink of the Scene before: Light over a pale
+# one, Dark over a dark one.
+Record 'The tone follows the wallpaper to a bright Scene, a dark one and back to the user''s own' {
+    $at = Get-LogLength
+    $run = Start-InScene 'chill'
+    foreach ($step in @(
+            @{ Tone = 'Light' }
+            @{ Key = $Numbers.code; Up = 'code'; Tone = 'Dark' }
+            @{ Key = $Numbers.chill; Up = 'chill'; Tone = 'Light' }
+            @{ Key = 0; Up = $Own; Tone = 'Dark' }
+        )) {
+        if ($step.Up) {
+            $at = Get-LogLength
+            Send-SceneKey $step.Key
+            Wait-Up $step.Up | Out-Null
+        }
+        Wait-Until -TimeoutMs 5000 -What "the tone $($step.Tone)" -Condition { (Read-LogSince $at) -match "tone: picked tone=$($step.Tone)" } | Out-Null
+    }
+    Assert-Mine
+    Stop-Dock $script:Dock $run.Process
+}
+
 Record 'Switching fast ends on the last Scene, and on the Desktop' {
     $run = Start-InScene 'chill'
     foreach ($number in 2, 6, 4, 2, 6, 4, 2, 6, 4, 6) { Send-SceneKey $number; Start-Sleep -Milliseconds 60 }

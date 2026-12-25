@@ -179,8 +179,8 @@ mod win {
 
     use kaleo_core::appbar::Rect;
     use kaleo_core::glass::{
-        Desk, Frosted, GlassSettings, GlassStyle, Ground, Looks, Shows, Small, Surface, TextLook,
-        ToneChoice, Well, desk_guard, fine_size, frost, screen_cells,
+        Desk, Frosted, GlassSettings, GlassStyle, Ground, InTone, Looks, Shows, Small, Surface,
+        TextLook, ToneChoice, Well, desk_guard, fine_size, frost, screen_cells, together,
     };
     use kaleo_core::scenes::{DESKTOP_MODE, SceneId};
     use kaleo_core::tone::{Placement, Tone};
@@ -229,7 +229,7 @@ mod win {
         tray: Option<i32>,
         dock: Looks,
         dock_look: Option<TextLook>,
-        widgets: Looks,
+        widgets: Looks<Vec<InTone>>,
     }
 
     static STATE: Mutex<State> = Mutex::new(State {
@@ -485,18 +485,20 @@ mod win {
         })
     }
 
-    /// The look of each widget, given what it is and where (physical
-    /// pixels). `None` is as the desk is, on the style's own glass.
+    /// The look of each widget on the desktop, given what it is and where
+    /// (physical pixels): one tone for all of them ([`together`]). `None` is
+    /// as the desk is, on the style's own glass.
     pub fn widget_looks(widgets: Vec<Surface>) -> Vec<Option<TextLook>> {
         with(|state| {
             let Some((desk, _)) = &state.desk else {
                 return vec![None; widgets.len()];
             };
-            let looks = state.widgets.of(widgets, |widget| {
-                let look = desk.look(widget);
-                debug!(?widget, ?look, "glass: a widget's look");
-                look
+            let each = state.widgets.of(widgets, |widget| {
+                let looks = desk.look_in_each(widget);
+                debug!(?widget, ?looks, "glass: a widget's look in each tone");
+                looks
             });
+            let looks = together(&each);
             let plain = TextLook {
                 tone: desk.tone,
                 guard: None,

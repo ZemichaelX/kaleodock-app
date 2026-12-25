@@ -141,6 +141,8 @@ pub struct WallpaperFolder {
 pub struct WallpapersView {
     pub library: Vec<WallpaperSet>,
     pub scenes: Vec<ScenePick>,
+    /// The Scene that is on now.
+    pub on: WallpaperScene,
     pub folder: Option<WallpaperFolder>,
     pub every: FolderEvery,
     pub shuffle: bool,
