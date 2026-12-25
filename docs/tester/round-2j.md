@@ -688,3 +688,10 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 `next` is 37b40b97, tree 321825cc, the same files as tried here. The full run is [51842860755](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51842860755). At 23:22 it hadn't started: it stands in one queue with the old memory run 51793807572, whose last job ends about 23:56. #395's newer commit 52fec23c (KD-382) isn't in it yet. The Lead knows that it can still go on without losing time.
 
 **23:24:** #395's 52fec23c is on `next` too. `next` is 33dcbd6a, tree d7f9e4f7, the files tried here. The full run is now [51843048295](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51843048295), it starts about 23:56. The runs before it are cancelled. Its two recycle runs can judge KD-382.
+
+## SITE #52, THE LAST TEXT ([#52](https://github.com/ZemichaelX/kaleodock-site/pull/52), deb278e5), 25 DECEMBER, 23:50
+
+- **KD-363: PASSED, all four texts.** All Scenes in Light, a frame every 0.1 s: 1024x768 before launch (4,989 measured) and after (6,307), 1280x720 (7,188) and 1279x820 (7,524) before launch, 0 failing. "ENG" was 4.43 of 4.5 before. In Code the dock's glass is a little darker, still glass, no pill; seen in pictures at 1024x768 and 1440x900.
+- **KD-381: PASSED.** The install guide says "That can take a few minutes." after the WebView2 sentence.
+- With KD-354, 364 and 365 from 22:00, everything #52 was made for has passed. It waits for #51.
+- **KD-383, S4, Site Builder.** The site's contrast check knows five sizes. With another one it finds nothing to measure, says "0 failing" and passes; seen here with three runs. No tablet size is in the site's CI. Wanted: a run that judges nothing is red and says why, and the Scenes at 1024x768 and 820x1180. In a pull request of its own after #52.
