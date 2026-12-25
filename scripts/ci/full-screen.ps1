@@ -224,15 +224,27 @@ function Send-Cue([string]$Name) {
 # A dock tile: its centre, and the point at the screen's edge under it.
 function Get-TilePoints([string]$Edge) {
     $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
-    $script:tile = $null
-    Wait-Until -TimeoutMs 10000 -What 'a dock tile' -Condition {
+    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
+    # The dock's window can be at rest while its page still slides in
+    # after a change of edge: a box read then is off the screen or in
+    # the wrong place, and every look of the case would ask Windows about
+    # that point. So the tile counts once it is on the screen and in the
+    # same place for two looks 150 ms apart.
+    $script:tile = $null; $script:tileWas = ''
+    Wait-Until -TimeoutMs 10000 -What 'a dock tile at rest on the screen' -Condition {
         $script:tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
             Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
-        $null -ne $script:tile
+        if ($null -eq $script:tile) { return $false }
+        $b = $script:tile.Current.BoundingRectangle
+        $now = "$b"
+        $still = $now -eq $script:tileWas
+        $script:tileWas = $now
+        $on = $b.Width -gt 0 -and $b.X -ge 0 -and $b.Y -ge 0 -and ($b.X + $b.Width) -le $w -and ($b.Y + $b.Height) -le $h
+        if (-not ($still -and $on)) { Start-Sleep -Milliseconds 150 }
+        $still -and $on
     } | Out-Null
     $r = $script:tile.Current.BoundingRectangle
     $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
-    $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
     $atEdge = switch ($Edge) {
         'bottom' { @{ X = $x; Y = $h - 1 } }
         'top' { @{ X = $x; Y = 0 } }
