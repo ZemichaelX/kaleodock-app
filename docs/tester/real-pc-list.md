@@ -13,7 +13,7 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 
 | Name | What it is |
 | --- | --- |
-| **A** | The CI installer of the full run on `next` that starts in the night of 25 to 26 December. It takes the place of the second wave's, 7a367518. Its commit goes here once the run has started |
+| **A** | The CI installer of the full run on `next` that starts in the night of 25 to 26 December. It takes the place of the second wave's, 7a367518. It is 37b40b97, or the commit after it if #395's last commit still goes on |
 | **B** | A release build with the license, GitHub and Netlify keys in it |
 | **C** | B, plus a newer version of it to update to |
 
