@@ -1225,11 +1225,16 @@ pub struct ShelfDropped {
     pub y: f64,
 }
 
-/// A place on a window's page, in physical pixels.
+/// A place on a window's page, in physical pixels, and which visit of
+/// the dragged file to the window this is: one more each time the file
+/// comes over it from outside. The page says the visit back with its
+/// answer, so an answer about an earlier visit is not taken for one
+/// about this (KD-313).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, specta::Type)]
 pub struct DragPlace {
     pub x: f64,
     pub y: f64,
+    pub visit: u32,
 }
 
 /// A file is being dragged over the dock's window, at this place on its
@@ -1246,11 +1251,11 @@ pub struct DockDragOver(pub Option<DragPlace>);
 #[tauri::command]
 #[specta::specta]
 #[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
-fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>) {
+fn dock_drag_icon(key: Option<String>, anchor: Option<PxRect>, visit: u32) {
     #[cfg(windows)]
-    crate::drag_hold::on_icon(key.zip(anchor));
+    crate::drag_hold::on_icon(key.zip(anchor), visit);
     #[cfg(not(windows))]
-    let _ = (key, anchor);
+    let _ = (key, anchor, visit);
 }
 
 /// A file is being dragged over this window: its page says where a

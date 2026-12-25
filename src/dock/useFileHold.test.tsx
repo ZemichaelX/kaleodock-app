@@ -2,7 +2,8 @@ import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { iconAt, useFileHold } from "./useFileHold";
 
-type Over = (at: { x: number; y: number } | null) => void;
+type At = { x: number; y: number; visit: number } | null;
+type Over = (at: At) => void;
 
 function fakeCore() {
   let hear: Over | undefined;
@@ -12,13 +13,14 @@ function fakeCore() {
       hear = listener;
       return Promise.resolve(stop);
     }),
-    fileOnIcon: vi.fn(() => Promise.resolve()),
+    fileOnIcon: vi.fn<(key: string | null, anchor: unknown, visit: number) => Promise<void>>(() => Promise.resolve()),
   };
   return {
     core,
     stop,
-    over: (at: { x: number; y: number } | null) => {
-      hear?.(at);
+    // The file's first visit to the dock, unless a test says another.
+    over: (at: { x: number; y: number; visit?: number } | null) => {
+      hear?.(at ? { visit: 1, ...at } : null);
     },
   };
 }
@@ -85,29 +87,66 @@ describe("a file dragged over the dock", () => {
     render(<Dock core={core} />);
     over({ x: 150, y: 10 });
     expect(core.fileOnIcon).toHaveBeenCalledTimes(1);
-    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:notepad", expect.objectContaining({ x: 0, y: 0 }));
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:notepad", expect.objectContaining({ x: 0, y: 0 }), 1);
     // Moving about on the same icon says nothing new.
     over({ x: 160, y: 12 });
     over({ x: 170, y: 14 });
     expect(core.fileOnIcon).toHaveBeenCalledTimes(1);
     over({ x: 250, y: 10 });
-    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:paint", expect.anything());
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:paint", expect.anything(), 1);
     // Off the icons: on none.
     over({ x: 950, y: 10 });
-    expect(core.fileOnIcon).toHaveBeenLastCalledWith(null, null);
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith(null, null, 1);
     expect(core.fileOnIcon).toHaveBeenCalledTimes(3);
   });
 
-  it("starts fresh after the file left or was dropped", () => {
+  it("says no icon as the file leaves, and starts fresh on the next visit", () => {
     const { core, over } = fakeCore();
     render(<Dock core={core} />);
     over({ x: 150, y: 10 });
-    // The core knows it left: nothing is sent for that.
+    // Left or dropped: on no icon now, said about the visit that ended.
     over(null);
-    expect(core.fileOnIcon).toHaveBeenCalledTimes(1);
-    // The next drag onto the same icon is told again.
-    over({ x: 150, y: 10 });
     expect(core.fileOnIcon).toHaveBeenCalledTimes(2);
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith(null, null, 1);
+    // The next visit onto the same icon is told again, as its own.
+    over({ x: 150, y: 10, visit: 2 });
+    expect(core.fileOnIcon).toHaveBeenCalledTimes(3);
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:notepad", expect.anything(), 2);
+  });
+
+  it("says nothing as a file leaves that was on no icon", () => {
+    const { core, over } = fakeCore();
+    render(<Dock core={core} />);
+    over({ x: 950, y: 10 });
+    over(null);
+    expect(core.fileOnIcon).not.toHaveBeenCalled();
+  });
+
+  it("names the visit with every word, so a late one is known for what it is (KD-313)", () => {
+    // The file crosses an icon, leaves the dock and is back over plain
+    // glass within milliseconds.
+    const { core, over } = fakeCore();
+    render(<Dock core={core} />);
+    over({ x: 150, y: 10, visit: 7 });
+    over(null);
+    over({ x: 950, y: 10, visit: 8 });
+    expect(core.fileOnIcon.mock.calls).toEqual([
+      ["path:notepad", expect.anything(), 7],
+      [null, null, 7],
+    ]);
+    // Onto an icon in the new visit: said as the new visit's.
+    over({ x: 250, y: 10, visit: 8 });
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:paint", expect.anything(), 8);
+  });
+
+  it("tells an icon again when the file is back on it in a new visit without a leave in between", () => {
+    // The leave can be lost or come late; the visit's number alone says so.
+    const { core, over } = fakeCore();
+    render(<Dock core={core} />);
+    over({ x: 150, y: 10, visit: 3 });
+    over({ x: 150, y: 10, visit: 4 });
+    expect(core.fileOnIcon).toHaveBeenCalledTimes(2);
+    expect(core.fileOnIcon).toHaveBeenLastCalledWith("path:notepad", expect.anything(), 4);
   });
 
   it("changes nothing on the icons while a file passes over them", () => {
