@@ -578,7 +578,10 @@ Restore-Blur
 # (the shadow falls mostly below), as medians of the brightest channel.
 # Not judged with transparency effects off (the fill is opaque), over a
 # dark backdrop (black is then what correct glass looks like), or where
-# this machine draws the blur black.
+# this machine draws the blur black. The last line counts those too: a run
+# with 151 of them once ended with "0 judged nothing".
+$script:blurUnseen = 0
+$script:blurOverDark = 0
 function Assert-CardDrawn($Rect, [string]$Name) {
     if ($script:prefix -like '*-solid') { return }
     $inset = 6
@@ -598,8 +601,10 @@ function Assert-CardDrawn($Rect, [string]$Name) {
     $aroundMid = ($around | Sort-Object)[[int]($around.Count / 2)]
     $detail = "card $cardMid, around it $aroundMid"
     if ($script:blurCheck -notlike 'blur*') {
+        $script:blurUnseen++
         Write-Host "  $script:prefix $Name drawn: not judged, this machine draws the blur black ($detail)"
     } elseif ($aroundMid -lt 48) {
+        $script:blurOverDark++
         Write-Host "  $script:prefix $Name drawn: not judged over a dark backdrop ($detail)"
     } else {
         Assert ($cardMid * 10 -ge $aroundMid * 3) "$script:prefix $Name is drawn, not black ($detail)"
@@ -4563,6 +4568,8 @@ try {
     (Read-LogSince $logStart) -split "`n" | Where-Object { $_ -match 'WARN|ERROR' } | Select-Object -Last 20 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
     Write-Shots
 }
+if ($script:blurUnseen) { Write-NotJudged "$script:blurUnseen popups over Windows' own blur, which this machine draws black: only a real PC shows them" }
+if ($script:blurOverDark) { Write-NotJudged "$script:blurOverDark popups drawn over a dark backdrop, where black glass looks right too" }
 if ($script:notJudged.Count) { Write-Host "::warning::Design shots: $($script:notJudged.Count) case(s) NOT JUDGED" }
 Write-Host "Design shots: $script:failures failed, $($script:notJudged.Count) judged nothing$(if ($script:notJudged.Count) { ": $($script:notJudged -join '; ')" })"
 if ($script:failures -gt 0) { throw "$script:failures check(s) failed" }
