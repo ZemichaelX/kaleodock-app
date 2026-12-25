@@ -3,12 +3,15 @@
 //! one the user asked for (`crate::glass`).
 //!
 //! A thread sleeps on a channel and wakes only when asked: when the dock is
-//! placed somewhere new (start, a monitor or display change, a new size) and
+//! placed somewhere new (start, a monitor or display change, a new size),
 //! when Windows broadcasts a settings change, which is how a new wallpaper,
-//! a slideshow step or a new app theme arrives. No polling. The picked tone
-//! goes to every web view as its `prefers-color-scheme` and to the native
-//! shadow. It is the desk's: the dock and each widget that can't be read in it
-//! where they are take the other one, or thicker glass (`crate::glass`).
+//! a slideshow step or a new app theme arrives, and when Kaleo itself has
+//! changed the wallpaper: Windows broadcasts nothing for that one. No
+//! polling. The picked tone goes to every web view as its
+//! `prefers-color-scheme` and to the native shadow. It is the desk's: where
+//! the dock or the widgets can't be read in it, the dock takes the other one
+//! and so do the widgets, all together, or their glass gets thicker
+//! (`crate::glass`).
 //!
 //! A popup (a menu, the previews, the tooltip, a dragged app's tile) is
 //! over windows rather than the wallpaper, so it picks its own look just
@@ -77,6 +80,12 @@ pub fn placed(monitor: Rect, area: Rect) {
 /// Windows changed a setting (a wallpaper, the app theme): looks again
 /// where the dock already is.
 pub fn settings_changed() {
+    send(None);
+}
+
+/// Kaleo has changed the wallpaper: a Scene's is up, or the user's own is
+/// back.
+pub fn wallpaper_changed() {
     send(None);
 }
 

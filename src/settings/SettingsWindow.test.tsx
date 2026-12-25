@@ -680,4 +680,17 @@ describe("Settings > About", () => {
     await withUpdate({ phase: "ready", version: "0.2.1", failed });
     expect(screen.queryByText(/didn’t start/)).toBeNull();
   });
+
+  // Four of the library's 164 px previews with 8 between them, in a window
+  // of 960: Windows' own bar of 15 px left room for three.
+  it("leaves the widget library room for four columns beside its bar", async () => {
+    const { readFileSync } = await import("node:fs");
+    const settings = readFileSync("src/settings/settings.css", "utf8");
+    const px = (css: string, what: RegExp) => Number(what.exec(css)?.[1]);
+    const bar = px(settings, /\.kd-set-content::-webkit-scrollbar \{\s+width: (\d+)px/);
+    const nav = px(settings, /\.kd-set-nav-item \{[^}]*width: (\d+)px/) + 2 * 12 + 1;
+    const library = readFileSync("src/library/library.css", "utf8");
+    const preview = px(library, /repeat\(auto-fill, (\d+)px\)/);
+    expect(960 - 2 - nav - 2 * 24 - bar).toBeGreaterThanOrEqual(4 * preview + 3 * 8);
+  });
 });

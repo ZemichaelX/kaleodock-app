@@ -6383,6 +6383,8 @@ export type WallpapersView = WallpapersView_Serialize | WallpapersView_Deseriali
 export type WallpapersView_Deserialize = {
 	library: WallpaperSet[],
 	scenes: ScenePick_Deserialize[],
+	/**  The Scene that is on now. */
+	on: WallpaperScene,
 	folder?: WallpaperFolder_Deserialize | null,
 	every: FolderEvery,
 	shuffle: boolean,
@@ -6403,6 +6405,8 @@ export type WallpapersView_Deserialize = {
 export type WallpapersView_Serialize = {
 	library: WallpaperSet[],
 	scenes: ScenePick_Serialize[],
+	/**  The Scene that is on now. */
+	on: WallpaperScene,
 	folder: WallpaperFolder_Serialize | null,
 	every: FolderEvery,
 	shuffle: boolean,

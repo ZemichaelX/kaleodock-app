@@ -450,6 +450,7 @@ fn view(run: &Run) -> WallpapersView {
                 waits_for: desk.picks.waits_for(scene).map(str::to_owned),
             })
             .collect(),
+        on: run.on.into(),
         folder: settings.folder.clone().map(|path| WallpaperFolder {
             path,
             state: match desk.contents() {

@@ -171,6 +171,36 @@ body:has(.kd-set) {
   padding: 8px 24px 28px;
 }
 
+/* The menus' bar (3 px, radius 2, tertiary ink, no track) in 8 px, so it can
+   be caught with the mouse. Windows' own took 15 px, which left the widget
+   library three columns of four. In high contrast Windows' own is drawn. */
+@media not (forced-colors: active) {
+  .kd-set-nav::-webkit-scrollbar,
+  .kd-set-content::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-track,
+  .kd-set-content::-webkit-scrollbar-track {
+    margin-block: 4px 20px;
+    background: none;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-thumb,
+  .kd-set-content::-webkit-scrollbar-thumb {
+    border: solid transparent;
+    border-width: 0 3px 0 2px;
+    border-radius: 5px;
+    background: var(--kd-ink-tertiary);
+    background-clip: padding-box;
+  }
+
+  .kd-set-nav::-webkit-scrollbar-thumb:is(:hover, :active),
+  .kd-set-content::-webkit-scrollbar-thumb:is(:hover, :active) {
+    background-color: var(--kd-ink-secondary);
+  }
+}
+
 .kd-set-content > * {
   flex: none;
   box-sizing: border-box;

@@ -43,6 +43,7 @@ export const sampleWallpapers: WallpapersView = {
     own: `${scene}/1`,
     waitsFor: null,
   })),
+  on: "desktop",
   folder: null,
   every: "day",
   shuffle: false,
