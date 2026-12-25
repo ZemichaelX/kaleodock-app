@@ -338,11 +338,13 @@ impl Switcher {
         let Some(dock) = crate::dock::geometry() else {
             return;
         };
+        let due_ms = ms(open.at.elapsed());
         let rect = centred(work_area(dock.monitor), size_dip, dock.scale);
         if let Err(err) = popup::place(self.hwnd, rect) {
             warn!(%err, "switcher: could not place the window");
             return;
         }
+        let placed_ms = ms(open.at.elapsed());
         popup::round(
             self.hwnd,
             rect.width(),
@@ -366,6 +368,8 @@ impl Switcher {
                 seq,
                 cards = laid.boxes.len(),
                 laid_out_ms = ms(open.laid_out.unwrap_or_default()),
+                due_ms,
+                placed_ms,
                 shown_ms,
                 shadow_ms,
                 pictures = open.pictures.len(),
