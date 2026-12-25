@@ -369,12 +369,13 @@ try {
     # KD-283: held as a virus scanner may hold it, readable for everyone.
     Write-Host '== Another program holds a program file'
     $watchdog = Join-Path (Split-Path $script:dock) 'kaleo-watchdog.exe'
-    $dock = @(Get-Docks)[0].Id
+    # Never $dock: at this level that is $script:dock, the program's path.
+    $running = @(Get-Docks)[0].Id
     $hold = [IO.File]::Open($watchdog, 'Open', 'Read', 'Read')
     try {
         $code = Invoke-Installer $Newer '/S /CHECK'
         Assert ($code -eq 2) "asked first, the installer says that it can't install (exit code $code)"
-        Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $dock) 'the dock runs on'
+        Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $running) 'the dock runs on'
         $was = Read-Settings
         $guard = Start-Guard
         $clock = [Diagnostics.Stopwatch]::StartNew()
@@ -440,12 +441,12 @@ try {
     Wait-Until -What 'the docks gone' -Condition { (Get-Docks).Count -eq 0 } | Out-Null
     $program = Start-OnSmallDisk 20
     $was = Get-Fingerprints (Split-Path $program)
-    $dock = @(Get-Docks)[0].Id
+    $running = @(Get-Docks)[0].Id
     $code = Invoke-Installer $Newer '/S /CHECK'
     Assert ($code -gt 1000000 -and $code -lt 1000000 + $newerMb + 60) "asked first, the installer says how many MB are missing (exit code $code, the new version has $newerMb MB)"
     $code = Invoke-Installer $Newer '/S'
     Assert ($code -eq 2) "it ends with exit code 2 (was: $code)"
-    Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $dock) 'the dock was never closed'
+    Assert (@(Get-Docks).Count -eq 1 -and @(Get-Docks)[0].Id -eq $running) 'the dock was never closed'
     Assert-OlderIsWhole $program $was 'without room'
     Stop-LeftDocks
     Wait-Until -What 'the docks gone' -Condition { (Get-Docks).Count -eq 0 } | Out-Null
