@@ -411,12 +411,14 @@ $memory = @(Measure-Memory $dock)
 # use, where Windows hands the pages back. Kept at Normal, the readings
 # track what the popups, pages and renderers cost, so two of them are held
 # against the baseline (memory-baseline.json): the memory at 45 s, before
-# Windows takes pages back, and the commit after use, which it leaves alone.
-# The memory after use, at 120 s, is written down and not judged: Windows
-# takes pages back from about 105 s to 150 s (88.9 MB down to 59.8, commit
-# 126.8 to 124.1, run 51727127596), so 120 s stands on that slope and a few
-# seconds change it by many MB. The row below shows the slope: every process
-# read each 5 s until 200 s. It judges nothing.
+# Windows takes pages back, and the commit after use, the middle one of the
+# readings from 75 to 105 s. Every process is read each 5 s until 200 s for
+# it. In that stretch nothing moves (KD-323): commit 126.8 to 126.9 MB in run
+# 51727127596, 127.5 to 127.7 in 51752052594.
+# The memory at 120 s is written down and not judged: Windows takes pages
+# back from about 105 s to 160 s (89 MB down to 60), so 120 s stands on that
+# slope and a few seconds change it by many MB: 75.9 in the one run and 84.2
+# in the other, for the same curve.
 $memoryRow = @()
 $normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120 200)
 $memory += $normal
@@ -657,7 +659,7 @@ $summary += @"
 
 ### Memory as Task Manager shows it (budget $MemoryBudgetMB MB)
 
-Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so here two readings are held against scripts/ci/memory-baseline.json to catch growth: the memory at 45 s and the commit after use.
+Memory = Task Manager's Memory column (private working set), summed over every Kaleo process: the app, the watchdog and every WebView2 process. Commit = private bytes those processes have reserved, which Windows can page out; shown beside it, not held to the budget. Two Notepad windows are open; between the two readings the pointer rests on each slot (tooltips, previews) and a menu opens and closes. "Kept at Normal" is the same with the idle trim off (bench build), read 2 minutes after start: on a PC in use the trim doesn't always hold, so here two readings are held against scripts/ci/memory-baseline.json to catch growth: the memory at 45 s and the commit after use, the middle reading from 75 to 105 s in the row below.
 
 | When | s after start | Processes | Memory MB | Commit MB | Memory MB by process |
 |---|---|---|---|---|---|
@@ -729,12 +731,14 @@ if (-not $widgetRows[1].WidgetsRested) { throw "$($widgetRows[1].Label): the pag
 $over = @($memory | Where-Object { $_.PrivateWsMB -ge $MemoryBudgetMB })
 if ($over.Count) { throw "Memory over $MemoryBudgetMB MB: $(($over | ForEach-Object { "$($_.When) $($_.PrivateWsMB) MB" }) -join '; ')" }
 # A regression: kept at Normal, more than the baseline allows at 45 s in
-# memory or after use in commit.
+# memory or after use in commit, from 75 to 105 s.
 $baseline = Get-Content (Join-Path $PSScriptRoot 'memory-baseline.json') -Raw | ConvertFrom-Json
 Write-Host "Kept at Normal, used: $($normal[-1].PrivateWsMB) MB of memory (written down, not judged: Windows takes pages back at its own moment)"
+$steady = @($memoryRow | Where-Object { $_.AtSeconds -ge 74 -and $_.AtSeconds -le 106 })
+if ($steady.Count -lt 5) { throw "Kept at Normal, commit after use: $($steady.Count) readings from 75 to 105 s, so nothing to judge (KALEO_MEMORY_ROW says how far the row got)" }
 $grew = @(foreach ($check in @(
             @{ What = 'memory at 45 s'; MB = $normal[0].PrivateWsMB; Usual = $baseline.normalStartMB }
-            @{ What = 'commit after use'; MB = $normal[-1].CommitMB; Usual = $baseline.normalUsedCommitMB }
+            @{ What = 'commit after use'; MB = Get-Median ([double[]]@($steady | ForEach-Object { $_.CommitMB })); Usual = $baseline.normalUsedCommitMB }
         )) {
         if (-not $check.MB -or -not $check.Usual) { throw "Kept at Normal, $($check.What): no reading or no baseline, so nothing to judge" }
         $most = $check.Usual + $baseline.toleranceMB
