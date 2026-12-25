@@ -87,7 +87,7 @@ describe("ControlCenter", () => {
     expect(screen.getByRole("slider", { name: "Volume" }).getAttribute("aria-valuenow")).toBe("64");
     expect(screen.getByRole("slider", { name: "Brightness" }).getAttribute("aria-valuenow")).toBe("70");
     expect(screen.getByText("82%")).toBeTruthy();
-    expect(screen.getByText("About 5 h 10 min left")).toBeTruthy();
+    expect(screen.getByText("About 5h 10m left")).toBeTruthy();
   });
 
   it("switches the radios and opens Settings for what apps can't switch", () => {
@@ -309,7 +309,7 @@ describe("Panel", () => {
             {
               app: "Timer",
               source: "timer" as const,
-              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+              items: [{ key: { from: "kaleo" as const, id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
             },
           ],
         }),
@@ -376,7 +376,7 @@ describe("Panel", () => {
           {
             app: "Timer",
             source: "timer",
-            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1 h" }],
+            items: [{ key: { from: "kaleo", id: 3 }, title: "Timer done", body: "4 min timer.", age: "1h" }],
           },
         ],
       });

@@ -4,6 +4,7 @@ import { Icon } from "../design/Icon";
 import { Guard } from "../fault/Guard";
 import type { CalendarView, WidgetView, WidgetsView } from "../ipc/bindings";
 import type { DockWidgetsCore, PanelOpener } from "../ipc/core";
+import { lengthText } from "../island/length";
 import { useListened } from "../widgets/nowPlaying";
 import { sparkline } from "../widgets/sparkline";
 import { useFocus } from "../widgets/useFocus";
@@ -59,12 +60,6 @@ export function dockClock(ms: number): string {
   return hours > 0
     ? `${String(hours)}:${two(minutes)}:${two(seconds % 60)}`
     : `${two(minutes)}:${two(seconds % 60)}`;
-}
-
-/** "10h 24m": hours and minutes, for a clock too long for a small tile. */
-function hoursMinutes(ms: number): string {
-  const minutes = Math.floor(ms / 60_000);
-  return `${String(Math.floor(minutes / 60))}h ${String(minutes % 60)}m`;
 }
 
 /**
@@ -275,7 +270,7 @@ function StopwatchTile({ id, core, now: fixedNow }: KindProps) {
         aria-hidden="true"
       />
       <Small icon="timer" />
-      <Fit figure={time} short={[hoursMinutes(elapsed(watch, now))]} />
+      <Fit figure={time} short={[lengthText(Math.floor(elapsed(watch, now) / 60_000))]} />
       {lap && <span className="dock-w-label">{lap}</span>}
     </Tile>
   );

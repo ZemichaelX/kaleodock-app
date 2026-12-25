@@ -86,7 +86,7 @@ export function QuietWidget({ size, calendar, core, state: fixed, agenda: fixedA
   const chips = (
     <span className="kl-actions">
       {length("30 min", 30)}
-      {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length("1 h", 60)}
+      {event ? chip(`Until ${timeText(calendar, event.end)}`, () => event.end, until?.to === event.end) : length("1h", 60)}
       {chip("Until morning", () => dawn.at, until?.to === dawn.at, dawn.wall)}
     </span>
   );

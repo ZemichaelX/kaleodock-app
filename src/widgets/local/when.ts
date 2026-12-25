@@ -1,5 +1,6 @@
 // Dates and spans of time as the widgets write them, in the user's
 // regional format.
+import { lengthText } from "../../island/length";
 import type { CalendarView } from "../../ipc/bindings";
 import { localesOf } from "../../tray/clock";
 import { apart, runsLeft } from "../apart";
@@ -89,14 +90,13 @@ export function timeText(clock: Clock, ms: number, timeZone?: string): string {
   return timeWords(timeParts(clock, ms, timeZone));
 }
 
-/** "5d 11h", "9h 33m", "12m": the two largest units, rounded down to the minute. */
+/** "5d 11h", "9h 33m", "12 min": the two largest units, rounded down to the minute. */
 export function spanText(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / MINUTE);
   const days = Math.floor(minutes / 1440);
+  if (days === 0) return lengthText(minutes);
   const hours = Math.floor(minutes / 60) % 24;
-  const text = (value: number, unit: string) => (value > 0 ? `${String(value)}${unit}` : "");
-  const pair = days > 0 ? [text(days, "d"), text(hours, "h")] : [text(hours, "h"), text(minutes % 60, "m")];
-  return pair.filter((part) => part !== "").join(" ") || "0m";
+  return hours === 0 ? `${String(days)}d` : `${String(days)}d ${String(hours)}h`;
 }
 
 /** Whole minutes left: a time 30 seconds off is a minute away, as a clock without seconds reads it. */

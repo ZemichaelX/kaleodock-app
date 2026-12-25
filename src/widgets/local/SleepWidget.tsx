@@ -1,8 +1,9 @@
+import { lengthText } from "../../island/length";
 import type { CalendarView, NowPlayingView, WidgetSize } from "../../ipc/bindings";
 import { Switch } from "../../design/Switch";
 import type { LocalCore, Sleep } from "./core";
 import { Chip, ChipButton, Head, Ring, TextButton, Well } from "./parts";
-import { leftOf, lengthText, trackEnd, useSleep } from "./sleep";
+import { leftOf, trackEnd, useSleep } from "./sleep";
 import { usePlaying } from "./track";
 import { timeText } from "./when";
 

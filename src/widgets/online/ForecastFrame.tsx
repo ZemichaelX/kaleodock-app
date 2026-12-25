@@ -46,7 +46,7 @@ export interface Ready {
   now: number;
   hour: WeatherHour;
   place: Place;
-  /** "Offline, 2 h old" once the forecast is an old one. */
+  /** "Offline, 2h old" once the forecast is an old one. */
   old: string | null;
   words: ReturnType<typeof useWords>;
   head: (children?: ReactNode) => ReactNode;

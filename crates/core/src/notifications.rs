@@ -240,7 +240,7 @@ pub struct Item {
     pub key: ItemKey,
     pub title: String,
     pub body: String,
-    /// "now", "2 min", "1 h", "3 d".
+    /// "now", "2 min", "1h", "3d".
     pub age: String,
 }
 
@@ -353,8 +353,8 @@ pub fn age(at_ms: u64, now_ms: u64) -> String {
     match minutes {
         0 => "now".to_owned(),
         1..=59 => format!("{minutes} min"),
-        60..=1439 => format!("{} h", minutes / 60),
-        _ => format!("{} d", minutes / 1440),
+        60..=1439 => format!("{}h", minutes / 60),
+        _ => format!("{}d", minutes / 1440),
     }
 }
 
@@ -1279,9 +1279,9 @@ mod tests {
         assert_eq!(age(NOW - 59_000, NOW), "now");
         assert_eq!(age(NOW - 2 * 60_000, NOW), "2 min");
         assert_eq!(age(NOW - 59 * 60_000, NOW), "59 min");
-        assert_eq!(age(NOW - 60 * 60_000, NOW), "1 h");
-        assert_eq!(age(NOW - 23 * 3_600_000, NOW), "23 h");
-        assert_eq!(age(NOW - 3 * 86_400_000, NOW), "3 d");
+        assert_eq!(age(NOW - 60 * 60_000, NOW), "1h");
+        assert_eq!(age(NOW - 23 * 3_600_000, NOW), "23h");
+        assert_eq!(age(NOW - 3 * 86_400_000, NOW), "3d");
         // A clock that went back never shows a negative age.
         assert_eq!(age(NOW + 5000, NOW), "now");
     }
@@ -1588,7 +1588,7 @@ mod tests {
         assert_eq!(slack.items[0].key, ItemKey::Windows(8));
         assert_eq!(slack.items[1].age, "18 min");
         assert_eq!(allowed.groups[1].source, Some(Source::Timer));
-        assert_eq!(allowed.groups[2].items[0].age, "1 h");
+        assert_eq!(allowed.groups[2].items[0].age, "1h");
         assert!(allowed.quiet);
     }
 

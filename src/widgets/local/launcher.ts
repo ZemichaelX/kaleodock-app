@@ -69,6 +69,3 @@ export function useApps(core: Pick<LocalCore, "apps" | "readUsage">, fixed: Fixe
   }, [from, fixed, day]);
   return { list: fixed?.list ?? list, usage, now };
 }
-
-/** An app's name under its icon: "Microsoft Edge" has no room for its maker, and the icon says it. */
-export const shortName = (name: string): string => name.replace(/^(?:Adobe|Google|Microsoft|Mozilla) (?=\S)/, "");

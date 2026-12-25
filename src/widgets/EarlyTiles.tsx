@@ -4,6 +4,7 @@
 // (dock/DockWidgets.tsx).
 import "../design/allIcons";
 import type { ReactNode } from "react";
+import { lengthText } from "../island/length";
 import { Icon } from "../design/Icon";
 import { Fit } from "../dock/Small";
 import { batteryIcon } from "../design/iconState";
@@ -11,7 +12,7 @@ import type { CalendarView } from "../ipc/bindings";
 import type { DockWidgetsCore } from "../ipc/core";
 import { FACE, handAngles } from "./AnalogClock";
 import { timeLine, useBattery } from "./BatteryWidget";
-import { minutesLeft, useKeepAwake, useNow, wordsLeft } from "./KeepAwakeWidget";
+import { minutesLeft, useKeepAwake, useNow } from "./KeepAwakeWidget";
 import { itemsText, useBin, useSizes } from "./RecycleBinWidget";
 import { asDate, weekNumber } from "./calendar";
 import { useTick } from "./local/ticker";
@@ -151,7 +152,7 @@ function AwakeTile({ core, frame, now: fixedNow }: TileProps) {
   const view = useKeepAwake(core.keepAwake, undefined);
   const until = view?.on ? view.untilMs : null;
   const now = useNow(until ?? null, fixedNow);
-  const left = until == null ? null : wordsLeft(minutesLeft(until, now));
+  const left = until == null ? null : lengthText(minutesLeft(until, now));
   if (!view) return frame({ label: "Keep awake", children: <Icon name="coffee" className="dock-w-icon" /> });
   const figure = !view.on ? "Off" : (left ?? "On");
   const paused = view.on && view.paused;

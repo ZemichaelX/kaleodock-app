@@ -4,6 +4,7 @@
 // widget). A break starts on its own when a focus round ends; the next
 // focus round waits for Start.
 
+import { lengthText } from "../island/length";
 import { pruneSaved, put } from "./local/saved";
 
 export type Phase = "focus" | "break";
@@ -173,13 +174,9 @@ export function minutesSeconds(ms: number): string {
   return `${String(Math.floor(total / 60))}:${String(total % 60).padStart(2, "0")}`;
 }
 
-/** "1h 15m", "25m". */
+/** "1h 15m", "25 min": whole minutes gone by. */
 export function hoursMinutes(ms: number): string {
-  const minutes = Math.floor(Math.max(0, ms) / 60_000);
-  const hours = Math.floor(minutes / 60);
-  return hours > 0
-    ? `${String(hours)}h ${String(minutes % 60)}m`
-    : `${String(minutes)}m`;
+  return lengthText(Math.floor(Math.max(0, ms) / 60_000));
 }
 
 const KEY = "kaleo.focus.";

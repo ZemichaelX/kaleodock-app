@@ -144,7 +144,7 @@ describe("the first widgets' dock tiles", () => {
     act(() => {
       heard.awake?.(awake({ on: true, untilMs: now + 60_000, paused: true }));
     });
-    expect(label()).toBe("Keep awake, 1m left, paused on battery. Stop");
+    expect(label()).toBe("Keep awake, 1 min left, paused on battery. Stop");
     expect(view.container.querySelector("[data-on]")).toBeNull();
     expect(view.container.querySelector(".dock-w-label")?.textContent).toBe("Paused");
   });

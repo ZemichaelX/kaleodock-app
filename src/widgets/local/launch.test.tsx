@@ -83,16 +83,16 @@ describe("screen time", () => {
   });
 
   it("counts a long week in hours", () => {
-    expect([0, 59 * MINUTE, 23 * HOUR + MINUTE, 35.5 * HOUR].map(hoursText)).toEqual(["0m", "59m", "23h 1m", "35h"]);
+    expect([0, 59 * MINUTE, 23 * HOUR + MINUTE, 35.5 * HOUR].map(hoursText)).toEqual(["0 min", "59 min", "23h 1m", "35h"]);
     // In a column the minutes have two figures.
-    expect([0, 5 * MINUTE, 2 * HOUR + 5 * MINUTE, 23 * HOUR + 40 * MINUTE, 35.5 * HOUR].map(columnText)).toEqual(["0m", "5m", "2h 05m", "23h 40m", "35h"]);
+    expect([0, 5 * MINUTE, 2 * HOUR + 5 * MINUTE, 23 * HOUR + 40 * MINUTE, 35.5 * HOUR].map(columnText)).toEqual(["0 min", "5 min", "2h 05m", "23h 40m", "35h"]);
   });
 
   it("draws the empty first day", async () => {
     const core = { readUsage: () => Promise.resolve(usage()) };
     const { container } = render(<ScreenTimeWidget size="L" calendar={calendar} core={core} />);
     await settle();
-    expect(container.textContent).toContain("0m");
+    expect(container.textContent).toContain("0 min");
     expect(container.textContent).toContain("It stays on this PC");
     fireEvent.click(screen.getByRole("button", { name: "Week" }));
     expect(container.textContent).toContain("Mon");

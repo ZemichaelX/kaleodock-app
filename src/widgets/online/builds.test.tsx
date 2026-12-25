@@ -191,7 +191,7 @@ describe("Build status", () => {
     save(ID, repo);
     for (const size of SIZES) {
       await show(size, fake(reading(passing, "offline", NOW - 2 * 3_600_000)));
-      expect(screen.getByText("No answer, 2 h old")).toBeTruthy();
+      expect(screen.getByText("No answer, 2h old")).toBeTruthy();
       cleanup();
     }
   });

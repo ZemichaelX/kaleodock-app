@@ -1,4 +1,5 @@
 import { useEffect, useMemo } from "react";
+import { lengthText } from "../island/length";
 import { Switch } from "../design/Switch";
 import type { BatteryWidgetView_Serialize, CalendarView, PowerModeView, WidgetSize } from "../ipc/bindings";
 
@@ -98,15 +99,6 @@ export function useBattery(read: Read, fixed: BatteryReading | undefined): Box |
 /** The chart's span, minutes. */
 const DAY = 24 * 60;
 
-/** "5h 10m", "45m", "2h": as the tray's tooltip writes them. */
-export function duration(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (hours === 0) return `${String(rest)}m`;
-  if (rest === 0) return `${String(hours)}h`;
-  return `${String(hours)}h ${String(rest)}m`;
-}
-
 const MODES: Record<PowerModeView, string> = {
   bestPowerEfficiency: "Best power efficiency",
   balanced: "Balanced",
@@ -115,9 +107,9 @@ const MODES: Record<PowerModeView, string> = {
 
 /** The line under the charge: the time left, the time to full, or the state. */
 export function timeLine(view: BatteryReading): string {
-  if (view.charging) return view.minutesToFull === null ? "Charging" : `Full in ${duration(view.minutesToFull)}`;
+  if (view.charging) return view.minutesToFull === null ? "Charging" : `Full in ${lengthText(view.minutesToFull)}`;
   if (view.plugged) return view.percent >= 100 ? "Fully charged" : "Plugged in";
-  return view.minutesLeft === null ? "Working it out" : `${duration(view.minutesLeft)} left`;
+  return view.minutesLeft === null ? "Working it out" : `${lengthText(view.minutesLeft)} left`;
 }
 
 /** The power mode, or battery saver when it's on. */

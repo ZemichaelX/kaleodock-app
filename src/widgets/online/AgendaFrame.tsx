@@ -29,7 +29,7 @@ export interface AgendaReady {
   now: number;
   time: (date: Date) => string;
   days: DayWords;
-  /** "Offline, 2 h old", while the calendar can't be read. */
+  /** "Offline, 2h old", while the calendar can't be read. */
   old: string | null;
   /** The heading: a press opens the calendar's link. */
   head: (children?: ReactNode) => ReactNode;

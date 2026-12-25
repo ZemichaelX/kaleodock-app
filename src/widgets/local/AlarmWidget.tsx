@@ -250,7 +250,9 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
       <Time {...timeOf(main)} look="display-l" />
     </button>
   );
-  const wait = next ? `${next.at === alarms.snoozed?.at ? "snoozed, " : ""}in ${spanText(untilMinute(next.at, now))}` : "";
+  const snoozed = next !== undefined && next.at === alarms.snoozed?.at;
+  const wait = next ? `${snoozed ? "snoozed, " : ""}in ${spanText(untilMinute(next.at, now))}` : "";
+  const waiting = `${wait.charAt(0).toUpperCase()}${wait.slice(1)}`;
 
   if (size === "S") {
     return (
@@ -259,7 +261,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
           {toggle}
         </Head>
         {time}
-        <span className="kl-foot kd-w-label">{next ? `${dayWord(locale, now, next.at)}, ${wait}` : "Off"}</span>
+        <span className="kl-foot kd-w-label">{/* Ten minutes away at most, so no day: with one the line has no room. */}{!next ? "Off" : snoozed ? waiting : `${dayWord(locale, now, next.at)}, ${wait}`}</span>
       </div>
     );
   }
@@ -273,7 +275,7 @@ export function AlarmWidget({ id, size, calendar, core, alarms: fixed, now: fixe
         {time}
         <span className="kl-stack kl-gap-0">
           <span className="kd-w-title">{next ? dayWord(locale, now, next.at) : "Off"}</span>
-          <span className="kd-w-label kl-cut">{next ? `${wait.charAt(0).toUpperCase()}${wait.slice(1)}` : daysText(main.days, names.long, names.short, firstDay)}</span>
+          <span className="kd-w-label kl-cut">{next ? waiting : daysText(main.days, names.long, names.short, firstDay)}</span>
         </span>
       </span>
       <Days
