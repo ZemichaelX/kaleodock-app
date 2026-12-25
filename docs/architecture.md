@@ -487,8 +487,8 @@ process far more than this VM's software renderer does. So, from step 3:
   off ("Kept at Normal") and fails above `scripts/ci/memory-baseline.json`:
   the memory at 45 s and the commit after use, 5 MB allowed on each. They
   track what pages, renderers and surfaces cost, which the trimmed reading
-  hides. The memory after use is written down, not judged: it swings by
-  14 MB with the moment Windows takes pages back.
+  hides. The memory after use (120 s) is written down, not judged: Windows
+  takes pages back from about 105 s to 150 s, so it swings by 14 MB.
 
 What step 3 cut, at Normal on CI:
 

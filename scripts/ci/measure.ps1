@@ -412,10 +412,11 @@ $memory = @(Measure-Memory $dock)
 # track what the popups, pages and renderers cost, so two of them are held
 # against the baseline (memory-baseline.json): the memory at 45 s, before
 # Windows takes pages back, and the commit after use, which it leaves alone.
-# The memory after use depends on whether Windows has taken pages back yet,
-# so it is written down and not judged. Beside it every process is read each
-# 5 s until 200 s: where memory falls and commit stays, Windows took pages
-# back. The row judges nothing.
+# The memory after use, at 120 s, is written down and not judged: Windows
+# takes pages back from about 105 s to 150 s (88.9 MB down to 59.8, commit
+# 126.8 to 124.1, run 51727127596), so 120 s stands on that slope and a few
+# seconds change it by many MB. The row below shows the slope: every process
+# read each 5 s until 200 s. It judges nothing.
 $memoryRow = @()
 $normal = @(Measure-Memory $bench 'memory-normal,renderer-limit,memory-parts' 'Kept at Normal: ' 120 200)
 $memory += $normal
