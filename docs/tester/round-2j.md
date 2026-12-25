@@ -470,3 +470,5 @@ To check when it comes: a look at Settings or the license window must not drop t
 **Not passed yet:** nothing of #402 has run on Windows. Needed: Design shots `100-black-blur-by-settings` and `100-black-blur-by-license`, then line 60.
 
 **KD-372, S4: Settings stays see-through with Windows' transparency effects off or Energy saver on.** Its Glass page says then that "everything is solid". Older than #402, same cause as above, shown in the built page and not on Windows. #402 mends it in the page. No Windows test has this case, so it is NOT JUDGED: line 61, lane 5.
+
+**KD-372's Windows case (#402, 8cabaf71), read: it would be red without a fault of the app.** Only `design.ps1` changed since 1e58ab82. The case opens Settings over black in Light and over white in Dark. But Settings picks its tone from what is behind it: run here on this commit, it is Dark over black and Light over white, in either Windows theme. The case then compares with the wrong colour. Lane 5 knows, with two ways out. The new pictures of Settings in Dark need the same look: is the window really Dark there? KD-372 stays NOT JUDGED.
