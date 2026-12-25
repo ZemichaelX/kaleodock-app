@@ -13,7 +13,7 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 
 | Name | What it is |
 | --- | --- |
-| **A** | The CI installer with KD-343's mend |
+| **A** | The CI installer with KD-343's mend. From 25 December 20:35 the second wave's, b9e338bf or later |
 | **B** | A release build with the license, GitHub and Netlify keys in it |
 | **C** | B, plus a newer version of it to update to |
 
@@ -53,7 +53,7 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
-| 15 | Dock menu, "Enter license key". **LD** | Every word easy to read, also the grey ones. No black card (**KD-343**). In Dark over a white window too: by calculation that was 1.2 to 1 before the mend | A | Owner's PC | Lead |
+| 15 | Dock menu, "Enter license key". **LD** | Every word easy to read, also the grey ones. No black card (**KD-343**). Leave the dock's own menu open for two seconds too, with the Island on: if Windows draws the blur black there, the menu turns solid (**KD-368**). In Dark over a white window too: by calculation that was 1.2 to 1 before the mend | A | Owner's PC | Lead |
 | 16 | The same at text size 200%, in a low window | It scrolls. The bar is Kaleo's thin one, not a white Windows one (**KD-347**) | A | Owner's PC | Lead |
 | 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back. Then press Buy with the browser full size: this window has a taskbar button and is in Alt+Tab, starting Kaleo again brings it to the front, and the cursor is in the key field (**KD-350**) | A | Owner's PC | Lead |
 | 18 | Buy, get the mail, type the key | The owner's own purchase. The key comes, the window thanks, the dock stays | B | Owner's PC, by the owner | Lead, Site Builder |
@@ -93,7 +93,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | 73 | Windows in Light at 125%, a light wallpaper with something dark near the bottom right. Sign in with Kaleo starting by itself and look at the dock at once. Then start and quit an app with a tray icon a few times. Then press Alt+1 and Alt+5 | The dock is light from the first moment and never turns dark (**KD-359**). With Alt+1 and Alt+5 its text and icons change with the wallpaper at once (**KD-357**: once on the test machine the first look at the wallpaper took over 10 s) | A, with #394 | Owner's PC | Lane 5 |
 | 74 | Put a Stopwatch widget under the Island, then start an app | The Island's two lines are easy to read, and nothing of the widget reads through them (**KD-360**) | A | Owner's PC | Lane 4 |
 | 75 | Open a browser, then Settings from the dock's menu so it lies over the browser. Click the browser, right-click the dock's empty glass and choose Widgets, ten times. Then with Settings in front, open the dock's menu and press Esc, and open the Control Center and close it with Esc | Settings comes to the front at its page every time and stays there (**KD-362**). After Esc it is still in front, and Tab moves inside it (**KD-367**) | A, with #396 and #397 | Owner's PC | Lane 5 |
-| 76 | Settings, Dock: change Position from Bottom to Top and back, ten times, and watch the edge the dock leaves | The dock slides off and comes in on the other edge. No dark strip shows on the old edge for a moment (**KD-366**) | A | Owner's PC | Lead |
+| 76 | Settings, Dock: change Position from Bottom to Top and back, ten times, and watch the edge the dock leaves | The dock slides off and comes in on the other edge. No piece of its dark glass stays on the old edge for a moment (**KD-366**). Another open window may shift by itself: that is Windows | A | Owner's PC | Lane 2 |
 | 40 | A real game, borderless and then exclusive | Nothing of Kaleo over it, also after Alt+Tab out and back. The dock is back when it closes | A | Owner's PC | Lane 4 |
 | 41 | The same with NVIDIA's overlay, Discord's overlay or a recorder on: once before Kaleo starts, once after. Each time two games, one after the other | The same (**KD-346**: on the test machine dock and Island stay over the game). With the overlay on and nothing done for five minutes, Task Manager shows Kaleo under 1% | A | Owner's PC | Lane 4 |
 | 42 | A game with a launcher, and one that takes a minute to fill the screen | The dock goes when the game fills the screen, not before | A | Owner's PC | Lane 4 |

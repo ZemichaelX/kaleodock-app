@@ -378,3 +378,20 @@ Not looked at: #51's CI (it is a draft), its preview on Vercel, Safari and a rea
 - **KD-362** is with the Lead and lane 5, with three asks: the check in two halves with a picture and a log line, a reading of what can cover Settings or lose its page, and Smoke three more times on e0f6b731. The wave doesn't land on `next` before it is read.
 - **KD-346: PASSED on the test machine**, at e0f6b731 (Full screen job 160187519957, its log read). Under a clear overlay, on before the dock or after it, nothing of Kaleo or of Windows' taskbar was over the full-screen window in 47 or 48 looks, and dock and Island were back within 22 ms. The job goes red with the fault put back. **Line 41 stays open:** a real overlay on a real PC. A second screen was not judged.
 - **KD-337** was not judged in this run: its Task Manager case needs line 33.
+
+## KD-368, THE MEND READ ([#399](https://github.com/ZemichaelX/kaleodock-app/pull/399), d7ac328c)
+
+S1, found by the orchestrator. A menu with a black blur was open and the dock never noticed, so the solid card of KD-343 never came. **I read #386 twice and missed this.**
+
+- **The cause fits the log** (Design shots of #390, 160179408138, case 100-black-blur): the menu read its look at 16:13:37.267 and the Island at 38.194, and there is no `popups: blur` line in the whole job.
+- **One word is too strong.** The Island doesn't look once a second. It looks as it shows and when the window under it changes: in that log 0.05 to 10 s apart. So the check of the blur is lost where that falls before the check ends, about a second after the menu opens, and not nearly always. How often on a real PC isn't known.
+- **The mend does what it says.** Of all that reads the screen, only the menu, the panels, the previews, the tooltip and the dragged icon use the popups' window, and only they end the look now. The Island, a toast and Settings return before anything is changed. I found no other caller and no hole.
+- It compiles for Windows with its test. The test itself only runs on Windows, so it has not run here. **Not passed:** case 100-black-blur has to be green, then line 15.
+
+## THE SECOND WAVE (run [51820677478](https://github.com/ZemichaelX/kaleodock-app/actions/runs/51820677478), b9e338bf)
+
+From e0f6b731 with #399, #396 (b0943538), #397 (6ef75088), #394, #393, #398, #388 and #391. I merged the same eight here before the Lead did: no conflict, the 1,231 core tests are green, and the app compiles for Windows with its tests.
+
+- **KD-362:** lane 5 found that it is the window and not the page: "Widgets, then Settings" fails too, and it never changes the page. The log line that would prove the cause comes with this wave. Lane 5 would call it S2.
+- **KD-366** is lane 2's: the check's own backdrop moved with the work area (#398). Open until a run with #398 is clean and line 76 has shown no strip.
+- **The first wave's other reds, logs read:** recycle, lock (160187519995) is KD-361 again. Popup corners (160187520115) has 0 of 72 corners off, and only the upload of the pictures failed.
