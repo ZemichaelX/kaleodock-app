@@ -88,8 +88,8 @@ The Hidden icons arrow, the tray's tiles and the clock always stay whole,
 on every edge. The labels go first, then pinned widgets from the end, behind
 the **+3** tile (below). What gives way after that, in this order:
 
-1. The app slots shrink to half their size, but never under 24 px (the
-   least a pointer target may be).
+1. The app slots shrink, but never below those of an S dock. An S dock's
+   own don't shrink.
 2. Other apps' tray icons over four go behind the **Hidden icons** arrow,
    last first.
 3. Apps go behind **More apps**, the last button of the list, last first,

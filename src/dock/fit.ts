@@ -2,10 +2,13 @@
 // and other programs' tray icons show.
 
 /**
- * The smallest a slot shrinks to, in CSS px: a target that can still be hit
- * (WCAG 2.5.8). Never under half its own size either.
+ * The S dock beside the M one (48 / 62 px), Apps.css's --app-k: no slot and
+ * no app icon gets smaller than on an S dock, whatever has to fit (KD-336).
  */
-export const LEAST_SLOT_PX = 24;
+export const SMALL_DOCK = 48 / 62;
+
+/** The smallest a tile of the tray shrinks to, in CSS px: a target that can still be hit (WCAG 2.5.8). */
+export const LEAST_TILE_PX = 24;
 
 /** Tray icons that stay until only the last few apps are left. */
 export const KEPT_ICONS = 4;
@@ -23,6 +26,8 @@ export interface Room {
   /** A slot and the gap between two at full size, in CSS px. */
   slot: number;
   gap: number;
+  /** What an S dock's slot is of this one's: 1 on an S dock, which shrinks nothing. */
+  least: number;
   /** Every app, one whose icon is still to show too: its place is held. */
   apps: number;
   /** Other programs' tray icons in the dock, and what each takes with its gap. */
@@ -48,7 +53,7 @@ export interface Fit {
 const length = (slots: number, { slot, gap }: Room) => slots * slot + (slots - 1) * gap;
 
 /**
- * More than the dock has room for: the slots shrink; at their smallest the
+ * More than the dock has room for: the slots shrink to an S dock's; then the
  * tray icons over four go behind the Hidden icons arrow, last first; then
  * the last apps go behind "More apps" until three are left; then the last
  * four tray icons; and only then the last three apps.
@@ -61,7 +66,7 @@ export function fitApps(room: Room): Fit {
   const { slot, gap, apps, icon } = room;
   let { free, icons } = room;
   if (slot <= 0) return { scale: 1, shown: apps, icons, tray: 1 };
-  const least = Math.min(1, Math.max(0.5, LEAST_SLOT_PX / slot));
+  const least = Math.min(1, room.least);
   /** Gives icons' room to the apps until `slots` slots fit, `kept` icons at least. */
   const makeRoom = (slots: number, kept: number) => {
     const need = least * length(slots, room);
@@ -81,7 +86,7 @@ export function fitApps(room: Room): Fit {
   const short = least * length(left, room) - free;
   // The tray as long as it is with the icons that are left.
   const long = room.tray - (room.icons - icons) * icon;
-  const tray = short > 0 && long > 0 ? Math.max(Math.min(1, LEAST_SLOT_PX / room.tile), 1 - short / long) : 1;
+  const tray = short > 0 && long > 0 ? Math.max(Math.min(1, LEAST_TILE_PX / room.tile), 1 - short / long) : 1;
   // The slots that are left take the room there is.
   return { scale: scaled(left), shown, icons, tray };
 }

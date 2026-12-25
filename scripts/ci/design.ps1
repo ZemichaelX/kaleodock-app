@@ -4281,7 +4281,7 @@ function Test-MoreApps {
                 Assert ($lastApp -le $tray + 1) "$script:prefix the apps end before the tray ($lastApp; tray from $tray)"
                 $slots = @($shown | ForEach-Object { $r = $_.Current.BoundingRectangle; if ($side) { $r.Height } else { $r.Width } })
                 $least = ($slots | Measure-Object -Minimum).Minimum
-                Assert ($least -ge 24 * 1.5 - 1) "$script:prefix every app is at least 24 px to click ($least physical px)"
+                Assert ($least -ge 34 * 1.5 - 1) "$script:prefix every app is as large as on an S dock or larger, 34 px (KD-336) ($least physical px)"
                 Assert ($null -ne $more) "$script:prefix a More apps button ($($shown.Count) of $count apps in the dock)"
                 if ($more) {
                     $said = $more.Current.Name
