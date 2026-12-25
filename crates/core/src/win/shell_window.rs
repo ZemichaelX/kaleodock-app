@@ -103,7 +103,8 @@ pub enum ShellEvent {
     /// Told by the window tracker when a clear, click-through window came
     /// over the whole of a screen (an overlay started after the dock): the
     /// dock asks again whether an app has the screen, and guards for one
-    /// that starts under it (KD-346).
+    /// that starts under it (KD-346). The dock tells it itself too, when
+    /// an ask's answer came back while it was busy.
     FullscreenAsk,
     /// A look for a full-screen app came back while the dock was busy, so
     /// its answer was lost: the dock looks once more (KD-353). As every
