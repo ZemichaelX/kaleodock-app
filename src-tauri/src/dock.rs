@@ -375,6 +375,19 @@ thread_local! {
     static DOCK: RefCell<Option<DockController>> = const { RefCell::new(None) };
 }
 
+/// Whether an app has `monitor` now, by Windows' word or the dock's own
+/// look. Windows' word waits on Explorer: keep it off the UI thread where
+/// it can be.
+fn fullscreen_seen_on(monitor: Option<Rect>) -> Fullscreen {
+    monitor.map_or_else(
+        || Fullscreen {
+            shell: cover::shell_sees_fullscreen(),
+            window: false,
+        },
+        cover::fullscreen_on,
+    )
+}
+
 /// Runs `f` on the dock controller, if it exists and isn't busy.
 fn with_dock(f: impl FnOnce(&mut DockController)) {
     DOCK.with(|cell| {
@@ -965,17 +978,15 @@ impl DockController {
     /// Whether an app has the dock's monitor now, by Windows' word or the
     /// dock's own look.
     fn fullscreen_seen(&self) -> Fullscreen {
-        let monitor = self
-            .placed
+        fullscreen_seen_on(self.fullscreen_monitor())
+    }
+
+    /// The monitor whose full-screen app counts: the dock's own, or the
+    /// primary one before the dock is placed.
+    fn fullscreen_monitor(&self) -> Option<Rect> {
+        self.placed
             .map(|placed| placed.monitor)
-            .or_else(|| primary_monitor().map(|(monitor, _)| monitor));
-        monitor.map_or_else(
-            || Fullscreen {
-                shell: cover::shell_sees_fullscreen(),
-                window: false,
-            },
-            cover::fullscreen_on,
-        )
+            .or_else(|| primary_monitor().map(|(monitor, _)| monitor))
     }
 
     /// Windows said a full-screen app opened.
@@ -1028,8 +1039,31 @@ impl DockController {
     /// Asks again whether an app has the screen, whatever Windows said
     /// last: at a start, after Explorer restarted and when the screens
     /// changed (KD-216). A band claimed again keeps out of the app's way.
-    fn fullscreen_ask(&mut self, why: &'static str) {
-        let seen = self.fullscreen_seen();
+    ///
+    /// Windows' word is asked on a thread of its own: it waits on Explorer,
+    /// which at a start or a change of screens can be busy for seconds, and
+    /// on the UI thread that held the dock's first frame (run 51752052594,
+    /// 1513 ms in `SHQueryUserNotificationState`). The answer comes back to
+    /// [`Self::fullscreen_answered`].
+    fn fullscreen_ask(&self, why: &'static str) {
+        let monitor = self.fullscreen_monitor();
+        let app = self.app.clone();
+        let asked = std::thread::Builder::new()
+            .name("fullscreen-ask".to_owned())
+            .spawn(move || {
+                let seen = fullscreen_seen_on(monitor);
+                let _ = app.run_on_main_thread(move || {
+                    with_dock(|dock| dock.fullscreen_answered(why, seen));
+                });
+            });
+        if let Err(err) = asked {
+            warn!(%err, why, "dock: no thread to ask whether an app has the whole screen");
+        }
+    }
+
+    /// Windows' word and the dock's own look, asked for by
+    /// [`Self::fullscreen_ask`].
+    fn fullscreen_answered(&mut self, why: &'static str, seen: Fullscreen) {
         if seen.any() != self.fullscreen {
             info!(
                 why,
