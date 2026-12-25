@@ -184,21 +184,44 @@ Record 'A dock whose mirror finds no tray shows the tile by itself' {
         } catch { $came = $false }
         Assert $came 'the tile should come once the mirror has given up finding a tray'
         # Looked at for two seconds, not once: a taskbar that comes up for
-        # a moment as the tile appears is what a person would see.
+        # a moment as the tile appears is what a person would see. Any
+        # look that finds it up fails the case.
+        #
+        # What put it up is said beside the verdict, not judged. Run
+        # 51752052594 went red here with the taskbar up in 1 of 64 looks,
+        # about 300 ms after the start's hide, and nothing in the log to
+        # say whether the tile held it or Windows showed it once more and
+        # the dock hid it (win/rehide.rs). So each show is timed, and the
+        # dock's own lines about it are counted and printed.
         $clock = [Diagnostics.Stopwatch]::StartNew()
-        $upAt = -1; $upFor = 0; $looks = 0
+        $looks = 0; $upFor = 0; $upSince = -1
+        $shows = New-Object System.Collections.Generic.List[object]
         while ($clock.ElapsedMilliseconds -lt 2000) {
             $looks++
-            if (Test-TaskbarUp) { if ($upAt -lt 0) { $upAt = [int]$clock.ElapsedMilliseconds }; $upFor++ }
+            $now = [int]$clock.ElapsedMilliseconds
+            if (Test-TaskbarUp) {
+                $upFor++
+                if ($upSince -lt 0) { $upSince = $now }
+            } elseif ($upSince -ge 0) {
+                $shows.Add([pscustomobject]@{ At = $upSince; Ms = $now - $upSince })
+                $upSince = -1
+            }
             Start-Sleep -Milliseconds 20
         }
-        if ($upAt -ge 0) {
+        if ($upSince -ge 0) { $shows.Add([pscustomobject]@{ At = $upSince; Ms = [int]$clock.ElapsedMilliseconds - $upSince }) }
+        if ($shows.Count) {
+            $lines = (Read-LogSince $at) -split "`n"
+            $held = @($lines | Where-Object { $_ -match 'windows taskbar tile: the taskbar is held up' }).Count
+            $answered = @($lines | Where-Object { $_ -match 'taskbar: Windows showed it again' })
             $pointer = [System.Windows.Forms.Cursor]::Position
             $box = if ($script:tile) { "$($script:tile.Current.BoundingRectangle)" } else { 'no tile' }
-            Write-Host "  the taskbar was up in $upFor of $looks looks over 2 s, first $upAt ms after the tile came; the pointer is at $($pointer.X),$($pointer.Y), the tile at $box"
-            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'windows taskbar tile|taskbar|tray icons|WARN|ERROR' } | Select-Object -Last 25 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+            $each = ($shows | ForEach-Object { "at $($_.At) ms for at most $($_.Ms) ms" }) -join '; '
+            Write-Host "  the taskbar was up in $upFor of $looks looks over 2 s after the tile came: $each; the pointer is at $($pointer.X),$($pointer.Y), the tile at $box"
+            Write-Host "  the dock's log since its start: the tile held the taskbar up $held time(s); Windows showed the taskbar again and the dock hid it $($answered.Count) time(s)"
+            $answered | Select-Object -Last 10 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
+            $lines | Where-Object { $_ -match 'windows taskbar tile|taskbar|tray icons|WARN|ERROR' } | Select-Object -Last 25 | ForEach-Object { Write-Host "    log | $($_.Trim())" }
         }
-        Assert ($upAt -lt 0) 'the taskbar stays hidden while nobody points at the tile, for two seconds after it came'
+        Assert ($shows.Count -eq 0) 'the taskbar stays hidden while nobody points at the tile, for two seconds after it came'
     } finally {
         Stop-Dock $bench $run.Process
     }
