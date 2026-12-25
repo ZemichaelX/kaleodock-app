@@ -367,6 +367,46 @@ pub struct SwitchList {
     selected: usize,
 }
 
+/// The card's sizes in DIP (src/switcher/Switcher.css, Figma 689:64838):
+/// its width, what is in a row and the height of one, the room between rows,
+/// what is over and under them (the padding, the help line and its gap), and
+/// what the field adds while filtering. [`MARGIN`] is left free over and
+/// under the card.
+const CARD_WIDTH: f64 = 944.0;
+const IN_A_ROW: usize = 4;
+const ROW_HEIGHT: f64 = 168.0;
+const ROW_GAP: f64 = 12.0;
+const AROUND: f64 = 15.0 + 14.0 + 16.0 + 13.0;
+const FIELD: f64 = 40.0 + 14.0;
+const MARGIN: f64 = 12.0;
+
+/// The height of the card with `rows` rows, in DIP.
+fn card_height(rows: u32, filtering: bool) -> f64 {
+    let field = if filtering { FIELD } else { 0.0 };
+    AROUND + field + f64::from(rows) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP
+}
+
+/// How many whole rows of windows a screen with `height` DIP of room can
+/// show, at least one. The page shows those round the chosen window.
+#[must_use]
+pub fn rows_that_fit(height: f64, filtering: bool) -> u32 {
+    let room = height - 2.0 * MARGIN - card_height(0, filtering);
+    // Within 1..=99 after the clamp.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let rows = (room / (ROW_HEIGHT + ROW_GAP)).clamp(1.0, 99.0) as u32;
+    rows
+}
+
+/// The most room the switcher takes for `windows` windows on a screen with
+/// `height` DIP of room, in DIP, whatever is typed: what is behind that is
+/// what its texts have to be read on.
+#[must_use]
+pub fn most_room(windows: usize, height: f64) -> (f64, f64) {
+    let rows = u32::try_from(windows.div_ceil(IN_A_ROW).max(1)).unwrap_or(u32::MAX);
+    let tall = |filtering| card_height(rows.min(rows_that_fit(height, filtering)), filtering);
+    (CARD_WIDTH, tall(false).max(tall(true)))
+}
+
 impl SwitchList {
     /// The windows in z-order (front first) with `foreground` moved to the
     /// top, and the selection on the second one, as Windows has it; on the
@@ -820,6 +860,28 @@ mod tests {
         let chrome = [('с', Some('c')), ('р', Some('h')), ('к', Some('r'))];
         assert_eq!(find(&chrome), "3");
         assert_eq!(find(&[('ж', None), ('ж', None)]), "");
+    }
+
+    /// The card as the page draws it, with the field over its rows.
+    #[test]
+    fn what_is_behind_is_read_as_far_as_the_card_can_reach() {
+        for (windows, height) in [(0, 280.0), (1, 280.0), (4, 280.0), (5, 460.0), (17, 1000.0)] {
+            assert_eq!(most_room(windows, 1300.0), (944.0, height), "{windows}");
+        }
+        // Three rows without the field are taller than two with it.
+        assert_eq!(most_room(40, 640.0), (944.0, 586.0));
+    }
+
+    /// A 1080p screen at 150% without the dock's room, a small one, a tall
+    /// one, and one without room.
+    #[test]
+    fn as_many_whole_rows_as_the_screen_has_room_for() {
+        for (height, plain, filtering) in
+            [(640.0, 3, 2), (536.0, 2, 2), (1000.0, 5, 4), (0.0, 1, 1)]
+        {
+            assert_eq!(rows_that_fit(height, false), plain, "{height}");
+            assert_eq!(rows_that_fit(height, true), filtering, "{height}");
+        }
     }
 
     #[test]

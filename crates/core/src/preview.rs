@@ -206,8 +206,10 @@ fn place(
     }
 }
 
-/// A window of `size` fitted into `space` (never enlarged), centred.
-fn fit((width, height): (i32, i32), space: Rect) -> Rect {
+/// A window of `size` fitted into `space` (never enlarged), centred. For
+/// Kaleo's Alt+Tab too.
+#[must_use]
+pub fn fit((width, height): (i32, i32), space: Rect) -> Rect {
     if width <= 0 || height <= 0 {
         return space;
     }

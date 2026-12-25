@@ -10,6 +10,9 @@
   gap: 14px;
   box-sizing: border-box;
   width: 944px;
+  /* The keys choose here and the mouse does nothing: no card lights up
+     under a pointer that happens to rest there. */
+  pointer-events: none;
   /* 1 px less inside the glass's rim. */
   padding: 15px 15px 13px;
   border-radius: 24px;
@@ -56,6 +59,8 @@
 /* On the pictures' left edge (KD-259): a card's rim and its padding
    are 8px, and the line stood at 4. */
 .switcher-hint {
+  display: flex;
+  justify-content: space-between;
   padding: 0 8px;
 }
 
@@ -113,12 +118,23 @@
   color: var(--kd-accent-on-tile);
 }
 
-/* Where the window's live picture is drawn. */
+/* Windows draws the window's live picture over it, whole, so the box shows
+   beside a tall one. The line round it is an edge for a light window on a
+   light card. A window without a picture (it is minimised) has its app's
+   icon in it. */
 .switcher-thumb {
+  display: grid;
+  place-items: center;
   width: 200px;
   height: 124px;
   border-radius: 4px;
   background: var(--kd-raised);
+  box-shadow: 0 0 0 1px var(--kd-line-divider);
+}
+
+.switcher-thumb-icon {
+  width: 40px;
+  height: 40px;
 }
 
 .switcher-none {

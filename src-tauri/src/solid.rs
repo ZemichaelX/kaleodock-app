@@ -156,6 +156,7 @@ pub fn settings_changed(app: &AppHandle) {
         crate::menu::retone(look);
         crate::preview::retone(look);
         crate::flyout::retone(look);
+        crate::switcher::retone(look);
     }
 }
 
