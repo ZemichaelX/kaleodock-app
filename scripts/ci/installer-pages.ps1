@@ -12,7 +12,8 @@
 #
 # With -WithoutWebView2 it does one other walk instead: a PC that has no
 # WebView2 (some Windows 10 PCs), first offline, then online. It takes the
-# runner's own WebView2 away, so it comes last on a machine.
+# runner's own WebView2 away, so it comes last on a machine. That walk is made
+# in an account of its own (New-Buyer).
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$OutDir,
@@ -112,8 +113,6 @@ public static class Pages {
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int length, out int needed);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool CreateRestrictedToken(IntPtr token, uint flags, int disable, IntPtr sidsToDisable, int delete, IntPtr privilegesToDelete, int restrict, IntPtr sidsToRestrict, out IntPtr limited);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref IntPtr info, int length);
-    [DllImport("advapi32.dll", SetLastError = true)] static extern bool SetTokenInformation(IntPtr token, int cls, ref TOKEN_MANDATORY_LABEL info, int length);
-    [StructLayout(LayoutKind.Sequential)] struct TOKEN_MANDATORY_LABEL { public IntPtr Sid; public int Attributes; }
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSidToSidW(string text, out IntPtr sid);
     [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string text, uint revision, out IntPtr descriptor, IntPtr size);
     [DllImport("advapi32.dll", SetLastError = true)] static extern bool GetSecurityDescriptorDacl(IntPtr descriptor, out bool present, out IntPtr dacl, out bool defaulted);
@@ -149,14 +148,6 @@ public static class Pages {
                 string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
                 if (!ConvertStringSidToSidW(sid, out user)) throw new System.ComponentModel.Win32Exception();
                 if (!SetTokenInformation(limited, 4, ref user, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenOwner
-                // Medium integrity, as every program has that nobody said Yes
-                // to. The runner's own is high, and there Windows leaves out
-                // what is registered for the account alone: Microsoft's
-                // installer of WebView2 took its own work back (run 51765361320).
-                var level = new TOKEN_MANDATORY_LABEL();
-                if (!ConvertStringSidToSidW("S-1-16-8192", out level.Sid)) throw new System.ComponentModel.Win32Exception();
-                level.Attributes = 0x20; // SE_GROUP_INTEGRITY
-                if (!SetTokenInformation(limited, 25, ref level, Marshal.SizeOf(level))) throw new System.ComponentModel.Win32Exception(); // TokenIntegrityLevel
                 if (!ConvertStringSecurityDescriptorToSecurityDescriptorW("D:(A;;GA;;;SY)(A;;GA;;;" + sid + ")", 1, out descriptor, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
                 if (!GetSecurityDescriptorDacl(descriptor, out present, out dacl, out defaulted)) throw new System.ComponentModel.Win32Exception();
                 if (!SetTokenInformation(limited, 6, ref dacl, IntPtr.Size)) throw new System.ComponentModel.Win32Exception(); // TokenDefaultDacl
@@ -538,20 +529,82 @@ function Show-InstallTime {
 }
 
 # --- a PC without WebView2 ----------------------------------------------------
+# Made in a real account: an administrator's, where nobody said Yes, as on
+# most home PCs. In the runner's own account with its rights cut down,
+# Microsoft's installer takes WebView2 away again right after it came; in a
+# real account, administrator's or standard, offline first or not, it stays
+# (runs 51765361320 and 51766233272).
+$script:hkcu = 'HKCU:'
+$script:local = $env:LOCALAPPDATA
+$script:shared = Join-Path $env:PUBLIC 'kaleo-installer-pages'
+function New-Buyer {
+    # Its programs belong to someone else: their handles need this.
+    [Diagnostics.Process]::EnterDebugMode()
+    New-Item -ItemType Directory -Force $script:shared | Out-Null
+    icacls $script:shared /grant '*S-1-5-32-545:(OI)(CI)M' | Out-Null
+    $script:buyer = 'kaleobuyer'
+    $secret = ConvertTo-SecureString "Kd!$([guid]::NewGuid().ToString('N').Substring(0, 20))" -AsPlainText -Force
+    New-LocalUser -Name $script:buyer -Password $secret -AccountNeverExpires -PasswordNeverExpires | Out-Null
+    foreach ($group in 'S-1-5-32-545', 'S-1-5-32-544') { Add-LocalGroupMember -SID $group -Member $script:buyer -ErrorAction SilentlyContinue }
+    $script:buyerSignIn = New-Object System.Management.Automation.PSCredential("$env:COMPUTERNAME\$script:buyer", $secret)
+    $sid = (Get-LocalUser $script:buyer).SID.Value
+    # Its registry stays loaded as long as something of it runs.
+    $script:stay = Start-Process "$env:SystemRoot\System32\PING.EXE" -ArgumentList '-n 7000 127.0.0.1' -Credential $script:buyerSignIn -LoadUserProfile -WorkingDirectory $script:shared -WindowStyle Hidden -PassThru
+    Wait-Until -TimeoutMs 60000 -What "the account's registry" -Condition { Test-Path "Registry::HKEY_USERS\$sid\Software" } | Out-Null
+    $script:buyerFolder = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $sid).LocalPath
+    if (-not $script:buyerFolder) { throw 'the account has no folder' }
+    $script:hkcu = "Registry::HKEY_USERS\$sid"
+    $script:local = Join-Path $script:buyerFolder 'AppData\Local'
+    $script:DataDir = Join-Path $script:local 'KaleoDock'
+    $script:LogFile = Join-Path $script:DataDir 'logs\kaleo.log'
+    $script:buyerSetup = Join-Path $script:shared (Split-Path $Installer -Leaf)
+    Copy-Item $Installer $script:buyerSetup
+    # The walk stands for a home PC only with these rights.
+    $rights = Join-Path $script:shared 'rights.txt'
+    Invoke-AsBuyer "whoami /groups > `"$rights`"" 60000
+    $said = Get-Content $rights -Raw
+    Assert ($said -match 'S-1-5-32-544\s+Group used for deny only' -and $said -match 'S-1-16-8192') "an administrator's account in which nobody said Yes"
+}
+# Runs a command line as that account, with its own folders. With a time it
+# waits for the end; without one the command is a program to leave running.
+function Invoke-AsBuyer([string]$Command, [int]$TimeoutMs = 0) {
+    $script:asked = 1 + $script:asked
+    $file = Join-Path $script:shared "ask-$script:asked.cmd"
+    $done = Join-Path $script:shared "ask-$script:asked.done"
+    $lines = @('@echo off', "set `"USERNAME=$script:buyer`"", "set `"USERPROFILE=$script:buyerFolder`"",
+        "set `"LOCALAPPDATA=$script:local`"", "set `"APPDATA=$script:buyerFolder\AppData\Roaming`"",
+        "set `"TEMP=$script:local\Temp`"", "set `"TMP=$script:local\Temp`"",
+        $(if ($TimeoutMs) { $Command } else { "start `"`" $Command" }), "> `"$done`" echo %errorlevel%")
+    Set-Content $file -Value $lines -Encoding ascii
+    Start-Process $file -Credential $script:buyerSignIn -LoadUserProfile -WorkingDirectory $script:shared -WindowStyle Hidden
+    if ($TimeoutMs) { Wait-Until -TimeoutMs $TimeoutMs -What "the account's own '$Command'" -Condition { (Test-Path $done) -and "$(Get-Content $done -Raw)".Trim() } | Out-Null }
+}
+# The program that a window belongs to, held so that its end can be read.
+function Get-Owner([IntPtr]$Hwnd) {
+    $id = [uint32]0
+    [void][KaleoCi.Layers]::GetWindowThreadProcessId($Hwnd, [ref]$id)
+    $owner = Get-Process -Id $id
+    [void]$owner.Handle
+    return $owner
+}
 function Get-WebView2 {
-    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node', 'HKCU:\SOFTWARE') {
+    foreach ($key in 'HKLM:\SOFTWARE\WOW6432Node', "$script:hkcu\SOFTWARE") {
         $version = (Get-ItemProperty "$key\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue).pv
-        if ($version -and $version -ne '0.0.0.0') { return "$version, $(if ($key -like 'HKCU*') { 'for this account' } else { 'for the PC' })" }
+        if ($version -and $version -ne '0.0.0.0') { return "$version, $(if ($key -like 'HKLM*') { 'for the PC' } else { 'for this account' })" }
     }
 }
 # With Microsoft's own uninstaller, as Windows' list of apps runs it.
 function Remove-WebView2 {
     Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    foreach ($place in @{ Root = ${env:ProgramFiles(x86)}; Level = @('--system-level') }, @{ Root = $env:LOCALAPPDATA; Level = @() }) {
-        Get-ChildItem "$($place.Root)\Microsoft\EdgeWebView\Application\*\Installer\setup.exe" -ErrorAction SilentlyContinue | ForEach-Object {
-            Start-Process -FilePath $_.FullName -ArgumentList (@('--uninstall', '--msedgewebview', '--force-uninstall') + $place.Level) -Wait
-        }
+    $its = 'Microsoft\EdgeWebView\Application\*\Installer\setup.exe'
+    Get-ChildItem "${env:ProgramFiles(x86)}\$its" -ErrorAction SilentlyContinue | ForEach-Object {
+        Start-Process -FilePath $_.FullName -ArgumentList '--uninstall', '--msedgewebview', '--force-uninstall', '--system-level' -Wait
     }
+    Get-ChildItem "$script:local\$its" -ErrorAction SilentlyContinue | ForEach-Object {
+        Invoke-AsBuyer "`"$($_.FullName)`" --uninstall --msedgewebview --force-uninstall" 120000
+    }
+    # The account's uninstaller may still be at it when its command has ended.
+    try { Wait-Until -TimeoutMs 60000 -What 'WebView2 to go' -Condition { -not (Get-WebView2) } | Out-Null } catch { Write-Host "  $_" }
     $left = Get-WebView2
     if ($left) { throw "WebView2 is still on this machine: $left" }
 }
@@ -590,9 +643,9 @@ function Select-Answer([int[]]$Ids) {
 # with no value, an empty one and a key that isn't there told apart.
 function Get-WebView2Places {
     $at = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', 'HKCU:\SOFTWARE', 'HKCU:\SOFTWARE\WOW6432Node') {
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node', 'HKLM:\SOFTWARE', "$script:hkcu\SOFTWARE", "$script:hkcu\SOFTWARE\WOW6432Node") {
         $key = Get-Item "$root\$at" -ErrorAction SilentlyContinue
-        "$($root -replace ':', '') $(if (-not $key) { 'no key' } elseif ($key.GetValueNames() -notcontains 'pv') { 'no pv' } else { "pv = '$($key.GetValue('pv'))' ($($key.GetValueKind('pv')))" })"
+        "$($root -replace 'Registry::HKEY_USERS\\[^\\]+', 'HKCU' -replace ':', '') $(if (-not $key) { 'no key' } elseif ($key.GetValueNames() -notcontains 'pv') { 'no pv' } else { "pv = '$($key.GetValue('pv'))' ($($key.GetValueKind('pv')))" })"
     }
 }
 function Get-MicrosoftsPrograms {
@@ -603,20 +656,16 @@ function Show-Getting {
     Write-Host "  the installer's page: $(((Get-Controls $script:setup).Text | Where-Object { $_ }) -join ' | ')"
     Write-Host "  Microsoft's: $(Get-MicrosoftsPrograms)"
     Write-Host "  this script reads: $((Get-WebView2Places) -join '; ')"
-    # The same with the rights that the installer has.
-    $asked = Join-Path $env:TEMP 'webview2-as-installer.cmd'
-    $told = Join-Path $env:TEMP 'webview2-as-installer.txt'
+    # The same as the account itself reads it.
+    $told = Join-Path $script:shared 'webview2-as-installer.txt'
     Remove-Item $told -ErrorAction SilentlyContinue
     $key = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
-    $lines = foreach ($root in 'HKLM\SOFTWARE\WOW6432Node', 'HKCU\SOFTWARE') { "reg query `"$root\$key`" /v pv >> `"$told`" 2>&1" }
-    Set-Content $asked -Value (@('@echo off') + $lines + "echo done>> `"$told`"") -Encoding ascii
     try {
-        [void][KaleoCi.Pages]::StartWithoutAdmin($asked)
-        Wait-Until -TimeoutMs 15000 -What "the look with the installer's rights" -Condition { (Get-Content $told -ErrorAction SilentlyContinue) -contains 'done' } | Out-Null
+        foreach ($root in 'HKLM\SOFTWARE\WOW6432Node', 'HKCU\SOFTWARE') { Invoke-AsBuyer "reg query `"$root\$key`" /v pv >> `"$told`" 2>&1" 15000 }
     } catch { Write-Host "  $_" }
-    Get-Content $told -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  with the installer's rights: $_" }
+    Get-Content $told -ErrorAction SilentlyContinue | Where-Object { $_.Trim() } | ForEach-Object { Write-Host "  the account itself reads: $_" }
     $since = (Get-Date).AddMinutes(-20)
-    $logs = foreach ($place in "$env:ProgramData\Microsoft\EdgeUpdate", "$env:LOCALAPPDATA\Microsoft\EdgeUpdate", $env:TEMP) {
+    $logs = foreach ($place in "$env:ProgramData\Microsoft\EdgeUpdate", "$script:local\Microsoft\EdgeUpdate", "$script:local\Temp") {
         Get-ChildItem $place -Filter '*.log' -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'edge' -and $_.LastWriteTime -gt $since }
     }
     if (-not $logs) { Write-Host '  Microsoft wrote no log in the last 20 minutes' }
@@ -653,11 +702,11 @@ function Wait-FinishOrBox([int]$TimeoutMs) {
     throw "Timed out after $TimeoutMs ms waiting for: the finish page"
 }
 function Start-Installing {
-    $setup = Get-Process -Id ([KaleoCi.Pages]::StartWithoutAdmin($Installer))
-    [void]$setup.Handle
+    Invoke-AsBuyer "`"$script:buyerSetup`""
     Wait-Until -TimeoutMs 30000 -What 'installer window' -Condition {
         ($script:setup = Find-Window 'Kaleo Dock Setup') -ne [IntPtr]::Zero -and (Get-MainButton $script:setup).Enabled
     } | Out-Null
+    $setup = Get-Owner $script:setup
     Start-Sleep -Milliseconds 500
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     return $setup
@@ -665,6 +714,7 @@ function Start-Installing {
 function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
 
 function Test-WithoutWebView2 {
+    New-Buyer
     Write-Host "This runner has WebView2 $(Get-WebView2)"
     Remove-WebView2
 
@@ -686,7 +736,7 @@ function Test-WithoutWebView2 {
     Wait-Until -TimeoutMs 10000 -What 'the page after Cancel' -Condition { ((Get-Controls $script:setup).Text -join "`n") -match "Kaleo Dock isn't installed\. Go online" } | Out-Null
     Assert $true 'the page says that it is not installed'
     Save-Shot $script:setup 'webview2-3-cancelled'
-    $dock = Join-Path $env:LOCALAPPDATA 'Kaleo Dock\kaleo-dock.exe'
+    $dock = Join-Path $script:local 'Kaleo Dock\kaleo-dock.exe'
     Assert (-not (Test-Path $dock)) 'nothing of Kaleo Dock was installed'
     [void]$setup.CloseMainWindow()
     if (-not $setup.WaitForExit(10000)) { [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd); [void]$setup.WaitForExit(10000) }
@@ -717,16 +767,19 @@ function Test-WithoutWebView2 {
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     Wait-Until -TimeoutMs 60000 -What 'the dock starts from the finish page' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
     Assert $true 'Finish runs Kaleo Dock'
-    $dock = Find-InstalledDock
-    Stop-Dock $dock (Get-Process -Name 'kaleo-dock' | Select-Object -First 1)
+    Assert (Test-Path $dock) 'Kaleo Dock is in the account'
+    $running = Get-Process -Name 'kaleo-dock' | Select-Object -First 1
+    [void]$running.Handle
+    Invoke-AsBuyer "`"$dock`" --quit" 30000
+    Assert ($running.WaitForExit(15000) -and $running.ExitCode -eq 0) 'the dock quits'
     Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
 
     Write-Host '== Installed, and WebView2 taken off the PC later'
     Remove-WebView2
     $clock.Restart()
-    $started = Start-Process -FilePath $dock -PassThru
-    [void]$started.Handle
+    Invoke-AsBuyer "`"$dock`""
     $text = Wait-MessageBox 'Kaleo Dock' 120000 'what a start without WebView2 says'
+    $started = Get-Owner $script:box
     Write-Host "  after $([int]$clock.Elapsed.TotalSeconds) s"
     Assert ($text -match 'needs WebView2 from Microsoft' -and $text -match 'installer again') 'the message names what is missing and what to do'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there'
@@ -739,8 +792,12 @@ function Test-WithoutWebView2 {
 if ($WithoutWebView2) {
     try { Test-WithoutWebView2 } catch { Assert $false $_.Exception.Message } finally {
         Set-Online $true
-        Stop-LeftDocks
+        # A walk that ended early may leave its dock: quit as its own account.
+        if ($script:buyerFolder -and (Get-Process -Name 'kaleo-dock' -ErrorAction SilentlyContinue)) {
+            try { Invoke-AsBuyer "`"$script:local\Kaleo Dock\kaleo-dock.exe`" --quit" 30000 } catch { Write-Host "clean-up: $_" }
+        }
         Write-Shots
+        if ($script:stay) { Stop-Process -Id $script:stay.Id -Force -ErrorAction SilentlyContinue }
     }
     if ($script:failures.Count -gt 0) { Write-Host "`n$($script:failures.Count) check(s) failed"; exit 1 }
     Write-Host "`nA PC without WebView2: all checks passed."
