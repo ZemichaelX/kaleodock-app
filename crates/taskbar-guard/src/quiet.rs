@@ -80,20 +80,21 @@ const GARBLED_WAIT_LEAVING: Duration = Duration::from_millis(150);
 /// few stray characters until the setting is switched in Windows again (CI
 /// run 51529172648: four reads over two and a half minutes), and until then
 /// Kaleo could neither switch nor put its own change back. With no saved
-/// name either, the garbage is the error. `garbled` hears of the first one
-/// in any case, or a name that stands in would hide what Windows said.
+/// name either, the garbage is the error. `log` hears of the first one in
+/// any case, or a name that stands in would hide what Windows said, and then
+/// whether what Windows saved stood in, or why it couldn't.
 pub fn ask_or_saved(
     ask: impl Fn() -> Result<Vec<u16>, QuietError>,
-    saved: impl FnOnce() -> Option<String>,
+    saved: impl FnOnce() -> Result<String, String>,
     wait: impl Fn(),
-    garbled: impl FnOnce(&QuietError),
+    log: impl Fn(&str),
 ) -> Result<String, QuietError> {
     let ask = || ask().map(name_in);
     let mut said = match ask()? {
         Ok(name) => return Ok(name),
         Err(err) => err,
     };
-    garbled(&said);
+    log(&said.to_string());
     for _ in 0..GARBLED_TRIES {
         wait();
         said = match ask()? {
@@ -101,7 +102,19 @@ pub fn ask_or_saved(
             Err(err) => err,
         };
     }
-    saved().ok_or(said)
+    match saved() {
+        Ok(name) => {
+            log(&format!(
+                "what Windows saved stands in: {}",
+                on_off(is_quiet(&name))
+            ));
+            Ok(name)
+        }
+        Err(why) => {
+            log(&format!("what Windows saved can't stand in: {why}"));
+            Err(said)
+        }
+    }
 }
 
 /// The profile's name in what Windows gave, UTF-16 without the NUL, or the
@@ -118,18 +131,33 @@ fn name_in(units: Vec<u16>) -> Result<String, QuietError> {
 /// of [`PROFILES`], and only if no other name stands there too.
 #[must_use]
 pub fn saved_profile(bytes: &[u8]) -> Option<String> {
-    let utf16 =
-        |text: &str| -> Vec<u8> { text.encode_utf16().flat_map(u16::to_le_bytes).collect() };
-    let count = |name: &str| {
-        let name = utf16(name);
-        bytes
-            .windows(name.len())
-            .filter(|part| *part == name)
-            .count()
-    };
-    let mut there = PROFILES.into_iter().filter(|name| count(name) > 0);
+    let mut there = PROFILES
+        .into_iter()
+        .filter(|name| count_in(bytes, name) > 0);
     let name = there.next()?;
-    (there.next().is_none() && count(name) == count(PROFILE_PREFIX)).then(|| name.to_owned())
+    (there.next().is_none() && count_in(bytes, name) == count_in(bytes, PROFILE_PREFIX))
+        .then(|| name.to_owned())
+}
+
+/// Why [`saved_profile`] found no name in `bytes`, for the log: how long
+/// they are and which names stand there, never the bytes themselves.
+#[must_use]
+pub fn why_no_name(bytes: &[u8]) -> String {
+    let [off, priority, alarms] = PROFILES.map(|name| count_in(bytes, name));
+    format!(
+        "{} bytes with {} profile names (off {off}, priority only {priority}, alarms only {alarms})",
+        bytes.len(),
+        count_in(bytes, PROFILE_PREFIX),
+    )
+}
+
+/// How often `text` stands in `bytes`, as UTF-16.
+fn count_in(bytes: &[u8], text: &str) -> usize {
+    let text: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    bytes
+        .windows(text.len())
+        .filter(|part| *part == text)
+        .count()
 }
 
 /// Whether a profile is a quiet one: anything but Unrestricted (priority
@@ -1269,7 +1297,7 @@ mod tests {
         let ask = |answers: &[&str], saved: Option<&str>| {
             let answers = RefCell::new(answers.to_vec());
             let waits = Cell::new(0);
-            let told = Cell::new(0);
+            let told = RefCell::new(Vec::new());
             let said = ask_or_saved(
                 || {
                     let mut answers = answers.borrow_mut();
@@ -1279,12 +1307,14 @@ mod tests {
                         answers[0]
                     }))
                 },
-                || saved.map(str::to_owned),
+                || saved.map(str::to_owned).ok_or("nothing there".to_owned()),
                 || waits.set(waits.get() + 1),
-                |_| told.set(told.get() + 1),
+                |line| told.borrow_mut().push(line.to_owned()),
             );
             // The log hears of garbage once, also when a name stood in.
-            assert_eq!(told.get(), i32::from(waits.get() > 0));
+            let told = told.into_inner();
+            let garbage = told.iter().filter(|line| line.contains("can't be read"));
+            assert_eq!(garbage.count(), usize::from(waits.get() > 0));
             said.map(|said| (said, waits.get()))
         };
         let stray = "\u{3f2d}\u{36db}\u{29e2}\u{2ab6}\u{11}";
@@ -1312,7 +1342,7 @@ mod tests {
         );
         // Not even text (half of a pair), and a long one.
         let said = |units: &[u16]| {
-            ask_or_saved(|| Ok(units.to_vec()), || None, || (), |_| ())
+            ask_or_saved(|| Ok(units.to_vec()), || Err(String::new()), || (), |_| ())
                 .map_err(|err| err.to_string())
         };
         assert_eq!(
@@ -1332,12 +1362,44 @@ mod tests {
         // Out of reach is no garbage: no waiting, nothing saved is read.
         let away = ask_or_saved(
             || Err(QuietError::Unavailable("away".to_owned())),
-            || Some(UNRESTRICTED.to_owned()),
+            || Ok(UNRESTRICTED.to_owned()),
             || (),
             |_| (),
         );
         assert!(matches!(away, Err(QuietError::Unavailable(_))));
         Ok(())
+    }
+
+    #[test]
+    fn the_log_says_whether_the_saved_name_stood_in() {
+        let told = |saved: Result<String, String>| {
+            let told = RefCell::new(Vec::new());
+            let _ = ask_or_saved(
+                || Ok(vec![0x3f2d]),
+                || saved,
+                || (),
+                |line| told.borrow_mut().push(line.to_owned()),
+            );
+            told.into_inner().split_off(1)
+        };
+        assert_eq!(
+            told(Ok(PRIORITY_ONLY.to_owned())),
+            ["what Windows saved stands in: on"]
+        );
+        assert_eq!(
+            told(Ok(UNRESTRICTED.to_owned())),
+            ["what Windows saved stands in: off"]
+        );
+        assert_eq!(
+            told(Err(why_no_name(&blob(&[UNRESTRICTED, PRIORITY_ONLY])))),
+            [
+                "what Windows saved can't stand in: 177 bytes with 2 profile names (off 1, priority only 1, alarms only 0)"
+            ]
+        );
+        assert_eq!(
+            why_no_name(&[]),
+            "0 bytes with 0 profile names (off 0, priority only 0, alarms only 0)"
+        );
     }
 
     /// Windows takes a switch, saves it, and says garbage for it.
@@ -1351,7 +1413,7 @@ mod tests {
         fn profile(&self) -> Result<String, QuietError> {
             ask_or_saved(
                 || Ok(vec![0x3f2d, 0x36db]),
-                || Some(self.saved.now()),
+                || Ok(self.saved.now()),
                 || self.waited.set(self.waited.get() + self.wait),
                 |_| (),
             )

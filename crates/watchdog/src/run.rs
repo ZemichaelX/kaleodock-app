@@ -161,13 +161,13 @@ const QUIET_TURN_WAIT: Duration = Duration::from_mins(10);
 /// the name it saved stands in for it.
 fn shell_quiet(call: QuietCall) -> ShellQuietHours {
     ShellQuietHours {
-        garbled: log_garbled,
+        log: log_quiet,
         wait: call.garbled_wait(),
     }
 }
 
-fn log_garbled(err: &QuietError) {
-    log(&format!("Do Not Disturb: {err}"));
+fn log_quiet(line: &str) {
+    log(&format!("Do Not Disturb: {line}"));
 }
 
 /// CI's "Windows stalls" cases (scripts/ci/quiet.ps1, wallpaper.ps1): while
@@ -212,7 +212,7 @@ impl QuietHours for Garbled {
             || {
                 std::thread::sleep(self.0.wait);
             },
-            log_garbled,
+            log_quiet,
         )
     }
 
