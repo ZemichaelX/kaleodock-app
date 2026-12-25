@@ -1838,10 +1838,29 @@ function Test-EnergySaver {
     Restore-Blur
 }
 
+# Kaleo's own tone in settings.json, for a dock not yet started. With `auto`,
+# as shipped, Settings takes its tone from what is behind it as it opens,
+# whatever Windows' theme: Dark over black, Light over white.
+function Set-KaleoTone([ValidateSet('auto', 'light', 'dark')][string]$Tone) {
+    $file = Join-Path $script:DataDir 'settings.json'
+    $settings = Get-Content $file -Raw | ConvertFrom-Json
+    $style = if ($settings.glass.style) { $settings.glass.style } else { 'clear' }
+    $settings | Add-Member -NotePropertyName glass -NotePropertyValue ([pscustomobject]@{ style = $style; tone = $Tone }) -Force
+    Set-Content -Path $file -Value ($settings | ConvertTo-Json -Depth 8) -Encoding utf8NoBOM
+}
+
+# Settings opened in $Tone, or what is measured and drawn after it isn't
+# what its name says.
+function Assert-SettingsTone([long]$Since, [string]$Tone) {
+    $line = (Read-LogSince $Since) -split "`n" | Where-Object { $_ -match 'popup tone: picked' -and $_ -match 'what="?settings' } | Select-Object -Last 1
+    Assert ($line -match "tone=$Tone\b") "$script:prefix Settings opens in $Tone$(if ($line -notmatch "tone=$Tone\b") { " ($("$line".Trim()))" })"
+}
+
 # KD-372: Settings, open all the while, turns solid with Windows' transparency
 # effects off and with energy saver on, and is glass again after each. Its
 # own stylesheet once kept it see-through. In Light it stands over black and
-# in Dark over white, so glass and solid are far apart.
+# in Dark over white, so glass and solid are far apart; Kaleo's tone is set
+# for that, since Auto would pick the other one.
 function Test-SettingsSolid {
     Write-Host '== Settings while transparency effects are off, and with energy saver on (KD-372)'
     Set-DisplayScale 100
@@ -1856,6 +1875,7 @@ function Test-SettingsSolid {
     foreach ($tone in 'Light', 'Dark') {
         $script:prefix = "100-$($tone.ToLowerInvariant())-settings-solid"
         Set-Tone $tone.ToLowerInvariant()
+        Set-KaleoTone $tone.ToLowerInvariant()
         Set-Transparency $true
         $at = Get-LogLength
         $run = Start-Dock $bench 'renderer-limit,saver-cue'
@@ -1866,6 +1886,7 @@ function Test-SettingsSolid {
             Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
             Start-Sleep -Milliseconds 300
             Open-FromDock 'Settings' $title
+            Assert-SettingsTone $at $tone
             $rect = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
             $x = $rect.Left + 8
             $y = [int](($rect.Top + $rect.Bottom) / 2)
@@ -1903,6 +1924,7 @@ function Test-SettingsSolid {
         }
     }
     Set-Tone 'light'
+    Set-KaleoTone 'auto'
     Restore-Blur
 }
 
@@ -4402,6 +4424,7 @@ function Test-TextSize {
         $script:prefix = "text-$percent-dark"
         Write-Host "== Text size $percent% in Dark"
         Set-Tone 'dark'
+        Set-KaleoTone 'dark'
         Set-TextSize $percent
         $at = Get-LogLength
         $run = Start-Dock $dock
@@ -4411,6 +4434,7 @@ function Test-TextSize {
                     @{ Entry = 'Enter license key'; Title = 'Kaleo Dock license'; Width = 440; InView = $license; Name = 'license' },
                     @{ Entry = 'Settings'; Title = 'Kaleo Dock settings'; Width = 960; InView = @('Close', 'Minimise', 'General'); Name = 'settings' })) {
                 Open-FromDock $window.Entry $window.Title
+                if ($window.Name -eq 'settings') { Assert-SettingsTone $at 'Dark' }
                 Assert-Reads $window.Title ($percent / 100) $window.Width $window.InView $window.Name
                 Assert-CardReads (Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $window.Title))) 'dark' $window.Name
                 Send-Keys @(0x1B)
@@ -4420,6 +4444,7 @@ function Test-TextSize {
         } finally { Stop-Dock $dock $run.Process }
     }
     Set-Tone 'light'
+    Set-KaleoTone 'auto'
 
     Write-Host '== Text size changed while the dock, Settings and the license window are open'
     Set-TextSize 100
