@@ -2,13 +2,13 @@ import { useState } from "react";
 import type { CalendarView, WidgetSize } from "../../ipc/bindings";
 import { Glyph } from "./Glyph";
 import { leftUntil } from "./countdowns";
-import { fitted } from "./figure";
+import { fitted, letters } from "./figure";
 import { Bar, Chip, Field, Form, GlyphButton, Head, TextButton, Trio } from "./parts";
 import { useStore } from "./store";
 import { useTick } from "./ticker";
 import type { Trip } from "./trips";
 import { pack, tripStore } from "./trips";
-import { DAY, dateField, fromFields, shortDay, timeField, timeText } from "./when";
+import { DAY, dateField, dayMonth, fromFields, shortDay, timeField, timeText } from "./when";
 
 interface TripWidgetProps {
   id: number;
@@ -147,6 +147,10 @@ export function TripWidget({ id, size, calendar, takeKeyboard, trip: fixed, now:
   if (size === "S") {
     // On the day itself the hours count.
     const [figure, word] = status ? ["0", "days"] : days > 0 ? [String(days), days === 1 ? "day" : "days"] : left.hours > 0 ? [String(left.hours), left.hours === 1 ? "hour" : "hours"] : [String(left.minutes), "min"];
+    // With its year the date may have no room for all of it: the day of the week goes first, then the time.
+    const date = dayMonth(locale, trip.at, now);
+    const most = date === dayMonth(locale, trip.at) ? Infinity : 22;
+    const leaving = [`${shortDay(locale, trip.at, now)}, ${leaves}`, `${date}, ${leaves}`].find((line) => letters(line) <= most) ?? date;
     return (
       <div className="kl" data-size="S">
         {title(trip.place)}
@@ -154,7 +158,7 @@ export function TripWidget({ id, size, calendar, takeKeyboard, trip: fixed, now:
           <span className="kd-w-display-l kl-digits">{figure}</span>
           <span className="kd-w-title kl-quiet">{word}</span>
         </span>
-        <span className="kl-foot kd-w-label">{status ?? `${shortDay(locale, trip.at)}, ${leaves}`}</span>
+        <span className="kl-foot kd-w-label">{status ?? leaving}</span>
       </div>
     );
   }
@@ -167,7 +171,7 @@ export function TripWidget({ id, size, calendar, takeKeyboard, trip: fixed, now:
       <div className="kl kl-gap-8" data-size="M">
         <span className="kl-head">
           {title(trip.name === "" ? trip.place : `${trip.name}, ${trip.place}`)}
-          <Chip icon="calendar">{shortDay(locale, trip.at)}</Chip>
+          <Chip icon="calendar">{shortDay(locale, trip.at, now)}</Chip>
         </span>
         <Trio look="display-l" above items={units} />
         <span className="kl-foot kl-note kd-w-caption">
@@ -183,12 +187,12 @@ export function TripWidget({ id, size, calendar, takeKeyboard, trip: fixed, now:
     <div className="kl" data-size="L">
       <span className="kl-head">
         {title(trip.name === "" ? "Trip countdown" : trip.name)}
-        <Chip icon="calendar">{shortDay(locale, trip.at)}</Chip>
+        <Chip icon="calendar">{shortDay(locale, trip.at, now)}</Chip>
       </span>
       <span className="kl-body">
         <span className="kl-stack kl-gap-8 kl-fill">
           <span className={`kd-w-display-${look ?? "s"} kl-place`}>{trip.place}</span>
-          <span className="kd-w-label">{status ?? `Leaving at ${leaves}${trip.back === null ? "" : `, back ${shortDay(locale, trip.back)}`}`}</span>
+          <span className="kd-w-label">{status ?? `Leaving at ${leaves}${trip.back === null ? "" : `, back ${shortDay(locale, trip.back, now)}`}`}</span>
         </span>
         <Trio look="display-m" above items={units} />
         {packed ? (

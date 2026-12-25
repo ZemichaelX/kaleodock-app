@@ -5,7 +5,7 @@
 import { parse } from "./measure";
 
 /** One rule broken: which, and what is there. */
-export type Fault = readonly [rule: "header" | "number" | "chip" | "gap" | "tabs" | "lone" | "cut" | "tall" | "hover" | "press", what: string];
+export type Fault = readonly [rule: "header" | "number" | "chip" | "gap" | "tabs" | "lone" | "cut" | "tall" | "tails" | "hover" | "press", what: string];
 
 /** Words of someone else's: a song, a file, a city. Those may be cut, and say the whole in their title. */
 const THEIRS = "[dir='auto'], [title]";
@@ -138,6 +138,16 @@ const LONG = 14;
 
 const holdsWords = (element: Element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent?.trim());
 
+/** What a letter needs beside the capitals' height, in parts of its size: the tails of g and p under it, the stems of b and l over it. */
+const TAIL = 0.2;
+const STEM = 0.12;
+
+/** How far a line trimmed to its capitals may be drawn over and under them before its own box cuts it, in parts of its size. */
+function over(style: CSSStyleDeclaration): [above: number, below: number] {
+  const size = Number.parseFloat(style.fontSize);
+  return [Number.parseFloat(style.paddingTop) / size, Number.parseFloat(style.paddingBottom) / size];
+}
+
 /** Our own words in any face: none alone on the last line, none cut, and no line taller than its box. */
 export function worded(face: Element): Fault[] {
   const faults: Fault[] = [];
@@ -158,6 +168,11 @@ export function worded(face: Element): Fault[] {
       if (style.webkitLineClamp !== "none" && element.scrollHeight > element.clientHeight + 4) faults.push(["cut", `"${words}" needs more lines than it has`]);
       const written = rows(element).filter((words) => words.length > 0);
       if (written.length > 1 && written.flat().length > 2 && written.at(-1)?.length === 1 && (written.at(-1)?.[0]?.length ?? 0) < LONG) faults.push(["lone", `"${written.at(-1)?.[0] ?? ""}" alone on the last line of "${words}"`]);
+    }
+    // Anyone's words: a place, a note.
+    if (style.getPropertyValue("text-box-trim") === "trim-both" && style.overflowY !== "visible" && /\p{L}/u.test(words)) {
+      const [above, below] = over(style);
+      if (above < STEM || below < TAIL) faults.push(["tails", `"${words}" is cut at its capitals, with ${px(above * Number.parseFloat(style.fontSize))} over and ${px(below * Number.parseFloat(style.fontSize))} under them`]);
     }
     const button = element.closest("button, [role='button']");
     if (button) {
