@@ -11,6 +11,8 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+use crate::outside;
+
 /// The most occurrences [`parse`] returns.
 const MAX_EVENTS: usize = 500;
 /// The most people kept of one event.
@@ -509,7 +511,9 @@ impl Reader {
             return;
         }
         match self.stack.last() {
-            Some(Comp::Calendar) if is(prop.name, "X-WR-CALNAME") => self.name = text(prop.value),
+            Some(Comp::Calendar) if is(prop.name, "X-WR-CALNAME") => {
+                self.name = text(prop.value).map(outside::words);
+            }
             Some(Comp::Event) => event_prop(&mut self.event, prop),
             Some(Comp::Zone) if is(prop.name, "TZID") => {
                 prop.value
@@ -636,7 +640,7 @@ fn guest(prop: &Prop<'_>) -> Option<Guest> {
         _ => Reply::None,
     };
     (!name.is_empty()).then(|| Guest {
-        name: name.to_owned(),
+        name: outside::words(name.to_owned()),
         reply,
     })
 }
@@ -1176,7 +1180,7 @@ fn make_event(
         uid: raw.uid.clone(),
         title: inherit(raw.summary.as_ref(), |m| m.summary.as_ref())
             .filter(|title| !title.trim().is_empty())
-            .unwrap_or_else(|| NO_TITLE.to_owned()),
+            .map_or_else(|| NO_TITLE.to_owned(), outside::words),
         start_ms,
         end_ms,
         all_day,
@@ -1542,6 +1546,33 @@ mod tests {
         "END:STANDARD",
         "END:VTIMEZONE",
     ];
+
+    #[test]
+    fn a_title_of_ten_thousand_letters_is_cut_and_a_link_far_down_the_notes_is_found() -> TestResult
+    {
+        let long = "a".repeat(10_000);
+        let title = format!("SUMMARY:{long}");
+        let notes = format!("DESCRIPTION:{long} https://meet.google.com/abc-defg-hij");
+        let calendar = window(
+            &[
+                "BEGIN:VEVENT",
+                "UID:1",
+                "DTSTART:20261222T090000Z",
+                &title,
+                &notes,
+                "END:VEVENT",
+            ],
+            utc(2026, 12, 22, 0, 0),
+            utc(2026, 12, 23, 0, 0),
+        )?;
+        let event = calendar.events.first().ok_or("an event")?;
+        assert_eq!(event.title.chars().count(), outside::MOST + 1);
+        assert_eq!(
+            crate::online::meeting::link(event).as_deref(),
+            Some("https://meet.google.com/abc-defg-hij")
+        );
+        Ok(())
+    }
 
     #[test]
     fn date_math_matches_a_known_instant() {

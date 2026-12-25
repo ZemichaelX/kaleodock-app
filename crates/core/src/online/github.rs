@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::answer::{Answer, Body, Outcome, Request, encode, unread};
 use super::device::Service;
+use crate::outside;
 use crate::weather::http_or_iso_ms;
 
 const API: &str = "https://api.github.com";
@@ -394,7 +395,7 @@ impl From<RawPull> for Pull {
             });
         Self {
             number: raw.number,
-            title: raw.title,
+            title: outside::words(raw.title),
             repo: raw.repository.name,
             url: raw.url,
             draft: raw.is_draft,
@@ -658,7 +659,7 @@ pub fn read_runs(answer: &Answer, full_name: &str) -> Result<Vec<Run>, Fault> {
             Some(Run {
                 id: raw.id,
                 number: raw.run_number,
-                title: raw.display_title.unwrap_or_default(),
+                title: outside::words(raw.display_title.unwrap_or_default()),
                 url: raw.html_url,
                 check,
                 started_ms: http_or_iso_ms(
@@ -735,7 +736,7 @@ impl RawStep {
                 let took = (ended.unwrap_or(now_ms) - from).max(0) / 1000;
                 u32::try_from(took).unwrap_or(u32::MAX)
             }),
-            name: self.name,
+            name: outside::words(self.name),
         }
     }
 }

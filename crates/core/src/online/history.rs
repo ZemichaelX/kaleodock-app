@@ -8,6 +8,7 @@ use super::answer::{Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::link::on_site;
 use super::{Net, account::Clock};
+use crate::outside;
 
 const DAY: i64 = 24 * 3_600_000;
 /// The most events told.
@@ -70,7 +71,7 @@ fn read(json: &str, day: &str) -> Option<Vec<Event>> {
                 .unwrap_or_else(|| day.to_owned());
             Some(Event {
                 year: raw.year?,
-                text: plain(&raw.text),
+                text: outside::words(plain(&raw.text)),
                 link,
             })
         })

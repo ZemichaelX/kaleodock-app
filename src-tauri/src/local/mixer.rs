@@ -10,6 +10,7 @@
 #![cfg_attr(not(windows), allow(dead_code))]
 
 use kaleo_core::online::obs::Ask;
+use kaleo_core::outside;
 use serde_json::{Value, json};
 
 /// obs-websocket's `EventSubscription::InputVolumeMeters` and `Inputs`.
@@ -151,7 +152,7 @@ impl Mixer {
             .flatten()
             .collect();
         let mut meter = |name: Option<String>| {
-            let name = name?;
+            let name = outside::words(name?);
             let at = had.iter().position(|meter| meter.name == name);
             Some(at.map_or_else(|| Meter::new(name), |at| had.swap_remove(at)))
         };

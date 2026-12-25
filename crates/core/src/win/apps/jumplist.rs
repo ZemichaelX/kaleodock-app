@@ -46,6 +46,7 @@ use crate::jumplist::{
     last_part, looks_like_folder, pinned_streams,
 };
 use crate::one_read::Reads;
+use crate::outside;
 
 /// The most items shown: pinned, in each category, and tasks.
 const MAX_PINNED: usize = 20;
@@ -450,7 +451,7 @@ fn link_item(bytes: &[u8], task: bool) -> Option<JumpItem> {
                 .map(|name| name.to_string_lossy().into_owned())
         })?;
     Some(JumpItem {
-        name,
+        name: outside::words(name),
         kind: item_kind(&file, &arguments, folder, task),
         open: JumpOpen {
             file,

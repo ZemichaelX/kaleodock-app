@@ -47,6 +47,7 @@ pub mod notes;
 pub mod notifications;
 pub mod one_read;
 pub mod online;
+pub mod outside;
 pub mod page_crash;
 pub mod page_scale;
 pub mod patient;

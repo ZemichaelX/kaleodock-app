@@ -23,6 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, PWSTR, s, w};
 
 use crate::apps::{Identity, known_aumid, shows_untitled};
+use crate::outside;
 
 /// A window the taskbar would show.
 #[derive(Debug, Clone)]
@@ -355,7 +356,8 @@ pub fn window_text(hwnd: HWND) -> String {
     let mut buffer = vec![0u16; len + 1];
     // SAFETY: `buffer` holds `len + 1` characters.
     let copied = unsafe { GetWindowTextW(hwnd, &mut buffer) };
-    String::from_utf16_lossy(&buffer[..usize::try_from(copied).unwrap_or(0).min(len)])
+    let copied = usize::try_from(copied).unwrap_or(0).min(len);
+    outside::words(String::from_utf16_lossy(&buffer[..copied]))
 }
 
 pub fn class_name(hwnd: HWND) -> String {

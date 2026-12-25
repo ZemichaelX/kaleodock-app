@@ -32,6 +32,7 @@ use windows_future::{AsyncOperationCompletedHandler, IAsyncOperation};
 
 use crate::media::{ANSWER_WITHIN, Controls, Playing, SILENT_FOR, Track, answered_within, span_ms};
 use crate::moments::{Press, Pressed, Stands, sends};
+use crate::outside;
 use crate::recycle_bin::unix_ms;
 use crate::tray::Wake;
 
@@ -253,14 +254,14 @@ impl Media {
         let properties = self.properties(&session)?;
         let title = properties
             .Title()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         if title.is_empty() {
             return None;
         }
         let artist = properties
             .Artist()
-            .map(|text| text.to_string())
+            .map(|text| outside::words(text.to_string()))
             .unwrap_or_default();
         let source = session
             .SourceAppUserModelId()

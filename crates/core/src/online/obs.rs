@@ -16,6 +16,8 @@ use sha2::{Digest, Sha256};
 use tungstenite::protocol::{Role, WebSocketConfig};
 use tungstenite::{Message, WebSocket};
 
+use crate::outside;
+
 /// The port OBS suggests.
 pub const PORT: u16 = 4455;
 
@@ -287,7 +289,7 @@ pub fn read_look(answers: &[Option<Value>]) -> Option<Look> {
                     .as_str()
                     .or(scene["currentProgramSceneName"].as_str())
             })
-            .map(str::to_owned),
+            .map(|name| outside::words(name.to_owned())),
     })
 }
 

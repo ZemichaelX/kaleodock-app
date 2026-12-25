@@ -7,6 +7,7 @@ use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use flate2::read::ZlibDecoder;
+use kaleo_core::outside;
 
 /// Bigger ones aren't worth counting lines in.
 pub const BIG: u64 = 4 * 1024 * 1024;
@@ -453,10 +454,10 @@ fn commit(text: &str) -> Option<Commit> {
     Some(Commit {
         tree: tree?,
         parents,
-        author,
+        author: outside::words(author),
         email,
         at,
-        title: words.lines().next().unwrap_or_default().trim().to_owned(),
+        title: outside::words(words.lines().next().unwrap_or_default().trim().to_owned()),
     })
 }
 
@@ -483,6 +484,17 @@ mod tests {
         );
         assert_eq!(Id::parse(id).map(|id| id.hex(20)).as_deref(), Some(id));
         assert_eq!(Id::parse("ref: refs/heads/main"), None);
+    }
+
+    #[test]
+    fn a_title_no_row_has_room_for_is_cut() {
+        let id = "1234567890123456789012345678901234567890";
+        let long = "a".repeat(10_000);
+        let read = commit(&format!(
+            "tree {id}\nauthor {long} <a@b.c> 1700000000 +0100\ncommitter C <c@d.e> 1700000100 +0100\n\n{long}\n"
+        ));
+        let lengths = read.map(|read| (read.title.chars().count(), read.author.chars().count()));
+        assert_eq!(lengths, Some((outside::MOST + 1, outside::MOST + 1)));
     }
 
     #[test]

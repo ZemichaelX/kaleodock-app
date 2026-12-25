@@ -209,7 +209,7 @@ impl NetlifyDeploy {
         };
         Some(Deploy {
             title: self.title.as_deref().and_then(first_line),
-            branch: self.branch.filter(|branch| !branch.is_empty()),
+            branch: self.branch.as_deref().and_then(first_line),
             by: None,
             stage,
             production: self.context.as_deref() == Some("production"),

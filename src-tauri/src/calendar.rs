@@ -22,6 +22,7 @@ use kaleo_core::online::kept_link::{Kept, KeptLink, Left, Linked};
 use kaleo_core::online::meeting;
 use kaleo_core::online::poll::{Health, Timetable};
 use kaleo_core::online::windows as net;
+use kaleo_core::outside;
 use kaleo_core::widgets::{PlacedWidget, WidgetKind, WidgetSize};
 use kaleo_core::win::network::NetworkWatch;
 use kaleo_core::win::zones::WindowsZones;
@@ -406,8 +407,8 @@ fn view(state: &State) -> AgendaView {
                 start_ms: event.start_ms as f64,
                 end_ms: event.end_ms as f64,
                 all_day: event.all_day,
-                location: event.location.clone(),
-                notes: event.description.clone(),
+                location: event.location.clone().map(outside::words),
+                notes: event.description.clone().map(outside::words),
                 link: meeting::link(event),
                 guests: event.guests.iter().map(guest).collect(),
             })
