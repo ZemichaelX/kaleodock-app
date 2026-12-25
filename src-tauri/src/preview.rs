@@ -28,9 +28,10 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kaleo_core::appbar::Rect;
+use kaleo_core::flyout::{early_click, early_click_stands};
 use kaleo_core::peek::PEEK_DELAY;
 use kaleo_core::preview::{PreviewLayout, layout, scrolled, wheel_tiles};
 use kaleo_core::win::apps::hwnd_of;
@@ -112,8 +113,35 @@ struct Previews {
 /// A window's size in pixels, or `None` when it is minimised.
 type Source = Option<(i32, i32)>;
 
+/// The app whose previews were asked for before they could open.
+struct Early {
+    key: String,
+    /// Its slot in the dock window.
+    anchor: PxRect,
+    at: Instant,
+    /// By a click on it, not by a rest of the pointer: a second click on it
+    /// takes the first back.
+    clicked: bool,
+}
+
 thread_local! {
     static PREVIEWS: RefCell<Option<Previews>> = const { RefCell::new(None) };
+    /// The last rest or click on an app from before the popups' window was
+    /// there: its previews open once their page has loaded
+    /// ([`page_loaded`]). What closes previews drops it.
+    static EARLY: RefCell<Option<Early>> = const { RefCell::new(None) };
+}
+
+/// The popups' window is there, so previews can open. Main thread.
+fn ready() -> bool {
+    PREVIEWS.with(|cell| {
+        cell.try_borrow()
+            .map_or(true, |previews| previews.is_some())
+    })
+}
+
+fn forget_early() {
+    EARLY.with(|early| early.borrow_mut().take());
 }
 
 fn with_previews(f: impl FnOnce(&mut Previews)) {
@@ -129,6 +157,17 @@ fn with_previews(f: impl FnOnce(&mut Previews)) {
 fn on_main(f: impl FnOnce(&mut Previews) + Send + 'static) {
     if let Some(app) = APP.get() {
         let _ = app.run_on_main_thread(move || with_previews(f));
+    }
+}
+
+/// As [`on_main`], for what closes the previews: what was asked for before
+/// they could open goes too.
+fn on_main_closing(f: impl FnOnce(&mut Previews) + Send + 'static) {
+    if let Some(app) = APP.get() {
+        let _ = app.run_on_main_thread(move || {
+            forget_early();
+            with_previews(f);
+        });
     }
 }
 
@@ -207,18 +246,56 @@ fn init(hwnd: HWND) {
 }
 
 /// Shows the previews of `key`'s windows next to its slot.
+///
+/// The popups' window comes a moment after the dock. A rest on an app
+/// before then used to do nothing, also once the window was there, until
+/// the pointer left the app and came back (KD-376). The last one is kept.
 pub fn show(key: String, anchor: PxRect) {
-    on_main(move |previews| {
-        previews.token += 1;
-        if previews
-            .shown
-            .as_ref()
-            .is_none_or(|(shown, _)| *shown != key)
-        {
-            previews.first = 0;
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        if !ready() {
+            debug!("previews: not ready yet, the pointer's rest is kept");
+            EARLY.set(Some(Early {
+                key,
+                anchor,
+                at: Instant::now(),
+                clicked: false,
+            }));
+            return;
         }
-        previews.shown = Some((key, anchor));
-        previews.lay_out();
+        forget_early();
+        with_previews(|previews| previews.open(key, anchor));
+    });
+}
+
+/// The popups' page has loaded (it asked what the previews show): what was
+/// asked for before their window was there opens now. Only while the
+/// pointer is still on the dock; leaving the app has dropped it already.
+/// Main thread.
+pub fn page_loaded() {
+    let Some(early) = EARLY.take() else {
+        return;
+    };
+    let still_there = crate::dock::pointer_on_it();
+    if !early_click_stands(early.at.elapsed(), still_there) {
+        debug!(
+            still_there,
+            "previews: what was asked for before they were ready is dropped"
+        );
+        return;
+    }
+    // After this call returns: the page that asked is listening by then.
+    on_main(move |previews| {
+        if previews.shown.is_some() {
+            return;
+        }
+        info!(
+            clicked = early.clicked,
+            "previews: asked for before they were ready, they open now"
+        );
+        previews.open(early.key, early.anchor);
     });
 }
 
@@ -292,28 +369,31 @@ pub fn scroll(first: u32) {
 /// A click on an app with several windows: its previews open at once, or
 /// close if they are already open for it (`docs/dock-behaviour.md`).
 pub fn toggle(key: String, anchor: PxRect) {
-    on_main(move |previews| {
-        let open = previews.visible
-            && previews
-                .shown
-                .as_ref()
-                .is_some_and(|(shown, _)| *shown == key);
-        if open {
-            debug!("previews: closed by a click on their app");
-            previews.hide();
+    let Some(app) = APP.get() else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        let before = EARLY.take();
+        if !ready() {
+            let kept = before.filter(|early| early.clicked).map(|early| early.key);
+            let kept = early_click(kept, key);
+            debug!(kept = kept.is_some(), "previews: not ready yet, a click");
+            EARLY.set(kept.map(|key| Early {
+                key,
+                anchor,
+                at: Instant::now(),
+                clicked: true,
+            }));
             return;
         }
-        previews.token += 1;
-        previews.first = 0;
-        previews.shown = Some((key, anchor));
-        previews.lay_out();
+        with_previews(|previews| previews.toggle(key, anchor));
     });
 }
 
 /// A click on an app that did something other than show its previews
 /// (focus, minimise, start): any previews close, as on the taskbar.
 pub fn close_for_click() {
-    on_main(|previews| {
+    on_main_closing(|previews| {
         if previews.shown.is_some() {
             debug!("previews: closed by a click");
             previews.hide();
@@ -325,13 +405,14 @@ pub fn close_for_click() {
 /// it, and anything posted would wait until the menu closed.
 pub fn hide_now() {
     debug!("previews: closed for a menu");
+    forget_early();
     with_previews(Previews::hide);
 }
 
 /// Closes the previews shortly, unless the pointer arrives on them or on
 /// another app first.
 pub fn hide_soon() {
-    on_main(|previews| {
+    on_main_closing(|previews| {
         // Nothing shown or on its way: nothing to close.
         if previews.shown.is_some() {
             previews.close_later();
@@ -463,6 +544,31 @@ fn set_shown(preview: Option<&WindowPreview>) {
 }
 
 impl Previews {
+    /// Opens on `key`'s windows, or goes on showing them.
+    fn open(&mut self, key: String, anchor: PxRect) {
+        self.token += 1;
+        if self.shown.as_ref().is_none_or(|(shown, _)| *shown != key) {
+            self.first = 0;
+        }
+        self.shown = Some((key, anchor));
+        self.lay_out();
+    }
+
+    /// Opens on `key`'s windows from the first one, or closes if they are
+    /// what it shows.
+    fn toggle(&mut self, key: String, anchor: PxRect) {
+        let open = self.visible && self.shown.as_ref().is_some_and(|(shown, _)| *shown == key);
+        if open {
+            debug!("previews: closed by a click on their app");
+            self.hide();
+            return;
+        }
+        self.token += 1;
+        self.first = 0;
+        self.shown = Some((key, anchor));
+        self.lay_out();
+    }
+
     /// Keeps the thumbnails of windows still open and starts new ones.
     /// Returns the windows that have one, and each one's size (`None` when
     /// minimised).
