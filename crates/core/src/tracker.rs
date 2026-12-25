@@ -67,6 +67,18 @@ pub fn came_forward(front: Front, window: u64, minimised: bool) -> bool {
     front == Front::Window(window) && !minimised
 }
 
+/// Whether the keyboard, on its way back to `window`, stays where it is now:
+/// another program's window came forward meanwhile, or Settings or the
+/// license window did (`work_window`), and `window` would cover it.
+#[must_use]
+pub fn gives_way(front: Front, window: u64, work_window: bool) -> bool {
+    match front {
+        Front::Window(other) => other != window,
+        Front::Dock => work_window,
+        Front::Nothing => false,
+    }
+}
+
 /// What the dock asked Windows to do to a window, not confirmed yet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Expect {
@@ -471,6 +483,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_keyboard_on_its_way_back_covers_no_window_that_came_forward() {
+        assert!(gives_way(Front::Window(8), 7, false));
+        assert!(gives_way(Front::Dock, 7, true), "Settings came forward");
+        // The dock still has it, as over an administrator's window: go on.
+        assert!(!gives_way(Front::Dock, 7, false));
+        assert!(!gives_way(Front::Nothing, 7, false));
+        assert!(!gives_way(Front::Window(7), 7, false));
+    }
 
     fn seen(id: u64) -> Seen {
         Seen {
