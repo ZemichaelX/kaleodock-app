@@ -258,3 +258,13 @@ Read, and the 38 core tests of `cover` run here on this commit: all green. Not r
 - **A dragged window no longer makes looks: right.** A window that grows to the full screen still makes one.
 - **KD-353, open, a risk read in the code and never seen. One lost answer ends all looks.** `fullscreen_looked` runs through `with_dock`, which drops the call when the dock is busy ("dock controller busy; event skipped"). Then `fullscreen_look_out` stays at Out, and every later look returns at once, until Kaleo starts again. A notice from Windows only marks it Stale, which doesn't free it. If it happens while a game under an overlay has the screen, the dock may stay away after the game, with the taskbar hidden. Before this commit a lost look stopped the timer, but a change of window still made a look. The line isn't in the CI logs of the last two big runs, but those print the dock's log only for red cases. Wanted: the look is freed also when its answer can't be taken.
 - **Not measured: the cost.** NVIDIA's overlay can stay all day, and each window that hides, closes or comes to the front anywhere makes a look on a new thread. The budget is under 1% at rest. No performance case has an overlay.
+
+## #386 AGAIN, WITH KD-347, 350 AND 351 (9f7e8c59)
+
+Read against what was asked, and run here on this commit: the 58 core tests of `glass` and the 85 of the license window, all green. Not run on Windows, so KD-343, 347, 350 and 351 are **not passed**.
+
+- **KD-350, as asked.** With no dock running the license window has a taskbar button and is in Alt+Tab, for every reason the dock is off, because it goes by `gated()`. In every state a second start brings it to the front with the cursor in the key field, and a click on it activates it. After Buy it stays open and goes to the key field. During the trial it has no taskbar button, because Windows' taskbar is hidden then.
+- **KD-351, as asked.** `blur.json` in the app's own folder holds the version, the Windows build and each graphics driver. The next start is solid from the first popup, and any change has it judged anew. A screen that went dark around the popup gives no verdict, so a film that fades out isn't written down.
+- **KD-347, as asked.** Settings' bar, by the code. The picture will show it.
+- **The new Windows cases test the right things:** the taskbar button, Buy, a second start, Alt+Tab, a real paste each time, a half covered window, and the restart with and without another version. They cover the end of the trial and the trial itself, not a key that was turned off or released.
+- Nothing new found in it.
