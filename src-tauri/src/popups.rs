@@ -13,9 +13,12 @@
 //! previews", "Kaleo Dock tooltip"), which is what Narrator reads.
 //!
 //! Made a second after the dock is on screen (`preview::create_later`) and
-//! kept hidden until used. Everything here runs on the main thread.
+//! kept hidden until used. Windows' blur behind it is made as the first popup
+//! that has one is on screen, behind its veil: made while the window was
+//! still hidden, it came out black on some PCs (KD-343), and `popup_blur`
+//! looks whether it is one. Everything here runs on the main thread.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use kaleo_core::win::popup;
 use tauri::AppHandle;
@@ -61,10 +64,13 @@ struct Host {
     /// Windows blurs what is behind the window: wanted, and only while
     /// transparency effects are on (solid surfaces cover it anyway).
     blurred: bool,
+    /// The blur was made once: it can be put back at any time.
+    made: bool,
 }
 
 thread_local! {
     static HOST: Cell<Option<Host>> = const { Cell::new(None) };
+    static APP: RefCell<Option<AppHandle>> = const { RefCell::new(None) };
 }
 
 /// Makes the window (hidden), once. Returns it, or `None` if WebView2
@@ -86,10 +92,6 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
             return None;
         }
     };
-    let blurred = !crate::solid::is_solid() && crate::dock::popup_blur(hwnd);
-    if !blurred && !crate::solid::is_solid() {
-        warn!("no blur behind the popups");
-    }
     if !popup::watch_deactivate(hwnd, on_deactivate) {
         warn!("menus and panels can't tell when they lose the keyboard");
     }
@@ -98,10 +100,17 @@ pub fn create(app: &AppHandle) -> Option<HWND> {
         hwnd,
         owner: None,
         wanted: true,
-        blurred,
+        blurred: false,
+        made: false,
     }));
+    APP.set(Some(app.clone()));
     info!("popups ready");
     Some(hwnd)
+}
+
+/// The popups' window, once made.
+pub fn window() -> Option<HWND> {
+    HOST.get().map(|host| host.hwnd)
 }
 
 /// The window lost the keyboard: an open menu or panel closes (only they
@@ -170,12 +179,14 @@ pub fn release(role: Role) {
     {
         host.owner = None;
         HOST.set(Some(host));
+        crate::popup_blur::forget(host.hwnd);
     }
 }
 
 /// Windows' blur behind the window on or off for the popup about to
 /// show, changed only when it differs. Never while transparency effects
-/// are off. Call with the window veiled or hidden.
+/// are off. Call with the window veiled, and for the blur on also shown
+/// (`popup::show`): the first time it is made only on screen.
 pub fn blur(wanted: bool) {
     let Some(mut host) = HOST.get() else {
         return;
@@ -183,9 +194,19 @@ pub fn blur(wanted: bool) {
     host.wanted = wanted;
     HOST.set(Some(host));
     apply_blur(wanted && !crate::solid::is_solid());
+    if HOST.get().is_some_and(|host| host.blurred) {
+        APP.with_borrow(|app| {
+            if let Some(app) = app {
+                crate::popup_blur::ask(app, host.hwnd);
+            }
+        });
+    } else {
+        crate::popup_blur::wait(host.hwnd);
+    }
 }
 
-/// Transparency effects were switched: the blur follows at once, even
+/// Transparency effects were switched, or the blur turned out to stay
+/// black: the blur follows at once, even
 /// under a popup that is showing (its page turns solid or back to glass in
 /// the same moment).
 pub fn effects_changed() {
@@ -198,8 +219,18 @@ fn apply_blur(on: bool) {
     let Some(mut host) = HOST.get() else {
         return;
     };
+    let on = on && !crate::popup_blur::stays_black();
     if host.blurred == on {
         return;
+    }
+    if on && !host.made {
+        if !popup::is_shown(host.hwnd) {
+            // The next popup makes it, once it is on screen.
+            return;
+        }
+        // On the screen for a frame, veiled, as Settings is by then.
+        popup::settle();
+        host.made = true;
     }
     let done = if on {
         crate::dock::popup_blur(host.hwnd)

@@ -479,11 +479,17 @@ impl Flyout {
         });
         popup::veil(self.hwnd);
         // Blur behind the tooltip; none behind the dragged tile.
-        popups::blur(anchor != Anchor::Pointer);
+        let blurred = anchor != Anchor::Pointer;
+        if !blurred {
+            popups::blur(false);
+        }
         if let Err(err) = popup::place(self.hwnd, room) {
             warn!(%err, "flyout: could not place the window");
         }
         popup::show(self.hwnd);
+        if blurred {
+            popups::blur(true);
+        }
         self.wait_for_drawn();
     }
 

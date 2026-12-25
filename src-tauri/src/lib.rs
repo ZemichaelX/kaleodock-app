@@ -59,6 +59,8 @@ mod page_scale;
 #[cfg(windows)]
 mod panel;
 #[cfg(windows)]
+mod popup_blur;
+#[cfg(windows)]
 mod popups;
 #[cfg(windows)]
 mod preload;

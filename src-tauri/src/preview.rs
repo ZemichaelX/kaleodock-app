@@ -501,11 +501,18 @@ impl Previews {
         (shown, sources)
     }
 
-    /// Moves the window to `card` and clips it to the card's corners.
+    /// Moves the window to `card` and clips it to the card's corners. Shows
+    /// it if it wasn't, behind its veil until the blur is there.
     fn place_card(&mut self, card: Rect, scale: f64) -> bool {
         if let Err(err) = popup::place(self.hwnd, card) {
             warn!(%err, "could not place the previews");
             return false;
+        }
+        if !self.visible {
+            popup::veil(self.hwnd);
+            popup::show(self.hwnd);
+            popups::blur(true);
+            self.visible = true;
         }
         popup::round(
             self.hwnd,
@@ -515,12 +522,6 @@ impl Previews {
         );
         self.card = Some(card);
         true
-    }
-
-    /// Puts the card on screen.
-    fn appear(&mut self) {
-        popup::show(self.hwnd);
-        self.visible = true;
     }
 
     /// The window first: whatever was in it goes (the tooltip, never an
@@ -534,7 +535,6 @@ impl Previews {
             self.hide();
             return None;
         };
-        popups::blur(true);
         Some(covered)
     }
 
@@ -594,12 +594,12 @@ impl Previews {
         };
         self.read_look(card, dock.scale, covered);
         self.note_still_pointer();
+        let opens = !self.visible;
         if !self.place_card(card, dock.scale) {
             return;
         }
-        if !self.visible {
+        if opens {
             debug!(windows = app.windows.len(), "previews: shown");
-            self.appear();
         }
         self.shadow
             .show(self.hwnd, card, CARD_RADIUS, dock.scale, self.look.dark);

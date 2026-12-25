@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DwmEnableBlurBehindWindow, DwmFlush,
 };
@@ -15,9 +15,9 @@ use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, HWND_TOPMOST, IsWindow, KillTimer, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE,
-    SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow, TIMERPROC, WA_INACTIVE, WM_ACTIVATE,
-    WM_NCDESTROY,
+    GetCursorPos, GetWindowRect, HWND_TOPMOST, IsWindow, IsWindowVisible, KillTimer, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+    TIMERPROC, WA_INACTIVE, WM_ACTIVATE, WM_NCDESTROY,
 };
 
 use windows::core::{BOOL, s, w};
@@ -72,6 +72,32 @@ pub fn place(hwnd: HWND, rect: Rect) -> windows::core::Result<()> {
 pub fn show(hwnd: HWND) {
     // SAFETY: plain values; Windows checks the handle.
     let _ = unsafe { ShowWindow(hwnd, SW_SHOWNOACTIVATE) };
+}
+
+/// Whether `hwnd` is shown, behind its [`veil`] or not.
+#[must_use]
+pub fn is_shown(hwnd: HWND) -> bool {
+    // SAFETY: plain values; Windows checks the handle.
+    unsafe { IsWindowVisible(hwnd) }.as_bool()
+}
+
+/// Where the card of `hwnd` (ours) is on the screen, in physical pixels, if
+/// it shows one: not while hidden, behind the [`veil`] or without a clip.
+#[must_use]
+pub fn card(hwnd: HWND) -> Option<Rect> {
+    let (width, height, _) = super::backdrop::card(hwnd)?;
+    if !is_shown(hwnd) {
+        return None;
+    }
+    let mut at = RECT::default();
+    // SAFETY: `at` is a valid out-pointer; Windows checks the handle.
+    unsafe { GetWindowRect(hwnd, &raw mut at) }.ok()?;
+    Some(Rect {
+        left: at.left,
+        top: at.top,
+        right: at.left + width,
+        bottom: at.top + height,
+    })
 }
 
 pub fn hide(hwnd: HWND) {
@@ -315,6 +341,18 @@ pub fn blur_behind(hwnd: HWND) -> bool {
         return true;
     }
     set_accent(hwnd, ACCENT_ENABLE_BLURBEHIND)
+}
+
+/// Makes [`blur_behind`]'s blur behind `hwnd` anew, in the same shape: for
+/// a blur that came out black. Call it with the window on screen. Returns
+/// `false` where Windows refused.
+pub fn renew_blur(hwnd: HWND) -> bool {
+    if super::backdrop::renew(hwnd) {
+        return true;
+    }
+    // The older accent blur, off and on again.
+    set_accent(hwnd, ACCENT_DISABLED);
+    blur_behind(hwnd)
 }
 
 /// Turns [`blur_behind`] off again for `hwnd` (ours, transparent), and

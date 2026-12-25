@@ -38,6 +38,14 @@ for its whole life:
 | `WM_STYLECHANGING` | the new style is corrected before it lands | The window library rewrites styles when one of its flags changes; it can't bring the frame back |
 | DWM | non-client rendering off, `ALLOW_NCPAINT` 0, transitions off, corners not rounded, no border colour | The compositor draws no frame, border or show animation either; the content draws its own corners |
 
+The license window alone is more like an app's (`frameless::adopt_as`,
+KD-350): it doesn't stand above the others, so it can be covered, by the
+browser that "Buy a license" opens too. A click on what shows of it brings it
+forward (no `WS_EX_NOACTIVATE`, `WM_MOUSEACTIVATE` left to Windows). While no
+dock runs it is also `WS_EX_APPWINDOW` and no tool window: it has a button on
+Windows' taskbar and stands in Alt+Tab. In every state a second start of Kaleo
+Dock brings it to the front.
+
 Keyboard: a menu or a panel that needs typing asks for it
 (`popup::take_foreground`: an empty input event, then
 `SetForegroundWindow`). The dock's shortcut does the same. A click never

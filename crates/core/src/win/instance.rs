@@ -16,6 +16,7 @@ use windows::Win32::System::Threading::{
     CreateEventW, EVENT_MODIFY_STATE, INFINITE, OpenEventW, ResetEvent, SetEvent,
     WaitForMultipleObjects,
 };
+use windows::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 use windows::core::HSTRING;
 
 pub use taskbar_guard::windows::instance::InstanceLock;
@@ -48,6 +49,10 @@ pub fn launch(patience: Duration) -> windows::core::Result<Launch> {
     let started = Instant::now();
     let shown = NamedEvent::create(SHOWN_EVENT_NAME)?;
     shown.reset();
+    // The user just started this copy, so Windows lets it put a window in
+    // front. It has none: the running copy may, in its place.
+    // SAFETY: a plain call. Refused, the running copy asks as it always does.
+    let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
     NamedEvent::create(SHOW_EVENT_NAME)?.set();
     Ok(match instance::claim(patience, &[shown.raw()])? {
         Claim::Owned(lock) => Launch::Run {
