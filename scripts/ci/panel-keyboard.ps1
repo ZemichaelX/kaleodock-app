@@ -180,4 +180,5 @@ try {
 }
 $names = if ($script:unjudged.Count) { ": $($script:unjudged -join '; ')" } else { '' }
 Write-Host "Panels and the keyboard: $($script:failures) failed, $($script:unjudged.Count) not judged$names"
-if ($script:failures -gt 0) { throw "$($script:failures) check(s) failed" }
+# A case that judged nothing is no pass.
+if ($script:failures -gt 0 -or $script:unjudged.Count -gt 0) { throw "$($script:failures) check(s) failed, $($script:unjudged.Count) not judged" }
