@@ -26,6 +26,7 @@ import { WeekNumber } from "./WeekNumber";
 import { LocalFace, isLocal, pruneLocal, worksUnseen } from "./local/registry";
 import { NotSaved } from "./NotSaved";
 import { nameOf } from "./names";
+import { snap } from "./snap";
 import { isOnline } from "./online/kinds";
 import { OnlineFace, pruneOnline } from "./online/registry";
 import "./styles.css";
@@ -107,7 +108,7 @@ function sceneSwitched(before: WidgetsView, after: WidgetsView): boolean {
 /**
  * The desktop widgets' page (src-tauri/src/widgets.rs): every widget at its
  * place over the work area. A widget is moved by dragging it anywhere on
- * its face and has its menu on a right-click. F6 brings the keyboard
+ * its face, lines up with one it comes beside (snap.ts), and has its menu on a right-click. F6 brings the keyboard
  * (keys.ts).
  */
 export function Desktop({ core }: { core: WidgetsCore }) {
@@ -173,7 +174,7 @@ export function Desktop({ core }: { core: WidgetsCore }) {
     setDrag({ id: item.id, pointer: event.pointerId, startX: event.clientX, startY: event.clientY, dx: 0, dy: 0, moving: false });
   };
 
-  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+  const move = (item: WidgetView, event: ReactPointerEvent<HTMLDivElement>) => {
     if (drag?.pointer !== event.pointerId) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
@@ -184,7 +185,10 @@ export function Desktop({ core }: { core: WidgetsCore }) {
       event.currentTarget.setPointerCapture(event.pointerId);
       void core.dragging(true);
     }
-    setDrag({ ...drag, dx, dy, moving });
+    // Beside another widget it is drawn where it will be dropped: a gap away
+    // and level with it (KD-338).
+    const to = snap(item, { x: item.x + dx, y: item.y + dy }, view.items, { x: window.innerWidth, y: window.innerHeight });
+    setDrag({ ...drag, dx: to.x - item.x, dy: to.y - item.y, moving });
   };
 
   const up = (item: WidgetView, event: ReactPointerEvent<HTMLDivElement>) => {
@@ -233,7 +237,9 @@ export function Desktop({ core }: { core: WidgetsCore }) {
             onPointerDown={(event) => {
               down(item, event);
             }}
-            onPointerMove={move}
+            onPointerMove={(event) => {
+              move(item, event);
+            }}
             onPointerUp={(event) => {
               up(item, event);
             }}
