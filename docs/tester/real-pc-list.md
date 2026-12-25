@@ -5,7 +5,7 @@ Everything that no real Windows PC with a graphics card has shown yet. Made on 2
 **How it works**
 
 - Every line is **open, which means red**. It closes only when a real PC has shown it. A green CI job closes nothing here.
-- The launch waits until this list is empty.
+- The launch waits until this list is empty. Only line 58 may stay open.
 - **Runs it:** the orchestrator, on the owner's PC, unless "Place" says otherwise. **Mends it** says who gets it if it's wrong.
 - **Look with your eyes.** Black, grey, cut, crowded or hard to read is a finding, whatever it was meant to be. Take a picture.
 
@@ -28,11 +28,11 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
 | 1 | Download the installer in Edge, then in Chrome. Start it | The browser's and Windows' boxes say what our install page says. Every step on that page is right | B | Owner's PC | Lane 5, Site Builder |
-| 2 | Start it on a new Windows 11 PC with Smart App Control on | Write down exactly what Windows says | B | A fresh Windows 11 | Lane 5 |
+| 2 | Start it on a new Windows 11 PC with Smart App Control on | Write down exactly what Windows says | B | Somebody's fresh Windows 11 | Lane 5 |
 | 3 | Install, with a clock running | Done in about 30 seconds. No admin question | A | Owner's PC | Lane 5 |
 | 4 | Install over the version that is there | Pins, widgets, Scenes and settings are as before | A | Owner's PC | Lane 5 |
-| 5 | Install while another Windows account is signed in too | It installs for this account and leaves the other alone | A | Owner's PC, second account | Lane 5 |
-| 6 | Install on Windows 10 | It installs, the dock comes, the taskbar comes back after Quit | A | A Windows 10 PC | Lead |
+| 5 | Install while another Windows account is signed in too | It installs for this account and leaves the other alone | A | Test machine, with a real second account (as in #369) | Lane 5 |
+| 6 | Install on Windows 10 | It installs, the dock comes, the taskbar comes back after Quit | A | Somebody's Windows 10 PC | Lead |
 
 ## 2. First start and the dock
 
@@ -42,7 +42,7 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 | 8 | Restart the PC with "Start with Windows" on | The same, straight after sign-in. The dock comes by itself | A | Owner's PC | Lead |
 | 9 | The dock, at all four edges, S, M and L. **LD** | Clear glass with a real blur. No black, no square corners, no pale strip. All icons easy to see, a dark icon on a dark dock too | A | Owner's PC | Lead |
 | 10 | Quit. Then End task in Task Manager. Then restart Explorer | Windows' taskbar is back each time, in its old place and with its old hide setting | A | Owner's PC | Lead |
-| 11 | Lock and unlock. Sleep and wake. Close and open a laptop's lid | The dock is drawn at once, never empty. Win+1 to Win+0 still work | A | Owner's PC, a laptop | Lead |
+| 11 | Lock and unlock. Sleep and wake. Close and open a laptop's lid | The dock is drawn at once, never empty. Win+1 to Win+0 still work | A | Owner's PC, it is a laptop | Lead |
 | 12 | Change the display scale with the dock on. Unplug and plug a screen | The dock moves and stays sharp. Open menus close | A | Owner's PC | Lead |
 | 13 | Move along the icons, for a minute | Smooth. No jumps, no icon that shakes | A | Owner's PC | Lead |
 | 14 | Leave it alone for 10 minutes with a few widgets out, then use it for an hour | Task Manager: under 1% CPU, under 150 MB at both times | A | Owner's PC | Lead |
@@ -53,7 +53,7 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 | --- | --- | --- | --- | --- | --- |
 | 15 | Dock menu, "Enter license key". **LD** | Every word easy to read, also the grey ones. No black card (**KD-343**). In Dark over a white window too: by calculation that was 1.2 to 1 before the mend | A | Owner's PC | Lead |
 | 16 | The same at text size 200%, in a low window | It scrolls. The bar is Kaleo's thin one, not a white Windows one (**KD-347**) | A | Owner's PC | Lead |
-| 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back. Then press Buy with the browser full size: there is a clear way back to this window, and a key can be pasted in it after one click (**KD-350**) | A | Owner's PC | Lead |
+| 17 | The window at the end of the trial. **LD** | "Your 7 days are up" is easy to read, both buttons too. The taskbar is back. Then press Buy with the browser full size: this window has a taskbar button and is in Alt+Tab, starting Kaleo again brings it to the front, and the cursor is in the key field (**KD-350**) | A | Owner's PC | Lead |
 | 18 | Buy, get the mail, type the key | The owner's own purchase. The key comes, the window thanks, the dock stays | B | Owner's PC, by the owner | Lead, Site Builder |
 | 19 | Type a wrong key. Type a key with the network off | A clear sentence that says what to do | B | Owner's PC | Lead |
 | 20 | The trial ends while a game is on | Nothing happens until the game is closed (KD-282) | A | Owner's PC | Lead |
@@ -104,14 +104,14 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | --- | --- | --- | --- | --- | --- |
 | 49 | Put 12 widgets on the desktop, S, M and L. **LD** | They land beside each other and not over desktop icons. Every line easy to read, nothing cut | A | Owner's PC | Lane 2 |
 | 50 | The four styles: Clear, Prism, Frost, Solid. **LD** | Each looks different and none is black. Text easy to read on a busy picture | A | Owner's PC | Lane 2 |
-| 51 | Battery and Energy saver on a laptop | Right number. With Energy saver on, still easy to read (KD-214) | A | A laptop | Lane 2 |
-| 52 | GPU temperature, beside Task Manager | The same number, within 2 degrees, or a sentence that there is none | A | Owner's PC, then AMD and Intel | Lane 2 |
+| 51 | Battery and Energy saver on a laptop | Right number. With Energy saver on, still easy to read (KD-214) | A | Owner's PC | Lane 2 |
+| 52 | GPU temperature, beside Task Manager | The same number, within 2 degrees, or a sentence that there is none | A | Owner's PC, then somebody's AMD and Intel | Lane 2 |
 | 53 | Bluetooth headphones, an Xbox and a PlayStation controller | A charge, or a sentence that it isn't shared | A | Owner's PC with the devices | Lane 2 |
-| 54 | Brightness: a laptop, and a monitor on a desktop PC | It dims, or says that it can't | A | A laptop, a desktop PC | Lane 2 |
+| 54 | Brightness: a laptop, and a monitor on a desktop PC | It dims, or says that it can't | A | Owner's PC, then somebody's desktop PC | Lane 2 |
 | 55 | Mic and Audio mixer: speak, unplug the headset, restart the sound service | The level moves, then the right device is there (KD-215 to 220, 224) | A | Owner's PC | Lane 2 |
 | 56 | Colour picker over another app and on the second screen | It copies the colour under the mouse | A | Owner's PC, second screen | Lane 2 |
 | 57 | Weather, Next event, GitHub and Netlify with a real account | They connect and show the right thing. Signed out, they say how to connect | B | Owner's PC, by the owner | Lane 3 |
-| 58 | A mobile network, on a laptop with a SIM | Its name and bars | A | A laptop with a SIM | Lead |
+| 58 | A mobile network, on a laptop with a SIM | Its name and bars. Until this is seen, the widget says so when it knows nothing | A | After launch | Lead |
 | 59 | A film of numbers that change: Stopwatch, CPU, Now playing | The text beside them doesn't jump | A | Owner's PC | Lane 2 |
 
 ## 7. Settings
@@ -138,17 +138,24 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | --- | --- | --- | --- | --- | --- |
 | 68 | Uninstall from Windows' Apps page, in a Scene | Your taskbar, wallpaper, Do not disturb and screen colour are back | A | Owner's PC | Lane 5 |
 | 69 | Install again without "Also remove my settings", then with it | First time everything is there, second time it's new | A | Owner's PC | Lane 5 |
-| 70 | Uninstall with a license, then use the key on another PC | The place is free | B | Owner's PC and one more | Lead |
+| 70 | Uninstall with a license, then use the key on another PC | The place is free | B | License job with two device ids, then the owner's first purchase | Lead |
 
 ## 10. The site
 
 | No. | Open | Must be seen | Build | Place | Mends it |
 | --- | --- | --- | --- | --- | --- |
-| 71 | The home page on an iPhone and an Android phone, in Firefox and at 2560x1440 | Nothing cut. Edit, the chips and the form work with a finger | Live site | Two real phones, the owner's PC | Site Builder |
+| 71 | The home page on an iPhone and an Android phone, in Firefox and at 2560x1440 | Nothing cut. Edit, the chips and the form work with a finger | Live site | The owner's phone and any second phone, the owner's PC | Site Builder |
 | 72 | The page after launch: download, buy, the mail, the refund page | Each step leads to the next one | Launch settings | Owner's PC, by the owner | Site Builder |
 
-## Lines the owner's PC can't close
+## Where the other lines are judged (decided 25 December)
 
-2, 5 (needs a second account), 6, 11 and 51 (a laptop), 52 (AMD and Intel), 54, 58, 70, 71. Each needs a place, or a decision to say on the site that it isn't known.
+| Lines | Where |
+| --- | --- |
+| 11, 51 and the laptop half of 54 | The owner's PC, it is a laptop |
+| 5 | The test machine with a real second account, by lane 5 |
+| 70 | The License job with two device ids on the stand-in site, then the owner's first purchase |
+| 71 | The owner's own phone and any second phone |
+| 2, 6, 52 and the desktop half of 54 | Two or three people with other PCs, the owner is asked. If nobody has a Windows 10 PC or a fresh Windows 11, the owner decides |
+| 58 | After launch, it doesn't block it. The widget must say so when it knows nothing |
 
 A real year of use, and what happens on the days a year apart, can't be seen before launch at all.
