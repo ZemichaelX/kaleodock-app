@@ -801,4 +801,4 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 - Its log says "3 stalls, longest 800 ms". Not a finding: two are made by the test on purpose, one came before the dock was on screen. KD-388 stays at one case.
 - **Four shorter memory runs: clean,** 60 and 90 minutes each by their own readings. 94.9 MB at most of 150, no growth, no stall.
 - Count: 47 green, 2 red (KD-386, KD-384), 4 running.
-- Left: the four long memory runs, two of them for KD-382. They end at about 05:30.
+- Left: the four long memory runs, two of them for KD-382. They started at 00:39 and end at about 06:20.
