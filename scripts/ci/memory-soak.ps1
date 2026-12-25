@@ -353,6 +353,29 @@ $logStart = Get-LogLength
 $run = Start-Dock $dock $Bench
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $clockUtc = [DateTime]::UtcNow
+# The log's lines about memory and the bench, kept as the run goes. The app
+# starts a new log at 1 MB, and in 5.5 hours of use it does so many times:
+# read once, at the end, the recycle run of 25 Dec 2026 (job 160133230009)
+# had only its last 55 minutes, and took a later settling for the first.
+$script:logAt = $logStart
+$script:logTurned = $false
+$script:logSeen = [System.Collections.Generic.HashSet[string]]::new()
+$script:logLines = [System.Collections.Generic.List[string]]::new()
+function Save-RunLog {
+    $length = Get-LogLength
+    if ($length -lt $script:logAt) { $script:logTurned = $true }
+    $text = Read-LogSince $script:logAt
+    # Not the line being written; it comes whole the next time, which
+    # starts a little back for it.
+    $end = $text.LastIndexOf("`n")
+    if ($end -ge 0) {
+        foreach ($line in ($text.Substring(0, $end) -split "`r?`n")) {
+            if ($line -match '^\d{4}-\S+\s.*(memory|bench): ' -and $script:logSeen.Add($line)) { $script:logLines.Add($line) }
+        }
+    }
+    # Never back into what an earlier start wrote.
+    $script:logAt = [math]::Max($(if ($script:logTurned) { 0 } else { $logStart }), $length - 4096)
+}
 $samples = [System.Collections.Generic.List[object]]::new()
 $inUse = [System.Collections.Generic.List[object]]::new()
 # In use: the pointer on the dock and the Control Center open, read 2 s on.
@@ -396,11 +419,12 @@ try {
             $began = $clock.Elapsed.TotalSeconds
             $each = ($readAt - 35 - $began) / ($due - $script:done)
             Use-Dock
+            Save-RunLog
             $wait = [math]::Min($began + $each, $readAt - 15) - $clock.Elapsed.TotalSeconds
             if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
         }
         while (-not $due -and $clock.Elapsed.TotalSeconds -lt $readAt - 35) {
-            if ($Mode -ne 'idle') { Use-Dock }
+            if ($Mode -ne 'idle') { Use-Dock; Save-RunLog }
             # A probe repeats its one action back to back.
             $pause = if ($Mode -eq 'active') { 20 } else { 1 }
             $wait = [math]::Min($pause, $readAt - 15 - $clock.Elapsed.TotalSeconds)
@@ -408,6 +432,7 @@ try {
         }
         $left = $readAt - $clock.Elapsed.TotalSeconds
         if ($left -gt 0) { Start-Sleep -Seconds ([int][math]::Ceiling($left)) }
+        Save-RunLog
         if ($run.Process.HasExited) { throw "the dock ended during the soak (exit code $($run.Process.ExitCode))" }
         $samples.Add((Get-MemorySample "$Mode, $minute min" $run.Process.Id $clock.Elapsed.TotalSeconds))
         if ($minute -eq 10 -or $minute + $EveryMinutes -gt $Minutes) { Read-InUse $minute }
@@ -416,6 +441,7 @@ try {
     if (-not $run.Process.HasExited) { Stop-Dock $dock $run.Process }
     $opened | Stop-Process -Force -ErrorAction SilentlyContinue
 }
+Save-RunLog
 
 # The table, minute by minute, with each role's private working set.
 $roles = @($samples | ForEach-Object { $_.Breakdown } | ForEach-Object { $_.Role } | Sort-Object -Unique)
@@ -493,7 +519,7 @@ if ($storm) {
         "- $line"
     }
     # Whether it blew: the page's own count, from page-stats in the log.
-    $counts = @(foreach ($line in ((Read-LogSince $logStart) -split "`n")) {
+    $counts = @(foreach ($line in $script:logLines) {
             if ($line -match '^(\S+)\s.*bench: page stats.*page="?dock"?.*?storm\\?":(\d+)') {
                 [pscustomobject]@{ At = [DateTimeOffset]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture); Count = [long]$Matches[2] }
             }
@@ -547,7 +573,7 @@ if ($recycleRun) {
         if (-not [DateTimeOffset]::TryParse($stamp, [Globalization.CultureInfo]::InvariantCulture, [Globalization.DateTimeStyles]::AssumeUniversal, [ref]$at)) { return -1 }
         return [math]::Round((($at.UtcDateTime - $clockUtc).TotalSeconds - 30) / 60, 1)
     }
-    $events = foreach ($line in ((Read-LogSince $logStart) -split "`n")) {
+    $events = foreach ($line in $script:logLines) {
         if ($line -match 'memory: page process settled at ([\d.]+) MB') {
             [pscustomobject]@{ Kind = 'settled'; Minute = Get-LogMinute $line; MB = [double]$Matches[1]; After = '' }
         } elseif ($line -match 'memory: recycled page process before=([\d.]+) MB after=([\d.]+|unread) MB ms=(\d+)') {
@@ -632,8 +658,7 @@ $objectTable = "| Minute | Process | Handles | Threads | GDI objects | USER obje
 
 # The pages, from the bench's page-stats lines in the dock's log.
 $pageTable = ''
-$pageLog = Read-LogSince $logStart
-$pageRows = foreach ($line in ($pageLog -split "`n" | Where-Object { $_ -match 'bench: page stats' })) {
+$pageRows = foreach ($line in ($script:logLines | Where-Object { $_ -match 'bench: page stats' })) {
     if ($line -match '^(\S+)\s.*page="?(\w+)"?.*stats=(\{.*\})') {
         try {
             # The log writes the quotes inside a text as \".

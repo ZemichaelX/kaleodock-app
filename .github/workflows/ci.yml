@@ -1043,7 +1043,8 @@ jobs:
     # bench runs find what grows in use: each action alone, events and
     # commands alone at 50 a second, each with the pages' JavaScript heap,
     # elements and listeners read every 5 minutes. The recycle long runs
-    # (bench recycle-at-threshold) prove the page process recycle: the bench
+    # (bench recycle-at-threshold, with the one page process the app ships
+    # with: renderer-limit) prove the page process recycle: the bench
     # recycles whenever the page process has grown the given MB past where
     # it settled, seen or not, and memory-soak.ps1 judges the sawtooth (at
     # least one recycle, every reading under 150 MB, each recycle settling
@@ -1067,8 +1068,8 @@ jobs:
           - { mode: active, minutes: 60, every: 2, bench: '', judge: 40, rounds: 1.8 }
           - { mode: idle, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: active, minutes: 330, every: 15, bench: '', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: idle, minutes: 330, every: 15, bench: 'recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
-          - { mode: active, minutes: 330, every: 15, bench: 'recycle-at-threshold=5', judge: 110, timeout: 355, long: true, deep: true }
+          - { mode: idle, minutes: 330, every: 15, bench: 'renderer-limit,recycle-at-threshold=1', judge: 110, timeout: 355, long: true, deep: true }
+          - { mode: active, minutes: 330, every: 15, bench: 'renderer-limit,recycle-at-threshold=5', judge: 110, timeout: 355, long: true, deep: true }
           - { mode: probe-uia, minutes: 20, every: 2, bench: '' }
           - { mode: probe-uia-collected, minutes: 20, every: 2, bench: '' }
           # The storms, by the floors of their saw (memory-soak.ps1).
