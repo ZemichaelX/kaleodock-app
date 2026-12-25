@@ -1,8 +1,8 @@
 {
  "zip": {
   "file": "wallpapers-small.zip",
-  "bytes": 935163,
-  "sha256": "ab99a3532eb9f163b73f6fb0b4a4c589f1547b8917183b4d067f0b7317dee8d9"
+  "bytes": 1038375,
+  "sha256": "a56de0ee71182d5e01337685ab5f5916781060cefb696770dc1e8df1aa918c61"
  },
  "width": 480,
  "height": 270,
@@ -88,9 +88,9 @@
    "sha256": "ea53d946e16eaf19311a4e9d7e1e6e1da533189f1c70b47acb7b76539b0cba07"
   },
   {
-   "file": "nature-01.jpg",
-   "bytes": 14582,
-   "sha256": "2fe35cef63f2bff9300150f98112c1a7085d5c5b962e065547a0ea98fd7edf79"
+   "file": "nature-07.jpg",
+   "bytes": 23231,
+   "sha256": "7f18ff27660268e40f166086b238cf086587658671fc5dd5a3b515eda012b868"
   },
   {
    "file": "nature-02.jpg",
@@ -98,9 +98,9 @@
    "sha256": "174b8d2388ed0e0471827a07cef801d4fb46bdbb445c7aa02f107888fe566bb3"
   },
   {
-   "file": "nature-03.jpg",
-   "bytes": 19374,
-   "sha256": "fc7d58c7c68ea3eeaa577b490adf85c1ef3a49d24466108793e572f6ed29d46d"
+   "file": "nature-08.jpg",
+   "bytes": 18990,
+   "sha256": "dfc560f75bc2cd8892e56f7d19f4d1dc419c51d48a7f475f800a2d0b32dd7260"
   },
   {
    "file": "nature-04.jpg",
@@ -118,14 +118,14 @@
    "sha256": "0d193713a8a3b6d7dfc4fceabbb4e2f8613040cb67bf8f5e8de10e73e76a7a8e"
   },
   {
-   "file": "cities-01.jpg",
-   "bytes": 29512,
-   "sha256": "0f8b84a3bfc4521db879d88da4fc0d39f77f88bf63ac089717421396df10fe33"
+   "file": "cities-07.jpg",
+   "bytes": 35537,
+   "sha256": "c061bd4a4abff8f7fef5a1220d9b64c0395fb51b81c7e59c2bf0d3393d80bc60"
   },
   {
-   "file": "cities-03.jpg",
-   "bytes": 14783,
-   "sha256": "dfbb8e9049fd48b37dc69babaff92df8347832b5478ce3306bbd285ad72555c6"
+   "file": "cities-08.jpg",
+   "bytes": 18029,
+   "sha256": "dce32f8c1a555e1a957d659d33ea11efeae47d9c8178471607d4f7c98911e424"
   },
   {
    "file": "cities-04.jpg",
@@ -166,6 +166,11 @@
    "file": "space-06.jpg",
    "bytes": 12031,
    "sha256": "8b9a8a1865e035ee7e51515c903623baee12c66cf9ff07a22e2ae9e3a620ee64"
+  },
+  {
+   "file": "minimal-07.jpg",
+   "bytes": 15328,
+   "sha256": "8d4040e554861b5e977db4b52a05b5f9898ab267822f4d9b826d1e0c9208aca3"
   },
   {
    "file": "minimal-01.jpg",
@@ -218,9 +223,9 @@
    "sha256": "1b97b1016d3039ea0b4545c280c7ecdfb4893165a93b75210cc8efc87dad9dcb"
   },
   {
-   "file": "focus-waves.jpg",
-   "bytes": 7477,
-   "sha256": "543d8804d14166dcc209d0a9777f111a1ca7302153f8187050e87b8a6da965f4"
+   "file": "focus-raked-light.jpg",
+   "bytes": 10182,
+   "sha256": "afd5bcc3f32b0ad4a382323c9fc5f336413303143dac6aa7a5952636541cf55f"
   },
   {
    "file": "game-red-blades.jpg",
@@ -243,9 +248,9 @@
    "sha256": "a3492454d2a848afa0882ec431ab119872b3c8d06fcd546111c33d45a001c7b1"
   },
   {
-   "file": "game-waves.jpg",
-   "bytes": 8622,
-   "sha256": "f7086c9e117d562226c5fc3d0d7cc23ae4cd842f038e1069c094c58e5c717082"
+   "file": "game-light-turn.jpg",
+   "bytes": 26576,
+   "sha256": "5e77bb50781b9b4da5079b9cd2c31efda89ec7f3db7c3fe38bb9ce03840536b7"
   },
   {
    "file": "stream-lime-discs.jpg",
@@ -268,9 +273,9 @@
    "sha256": "587bcc3105769247507a7b1927592ac4ae5ff16d19db4bff6e9358e415a5200d"
   },
   {
-   "file": "stream-waves.jpg",
-   "bytes": 9180,
-   "sha256": "41dc554ea65d7c128e74da6bb91cdd5f1b94d12111b78cf48039526b7a0373b2"
+   "file": "stream-crosscurrent.jpg",
+   "bytes": 23942,
+   "sha256": "c0b6cd32328fc7e7a207f6b08726ac813592f51e255a07453ba771a5b6ecae84"
   },
   {
    "file": "chill-apricot-glass.jpg",
@@ -293,9 +298,9 @@
    "sha256": "3913cde1202664b35be953bd156233da23d1261a2871e1cc4d30b467ea4a5e83"
   },
   {
-   "file": "chill-waves.jpg",
-   "bytes": 8295,
-   "sha256": "d4fbe796e6867b6ec1961b52a381f866b9b217a9f70b3b74b10635a765a465d6"
+   "file": "chill-apricot-sheets.jpg",
+   "bytes": 12353,
+   "sha256": "127540dad18d45dff19c115c3e48bdf8593bb99a53b22b3e021dda5ec6d7230e"
   },
   {
    "file": "night-amber-crescent.jpg",
@@ -318,9 +323,9 @@
    "sha256": "9e5f4a47d4993a8a65660eb3f9dd0339bb4548dd596f1a099c986899666015e6"
   },
   {
-   "file": "night-waves.jpg",
-   "bytes": 8534,
-   "sha256": "2f2db0ad15a64e6fa9e83e4883c5611764a6d9af7687ff77430951e75d19686c"
+   "file": "night-long-trails.jpg",
+   "bytes": 22616,
+   "sha256": "c83e75e3be36658d680b665586c8ab9384676c74a648a2cb68d3325552c3337a"
   },
   {
    "file": "code-glass-cubes.jpg",
@@ -343,9 +348,9 @@
    "sha256": "a43c9c5fd81845a185caf53b7a5e97fb89ebc31164bc26ed216172b46d703a83"
   },
   {
-   "file": "code-waves.jpg",
-   "bytes": 7412,
-   "sha256": "9f7fd51c9fef8cc3ce29dde1f8d37b7c1346b337221efb4efb1f4f4fe5ad9f18"
+   "file": "code-weave.jpg",
+   "bytes": 20191,
+   "sha256": "d3e0d7eb119fb22b419edc58d0a8c8522ea2bcb4523b14ee6160884c86442921"
   },
   {
    "file": "create-blush-loop.jpg",
@@ -368,9 +373,9 @@
    "sha256": "605b46bff26b279f620d60d28742066a161467dadf70c07c80eefe2192b709dd"
   },
   {
-   "file": "create-waves.jpg",
-   "bytes": 8143,
-   "sha256": "b58bed3216aa3174d8072de9c45b44d9d552cceb7c043b5ed21797e389f16fa2"
+   "file": "create-open-fan.jpg",
+   "bytes": 11975,
+   "sha256": "bb7d31ab50acd4487e30119cecadd2ae10e80eb0d82d0800a6fd2775903861c6"
   }
  ]
 }

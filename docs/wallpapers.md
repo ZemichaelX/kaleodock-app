@@ -115,7 +115,7 @@ for the user's.
 
 - Four petals (the default desktop) and each Scene's 01: eight
   wallpapers.
-- A small picture of all 73 for the list in Settings, 0.9 MB together.
+- A small picture of all 74 for the list in Settings, 1.0 MB together.
 - The pack's `manifest.json`: each wallpaper's id, Scene, tone, file names,
   sizes in bytes and SHA-256. It is part of the build, so a downloaded file
   is checked against a hash the installer brought, never one the server
@@ -128,6 +128,12 @@ Blue window) out on 24 Dec 2026, before anything was uploaded: too close to
 Microsoft's own. A wallpaper that has left the list and is still in someone's
 settings gives way to the Desktop's Four petals or the Scene's own 01. Nothing
 downloads, and what is on the screen stays until they pick another.
+
+Revision 3 of the pack (25 Dec 2026, 74 wallpapers): seven new abstract ones
+are each Scene's 05 in place of the waves, and Blue hour, Stairs to the sea,
+Shallow water, Clearing and Morning table came in. Out went the seven waves,
+Dusk skyline, Fog towers, Alpine dawn and Pine mist. The signatures, each
+Scene's 01, are the same files as before.
 
 ## Where a build gets them
 

@@ -1,7 +1,7 @@
 {
  "version": 1,
- "revision": 2,
- "count": 73,
+ "revision": 3,
+ "count": 74,
  "defaults": {
   "desktop": {
    "light": "desktop/four-petals",
@@ -65,9 +65,9 @@
    "name": "Nature",
    "scene": null,
    "ids": [
-    "nature/01",
+    "nature/07",
     "nature/02",
-    "nature/03",
+    "nature/08",
     "nature/04",
     "nature/05",
     "nature/06"
@@ -78,8 +78,8 @@
    "name": "Cities",
    "scene": null,
    "ids": [
-    "cities/01",
-    "cities/03",
+    "cities/07",
+    "cities/08",
     "cities/04",
     "cities/05"
    ]
@@ -102,6 +102,7 @@
    "name": "Minimal",
    "scene": null,
    "ids": [
+    "minimal/07",
     "minimal/01",
     "minimal/02",
     "minimal/03",
@@ -119,7 +120,7 @@
     "focus/misty-hills",
     "focus/morning-wall",
     "focus/cotton-paper",
-    "focus/waves"
+    "focus/raked-light"
    ]
   },
   {
@@ -131,7 +132,7 @@
     "game/neon-rain",
     "game/red-strokes",
     "game/red-horizon",
-    "game/waves"
+    "game/light-turn"
    ]
   },
   {
@@ -143,7 +144,7 @@
     "stream/lime-silk",
     "stream/studio-lights",
     "stream/blue-hour",
-    "stream/waves"
+    "stream/crosscurrent"
    ]
   },
   {
@@ -155,7 +156,7 @@
     "chill/golden-grass",
     "chill/apricot-curtain",
     "chill/sea-balcony",
-    "chill/waves"
+    "chill/apricot-sheets"
    ]
   },
   {
@@ -167,7 +168,7 @@
     "night/milky-way",
     "night/sleeping-town",
     "night/moonlit-sea",
-    "night/waves"
+    "night/long-trails"
    ]
   },
   {
@@ -179,7 +180,7 @@
     "code/violet-grid",
     "code/circuit-city",
     "code/violet-nebula",
-    "code/waves"
+    "code/weave"
    ]
   },
   {
@@ -191,7 +192,7 @@
     "create/sunny-studio",
     "create/paint-bloom",
     "create/paper-hills",
-    "create/waves"
+    "create/open-fan"
    ]
   }
  ],
@@ -955,48 +956,49 @@
    }
   },
   {
-   "id": "nature/01",
-   "name": "Alpine dawn",
+   "id": "nature/07",
+   "name": "Shallow water",
    "set": "nature",
    "setName": "Nature",
-   "number": "01",
+   "number": "07",
    "tone": "light",
-   "upscaled": true,
+   "alt": "A small rowing boat seen from above, where pale sand runs down into clear turquoise water",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.51,
-      0.8
+      0.66,
+      0.6
      ],
      "avif": {
-      "file": "nature-01-alpine-dawn-5120x2880.avif",
-      "bytes": 520909,
-      "sha256": "48a9742077a6cf649b25bc3eedad77dfbb1a8869f421e18f2e718659be3402e8"
+      "file": "nature-07-shallow-water-5120x2880.avif",
+      "bytes": 1847644,
+      "sha256": "53879435f25b85ca421a9cd17926a4bece2bbed2c50ed84e624d5863ea1010b2"
      },
      "jpg": {
-      "file": "nature-01-alpine-dawn-5120x2880.jpg",
-      "bytes": 2457583,
-      "sha256": "d4c8ea141a2b98505daf68a5ea40803303a596bc3350fd1bf7ef5f406c4a57f2"
+      "file": "nature-07-shallow-water-5120x2880.jpg",
+      "bytes": 2147045,
+      "sha256": "5bee663d26c704201d89ac9d0b9610d1e0bb1be4a452c09d70dd87376b2275f6"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.58,
-      0.49
+      0.66,
+      0.58
      ],
      "avif": {
-      "file": "nature-01-alpine-dawn-5120x2194.avif",
-      "bytes": 415548,
-      "sha256": "bee3c0c4235a7be760fd3ae3f8b4bd16860061f07c567c4433a0a7d55b11d825"
+      "file": "nature-07-shallow-water-5120x2194.avif",
+      "bytes": 1425623,
+      "sha256": "b449c370474d4d475659529b944a3fc9ae129a238bfac7440f4eaf49f1c290bb"
      },
      "jpg": {
-      "file": "nature-01-alpine-dawn-5120x2194.jpg",
-      "bytes": 1910719,
-      "sha256": "bfffc08777359f5144c380471a269594610f5cf475297c797a5526264a201231"
+      "file": "nature-07-shallow-water-5120x2194.jpg",
+      "bytes": 1658577,
+      "sha256": "c5bab0db228b0f4f3240c1dccc41580ca5be44c8a3a3b2a17a303894f71285ba"
      }
     }
    }
@@ -1049,48 +1051,49 @@
    }
   },
   {
-   "id": "nature/03",
-   "name": "Pine mist",
+   "id": "nature/08",
+   "name": "Clearing",
    "set": "nature",
    "setName": "Nature",
-   "number": "03",
+   "number": "08",
    "tone": "light",
-   "upscaled": true,
+   "alt": "Spruce forest in morning fog, a small red-roofed hut in a sunlit clearing",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.5,
-      0.75
+      0.61,
+      0.46
      ],
      "avif": {
-      "file": "nature-03-pine-mist-5120x2880.avif",
-      "bytes": 639736,
-      "sha256": "a78a97cb4a876a1ce282c691dace15600eaddc0d99a15c0df6553d98ae228aac"
+      "file": "nature-08-clearing-5120x2880.avif",
+      "bytes": 3302822,
+      "sha256": "a8a0c0235dd254fcac3e692c482601d415536a0ff500a5f3f5823814461ed022"
      },
      "jpg": {
-      "file": "nature-03-pine-mist-5120x2880.jpg",
-      "bytes": 2688171,
-      "sha256": "880b6f37c0e74101a2a4d1e67ab51803f1905e81f8a8e0c43192c05eebd52ba0"
+      "file": "nature-08-clearing-5120x2880.jpg",
+      "bytes": 3184653,
+      "sha256": "452dbc0f3e39bbbe7fd0357224005736cd5120a939b1e6ab3ad68ca8450949a7"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.5,
-      0.6
+      0.61,
+      0.45
      ],
      "avif": {
-      "file": "nature-03-pine-mist-5120x2194.avif",
-      "bytes": 541256,
-      "sha256": "75b5f2c0b62cc725252d9d27beb99da7a0f8f8b10082b447c9a0a644378cdbf0"
+      "file": "nature-08-clearing-5120x2194.avif",
+      "bytes": 2489986,
+      "sha256": "621aaf8cedbe56b821a705f5d594a75f6d351c5c84c41519f4e9680619c2f596"
      },
      "jpg": {
-      "file": "nature-03-pine-mist-5120x2194.jpg",
-      "bytes": 2144519,
-      "sha256": "ee54a349fae92e6d6e8e7411a24d3008cf7950f5cc25cbb0947327a3820d06f3"
+      "file": "nature-08-clearing-5120x2194.jpg",
+      "bytes": 2379906,
+      "sha256": "5c03d891511142789076b51a19e1cee77c34f7e56c9c647a8513a287af2e4ddc"
      }
     }
    }
@@ -1237,95 +1240,97 @@
    }
   },
   {
-   "id": "cities/01",
-   "name": "Dusk skyline",
+   "id": "cities/07",
+   "name": "Blue hour",
    "set": "cities",
    "setName": "Cities",
-   "number": "01",
+   "number": "07",
    "tone": "dark",
-   "upscaled": true,
+   "alt": "Three old house fronts at dusk with shutters and balconies, warm light in some of the windows, a cat on one sill",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.62,
-      0.51
+      0.56,
+      0.74
      ],
      "avif": {
-      "file": "cities-01-dusk-skyline-5120x2880.avif",
-      "bytes": 726658,
-      "sha256": "b7c510492e5db82b8c4c0df28339048816b2aba2e6bb6bfe9d0078c031f1e9a2"
+      "file": "cities-07-blue-hour-5120x2880.avif",
+      "bytes": 1771866,
+      "sha256": "f36de80d7ea339ec54848d66d93d55a38156884868fecf03188f324176601931"
      },
      "jpg": {
-      "file": "cities-01-dusk-skyline-5120x2880.jpg",
-      "bytes": 2933248,
-      "sha256": "6b11e2350f41748b286af18cbf8bc5624d9a3c2f4ac460736a64fbc233820c52"
+      "file": "cities-07-blue-hour-5120x2880.jpg",
+      "bytes": 3030986,
+      "sha256": "c2902f30271b8e5d98d141075c437c8dc39f33da88d0b1406e873265f5745f9a"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.61,
-      0.47
+      0.56,
+      0.78
      ],
      "avif": {
-      "file": "cities-01-dusk-skyline-5120x2194.avif",
-      "bytes": 569541,
-      "sha256": "42fbafa929927aea0814f6346c1055c2afdecc67aaf5b4bb8edb2f6ccd7213e1"
+      "file": "cities-07-blue-hour-5120x2194.avif",
+      "bytes": 1361467,
+      "sha256": "8bc99675d1cd3a4104da803ee2824b4904a07dead442aaf730290bc18527e73f"
      },
      "jpg": {
-      "file": "cities-01-dusk-skyline-5120x2194.jpg",
-      "bytes": 2297253,
-      "sha256": "032d3659cdb584d1fe7a0c627d2f559fdd82388ce3e30a42fe3d766ec20117c8"
+      "file": "cities-07-blue-hour-5120x2194.jpg",
+      "bytes": 2338874,
+      "sha256": "588d02d4b1b8cf5476a1f182fe2b212a220277aafcbc8efd7f8f591da5659175"
      }
     }
    }
   },
   {
-   "id": "cities/03",
-   "name": "Fog towers",
+   "id": "cities/08",
+   "name": "Stairs to the sea",
    "set": "cities",
    "setName": "Cities",
-   "number": "03",
+   "number": "08",
    "tone": "light",
-   "upscaled": true,
+   "alt": "White steps with red clay tiles going down to a calm blue sea, a palm's shadow on the wall, two agaves in pots",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.53,
-      0.4
+      0.5,
+      0.58
      ],
      "avif": {
-      "file": "cities-03-fog-towers-5120x2880.avif",
-      "bytes": 524702,
-      "sha256": "1c517d7d8bcc95bb47b5134d3377143edc9bbf8fada1a82c5b0b8a610cda53d3"
+      "file": "cities-08-stairs-to-the-sea-5120x2880.avif",
+      "bytes": 1833158,
+      "sha256": "7b14ff82ed05c7176fb16b8082c31cad31cb0f8ca89295afb5fad52c3a3f9f88"
      },
      "jpg": {
-      "file": "cities-03-fog-towers-5120x2880.jpg",
-      "bytes": 2489930,
-      "sha256": "d30ec90b9109155a3d8b65e551b5bf3100be79ed094875c59b54fc22966f9328"
+      "file": "cities-08-stairs-to-the-sea-5120x2880.jpg",
+      "bytes": 2420716,
+      "sha256": "7419a824cb169db8483bbf176bd64967c30dfbe8b498681d473b85f97d8d5c7a"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.54,
-      0.51
+      0.5,
+      0.59
      ],
      "avif": {
-      "file": "cities-03-fog-towers-5120x2194.avif",
-      "bytes": 416739,
-      "sha256": "86df8e2bcd4da734e085415aba6e4b10e86deed23216c6582aa721123b148654"
+      "file": "cities-08-stairs-to-the-sea-5120x2194.avif",
+      "bytes": 1477822,
+      "sha256": "2fac9ab8bb7d566b256d0ea3fcd6129f4743c303c8e731515cb7a8e4115b24bb"
      },
      "jpg": {
-      "file": "cities-03-fog-towers-5120x2194.jpg",
-      "bytes": 1935511,
-      "sha256": "a901291e3f0253e9a0a3ebfc1fba54775b9539eac33cb6bf1e7d18695a050c56"
+      "file": "cities-08-stairs-to-the-sea-5120x2194.jpg",
+      "bytes": 1940881,
+      "sha256": "67cd303894dc1365f71481f9e66458cfe965fc6db868546b0c9b02716194e63a"
      }
     }
    }
@@ -1702,6 +1707,54 @@
       "file": "space-06-deep-field-5120x2194.jpg",
       "bytes": 1692941,
       "sha256": "caa0ff61476fdb35a664b43e165f7bdd29305eabc927935cdc593a5b35b101ef"
+     }
+    }
+   }
+  },
+  {
+   "id": "minimal/07",
+   "name": "Morning table",
+   "set": "minimal",
+   "setName": "Minimal",
+   "number": "07",
+   "tone": "light",
+   "alt": "Olive branches in a speckled vase on a wooden table, window light on the wall behind",
+   "upscaled": false,
+   "variants": {
+    "16:9": {
+     "width": 5120,
+     "height": 2880,
+     "focal": [
+      0.6,
+      0.62
+     ],
+     "avif": {
+      "file": "minimal-07-morning-table-5120x2880.avif",
+      "bytes": 1630064,
+      "sha256": "3efa876d19ada21cf71a325dbfbd35d1110a829482ac521968995d7f53328521"
+     },
+     "jpg": {
+      "file": "minimal-07-morning-table-5120x2880.jpg",
+      "bytes": 2031449,
+      "sha256": "34b80dc040a353a264bbc08cc4d86fa7b40e7580d225c9deaa53d1c8c8f497b6"
+     }
+    },
+    "21:9": {
+     "width": 5120,
+     "height": 2194,
+     "focal": [
+      0.6,
+      0.5
+     ],
+     "avif": {
+      "file": "minimal-07-morning-table-5120x2194.avif",
+      "bytes": 1247852,
+      "sha256": "54ecfabcb0b32c34e036caeaa44cd8fdf52dd5052ce0b7a489804108d2853fad"
+     },
+     "jpg": {
+      "file": "minimal-07-morning-table-5120x2194.jpg",
+      "bytes": 1605623,
+      "sha256": "14e6e65b6ac68fdafb86a7535c466edf1bdd39878deb712a5b3511c7df90c2be"
      }
     }
    }
@@ -2185,49 +2238,50 @@
    }
   },
   {
-   "id": "focus/waves",
-   "name": "Focus waves",
+   "id": "focus/raked-light",
+   "name": "Raked light",
    "set": "focus",
    "setName": "Focus",
    "number": "05",
    "scene": "focus",
    "tone": "light",
-   "upscaled": true,
+   "alt": "Combed dunes in low sun, warm crests over green shade",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.65,
-      0.65
+      0.5,
+      0.55
      ],
      "avif": {
-      "file": "focus-05-focus-waves-5120x2880.avif",
-      "bytes": 452735,
-      "sha256": "ed856e42265391539039d0862737022c5c3de6680edf94cddfb7e6451c5fb7fc"
+      "file": "focus-05-raked-light-5120x2880.avif",
+      "bytes": 536693,
+      "sha256": "272c5a1af5c4cc814d2388a30bd337af2f0cfaf84ea7d9a82aa46e384271d3b6"
      },
      "jpg": {
-      "file": "focus-05-focus-waves-5120x2880.jpg",
-      "bytes": 2306055,
-      "sha256": "8a237c7a2743aa5616a85a59f72e1738682653b571370dfd5f31402879a53112"
+      "file": "focus-05-raked-light-5120x2880.jpg",
+      "bytes": 1550919,
+      "sha256": "4d6523583517968d90442ed808ad31b679f7b7c76d412f30ea0fce394f543f64"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.63,
-      0.46
+      0.5,
+      0.53
      ],
      "avif": {
-      "file": "focus-05-focus-waves-5120x2194.avif",
-      "bytes": 372054,
-      "sha256": "4ed580aef68a0fb875bf2a080281fb939aabd6d027309ab90167364e257cb188"
+      "file": "focus-05-raked-light-5120x2194.avif",
+      "bytes": 439037,
+      "sha256": "4a4fca0d5cf6350d564db3f30c8896bfb5edd3d663bc7c227abaff3a6f45012a"
      },
      "jpg": {
-      "file": "focus-05-focus-waves-5120x2194.jpg",
-      "bytes": 1810753,
-      "sha256": "5c49208f560f718f66b083ca6f5973884194afca41152dd8fcc987119d8a9c65"
+      "file": "focus-05-raked-light-5120x2194.jpg",
+      "bytes": 1197417,
+      "sha256": "e0ecffa6ae697d1c82cda7307552e375fdf4e3c7f09643586a8f910735ab8dc9"
      }
     }
    }
@@ -2429,49 +2483,50 @@
    }
   },
   {
-   "id": "game/waves",
-   "name": "Game waves",
+   "id": "game/light-turn",
+   "name": "Light turn",
    "set": "game",
    "setName": "Game",
    "number": "05",
    "scene": "game",
    "tone": "dark",
-   "upscaled": true,
+   "alt": "Ember light that falls on the right, turns and runs along the bottom",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.49,
-      0.71
+      0.83,
+      0.42
      ],
      "avif": {
-      "file": "game-05-game-waves-5120x2880.avif",
-      "bytes": 469252,
-      "sha256": "4431e3638232ef763557148d22d435e9d8c04d05320acacc790c9082fa7a9a6d"
+      "file": "game-05-light-turn-5120x2880.avif",
+      "bytes": 1207569,
+      "sha256": "277b5858cc2485799bab976b7ed3d02163dd0384c427353e588c830b87e0184d"
      },
      "jpg": {
-      "file": "game-05-game-waves-5120x2880.jpg",
-      "bytes": 2353212,
-      "sha256": "59cbac6d06fc96337ca8f7afb1163048d6fbd365b3f21ad6d2b15cdf3b80ac90"
+      "file": "game-05-light-turn-5120x2880.jpg",
+      "bytes": 2896668,
+      "sha256": "f443463789685de9280ea3dd5b4d7d9a137308c65945a4e86d9d88e2f07700ad"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.27,
-      0.29
+      0.83,
+      0.32
      ],
      "avif": {
-      "file": "game-05-game-waves-5120x2194.avif",
-      "bytes": 382907,
-      "sha256": "620d8fec3c04c5fd41adb9f9667c1345d05137e927f109bcfc703209d2b7b65f"
+      "file": "game-05-light-turn-5120x2194.avif",
+      "bytes": 973084,
+      "sha256": "df7169c4d055838781749e1b97f7b34ed8564410c499e12903c2ee3b34426863"
      },
      "jpg": {
-      "file": "game-05-game-waves-5120x2194.jpg",
-      "bytes": 1846678,
-      "sha256": "e77d50716e7a8cdd1b24f5fce633407a24382c5460ee3f7325ea6402efd5ef96"
+      "file": "game-05-light-turn-5120x2194.jpg",
+      "bytes": 2274302,
+      "sha256": "d7e13f93c622cb271091dfdcaf4a99cf73eee179d35720ea78b411058e04ee5c"
      }
     }
    }
@@ -2673,49 +2728,50 @@
    }
   },
   {
-   "id": "stream/waves",
-   "name": "Stream waves",
+   "id": "stream/crosscurrent",
+   "name": "Crosscurrent",
    "set": "stream",
    "setName": "Stream",
    "number": "05",
    "scene": "stream",
    "tone": "dark",
-   "upscaled": true,
+   "alt": "Lime and green rings of light that meet on the right",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.53,
-      0.8
+      0.9,
+      0.58
      ],
      "avif": {
-      "file": "stream-05-stream-waves-5120x2880.avif",
-      "bytes": 489524,
-      "sha256": "94aa0d50ead262468caed4c64951bfdde3d599ef6cb7a9d9fea79aac8a171374"
+      "file": "stream-05-crosscurrent-5120x2880.avif",
+      "bytes": 791159,
+      "sha256": "0feef175b79565873dd16fabfd952cf3952815950fea916e2a3734fb1750dea5"
      },
      "jpg": {
-      "file": "stream-05-stream-waves-5120x2880.jpg",
-      "bytes": 2390681,
-      "sha256": "de9bc90c4b80af0c2bcf23aaa822758846142366157e8418d29631e997fa0381"
+      "file": "stream-05-crosscurrent-5120x2880.jpg",
+      "bytes": 1948335,
+      "sha256": "2629f08446a0a7425a346df9c921da1ba2d3bb1ab2307e04d3f71dade9a12633"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.46,
-      0.58
+      0.9,
+      0.64
      ],
      "avif": {
-      "file": "stream-05-stream-waves-5120x2194.avif",
-      "bytes": 399623,
-      "sha256": "9051026cd01223a0d49d4905d901f340084240300934f8ff191b8666c1f1e7db"
+      "file": "stream-05-crosscurrent-5120x2194.avif",
+      "bytes": 665317,
+      "sha256": "e9489e9673f52018a187bf4bf183c054f9b7cd14af16ce5ab6d2932262439330"
      },
      "jpg": {
-      "file": "stream-05-stream-waves-5120x2194.jpg",
-      "bytes": 1880694,
-      "sha256": "0e0ca4d001f8a399297ea6de49e65704a7191a67486a7dfc70b332989424a926"
+      "file": "stream-05-crosscurrent-5120x2194.jpg",
+      "bytes": 1566823,
+      "sha256": "95686c6b639840057e6b2fa2d7574212fece08ff8ced68d6a152ceeeb48f6587"
      }
     }
    }
@@ -2917,49 +2973,50 @@
    }
   },
   {
-   "id": "chill/waves",
-   "name": "Chill waves",
+   "id": "chill/apricot-sheets",
+   "name": "Apricot sheets",
    "set": "chill",
    "setName": "Chill",
    "number": "05",
    "scene": "chill",
    "tone": "light",
-   "upscaled": true,
+   "alt": "Broad sheets of apricot light, one over the other",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.52,
-      0.57
+      0.55,
+      0.5
      ],
      "avif": {
-      "file": "chill-05-chill-waves-5120x2880.avif",
-      "bytes": 491619,
-      "sha256": "3923a935d257ac0dd88939e5f8de1e3176194dc1dcc400fa6c876ef522981f00"
+      "file": "chill-05-apricot-sheets-5120x2880.avif",
+      "bytes": 382871,
+      "sha256": "44ac257630f39964b0408249a8341fa5399b6972f16c575101fcc0a0201ca3ad"
      },
      "jpg": {
-      "file": "chill-05-chill-waves-5120x2880.jpg",
-      "bytes": 2390118,
-      "sha256": "f4e144b6b445c69f60c2857ac83b716844ed297e312a1cc92d13245c302b11cb"
+      "file": "chill-05-apricot-sheets-5120x2880.jpg",
+      "bytes": 1318782,
+      "sha256": "f59ff75aee4e006d6a3811d190074feba55bcfe2ef1992db29f25a34d841c1ba"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.53,
-      0.49
+      0.55,
+      0.5
      ],
      "avif": {
-      "file": "chill-05-chill-waves-5120x2194.avif",
-      "bytes": 390344,
-      "sha256": "c43c451aa95915c38dbecfdb7437acc3272a406b93f708aa19b91ba6fd9d69c6"
+      "file": "chill-05-apricot-sheets-5120x2194.avif",
+      "bytes": 303673,
+      "sha256": "526dc404a596a12a02dbf5f053d11db821cf1d5167ada14f977a6f3a5b5da5e2"
      },
      "jpg": {
-      "file": "chill-05-chill-waves-5120x2194.jpg",
-      "bytes": 1830886,
-      "sha256": "83648cfb4e1c215d0746cf039291a783810d2e9c3a5fb588682cf4e8749560e4"
+      "file": "chill-05-apricot-sheets-5120x2194.jpg",
+      "bytes": 1027844,
+      "sha256": "268378ebb0612e021f509037eb6b7957bb18e6558c5431af5b00913a2d030eee"
      }
     }
    }
@@ -3161,49 +3218,50 @@
    }
   },
   {
-   "id": "night/waves",
-   "name": "Night waves",
+   "id": "night/long-trails",
+   "name": "Long trails",
    "set": "night",
    "setName": "Night",
    "number": "05",
    "scene": "night",
    "tone": "dark",
-   "upscaled": true,
+   "alt": "Amber light trails around a point below the horizon",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.45,
-      0.75
+      0.66,
+      0.55
      ],
      "avif": {
-      "file": "night-05-night-waves-5120x2880.avif",
-      "bytes": 469336,
-      "sha256": "0cd7586fadbc5065841a812af6f892062a50ee1c1388de1a9c3cf05d52a557cf"
+      "file": "night-05-long-trails-5120x2880.avif",
+      "bytes": 669857,
+      "sha256": "4a0b41030a999129249f70f069df0536f39e426734f48a395ae9a37043771f3c"
      },
      "jpg": {
-      "file": "night-05-night-waves-5120x2880.jpg",
-      "bytes": 2351712,
-      "sha256": "1da29b8c9e0e0795b03a5185e18678c76f0c8e599784c1e5b644af5537e0c489"
+      "file": "night-05-long-trails-5120x2880.jpg",
+      "bytes": 1977285,
+      "sha256": "7aecdb02fd96bcedce89a7c8f8bbc6d9cd6a409fb291b6b96c1f6ad03199152e"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.49,
-      0.66
+      0.66,
+      0.53
      ],
      "avif": {
-      "file": "night-05-night-waves-5120x2194.avif",
-      "bytes": 381037,
-      "sha256": "0272bc3c94046480c82d56f2f974e0eb6ac04144c88f6d967711a3c2b3c379a8"
+      "file": "night-05-long-trails-5120x2194.avif",
+      "bytes": 520850,
+      "sha256": "55e128b1e18f09ed48bfcdecc32d4174191a8e336f9a99e3b506facbcd5248eb"
      },
      "jpg": {
-      "file": "night-05-night-waves-5120x2194.jpg",
-      "bytes": 1839320,
-      "sha256": "8c21e6bcd20938ab10b2af490e2bf93e2b31908c020057fe7f99caf06fb677ac"
+      "file": "night-05-long-trails-5120x2194.jpg",
+      "bytes": 1528482,
+      "sha256": "ff58fd6b8abd6e3d857ec049cb0e3f1a3182688c51b6b1526c5746f9775d8cc1"
      }
     }
    }
@@ -3405,49 +3463,50 @@
    }
   },
   {
-   "id": "code/waves",
-   "name": "Code waves",
+   "id": "code/weave",
+   "name": "Weave",
    "set": "code",
    "setName": "Code",
    "number": "05",
    "scene": "code",
    "tone": "dark",
-   "upscaled": true,
+   "alt": "Violet bundles of light woven over and under each other",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.49,
-      0.8
+      0.65,
+      0.43
      ],
      "avif": {
-      "file": "code-05-code-waves-5120x2880.avif",
-      "bytes": 446777,
-      "sha256": "96552cfa21c5e599adacd7d6bfcf0448ce3566da78f3373361a542cc5f7e14bc"
+      "file": "code-05-weave-5120x2880.avif",
+      "bytes": 1074525,
+      "sha256": "6086a7f6e9cbb466a3e2d1884ce8ad7689cd58c798989c67711ef1c0ffcd4bc9"
      },
      "jpg": {
-      "file": "code-05-code-waves-5120x2880.jpg",
-      "bytes": 2286472,
-      "sha256": "5d29be7b396e3c84bdee875fbf2f66f641d2113d94b4774a09df9b8ec5ecc693"
+      "file": "code-05-weave-5120x2880.jpg",
+      "bytes": 2435531,
+      "sha256": "a2b08514a90979a097239f51593d0ef19b7e9b5040050516791b4326cd0ec26f"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.46,
-      0.72
+      0.65,
+      0.37
      ],
      "avif": {
-      "file": "code-05-code-waves-5120x2194.avif",
-      "bytes": 358790,
-      "sha256": "452f2516ee2eca7a3be5ed3ba0430bf2136cbe150449ca2d53005dca1ed56ef8"
+      "file": "code-05-weave-5120x2194.avif",
+      "bytes": 943154,
+      "sha256": "9cc4aa2291437960f25fe033827d9a2a805d339b4b6473070ece0a2bc5b9a5f2"
      },
      "jpg": {
-      "file": "code-05-code-waves-5120x2194.jpg",
-      "bytes": 1781109,
-      "sha256": "cf8e5327922aa2f197ec3917a48778da9521b0ab1b205978b0859e54143552c8"
+      "file": "code-05-weave-5120x2194.jpg",
+      "bytes": 2032483,
+      "sha256": "abdfe2d60ab35daf47f1990d65be3ed354341cb77aa8030a47930f4661e1e42c"
      }
     }
    }
@@ -3649,49 +3708,50 @@
    }
   },
   {
-   "id": "create/waves",
-   "name": "Create waves",
+   "id": "create/open-fan",
+   "name": "Open fan",
    "set": "create",
    "setName": "Create",
    "number": "05",
    "scene": "create",
    "tone": "light",
-   "upscaled": true,
+   "alt": "One beam of light that opens into a wide fan of colour",
+   "upscaled": false,
    "variants": {
     "16:9": {
      "width": 5120,
      "height": 2880,
      "focal": [
-      0.52,
-      0.8
+      0.45,
+      0.55
      ],
      "avif": {
-      "file": "create-05-create-waves-5120x2880.avif",
-      "bytes": 442198,
-      "sha256": "809a56b020eab13b228cf1a5a98f2c4e725889fd9ed02e49f1b9a6e05507a849"
+      "file": "create-05-open-fan-5120x2880.avif",
+      "bytes": 605604,
+      "sha256": "7fe2454549f679dc5641ff73302f0fd5a3fc0ef06c0aa31fe491560c4b7bccaf"
      },
      "jpg": {
-      "file": "create-05-create-waves-5120x2880.jpg",
-      "bytes": 2295617,
-      "sha256": "1b9d6a0bd95385f59bb5bc85b9b01e4b624858097ed4ef9efd7d7019291c0c24"
+      "file": "create-05-open-fan-5120x2880.jpg",
+      "bytes": 1818650,
+      "sha256": "a8a342c122f1a2f8de0939b2f122f41945d58dfeb58341505b12ea84b24077b3"
      }
     },
     "21:9": {
      "width": 5120,
      "height": 2194,
      "focal": [
-      0.56,
-      0.43
+      0.45,
+      0.5
      ],
      "avif": {
-      "file": "create-05-create-waves-5120x2194.avif",
-      "bytes": 371890,
-      "sha256": "de987af16cb03eb8c58f24a57d1384676ce422207dc86755f858f475f6d0ff97"
+      "file": "create-05-open-fan-5120x2194.avif",
+      "bytes": 494839,
+      "sha256": "8bceb50fac73dab2f0ffb2b1fde2aa509ce5f07cbe332e2839b2f78bc1b2cef7"
      },
      "jpg": {
-      "file": "create-05-create-waves-5120x2194.jpg",
-      "bytes": 1817374,
-      "sha256": "46f82d58e3a75f68af030277646a97416bd95014bce12982d0a44df9dc5cf58d"
+      "file": "create-05-open-fan-5120x2194.jpg",
+      "bytes": 1412677,
+      "sha256": "23b6522180729ef7c3c455967699ba66d380e0e411265948f4ed290c6d40e31b"
      }
     }
    }
