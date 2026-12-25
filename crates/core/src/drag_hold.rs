@@ -110,6 +110,15 @@ impl Hold {
     }
 }
 
+/// Where a point on the screen is inside a window whose first pixel is at
+/// `origin` on the screen: the window's own pixels, as the page counts
+/// them. Negative where the point is left of the window or above it, and
+/// right on a screen that itself starts left of or above the main one.
+#[must_use]
+pub const fn in_window(origin: (i32, i32), at: (i32, i32)) -> (i32, i32) {
+    (at.0.wrapping_sub(origin.0), at.1.wrapping_sub(origin.1))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -190,5 +199,20 @@ mod tests {
         assert_eq!(on_app(1), OnApp::Front);
         assert_eq!(on_app(2), OnApp::Previews);
         assert_eq!(on_app(9), OnApp::Previews);
+    }
+
+    #[test]
+    fn a_place_on_the_screen_is_counted_from_the_window_s_first_pixel() {
+        // The dock's window at the bottom of a 1024 x 768 screen.
+        assert_eq!(in_window((32, 670), (315, 729)), (283, 59));
+        // On its first pixel, and one to the left of and above it.
+        assert_eq!(in_window((32, 670), (32, 670)), (0, 0));
+        assert_eq!(in_window((32, 670), (31, 669)), (-1, -1));
+    }
+
+    #[test]
+    fn a_window_on_a_screen_left_of_and_above_the_main_one_counts_the_same() {
+        assert_eq!(in_window((-1920, -200), (-1900, -150)), (20, 50));
+        assert_eq!(in_window((-1920, -200), (10, 10)), (1930, 210));
     }
 }

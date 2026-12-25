@@ -31,7 +31,7 @@ use std::rc::Rc;
 
 use tracing::info;
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{
     CoTaskMemFree, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
 };
@@ -199,23 +199,30 @@ fn paths_of(data: &IDataObject) -> Vec<PathBuf> {
     // on; the medium it hands over is released below.
     if let Ok(mut medium) = unsafe { data.GetData(&raw const list) } {
         // SAFETY: the medium was asked for as a global handle.
-        let files = HDROP(unsafe { medium.u.hGlobal }.0);
-        // SAFETY: a list of files from the call above; the index of all
-        // ones asks how many there are.
-        let count = unsafe { DragQueryFileW(files, u32::MAX, None) };
-        for at in 0..count {
-            // SAFETY: as above; without a buffer it says the length.
-            let len = unsafe { DragQueryFileW(files, at, None) } as usize;
-            let mut name = vec![0u16; len + 1];
-            // SAFETY: as above, with a buffer of that length and its end.
-            let got = unsafe { DragQueryFileW(files, at, Some(&mut name)) } as usize;
-            paths.push(PathBuf::from(OsString::from_wide(&name[..got.min(len)])));
-        }
+        paths = list_paths(HDROP(unsafe { medium.u.hGlobal }.0));
         // SAFETY: the medium from GetData above, released once.
         unsafe { ReleaseStgMedium(&raw mut medium) };
     }
     if paths.is_empty() {
         paths = shell_paths(data);
+    }
+    paths
+}
+
+/// The paths in a list of files (`CF_HDROP`), in its order. Windows reads
+/// the list; a path is as long as it is, not cut at 260 characters.
+fn list_paths(files: HDROP) -> Vec<PathBuf> {
+    // SAFETY: a list of files handed over by Windows or built as one; the
+    // index of all ones asks how many there are.
+    let count = unsafe { DragQueryFileW(files, u32::MAX, None) };
+    let mut paths = Vec::with_capacity(count as usize);
+    for at in 0..count {
+        // SAFETY: as above; without a buffer it says the length.
+        let len = unsafe { DragQueryFileW(files, at, None) } as usize;
+        let mut name = vec![0u16; len + 1];
+        // SAFETY: as above, with a buffer of that length and its end.
+        let got = unsafe { DragQueryFileW(files, at, Some(&mut name)) } as usize;
+        paths.push(PathBuf::from(OsString::from_wide(&name[..got.min(len)])));
     }
     paths
 }
@@ -250,12 +257,14 @@ fn shell_paths(data: &IDataObject) -> Vec<PathBuf> {
     paths
 }
 
-/// Where a drag is, in the top window's own pixels.
+/// Where a drag is, in the top window's own pixels: Windows says where
+/// the window's first pixel is on the screen, and the rest is
+/// `drag_hold::in_window`.
 fn place(top: HWND, at: &POINTL) -> (i32, i32) {
-    let mut point = POINT { x: at.x, y: at.y };
+    let mut origin = POINT { x: 0, y: 0 };
     // SAFETY: a plain handle and a point of ours.
-    let _ = unsafe { ScreenToClient(top, &raw mut point) };
-    (point.x, point.y)
+    let _ = unsafe { ClientToScreen(top, &raw mut origin) };
+    crate::drag_hold::in_window((origin.x, origin.y), (at.x, at.y))
 }
 
 /// The target itself. `#[implement]` generates code that trips two
@@ -263,7 +272,8 @@ fn place(top: HWND, at: &POINTL) -> (i32, i32) {
 /// allowed for the generated code only.
 #[allow(clippy::inline_always, clippy::ref_as_ptr)]
 mod target {
-    use std::cell::Cell;
+    use std::cell::RefCell;
+    use std::path::PathBuf;
     use std::rc::Weak;
 
     use windows::Win32::Foundation::{HWND, POINTL};
@@ -285,8 +295,10 @@ mod target {
         /// Weak on purpose: Windows can keep a target alive past the
         /// surface, and the app's side must not live on with it.
         tell: Weak<dyn Fn(Drag)>,
-        /// The drag over this window now carries files.
-        files: Cell<bool>,
+        /// The files the drag over this window carries, read once as it
+        /// came in: a drop hands these on and asks the drag nothing more,
+        /// so nothing can hold Windows up inside the drop.
+        paths: RefCell<Vec<PathBuf>>,
     }
 
     impl Target {
@@ -294,7 +306,7 @@ mod target {
             Self {
                 top,
                 tell,
-                files: Cell::new(false),
+                paths: RefCell::new(Vec::new()),
             }
         }
 
@@ -304,11 +316,15 @@ mod target {
             }
         }
 
+        fn carries(&self) -> bool {
+            !self.paths.borrow().is_empty()
+        }
+
         fn answer(&self, effect: *mut DROPEFFECT) {
             if !effect.is_null() {
                 // SAFETY: Windows' own out-value, checked for null.
                 unsafe {
-                    *effect = if self.files.get() {
+                    *effect = if self.carries() {
                         DROPEFFECT_COPY
                     } else {
                         DROPEFFECT_NONE
@@ -327,8 +343,8 @@ mod target {
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
             let paths = data.as_ref().map(super::paths_of).unwrap_or_default();
-            self.files.set(!paths.is_empty());
-            if self.files.get() {
+            self.paths.borrow_mut().clone_from(&paths);
+            if !paths.is_empty() {
                 let (x, y) = super::place(self.top, at);
                 self.say(Drag::Enter { paths, x, y });
             }
@@ -342,7 +358,7 @@ mod target {
             at: &POINTL,
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
-            if self.files.get() {
+            if self.carries() {
                 let (x, y) = super::place(self.top, at);
                 self.say(Drag::Over { x, y });
             }
@@ -351,7 +367,8 @@ mod target {
         }
 
         fn DragLeave(&self) -> windows_core::Result<()> {
-            if self.files.replace(false) {
+            let had = std::mem::take(&mut *self.paths.borrow_mut());
+            if !had.is_empty() {
                 self.say(Drag::Leave);
             }
             Ok(())
@@ -359,18 +376,123 @@ mod target {
 
         fn Drop(
             &self,
-            data: Ref<'_, IDataObject>,
+            _data: Ref<'_, IDataObject>,
             _keys: MODIFIERKEYS_FLAGS,
             at: &POINTL,
             effect: *mut DROPEFFECT,
         ) -> windows_core::Result<()> {
             self.answer(effect);
-            if self.files.replace(false) {
-                let paths = data.as_ref().map(super::paths_of).unwrap_or_default();
+            // The paths read as the drag came in: nothing is asked of the
+            // drag here, and nothing is done with the files. They are
+            // handed on and Windows gets its answer at once.
+            let paths = std::mem::take(&mut *self.paths.borrow_mut());
+            if !paths.is_empty() {
                 let (x, y) = super::place(self.top, at);
                 self.say(Drag::Drop { paths, x, y });
             }
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test may stop at the first surprise")]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use windows::Win32::Foundation::{GlobalFree, HGLOBAL, POINT};
+    use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, IDataObject};
+    use windows::Win32::System::Memory::{
+        GMEM_MOVEABLE, GMEM_ZEROINIT, GlobalAlloc, GlobalLock, GlobalUnlock,
+    };
+    use windows::Win32::UI::Shell::{
+        BHID_DataObject, DROPFILES, HDROP, IShellItem, SHCreateItemFromParsingName,
+    };
+    use windows::core::{BOOL, HSTRING};
+
+    use super::{list_paths, paths_of};
+
+    /// A list of files as a drag carries it: Windows' header, then each
+    /// path ended by a zero, then one zero more.
+    fn list_of(paths: &[&str]) -> HGLOBAL {
+        let head = size_of::<DROPFILES>();
+        let mut names: Vec<u16> = Vec::new();
+        for path in paths {
+            names.extend(path.encode_utf16());
+            names.push(0);
+        }
+        names.push(0);
+        let header = DROPFILES {
+            pFiles: u32::try_from(head).unwrap(),
+            pt: POINT { x: 0, y: 0 },
+            fNC: BOOL(0),
+            fWide: BOOL(1),
+        };
+        // SAFETY: plain values; the block is freed by the test.
+        let block =
+            unsafe { GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, head + names.len() * 2) }.unwrap();
+        // SAFETY: the block made above; unlocked below.
+        let at = unsafe { GlobalLock(block) }.cast::<u8>();
+        // SAFETY: the header fits at the start of the block, which is at
+        // least its size; unaligned, since a block promises no more.
+        unsafe { at.cast::<DROPFILES>().write_unaligned(header) };
+        // SAFETY: the header's end is inside the block, which was made
+        // for the header and the names together.
+        let after = unsafe { at.add(head) };
+        // SAFETY: the names fit from there to the block's end, and the
+        // two do not overlap.
+        unsafe {
+            std::ptr::copy_nonoverlapping(names.as_ptr().cast::<u8>(), after, names.len() * 2);
+        }
+        // SAFETY: matches the lock above.
+        let _ = unsafe { GlobalUnlock(block) };
+        block
+    }
+
+    fn read(paths: &[&str]) -> Vec<PathBuf> {
+        let block = list_of(paths);
+        let read = list_paths(HDROP(block.0));
+        // SAFETY: the block from `list_of`, freed once.
+        let _ = unsafe { GlobalFree(Some(block)) };
+        read
+    }
+
+    #[test]
+    fn a_list_of_files_is_read_path_by_path_in_its_order() {
+        let long = format!(r"C:\deep\{}\note.txt", "folder".repeat(50));
+        let paths = [r"C:\Users\Zoë\Über uns.txt", r"D:\a folder", long.as_str()];
+        let read = read(&paths);
+        assert_eq!(read, paths.map(PathBuf::from).to_vec());
+        // Longer than the 260 characters old programs stop at.
+        assert!(read[2].as_os_str().len() > 300);
+    }
+
+    #[test]
+    fn a_list_with_nothing_in_it_gives_no_paths() {
+        assert!(read(&[]).is_empty());
+    }
+
+    #[test]
+    fn the_shell_s_own_data_object_for_a_file_gives_that_file() {
+        // What a drag out of File Explorer carries (`shelf::drag_out`
+        // hands out the same).
+        // SAFETY: starts COM on this test's thread; never ended, the
+        // thread ends with the test.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let file = std::env::temp_dir().join(format!("kaleo-drop-{}.txt", std::process::id()));
+        std::fs::write(&file, "dropped").unwrap();
+        let name = HSTRING::from(file.as_os_str());
+        // SAFETY: a path that exists; Windows checks it.
+        let item: IShellItem = unsafe { SHCreateItemFromParsingName(&name, None) }.unwrap();
+        // SAFETY: a plain COM call on the item made above.
+        let data: IDataObject = unsafe { item.BindToHandler(None, &BHID_DataObject) }.unwrap();
+        let read = paths_of(&data);
+        let same = |a: &Path, b: &Path| {
+            std::fs::canonicalize(a).unwrap() == std::fs::canonicalize(b).unwrap()
+        };
+        assert_eq!(read.len(), 1);
+        assert!(same(&read[0], &file));
+        drop(data);
+        let _ = std::fs::remove_file(&file);
     }
 }
