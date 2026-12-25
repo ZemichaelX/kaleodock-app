@@ -573,3 +573,19 @@ Now at f02f7a67, check script only. Each of the three switches waits up to 2 min
 - **Behaviour matrix 160232837601: PASSED on the runner,** 50 scenarios, each 20 of 20. Win+T and Win+B opened Start by accident 0 of 80 times. This was cancelled in the first wave, so it is the first reading on these changes.
 - No UI stall over 250 ms in either.
 - Only Do Not Disturb (160232837013) is still running.
+
+## LANE 5'S ANSWERS ON THE DESIGN SHOTS, READ, 25 DECEMBER, 22:35
+
+- **KD-359: PASSED on the runner.** The check looked for the wrong words. The log has the tray over the dark band in all three cases (Light, guard 70 %), and the dock stays light in 40 to 41 looks each. `125-light-tray-a-tiles` and `-d2-wired`, the pictures it was found in, are light now. The real PC is line 73. The check's mend is [#407](https://github.com/ZemichaelX/kaleodock-app/pull/407) at 62d98194.
+- **KD-376: the app's fault too, mend read.** [#408](https://github.com/ZemichaelX/kaleodock-app/pull/408) at dc7c82c9: a rest on an app in the first second is kept and opens the previews once they are ready, unless the pointer left, the app was clicked, a menu opened or 10 s passed. Compiles for Windows with its tests. Two new cases in Apps in the dock. Not run on Windows, so not passed.
+- **KD-377 is S3, not S4.** The label keeps its look for the whole drag. Calculated from the app's own colours, not seen on Windows:
+
+| Label picked | Then dragged over | Ink to glass |
+| --- | --- | --- |
+| Dark, plain glass | a white window | 1.38 to 1 |
+| Dark, 55 % | a white window | 3.73 to 1 |
+| Light, plain glass | a black window | 1.01 to 1 |
+
+  Who meets it: a dark wallpaper, an icon pulled off the dock and on over a white window. Then "Let go to cancel" can't be read. #407 mends only the check. Sent back to lane 5 with the wish for 4.5 to 1 wherever the label goes.
+- **KD-379, S4.** An app's name tooltip in the dock's first second is lost the same way as KD-376's previews, until the pointer moves to another app. Found by lane 5 in the code. The orchestrator decides whether it waits until after launch.
+- The pictures not opened before (125 % tray, widgets and dark edges, Hidden icons, solid, first tone) are opened now: nothing new.
