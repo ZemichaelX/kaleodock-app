@@ -308,3 +308,10 @@ Read only, nothing run. The design run is 51806930680. **Not passed.**
 - **KD-344, as asked:** it looks at what is behind it as every popup does, takes the tone and the guard, and turns solid with the others. The cases measure titles and help line at 4.5 over white and over black.
 - **KD-345, as asked:** Windows' own live pictures, as in the previews. A minimised window has its icon at 40 px. The cases check the colour in the boxes and that the pictures move with the filter.
 - **KD-358, S3. With many windows Kaleo's Alt+Tab is cut at the bottom.** Said in the pull request itself, and it was so before. There is no scrolling, so the last rows and the help line are off the card, and a window there can be chosen unseen. By calculation from the 13th window at 1920x1080 and 150%, and from the 17th at 125%.
+
+## KD-352, THE MEND READ ([#392](https://github.com/ZemichaelX/kaleodock-app/pull/392), 6fda271a)
+
+Read, and run here on this commit: 1,390 page tests of the local widgets and 8 Rust tests of its network reading, all green. Not run on Windows, and the test machine has neither a mobile network nor a VPN, so KD-352 is **not passed**. Line 58 stays open and now has the VPN in it.
+
+- **As asked, by the code.** Wi-Fi, "Ethernet" and "Cellular" as in the Control Center. "Cable" and its speed only for a real adapter. A VPN had the wrong name too; now the widget names the Wi-Fi or cable under it, else "Internet".
+- **The one difference left is no fault:** with Wi-Fi on but unused and the PC online by mobile network, the Control Center's first tile is the Wi-Fi switch and says "Not in use", the widget says "Cellular". Both are true.
