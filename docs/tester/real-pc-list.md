@@ -33,7 +33,7 @@ A CI installer takes no license key and shows no update row, so A can't show tho
 | 2 | Start it on a new Windows 11 PC with Smart App Control on | Write down exactly what Windows says | B | Somebody's fresh Windows 11 | Lane 5 |
 | 3 | Install, with a clock running | Done in about 30 seconds. No admin question | A | Owner's PC | Lane 5 |
 | 4 | Install over the version that is there | Pins, widgets, Scenes and settings are as before | A | Owner's PC | Lane 5 |
-| 5 | Install while another Windows account is signed in too | It installs for this account and leaves the other alone | A | Test machine, with a real second account (as in #369) | Lane 5 |
+| 5 | Install while another Windows account is signed in too | It installs for this account and leaves the other alone. **PASSED on the test machine, 26 December** (33dcbd6a, Installer pages 160302004782, a real second account signed in; install and uninstall) | A | Test machine, with a real second account (as in #369) | Lane 5 |
 | 6 | Install on Windows 10 | It installs, the dock comes, the taskbar comes back after Quit | A | Somebody's Windows 10 PC | Lead |
 
 ## 2. First start and the dock
