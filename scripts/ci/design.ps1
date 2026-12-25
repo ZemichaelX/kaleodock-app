@@ -3616,7 +3616,17 @@ function Get-FixedSizes([string]$What) {
     [void](Open-ContextMenu $at.X $at.Y)
     $menu = Get-WindowRect (Get-MenuWindow)
     $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
+    # Esc closes the menu, and the next click on the dock must open one:
+    # in run 51752052594 it was still open, so that click closed it ("a
+    # second click on what opened it") and the next step found no menu.
+    $esc = Get-LogLength
     Send-Keys ([byte[]](0x1B))
+    try {
+        Wait-Until -TimeoutMs 3000 -What 'the dock menu closed on Esc' -Condition { -not (Test-MenuShown) } | Out-Null
+    } catch {
+        (Read-LogSince $esc) -split "`n" | Where-Object { $_ -match 'menus:|keyboard' } | ForEach-Object { Write-Host "  app log: $_" }
+        throw
+    }
     Start-Sleep -Milliseconds 400
     Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
     return $sizes
