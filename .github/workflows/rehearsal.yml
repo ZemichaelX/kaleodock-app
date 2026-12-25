@@ -3,7 +3,8 @@ name: Rehearsal of launch day (never merged)
 # release.yml from tag to files, twice (1.0.0 and 1.0.1), with keys made for
 # this run and made-up pictures, then what a buyer does with them. Nothing is
 # published: only this run's artifacts. It starts only with a push whose
-# last commit says [rehearse], so the branch can be kept up to date.
+# last commit's message begins with [rehearse], so the branch can be kept
+# up to date.
 on:
   push:
     branches: [lane-5/launch-rehearsal]
@@ -14,7 +15,7 @@ permissions:
 jobs:
   made-up:
     name: Throwaway keys and a made-up pack
-    if: ${{ contains(github.event.head_commit.message, '[rehearse]') }}
+    if: ${{ startsWith(github.event.head_commit.message, '[rehearse]') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
