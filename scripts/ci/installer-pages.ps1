@@ -711,7 +711,13 @@ function Start-Installing {
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     return $setup
 }
-function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
+# The busiest adapter's: a cloud machine can show one line as two adapters,
+# and their sum would count every byte twice.
+function Get-Received { (Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Maximum).Maximum }
+
+# What the walk hasn't come to the end of. One that stops early says so.
+$script:unjudged = @('Cancel', 'Retry', 'Finish and Quit', 'WebView2 taken off the PC later')
+function Set-Judged([string]$Part) { $script:unjudged = @($script:unjudged | Where-Object { $_ -ne $Part }) }
 
 function Test-WithoutWebView2 {
     New-Buyer
@@ -743,6 +749,7 @@ function Test-WithoutWebView2 {
     Assert $setup.HasExited 'the installer closes'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
 
+    Set-Judged 'Cancel'
     Write-Host '== The same, then online: Retry'
     $setup = Start-Installing
     [void](Wait-MessageBox 'Kaleo Dock Setup' 300000 'what it says offline')
@@ -759,10 +766,11 @@ function Test-WithoutWebView2 {
         Wait-FinishOrBox 600000
         Write-Host '  the second Retry got to the finish page'
     }
-    $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, ((Get-Received) - $before) / 1MB
+    $line = 'On a PC without WebView2 the install took {0:N0} s on this runner, with {1:N0} MB received.' -f $clock.Elapsed.TotalSeconds, (((Get-Received) - $before) / 1MB) # -f binds before /
     Write-Host $line
     if ($env:GITHUB_STEP_SUMMARY) { Add-Content $env:GITHUB_STEP_SUMMARY $line }
     Assert ([bool](Get-WebView2)) "WebView2 is here: $(Get-WebView2)"
+    Set-Judged 'Retry'
     $offset = Get-LogLength
     [KaleoCi.Pages]::Click((Get-MainButton $script:setup).Hwnd)
     Wait-Until -TimeoutMs 60000 -What 'the dock starts from the finish page' -Condition { (Read-LogSince $offset) -match 'dock_visible_ms=' } | Out-Null
@@ -774,6 +782,7 @@ function Test-WithoutWebView2 {
     Assert ($running.WaitForExit(15000) -and $running.ExitCode -eq 0) 'the dock quits'
     Wait-Until -TimeoutMs 20000 -What 'taskbar back' -Condition { Test-TaskbarVisible } | Out-Null
 
+    Set-Judged 'Finish and Quit'
     Write-Host '== Installed, and WebView2 taken off the PC later'
     Remove-WebView2
     $clock.Restart()
@@ -787,6 +796,7 @@ function Test-WithoutWebView2 {
     Select-Answer 2, 1 # 2 is the only button of a box with OK alone
     Assert ($started.WaitForExit(20000)) 'Kaleo Dock ends after OK'
     Assert (Test-TaskbarVisible) 'the Windows taskbar is there after it'
+    Set-Judged 'WebView2 taken off the PC later'
 }
 
 if ($WithoutWebView2) {
@@ -799,7 +809,8 @@ if ($WithoutWebView2) {
         Write-Shots
         if ($script:stay) { Stop-Process -Id $script:stay.Id -Force -ErrorAction SilentlyContinue }
     }
-    if ($script:failures.Count -gt 0) { Write-Host "`n$($script:failures.Count) check(s) failed"; exit 1 }
+    if ($script:unjudged) { Write-Host "NOT JUDGED ($($script:unjudged.Count)): $($script:unjudged -join '; ')" }
+    if ($script:failures.Count -gt 0 -or $script:unjudged) { Write-Host "`n$($script:failures.Count) check(s) failed, $($script:unjudged.Count) not judged"; exit 1 }
     Write-Host "`nA PC without WebView2: all checks passed."
     exit 0
 }
