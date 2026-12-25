@@ -353,6 +353,12 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/covered.ps1 -Installer $installer
+      - name: Panels show at once and take the keyboard without holding the dock
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/panel-keyboard.ps1 -Installer $installer
       - name: Settings opens from the dock's menu
         if: ${{ !cancelled() }}
         shell: pwsh
