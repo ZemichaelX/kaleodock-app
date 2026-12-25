@@ -2,10 +2,12 @@
 
 Status: decided by the owner on PR 6, and on 23 Dec 2026 for when a
 wallpaper downloads, where a build gets them and how one reaches Windows.
-The library, the user's own folder and the page are built; the pack is not
-in the release yet. Until it is, a build has no library: the page says so and
-offers the user's own folder, and a Scene without a picture changes nothing
-and says nothing.
+The library, the user's own folder and the page are built, and the pack is in
+the release: CI builds take the eight that ship and the 74 small pictures from
+it (run 51793807572). Whether every full-size file is there too, only a
+release build checks, and none has run yet. A build without the pack has no
+library: the page says so and offers the user's own folder, and a Scene
+without a picture changes nothing and says nothing.
 
 ## What Kaleo changes in Windows, and what goes back
 
@@ -145,8 +147,8 @@ Windows.
 `scripts/release/wallpapers.mjs` fills the build, and the app's list, from
 the release below: the eight and `wallpapers-small.zip`. Each is kept only if
 its size and SHA-256 fit the owner's lists in `scripts/release/wallpapers/`.
-Until the owner has uploaded them, a CI build has no library, and a release
-build fails.
+Where one isn't there, a CI build has no library, and a release build fails
+and names it.
 
 ## Where the rest come from
 
