@@ -259,6 +259,11 @@ fn judged(seq: u32, what: &'static str, card: Rect, verdict: Blur) {
             }));
             let look = BEHIND.with_borrow_mut(Option::take).map(|was| was.look);
             crate::popups::effects_changed();
+            // Settings and the license window have the same blur behind
+            // them: over black their glass is grey (KD-371).
+            if let Some(app) = APP.get() {
+                crate::ipc::solid_changed(app, crate::solid::now());
+            }
             if let Some(look) = look {
                 let look = GlassLook { guard: 100, ..look };
                 crate::menu::retone(look);

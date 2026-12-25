@@ -463,15 +463,23 @@ impl From<kaleo_core::island::Input> for IslandInput {
     }
 }
 
-/// Windows' transparency effects were switched: `true` when they are off
-/// and every surface is drawn solid (surface/cover), `false` back to glass.
-/// Each page sets it on its root (`data-surface="solid"`), so whatever is on screen
-/// changes at once.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
-pub struct SolidChanged(pub bool);
+/// What is drawn solid (surface/cover) in place of glass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct Solid {
+    /// Every surface: Windows' transparency effects are off, for one.
+    pub everywhere: bool,
+    /// Settings and the license window, which have Windows' blur behind
+    /// them: also where that blur stays black, which would draw them grey.
+    pub windows: bool,
+}
 
-/// Tells every page that the surfaces turn solid or back to glass.
-pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: bool) {
+/// What is solid has changed. Each page sets it on its root
+/// (`data-surface="solid"`), so whatever is on screen changes at once.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type, Event)]
+pub struct SolidChanged(pub Solid);
+
+/// Tells every page what is solid from now on.
+pub fn solid_changed<R: Runtime>(app: &AppHandle<R>, solid: Solid) {
     if let Err(err) = SolidChanged(solid).emit(app) {
         tracing::warn!(%err, "could not tell the pages about transparency effects");
     }
@@ -496,18 +504,21 @@ fn page_zone(window: tauri::WebviewWindow, seen: Vec<(u32, i32)>, put_right: boo
     }
 }
 
-/// Windows' transparency effects are off: every surface is drawn solid.
-/// A page asks once, as it starts, then follows `SolidChanged`.
+/// What is drawn solid. A page asks once, as it starts, then follows
+/// `SolidChanged`.
 #[tauri::command]
 #[specta::specta]
-fn get_solid() -> bool {
+fn get_solid() -> Solid {
     #[cfg(windows)]
     {
-        crate::solid::is_solid()
+        crate::solid::now()
     }
     #[cfg(not(windows))]
     {
-        false
+        Solid {
+            everywhere: false,
+            windows: false,
+        }
     }
 }
 

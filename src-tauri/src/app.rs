@@ -832,6 +832,8 @@ fn build_and_run(
             log_raw_input();
             events.mount_events(app);
             crate::page_scale::start(app.handle());
+            // Before the license window too, which asks what is solid.
+            crate::popup_blur::start();
             if crate::license::start(app.handle()) {
                 // No dock in this run, so the taskbar is never hidden: the
                 // start is over as far as the watchdog goes.
@@ -855,7 +857,6 @@ fn build_and_run(
             crate::flyout::attach(app.handle());
             crate::switcher::attach(app.handle());
             crate::solid::start(app.handle());
-            crate::popup_blur::start();
             crate::tone::start(app.handle());
             crate::tray::start(app.handle(), dock_settings);
             crate::tray_icons::start(app.handle(), tray_icons);

@@ -1156,8 +1156,16 @@ function Test-BlackBlur {
             Save-Popup (Get-SwitcherHwnd) 'g-switcher'
         } finally { Close-Switcher }
 
-        # Settings and the license window have a cover of their own: they read
-        # over the black itself.
+        # Settings and the license window have the same blur behind them: over
+        # black their glass was grey (KD-371), so they are solid too.
+        Open-FromDock 'Settings' 'Kaleo Dock settings'
+        $settings = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock settings'))
+        Assert-CardReads $settings 'light' 'Settings'
+        Assert-WindowSolid $settings 'Light' 'Settings'
+        Save-Region ($settings.Left - 8) ($settings.Top - 8) ($settings.Right + 8) ($settings.Bottom + 8) "$script:prefix-i-settings"
+        Send-Keys ([byte[]](0x1B))
+        Start-Sleep -Milliseconds 400
+
         [void](Open-ContextMenu $empty.X $empty.Y)
         Invoke-MenuItem 'Enter license key'
         Wait-Until -TimeoutMs 10000 -What 'the license window' -Condition {
@@ -1169,6 +1177,7 @@ function Test-BlackBlur {
         $script:licenseScale = 1
         $script:licenseTone = 'light'
         Save-LicenseCard 'h-license'
+        Assert-WindowSolid (Get-WindowRect (Get-LicenseHwnd)) 'Light' 'the license window'
         Send-Keys ([byte[]](0x1B))
 
         # KD-351: written down, so the next start is solid from its very
@@ -1519,6 +1528,14 @@ function Assert-Solid([string]$Surface, [string]$Tone, [string]$What) {
     $seen = Get-ScreenColour $p.X $p.Y
     $diff = Get-ColourDistance $seen $script:cover[$Tone]
     Assert ($diff -le 4) "$script:prefix $What`: the $Surface is solid $Tone surface/cover $(Format-Colour $script:cover[$Tone]) (drawn $(Format-Colour $seen), off by $diff)"
+}
+
+# The same for a window with a blur of its own: at its left edge, half way
+# down, where neither Settings nor the license window has anything drawn.
+function Assert-WindowSolid($Rect, [string]$Tone, [string]$Name) {
+    $seen = Get-ScreenColour ($Rect.Left + 8) ([int](($Rect.Top + $Rect.Bottom) / 2))
+    $diff = Get-ColourDistance $seen $script:cover[$Tone]
+    Assert ($diff -le 4) "$script:prefix $Name is solid $Tone surface/cover $(Format-Colour $script:cover[$Tone]) (drawn $(Format-Colour $seen), off by $diff)"
 }
 
 # The dock's tone, as the core last logged it.
@@ -3156,7 +3173,7 @@ function Save-LicenseCard([string]$Name) {
 
 function Test-License {
     $licenseFile = Join-Path $script:DataDir 'license.json'
-    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = $Zoom })) {
+    foreach ($case in @(@{ Tone = 'light'; Scale = 100 }, @{ Tone = 'dark'; Scale = 100 }, @{ Tone = 'light'; Scale = $Zoom }, @{ Tone = 'dark'; Scale = $Zoom })) {
         Set-Tone $case.Tone
         Set-DisplayScale $case.Scale
         $script:prefix = "$($case.Scale)-$($case.Tone)-license"
@@ -4211,6 +4228,31 @@ function Test-TextSize {
             Assert $false "$script:prefix`: $($_.Exception.Message)"
         } finally { Stop-Dock $dock $run.Process }
     }
+
+    # The same two windows in Dark, at both ends of the text sizes: until
+    # KD-371 no picture showed Settings in Dark.
+    foreach ($percent in 100, 200) {
+        $script:prefix = "text-$percent-dark"
+        Write-Host "== Text size $percent% in Dark"
+        Set-Tone 'dark'
+        Set-TextSize $percent
+        $at = Get-LogLength
+        $run = Start-Dock $dock
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            foreach ($window in @(
+                    @{ Entry = 'Enter license key'; Title = 'Kaleo Dock license'; Width = 440; InView = $license; Name = 'license' },
+                    @{ Entry = 'Settings'; Title = 'Kaleo Dock settings'; Width = 960; InView = @('Close', 'Minimise', 'General'); Name = 'settings' })) {
+                Open-FromDock $window.Entry $window.Title
+                Assert-Reads $window.Title ($percent / 100) $window.Width $window.InView $window.Name
+                Assert-CardReads (Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $window.Title))) 'dark' $window.Name
+                Send-Keys @(0x1B)
+            }
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+        } finally { Stop-Dock $dock $run.Process }
+    }
+    Set-Tone 'light'
 
     Write-Host '== Text size changed while the dock, Settings and the license window are open'
     Set-TextSize 100
