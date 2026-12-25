@@ -277,6 +277,8 @@ export const commands = {
 	 *  change, and logged, so a dock that does not magnify can be explained.
 	 */
 	reportMotion: (reduced: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_motion", { reduced }, options),
+	/**  See [`PageFit`]. Logged locally, never sent anywhere. */
+	reportPageFit: (fit: PageFit, options?: InvokeOptions) => __TAURI_INVOKE<void>("report_page_fit", { fit }, options),
 	/**
 	 *  How far from the dock's end its tray begins, in physical pixels: what the
 	 *  wallpaper is judged under. Sent at start and when the tray's length
@@ -4592,6 +4594,29 @@ export type OutputView = {
 	headphones: boolean,
 	/**  Windows' default playback device now. */
 	default: boolean,
+};
+
+/**
+ *  The dock's page in its window: the size of the box the glass is placed
+ *  in as the page lays it out (`box_*`, CSS px with their fraction), what
+ *  the browser's two other measures say (`visual_*`, `inner_*`), the
+ *  scale, and how far that box reaches past the window's right and bottom
+ *  sides (`beyond_*`, CSS px; below 0 where it ends short). Sent when any
+ *  of it changes and logged, so a glass that stands a pixel off its place
+ *  at a scale like 125% can be explained from the log (KD-265).
+ */
+export type PageFit = {
+	boxWidth: number | null,
+	boxHeight: number | null,
+	visualWidth: number | null,
+	visualHeight: number | null,
+	innerWidth: number | null,
+	innerHeight: number | null,
+	ratio: number | null,
+	windowWidthPx: number,
+	windowHeightPx: number,
+	beyondRight: number | null,
+	beyondBottom: number | null,
 };
 
 /**  A panel opened (`PanelView`) or closed (`null`), to every window. */

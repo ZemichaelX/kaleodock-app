@@ -7819,6 +7819,50 @@ fn report_hover_frame<R: Runtime>(app: AppHandle<R>, latency_us: u32) {
     }
 }
 
+/// The dock's page in its window: the size of the box the glass is placed
+/// in as the page lays it out (`box_*`, CSS px with their fraction), what
+/// the browser's two other measures say (`visual_*`, `inner_*`), the
+/// scale, and how far that box reaches past the window's right and bottom
+/// sides (`beyond_*`, CSS px; below 0 where it ends short). Sent when any
+/// of it changes and logged, so a glass that stands a pixel off its place
+/// at a scale like 125% can be explained from the log (KD-265).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PageFit {
+    pub box_width: f64,
+    pub box_height: f64,
+    pub visual_width: f64,
+    pub visual_height: f64,
+    pub inner_width: f64,
+    pub inner_height: f64,
+    pub ratio: f64,
+    pub window_width_px: i32,
+    pub window_height_px: i32,
+    pub beyond_right: f64,
+    pub beyond_bottom: f64,
+}
+
+/// See [`PageFit`]. Logged locally, never sent anywhere.
+#[tauri::command]
+#[specta::specta]
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn report_page_fit(fit: PageFit) {
+    tracing::info!(
+        box_width = fit.box_width,
+        box_height = fit.box_height,
+        visual_width = fit.visual_width,
+        visual_height = fit.visual_height,
+        inner_width = fit.inner_width,
+        inner_height = fit.inner_height,
+        ratio = fit.ratio,
+        window_width_px = fit.window_width_px,
+        window_height_px = fit.window_height_px,
+        beyond_right = fit.beyond_right,
+        beyond_bottom = fit.beyond_bottom,
+        "dock: the page in its window"
+    );
+}
+
 /// Whether the dock follows reduced motion (Windows' animation effects
 /// off): then it does not magnify and slides jump. Sent at start and on
 /// change, and logged, so a dock that does not magnify can be explained.
@@ -8026,6 +8070,7 @@ fn commands() -> tauri_specta::Commands<tauri::Wry> {
         scroll_preview,
         report_hover_frame::<tauri::Wry>,
         report_motion,
+        report_page_fit,
         report_tray,
         set_brightness,
         set_dock_active::<tauri::Wry>,
