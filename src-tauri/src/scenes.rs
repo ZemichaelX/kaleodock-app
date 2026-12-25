@@ -71,6 +71,8 @@ pub struct SceneView {
     pub quiet: bool,
     /// When it turns on by itself; `null` for never.
     pub when: Option<SceneWhen>,
+    /// The widgets it starts with in this build, by name.
+    pub starts: Vec<String>,
 }
 
 /// When a Scene turns on by itself.
@@ -147,6 +149,11 @@ impl ScenesView {
                         id: id.into(),
                         quiet: scene.quiet,
                         when: scene.when.map(Into::into),
+                        starts: id
+                            .comes_with()
+                            .iter()
+                            .map(|kind| kind.name().to_owned())
+                            .collect(),
                     }
                 })
                 .collect(),
@@ -260,6 +267,8 @@ pub fn open_scenes(app: tauri::AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    use kaleo_core::widgets::WidgetKind;
+
     use super::*;
 
     #[test]
@@ -274,6 +283,14 @@ mod tests {
         assert_eq!(view.taken, [3]);
         let ids: Vec<SceneId> = view.scenes.iter().map(|one| one.id.into()).collect();
         assert_eq!(ids, SceneId::ALL);
+        assert_eq!(view.scenes[0].starts, ["Focus timer", "Next event"]);
+        let github = WidgetKind::GithubPulls.offered();
+        let code: &[&str] = if github {
+            &["CPU", "Clock", "GitHub PRs", "GitHub CI"]
+        } else {
+            &["CPU", "Clock"]
+        };
+        assert_eq!(view.scenes[5].starts, code);
         let quiet: Vec<SceneName> = view
             .scenes
             .iter()

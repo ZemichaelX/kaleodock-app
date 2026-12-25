@@ -42,6 +42,7 @@ pub mod recycle_bin;
 pub mod rehide;
 pub mod screen;
 pub mod sensor;
+pub mod service;
 pub mod shadow;
 pub mod shelf;
 pub mod shell_calls;

@@ -173,7 +173,7 @@ function Test-Revealed([IntPtr]$Hwnd) {
 }
 
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $apps = @(
     Start-Process notepad -PassThru

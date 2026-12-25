@@ -18,7 +18,9 @@ const saved: SettingsView = {
   glass: "clear",
   tone: "auto",
   transparency: true,
+  energySaver: false,
   version: "0.1.0",
+  commit: "",
 };
 
 function open(view: Partial<SettingsView> = {}) {
@@ -56,6 +58,12 @@ describe("Settings, Glass", () => {
   it("says why nothing shows through while Windows' transparency effects are off", () => {
     open({ glass: "frost", transparency: false });
     expect(screen.getByText(/transparency effects are off/)).toBeTruthy();
+    expect(screen.queryByText(/busy wallpaper/)).toBeNull();
+  });
+
+  it("says why nothing shows through while energy saver is on", () => {
+    open({ glass: "frost", energySaver: true });
+    expect(screen.getByText("Energy saver is on, so everything is solid until it’s off.")).toBeTruthy();
     expect(screen.queryByText(/busy wallpaper/)).toBeNull();
   });
 });

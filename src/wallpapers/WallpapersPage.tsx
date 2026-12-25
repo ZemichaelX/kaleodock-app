@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Icon } from "../design/Icon";
+import { focusPast } from "../focus";
 import type {
   FolderEvery,
   LibraryWallpaper,
@@ -136,6 +137,14 @@ function Badge({ one }: { one: LibraryWallpaper }) {
   );
 }
 
+/** What a wallpaper is called when it is read out: its name first. */
+function spoken({ name, state, bytes }: LibraryWallpaper): string {
+  if (state === "onPc") return name;
+  if (state === "away") return `${name}, download, ${size(bytes)}`;
+  if (state.failed !== undefined) return `${name}, didn’t download`;
+  return `${name}, downloading, ${String(state.coming)}%`;
+}
+
 function Library({
   core,
   view,
@@ -171,6 +180,7 @@ function Library({
                 key={one.id}
                 type="button"
                 className="kd-wall-tile"
+                aria-label={spoken(one)}
                 aria-pressed={one.id === now.id}
                 onClick={() => {
                   core.change({ pick: { scene: now.scene, id: one.id } });
@@ -284,9 +294,15 @@ export function WallpaperQuestion({
   asks: WallpaperTrouble | null;
   core: Pick<WallpapersCore, "change">;
 }) {
+  const question = useRef<HTMLElement>(null);
   if (!asks) return null;
+  const answer = (inScenes: boolean) => {
+    // The question goes with its answer; the keyboard goes on past it.
+    focusPast(question.current);
+    core.change({ inScenes });
+  };
   return (
-    <section className="kd-wall-asks" aria-labelledby="kd-wall-asks">
+    <section ref={question} className="kd-wall-asks" aria-labelledby="kd-wall-asks">
       <h2 className="kd-set-row-title" id="kd-wall-asks">
         Let Scenes change your wallpaper?
       </h2>
@@ -295,14 +311,14 @@ export function WallpaperQuestion({
         <Button
           primary
           onClick={() => {
-            core.change({ inScenes: false });
+            answer(false);
           }}
         >
           Keep mine
         </Button>
         <Button
           onClick={() => {
-            core.change({ inScenes: true });
+            answer(true);
           }}
         >
           Let Scenes change it

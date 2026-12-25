@@ -65,18 +65,20 @@ function Assert-NothingPrivate([string]$Text, [string]$When) {
     }
     Assert $true "$When`: no key, token or device ID in the log"
 }
-function Assert-OneRequest([string]$Action, [string]$When) {
+function Assert-Requests([string[]]$Actions, [string]$When) {
     $asked = @(Get-Requests)
-    Assert ($asked.Count -eq 1 -and $asked[0].action -eq $Action) "$When`: one request, $Action (was: $(($asked | ForEach-Object { $_.action }) -join ', '))"
-    if ($asked.Count -eq 0) { return }
-    $names = ($asked[0].body.PSObject.Properties.Name | Sort-Object) -join ','
-    Assert ($names -eq 'deviceId,key' -and $asked[0].body.key -eq $key -and $asked[0].body.deviceId -match '^[0-9a-f]{32}$') "$When`: it holds the key and the device ID, nothing else"
+    $was = ($asked | ForEach-Object { $_.action }) -join ', '
+    Assert ($was -eq ($Actions -join ', ')) "$When`: the site was asked to $($Actions -join ', then ') (was: $was)"
+    foreach ($one in $asked) {
+        $names = ($one.body.PSObject.Properties.Name | Sort-Object) -join ','
+        Assert ($names -eq 'deviceId,key' -and $one.body.key -eq $key -and $one.body.deviceId -match '^[0-9a-f]{32}$') "$When`: $($one.action) holds the key and the device ID, nothing else"
+    }
 }
 
 # The installed app is the measurement build from here on, until the next
 # install puts the shipped one back.
 function Install-Bench {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $script:dock = Find-InstalledDock
     Copy-Item $bench $script:dock -Force
 }
@@ -155,7 +157,7 @@ try {
         Write-State @{ trialStartedMs = (Get-Started 8); key = $key; token = $oldToken; checkedMs = (Get-Started 0) }
         $done = Invoke-Release
         Assert ($done.Code -eq 0 -and $done.Ms -lt $case.Within) "$mode`: it ends with 0 in $($done.Ms) ms (under $($case.Within))"
-        if ($mode -eq 'offline') { Assert (@(Get-Requests).Count -eq 0) 'offline: no request arrived' } else { Assert-OneRequest 'deactivate' $mode }
+        if ($mode -eq 'offline') { Assert (@(Get-Requests).Count -eq 0) 'offline: no request arrived' } else { Assert-Requests 'deactivate' $mode }
         $state = Read-State
         Assert ($state.key -eq $key -and $state.uninstalled -eq $true) "$mode`: the key stays for a reinstall, marked"
         Assert ([bool]($null -eq $state.token) -eq $case.Freed) "$mode`: the token is $(if ($case.Freed) { 'gone' } else { 'kept' })"
@@ -168,7 +170,8 @@ try {
     Write-State @{ trialStartedMs = (Get-Started 8); key = $key; uninstalled = $true }
     $since = Get-LogLength
     $run = Start-Dock $script:dock
-    Assert-OneRequest 'activate' 'reinstalled'
+    # The site is asked first: support may have taken this PC off the key.
+    Assert-Requests 'validate', 'activate' 'reinstalled'
     $state = Read-State
     Assert ([bool]$state.token -and $state.uninstalled -eq $false) 'the dock starts, licensed again, with no key typed'
     Assert-NothingPrivate (Read-LogSince $since) 'reinstalled'
@@ -193,7 +196,7 @@ try {
     Set-Mode 'ok'
     $ms = Invoke-Uninstall
     $run = $null
-    Assert-OneRequest 'deactivate' 'uninstall'
+    Assert-Requests 'deactivate' 'uninstall'
     $state = Read-State
     Assert ($state.key -eq $key -and -not $state.token -and $state.uninstalled -eq $true) "the spot is free and the key is kept ($ms ms)"
     $left = @(Get-ChildItem $webProfile -Recurse -File -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName.Substring($webProfile.Length + 1) })
@@ -214,7 +217,7 @@ try {
     Set-Mode 'silent'
     $slow = Invoke-Uninstall
     $run = $null
-    Assert-OneRequest 'deactivate' 'silent uninstall'
+    Assert-Requests 'deactivate' 'silent uninstall'
     Assert ($slow -lt $ms + 8000) "it took $slow ms, against $ms ms with an answer"
 
     Write-Host '== reinstalled, and other PCs have every spot'

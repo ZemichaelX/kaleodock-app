@@ -927,9 +927,8 @@ mod tests {
                 .filter(|kind| kind.offered())
                 .collect();
             let out: Vec<_> = settings.widgets.items.iter().map(|w| w.kind).collect();
-            let all = [&offered, id.starts_on_desk()].concat();
-            assert_eq!(out, all, "{id:?}");
-            assert_eq!(out.len(), id.starts_with_many() as usize, "{id:?}");
+            assert_eq!(out, id.comes_with(), "{id:?}");
+            assert!(out.len() <= id.starts_with_many() as usize, "{id:?}");
             assert!(settings.widgets.waiting.is_empty(), "{id:?}");
             // Next event has no dock tile.
             let tiles = offered.iter().filter(|kind| kind.docks()).count();

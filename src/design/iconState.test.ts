@@ -36,6 +36,7 @@ describe("tray icon states (mapping.json tray_states)", () => {
     expect(networkIcon({ state: "disconnected" })).toBe("wifi-no-internet");
     expect(networkIcon({ state: "off" })).toBe("wifi-off");
     expect(networkIcon({ state: "wired", link: "internet" })).toBe("router");
+    expect(networkIcon({ state: "online", cellular: true })).toBe("globe");
   });
 
   it("gives the speaker its waves by volume", () => {

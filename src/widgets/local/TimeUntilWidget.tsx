@@ -78,7 +78,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
     };
     return (
       <div className="kl" data-size={size}>
-        {size === "L" ? <Head icon="timer" title={was ? "Change date" : "New date"} /> : null}
+        {size === "L" ? <Head icon="calendar-clock" title={was ? "Change date" : "New date"} /> : null}
         <Editor
           key={editing}
           size={size}
@@ -113,7 +113,7 @@ export function TimeUntilWidget({ id, size, calendar, takeKeyboard, countdowns: 
   const when = `${shortDay(locale, main.at, now)}, ${timeText(calendar, main.at)}`;
   const title = (text: string) => (
     <button type="button" className="kl-plain" aria-label={`${nameOf(main)}, ${when}. Change date`} onClick={open(main.id)}>
-      <Head icon="timer" title={text} />
+      <Head icon="calendar-clock" title={text} />
     </button>
   );
   const units = [

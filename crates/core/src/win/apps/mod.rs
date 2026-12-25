@@ -33,16 +33,17 @@ use ::windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use ::windows::Win32::System::Threading::{
     GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
 };
-use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use ::windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use ::windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED,
-    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_SHOW, EVENT_OBJECT_UNCLOAKED,
-    EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND, EVENT_SYSTEM_MINIMIZESTART,
-    GetForegroundWindow, GetMessageW, HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG,
-    OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC, PostMessageW, RegisterClassW, RegisterShellHookWindow,
-    RegisterWindowMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer,
-    ShowWindowAsync, TranslateMessage, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
-    WM_POWERBROADCAST, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW,
+    EVENT_OBJECT_UNCLOAKED, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HSHELL_WINDOWACTIVATED, IsIconic, KillTimer, MSG, OBJID_WINDOW, PBT_APMRESUMEAUTOMATIC,
+    PostMessageW, RegisterClassW, RegisterShellHookWindow, RegisterWindowMessageW, SC_CLOSE,
+    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SetTimer, ShowWindowAsync, TranslateMessage,
+    WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP, WM_POWERBROADCAST, WM_SYSCOMMAND,
+    WM_TIMER, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 use ::windows::core::w;
 use tracing::{debug, info, warn};
@@ -70,6 +71,8 @@ const ATTENTION_TIMER: usize = 3;
 const ATTENTION_RECHECK_MS: u32 = 300;
 /// Posted to the thread's window when a command is waiting.
 const COMMAND: u32 = WM_APP + 0x41;
+/// Posted to the thread's window when the full-screen watch turns on or off.
+const FULLSCREEN_WATCH: u32 = WM_APP + 0x42;
 /// Shell hook codes missing from the bindings (`winuser.h`).
 const HSHELL_RUDEAPPACTIVATED: u32 = 0x8004;
 const HSHELL_FLASH: u32 = 0x8006;
@@ -77,8 +80,19 @@ const HSHELL_WINDOWCREATED: u32 = 1;
 const HSHELL_WINDOWDESTROYED: u32 = 2;
 const HSHELL_REDRAW: u32 = 6;
 const HSHELL_WINDOWREPLACED: u32 = 13;
-/// The longest a menu waits for the app's jump list to load.
+/// The longest a menu waits for the app's jump list: after that it opens
+/// without it.
 const JUMP_LIST_BUDGET: Duration = Duration::from_millis(250);
+
+/// The jump list of the app with this ID for its menu, or `None` when
+/// Windows hasn't handed it over in 250 ms: the menu then opens without
+/// it. Read on a thread of its own, never on the apps thread or the
+/// caller's (KD-281; see `jumplist::read_within`). Call it off the UI
+/// thread: it waits those 250 ms.
+#[must_use]
+pub fn jump_list(app_id: &str) -> Option<JumpList> {
+    jumplist::read_within(app_id, JUMP_LIST_BUDGET)
+}
 
 /// One window of an app, as the dock shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -115,7 +129,11 @@ pub struct AppMenu {
     /// Something to pin: a running app with a known way to start it.
     pub to_pin: Option<PinnedApp>,
     pub windows: usize,
-    /// Pinned items, the app's categories and its tasks.
+    /// Its ID for Windows' jump lists, where it has one.
+    pub app_id: Option<String>,
+    /// Pinned items, the app's categories and its tasks. Empty as the apps
+    /// thread hands the menu over: Windows reads the list, as slowly as it
+    /// likes, so whoever opens the menu asks for it with [`jump_list`].
     pub jump: JumpList,
     /// End task is on in Windows' settings and the app is running.
     pub end_task: bool,
@@ -194,6 +212,12 @@ pub enum Command {
     Pin(Option<SceneId>, PinnedApp),
     /// Take a pin off in the Scene its menu was opened in.
     Unpin(Option<SceneId>, String),
+    /// Start search's "Pin to dock" for an app of the Start menu's list
+    /// that the dock doesn't show: pinned in the Scene that is on.
+    PinListed(PinnedApp),
+    /// Start search's "Pin to dock" (`true`) or "Unpin from dock" for an
+    /// app the dock shows, by its key, in the Scene that is on.
+    PinShown(String, bool),
     /// A drag of an app ended: move it, or log why nothing moved.
     Drag(String, DragEnd),
     /// Open an item of an app's jump list, or run one of its tasks.
@@ -329,6 +353,7 @@ fn run(
     // SAFETY: a static string.
     let shell_hook = unsafe { RegisterWindowMessageW(w!("SHELLHOOK")) };
     install_hooks();
+    APPS_WINDOW.store(hwnd.0 as isize, std::sync::atomic::Ordering::SeqCst);
     STATE.set(Some(State {
         hwnd,
         own_pid: std::process::id(),
@@ -486,8 +511,9 @@ fn install_hooks() {
 pub type WindowClosed = std::sync::Arc<dyn Fn(isize) + Send + Sync>;
 
 /// Who else wants to know when another program's window closes.
-/// Set while the dock has stepped back for a full-screen app (KD-211):
-/// a window that goes, hides or gives up the front makes it look again.
+/// Set while the dock has stepped back for a full-screen app, or guards
+/// for one (KD-211): a window that goes, hides, gives up the front or
+/// changes its size there makes it look again.
 static FULLSCREEN_WATCHED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 /// A look asked for and not yet taken: one at a time, however many windows
@@ -496,9 +522,98 @@ static FULLSCREEN_STIRRED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 /// Has the dock hear [`super::shell_window::ShellEvent::FullscreenStirred`]
-/// while a full-screen app has the screen (`on`), and not otherwise.
+/// while a full-screen app has the screen, or while it guards for one
+/// (`on`), and not otherwise.
 pub fn watch_fullscreen(on: bool) {
-    FULLSCREEN_WATCHED.store(on, std::sync::atomic::Ordering::SeqCst);
+    use std::sync::atomic::Ordering::SeqCst;
+    if FULLSCREEN_WATCHED.swap(on, SeqCst) != on {
+        let window = APPS_WINDOW.load(SeqCst);
+        if window != 0 {
+            // SAFETY: posting to the apps thread's own window; a stale
+            // handle just fails.
+            let _ = unsafe {
+                PostMessageW(
+                    Some(HWND(window as _)),
+                    FULLSCREEN_WATCH,
+                    WPARAM(0),
+                    LPARAM(0),
+                )
+            };
+        }
+    }
+}
+
+/// The apps thread's window, so a watch turned on elsewhere reaches it.
+static APPS_WINDOW: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+
+thread_local! {
+    /// The hook on the size and place of the windows of the app in front,
+    /// with that app's process id: only while the dock watches, and only
+    /// for that one app, so a pointer that moves wakes nothing.
+    static FRONT_MOVES: std::cell::Cell<Option<(isize, u32)>> = const { std::cell::Cell::new(None) };
+}
+
+/// On the apps thread: hooks the moves of the app in front while the dock
+/// watches for a full-screen app, and of no other. A game that fills the
+/// screen only after a while says so by growing, which no other event
+/// tells (KD-211, round 2B).
+fn follow_front() {
+    use std::sync::atomic::Ordering::SeqCst;
+    let want = if FULLSCREEN_WATCHED.load(SeqCst) {
+        // SAFETY: takes no arguments.
+        let front = unsafe { GetForegroundWindow() };
+        let mut pid = 0u32;
+        if !front.is_invalid() {
+            // SAFETY: plain query on a window handle; a stale one reads 0.
+            unsafe { GetWindowThreadProcessId(front, Some(&raw mut pid)) };
+        }
+        (pid != 0 && pid != std::process::id()).then_some(pid)
+    } else {
+        None
+    };
+    let now = FRONT_MOVES.get();
+    if now.map(|(_, pid)| pid) == want {
+        return;
+    }
+    if let Some((hook, _)) = now {
+        // SAFETY: a hook this thread set; unhooked once.
+        let _ = unsafe { UnhookWinEvent(HWINEVENTHOOK(hook as _)) };
+    }
+    let hooked = want.and_then(|pid| {
+        // SAFETY: `on_front_moved` matches WINEVENTPROC and lives for the
+        // program; out of context, it is called back on this thread.
+        let hook = unsafe {
+            SetWinEventHook(
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                None,
+                Some(on_front_moved),
+                pid,
+                0,
+                WINEVENT_OUTOFCONTEXT,
+            )
+        };
+        (!hook.is_invalid()).then_some((hook.0 as isize, pid))
+    });
+    FRONT_MOVES.set(hooked);
+}
+
+unsafe extern "system" fn on_front_moved(
+    _hook: HWINEVENTHOOK,
+    _event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
+    _thread: u32,
+    _time: u32,
+) {
+    if object != OBJID_WINDOW.0 || child != CHILDID_SELF.cast_signed() || hwnd.is_invalid() {
+        return;
+    }
+    // SAFETY: takes no arguments.
+    if hwnd == unsafe { GetForegroundWindow() } {
+        stir_fullscreen(EVENT_OBJECT_LOCATIONCHANGE);
+    }
 }
 
 /// The dock took the look it was told of: the next change tells it again.
@@ -511,6 +626,7 @@ fn stir_fullscreen(event: u32) {
     let telling = matches!(
         event,
         EVENT_SYSTEM_FOREGROUND
+            | EVENT_OBJECT_LOCATIONCHANGE
             | EVENT_SYSTEM_MINIMIZESTART
             | EVENT_OBJECT_DESTROY
             | EVENT_OBJECT_HIDE
@@ -582,6 +698,9 @@ unsafe extern "system" fn on_event(
         return;
     }
     stir_fullscreen(event);
+    if event == EVENT_SYSTEM_FOREGROUND {
+        follow_front();
+    }
     if event == EVENT_OBJECT_DESTROY {
         // A copy, so a listener never runs under the lock.
         let listeners = WINDOW_CLOSED
@@ -692,6 +811,9 @@ unsafe extern "system" fn window_proc(
             // SAFETY: our own timer on our own window.
             let _ = unsafe { KillTimer(Some(hwnd), wparam.0) };
             publish(state);
+        } else if msg == FULLSCREEN_WATCH {
+            handled = true;
+            follow_front();
         } else if msg == COMMAND {
             handled = true;
             while let Ok(command) = state.commands.try_recv() {
@@ -1020,16 +1142,21 @@ fn handle(state: &mut State, command: Command) {
         }
         Command::Pin(place, app) => pin(state, place, app),
         Command::Drag(key, end) => drag(state, &key, end),
-        Command::Unpin(place, key) => {
-            let save = state.pins.change_in(place, |pins| {
-                let before = pins.len();
-                pins.retain(|pin| pin.identity.key() != key);
-                pins.len() != before
-            });
-            if let Some(save) = save {
-                info!(?place, "apps: unpinned an app");
-                (state.listener.pins)(save);
-                publish(state);
+        Command::Unpin(place, key) => unpin(state, place, &key),
+        Command::PinListed(app) => {
+            let place = state.pins.place();
+            pin(state, place, app);
+        }
+        Command::PinShown(key, on) => {
+            let place = state.pins.place();
+            if !on {
+                unpin(state, place, &key);
+            } else if let Some(app) = to_pin(state, &key) {
+                pin(state, place, app);
+            } else {
+                // Nothing known to start it with: its menu offers no pin
+                // either.
+                info!("apps: nothing to pin for that app");
             }
         }
         Command::OpenJump(item) => {
@@ -1051,6 +1178,32 @@ fn handle(state: &mut State, command: Command) {
         Command::Start => toggle_start(state),
         Command::ShowDesktop => show_desktop(),
     }
+}
+
+/// Takes the pin of the app with this key off in `place`.
+fn unpin(state: &mut State, place: Option<SceneId>, key: &str) {
+    let save = state.pins.change_in(place, |pins| {
+        let before = pins.len();
+        pins.retain(|pin| pin.identity.key() != key);
+        pins.len() != before
+    });
+    if let Some(save) = save {
+        info!(?place, "apps: unpinned an app");
+        (state.listener.pins)(save);
+        publish(state);
+    }
+}
+
+/// What pinning the app with this key keeps: a running app with a known
+/// way to start it that isn't pinned yet.
+fn to_pin(state: &State, key: &str) -> Option<PinnedApp> {
+    let app = state.apps.iter().find(|app| app.key == key)?;
+    let launch = app.launch.clone().filter(|_| !app.pinned)?;
+    Some(PinnedApp {
+        name: app.name.clone(),
+        identity: app.identity.clone(),
+        launch,
+    })
 }
 
 fn pin(state: &mut State, place: Option<SceneId>, app: PinnedApp) {
@@ -1128,39 +1281,18 @@ fn menu(state: &State, key: &str) -> Option<AppMenu> {
             .find(&app.identity)
             .map(|entry| entry.app_id.clone())
     });
-    let deadline = Instant::now() + JUMP_LIST_BUDGET;
-    let jump = app_id
-        .as_deref()
-        .map(|app_id| jumplist::read(app_id, deadline))
-        .unwrap_or_default();
     let end_task = !app.windows.is_empty() && end_task::enabled();
-    // Counts only: what the items are is the user's own.
-    debug!(
-        app = %app.name,
-        pinned = jump.pinned.len(),
-        groups = jump.groups.len(),
-        items = jump.groups.iter().map(|group| group.items.len()).sum::<usize>(),
-        tasks = jump.tasks.len(),
-        end_task,
-        late = Instant::now() > deadline,
-        "apps: menu"
-    );
+    debug!(app = %app.name, end_task, "apps: menu");
     Some(AppMenu {
         key: app.key.clone(),
         place: state.pins.place(),
         name: app.name.clone(),
         pinned: app.pinned,
-        to_pin: app
-            .launch
-            .clone()
-            .filter(|_| !app.pinned)
-            .map(|launch| PinnedApp {
-                name: app.name.clone(),
-                identity: app.identity.clone(),
-                launch,
-            }),
+        to_pin: to_pin(state, key),
         windows: app.windows.len(),
-        jump,
+        app_id,
+        // Not read here: nothing on this thread waits for Windows' list.
+        jump: JumpList::default(),
         end_task,
     })
 }

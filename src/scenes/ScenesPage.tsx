@@ -2,7 +2,7 @@ import { useCallback, useId, useRef, useState } from "react";
 import { useCoreValue } from "../ipc/useCoreValue";
 import { Button, PageHead, Rows, ToggleRow } from "../settings/controls";
 import type { SceneName, ScenesCore, ScenesView } from "./core";
-import { DESKTOP, SCENES, numberOf } from "./core";
+import { DESKTOP, SCENES, numberOf, startsText } from "./core";
 import type { WallpapersCore } from "../wallpapers/core";
 import { WallpaperQuestion } from "../wallpapers/WallpapersPage";
 import { type Region, WhenRows, whenText } from "./WhenRows";
@@ -58,7 +58,7 @@ function SceneRow({
       ? "Your own apps and widgets, with no Scene on."
       : on && view.byItself
         ? "Turned on by itself, and goes off by itself."
-        : [`Starts with ${SCENES[scene].starts}.`, auto, quiet && "Turns Do not disturb on."].filter(Boolean).join(" ");
+        : [info && `Starts with ${startsText(info)}.`, auto, quiet && "Turns Do not disturb on."].filter(Boolean).join(" ");
   const key = keyText(view, numberOf(view, scene));
   return (
     <div className="kd-scene">
@@ -124,7 +124,7 @@ function SceneRow({
               core.setQuiet(info.id, next);
             }}
           />
-          <WhenRows core={core} view={view} scene={info} />
+          <WhenRows core={core} view={view} scene={info} region={region} />
         </div>
       )}
     </div>

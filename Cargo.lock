@@ -1828,6 +1828,7 @@ dependencies = [
  "tungstenite",
  "windows",
  "windows-core",
+ "windows-future",
  "windows-numerics",
 ]
 

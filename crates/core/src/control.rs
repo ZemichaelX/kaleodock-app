@@ -136,6 +136,9 @@ pub enum SettingsPage {
     Home,
     /// The wired connection's page: the Control Center's Ethernet tile.
     Ethernet,
+    /// Network & internet: the tile of a connection that is neither Wi-Fi
+    /// nor wired.
+    Network,
     /// Windows' own list of Wi-Fi networks (its network flyout), behind
     /// the Wi-Fi tile's chevron. Windows asks for any permission it needs,
     /// not Kaleo.
@@ -165,6 +168,7 @@ impl SettingsPage {
             Self::Display => "ms-settings:display",
             Self::Home => "ms-settings:",
             Self::Ethernet => "ms-settings:network-ethernet",
+            Self::Network => "ms-settings:network-status",
             Self::Networks => "ms-availablenetworks:",
             Self::NightLight => "ms-settings:nightlight",
             Self::WindowsUpdate => "ms-settings:windowsupdate",
@@ -214,8 +218,8 @@ mod tests {
     #[test]
     fn every_page_is_a_settings_uri_but_the_network_flyout() {
         use SettingsPage::{
-            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home, Networks,
-            Sound, Wifi,
+            AirplaneMode, BatterySaver, Bluetooth, Display, DoNotDisturb, Ethernet, Home, Network,
+            Networks, Sound, Wifi,
         };
         for page in [
             AirplaneMode,
@@ -227,6 +231,7 @@ mod tests {
             Display,
             Home,
             Ethernet,
+            Network,
         ] {
             assert!(page.uri().starts_with("ms-settings:"), "{page:?}");
         }

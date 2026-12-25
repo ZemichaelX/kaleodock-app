@@ -89,9 +89,10 @@ pub struct Scenario {
     /// count every 5 minutes, so CI can tell growth in our own pages from
     /// growth inside WebView2.
     pub page_stats: bool,
-    /// Logs once what our own process's memory is made of, after CI has read
-    /// how much there is.
-    pub memory_parts: bool,
+    /// Logs once what our own process's memory is made of, this long after
+    /// the start: `memory-parts` after CI has read how much there is, or
+    /// `memory-parts=58` after that many seconds.
+    pub memory_parts: Option<std::time::Duration>,
     /// Switches Do Not Disturb as a change Kaleo makes on its own each time
     /// CI sets [`QUIET_AUTO_ON`] or [`QUIET_AUTO_OFF`], so CI can check
     /// that every exit puts such a change back. Nothing in the shipped app
@@ -138,9 +139,12 @@ pub struct Scenario {
     pub toast_cue: bool,
     /// `island-timer-cue`: [`ISLAND_TIMER_CUE`] starts the Island's own
     /// timer, so CI has a moment of the Island's that Windows has no part
-    /// in (the full-screen job: the Island after a game is judged whether
-    /// or not Windows' Do Not Disturb answers in time).
+    /// in (the full-screen job: the Island after a game is judged without
+    /// Windows' Do Not Disturb, which has jobs of its own).
     pub island_timer_cue: bool,
+    /// `saver-cue`: [`SAVER_ON`] and [`SAVER_OFF`] are Windows saying that
+    /// energy saver went on or off, for machines without a battery (KD-214).
+    pub saver_cue: bool,
     /// `start-hang`: the UI thread stops for good where the dock's web
     /// view is built, as it does when WebView2 never answers, so CI can
     /// check the watchdog ends a start with no dock (KD-065).
@@ -149,6 +153,10 @@ pub struct Scenario {
     /// full-screen app opened, and stays on top of it, so CI can check that
     /// the full-screen check (scripts/ci/full-screen.ps1) goes red.
     pub fullscreen_ignored: bool,
+    /// `shell=<name>`: Windows' word on what the user is doing, given in
+    /// place of its own (`kaleo_core::cover::ShellState::from_name`), so
+    /// each answer can be tried: the runners always say quiet time.
+    pub shell: Option<kaleo_core::cover::ShellState>,
     /// `glass-anyway`: the surfaces are glass, with Windows' blur behind
     /// the popups, even where only Microsoft's basic graphics adapters are
     /// listed and the app itself goes solid (KD-071). For CI on Windows
@@ -181,12 +189,14 @@ pub const QUIET_KEEP: &str = "Local\\KaleoBench.QuietKeep";
 /// notifications.
 pub const TOAST_CUE: &str = "Local\\KaleoBench.Toast";
 /// The named event `island-timer-cue` waits on: start the Island's own
-/// timer. One that already runs is left alone, so the cue can be sent
-/// again.
+/// timer.
 pub const ISLAND_TIMER_CUE: &str = "Local\\KaleoBench.IslandTimer";
 /// How long that timer is: longer than any CI job, so it never ends in
 /// one.
 const ISLAND_TIMER_MINUTES: u32 = 180;
+/// The named events `saver-cue` waits on: energy saver on, or off.
+pub const SAVER_ON: &str = "Local\\KaleoBench.Saver.On";
+pub const SAVER_OFF: &str = "Local\\KaleoBench.Saver.Off";
 
 /// The named events `recycle-now` waits on (this session's namespace).
 pub const RECYCLE_EVENT: windows::core::PCWSTR = w!("Local\\KaleoBenchRecycle");
@@ -228,6 +238,9 @@ pub fn parse(spec: &str) -> Scenario {
                 scenario.start_slow = std::time::Duration::from_millis(ms.parse().unwrap_or(0));
             }
             Some(("webviews", n)) => scenario.extra_webviews = n.parse().unwrap_or(0),
+            Some(("shell", name)) => {
+                scenario.shell = kaleo_core::cover::ShellState::from_name(name);
+            }
             None if part == "memory-normal" => scenario.memory_normal = true,
             None if part == "widgets-normal" => scenario.widgets_normal = true,
             None if part == "renderer-limit" => scenario.renderer_limit = true,
@@ -245,7 +258,10 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "storm-events" => scenario.storm_events = true,
             None if part == "storm-invoke" => scenario.storm_invoke = true,
             None if part == "page-stats" => scenario.page_stats = true,
-            None if part == "memory-parts" => scenario.memory_parts = true,
+            None if part == "memory-parts" => scenario.memory_parts = Some(parts::AFTER),
+            Some(("memory-parts", seconds)) => {
+                scenario.memory_parts = seconds.parse().ok().map(std::time::Duration::from_secs);
+            }
             None if part == "quiet-auto" => scenario.quiet_auto = true,
             None if part == "quiet-here" => scenario.quiet_here = true,
             None if part == "recycle-now" => scenario.recycle_now = true,
@@ -255,6 +271,7 @@ pub fn parse(spec: &str) -> Scenario {
             None if part == "preload-differs" => scenario.preload_differs = true,
             None if part == "toast-cue" => scenario.toast_cue = true,
             None if part == "island-timer-cue" => scenario.island_timer_cue = true,
+            None if part == "saver-cue" => scenario.saver_cue = true,
             None if part == "start-hang" => scenario.start_hang = true,
             None if part == "fullscreen-ignored" => scenario.fullscreen_ignored = true,
             None if part == "glass-anyway" => scenario.glass_anyway = true,
@@ -425,6 +442,14 @@ const ISLAND_H: i32 = 80;
 pub fn start(app: &AppHandle) {
     let scenario = scenario();
     info!(?scenario, "bench scenario");
+    #[cfg(windows)]
+    if let Some(state) = scenario.shell {
+        info!(
+            state = state.name(),
+            "bench: Windows' word on full screen is given"
+        );
+        kaleo_core::win::cover::answer_as(Some(state));
+    }
     for index in 0..scenario.extra_webviews {
         let built = crate::surfaces::build(
             crate::surfaces::builder(
@@ -469,8 +494,8 @@ pub fn start(app: &AppHandle) {
     if scenario.page_stats {
         every_five_minutes(app, "bench-page-stats", 30, log_page_stats);
     }
-    if scenario.memory_parts {
-        parts::log_once();
+    if let Some(after) = scenario.memory_parts {
+        parts::log_once(after);
     }
     if scenario.quiet_auto {
         start_quiet_cues();
@@ -480,6 +505,9 @@ pub fn start(app: &AppHandle) {
     }
     if scenario.island_timer_cue {
         start_island_timer_cue(app);
+    }
+    if scenario.saver_cue {
+        start_saver_cues(app);
     }
     if scenario.recycle_now {
         listen_for_recycle(app);
@@ -589,6 +617,34 @@ fn start_island_timer_cue(app: &AppHandle) {
         });
     if let Err(err) = started {
         warn!(%err, "bench: no Island timer cue thread");
+    }
+}
+
+/// `saver-cue`: each cue is what Windows' callback would bring.
+fn start_saver_cues(app: &AppHandle) {
+    use kaleo_core::win::instance::{NamedEvent, wait_any};
+    let (on, off) = match (NamedEvent::create(SAVER_ON), NamedEvent::create(SAVER_OFF)) {
+        (Ok(on), Ok(off)) => (on, off),
+        (Err(err), _) | (_, Err(err)) => {
+            warn!(%err, "bench: no energy saver cues");
+            return;
+        }
+    };
+    let app = app.clone();
+    let started = std::thread::Builder::new()
+        .name("bench-saver".into())
+        .spawn(move || {
+            info!("bench: waiting for energy saver cues");
+            while let Some(index) = wait_any(&[&on, &off]) {
+                let on = index == 0;
+                info!(on, "bench: Windows says energy saver");
+                // Standard, the level that only 24H2's own word has.
+                kaleo_core::win::power::saver_heard(u32::from(on));
+                crate::solid::saver_changed(&app);
+            }
+        });
+    if let Err(err) = started {
+        warn!(%err, "bench: no energy saver cue thread");
     }
 }
 
@@ -1259,7 +1315,7 @@ mod tests {
         assert_eq!(parse(""), Scenario::default());
         assert_eq!(
             parse(
-                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,glass-anyway"
+                "webviews=3, memory-normal,widgets-normal,renderer-limit,limit-only,native,hover-probe,no-shadow,no-apps,no-flyout,no-tray-icons,no-clip,freeze,processes,storm-events,storm-invoke,page-stats,memory-parts,quiet-auto,quiet-here,recycle-now,island-hang,recycle-at-threshold,recycle-on-lock,suspend-cue,preload-differs,toast-cue,island-timer-cue,saver-cue,start-hang,start-slow=4000,windows-tray,no-tray-found,fullscreen-ignored,shell=busy,glass-anyway"
             ),
             Scenario {
                 extra_webviews: 3,
@@ -1280,7 +1336,7 @@ mod tests {
                 storm_events: true,
                 storm_invoke: true,
                 page_stats: true,
-                memory_parts: true,
+                memory_parts: Some(parts::AFTER),
                 quiet_auto: true,
                 quiet_here: true,
                 recycle_now: true,
@@ -1291,13 +1347,19 @@ mod tests {
                 preload_differs: true,
                 toast_cue: true,
                 island_timer_cue: true,
+                saver_cue: true,
                 start_hang: true,
                 fullscreen_ignored: true,
+                shell: Some(kaleo_core::cover::ShellState::Busy),
                 glass_anyway: true,
                 start_slow: std::time::Duration::from_secs(4),
                 windows_tray: true,
                 no_tray_found: true,
             }
+        );
+        assert_eq!(
+            parse("memory-parts=58").memory_parts,
+            Some(std::time::Duration::from_secs(58))
         );
         assert_eq!(
             parse("recycle-at-threshold=2").recycle_at,
