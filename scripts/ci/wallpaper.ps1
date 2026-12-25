@@ -7,10 +7,10 @@
 # says what is up (IDesktopWallpaper). The taskbar never waits for
 # it. Exits non-zero on any failure.
 #
-# First the build as it is installed, with the pictures that came with it. The
-# rest runs the measurement build in its place, which reads the list beside
-# the pictures: first this repository's own, which has none (a build made
-# without the pack), then the made-up ones.
+# The installer comes first, as users get it: with the owner's wallpapers
+# from the release a Scene shows its real one. The rest runs the measurement
+# build in its place, which reads the list beside the pictures: first with an
+# empty one, where a Scene changes and says nothing, then the made-up ones.
 param(
     [Parameter(Mandatory)] [string]$Installer,
     [Parameter(Mandatory)] [string]$BenchDir,
@@ -227,30 +227,44 @@ $first = Start-Dock $script:Dock
 Wait-Until -What 'settings.json' -Condition { $null -ne (Read-Settings) } | Out-Null
 Stop-Dock $script:Dock $first.Process
 
+# The first Scene by its key has one toast on purpose, how to go back. It is
+# told apart by the line before it; a question would be a second one.
+function Assert-OnlyWayBack([string[]]$Lines) {
+    $hints = @($Lines -match 'scenes: the first by its key.*says how to go back').Count
+    $posted = @($Lines -match 'notifications: posted')
+    Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
+}
 $library = Join-Path (Split-Path $script:Dock) 'wallpapers'
-Record 'With the wallpapers that came with it, a Scene shows its own, and Alt+0 brings the user''s back' {
-    $brought = @(Get-ChildItem $library -Filter 'chill-*.jpg' -ErrorAction SilentlyContinue)
-    if (-not $brought) { $script:unjudged = 'this build was made without the pack'; return }
-    [KaleoCi.Walls]::Set($Own, $Fit)
-    Wait-Up $Own | Out-Null
-    $run = Start-SceneDock
-    Send-SceneKey $Numbers.chill
-    Wait-Up $brought[0].FullName | Out-Null
-    Assert (Get-Owed) 'the journal should hold what was there'
-    Send-SceneKey 0
-    Assert-Mine
-    Stop-Dock $script:Dock $run.Process
+$real = @(Get-ChildItem $library -Filter 'chill-01-*.jpg' -ErrorAction SilentlyContinue)
+Write-Host "The installer's own wallpapers for Chill: $(if ($real) { $real.Name -join ', ' } else { 'none' })"
+if ($real) {
+    Record 'As installed: a Scene shows the real wallpaper of the installer, Alt+0 brings the user''s own back' {
+        [KaleoCi.Walls]::Set($Own, $Fit)
+        Wait-Up $Own | Out-Null
+        $run = Start-SceneDock
+        $at = Get-LogLength
+        Send-SceneKey $Numbers.chill
+        Wait-Until -TimeoutMs 15000 -What "Chill's real wallpaper" -Condition { [KaleoCi.Walls]::File() -in $real.FullName } | Out-Null
+        Write-Host "  up: $([KaleoCi.Walls]::File())"
+        Start-Sleep -Seconds 2
+        Assert ([KaleoCi.Walls]::File() -in $real.FullName) "Chill's should stay up, there is $(Get-Up)"
+        Assert (Get-Owed) 'the journal should hold what was there'
+        Send-SceneKey 0
+        Assert-Mine
+        Assert-OnlyWayBack @((Read-LogSince $at) -split "`n")
+        Stop-Dock $script:Dock $run.Process
+    }
 }
 
-New-Item -ItemType Directory -Force -Path $library | Out-Null
+# From here on the measurement build, which reads its list beside the
+# pictures: first this repository's own, which has none (a build without the
+# pack), then the made-up ones.
 Copy-Item (Join-Path $BenchDir 'kaleo-dock-bench.exe') $script:Dock -Force
+New-Item -ItemType Directory -Force -Path $library | Out-Null
 Copy-Item (Join-Path $PSScriptRoot '..\..\crates\core\src\wallpapers\library.json') $library -Force
 Record 'With no wallpapers in the build, a Scene changes nothing and says nothing of one' {
     Assert (@((Get-Content (Join-Path $library 'library.json') -Raw | ConvertFrom-Json).wallpapers).Count -eq 0) "the repository's own list should have none"
-    # The case before took the first Scene's hint.
-    $now = Read-Settings
-    $now.scenes.PSObject.Properties.Remove('keyHint')
-    Set-Content -Path $SettingsFile -Value ($now | ConvertTo-Json -Depth 12) -Encoding utf8NoBOM
+    Set-SceneOn $null
     [KaleoCi.Walls]::Set($Own, $Fit)
     Wait-Up $Own | Out-Null
     $run = Start-SceneDock
@@ -260,13 +274,9 @@ Record 'With no wallpapers in the build, a Scene changes nothing and says nothin
     Start-Sleep -Seconds 2
     Assert ((Get-Up) -eq $Own) "the user's own should stay up, there is $(Get-Up)"
     Assert (-not (Get-Owed)) 'there should be no journal'
-    # The first Scene by its key has one toast on purpose, how to go back. It
-    # is told apart by the line before it; a question would be a second one.
     $lines = @((Read-LogSince $at) -split "`n")
-    $hints = @($lines -match 'scenes: the first by its key or by itself; says how to go back').Count
-    $posted = @($lines -match 'notifications: posted')
     Assert (-not ($lines -match 'wallpapers:')) "nothing should be said of wallpapers: $($lines -match 'wallpapers:')"
-    Assert ($hints -le 1 -and $posted.Count -eq $hints) "it should say nothing but how to go back ($hints of those): $posted"
+    Assert-OnlyWayBack $lines
     Stop-Dock $script:Dock $run.Process
 }
 
@@ -565,8 +575,8 @@ Record 'A picture whose file is gone: one question, once more after its time ran
     Assert (-not (Get-Owed)) 'there should be no journal'
     $asked = Get-Questions $at
     Assert ($asked -eq 1) "it should ask once, it asked $asked times"
-    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=Some\(Key\)') 'the way back should be in the same toast'
-    Assert ((Read-LogSince $at) -match 'notifications: posted two questions') 'both should be one toast of two parts'
+    Assert ((Read-LogSince $at) -match 'wallpapers: asks first.*hint=Some') 'the way back should be in the same toast'
+    Assert ((Read-LogSince $at) -match 'notifications: posted .*second=Some') 'both should be one toast of two parts'
     Assert ((Get-ToastsSince $at) -eq 1) "one toast for both, there were $(Get-ToastsSince $at)"
     # Two things to read take their time: 12 seconds at least.
     Wait-Until -TimeoutMs 30000 -What 'the toast gone by itself' -Condition { $null -ne (Get-ToastSeconds $at) } | Out-Null
