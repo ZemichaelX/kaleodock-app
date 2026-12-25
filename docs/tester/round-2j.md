@@ -462,3 +462,11 @@ To check when it comes: a look at Settings or the license window must not drop t
 **The two limits lane 5 chose, measured:** Settings and the license window only decide where a fifth of what is behind and half of what is around is brighter than about 150 of 255; a menu does from 14 on. A real blur is called black only at 13 or darker under light spots. So a wrong "black" is very unlikely. The price: over a dark wallpaper these two stay undecided until a menu finds it.
 
 203 page tests, 63 glass tests, the types and the Windows compile are green. Not run on Windows.
+
+## KD-371 RECHECKED ([#402](https://github.com/ZemichaelX/kaleodock-app/pull/402), 1e58ab82), 25 DECEMBER, 21:10
+
+**The page half holds.** Same steps on both commits: Settings now draws #F8F6F1 in Light and #181A1F in Dark when solid. Not solid, the license window and high contrast are all unchanged. 325 page tests green, one of them new: it fails on the old stylesheet. Between 391078e5 and 1e58ab82 only the stylesheet and that test changed, so what I read in the app's own code still counts.
+
+**Not passed yet:** nothing of #402 has run on Windows. Needed: Design shots `100-black-blur-by-settings` and `100-black-blur-by-license`, then line 60.
+
+**KD-372, S4: Settings stays see-through with Windows' transparency effects off or Energy saver on.** Its Glass page says then that "everything is solid". Older than #402, same cause as above, shown in the built page and not on Windows. #402 mends it in the page. No Windows test has this case, so it is NOT JUDGED: line 61, lane 5.
