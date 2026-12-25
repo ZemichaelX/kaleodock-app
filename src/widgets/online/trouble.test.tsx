@@ -43,6 +43,11 @@ describe("the words", () => {
     expect(stale(read({ ...old, health: "offline" }), NOW)).toBe("No answer, 2 h old");
     expect(stale(read({ ...old, health: "limited" }), NOW)).toBe("On hold, 2 h old");
     expect(stale(read({ ...old, health: "refused" }), NOW)).toBe("No answer, 2 h old");
+    expect(stale(read({ ...old, health: "changed" }), NOW)).toBe("Update due, 2 h old");
+    expect(stale(read({ updatedMs: NOW - 73 * HOUR, health: "old" }), NOW)).toBe("3 d old");
+    expect(missing("GitHub", read({ value: null, health: "changed" }))).toBe(
+      "GitHub changed its answers. Kaleo Dock needs an update.",
+    );
   });
 
   it("say that the PC is offline only when it is, and else who doesn't answer", () => {
@@ -169,6 +174,7 @@ describe.each(TILES)("the %s tile", (kind) => {
     ["offline", "no answer, 2 h old"],
     ["refused", "no answer, 2 h old"],
     ["limited", "on hold, 2 h old"],
+    ["changed", "update due, 2 h old"],
   ] as const)("says that its figure is old: %s", async (health, words) => {
     const { label, text } = await tile(kind, troubled(() => ({ ...old(), health })));
     expect(label.endsWith(`, ${words}`), label).toBe(true);

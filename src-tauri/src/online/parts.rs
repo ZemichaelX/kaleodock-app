@@ -13,11 +13,7 @@ use windows::Win32::System::Com::{
 };
 use windows::core::HSTRING;
 
-pub const USER_AGENT: &str = concat!(
-    "KaleoDock/",
-    env!("CARGO_PKG_VERSION"),
-    " (+https://kaleodock.com; support@kaleodock.com)"
-);
+pub use kaleo_core::online::USER_AGENT;
 
 pub struct Now;
 

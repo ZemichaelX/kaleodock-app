@@ -65,6 +65,10 @@ export function stale(reading: Reading<unknown>, now: number): string | null {
       return `On hold, ${old}`;
     case "refused":
       return `No answer, ${old}`;
+    case "changed":
+      return `Update due, ${old}`;
+    case "old":
+      return `${old.charAt(0).toUpperCase()}${old.slice(1)}`;
     case "missing":
       return `No access, ${old}`;
     default:
@@ -86,6 +90,10 @@ export function missing(name: string, reading: Reading<unknown> | null): string 
       return `${name} asked us to slow down. Trying again later.`;
     case "refused":
       return `${name} had a problem. Trying again soon.`;
+    case "changed":
+      return `${name} changed its answers. Kaleo Dock needs an update.`;
+    case "old":
+      return `${name} sent old data. Trying again soon.`;
     case "missing":
       return `Gone from ${name}, or this sign-in can't see it.`;
     default:
@@ -105,6 +113,7 @@ const SHORT: Partial<Record<Reading<unknown>["health"], string>> = {
   offline: "Offline",
   limited: "On hold",
   refused: "No answer",
+  changed: "Update due",
   missing: "No access",
 };
 

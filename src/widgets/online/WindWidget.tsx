@@ -136,7 +136,7 @@ function Face({ size, ready }: { size: WidgetSize; ready: Ready }) {
         <span className="kd-on-stats">
           {gust ? <Stat label="Gusts" value={gust} /> : most !== null && <Stat label="Most today" value={say(most)} />}
           {tomorrow !== null && <Stat label="Tomorrow" value={say(tomorrow)} />}
-          <Stat label="Direction" value={point?.short ?? "None"} />
+          <Stat label="Direction" value={point?.short ?? (speed > 0 ? "Not known" : "None")} />
         </span>
       </span>
       <Credit>{old}</Credit>

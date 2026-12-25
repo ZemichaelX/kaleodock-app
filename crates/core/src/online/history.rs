@@ -2,8 +2,9 @@
 //! editors keep for its front page. Asked once a day. No account.
 
 use serde::Deserialize;
+use serde_json::Value;
 
-use super::answer::{Body, Outcome, Request, sort};
+use super::answer::{Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::link::on_site;
 use super::{Net, account::Clock};
@@ -24,7 +25,8 @@ pub struct Event {
 
 #[derive(Deserialize)]
 struct Feed {
-    selected: Vec<Raw>,
+    /// Read one by one: an event in a form we don't know is left out.
+    selected: Vec<Value>,
 }
 
 #[derive(Deserialize)]
@@ -51,12 +53,14 @@ struct Url {
 }
 
 /// The day's events, the shortest first: they fit a widget, and are said
-/// in one breath. `None` when the answer isn't one.
+/// in one breath. `None` when the answer isn't one, or no event in it reads.
 fn read(json: &str, day: &str) -> Option<Vec<Event>> {
     let feed: Feed = serde_json::from_str(json).ok()?;
+    let none = feed.selected.is_empty();
     let mut events: Vec<Event> = feed
         .selected
         .into_iter()
+        .filter_map(|raw| serde_json::from_value::<Raw>(raw).ok())
         .filter_map(|raw| {
             let link = raw
                 .pages
@@ -72,6 +76,9 @@ fn read(json: &str, day: &str) -> Option<Vec<Event>> {
         })
         .filter(|event| !event.text.is_empty())
         .collect();
+    if events.is_empty() && !none {
+        return None;
+    }
     events.sort_by_key(|event| event.text.chars().count());
     events.truncate(MOST);
     Some(events)
@@ -161,7 +168,7 @@ impl Wikipedia {
                 return Got::none(outcome);
             };
             let day = format!("https://en.wikipedia.org/wiki/{name}_{day}");
-            read(&answer.body, &day).map_or_else(|| Got::none(Outcome::Refused), Got::fresh)
+            read(&answer.body, &day).map_or_else(|| Got::none(unread(&answer)), Got::fresh)
         }))
     }
 
@@ -258,5 +265,20 @@ mod tests {
                 "https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/03/01"
             ]
         );
+    }
+
+    #[test]
+    fn broken_copies_lose_an_event_or_the_list_and_never_a_year() {
+        let count = |from: &str, to: &str| {
+            assert!(FIXTURE.contains(from), "{from}");
+            read(&FIXTURE.replace(from, to), PAGE).map(|events| events.len())
+        };
+        assert_eq!(count("\"year\": 1952", "\"year\": \"1952\""), Some(5));
+        assert_eq!(count("\"year\": 1952", "\"date\": 1952"), Some(5));
+        assert_eq!(count("\"year\"", "\"when\""), None);
+        assert_eq!(count("\"text\"", "\"title\""), None);
+        assert_eq!(count("\"selected\"", "\"events\""), None);
+        assert_eq!(read(r#"{"selected":[]}"#, PAGE), Some(Vec::new()));
+        assert_eq!(read("", PAGE), None);
     }
 }

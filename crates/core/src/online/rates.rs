@@ -2,7 +2,7 @@
 //! Currency converter: one file with every currency's rate on each working
 //! day of the last 90 days, shared by every widget. No account.
 
-use super::answer::{Body, Outcome, Request, sort};
+use super::answer::{Answer, Body, Outcome, Request, sort, unread};
 use super::desk::{Desk, Got, Reading};
 use super::{Net, account::Clock};
 use crate::weather::http_or_iso_ms;
@@ -12,6 +12,10 @@ const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 /// The charts go back this far.
 const KEPT: i64 = 31 * DAY;
+
+/// The longest the ECB goes without new rates, with a day to spare: from
+/// the Thursday before Easter to the Tuesday after it.
+const OLD: i64 = 6 * DAY;
 
 /// The rates of the last 31 days.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,9 +53,19 @@ fn day_ms(day: &str) -> Option<i64> {
 type Day<'a> = (i64, &'a str, Vec<(&'a str, f64)>);
 
 /// Reads the ECB's file: `<Cube time="…">` for each day, and in it a
-/// `<Cube currency="…" rate="…"/>` for each currency.
+/// `<Cube currency="…" rate="…"/>` for each currency. None of it when the
+/// file breaks off: "1.1" may be the start of "1.1574".
 #[must_use]
 pub fn read(xml: &str) -> Option<Rates> {
+    let single = xml
+        .split("<Cube")
+        .skip(1)
+        .filter(|tag| tag.split('>').next().is_some_and(|tag| tag.ends_with('/')))
+        .count();
+    let opened = xml.matches("<Cube").count() - single;
+    if opened != xml.matches("</Cube>").count() {
+        return None;
+    }
     let mut found: Vec<Day> = Vec::new();
     for tag in xml.split("<Cube").skip(1) {
         let tag = tag.split('>').next().unwrap_or_default();
@@ -90,6 +104,14 @@ pub fn read(xml: &str) -> Option<Rates> {
                     .collect(),
             })
             .collect(),
+    })
+}
+
+/// How long ago the last rates were published.
+fn age(rates: &Rates, answer: &Answer, now_ms: i64) -> i64 {
+    let day = rates.days.last().and_then(|day| day_ms(day));
+    day.map_or(0, |day| {
+        answer.until(day + 15 * HOUR, now_ms).saturating_neg()
     })
 }
 
@@ -156,13 +178,16 @@ impl Ecb {
                 return Got::none(outcome);
             };
             let Some(rates) = read(&answer.body) else {
-                return Got::none(Outcome::Refused);
+                return Got::none(unread(&answer));
             };
             let every_ms = rates.days.last().map(|day| wait(day, now()));
-            Got {
-                every_ms,
-                ..Got::fresh(rates)
-            }
+            let age = age(&rates, &answer, now());
+            let got = if age > OLD {
+                Got::old(rates, now() - age)
+            } else {
+                Got::fresh(rates)
+            };
+            Got { every_ms, ..got }
         })
     }
 
@@ -239,6 +264,10 @@ mod tests {
             "<html><body>Maintenance</body></html>",
             "<Cube time='soon'><Cube currency='USD' rate='1'/></Cube>",
             "<Cube><Cube time='2026-12-18'></Cube></Cube>",
+            // It breaks off within a rate, a tag, or a day.
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1",
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1574'/><Cube curr",
+            "<Cube><Cube time='2026-12-18'><Cube currency='USD' rate='1.1574'/></Cube>",
         ] {
             assert_eq!(read(page), None, "{page}");
         }
@@ -336,5 +365,46 @@ mod tests {
                 body: Body::None,
             })
         );
+    }
+
+    /// The recorded file, broken in one way, with the date of the answer.
+    struct Broken(&'static str, &'static str, &'static str);
+
+    impl Net for Broken {
+        fn send(&self, _: &Request) -> Option<Answer> {
+            Some(Answer {
+                status: 200,
+                headers: vec![("Date".into(), self.2.into())],
+                body: FILE.replace(self.0, self.1),
+            })
+        }
+    }
+
+    impl Clock for Broken {
+        fn now_ms(&self) -> i64 {
+            at("2026-12-24T12:00:00Z")
+        }
+        fn sleep_ms(&self, _: i64) {}
+    }
+
+    #[test]
+    fn broken_copies_give_no_rates_and_old_ones_their_age() {
+        const TODAY: &str = "Thu, 24 Dec 2026 12:00:00 GMT";
+        static DECIMALS: Broken = Broken("rate='", "rate='EUR ", TODAY);
+        static NAMES: Broken = Broken("currency=", "code=", TODAY);
+        static CUT: Broken = Broken("</gesmes:Envelope>", "", TODAY);
+        static STILL: Broken = Broken("", "", TODAY);
+        static LATER: Broken = Broken("", "", "Thu, 31 Dec 2026 15:00:00 GMT");
+        let of = |bank: &'static Broken| Ecb::new(bank, bank, "test").rates();
+        for bank in [&DECIMALS, &NAMES] {
+            let read = of(bank);
+            assert_eq!((read.value, read.health), (None, Health::Refused));
+        }
+        assert_eq!(of(&CUT).health, Health::Good, "every day of it is whole");
+        assert_eq!(of(&STILL).health, Health::Good, "Christmas is coming");
+        let old = of(&LATER);
+        assert_eq!(old.health, Health::Old);
+        assert_eq!(old.updated_ms, LATER.now_ms() - 13 * DAY);
+        assert!(old.value.is_some());
     }
 }
