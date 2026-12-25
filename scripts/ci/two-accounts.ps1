@@ -10,6 +10,12 @@
 #      Then its dock is ended as Task Manager does: its watchdog brings its
 #      taskbar back, so that person was never at risk.
 #
+#      The other way round comes first: the second account, with a home
+#      person's rights, installs while the first is signed in with its dock
+#      on. It gets a Kaleo Dock of its own, and the first account's program,
+#      its entry in Windows' list of apps, its pins and widgets, its dock,
+#      its watchdog and its taskbar are what they were.
+#
 # The build before the fix fails both: its installer ran `taskkill /F /IM`.
 param(
     [Parameter(Mandatory)] [string]$Installer
@@ -34,6 +40,8 @@ $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 Assert ([Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) 'this script runs elevated, and so will the installer'
 
 New-LocalUser -Name $name -Password $secret -AccountNeverExpires -PasswordNeverExpires | Out-Null
+# By its own name: inside a case, $Name is the case's.
+$secondsId = (Get-LocalUser $name).SID.Value
 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $name -ErrorAction SilentlyContinue # Users
 Add-LocalGroupMember -SID 'S-1-5-32-555' -Member $name # Remote Desktop Users
 New-Item -ItemType Directory -Force $shared | Out-Null
@@ -120,6 +128,25 @@ function Get-SecondsTaskbar {
     return Get-Content $out -Raw | ConvertFrom-Json
 }
 
+# All of this account's Kaleo Dock that another account's install must leave
+# alone, in words to compare: every file of the program, Windows' entry for
+# it, the start with Windows, and the pins and widgets.
+$uninstall = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\Kaleo Dock'
+function Get-FirstsOwn([string]$Folder) {
+    foreach ($file in Get-ChildItem $Folder -File -Recurse | Sort-Object FullName) {
+        "file $($file.FullName) $((Get-FileHash $file.FullName).Hash)"
+    }
+    $entry = Get-ItemProperty "HKCU:\$uninstall"
+    foreach ($value in $entry.PSObject.Properties | Where-Object Name -notlike 'PS*' | Sort-Object Name) { "entry $($value.Name) $($value.Value)" }
+    "with Windows $((Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run').PSObject.Properties | Where-Object Name -match 'Kaleo' | ForEach-Object { "$($_.Name) $($_.Value)" })"
+    $settings = Get-Content (Join-Path $script:DataDir 'settings.json') -Raw | ConvertFrom-Json
+    "pins $($settings.apps.pinned | ConvertTo-Json -Depth 8 -Compress)"
+    "widgets $($settings.widgets.items | ConvertTo-Json -Depth 8 -Compress)"
+}
+function Get-FirstsPrograms {
+    @(Get-Process -Name 'kaleo-dock' -IncludeUserName -ErrorAction SilentlyContinue | Where-Object UserName -ne $account)
+}
+
 function Invoke-Case([string]$Name, [scriptblock]$Body) {
     Write-Host "== $Name"
     try { & $Body; Write-Host "PASS $Name" } catch {
@@ -176,7 +203,33 @@ try {
             $mine = (Get-Process -Id $PID).SessionId
             Assert ($explorer.SessionId -ne $mine) "the second account has a session of its own ($($explorer.SessionId), this one is $mine)"
 
-            $null = Invoke-AsSecond 'the second account''s install' "`"$setup`" /S" 240000
+            # The first account has its dock on, its first pins saved.
+            $first = Start-Dock $dock
+            Wait-Until -TimeoutMs 30000 -What 'this account''s settings' -Condition { Test-Path (Join-Path $script:DataDir 'settings.json') } | Out-Null
+            Start-Sleep -Seconds 5
+            $status = Join-Path (Split-Path $dock) 'kaleo-watchdog.exe'
+            Assert ((Get-TaskbarStatus $status).primaryTaskbarVisible -eq $false) 'this account''s dock is in its taskbar''s place'
+            $own = @(Get-FirstsOwn (Split-Path $dock))
+            $rights = Join-Path $shared 'rights.txt'
+            $null = Invoke-AsSecond 'the second account''s rights' "whoami /groups > `"$rights`""
+            $said = Get-Content $rights -Raw
+            Assert ($said -match 'S-1-16-8192' -and $said -notmatch 'S-1-5-32-544') 'the second account has a home person''s rights, no administrator''s'
+
+            $code = Invoke-AsSecond 'the second account''s install' "`"$setup`" /S" 240000
+            Assert ($code -eq '0') "the second account installs while this one is signed in (exit code $code)"
+            $home2 = (Get-CimInstance Win32_UserProfile | Where-Object SID -eq $secondsId).LocalPath
+            $folder2 = Join-Path $home2 'AppData\Local\Kaleo Dock'
+            Assert ((Test-Path (Join-Path $folder2 'kaleo-dock.exe')) -and (Test-Path (Join-Path $folder2 'kaleo-watchdog.exe'))) 'it has the program in its own folder'
+            $entry2 = Get-ItemProperty "Registry::HKEY_USERS\$secondsId\$uninstall" -ErrorAction SilentlyContinue
+            Assert ("$($entry2.InstallLocation)" -like "*$folder2*") "Windows' list of apps has it for that account ($($entry2.InstallLocation))"
+            Assert (-not (Test-Path "HKLM:\$uninstall") -and -not (Test-Path "HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Kaleo Dock")) 'nothing of it is there for the whole PC'
+            $now = @(Get-FirstsOwn (Split-Path $dock))
+            $differs = @(Compare-Object $own $now | ForEach-Object { "$($_.SideIndicator) $($_.InputObject)" })
+            Assert ($differs.Count -eq 0) "this account's $($own.Count) things are as they were$(if ($differs) { ': ' + ($differs -join '; ') })"
+            Assert (-not $first.Process.HasExited -and (Get-FirstsPrograms).Count -eq 1) 'its dock is the same one'
+            Assert ((Get-TaskbarStatus $status).primaryTaskbarVisible -eq $false) 'and still in its taskbar''s place'
+            Stop-Dock $dock $first.Process
+            Assert ((Get-TaskbarStatus $status).primaryTaskbarVisible -eq $true) 'quit brings this account''s taskbar back'
             Invoke-AsSecond 'the second account''s dock' 'start "" "%LOCALAPPDATA%\Kaleo Dock\kaleo-dock.exe"' -NoWait
             Wait-Until -TimeoutMs 90000 -What 'the second account''s dock in place of its taskbar' -Condition {
                 $script:theirs = Get-SecondsTaskbar
