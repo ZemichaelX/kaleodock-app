@@ -617,6 +617,90 @@ function Test-Full([string]$Kind, [string]$Edge, [bool]$Kill, [ValidateSet('noth
     Start-Sleep -Milliseconds 800
 }
 
+# KD-333: a clear, click-through window over the whole screen, as a
+# recorder's or NVIDIA's overlay keeps for as long as it runs, while
+# Windows says "busy". Windows says that of such a window on some PCs
+# (the orchestrator's), and the dock took its word alone: the Island
+# went, the Scenes' keys were let go and a hidden dock stayed away, on and
+# off every few seconds, over nothing but the desktop. The runner's
+# Windows says nothing of its own for any window (KD-211), so the test
+# build is given the answer (shell=busy).
+#
+# With only the overlay there the dock stays on top and the Island on
+# screen, for ten seconds, and the dock's log has no full-screen app. A
+# borderless window under the same overlay still gets the whole screen,
+# and the dock and the Island are back within a second of its going,
+# with the overlay and Windows' word unchanged.
+#
+# The dock must not be running. The dock it started is left running, in
+# $script:overlayRun (not returned: a function's stray output would come
+# back with it).
+function Test-Overlay([string]$Bench, [string]$Scenario) {
+    $what = 'a clear overlay over the whole screen, Windows says busy'
+    $pwsh = (Get-Process -Id $PID).Path
+    $overlay = Start-Process $pwsh -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Sta', '-File', "`"$(Join-Path $PSScriptRoot 'over-all.ps1')`"", '-Look', 'clear'
+    $script:made = [IntPtr]::Zero
+    try {
+        Wait-Until -TimeoutMs 30000 -What 'the overlay' -Condition {
+            $script:made = [KaleoCi.Full]::Find('Kaleo CI over all', [uint32]$overlay.Id)
+            $script:made -ne [IntPtr]::Zero
+        } | Out-Null
+    } catch {
+        if (-not $overlay.HasExited) { Stop-Process -Id $overlay.Id -Force -ErrorAction SilentlyContinue }
+        Skip-Case 'a clear overlay while Windows says busy' "The overlay's window did not come up ($_)."
+        $script:overlayRun = Start-Dock $Bench $Scenario
+        Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+        $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+        return
+    }
+    $script:caseFrom = Get-LogLength
+    # The dock starts with the overlay there and Windows' word given.
+    $script:overlayRun = Start-Dock $Bench "$Scenario,shell=busy"
+    Wait-Until -TimeoutMs 30000 -What 'the dock again' -Condition { (Get-DockHwnd) -ne [IntPtr]::Zero } | Out-Null
+    $script:dockPid = [KaleoCi.Full]::PidOf((Get-DockHwnd))
+    try {
+        # Past start-up.
+        Start-Sleep -Seconds 3
+        $tile = Get-TilePoints 'bottom'
+        $dock = Get-DockHwnd
+        # A new dock: the Island's timer is asked for again.
+        $script:islandDue = $false
+        $due = Send-IslandMoment
+        if ($due) {
+            try { Wait-Until -TimeoutMs 5000 -What 'the Island' -Condition { Test-Shown 'Kaleo Dock Island' } | Out-Null }
+            catch { Fail "$what`: the Island does not show within 5 s of its moment"; Write-Stayed $tile; $due = $false }
+        } else {
+            Skip-Case 'the Island with a clear overlay while Windows says busy' "The test build did not take the cue for the Island's timer."
+        }
+        $seen = @{}
+        $clock = [Diagnostics.Stopwatch]::StartNew()
+        $looks = 0
+        while ($clock.ElapsedMilliseconds -lt 10000) {
+            $wrong = @()
+            $top = Get-WindowAtPoint $tile.X $tile.Y
+            if ($top -ne $dock) { $wrong += "at a dock tile Windows finds '$([KaleoCi.Full]::TitleOf($top))' ($([KaleoCi.Full]::ClassOf($top))), not the dock" }
+            if ($due -and -not (Test-Shown 'Kaleo Dock Island')) { $wrong += 'the Island is not on screen' }
+            if (Test-TaskbarVisible) { $wrong += "Windows' taskbar shows" }
+            foreach ($one in $wrong) { if (-not $seen.ContainsKey($one)) { $seen[$one] = [int]$clock.ElapsedMilliseconds } }
+            $looks++
+            Start-Sleep -Milliseconds 50
+        }
+        foreach ($one in $seen.Keys) { Fail "$what`: $one (first after $($seen[$one]) ms)" }
+        if ($seen.Count -eq 0) { Pass "$what`: the dock stayed on top$(if ($due) { ' and the Island on screen' }), in $looks looks over 10 s" }
+        else { Write-Stayed $tile }
+        $stepped = @((Read-LogSince $script:caseFrom) -split "`n" | Where-Object { $_ -match 'dock: a full-screen app opened or closed' }).Count
+        if ($stepped -gt 0) { Fail "$what`: the dock's log says $stepped time(s) that a full-screen app opened or closed, with none there" }
+        else { Pass "$what`: the dock's log has no full-screen app" }
+        # A game under the same overlay still has the whole screen, and
+        # the dock is back after it with Windows' word unchanged.
+        Test-Full 'borderless' 'bottom' $false 'nothing'
+    } catch {
+        Fail "$what`: the case stopped: $_"
+    } finally {
+        if (-not $overlay.HasExited) { Stop-Process -Id $overlay.Id -Force -ErrorAction SilentlyContinue }
+    }
+}
+
 # A full-screen window that stays open but stops filling the screen
 # (a game put in a window): Windows may say nothing, and the dock is
 # back within a second all the same (KD-211).
@@ -755,6 +839,12 @@ try {
             Test-Full $kind 'bottom' $false 'moments'
             Test-Full $kind 'bottom' $true 'nothing'
         }
+        # The dock starts again for this one too, told what Windows says.
+        Note '- a clear, click-through overlay over the whole screen, while Windows says busy'
+        if ($run.Process.HasExited) { Fail 'the dock ended during the check' }
+        Stop-Dock $bench $run.Process
+        Test-Overlay $bench $scenario
+        $run = $script:overlayRun
         # Last, since the dock starts again for it with its own "hide" on.
         Note '- a maximised window with a resize frame and no title bar, the dock hidden automatically'
         if ($run.Process.HasExited) { Fail 'the dock ended during the check' }

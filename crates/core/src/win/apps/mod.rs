@@ -656,6 +656,12 @@ pub(crate) fn seen_windows(own_pid: u32) -> Vec<HWND> {
     windows::seen_windows(own_pid)
 }
 
+/// Every window of another program on the screen now, tool windows too,
+/// top of the z-order first (see `windows::shown_windows`).
+pub(crate) fn shown_windows(own_pid: u32) -> Vec<HWND> {
+    windows::shown_windows(own_pid)
+}
+
 /// Those that can be in the dock's way (see `windows::windows_in_the_way`).
 pub(crate) fn windows_in_the_way(own_pid: u32) -> Vec<HWND> {
     windows::windows_in_the_way(own_pid)

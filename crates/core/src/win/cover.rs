@@ -35,8 +35,8 @@ use super::monitor;
 use super::peek_scene::frame_bounds;
 use crate::appbar::Rect;
 use crate::cover::{
-    Cover, Looks, Seen, ShellState, app_has_screen, hides, ordinary_maximised, seen_through,
-    shell_word_counts,
+    Cover, Filler, Looks, Seen, ShellState, app_has_screen, hides, ordinary_maximised,
+    seen_through, shell_says_fullscreen, shell_word_counts,
 };
 
 /// Windows' own maximise and restore animations end within this.
@@ -386,9 +386,47 @@ pub fn shell_answer() -> ShellState {
 /// presentation) in front now. Checked when the shell says a full-screen
 /// app opened: that notice also comes, with no app filling the screen,
 /// when Windows brings its own hidden taskbar forward.
+///
+/// "Busy" alone does not count while the only window that fills a screen
+/// is a clear, click-through overlay ([`shell_says_fullscreen`], KD-333).
+/// The windows are looked at only when Windows says busy.
 #[must_use]
 pub fn shell_sees_fullscreen() -> bool {
-    shell_answer().fullscreen()
+    let state = shell_answer();
+    if state == ShellState::Busy {
+        shell_says_fullscreen(state, fillers())
+    } else {
+        state.fullscreen()
+    }
+}
+
+/// Every window of another program that fills a whole screen now, tool
+/// windows too: overlays are tool windows more often than not. Windows'
+/// own panes and the dock's windows never count.
+fn fillers() -> Vec<Filler> {
+    // SAFETY: takes no arguments.
+    let own = unsafe { GetCurrentProcessId() };
+    let screens = monitor::all();
+    apps::shown_windows(own)
+        .into_iter()
+        .filter(|hwnd| !apps::is_shell_pane_window(*hwnd))
+        .filter(|hwnd| {
+            frame_bounds(*hwnd)
+                .is_some_and(|frame| screens.iter().any(|screen| hides(frame, *screen)))
+        })
+        .map(|hwnd| {
+            let ex = ex_style(hwnd);
+            let looks = looks(hwnd);
+            // Clear: blended with what is under it, or drawn on a surface
+            // Windows cannot vouch for.
+            let clear = (looks.layered && looks.alpha != Some(u8::MAX))
+                || ex & WS_EX_NOREDIRECTIONBITMAP.0 != 0;
+            Filler {
+                overlay: ex & WS_EX_TRANSPARENT.0 != 0 && clear,
+                ordinary_maximised: ordinary_maximised(is_maximised(hwnd), style(hwnd)),
+            }
+        })
+        .collect()
 }
 
 /// Whether a game draws the whole screen itself. A topmost window over

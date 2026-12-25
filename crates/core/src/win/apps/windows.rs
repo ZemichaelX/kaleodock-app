@@ -107,15 +107,27 @@ pub fn seen_windows(own_pid: u32) -> Vec<HWND> {
         .collect()
 }
 
+/// Every window of another program that is on the screen now, top of the
+/// z-order first: as [`seen_windows`], and the tool windows too. Overlays
+/// are tool windows more often than not (NVIDIA's, a recorder's), and
+/// Windows counts them when it says an app has the screen (KD-333).
+pub fn shown_windows(own_pid: u32) -> Vec<HWND> {
+    top_level_windows()
+        .into_iter()
+        .filter(|hwnd| is_on_screen(*hwnd, own_pid))
+        .collect()
+}
+
 fn is_seen(hwnd: HWND, own_pid: u32) -> bool {
-    // SAFETY: plain query on a window handle; a stale handle reads false.
-    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
-        return false;
-    }
-    // SAFETY: as above.
+    // SAFETY: plain query on a window handle; a stale handle reads 0.
     let ex = unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) };
     let ex = u32::try_from(ex & 0xFFFF_FFFF).unwrap_or(0);
-    if ex & WS_EX_TOOLWINDOW.0 != 0 {
+    ex & WS_EX_TOOLWINDOW.0 == 0 && is_on_screen(hwnd, own_pid)
+}
+
+fn is_on_screen(hwnd: HWND, own_pid: u32) -> bool {
+    // SAFETY: plain query on a window handle; a stale handle reads false.
+    if !unsafe { IsWindowVisible(hwnd) }.as_bool() || is_minimized(hwnd) || is_cloaked(hwnd) {
         return false;
     }
     let pid = window_pid(hwnd);
