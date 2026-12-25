@@ -519,8 +519,9 @@ Chrome - Light - Four petals" (829:34541) and "Jump list - long list -
   or `Advanced\TaskbarEndTask` where an early build kept it, each time
   the menu opens, never written). It ends at once, as Task Manager's End
   task does, each process that owns one of the app's windows (for a Store
-  app, the app inside the frame, not the frame's host). Never the dock or
-  a process it started, never File Explorer or another part of the shell.
+  app, the app inside the frame, not the frame's host). An app opened from
+  the dock is ended like any other. Never the dock or its own programs (its
+  web view, its watchdog), never File Explorer or another part of the shell.
   An administrator's app can't be ended by the dock (it has no
   administrator rights): nothing happens and the log says so. Logged as
   `apps: end task` with the app and counts. Scenario `end-task`.
