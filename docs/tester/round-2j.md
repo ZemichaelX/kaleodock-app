@@ -791,4 +791,4 @@ Six probes and the hour in use clean: at most 93 MB of 150, all levelled off.
 - **KD-386, [#416](https://github.com/ZemichaelX/kaleodock-app/pull/416) (e3360e61), holds here, not run on Windows.** Only the dock, its web view and its watchdog are kept now; any other app is ended, whoever opened it. Tried with a reused number too. Open: no Windows check opens an app from the dock and ends it. Asked of the Lead. Until then line 79 is the only place.
 - **KD-388, S4, the Lead: the dock didn't answer for 537 ms, once,** in Glitch watcher 160302005388, inside WebView2 (own budget 250 ms, the check fails at 1 s). None in the three earlier runs of this job I opened. To watch: a second one makes it real.
 - **Line 5 of the real PC list: PASSED** on the test machine with a real second account.
-
+- **#416 again, now 1dc0c4ba: holds.** A parent counts only if it started before its child, and the log says why a process was kept and its number, no names. It compiles for Windows, its tests pass, it merges clean with #413 and #414. The check that opens an app from the dock and ends it waits for the orchestrator's word.
