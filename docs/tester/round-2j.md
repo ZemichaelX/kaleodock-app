@@ -167,7 +167,7 @@ A new check finds a wallpaper's subject again in each of its crops and says how 
 | KD-341 | S4 | Phone, Night and Chill: the sculpture is cut through. Night shows the moon's lower tip and, apart from it, a gold speck at the right edge beside the email form. Chill shows 31% of its stone. `decisions.md` (round 25c) says a sculpture that doesn't fit is cropped out and its light stays. Seen at 360, 390 and 430 wide (Night). |
 | KD-342 | S4 | Focus at 768x1024 and 1024x768: 75 to 78% of the stones lie behind the email form. Round 30 made that square crop so that no sculpture sits under the UI. The other Scenes lie behind it by up to 26% there. |
 
-**By the written rules, so no finding:** Game's phone crop has no crystals, only their light. Eight more gallery pictures lose their subject on a phone.
+**By the written rules, so no finding:** Game's phone crop has no crystals, only their light. Eight more gallery pictures show little or nothing of their subject on a phone.
 
 **Two decisions pull against KD-340.** Round 32b describes Stream's 1536 crop as "a tail of discs at the right edge", and round 25c says UI never sits on the sculpture. With exactly the 1920 framing, about a fifth of the discs would lie under the dock at 1512 by 803, by calculation.
 
