@@ -315,3 +315,9 @@ Read, and run here on this commit: 1,390 page tests of the local widgets and 8 R
 
 - **As asked, by the code.** Wi-Fi, "Ethernet" and "Cellular" as in the Control Center. "Cable" and its speed only for a real adapter. A VPN had the wrong name too; now the widget names the Wi-Fi or cable under it, else "Internet".
 - **The one difference left is no fault:** with Wi-Fi on but unused and the PC online by mobile network, the Control Center's first tile is the Wi-Fi switch and says "Not in use", the widget says "Cellular". Both are true.
+
+## 25 DECEMBER, 18:50, THE ORCHESTRATOR'S WORD
+
+- **Given out:** KD-354 to 356 and square crops for Stream and Chill to the Site Builder, for a small pull request after #50; KD-358 to lane 3; KD-359 with KD-357 to lane 5. KD-360 is judged on the owner's PC, line 74.
+- **KD-361, S4, open, found by the orchestrator, with the Lead.** Page process recycle, lock (job 160133229595, `next` 935af6e0): all ten recycles are right, the last step is red. A new page process that crashed within seconds of a recycle was logged as "page process ended beside a recycle" (reason 3, exit code -1) for the dock, the Island and the popup, and not counted as a crash. The page came back. Read in the log by me too. Wanted: a page process that is the new one counts as a crash, whatever the clock says.
+- **Closed by [#377](https://github.com/ZemichaelX/kaleodock-app/pull/377), and right in the log:** after transparency effects or Energy saver go off and on, the dock comes back in the very colour it had (job 160133229568: #F4E4C6 twice over the light wallpaper, #7B5C2B over the dark one). KD-359 is another case: the first seconds after a start.
