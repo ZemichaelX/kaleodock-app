@@ -85,14 +85,16 @@ function Get-QuietOrigin {
 # fresh start after Quit checked Windows in 38 ms. So on a CI runner, and
 # only in the exit cases (not the stall cases, whose timing is the test),
 # the waits for "quiet ready", for a helper's answer and for the put-back
-# may run up to 2 minutes longer. Every check after a wait is as strict as
-# ever.
+# may each run up to 2 minutes 15 seconds in all (the orchestrator,
+# 2026-12-25: Windows took up to 122 s, so 5 s plus 2 minutes left only
+# 3 s to spare). How long each took is written down, a switch that never
+# comes still fails, and every check after a wait is as strict as ever.
 #
 # In the stall cases (owner, 2026-12-24) only the setup, before the staged
 # stall, may take up to 2 minutes longer, all its waits together: Windows
 # took 121 s to answer there once, and the case never came to its test.
 # From the stall on (Close-Setup) nothing is allowed.
-$script:RunnerAllowanceMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 120000 } else { 0 }
+$script:RunnerLimitMs = if ($env:GITHUB_ACTIONS -eq 'true' -and -not $Stall) { 135000 } else { 0 }
 $SetupAllowance = if ($env:GITHUB_ACTIONS -eq 'true' -and $Stall) { 120000 } else { 0 }
 $script:SetupAllowanceMs = 0
 # This script's own read of Windows' profile, by its bytes if it is no name.
@@ -117,7 +119,7 @@ function Show-SavedQuiet([string]$When) {
 }
 
 function Wait-Quiet([string]$What, [int]$TimeoutMs, [scriptblock]$Condition) {
-    $allowance = $script:RunnerAllowanceMs + $script:SetupAllowanceMs
+    $allowance = [Math]::Max(0, $script:RunnerLimitMs - $TimeoutMs) + $script:SetupAllowanceMs
     $timer = [Diagnostics.Stopwatch]::StartNew()
     try {
         Wait-Until -TimeoutMs ($TimeoutMs + $allowance) -What $What -Condition $Condition | Out-Null
