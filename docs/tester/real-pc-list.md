@@ -89,7 +89,7 @@ All of these stood over a blur that the test machines can't draw. No check has j
 | --- | --- | --- | --- | --- | --- |
 | 39 | Alt+1 to Alt+7, then Alt+0 | Apps, widgets, colour and wallpaper change together. Alt+0 brings your own back. The dock and all text are easy to read on each wallpaper | A | Owner's PC | Lane 5 |
 | 40 | A real game, borderless and then exclusive | Nothing of Kaleo over it, also after Alt+Tab out and back. The dock is back when it closes | A | Owner's PC | Lane 4 |
-| 41 | The same with NVIDIA's overlay, Discord's overlay or a recorder on: once before Kaleo starts, once after. Each time two games, one after the other | The same (**KD-346**: on the test machine dock and Island stay over the game) | A | Owner's PC | Lane 4 |
+| 41 | The same with NVIDIA's overlay, Discord's overlay or a recorder on: once before Kaleo starts, once after. Each time two games, one after the other | The same (**KD-346**: on the test machine dock and Island stay over the game). With the overlay on and nothing done for five minutes, Task Manager shows Kaleo under 1% | A | Owner's PC | Lane 4 |
 | 42 | A game with a launcher, and one that takes a minute to fill the screen | The dock goes when the game fills the screen, not before | A | Owner's PC | Lane 4 |
 | 43 | A film in full screen on the second screen, then on the main one | The dock leaves only the screen the film is on (KD-211, KD-274) | A | Owner's PC, second screen | Lane 4 |
 | 44 | Close the first game | One toast about the Game Scene, after the game and not over it. "Go back" and "Not for games" work (KD-292) | A | Owner's PC | Lane 5 |

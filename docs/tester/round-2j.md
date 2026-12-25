@@ -248,3 +248,13 @@ Read only. Nothing of it had run on Windows when this was written, so KD-343 is 
 ## KD-352, FOUND WHILE CHECKING LINE 58
 
 **KD-352, S3. The Network widget in L calls a mobile network "Ethernet".** Read in the code of `next` 935af6e0, not seen on a PC. `local/network.rs` only tells Wi-Fi from everything else. `NetworkWidget.tsx` then writes "Ethernet", the network's name and "Cable" with a speed for everything else. The Control Center does know: it says "Cellular". A VPN that Windows counts as the internet connection would get the same words; that part is a guess. S and M make no such claim. Wanted: "Ethernet" and "Cable" only for a real cable, else "Mobile network" or just the name, and a dash for what isn't known.
+
+## KD-346, THE MEND READ ([#387](https://github.com/ZemichaelX/kaleodock-app/pull/387), dbf5efce)
+
+Read, and the 38 core tests of `cover` run here on this commit: all green. Not run on Windows, so KD-346 is **not passed**.
+
+- **All four points are in it:** it guards from a start under an overlay, it guards again after Windows' closing notice, the script has a second game and an overlay that comes after the dock, and the looks are off the UI thread.
+- **Guarding by the overlay alone, not by "busy": right.** The red run's own word from Windows was "quiet time". A maximised window with a title bar or a resize frame still doesn't count as full screen, so a longer guard doesn't send the dock away for it.
+- **A dragged window no longer makes looks: right.** A window that grows to the full screen still makes one.
+- **KD-353, open, a risk read in the code and never seen. One lost answer ends all looks.** `fullscreen_looked` runs through `with_dock`, which drops the call when the dock is busy ("dock controller busy; event skipped"). Then `fullscreen_look_out` stays at Out, and every later look returns at once, until Kaleo starts again. A notice from Windows only marks it Stale, which doesn't free it. If it happens while a game under an overlay has the screen, the dock may stay away after the game, with the taskbar hidden. Before this commit a lost look stopped the timer, but a change of window still made a look. The line isn't in the CI logs of the last two big runs, but those print the dock's log only for red cases. Wanted: the look is freed also when its answer can't be taken.
+- **Not measured: the cost.** NVIDIA's overlay can stay all day, and each window that hides, closes or comes to the front anywhere makes a look on a new thread. The budget is under 1% at rest. No performance case has an overlay.
