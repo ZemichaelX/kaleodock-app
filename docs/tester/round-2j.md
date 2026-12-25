@@ -695,3 +695,5 @@ The orchestrator said yes to #411, #412, #385's last commit and #410, and doesn'
 - **KD-381: PASSED.** The install guide says "That can take a few minutes." after the WebView2 sentence.
 - With KD-354, 364 and 365 from 22:00, everything #52 was made for has passed. It waits for #51.
 - **KD-383, S4, Site Builder.** The site's contrast check knows five sizes. With another one it finds nothing to measure, says "0 failing" and passes; seen here with three runs. No tablet size is in the site's CI. Wanted: a run that judges nothing is red and says why, and the Scenes at 1024x768 and 820x1180. In a pull request of its own after #52.
+
+**KD-383: PASSED** ([#53](https://github.com/ZemichaelX/kaleodock-site/pull/53), 8c55b5c5, a draft on #52). Tried here: an unknown size, also beside a known one, options that match no job, and a merge that is empty or measured nothing all end red. A good merge stays green. The Scenes at 1024x768 and 820x1180 are in the CI's plan. Its first CI run hasn't happened yet.
