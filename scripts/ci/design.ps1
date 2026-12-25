@@ -1762,6 +1762,14 @@ function Test-TransparencyOff {
     Restore-Blur
 }
 
+# Tells the test build's `saver-cue` what Windows would say of energy saver.
+function Send-SaverCue([string]$Name) {
+    Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
+        try { $script:saverCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
+    } | Out-Null
+    try { [void]$script:saverCue.Set() } finally { $script:saverCue.Dispose() }
+}
+
 # Energy saver on and off while the dock runs (KD-214): solid with a menu
 # open, then glass as it was. No runner has a battery, so the test build's
 # `saver-cue` says what Windows would; the rest is the shipped path.
@@ -1772,13 +1780,6 @@ function Test-EnergySaver {
     $script:prefix = '100-light-energy-saver'
     Write-Host '== Energy saver on and off again'
     $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
-    $cue = {
-        param([string]$Name)
-        Wait-Until -TimeoutMs 5000 -What "the bench cue $Name" -Condition {
-            try { $script:saverCue = [Threading.EventWaitHandle]::OpenExisting("Local\$Name"); $true } catch { $false }
-        } | Out-Null
-        try { [void]$script:saverCue.Set() } finally { $script:saverCue.Dispose() }
-    }
     Set-Tone 'light'
     Set-Transparency $true
     $at = Get-LogLength
@@ -1802,7 +1803,7 @@ function Test-EnergySaver {
         [void](Open-ContextMenu $mail.X $mail.Y)
         Start-Sleep -Milliseconds 300
         $since = Get-LogLength
-        & $cue 'KaleoBench.Saver.On'
+        Send-SaverCue 'KaleoBench.Saver.On'
         Wait-Until -TimeoutMs 5000 -What 'energy saver heard' -Condition { (Read-LogSince $since) -match 'transparency effects changed: energy saver on, surfaces solid' } | Out-Null
         Start-Sleep -Milliseconds 400
         Assert ([KaleoCi.Native]::IsWindowVisible((Get-MenuWindow))) "$script:prefix the menu stays open through the switch"
@@ -1819,7 +1820,7 @@ function Test-EnergySaver {
         Start-Sleep -Milliseconds 400
 
         $since = Get-LogLength
-        & $cue 'KaleoBench.Saver.Off'
+        Send-SaverCue 'KaleoBench.Saver.Off'
         Wait-Until -TimeoutMs 5000 -What 'energy saver off' -Condition { (Read-LogSince $since) -match 'transparency effects changed: on, surfaces glass' } | Out-Null
         Start-Sleep -Milliseconds 400
         $p = Get-FillPoint 'dock'
@@ -1834,6 +1835,74 @@ function Test-EnergySaver {
         Move-Pointer 0 0
         Stop-Dock $bench $run.Process
     }
+    Restore-Blur
+}
+
+# KD-372: Settings, open all the while, turns solid with Windows' transparency
+# effects off and with energy saver on, and is glass again after each. Its
+# own stylesheet once kept it see-through. In Light it stands over black and
+# in Dark over white, so glass and solid are far apart.
+function Test-SettingsSolid {
+    Write-Host '== Settings while transparency effects are off, and with energy saver on (KD-372)'
+    Set-DisplayScale 100
+    if (-not $BenchDir) {
+        $script:prefix = '100-settings-solid'
+        Write-NotJudged "$script:prefix no bench build given"
+        return
+    }
+    if ($script:blurCheck -notlike 'blur*') { $env:KALEO_BLUR = 'off' }
+    $bench = Join-Path $BenchDir 'kaleo-dock-bench.exe'
+    $title = 'Kaleo Dock settings'
+    foreach ($tone in 'Light', 'Dark') {
+        $script:prefix = "100-$($tone.ToLowerInvariant())-settings-solid"
+        Set-Tone $tone.ToLowerInvariant()
+        Set-Transparency $true
+        $at = Get-LogLength
+        $run = Start-Dock $bench 'renderer-limit,saver-cue'
+        $backdrop = $null
+        try {
+            Wait-Until -TimeoutMs 10000 -What 'menus and tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
+            $backdrop = Start-Backdrop $(if ($tone -eq 'Light') { '#000000' } else { '#FFFFFF' })
+            Set-Front ([KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo CI backdrop'))
+            Start-Sleep -Milliseconds 300
+            Open-FromDock 'Settings' $title
+            $rect = Get-WindowRect ([KaleoCi.Native]::FindWindowW([NullString]::Value, $title))
+            $x = $rect.Left + 8
+            $y = [int](($rect.Top + $rect.Bottom) / 2)
+            $glass = Get-ScreenColour $x $y
+            # Glass and solid must differ, or the rest says nothing.
+            Assert ((Get-ColourDistance $glass $script:cover[$tone]) -gt 4) "$script:prefix Settings is glass to start with ($(Format-Colour $glass))"
+            foreach ($step in @(
+                    @{ Name = 'transparency effects off'; Heard = 'transparency effects changed: off, surfaces solid'; Shot = 'a-transparency-off'
+                        On = { Set-Transparency $false }; Off = { Set-Transparency $true } },
+                    @{ Name = 'energy saver on'; Heard = 'transparency effects changed: energy saver on, surfaces solid'; Shot = 'b-energy-saver'
+                        On = { Send-SaverCue 'KaleoBench.Saver.On' }; Off = { Send-SaverCue 'KaleoBench.Saver.Off' } })) {
+                $since = Get-LogLength
+                & $step.On
+                Wait-Until -TimeoutMs 5000 -What $step.Name -Condition { (Read-LogSince $since) -match $step.Heard } | Out-Null
+                Start-Sleep -Milliseconds 500
+                Assert-WindowSolid $rect $tone "Settings, open through '$($step.Name)',"
+                Save-Region ($rect.Left - 8) ($rect.Top - 8) ($rect.Right + 8) ($rect.Bottom + 8) "$script:prefix-$($step.Shot)"
+                $since = Get-LogLength
+                & $step.Off
+                Wait-Until -TimeoutMs 5000 -What "$($step.Name), undone" -Condition { (Read-LogSince $since) -match 'transparency effects changed: on, surfaces glass' } | Out-Null
+                Start-Sleep -Milliseconds 500
+                $again = Get-ScreenColour $x $y
+                $diff = Get-ColourDistance $again $glass
+                Assert ($diff -le 4) "$script:prefix after '$($step.Name)' Settings is glass as before ($(Format-Colour $again), was $(Format-Colour $glass), off by $diff)"
+            }
+            Send-Keys ([byte[]](0x1B))
+        } catch {
+            Assert $false "$script:prefix`: $($_.Exception.Message)"
+            (Read-LogSince $at) -split "`n" | Where-Object { $_ -match 'transparency|saver|settings window|WARN' } | Select-Object -Last 10 | ForEach-Object { Write-Host "  log | $($_.Trim())" }
+        } finally {
+            Set-Transparency $true
+            if ($backdrop) { Stop-Backdrop $backdrop }
+            Move-Pointer 0 0
+            Stop-Dock $bench $run.Process
+        }
+    }
+    Set-Tone 'light'
     Restore-Blur
 }
 
@@ -4658,6 +4727,7 @@ try {
     Test-TransparencyOff
     Save-Looks
     Test-EnergySaver
+    Test-SettingsSolid
     Save-Looks
     Test-TrayTiles
     Save-Looks
