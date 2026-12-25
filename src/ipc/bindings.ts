@@ -82,7 +82,11 @@ export const commands = {
 	/**  The tooltip on screen now, for a UI that (re)loads. */
 	getFlyout: (options?: InvokeOptions) => __TAURI_INVOKE<FlyoutView_Serialize | null>("get_flyout", undefined, options),
 	getMenu: (options?: InvokeOptions) => __TAURI_INVOKE<MenuView_Serialize | null>("get_menu", undefined, options),
-	/**  The previews on screen now, for a previews UI that (re)loads. */
+	/**
+	 *  The previews on screen now, for a previews UI that (re)loads. When it is
+	 *  the popups' page that asks, it can draw them from now on: a rest or a
+	 *  click on an app from before then opens them (`preview::page_loaded`).
+	 */
 	getPreview: (options?: InvokeOptions) => __TAURI_INVOKE<WindowPreview | null>("get_preview", undefined, options),
 	/**
 	 *  What is drawn solid. A page asks once, as it starts, then follows

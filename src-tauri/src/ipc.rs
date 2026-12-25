@@ -7789,14 +7789,25 @@ fn scroll_preview(first: u32) {
     let _ = first;
 }
 
-/// The previews on screen now, for a previews UI that (re)loads.
+/// The previews on screen now, for a previews UI that (re)loads. When it is
+/// the popups' page that asks, it can draw them from now on: a rest or a
+/// click on an app from before then opens them (`preview::page_loaded`).
 #[tauri::command]
 #[specta::specta]
-fn get_preview() -> Option<WindowPreview> {
+#[allow(clippy::needless_pass_by_value)] // Tauri passes command arguments by value.
+fn get_preview(window: tauri::WebviewWindow) -> Option<WindowPreview> {
     #[cfg(windows)]
-    return crate::preview::current();
+    {
+        if window.label() == crate::popups::LABEL {
+            crate::preview::page_loaded();
+        }
+        crate::preview::current()
+    }
     #[cfg(not(windows))]
-    None
+    {
+        let _ = window;
+        None
+    }
 }
 
 /// Brings one window forward (a click on its preview).
