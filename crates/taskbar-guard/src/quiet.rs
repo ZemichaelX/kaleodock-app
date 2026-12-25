@@ -75,6 +75,11 @@ pub const GARBLED_WAIT: Duration = Duration::from_secs(1);
 /// all of it, so both reads together have to stay well under that.
 const GARBLED_WAIT_LEAVING: Duration = Duration::from_millis(150);
 
+/// How often a switch sends its name while Windows shows only garbage after
+/// it. Windows can take a name and save a few stray characters for it (CI
+/// job 160232837013); sent again, it had the name right.
+const SENDS: u32 = 3;
+
 /// The profile as Windows says it (`ask`), or as it saved it (`saved`)
 /// while it only says garbage. Windows' object can keep answering with a
 /// few stray characters until the setting is switched in Windows again (CI
@@ -173,6 +178,8 @@ pub trait QuietHours {
     fn profile(&self) -> Result<String, QuietError>;
     /// Sets the profile by name.
     fn set_profile(&self, profile: &str) -> Result<(), QuietError>;
+    /// Hears what the rules had to do about garbage, for the log.
+    fn note(&self, _line: &str) {}
 }
 
 impl<T: QuietHours + ?Sized> QuietHours for &T {
@@ -181,6 +188,9 @@ impl<T: QuietHours + ?Sized> QuietHours for &T {
     }
     fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
         (**self).set_profile(profile)
+    }
+    fn note(&self, line: &str) {
+        (**self).note(line);
     }
 }
 
@@ -490,6 +500,16 @@ impl fmt::Display for QuietRestore {
     }
 }
 
+/// What came of sending Windows a profile's name.
+struct Sent {
+    /// Windows' answer to the last switch.
+    put: Result<(), QuietError>,
+    /// When it answered.
+    landed: Instant,
+    /// What it showed right after.
+    shown: Result<String, QuietError>,
+}
+
 /// Switches Do Not Disturb, records who did, and puts Kaleo's own changes
 /// back.
 #[derive(Debug)]
@@ -523,6 +543,41 @@ impl<Q: QuietHours> QuietGuard<Q> {
             });
         }
         self.hours.set_profile(profile)
+    }
+
+    /// Sends `profile` and looks at what Windows shows then, and again while
+    /// that is garbage, up to [`SENDS`] times: the garbage is what Windows
+    /// made of this very switch.
+    fn send(&self, profile: &str) -> Sent {
+        let mut times = 1;
+        loop {
+            let put = self.put(profile);
+            let landed = Instant::now();
+            let shown = self.profile();
+            if times == SENDS || !matches!(shown, Err(QuietError::Unreadable { .. })) {
+                return Sent { put, landed, shown };
+            }
+            times += 1;
+            self.hours.note(&format!(
+                "after the switch Windows has a name that can't be read; sent again (try {times})"
+            ));
+        }
+    }
+
+    /// The profile now while `journal` may owe one, and whether Windows said
+    /// it. While Windows says garbage and saved garbage, that is what is left
+    /// of Kaleo's own last switch or put-back (a switch by hand is journaled
+    /// as the user's, or saved with its name), so what Kaleo set stands in.
+    fn profile_or_set(&self, journal: Option<&QuietJournal>) -> Result<(String, bool), QuietError> {
+        match (self.profile(), journal) {
+            (Err(QuietError::Unreadable { .. }), Some(journal)) if journal.last == Origin::Auto => {
+                self.hours.note(
+                    "Windows has no name that can be read; Kaleo's own last switch stands in",
+                );
+                Ok((journal.set.clone(), false))
+            }
+            (said, _) => said.map(|now| (now, true)),
+        }
     }
 
     /// Whether Do Not Disturb is on now.
@@ -564,9 +619,14 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// leaves it (KD-108). Asked by Kaleo, nothing changes: what the user
     /// set stays the user's.
     pub fn set(&self, on: bool, origin: Origin) -> Result<(), QuietError> {
-        let current = self.profile()?;
+        let owing = match self.journal.read_patiently() {
+            QuietRead::Valid(journal) => Some(journal),
+            QuietRead::Unreadable => return Err(QuietError::JournalUnreadable),
+            QuietRead::Missing | QuietRead::Corrupt => None,
+        };
+        let (current, said) = self.profile_or_set(owing.as_ref())?;
         let journal = self.notice(&current)?;
-        if is_quiet(&current) == on {
+        if said && is_quiet(&current) == on {
             if origin == Origin::Manual
                 && journal
                     .as_ref()
@@ -589,11 +649,9 @@ impl<Q: QuietHours> QuietGuard<Q> {
         .to_owned();
         let next = QuietJournal::after_change(journal.as_ref(), &current, origin, &target);
         self.journal.write(&next).map_err(QuietError::Journal)?;
-        let put = self.put(&target);
-        let landed = Instant::now();
         // What Windows shows decides, not the answer to the switch: its
         // server restarts after one, and the answer can get lost with it.
-        let shown = self.profile();
+        let Sent { put, landed, shown } = self.send(&target);
         let kept = shown.as_ref().is_ok_and(|now| *now == current);
         let failure = match (shown, put) {
             (Ok(now), _) if now == target => return Ok(()),
@@ -624,7 +682,8 @@ impl<Q: QuietHours> QuietGuard<Q> {
     /// read (KD-091) is tried for up to [`READ_WITHIN`]; still held, Windows
     /// is left alone, the journal stays, and the watchdog, the next start
     /// or the sign-in safety net finishes. Only a journal that was read and
-    /// is broken counts as damaged.
+    /// is broken counts as damaged. While Windows has only garbage for a
+    /// name, what is owed is sent all the same, and again (KD-380).
     pub fn restore(&self) -> Result<QuietRestore, QuietError> {
         let outcome = match self.journal.read_patiently() {
             QuietRead::Missing => return Ok(QuietRestore::Nothing),
@@ -634,12 +693,13 @@ impl<Q: QuietHours> QuietGuard<Q> {
                 on: is_quiet(&journal.set),
             },
             QuietRead::Valid(journal) => {
-                let now = self.profile()?;
+                let (now, said) = self.profile_or_set(Some(&journal))?;
                 match journal.owed(&now) {
                     Some(back) => {
-                        if back != now {
-                            self.put(back)?;
-                            let after = self.profile()?;
+                        if back != now || !said {
+                            let Sent { put, shown, .. } = self.send(back);
+                            put?;
+                            let after = shown?;
                             if after != back {
                                 return Err(QuietError::DidNotHold {
                                     wanted: back.to_owned(),
@@ -1238,7 +1298,8 @@ mod tests {
         let (_dir, journal) = store()?;
         let hours = FakeHours::new(UNRESTRICTED);
         let guard = QuietGuard::new(&hours, journal.clone());
-        guard.set(true, Auto)?;
+        // By hand: garbage after Kaleo's own switch is Kaleo's to mend (below).
+        guard.set(true, Manual)?;
         let before = journal.read();
         // Windows answers a read with stray characters.
         hours.user_sets("\u{3f2d}\u{36db}\u{29e2}\u{2ab6}");
@@ -1246,10 +1307,11 @@ mod tests {
             guard.profile(),
             Err(QuietError::Unreadable { units }) if units == [0x3f2d, 0x36db, 0x29e2, 0x2ab6]
         ));
-        assert!(guard.set(false, Manual).is_err());
-        assert_eq!(journal.read(), before);
         let sets = hours.sets.get();
-        assert!(guard.restore().is_err());
+        assert!(guard.set(false, Manual).is_err());
+        assert!(guard.set(false, Auto).is_err());
+        assert_eq!(journal.read(), before);
+        assert_eq!(guard.restore()?, QuietRestore::Kept { on: true });
         assert_eq!(hours.sets.get(), sets);
         // Windows reads right again: the switch and the exit work as before.
         hours.user_sets(PRIORITY_ONLY);
@@ -1443,6 +1505,138 @@ mod tests {
         }
         // With no exit waiting, Windows gets its time.
         assert_eq!(QuietCall::Read.garbled_wait(), GARBLED_WAIT);
+        Ok(())
+    }
+
+    /// Windows takes a name and has only garbage for it, saved too, until it
+    /// was sent `right_after` times (KD-380, CI job 160232837013).
+    struct Mangling {
+        real: FakeHours,
+        right_after: u32,
+        garbage: Cell<bool>,
+        told: Cell<u32>,
+    }
+
+    impl Mangling {
+        fn new(profile: &str, right_after: u32) -> Self {
+            Self {
+                real: FakeHours::new(profile),
+                right_after,
+                garbage: Cell::new(false),
+                told: Cell::new(0),
+            }
+        }
+    }
+
+    impl QuietHours for Mangling {
+        fn profile(&self) -> Result<String, QuietError> {
+            if self.garbage.get() {
+                return Err(QuietError::Unreadable {
+                    units: vec![0xa92d, 0xa7fa, 0x8df6, 0xe442, 0x5],
+                });
+            }
+            self.real.profile()
+        }
+        fn set_profile(&self, profile: &str) -> Result<(), QuietError> {
+            self.real.set_profile(profile)?;
+            self.garbage.set(self.real.sets.get() < self.right_after);
+            Ok(())
+        }
+        fn note(&self, _line: &str) {
+            self.told.set(self.told.get() + 1);
+        }
+    }
+
+    #[test]
+    fn a_put_back_windows_makes_garbage_of_is_sent_again() -> TestResult {
+        for call in [
+            QuietCall::RestoreAfterEnd,
+            QuietCall::Restore,
+            QuietCall::Check,
+        ] {
+            let (_dir, journal) = store()?;
+            journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+            let hours = Mangling::new(PRIORITY_ONLY, 3);
+            let answer = QuietAnswer::of(&QuietGuard::new(&hours, journal.clone()), call);
+            assert_eq!(answer.restored, Some(QuietRestore::Restored { on: false }));
+            assert_eq!(hours.profile()?, UNRESTRICTED);
+            assert_eq!((hours.real.sets.get(), hours.told.get()), (3, 2));
+            assert_eq!(journal.read(), QuietRead::Missing);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn sent_three_times_in_vain_the_journal_stays_and_the_next_try_sends_it_again() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&auto(UNRESTRICTED, PRIORITY_ONLY))?;
+        let hours = Mangling::new(PRIORITY_ONLY, 5);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        assert!(matches!(
+            guard.restore(),
+            Err(QuietError::Unreadable { .. })
+        ));
+        assert_eq!(hours.real.sets.get(), SENDS);
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
+        // The next start finds only garbage, and still knows what is owed.
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: false });
+        assert_eq!(hours.profile()?, UNRESTRICTED);
+        assert_eq!(journal.read(), QuietRead::Missing);
+        Ok(())
+    }
+
+    #[test]
+    fn garbage_is_never_taken_for_the_put_back_even_when_kaleo_set_what_it_owes() -> TestResult {
+        let (_dir, journal) = store()?;
+        journal.write(&auto(UNRESTRICTED, UNRESTRICTED))?;
+        let hours = Mangling::new(PRIORITY_ONLY, 0);
+        hours.garbage.set(true);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: false });
+        assert_eq!(hours.profile()?, UNRESTRICTED);
+        Ok(())
+    }
+
+    #[test]
+    fn with_nothing_owed_garbage_is_left_alone() -> TestResult {
+        // No journal, and a switch by hand: nothing here is Kaleo's to send.
+        for by_hand in [None, Some(manual(PRIORITY_ONLY))] {
+            let (_dir, journal) = store()?;
+            journal.keep(by_hand.as_ref())?;
+            let hours = Mangling::new(PRIORITY_ONLY, 0);
+            hours.garbage.set(true);
+            let guard = QuietGuard::new(&hours, journal);
+            assert!(guard.set(true, Auto).is_err());
+            guard.restore()?;
+            assert_eq!(hours.real.sets.get(), 0);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_switch_windows_makes_garbage_of_is_sent_again() -> TestResult {
+        let (_dir, journal) = store()?;
+        let hours = Mangling::new(UNRESTRICTED, 2);
+        let guard = QuietGuard::new(&hours, journal.clone());
+        guard.set(true, Auto)?;
+        assert_eq!(hours.profile()?, PRIORITY_ONLY);
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, PRIORITY_ONLY))
+        );
+        // Garbage later on: Kaleo's own off goes out, and the exit still
+        // owes the user's own.
+        hours.garbage.set(true);
+        guard.set(false, Auto)?;
+        assert_eq!(hours.profile()?, UNRESTRICTED);
+        assert_eq!(
+            journal.read(),
+            QuietRead::Valid(auto(UNRESTRICTED, UNRESTRICTED))
+        );
+        assert_eq!(guard.restore()?, QuietRestore::Restored { on: false });
         Ok(())
     }
 
