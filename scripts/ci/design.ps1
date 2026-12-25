@@ -2976,8 +2976,9 @@ function Test-LiveScale {
         Wait-DockScale 100
         foreach ($percent in $Zoom, 100) {
             # A panel open while the scale changes closes, so it is never
-            # left cut to the old size (KD-220).
-            $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}, ')
+            # left cut to the old size (KD-220). The clock is the runner's
+            # own here, in 12 or 24 hours, so no comma after the minutes.
+            $c = Get-Centre (Wait-Button '^\d{1,2}:\d{2}\b')
             $since = Get-LogLength
             Send-Click $c.X $c.Y
             Wait-Until -TimeoutMs 5000 -What 'the clock panel' -Condition { ((Read-LogSince $since) -match 'panels: opened') -and (Test-PanelShown) } | Out-Null
