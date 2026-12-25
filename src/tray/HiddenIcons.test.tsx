@@ -105,6 +105,24 @@ describe("Hidden icons", () => {
     expect(hiddenCaption(4, { name: "Xbox", out: false })).toBe("Drop here to hide Xbox");
   });
 
+  it("marks a glyph that is faint on a list of its tone, for the list to back it (KD-192)", async () => {
+    const picture = "data:image/png;base64,AAAA";
+    const pale: MirroredIcon = { id: 21, name: "Pale", picture, hidden: true, behind: false, listFaint: "light" };
+    const inky: MirroredIcon = { id: 22, name: "Inky", picture, hidden: true, behind: false, listFaint: "dark" };
+    const many: MirroredIcon = { id: 23, name: "Many colours", picture, hidden: true, behind: false, well: "dark" };
+    await mounted([pale, inky, many]);
+    const grid = screen.getByRole("group", { name: "Hidden icons" });
+    const pictures = [...grid.querySelectorAll(".hidden-picture")];
+    expect(pictures.map((img) => img.getAttribute("data-faint"))).toEqual(["light", "dark", null]);
+    // The dock's own well is not the list's: the list is another ground.
+    expect(pictures.map((img) => img.getAttribute("data-well"))).toEqual([null, null, null]);
+    // Backed by the tone's own ink, only on a list of the tone it is faint on.
+    const css = readFileSync("src/tray/HiddenIcons.css", "utf8");
+    expect(css).toMatch(
+      /\[data-tone="light"\] \.hidden-picture:is\(\[data-faint="light"\], \[data-faint="both"\]\),\s*\[data-tone="dark"\] \.hidden-picture:is\(\[data-faint="dark"\], \[data-faint="both"\]\) \{[^}]*padding: 2px;[^}]*background: var\(--kd-ink-primary\);/,
+    );
+  });
+
   it("is Figma's 216 px panel with three 40 px wells a row, 8 px apart", () => {
     const css = readFileSync("src/tray/HiddenIcons.css", "utf8");
     expect(css).toMatch(/\.cc-hidden \{\s+width: 216px;/);

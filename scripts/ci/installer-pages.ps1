@@ -440,13 +440,18 @@ function Test-UninstallerPages {
 function Show-InstallTime {
     try {
         $offset = Get-LogLength
+        $began = Get-Date
         $sw = [Diagnostics.Stopwatch]::StartNew()
         $setup = Start-Process -FilePath $Installer -ArgumentList '/S', '/R' -PassThru
         $null = $setup.Handle
         $setupMs = $null
         $dockMs = $null
         while ($null -eq $dockMs -and $sw.ElapsedMilliseconds -lt 180000) {
-            if ($null -eq $setupMs -and $setup.HasExited) { $setupMs = $sw.ElapsedMilliseconds }
+            if ($null -eq $setupMs -and $setup.HasExited) {
+                $setupMs = $sw.ElapsedMilliseconds
+                # The time is only said; an install that left no program fails.
+                try { $null = Confirm-Install $setup $Installer $began $setupMs } catch { $script:failures += "the timed install: $($_.Exception.Message)"; throw }
+            }
             if ((Read-LogSince $offset) -match 'dock_visible_ms=(\d+)') { $dockMs = $sw.ElapsedMilliseconds; $startMs = [int]$Matches[1] }
             Start-Sleep -Milliseconds 50
         }

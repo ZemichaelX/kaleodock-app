@@ -244,7 +244,7 @@ function Open-Window {
     return $process
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $settingsFile = Join-Path $script:DataDir 'settings.json'
 $run = $null

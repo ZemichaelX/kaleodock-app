@@ -69,6 +69,49 @@ pub fn recycle_ends(pids: &[u32]) {
     }
 }
 
+/// The recycle saw every process in `ended` exit and every page hear it:
+/// those endings are settled, so they are let go of here. Until then a
+/// page process that ends unseen is taken for one of the recycle's; after
+/// it, an ending counts (CI 51596017160: a page process killed 19 ms after
+/// a recycle, before anything held it, was judged the recycle's).
+pub fn recycle_settled(ended: &[u32]) {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+
+    let mut tracker = tracker();
+    let mut closing = Vec::new();
+    tracker.held.retain(|&(pid, raw)| {
+        let settled = ended.contains(&pid);
+        if settled {
+            closing.push(raw);
+        }
+        !settled
+    });
+    for raw in closing {
+        // SAFETY: the handle was ours (taken in `hold`) and has just left
+        // the list, so it is closed once, here.
+        let _ = unsafe { CloseHandle(HANDLE(raw as *mut _)) };
+    }
+    tracker.recycle_ended.retain(|pid| !ended.contains(pid));
+    for &pid in ended {
+        if tracker.gone.contains(&pid) {
+            continue;
+        }
+        if tracker.gone.len() == GONE_KEPT {
+            tracker.gone.remove(0);
+        }
+        tracker.gone.push(pid);
+    }
+}
+
+/// The page processes the recycle started: held at once, so one that ends
+/// in the next moment is seen with its exit code.
+pub fn hold_new(pids: &[u32]) {
+    let mut tracker = tracker();
+    for &pid in pids {
+        hold(&mut tracker, pid);
+    }
+}
+
 /// Listens on `window`'s web view for its processes ending; the first one
 /// also follows the environment's page processes. Logs and goes on without
 /// it if WebView2 refuses.

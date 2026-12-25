@@ -224,6 +224,12 @@ export const commands = {
 	windowsTrayNeeded: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("windows_tray_needed", undefined, options),
 	/**  The pointer came onto the "Windows taskbar" tile (`on`) or left it. */
 	windowsTrayPointer: (on: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_pointer", { on }, options),
+	/**
+	 *  Enter (`keyboard`) or a tap or click on the "Windows taskbar" tile: the
+	 *  taskbar comes up for three seconds, or for as long as the pointer or
+	 *  the keyboard is there after that.
+	 */
+	windowsTrayOpen: (keyboard: boolean, options?: InvokeOptions) => __TAURI_INVOKE<void>("windows_tray_open", { keyboard }, options),
 	/**  The layouts now, for a page that loads. */
 	languageView: (options?: InvokeOptions) => __TAURI_INVOKE<LanguageView_Serialize>("language_view", undefined, options),
 	/**
@@ -901,7 +907,7 @@ export const commands = {
 	/**  Apps and pages of Windows Settings. */
 	findQuick: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_quick", { query }, options),
 	/**  The user's own files, by their name. */
-	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundView_Serialize[]>("find_files", { query }, options),
+	findFiles: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<FoundFilesView_Serialize>("find_files", { query }, options),
 	/**  Opens what a search found. */
 	openFound: (id: string, kind: FoundKind, options?: InvokeOptions) => __TAURI_INVOKE<void>("open_found", { id, kind }, options),
 	/**  Opens the browser with the words. */
@@ -977,6 +983,12 @@ export const commands = {
 	 *  switch in Settings, on unless they turned it off.
 	 */
 	islandNextEvent: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("island_next_event", undefined, options),
+	/**
+	 *  When Do Not Disturb ends by itself, for the Island's "Until 21:49"
+	 *  (KD-262). The page asks when Do Not Disturb goes on and hears
+	 *  [`IslandQuietUntil`] when the end changes.
+	 */
+	islandQuietUntil: (options?: InvokeOptions) => __TAURI_INVOKE<number | null>("island_quiet_until", undefined, options),
 	/**
 	 *  The Island's page takes the timer a Scene asked for, if one waits:
 	 *  once. It asks when it is told ([`IslandStartTimer`]) and when it
@@ -1119,6 +1131,7 @@ export const events = {
 	islandLook: makeEvent<IslandLook, IslandLook>("island-look"),
 	islandNextEventChanged: makeEvent<IslandNextEventChanged, IslandNextEventChanged>("island-next-event-changed"),
 	islandPanelClosed: makeEvent<IslandPanelClosed, IslandPanelClosed>("island-panel-closed"),
+	islandQuietUntil: makeEvent<IslandQuietUntil_Serialize, IslandQuietUntil_Deserialize>("island-quiet-until"),
 	islandShown: makeEvent<IslandShown, IslandShown>("island-shown"),
 	islandStartTimer: makeEvent<IslandStartTimer_Serialize, IslandStartTimer_Deserialize>("island-start-timer"),
 	keepAwakeChanged: makeEvent<KeepAwakeChanged_Serialize, KeepAwakeChanged_Deserialize>("keep-awake-changed"),
@@ -2408,6 +2421,23 @@ export type FolderState = "reading" | "gone" | { pictures: {
 	online: number,
 } };
 
+/**  What a search found among the user's files. */
+export type FoundFilesView = FoundFilesView_Serialize | FoundFilesView_Deserialize;
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Deserialize = {
+	found: FoundView_Deserialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
+
+/**  What a search found among the user's files. */
+export type FoundFilesView_Serialize = {
+	found: FoundView_Serialize[],
+	/**  False when there are more files than Search reads. */
+	all: boolean,
+};
+
 export type FoundKind = "app" | "file" | "folder" | 
 /**  A page of Windows Settings. */
 "setting";
@@ -3087,6 +3117,13 @@ export type IconSlot = {
 	index: number,
 };
 
+/**
+ *  The neutral behind a tray icon that can't be seen on the dock: the
+ *  dark one (ink/800) behind a light glyph, the light one (paper/100)
+ *  behind a dark glyph.
+ */
+export type IconWell = "dark" | "light";
+
 /**  Where a mirrored icon can be dragged: the dock, or Hidden icons. */
 export type IconWindow = "dock" | "hidden";
 
@@ -3136,6 +3173,27 @@ export type IslandNextEventChanged = boolean;
  *  elsewhere): the page closes the panel.
  */
 export type IslandPanelClosed = null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil = IslandQuietUntil_Serialize | IslandQuietUntil_Deserialize;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Deserialize = number | null;
+
+/**
+ *  When Do Not Disturb ends by itself, ms since 1970, where Kaleo knows:
+ *  set until a time, a meeting's end, the end of quiet hours. `None` when
+ *  the user or Windows switched it, or it is off. Sent when it changes.
+ */
+export type IslandQuietUntil_Serialize = number | null;
 
 /**
  *  The Island's window was shown (`true`) or hidden, for a full-screen
@@ -3667,6 +3725,9 @@ export type LinkView_Serialize = {
 	used: number | null,
 };
 
+/**  The tone of list a tray icon is faint on. */
+export type ListFaint = "light" | "dark" | "both";
+
 /**  An app on this PC. */
 export type ListedAppView = {
 	id: string,
@@ -3809,7 +3870,7 @@ export type MenuItem_Deserialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint?: string | null,
 };
 
@@ -3818,7 +3879,7 @@ export type MenuItem_Serialize = {
 	id: number,
 	label: string,
 	icon: MenuIcon,
-	/**  A key hint at the row's end ("Alt + F4"). */
+	/**  A key hint at the row's end ("Alt+F4"). */
 	hint: string | null,
 };
 
@@ -3923,6 +3984,19 @@ export type MirroredIcon_Deserialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell | null,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint | null,
 };
 
 /**  Another app's icon from Windows' notification area, mirrored. */
@@ -3940,6 +4014,19 @@ export type MirroredIcon_Serialize = {
 	hidden: boolean,
 	/**  In the dock, which has no room for it now: Hidden icons shows it. */
 	behind: boolean,
+	/**
+	 *  The neutral the dock draws behind its picture, where the picture is
+	 *  a glyph in one ink that can't be seen on the dock's glass as it is
+	 *  now (under 3:1): a light icon made for Windows' dark taskbar on a
+	 *  light dock, say. Left out where the picture can be seen as it is.
+	 */
+	well?: IconWell,
+	/**
+	 *  On which tone of Hidden icons its picture can't be seen, where it
+	 *  is a glyph in one ink (KD-192): the list's tiles are almost the
+	 *  panel's tone. The list backs it with the tone's own ink there.
+	 */
+	listFaint?: ListFaint,
 };
 
 /**  Only to the windows that asked with `watch_mix`; null when OBS isn't open. */
@@ -5109,6 +5196,8 @@ export type SceneView_Deserialize = {
 	quiet: boolean,
 	/**  When it turns on by itself; `null` for never. */
 	when?: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
 };
 
 export type SceneView_Serialize = {
@@ -5117,6 +5206,8 @@ export type SceneView_Serialize = {
 	quiet: boolean,
 	/**  When it turns on by itself; `null` for never. */
 	when: SceneWhen | null,
+	/**  The widgets it starts with in this build, by name. */
+	starts: string[],
 };
 
 /**  When a Scene turns on by itself. */
@@ -5231,6 +5322,11 @@ export type SearchApp = {
 	packaged: boolean,
 	/**  Its program is known: "Open file location" shows it. */
 	located: boolean,
+	/**
+	 *  Pinned to the dock in the Scene that is on: its menu says "Unpin
+	 *  from dock", else "Pin to dock".
+	 */
+	pinned: boolean,
 };
 
 /**  A query that is a calculation (Figma "Quick action - calculation"). */
@@ -5256,7 +5352,11 @@ export type SearchChoice =
 /**  Bring this window forward. */
 { kind: "window"; id: string } | 
 /**  Copy a calculation's result. */
-{ kind: "copy"; text: string };
+{ kind: "copy"; text: string } | 
+/**  "Pin to dock" in the app's menu. Search stays open. */
+{ kind: "pin"; id: string } | 
+/**  "Unpin from dock" in the app's menu. Search stays open. */
+{ kind: "unpin"; id: string };
 
 /**  Icons `searchIcons` asked for, as they load. */
 export type SearchIconsAdded = AppIcon[];
@@ -5343,6 +5443,11 @@ export type SettingsTile = "airplaneMode" |
 /**  The wired connection, in place of Wi-Fi while it is in use. */
 "ethernet" | 
 /**
+ *  Everything the PC is online with: a connection that is neither Wi-Fi
+ *  nor wired.
+ */
+"network" | 
+/**
  *  Wi-Fi's networks, behind the tile's chevron: Windows' own network
  *  flyout.
  */
@@ -5388,7 +5493,11 @@ export type SettingsView = {
 	tone: ToneName,
 	/**  Windows' transparency effects are on. Off, every glass is solid. */
 	transparency: boolean,
+	/**  Energy saver is on, and every glass is solid until it goes off. */
+	energySaver: boolean,
 	version: string,
+	/**  The commit this build is of; empty in a release. */
+	commit: string,
 };
 
 /**
@@ -6497,7 +6606,12 @@ export type WifiView = { state: "wired"; link: WiredLink } | { state: "off" } | 
 /**  `name` is empty when Windows gave none. */
 { state: "connected"; name: string; 
 /**  The tray glyph's bars, 1 to 4. */
-bars: number };
+bars: number } | 
+/**
+ *  Online with neither: a phone network, or a connection of a kind of
+ *  its own.
+ */
+{ state: "online"; cellular: boolean };
 
 /**
  *  The previews of one app's windows. `seq` changes with every layout; the

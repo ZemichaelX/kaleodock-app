@@ -9,8 +9,12 @@
 # (8aeb0f3) does in each:
 #    1. the site answers: the dock starts, the new token is kept. Passes
 #    2. offline, then online: starts by itself. Passes
-#    3. not_activated: the key goes and the window asks for it (KD-040).
-#       Fails: it activates again by itself
+#    3. not_activated by support: the key goes and the window asks for it
+#       (KD-040). Fails: it activates again by itself
+#   3b. not_activated alone, as after another Windows account of this PC
+#       uninstalled (KD-161): the dock runs on and the spot is taken back.
+#       The build before that fix fails: the key goes, the dock ends
+#   3c. the same with every spot taken: the window says so. Fails as 3b
 #    4. revoked: the key is off and stays here without its token, the window
 #       says so and not that it was refunded, and the dock comes back by
 #       itself once the site has turned the key on again. A new start doesn't
@@ -222,12 +226,12 @@ Invoke-Case '2. Offline: the dock stays off, the taskbar stays, and the dock sta
     Assert-NeverEnded
 }
 
-Invoke-Case '3. This PC was taken off the key: the key goes, and only typing it brings it back' {
+Invoke-Case '3. Support took this PC off the key: the key goes, and only typing it brings it back' {
     Write-State
-    # `reactivate`: an activation would work, so it must not be tried.
-    Start-Site 'reactivate'
+    # `support`: an activation would work, so it must not be tried.
+    Start-Site 'support'
     Start-Bench
-    Wait-Log 'taken off the key' 30 'the key forgotten'
+    Wait-Log 'support took this PC off the key' 30 'the key forgotten'
     Start-Sleep -Seconds 3
     if ((Get-Since) -match 'dock_visible_ms=') { throw 'the dock started with no key' }
     if ((Get-SiteLog) -match 'activate ') { throw "the key was activated again by itself: $(Get-SiteLog)" }
@@ -235,6 +239,41 @@ Invoke-Case '3. This PC was taken off the key: the key goes, and only typing it 
     Assert-WindowSays 'Enter your license key to use Kaleo Dock here again.'
     Assert-WindowSaysNot 'Buy a license'
     Assert-TaskbarSeen 'after the key went'
+}
+
+Invoke-Case '3b. Another Windows account released this PC: the dock runs on and takes a spot again by itself' {
+    # Licensed, and its daily check is due.
+    Write-State 'token=1728000', "checked=$(25 * 3600)"
+    Start-Site 'reactivate'
+    Start-Bench
+    Wait-Dock 30 'the dock started, licensed'
+    Wait-Log 'it has one again' 60 'the spot taken back'
+    Start-Sleep -Seconds 5
+    if ((Get-Since) -match 'the taskbar comes back') { throw 'the dock went off' }
+    if ((Get-SiteLog) -notmatch 'validate not_activated[\s\S]*activate token') { throw "not checked first, then activated: $(Get-SiteLog)" }
+    Assert-NeverEnded
+}
+
+Invoke-Case '3c. The same with every spot taken: the window says so, the key stays, and a free spot brings the dock back' {
+    Write-State 'token=1728000', "checked=$(25 * 3600)"
+    Start-Site 'full'
+    Start-Bench
+    # Its daily check is due, and here the refusal can come before the dock
+    # has drawn once: then the dock was never on screen, only licensed.
+    Wait-Log 'license: active on this PC' 30 'the start, licensed'
+    Wait-Log 'other PCs have every spot' 60 'the refusal'
+    Assert-WindowSays 'Your key is on 3 other PCs'
+    Assert-WindowSays 'Try again'
+    Assert-WindowSaysNot 'Buy a license'
+    Assert-TaskbarSeen 'with no spot left'
+    # The copy that ran says one thing for both ("the trial is over, or the
+    # key couldn't be checked") as it goes. The new copy says which: with the
+    # key still here it waits for the site, without it the trial is over.
+    Wait-Log "the saved key's token can't be used; the site checks the key" 30 'the key still here in the new copy'
+    if ((Get-Since) -match 'the trial is over with no key') { throw "the saved key was taken for the trial's end" }
+    $script:offset = Get-LogLength
+    Start-Site 'reactivate'
+    Wait-Dock 60 'the dock back once a spot was free'
 }
 
 Invoke-Case '4. Turned off: the dock stays off and the key stays here, then the dock comes back by itself' {
@@ -328,7 +367,7 @@ Invoke-Case '7. The site is down (503): one ask in 30 s, the key stays, then it 
 
 Invoke-Case '8. Reinstalled, and other PCs have every spot: the window says so, with the key field and Try again' {
     Write-State 'token=none', 'uninstalled=yes'
-    Start-Site 'device_limit'
+    Start-Site 'full'
     Start-Bench
     Wait-Log "didn't confirm the key" 30 'the refusal'
     Assert-Quiet
@@ -397,7 +436,7 @@ Invoke-Case '12. Reinstalled offline: a key to check, never the end of the trial
     Wait-Log "token can't be used" 40 'the saved key waiting for the site'
     Assert-NeverEnded
     Assert-WindowSays 'Connect once to check your license'
-    Start-Site 'token'
+    Start-Site 'reactivate'
     Wait-Dock 45 'the dock started once the site answered'
     if ((Get-SiteLog) -notmatch 'activate token') { throw 'the spot was not taken back' }
 }

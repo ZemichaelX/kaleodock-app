@@ -112,7 +112,7 @@ function Save-Screen([string]$Name) {
     $bitmap.Dispose()
 }
 
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $script:Dock = Find-InstalledDock
 $script:Watchdog = Join-Path (Split-Path $script:Dock) 'kaleo-watchdog.exe'
 $userProfile = [KaleoCi.Quiet]::Get()
@@ -191,7 +191,9 @@ Record 'Alt+1 puts the Desktop away, Alt+0 brings it back as it was' {
         create = 'Figma', 'Google Chrome', 'Spotify', 'Notion'
     }
     $since = Get-LogLength
-    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', 'cpu,clock,githubPulls,githubChecks'), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
+    # Without the GitHub App's ID the build can't sign in there, and Code comes without GitHub's two.
+    $code = if ($env:KALEO_GITHUB_CLIENT_ID) { 'cpu,clock,githubPulls,githubChecks' } else { 'cpu,clock' }
+    foreach ($scene in @(@(1, 'focus', 'focus,nextEvent'), @(4, 'chill', 'nowPlaying,weather'), @(6, 'code', $code), @(7, 'create', 'nowPlaying,focus,colourPicker'))) {
         Switch-Scene $scene[0] $scene[1]
         $kinds = @((Read-Settings).widgets.items | ForEach-Object kind) -join ','
         Assert ($kinds -eq $scene[2]) "$($scene[1]) should start with $($scene[2]), it has $kinds"

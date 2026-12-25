@@ -9,32 +9,30 @@ How Kaleo Dock updates itself, and what the owner sets up. Code:
 A build has updates only if both of these are set when it is built. Without
 them nothing goes online and the Settings window doesn't mention updates.
 
-| Repository variable (both are public) | What it is |
+| Variable of the environment `release` (both are public) | What it is |
 |---|---|
 | `KALEO_UPDATE_URL` | The https address of `latest.json` |
 | `KALEO_UPDATE_PUBLIC_KEY` | The public half of the update key |
 
-With both set, "Check for updates" is on until the user turns it off (the
+A release build has to have them: `release.yml` stops without. With both set,
+"Check for updates" is on until the user turns it off (the
 owner's ruling, docs/decisions.md). The address can't hold the updater's
 placeholders, such as `{{current_version}}`: a build with one has no updates.
 
 ## What the owner creates
 
-1. The update key, on his own PC, with a password he picks:
-
-   ```bash
-   pnpm tauri signer generate -w kaleo-update.key
-   ```
-
-   Keep `kaleo-update.key` and its password somewhere safe, twice. A lost key
-   means installed copies can never update themselves again.
-2. In the repository's `release` environment (docs/code-signing.md, step 5,
-   says how to protect it), the secrets
+1. The update key, made on his own PC, with a password. A lost key means
+   installed copies can never update themselves again.
+2. In the repository's `release` environment, the secrets
    `TAURI_SIGNING_PRIVATE_KEY` (the content of `kaleo-update.key`) and
-   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
-3. The repository variables above. `KALEO_UPDATE_PUBLIC_KEY` is the content of
-   `kaleo-update.key.pub`.
-4. A public https folder for `latest.json` and the installers.
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the two variables above. Not as the
+   repository's own: test builds would then look for updates too.
+   `KALEO_UPDATE_PUBLIC_KEY` is the content of `kaleo-update.key.pub`.
+3. A public https folder for `latest.json` and the installers: the releases of
+   ZemichaelX/kaleodock-releases, whose newest is always at
+   `https://github.com/ZemichaelX/kaleodock-releases/releases/latest/download/`.
+
+How he does each of them, click by click: docs/launch-day-app.md.
 
 CI never sees that key on pull requests. It makes a key of its own for each
 run, signs the installer with it, checks the result and throws the key away.
@@ -94,16 +92,22 @@ itself.
 
 ## Making a release
 
+The owner's steps, in order, are in docs/launch-day-app.md.
+
 Push a version tag, for example `v0.2.0`, once `src-tauri/tauri.conf.json` and
-`Cargo.toml` have that version. `.github/workflows/release.yml` builds the
-installer, signs what it has secrets for and checks the result the way the app
-does. Its artifact `kaleo-dock-release` has:
+`Cargo.toml` have that version. `.github/workflows/release.yml` first looks at
+everything a release needs (`scripts/release/check.mjs`) and stops in its first
+minutes with the name of each thing that is missing or doesn't fit. Then it
+builds the installer, signs what it has secrets for and checks the result the
+way the app does. Its artifact `kaleo-dock-release` has:
 
 - `KaleoDock-Setup.exe`, for the site's download link. The name is the same
   for every version.
-- `Kaleo Dock_<version>_x64-setup.exe`, the same file for updates, with its
-  `.sig` and `latest.json`. Only with the update key and address set.
+- `KaleoDock_<version>_x64-setup.exe`, the same file for updates, with its
+  `.sig` and `latest.json`. No space in the name: GitHub turns one into a dot
+  on upload, and `latest.json` would name a file that isn't there.
 - `SHA256SUMS.txt`.
 
-Upload the update's installer first and `latest.json` last. Before an update goes to
-everyone, install the previous version and update it that way once.
+They go up together: into one release that is still a draft, then published.
+`latest.json` must never be there without the installer it names. Before an update
+goes to everyone, install the previous version and update it that way once.

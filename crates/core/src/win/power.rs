@@ -6,6 +6,7 @@
 //! Battery widget.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use windows::Win32::Devices::DeviceAndDriverInstallation::{
     CM_GET_DEVICE_INTERFACE_LIST_PRESENT, CM_Get_Device_Interface_List_SizeW,
@@ -19,8 +20,8 @@ use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Power::{
     BATTERY_INFORMATION, BATTERY_QUERY_INFORMATION, BatteryInformation,
     DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, GUID_DEVICE_BATTERY, GetSystemPowerStatus, HPOWERNOTIFY,
-    IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, PowerSettingRegisterNotification,
-    PowerSettingUnregisterNotification, SYSTEM_POWER_STATUS,
+    IOCTL_BATTERY_QUERY_INFORMATION, IOCTL_BATTERY_QUERY_TAG, POWERBROADCAST_SETTING,
+    PowerSettingRegisterNotification, PowerSettingUnregisterNotification, SYSTEM_POWER_STATUS,
 };
 use windows::Win32::System::SystemServices::{
     GUID_ACDC_POWER_SOURCE, GUID_BATTERY_PERCENTAGE_REMAINING, GUID_POWER_SAVING_STATUS,
@@ -90,14 +91,33 @@ pub fn mode() -> Option<PowerMode> {
     PowerMode::from_overlay(overlay.to_u128())
 }
 
-/// Battery saver (energy saver on Windows 11 24H2) is on now.
+/// Windows 11 24H2's energy saver: off, standard or high savings
+/// (`ENERGY_SAVER_STATUS`). The SDK's winnt.h has it in place of
+/// `GUID_POWER_SAVING_STATUS`, which stays for older apps; the crate has
+/// no name for it yet.
+const GUID_ENERGY_SAVER_STATUS: GUID = GUID::from_u128(0x550e_8400_e29b_41d4_a716_4466_5544_0000);
+
+/// The last level Windows said. No call reads it: it only comes with the
+/// notification, the first one straight after registering.
+static SAVER_LEVEL: AtomicU32 = AtomicU32::new(UNHEARD);
+const UNHEARD: u32 = u32::MAX;
+
+/// Windows said its energy saver's level. The test build says it too, on a
+/// PC without a battery.
+pub fn saver_heard(level: u32) {
+    SAVER_LEVEL.store(level, Ordering::SeqCst);
+}
+
+/// Battery saver (energy saver on Windows 11 24H2) is on now, at any level.
+/// The level is known while a [`PowerWatch::battery_saver`] is there, which
+/// the surfaces have for as long as the app runs.
 pub fn battery_saver() -> bool {
     let mut status = SYSTEM_POWER_STATUS::default();
     // SAFETY: `status` is a valid SYSTEM_POWER_STATUS for the call to fill.
-    if unsafe { GetSystemPowerStatus(&raw mut status) }.is_err() {
-        return false;
-    }
-    status.SystemStatusFlag == 1
+    let flag =
+        unsafe { GetSystemPowerStatus(&raw mut status) }.map_or(0, |()| status.SystemStatusFlag);
+    let level = Some(SAVER_LEVEL.load(Ordering::SeqCst)).filter(|level| *level != UNHEARD);
+    crate::tray::saver_on(flag, level)
 }
 
 /// Calls `wake` whenever one of its power settings changes, until
@@ -123,9 +143,14 @@ impl PowerWatch {
         )
     }
 
-    /// Battery saver: the Control Center's tile.
+    /// Battery saver or energy saver: the surfaces, and the Control Center's
+    /// tile.
     pub fn battery_saver(wake: Wake) -> Self {
-        Self::watch(&[GUID_POWER_SAVING_STATUS], wake, "battery saver")
+        Self::watch(
+            &[GUID_ENERGY_SAVER_STATUS, GUID_POWER_SAVING_STATUS],
+            wake,
+            "battery saver",
+        )
     }
 
     /// The built-in screen's brightness, however it changed (keys,
@@ -180,8 +205,18 @@ impl Drop for PowerWatch {
 unsafe extern "system" fn changed(
     context: *const c_void,
     _kind: u32,
-    _setting: *const c_void,
+    setting: *const c_void,
 ) -> u32 {
+    // SAFETY: for a power setting Windows passes a POWERBROADCAST_SETTING,
+    // alive for the call.
+    let said = unsafe { setting.cast::<POWERBROADCAST_SETTING>().as_ref() };
+    let level = said
+        .filter(|said| said.PowerSetting == GUID_ENERGY_SAVER_STATUS && said.DataLength >= 4)
+        // SAFETY: `DataLength` bytes follow from `Data` on, at any alignment.
+        .map(|said| unsafe { (&raw const said.Data).cast::<u32>().read_unaligned() });
+    if let Some(level) = level {
+        saver_heard(level);
+    }
     // SAFETY: `context` is the boxed Wake set in `PowerWatch::new`, alive
     // until the registration is gone.
     let wake = unsafe { &*context.cast::<Wake>() };

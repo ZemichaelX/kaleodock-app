@@ -63,6 +63,26 @@ function undoOf({ key, name }: Command): { label: string; hint: string } {
   return { label: "Turn off", hint: "Enter turns it off." };
 }
 
+/**
+ * What Enter does for a command that is off, as one sentence (KD-252: it
+ * was "Enter does it." with the command's small text hung on, which read
+ * "Enter does it. The whole PC.").
+ */
+const DOES: Record<CommandKey, string> = {
+  bin: "Enter empties the bin.",
+  lock: "Enter locks the PC.",
+  dark: "Enter turns dark mode on, for Windows and apps.",
+  explorer: "Enter opens a File Explorer window.",
+  forget: "Enter empties the clipboard.",
+  mic: "Enter mutes the mic for every app.",
+  sleep: "Enter puts the PC to sleep.",
+  focus: "Enter starts 25 minutes without notifications.",
+  sound: "Enter mutes the whole PC.",
+  quiet: "Enter turns Do not disturb on.",
+  play: "Enter plays or pauses what plays now.",
+  downloads: "Enter opens the Downloads folder.",
+};
+
 /** Commands a query shows at most. */
 export const MAX_COMMANDS = 4;
 
@@ -263,6 +283,31 @@ export function actionsOf(item: Item): Action[] {
   return actions;
 }
 
+/**
+ * What the row's menu offers (a right-click, or the menu key): for an app,
+ * "Pin to dock" or "Unpin from dock", in the words of the app's menu in
+ * the dock. Nothing else has a menu.
+ */
+export function menuOf(item: Item | undefined): Action | null {
+  if (item?.kind !== "app") return null;
+  const { id, pinned } = item.app;
+  return pinned
+    ? {
+        id: "unpin",
+        label: "Unpin from dock",
+        icon: "pin-off",
+        choice: { kind: "unpin", id },
+        primary: false,
+      }
+    : {
+        id: "pin",
+        label: "Pin to dock",
+        icon: "pin",
+        choice: { kind: "pin", id },
+        primary: false,
+      };
+}
+
 /** The line under the results: what the keys do for this row. */
 export function hintOf(item: Item | undefined): string {
   if (!item) return "Up and Down move. Enter opens.";
@@ -271,9 +316,7 @@ export function hintOf(item: Item | undefined): string {
   if (item.kind === "command") {
     const { command, state } = item.found;
     if (state.asks) return "This can’t be undone. Enter empties the bin.";
-    return state.on
-      ? undoOf(command).hint
-      : `Enter does it. ${command.words}.`;
+    return state.on ? undoOf(command).hint : DOES[command.key];
   }
   if (item.app.windows.length > 0)
     return "Enter switches to the last window you used.";

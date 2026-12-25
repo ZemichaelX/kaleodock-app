@@ -203,7 +203,7 @@ try {
     Remove-Item $control -Recurse
 
     Write-Host "Installing $Installer"
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     $script:dock = Find-InstalledDock
     # A first start leaves the settings to add the widget to.
     $first = Start-Dock $script:dock

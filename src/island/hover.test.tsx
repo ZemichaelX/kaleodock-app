@@ -511,6 +511,32 @@ describe("Island hover level", () => {
     expect(buttons.quietOff).toHaveBeenCalledTimes(1);
   });
 
+  it("Do Not Disturb says when it ends, where it has an end (KD-262)", async () => {
+    vi.setSystemTime(NOW);
+    const island: IslandCore = {
+      ...core(tray(true)).island,
+      quietUntil: {
+        read: vi.fn(() => Promise.resolve(NOW + 49 * 60_000)),
+        listen: vi.fn(() => Promise.resolve(() => undefined)),
+      },
+    };
+    await hovered(island);
+    // The end is asked for once the tray has said that it is on.
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(level()).toBe("hover");
+    expect(live().getByText("Until 09:49")).toBeTruthy();
+    expect(live().queryByText("Until you turn it off")).toBeNull();
+  });
+
+  it("Do Not Disturb the user switched names no time", async () => {
+    const { island } = core(tray(true));
+    await hovered(island);
+    expect(live().getByText("Until you turn it off")).toBeTruthy();
+  });
+
   it("without the controls it only shows: nothing tells it of a pointer", async () => {
     const { island } = core(tray(true), false);
     await hovered(island);
@@ -614,6 +640,8 @@ describe("Island hover words", () => {
   it("says when the battery is full and how long that is", () => {
     const charge = { percent: 82, minutesToFull: 48, at: Date.parse("2026-12-22T22:22:00") };
     expect(chargeDetail(charge, tray())).toBe("Full at 23:10, in 48 min");
+    // KD-255: from an hour it is written as the Battery widget writes it.
+    expect(chargeDetail({ ...charge, minutesToFull: 74 }, tray())).toMatch(/, in 1h 14m$/);
     expect(chargeDetail({ ...charge, minutesToFull: null }, tray())).toBe("Charging");
   });
 });

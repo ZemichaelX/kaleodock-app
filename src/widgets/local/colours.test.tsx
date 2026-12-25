@@ -245,12 +245,20 @@ describe("Contrast checker", () => {
     expect(screen.getByRole("button", { name: /^Paper on Grey/ })).toBeTruthy();
   });
 
+  it.each([["S", "#101214"], ["M", "#101214 Black"]] as const)("names a colour in its field where the name fits, at %s (KD-258)", async (size, line) => {
+    dropper("#101214");
+    render(<ContrastWidget id={1} size={size} core={core()} />);
+    await press("Contrast. Change the colours");
+    await press("Pick the text colour from the screen");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Text colour" }).value).toBe(line);
+  });
+
   it("picks a side from the screen", async () => {
     dropper("#101214");
     render(<ContrastWidget id={1} size="S" core={core()} />);
     await press("Contrast. Change the colours");
     await press("Pick the background from the screen");
-    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Background" }).value).toBe("#101214 Black");
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Background" }).value).toBe("#101214");
   });
 });
 

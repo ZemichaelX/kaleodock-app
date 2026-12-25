@@ -24,6 +24,7 @@
     "allow-island-live",
     "allow-island-look-drawn",
     "allow-island-next-event",
+    "allow-island-quiet-until",
     "allow-island-take-timer",
     "allow-island-open-link",
     "allow-island-panel",
