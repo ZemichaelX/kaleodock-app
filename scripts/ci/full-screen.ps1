@@ -222,28 +222,25 @@ function Send-Cue([string]$Name) {
 }
 
 # A dock tile: its centre, and the point at the screen's edge under it.
+# A dock that has just changed edges, or comes in from hiding, slides: its
+# tile is then named at a place it doesn't stay at, even off the screen, and
+# everything looked at there afterwards is wrong (KD-310). So the box counts
+# once all of it is on the screen and two looks 150 ms apart agree.
 function Get-TilePoints([string]$Edge) {
     $any = New-Object Windows.Automation.PropertyCondition($Uia::IsControlElementProperty, $true)
     $w = [KaleoCi.Native]::GetSystemMetrics(0); $h = [KaleoCi.Native]::GetSystemMetrics(1)
-    # The dock's window can be at rest while its page still slides in
-    # after a change of edge: a box read then is off the screen or in
-    # the wrong place, and every look of the case would ask Windows about
-    # that point. So the tile counts once it is on the screen and in the
-    # same place for two looks 150 ms apart.
-    $script:tile = $null; $script:tileWas = ''
-    Wait-Until -TimeoutMs 10000 -What 'a dock tile at rest on the screen' -Condition {
-        $script:tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
+    $script:tileBox = $null
+    Wait-Until -TimeoutMs 10000 -What 'a dock tile that stands still on the screen' -Condition {
+        $tile = @($Uia::FromHandle((Get-DockHwnd)).FindAll($Tree::Descendants, $any)) |
             Where-Object { $_.Current.Name -match '^File Explorer' } | Select-Object -First 1
-        if ($null -eq $script:tile) { return $false }
-        $b = $script:tile.Current.BoundingRectangle
-        $now = "$b"
-        $still = $now -eq $script:tileWas
-        $script:tileWas = $now
-        $on = $b.Width -gt 0 -and $b.X -ge 0 -and $b.Y -ge 0 -and ($b.X + $b.Width) -le $w -and ($b.Y + $b.Height) -le $h
-        if (-not ($still -and $on)) { Start-Sleep -Milliseconds 150 }
-        $still -and $on
+        if ($null -eq $tile) { return $false }
+        $first = $tile.Current.BoundingRectangle
+        Start-Sleep -Milliseconds 150
+        $script:tileBox = $tile.Current.BoundingRectangle
+        "$first" -eq "$($script:tileBox)" -and -not $first.IsEmpty -and
+            $first.Left -ge 0 -and $first.Top -ge 0 -and $first.Right -le $w -and $first.Bottom -le $h
     } | Out-Null
-    $r = $script:tile.Current.BoundingRectangle
+    $r = $script:tileBox
     $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
     $atEdge = switch ($Edge) {
         'bottom' { @{ X = $x; Y = $h - 1 } }

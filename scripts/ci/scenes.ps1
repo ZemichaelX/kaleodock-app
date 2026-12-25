@@ -89,9 +89,9 @@ function Switch-Scene([int]$Number, $Expected) {
     } | Out-Null
 }
 
-function Wait-Profile([string]$Wanted, [string]$What) {
+function Wait-Profile([string]$Wanted, [string]$What, [int]$TimeoutMs = $QuietWaitMs) {
     try {
-        Wait-Until -TimeoutMs $QuietWaitMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
+        Wait-Until -TimeoutMs $TimeoutMs -What $What -Condition { ([KaleoCi.Quiet]::Get() -eq $Off) -eq ($Wanted -eq $Off) } | Out-Null
     } catch {
         Write-Host "  not in time: $What"
         Show-Quiet
@@ -417,7 +417,11 @@ Record 'End task in the middle of fast switches: everything is as it was at the 
         Start-Sleep -Milliseconds $endAfterMs
         Stop-Process -Id $run.Process.Id -Force
         Wait-Until -TimeoutMs 15000 -What 'the taskbar' -Condition { Test-TaskbarVisible } | Out-Null
-        Wait-Profile $Off "put back, ended $endAfterMs ms after a key"
+        # Two answers of Windows, one after the other: a call that was under
+        # way as the dock ended is let finish, then the put-back asks. On
+        # GitHub's machine each can take 121 s, so one wait of 150 s was too
+        # short for both (KD-312).
+        Wait-Profile $Off "put back, ended $endAfterMs ms after a key" (2 * $QuietWaitMs)
         Assert ($null -ne (Read-Settings)) 'settings.json should be whole'
         Write-Host "  ended with $(if ($null -eq (Read-Settings).scenes.on) { 'the Desktop' } else { (Read-Settings).scenes.on }) on"
         Assert-Marks 'after End task'
