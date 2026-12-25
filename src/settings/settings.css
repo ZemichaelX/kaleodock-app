@@ -15,10 +15,16 @@ body:has(.kd-set) {
   --kd-surface-cover: var(--kd-glass-guard);
 }
 
-/* It can be moved over anything, and Dark guard's own 55% leaves its captions
-   at 3.4:1 over a bright window. */
+/* It can be moved over anything, so its cover can't be picked from what is
+   behind it: enough that its texts have 4.5:1 and its marks in the accent
+   (a switch, a ring, the open page's bar) 3:1 over the darkest and the
+   brightest window. Guard's own 62% (Light) and 55% (Dark) leave a mark at 2.6:1. */
+.kd-set[data-tone="light"] {
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 85%);
+}
+
 .kd-set[data-tone="dark"] {
-  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 70%);
+  --kd-surface-cover: rgb(from var(--kd-glass-guard) r g b / 83%);
 }
 
 .kd-set {

@@ -110,14 +110,19 @@ fn a_popup_that_could_not_read_the_screen_is_guarded_in_the_windows_tone() {
 #[test]
 fn settings_read_over_anything() {
     let css = include_str!("../../../../../../src/settings/settings.css");
-    let (_, dark) = css
-        .split_once("rgb(from var(--kd-glass-guard) r g b / ")
-        .unwrap_or_default();
-    let dark: u8 = dark
-        .split_once('%')
-        .and_then(|(percent, _)| percent.parse().ok())
-        .unwrap_or_default();
-    for (tone, percent) in [(Tone::Light, least_guard(Tone::Light)), (Tone::Dark, dark)] {
+    // Its cover in a tone, as the page sets it.
+    let cover = |tone: &str| -> u8 {
+        let rule = format!(".kd-set[data-tone=\"{tone}\"]");
+        let (_, after) = css.split_once(&rule).unwrap_or_default();
+        let (_, percent) = after
+            .split_once("rgb(from var(--kd-glass-guard) r g b / ")
+            .unwrap_or_default();
+        percent
+            .split_once('%')
+            .and_then(|(percent, _)| percent.parse().ok())
+            .unwrap_or_default()
+    };
+    for (tone, percent) in [(Tone::Light, cover("light")), (Tone::Dark, cover("dark"))] {
         let under = fill_of(Fills::CLEAR, tone);
         for scene in SCENES {
             for value in 0..=255 {
@@ -129,17 +134,14 @@ fn settings_read_over_anything() {
                         Tone::Light => text.light,
                         Tone::Dark => text.dark,
                     };
-                    // Its texts. Its cover is fixed, not picked by the
-                    // rule, so its marks in the accent are not held up by
-                    // it: in Light over black one has 2.6:1, sent to the
-                    // orchestrator with KD-324 to rule on.
-                    if text.mark {
-                        continue;
-                    }
+                    // Its texts 4.5:1, its marks in the accent 3:1: by
+                    // more cover, not another blue (the orchestrator's
+                    // ruling on KD-324).
                     let least = contrast(pair, glass);
                     assert!(
-                        least >= TEXT_CONTRAST,
-                        "{tone:?} {percent}% on {value}: {least}"
+                        least >= text.needs(TEXT_CONTRAST),
+                        "{tone:?} {percent}% on {value}, mark {}: {least}",
+                        text.mark
                     );
                 }
             }
