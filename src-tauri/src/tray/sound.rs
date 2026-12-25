@@ -10,7 +10,7 @@ use kaleo_core::control::{OutputDevice, OutputSwitch, SettingsPage};
 use kaleo_core::notes;
 use kaleo_core::tray::{Sound, Wake};
 use kaleo_core::win::audio::{Audio, Microphone};
-use kaleo_core::win::service::ServiceWatch;
+use kaleo_core::win::service::{ServiceWatch, worth_waiting_for};
 use tracing::{debug, info};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 
@@ -74,7 +74,7 @@ fn run(work: &Work<Ask>, wakes: &Wakes, tell: &impl Fn(Answer, Now)) {
     // SAFETY: this thread's first COM call; it stays initialised for the
     // thread's life. The audio objects live and die on this thread.
     let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let _service = ServiceWatch::new("Audiosrv", wakes.service.clone())
+    let service = ServiceWatch::new("Audiosrv", wakes.service.clone())
         .inspect_err(|err| info!(%err, "sound: its service isn't watched"));
     let mut part = Part {
         wakes,
@@ -87,7 +87,8 @@ fn run(work: &Work<Ask>, wakes: &Wakes, tell: &impl Fn(Answer, Now)) {
             part.take(ask);
         }
         part.now.sound = part.audio.as_ref().and_then(Audio::sound);
-        tell(turn.answer(part.audio.is_some()), part.now.clone());
+        let settled = part.audio.is_some() || worth_waiting_for(&service);
+        tell(turn.answer(settled), part.now.clone());
     }
 }
 

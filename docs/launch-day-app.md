@@ -297,6 +297,46 @@ GitHub adds two of its own, both called "Source code".
 - The Latest label is at `wallpapers-v1`: click the pencil at Kaleo Dock 1.0.0, tick "Set as
   the latest release", and click Update release.
 
+### Send the installer to Microsoft
+
+Do this for every version, because the file is a new one each time. On this page software
+makers have Microsoft check their file, and correct it when Windows takes it for something
+harmful. The page asks for no money and names no time for the answer, so don't wait for it:
+go on with the list.
+
+1. Open https://www.microsoft.com/en-us/wdsi/filesubmission and sign in with your Microsoft
+   account. Without it you can't look up the answer later.
+2. Under "Submit file as a", choose **Software developer**, then Continue.
+3. Fill in the form:
+   - The file: `KaleoDock-Setup.exe`, the one you uploaded.
+   - The Microsoft product: Microsoft Defender Smartscreen.
+   - The company: your own name.
+   - Priority, if it asks: not High. That one is for attacks going on right now.
+   - Additional information, with the right version number in it:
+
+     ```
+     I am the developer of Kaleo Dock, a dock that replaces the Windows taskbar and puts it
+     back when it quits. This is the installer of version 1.0.0. It is not signed yet, so
+     Windows shows it as an unrecognized app. No program has reported malware in it that I
+     know of. Please check it, and correct any detection. Website: https://kaleodock.com
+     ```
+
+4. Where it asks what you believe the file is, answer what is true. If nothing fits, take
+   "Incorrectly detected as malware/malicious": the text above says what really happened.
+5. Send it.
+
+**You should see** the submission in your list on that page when you are signed in. Look again
+after a few days.
+
+**If not:**
+
+- The form asks for the name of a detection and Windows never gave you one: write `none`.
+- The answer says the file is harmful: tell the Lead chat, with the name it gives. If you
+  think the answer is wrong, Microsoft's developer contact form comes with it.
+- The blue window "Windows protected your PC" still shows: that's expected. Microsoft doesn't
+  promise that this step takes it away. It stays until Windows has seen the file on enough
+  PCs.
+
 ### Check the download and the update
 
 1. Open a private window (Ctrl+Shift+N) and paste
@@ -335,6 +375,7 @@ Then:
 | The build itself | GitHub | Not timed yet, count on 60 |
 | **Take the files**, then install `KaleoDock-Setup.exe` over your 1.0.0. Your pins, widgets and license are still there, and the bug is gone | You | 5 |
 | **Upload the five files**, into a new release `v1.0.1` | You | 4 |
+| **Send the installer to Microsoft**, the new file. It can wait until 1.0.1 is out and works | You | 3 |
 | On a PC that still has 1.0.0: Settings, About, Check now. It says "Version 1.0.1 is ready". Click Restart to update | You | 3 |
 
 That's about half an hour of work, plus the build. If the build takes an hour, 1.0.1 won't

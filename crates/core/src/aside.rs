@@ -4,10 +4,10 @@
 //!
 //! The owner sends asks and hears [`Answer`]s, each counted. One that stays
 //! out for twice [`LIMIT`] is given up on: that thread is left to itself,
-//! and a new one tries again after [`REST`]. A part that isn't there yet is
-//! tried again a few times ([`TRIES`]) and then waits for its service to
-//! say that it runs ([`Aside::service_came`]), so nothing polls for one
-//! that never comes.
+//! and a new one tries again after [`REST`]. A part that isn't there
+//! though its service runs is tried again a few times ([`TRIES`]). With
+//! the service stopped it waits for that to say that it runs
+//! ([`Aside::service_came`]), so nothing polls for one that never comes.
 
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -31,12 +31,12 @@ pub const TRIES: [Duration; 6] = [
 const MOST_STUCK: usize = 3;
 
 /// Which asks were answered, by which thread, and whether the part is
-/// there.
+/// there or, if not, trying again is of no use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Answer {
     run: u32,
     number: u64,
-    open: bool,
+    settled: bool,
 }
 
 /// The thread's end of it.
@@ -71,13 +71,14 @@ pub struct Turn {
 }
 
 impl Turn {
-    /// They are done; `open` says whether the part is there.
+    /// They are done. `settled`: the part is there, or its service is
+    /// stopped and says when it starts; else it is tried again.
     #[must_use]
-    pub const fn answer(self, open: bool) -> Answer {
+    pub const fn answer(self, settled: bool) -> Answer {
         Answer {
             run: self.run,
             number: self.number,
-            open,
+            settled,
         }
     }
 }
@@ -186,7 +187,7 @@ impl<A: Send + 'static> Aside<A> {
             return false;
         }
         self.waiting = (answer.number < self.number).then_some((now, false));
-        if answer.open {
+        if answer.settled {
             self.tries = 0;
             self.again_at = None;
         } else if self.again_at.is_none() {
