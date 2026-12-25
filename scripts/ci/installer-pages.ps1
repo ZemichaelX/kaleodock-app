@@ -33,6 +33,7 @@ public static class Pages {
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr dlg, int id);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+    [DllImport("user32.dll")] public static extern bool IsWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool IsWindowEnabled(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hwnd, [Out] int[] rect);
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr hwnd, [In, Out] int[] point);
@@ -289,11 +290,12 @@ $finish = 'Right-click the dock to add widgets, open Settings or quit.'
 $finishNew = "Every feature is free for 7 days from the first start.`r`n`r`nAlt+1 to Alt+7 change the Scene, Alt+0 goes back.`r`n`r`n$finish"
 $script:readNew = 0
 # A label's text fits: under its last line the label is empty. Text too long
-# for its label is cut off at the label's bottom edge.
-function Assert-TextFits([IntPtr]$Label, [string]$Where) {
+# for its label is cut off at the label's bottom edge. -Rows is how much is
+# looked at, at 100%: less than the text's last line may lawfully reach.
+function Assert-TextFits([IntPtr]$Label, [string]$Where, [int]$Rows = 10) {
     $r = Get-WindowRect $Label
     $w = $r.Right - $r.Left
-    $h = [Math]::Round(10 * [KaleoCi.Native]::GetDpiForWindow($Label) / 96)
+    $h = [Math]::Round($Rows * [KaleoCi.Native]::GetDpiForWindow($Label) / 96)
     $screen = Get-ScreenBitmap $r.Left ($r.Bottom - $h) $w $h
     try {
         $a = Get-Pixels $screen
@@ -390,7 +392,8 @@ function Test-InstallerPages([string]$Prefix, [switch]$AsAdmin) {
     Assert $true 'quit restores the taskbar'
 }
 
-function Test-UninstallerPages {
+# The uninstaller of the installed copy, at its first page.
+function Open-Uninstaller {
     $dock = Find-InstalledDock
     $dir = Split-Path $dock
     [void][KaleoCi.Pages]::StartWithoutAdmin((Join-Path $dir 'uninstall.exe'))
@@ -407,13 +410,40 @@ function Test-UninstallerPages {
         Get-Process | Where-Object MainWindowTitle | ForEach-Object { Write-Host "  $($_.ProcessName): '$($_.MainWindowTitle)'" }
         throw
     }
-    $hwnd = $script:un
     Start-Sleep -Milliseconds 500
+    return $script:un
+}
+
+# The whole text of the uninstaller's first page can be read. Its label holds
+# three lines and the text fills them, so the look is at the bottom 8 rows
+# only: nothing of a third line gets there, and a fourth would.
+function Assert-UninstallTextFits([IntPtr]$Hwnd, [string]$Where) {
+    $says = @(Get-Controls $Hwnd | Where-Object { $_.Text -match 'widgets, settings and license key stay' })
+    Assert ($says.Count -eq 1) "$Where`: the page says what stays"
+    if ($says.Count -eq 1) { Assert-TextFits $says[0].Hwnd $Where 8 }
+}
+
+# At each display scale: the uninstaller's first page, read and cancelled.
+# Its lines break elsewhere at another scale.
+function Test-UninstallText([string]$Prefix) {
+    Write-Host "$Prefix 4. The uninstaller's first page"
+    $dock = Find-InstalledDock
+    $hwnd = Open-Uninstaller
+    Assert-UninstallTextFits $hwnd "$Prefix uninstall confirm"
+    Save-Shot $hwnd "$Prefix-4-uninstall-confirm"
+    [KaleoCi.Pages]::Click([KaleoCi.Pages]::GetDlgItem($hwnd, 2)) # Cancel
+    Wait-Until -TimeoutMs 15000 -What 'the uninstaller closed' -Condition { -not [KaleoCi.Pages]::IsWindow($hwnd) } | Out-Null
+    Assert (Test-Path $dock) "$Prefix uninstall confirm: Cancel leaves Kaleo Dock installed"
+}
+
+function Test-UninstallerPages {
+    $dock = Find-InstalledDock
+    $hwnd = Open-Uninstaller
     Write-Host 'uninstall 1. Confirm'
     $controls = Get-Controls $hwnd
     $keep = $controls | Where-Object { ($_.Text -replace '&', '') -eq 'Also remove my settings' }
     Assert ($null -ne $keep -and $keep.Checked -eq 0) "'Also remove my settings' is there and unticked"
-    Assert (@($controls | Where-Object { $_.Text -match 'widgets, settings and license key stay' }).Count -eq 1) 'the page says what stays'
+    Assert-UninstallTextFits $hwnd 'uninstall confirm'
     Assert (@($controls | Where-Object { $_.Text -match 'app times and the last songs .* Tick the box below to remove them too' }).Count -eq 1) 'the page names the app times and the last songs, which stay too (KD-296)'
     Assert (@($controls | Where-Object { $_.Text -match 'accounts and the calendar link you connected go' }).Count -eq 1) 'the page says that the accounts and the calendar link go (KD-296)'
     Assert ((Get-MainButton $hwnd).Text -eq 'Uninstall') 'main button reads Uninstall'
@@ -521,6 +551,7 @@ try {
         # As someone new at every scale, for the Finish page's longer text.
         Remove-Item (Join-Path $script:DataDir 'license*.json') -Force -ErrorAction SilentlyContinue
         Test-InstallerPages "$scale"
+        Test-UninstallText "$scale"
     }
 } finally {
     Set-DisplayScale 100
