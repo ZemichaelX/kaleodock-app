@@ -1991,9 +1991,18 @@ function Test-Widgets {
                     $notepad = $null
                     try {
                         $scale = $percent / 100
+                        # This dock's own: the one before has given its exit
+                        # code, but Windows may still be taking its windows
+                        # away. Taken for this one's, it was gone a moment
+                        # later, and 17 of 30 looks at 125% waited for its
+                        # scale in vain (KD-319, run 51752052594).
+                        $mine = [uint32]$run.Process.Id
                         Wait-Until -TimeoutMs 15000 -What 'the widgets window' -Condition {
                             $script:widgetsHwnd = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock widgets')
-                            $script:widgetsHwnd -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($script:widgetsHwnd)
+                            if ($script:widgetsHwnd -eq [IntPtr]::Zero) { return $false }
+                            $owner = [uint32]0
+                            [void][KaleoCi.Design]::GetWindowThreadProcessId($script:widgetsHwnd, [ref]$owner)
+                            $owner -eq $mine -and [KaleoCi.Native]::IsWindowVisible($script:widgetsHwnd)
                         } | Out-Null
                         $hwnd = $script:widgetsHwnd
                         $dpi = [int]($percent * 96 / 100)
@@ -2015,12 +2024,12 @@ function Test-Widgets {
                             Save-Region $area.Left $area.Top ($area.Left + [int](1480 * $scale)) ($area.Top + [int](760 * $scale)) "$script:prefix-a-all"
                         } elseif ($set.Shot -eq 'f-keep-awake') {
                             # The first look may find nothing: see g-stopwatch.
-                            Wait-Until -TimeoutMs 10000 -What 'the 2 h button' -Condition {
-                                $script:two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2 h')))
+                            Wait-Until -TimeoutMs 10000 -What 'the 2h button' -Condition {
+                                $script:two = $root.FindFirst($Tree::Descendants, (New-Object Windows.Automation.PropertyCondition($Uia::NameProperty, '2h')))
                                 $null -ne $script:two
                             } | Out-Null
                             $two = $script:two
-                            Assert ($null -ne $two) "$script:prefix Keep awake M offers 2 h"
+                            Assert ($null -ne $two) "$script:prefix Keep awake M offers 2h"
                             $box = $two.Current.BoundingRectangle
                             Send-Click ([int]($box.X + $box.Width / 2)) ([int]($box.Y + $box.Height / 2))
                             Wait-Until -TimeoutMs 10000 -What 'Keep awake on' -Condition {
@@ -3621,18 +3630,22 @@ function Get-FixedSizes([string]$What) {
     [void](Open-ContextMenu $at.X $at.Y)
     $menu = Get-WindowRect (Get-MenuWindow)
     $sizes['dock menu'] = "$($menu.Right - $menu.Left) x $($menu.Bottom - $menu.Top)"
-    # Esc closes the menu, and the next click on the dock must open one:
-    # in run 51752052594 it was still open, so that click closed it ("a
-    # second click on what opened it") and the next step found no menu.
+    # Closed before anything else is clicked: a second right-click on a menu
+    # that is still open closes it, as it should, and no new one comes
+    # (KD-319). An Esc the menu didn't take is said, with the app's menu
+    # lines, and sent once more.
+    Start-Sleep -Milliseconds 300
     $esc = Get-LogLength
     Send-Keys ([byte[]](0x1B))
+    $closed = { $w = Get-MenuWindow; $w -eq [IntPtr]::Zero -or -not [KaleoCi.Native]::IsWindowVisible($w) }
     try {
-        Wait-Until -TimeoutMs 3000 -What 'the dock menu closed on Esc' -Condition { -not (Test-MenuShown) } | Out-Null
+        Wait-Until -TimeoutMs 2000 -What 'the dock menu closing on Esc' -Condition $closed | Out-Null
     } catch {
+        Assert $false "$script:prefix the dock menu closes on one Esc"
         (Read-LogSince $esc) -split "`n" | Where-Object { $_ -match 'menus:|keyboard' } | ForEach-Object { Write-Host "  app log: $_" }
-        throw
+        Send-Keys ([byte[]](0x1B))
+        Wait-Until -TimeoutMs 2000 -What 'the dock menu closing on a second Esc' -Condition $closed | Out-Null
     }
-    Start-Sleep -Milliseconds 400
     Write-Host "  $What`: $(($sizes.GetEnumerator() | ForEach-Object { "$($_.Key) $($_.Value)" }) -join '; ')"
     return $sizes
 }
