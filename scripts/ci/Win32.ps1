@@ -552,7 +552,9 @@ function Get-DockWindowOwner {
     [void][KaleoCi.Layers]::GetClassNameW($hwnd, $class, 128)
     [uint32]$owner = 0
     [void][KaleoCi.Layers]::GetWindowThreadProcessId($hwnd, [ref]$owner)
-    $process = Get-Process -Id $owner -ErrorAction SilentlyContinue
+    # No owner: the window went since it was found. Windows has a process by
+    # the id 0, "Idle", which no window belongs to.
+    $process = if ($owner -ne 0) { Get-Process -Id $owner -ErrorAction SilentlyContinue }
     $name = if ($process) { $process.ProcessName } else { $script:NoOwner }
     return "class $class, process $owner ($name)"
 }
