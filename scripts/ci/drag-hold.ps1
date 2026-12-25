@@ -472,6 +472,38 @@ try {
     # The rest of the check drags a program's own list again.
     $windows = Start-DragWindows
 
+    # A file let go over the dock stays a file: it must never take the
+    # page's place (a web view left to itself shows a dropped file where
+    # the page was). Let go on an app's icon, where a drop does nothing.
+    Write-Host '== A file dropped on the dock leaves the dock as it is'
+    $dropped = 'a file dropped on an icon'
+    $from = Get-LogLength
+    if (-not (Start-Drag)) {
+        Skip-Case $dropped "the drag did not begin: $((Get-Said) -join ', ')"
+        Send-Button $false
+    } else {
+        Move-To $icon.X $icon.Y
+        Start-Sleep -Milliseconds 200
+        Send-Button $false
+        if (-not (Wait-Said '^ended')) {
+            Skip-Case $dropped "the drag did not end when the button was let go: $((Get-Said) -join ', ')"
+        } else {
+            Note "the drag said: $((Get-Said | Where-Object { $_ -match '^ended' }) -join ', ')"
+            # Time for a page that was going anywhere to have gone.
+            Start-Sleep -Milliseconds 1500
+            Check (-not $run.Process.HasExited) 'the dock is still running after the drop'
+            Check ($null -ne (Wait-AppButton '^Notepad, 1 window' 3000)) "after the drop the dock still shows its apps: the file did not take the page's place"
+            $shown = 0
+            try {
+                $all = [Windows.Automation.AutomationElement]::FromHandle((Get-DockHwnd)).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
+                $shown = @($all | Where-Object { $_.Current.Name -match 'carried by drag-hold' }).Count
+            } catch { Note "the dock's content could not be read for the file's text: $($_.Exception.Message)" }
+            Check ($shown -eq 0) "the file's own text is nowhere in the dock"
+        }
+        Write-HoldLog $from
+        Save-Screen 'dropped'
+    }
+
     Write-Host '== A file rested on the icon of an app with two windows opens the previews, and a rest on one picks it'
     Set-NotepadWindows 2
     $button = Wait-AppButton '^Notepad, 2 windows'
