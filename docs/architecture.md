@@ -882,7 +882,8 @@ every grab from the moment the cover is gone must show the dock.
 
 The long recycle runs (`memory-soak` with the bench's
 `recycle-at-threshold=MB`, 330 minutes left alone at 1 MB and in use at
-5 MB) prove what recycling does to memory: the bench recycles whenever the
+5 MB, with the one page process the app ships with: `renderer-limit`) prove
+what recycling does to memory: the bench recycles whenever the
 page process has grown that much past where it settled, seen or not. The
 shipped 20 MB would be met never left alone and once at most in use in
 5.5 hours (the page process grew 3.4 MB and 24 MB). They fail unless there
