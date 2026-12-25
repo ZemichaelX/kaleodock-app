@@ -14,6 +14,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::kept::KeptFile;
+use crate::outside;
 
 /// The shelf holds at most this many: parking more lets the oldest go.
 pub const MAX: usize = 100;
@@ -404,7 +405,7 @@ pub fn view(shelf: &Shelf, find: impl Fn(&str) -> Option<Found>) -> ShelfView {
         .entries
         .iter()
         .map(|entry| {
-            let name = name_of(&entry.path).to_owned();
+            let name = outside::words(name_of(&entry.path).to_owned());
             let from = from_of(&entry.path);
             match find(&entry.path) {
                 gone @ (None | Some(Found::Away)) => Item {

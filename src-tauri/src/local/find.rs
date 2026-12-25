@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
+use kaleo_core::outside;
 use kaleo_core::search::{Named, best, fold, rank};
 
 /// The most names kept: some 10 MB of them.
@@ -166,10 +167,8 @@ impl Names {
                 let folder = self.folders.get(usize::try_from(entry.parent).ok()?)?;
                 Some(Hit {
                     id: folder.join(name).to_string_lossy().into_owned(),
-                    name: name.to_owned(),
-                    place: Path::new(folder)
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned()),
+                    name: outside::file(Path::new(name)),
+                    place: Some(outside::file(Path::new(folder))),
                     kind: if entry.folder {
                         Kind::Folder
                     } else {

@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use kaleo_core::outside;
 use kaleo_core::win::apps::{ClickInput, program_description, shell};
 use tauri::AppHandle;
 use tauri_specta::Event;
@@ -121,7 +122,9 @@ fn seen(known: &[Game]) -> Vec<Game> {
                     .file_stem()
                     .map(|name| name.to_string_lossy().into_owned())
             });
-        let Some(name) = name else { continue };
+        let Some(name) = name.map(outside::words) else {
+            continue;
+        };
         let played = number(HKEY_CURRENT_USER, &path, "LastAccessed").and_then(since_1970);
         let game = Game {
             id: format!("seen:{id}"),

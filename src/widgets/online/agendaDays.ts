@@ -145,6 +145,8 @@ export interface DayWords {
   range: (from: number, to: number) => string;
 }
 
+const WIDE = /[\p{Script=Ethiopic}\p{Script=Tamil}\p{Script=Malayalam}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Bengali}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+
 export function dayWords(locale: string): DayWords {
   const locales = localesOf(locale);
   const make = (options: Intl.DateTimeFormatOptions) => {
@@ -161,8 +163,8 @@ export function dayWords(locale: string): DayWords {
   const segments = new Intl.Segmenter(locales, { granularity: "grapheme" });
   const lettersOf = (name: string) => Array.from(segments.segment(name), (part) => part.segment);
   const week = [0, 1, 2, 3, 4, 5, 6].map((day) => short(day * 24 * 60 * 60_000));
-  // Arabic, Persian or Vietnamese have no name as short as "Tue".
-  const isLong = week.some((name) => lettersOf(name).length > 4);
+  // Arabic, Persian or Vietnamese have no name as short as "Tue", and Amharic or Malayalam letters are twice as wide.
+  const isLong = week.some((name) => lettersOf(name).length > 4 || (WIDE.test(name) && name.length > 2));
   const letter = (at: number) => {
     const [name, one] = [short(at), narrow(at)];
     // Windows has no letters for some languages, Urdu for one, and gives English ones.

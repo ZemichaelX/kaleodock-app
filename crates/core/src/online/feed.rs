@@ -5,6 +5,7 @@
 use quick_xml::Reader;
 use quick_xml::events::{BytesStart, Event};
 
+use crate::outside;
 use crate::weather::to_ms;
 
 /// The most stories kept of one feed.
@@ -290,7 +291,7 @@ pub fn plain(text: &str) -> String {
     bare.push_str(rest);
     let bare = entities(&bare);
     let words: Vec<&str> = bare.split_whitespace().collect();
-    let line = words.join(" ");
+    let line = outside::words(words.join(" "));
     match line.char_indices().nth(LONGEST_TITLE) {
         Some((at, _)) => format!("{}…", line[..at].trim_end()),
         None => line,
