@@ -93,6 +93,14 @@ describe("to-dos", () => {
     expect(container.textContent).toContain("+2 more");
   });
 
+  it("say the year of a day in another year from 61 days on (KD-309)", () => {
+    const january = new Date(2027, 0, 2, 9).getTime();
+    render(<TodosWidget size="L" calendar={calendar} takeKeyboard={none} todos={[todo(1, { due: "2028-01-01" }), todo(2, { due: "2027-11-20" })]} now={january} />);
+    fireEvent.click(screen.getByText("All"));
+    expect(screen.getByText("1 Jan 2028")).toBeTruthy();
+    expect(screen.getByText("20 Nov")).toBeTruthy();
+  });
+
   it("run in the direction they are written in", () => {
     const { container } = render(<TodosWidget size="S" calendar={calendar} takeKeyboard={none} todos={[todo(1, { text: "شراء الحليب" })]} now={NOW} />);
     expect(container.textContent).toContain("Next: شراء الحليب");
@@ -181,6 +189,11 @@ describe("sticky notes", () => {
       "Was due 1 Dec",
       null,
     ]);
+  });
+
+  it("say the year of a day in another year from 61 days on (KD-309)", () => {
+    const say = (due: string) => byWhen({ id: 1, text: "", due }, "en-GB", new Date(2027, 0, 2, 9).getTime());
+    expect([say("2028-01-01"), say("2027-11-20"), say("2026-12-03"), say("2026-11-02")]).toEqual(["Due 1 Jan 2028", "Due 20 Nov", "Was due 3 Dec", "Was due 2 Nov 2026"]);
   });
 
   it("are at most four", () => {

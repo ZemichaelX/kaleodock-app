@@ -24,7 +24,7 @@ function dueText(todo: Todo, locale: string, now: number): string {
   if (days < 0) return "Overdue";
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
-  return days < 7 ? weekday(locale, day, "short") : dayMonth(locale, day);
+  return days < 7 ? weekday(locale, day, "short") : dayMonth(locale, day, now);
 }
 
 function Editor({ was, takeKeyboard, onSave, onCancel, onRemove }: {

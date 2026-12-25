@@ -41,5 +41,5 @@ export function byWhen({ due }: Sticky, locale: string, now: number): string | n
   if (days === 0) return "Today";
   if (days === 1) return "Tomorrow";
   if (days > 1 && days < 7) return weekday(locale, day);
-  return `${days < 0 ? "Was due" : "Due"} ${dayMonth(locale, day)}`;
+  return `${days < 0 ? "Was due" : "Due"} ${dayMonth(locale, day, now)}`;
 }
