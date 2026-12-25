@@ -17,7 +17,13 @@ interface NetworkWidgetProps {
   now?: number;
 }
 
-export const linkIcon = (link: Link | undefined): GlyphName => (link && !link.wireless ? "router" : "wifi");
+/** The Control Center's words for the same network (src/control/text.ts). */
+const OVER: Readonly<Record<Link["over"], { name: string; icon: GlyphName }>> = {
+  wifi: { name: "Wi-Fi", icon: "wifi" },
+  cable: { name: "Ethernet", icon: "router" },
+  cellular: { name: "Cellular", icon: "globe" },
+  other: { name: "Internet", icon: "globe" },
+};
 
 /** The last minute: down in the accent, up in ink where there is room for both. */
 function Trace({ trace, height, both }: { trace: readonly Speed[]; height: number; both?: boolean }) {
@@ -28,16 +34,18 @@ function Trace({ trace, height, both }: { trace: readonly Speed[]; height: numbe
 /**
  * Network speed (Figma 106:2100): the traffic of the connection the
  * internet goes over, whatever on the PC causes it. L adds how fast the
- * router answers, Wi-Fi's signal and what was used today, which Windows
- * counts by itself.
+ * router answers, the signal or the cable's speed, and what was used today,
+ * which Windows counts by itself. A fact the connection doesn't have is
+ * left out: a phone network has no router of the user's.
  */
 export function NetworkWidget({ size, calendar, core, links: fixed, router: fixedRouter, now: fixedNow }: NetworkWidgetProps) {
   const large = size === "L";
   const today = midnight(useTick("minute", fixedNow));
   const links = useLinks(core, large ? today : null, fixed);
-  const router = useRouter(core, large, fixedRouter);
-  const { locale } = calendar;
   const link = links?.find(({ main }) => main) ?? links?.[0];
+  const routed = link?.over === "wifi" || link?.over === "cable";
+  const router = useRouter(core, large && routed, fixedRouter);
+  const { locale } = calendar;
 
   if (!link) {
     return (
@@ -68,7 +76,7 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
   if (size === "S") {
     return (
       <div className="kl" data-size="S">
-        <Head icon={linkIcon(link)} title="Network" />
+        <Head icon={OVER[link.over].icon} title="Network" />
         <span className="kl-stack kl-gap-8">
           <Hero figure={fast.figure} words={fast.unit} />
           <span className="kd-w-label">down</span>
@@ -84,7 +92,7 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
   if (size === "M") {
     return (
       <div className="kl" data-size="M">
-        <Head icon={linkIcon(link)} title={link.name || "Network"} />
+        <Head icon={OVER[link.over].icon} title={link.name || "Network"} />
         <span className="kl-speed-m">
           <span className="kl-stack">
             <span className="kl-speed" aria-label={`Down ${speedText(locale, down)}`} role="img">
@@ -105,13 +113,15 @@ export function NetworkWidget({ size, calendar, core, links: fixed, router: fixe
   }
 
   const facts = [
-    { word: "Router", figure: router },
-    link.wireless ? { word: "Signal", figure: signalWord(link.bars) } : { word: "Cable", figure: agreedText(locale, link.most) },
+    ...(routed ? [{ word: "Router", figure: router }] : []),
+    ...(link.over === "wifi" || link.over === "cellular" ? [{ word: "Signal", figure: signalWord(link.bars) }] : []),
+    // Ethernet that is only software (a VPN's adapter) is no cable.
+    ...(link.over === "cable" && link.most > 0 ? [{ word: "Cable", figure: agreedText(locale, link.most) }] : []),
     { word: "Used today", figure: usedText(locale, link.used) },
   ];
   return (
     <div className="kl" data-size="L">
-      <Head icon={link.wireless ? signalIcon(link.bars) : "router"} title={`${link.wireless ? "Wi-Fi" : "Ethernet"}${link.name === "" ? "" : `, ${link.name}`}`}>
+      <Head icon={link.over === "wifi" ? signalIcon(link.bars) : OVER[link.over].icon} title={`${OVER[link.over].name}${link.name === "" ? "" : `, ${link.name}`}`}>
         <Chip state={link.internet ? "ok" : "warn"}>{link.internet ? "Online" : "No internet"}</Chip>
       </Head>
       <span className="kl-body">

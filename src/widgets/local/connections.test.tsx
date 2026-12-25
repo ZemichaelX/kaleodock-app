@@ -19,7 +19,7 @@ const NOW = new Date(2026, 11, 6, 21, 27).getTime();
 const ON: Radios = { wifi: "on", bluetooth: "on" };
 
 const link = (more: Partial<Link> = {}): Link => ({
-  wireless: true,
+  over: "wifi",
   main: true,
   name: "Studio 5G",
   secured: true,
@@ -127,14 +127,42 @@ describe("Network speed", () => {
   });
 
   it("says a cable's speed in place of a signal", () => {
-    render(<NetworkWidget size="L" calendar={calendar} core={coreWith()} links={[link({ wireless: false, name: "", bars: null, internet: false, most: 1_000_000_000 })]} router={{ ms: null }} now={NOW} />);
+    render(<NetworkWidget size="L" calendar={calendar} core={coreWith()} links={[link({ over: "cable", name: "", bars: null, internet: false, most: 1_000_000_000 })]} router={{ ms: null }} now={NOW} />);
     for (const part of ["Ethernet", "No internet", "1 Gb/s"]) expect(text()).toContain(part);
     expect(text()).not.toContain("Ethernet,");
     expect(text()).not.toContain("Signal");
   });
 
+  it("names each network as the Control Center does (KD-352)", () => {
+    const show = (more: Partial<Link>) => {
+      cleanup();
+      render(<NetworkWidget size="L" calendar={calendar} core={coreWith()} links={[link({ name: "Orange", ...more })]} router={{ ms: 2 }} now={NOW} />);
+      return text();
+    };
+    const mobile = show({ over: "cellular", bars: 3, most: 150_000_000 });
+    for (const part of ["Cellular, Orange", "Signal", "Good", "Used today"]) expect(mobile).toContain(part);
+    for (const part of ["Ethernet", "Cable", "Router"]) expect(mobile).not.toContain(part);
+    // A VPN with no network known beneath it.
+    const vpn = show({ over: "other", bars: null, most: 0 });
+    for (const part of ["Internet, Orange", "Used today"]) expect(vpn).toContain(part);
+    for (const part of ["Ethernet", "Cable", "Router", "Signal"]) expect(vpn).not.toContain(part);
+    // One that comes as Ethernet, which the Control Center calls it too.
+    const software = show({ over: "cable", bars: null, most: 0 });
+    expect(software).toContain("Ethernet, Orange");
+    expect(software).not.toContain("Cable");
+    expect(show({ over: "cable", bars: null, most: 1_000_000_000 })).toContain("Cable1 Gb/s");
+  });
+
+  it("asks no router over a phone network", async () => {
+    const readRouter = vi.fn(() => Promise.resolve({ ms: 2 }));
+    render(<NetworkWidget size="L" calendar={calendar} core={coreWith({ readNetwork: () => Promise.resolve([link({ over: "cellular" })]), readRouter })} now={NOW} />);
+    await pass();
+    expect(text()).toContain("Cellular");
+    expect(readRouter).not.toHaveBeenCalled();
+  });
+
   it("follows the connection the internet goes over", () => {
-    render(<NetworkWidget size="M" calendar={calendar} core={coreWith()} links={[link({ main: false }), link({ wireless: false, name: "Office" })]} now={NOW} />);
+    render(<NetworkWidget size="M" calendar={calendar} core={coreWith()} links={[link({ main: false }), link({ over: "cable", name: "Office" })]} now={NOW} />);
     expect(text()).toContain("Office");
   });
 
