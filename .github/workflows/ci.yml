@@ -1785,8 +1785,12 @@ jobs:
   # Start the workflow by hand with without_webview2 = the id of a finished
   # run: the last step of the Installer pages job alone, in minutes.
   without-webview2:
-    name: A PC without WebView2, offline and online
+    name: WebView2 ways (${{ matrix.way }})
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.without_webview2 != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [limited-online, standard-online, standard-offline-first, elevated-online, standard-kaleo]
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -1805,12 +1809,7 @@ jobs:
         shell: pwsh
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
-          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages" -WithoutWebView2
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: without-webview2
-          path: ${{ runner.temp }}/installer-pages/
+          ./scripts/ci/webview2-ways.ps1 -Installer $installer -Way ${{ matrix.way }}
 
   # --- Windows 10's kind of shell, by hand only ---------------------------
   # Every job above runs on windows-2025, which has Windows 11's shell. The
