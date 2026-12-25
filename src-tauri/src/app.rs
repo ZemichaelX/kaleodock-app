@@ -631,13 +631,24 @@ fn answer_alarm(app: &tauri::AppHandle, widget: u32, snooze: bool) {
     crate::local::ring::answer(app, widget, snooze);
 }
 
+/// Windows' web view was taken off the PC, or never came: the installer
+/// gets it (`Section WebView2` in nsis/installer.nsi).
+const NO_WEBVIEW2: &str = "Kaleo Dock needs WebView2 from Microsoft, and this PC doesn\u{2019}t \
+    have it. Run the Kaleo Dock installer again while you\u{2019}re online: it gets it for you. \
+    Your Windows taskbar is back.";
+
 /// Kaleo could not start: without this the user who started it would see
 /// nothing happen. One plain Windows message box (no web view, since that
-/// is what failed) with OK, and the same in the log. The measurement
+/// is what failed) with OK, and the same in the log. It names WebView2 if
+/// that is what the PC doesn't have, and what to do. The measurement
 /// build, which runs with nobody there to press OK, only logs it.
 fn say_it_could_not_start() {
-    use taskbar_guard::COULD_NOT_START;
-    tracing::error!("{COULD_NOT_START}");
+    let why = if tauri::webview_version().is_err() {
+        NO_WEBVIEW2
+    } else {
+        taskbar_guard::COULD_NOT_START
+    };
+    tracing::error!("{why}");
     #[cfg(all(windows, not(feature = "bench")))]
     {
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -648,7 +659,7 @@ fn say_it_could_not_start() {
         unsafe {
             MessageBoxW(
                 None,
-                &HSTRING::from(COULD_NOT_START),
+                &HSTRING::from(why),
                 w!("Kaleo Dock"),
                 MB_OK | MB_ICONERROR | MB_SETFOREGROUND,
             );

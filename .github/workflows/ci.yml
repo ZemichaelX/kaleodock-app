@@ -432,6 +432,13 @@ jobs:
         run: |
           $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
           ./scripts/ci/two-accounts.ps1 -Installer $installer
+      # Last: it takes the runner's WebView2 away.
+      - name: A PC without WebView2, offline and online
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          $installer = (Get-ChildItem installer/*.exe | Select-Object -First 1).FullName
+          ./scripts/ci/installer-pages.ps1 -Installer $installer -OutDir "$env:RUNNER_TEMP/installer-pages" -WithoutWebView2
       - uses: actions/upload-artifact@v4
         if: always()
         with:
