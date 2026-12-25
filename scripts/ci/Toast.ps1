@@ -6,11 +6,19 @@ function Get-Toast {
     $toast = [KaleoCi.Native]::FindWindowW([NullString]::Value, 'Kaleo Dock toast')
     if ($toast -ne [IntPtr]::Zero -and [KaleoCi.Native]::IsWindowVisible($toast)) { $toast } else { [IntPtr]::Zero }
 }
+# A look that takes long is said, with what it saw: in run 51793807572 the
+# job's first one took about 10 s and came back after the toast had gone.
 function Get-ToastNames {
     $toast = Get-Toast
     if ($toast -eq [IntPtr]::Zero) { return @() }
+    $took = [Diagnostics.Stopwatch]::StartNew()
     $all = [Windows.Automation.AutomationElement]::FromHandle($toast).FindAll([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.Condition]::TrueCondition)
-    return @($all | Where-Object { $_.Current.Name })
+    $found = $took.ElapsedMilliseconds
+    $named = @($all | Where-Object { $_.Current.Name })
+    if ($took.ElapsedMilliseconds -gt 1000) {
+        Write-Host "  a look at the toast took $($took.ElapsedMilliseconds) ms ($found ms to find $($all.Count) parts): $(@($named | ForEach-Object { $_.Current.Name }) -join ' | '); on screen after it: $((Get-Toast) -ne [IntPtr]::Zero)"
+    }
+    return $named
 }
 function Send-ToastClick([string]$Name) {
     $script:button = $null
