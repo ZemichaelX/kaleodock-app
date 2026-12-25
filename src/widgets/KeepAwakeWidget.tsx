@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "../design/Icon";
+import { Switch } from "../design/Switch";
 import type { CalendarView, KeepAwakeSwitches, KeepAwakeView, WidgetSize } from "../ipc/bindings";
 import { shortTimeFormatter } from "../tray/clock";
 
@@ -107,23 +108,6 @@ export function useNow(untilMs: number | null, fixed: number | undefined): numbe
   return fixed ?? now;
 }
 
-function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange: (on: boolean) => void }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      className="kd-toggle"
-      aria-checked={on}
-      aria-label={label}
-      onClick={() => {
-        onChange(!on);
-      }}
-    >
-      <span className="kd-toggle-knob" />
-    </button>
-  );
-}
-
 function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCore }) {
   const on = view?.on ?? false;
   return (
@@ -132,7 +116,7 @@ function Heading({ view, core }: { view: KeepAwakeView | null; core: KeepAwakeCo
         <Icon name="coffee" size={16} />
         <span>Keep awake</span>
       </span>
-      <Toggle
+      <Switch
         on={on}
         label="Keep awake"
         onChange={(next) => {
@@ -237,7 +221,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
         </span>
         <span className="kd-awake-row">
           <span className="kd-w-label kd-awake-primary">{screen ? "Screen on" : "PC awake"}</span>
-          <Toggle
+          <Switch
             on={on}
             label={screen ? "Keep awake, screen on" : "Keep awake"}
             onChange={(next) => {
@@ -307,7 +291,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
         <span className="kd-awake-options">
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Keep the screen on</span>
-            <Toggle
+            <Switch
               on={switches.screenOn}
               label="Keep the screen on"
               onChange={(next) => {
@@ -317,7 +301,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
           </span>
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Only while plugged in</span>
-            <Toggle
+            <Switch
               on={switches.pluggedOnly}
               label="Only while plugged in"
               onChange={(next) => {
@@ -327,7 +311,7 @@ export function KeepAwakeWidget({ size, calendar, core, state, now: fixedNow }: 
           </span>
           <span className="kd-awake-option">
             <span className="kd-w-body kd-awake-primary">Stop when I lock the PC</span>
-            <Toggle
+            <Switch
               on={switches.stopOnLock}
               label="Stop when I lock the PC"
               onChange={(next) => {

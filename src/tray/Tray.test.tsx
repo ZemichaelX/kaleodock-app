@@ -240,6 +240,8 @@ describe("tile words", () => {
     expect(wifiLabel({ state: "wired", link: "internet" })).toBe("Ethernet, connected");
     expect(wifiLabel({ state: "wired", link: "local" })).toBe("Ethernet, no internet");
     expect(wifiLabel({ state: "wired", link: "none" })).toBe("Ethernet, not connected");
+    expect(wifiLabel({ state: "online", cellular: true })).toBe("Cellular, connected");
+    expect(wifiLabel({ state: "online", cellular: false })).toBe("Internet, connected");
   });
 
   it("shows the battery's and the sound's tooltips after a rest, and hides them", async () => {
@@ -285,6 +287,15 @@ describe("tile words", () => {
     expect(tile?.getAttribute("data-state")).toBe("wired");
     expect(tile?.querySelector("[data-icon=\"router\"]")).not.toBeNull();
     expect(tile?.textContent).toBe("No internet");
+  });
+});
+
+describe("The network tile online another way", () => {
+  it("says so with the globe", async () => {
+    const { container } = await mounted({ ...desk, wifi: { state: "online", cellular: true } });
+    const tile = container.querySelector(".tile-wifi");
+    expect(tile?.querySelector("[data-icon=\"globe\"]")).not.toBeNull();
+    expect(tile?.textContent).toBe("Connected");
   });
 });
 
@@ -411,7 +422,7 @@ describe("Tray.css", () => {
   });
 
   it("goes solid with transparency effects off", () => {
-    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background: var\(--kd-surface-cover\);/);
+    expect(css).toMatch(/\[data-surface="solid"\] \.tile \{\s+background-color: var\(--kd-surface-cover\);/);
   });
 });
 
@@ -565,7 +576,7 @@ describe("Other apps' icons", () => {
 describe("a tile lifted off the dock", () => {
   const css = readFileSync("src/tray/Tray.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const rules = [...css.matchAll(/^([^@{}]+)\{([^}]*)\}/gm)].flatMap(([, selectors = "", body = ""]) => {
-    const fill = /^ {2}background: (.+);$/m.exec(body)?.[1];
+    const fill = /^ {2}background(?:-color)?: (.+);$/m.exec(body)?.[1];
     return fill === undefined ? [] : selectors.split(/,\s*(?![^(]*\))/).map((selector) => ({ selector: selector.trim(), fill }));
   });
   /** Classes, attributes and pseudo-classes: the sheet has no ids, and `:is` counts what is in it once. */
@@ -766,28 +777,58 @@ describe("the bell (Figma 463:27308)", () => {
   });
 });
 
+describe("an icon that can't be seen on the dock's glass", () => {
+  const picture = "data:image/png;base64,iVBORw0KGgo=";
+  const icon = (id: number, well?: "dark" | "light"): MirroredIcon => ({
+    id,
+    name: `App ${String(id)}`,
+    picture,
+    hidden: false,
+    behind: false,
+    ...(well ? { well } : {}),
+  });
+
+  it("gets the neutral the core names behind its picture, and others get none", async () => {
+    const { container } = await mounted(desk, [icon(1, "dark"), icon(2), icon(3, "light")]);
+    const pictures = [...container.querySelectorAll(".mirror-picture")];
+    expect(pictures.map((img) => img.getAttribute("data-well"))).toEqual(["dark", null, "light"]);
+    // The dark well is the light tone's ink, the light well the dark tone's.
+    expect(pictures.map((img) => img.getAttribute("data-tone"))).toEqual(["light", null, "dark"]);
+  });
+
+  it("the well is the palette's ink in that tone, and keeps the picture's box", () => {
+    const css = readFileSync("src/tray/Tray.css", "utf8");
+    expect(css).toMatch(
+      /\.mirror-picture\[data-well\] \{[^}]*box-sizing: border-box;[^}]*padding: 2px;[^}]*background: var\(--kd-ink-primary\);/,
+    );
+    const tokens = readFileSync("src/styles/tokens.css", "utf8");
+    expect(tokens).toMatch(/\[data-tone="light"\] \{\s*--kd-ink-primary: #16181b;/);
+    expect(tokens).toMatch(/\[data-tone="dark"\] \{\s*--kd-ink-primary: #f4f1ea;/);
+  });
+});
+
 describe("the Windows taskbar tile, where no tray can be mirrored", () => {
-  const tileName = "Other apps' icons: point here to show the Windows taskbar";
+  const tileName = "Other apps' icons: show the Windows taskbar";
 
   it("is not there while the core mirrors a tray", async () => {
     const fake = fakeCore();
-    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(false), pointer: () => Promise.resolve() } };
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(false), pointer: () => Promise.resolve(), open: () => Promise.resolve() } };
     render(<Tray core={core} />);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
   });
 
   it("comes when the core gives up finding a tray, and goes when it finds one again", async () => {
     const fake = fakeCore();
     let none = false;
-    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(none), pointer: () => Promise.resolve() } };
+    const core = { ...fake.core, windowsTray: { needed: () => Promise.resolve(none), pointer: () => Promise.resolve(), open: () => Promise.resolve() } };
     render(<Tray core={core} />);
     await act(async () => {
       await Promise.resolve();
     });
-    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
 
     // Half a minute of tries later the core tells of its icons again.
     none = true;
@@ -796,7 +837,7 @@ describe("the Windows taskbar tile, where no tray can be mirrored", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.getByRole("img", { name: tileName })).toBeTruthy();
+    expect(screen.getByRole("button", { name: tileName })).toBeTruthy();
 
     // Explorer restarted and its tray is there.
     none = false;
@@ -805,7 +846,7 @@ describe("the Windows taskbar tile, where no tray can be mirrored", () => {
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(screen.queryByRole("img", { name: tileName })).toBeNull();
+    expect(screen.queryByRole("button", { name: tileName })).toBeNull();
   });
 });
 
@@ -814,7 +855,7 @@ describe("open tiles (Figma Panel = Open)", () => {
 
   it("are page/raised with a 2 px accent/tile ring and keep their ink", () => {
     const rule = /\.dock-band \.tray \.tile\[data-panel="open"\] \{([^}]*)\}/.exec(css)?.[1] ?? "";
-    expect(rule).toContain("background: var(--kd-page-raised)");
+    expect(rule).toContain("background-color: var(--kd-page-raised)");
     expect(rule).toContain("border-color: var(--kd-accent-tile)");
     expect(rule).toContain("box-shadow: inset 0 0 0 1px var(--kd-accent-tile)");
     expect(rule).toContain("color: var(--kd-ink-primary)");

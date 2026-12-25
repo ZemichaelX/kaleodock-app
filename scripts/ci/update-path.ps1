@@ -292,7 +292,7 @@ try {
   "updates": { "check": true }
 }
 '@ | Set-Content -Path $settingsFile -Encoding utf8NoBOM
-    Start-Process -FilePath $Older -ArgumentList '/S' -Wait
+    $null = Install-Dock $Older
     $script:dock = Find-InstalledDock
     Assert ((Get-InstalledVersion) -like "$oldVersion*") "installed: $(Get-InstalledVersion)"
     $script:olderMb = Get-FolderMb (Split-Path $script:dock)

@@ -259,6 +259,8 @@ export interface WindowsTrayCore {
   needed: () => Promise<boolean>;
   /** The pointer came onto the tile (`true`) or left it. */
   pointer: (on: boolean) => Promise<void>;
+  /** Enter (`keyboard`) or a tap or click on the tile: the taskbar comes up. */
+  open: (keyboard: boolean) => Promise<void>;
 }
 
 /** What the tray tiles ask of the core. */
@@ -616,6 +618,7 @@ export const tauriTray: TrayCore = {
   windowsTray: {
     needed: () => commands.windowsTrayNeeded(),
     pointer: (on) => commands.windowsTrayPointer(on),
+    open: (keyboard) => commands.windowsTrayOpen(keyboard),
   },
   getPanel: () => commands.getPanel(),
   onPanel: (listener) =>
@@ -1418,6 +1421,14 @@ export const tauriIslandCore: IslandCore = {
     icon: async (key) => (await commands.getAppIcons()).find((icon) => icon.key === key)?.url ?? null,
   },
   minutesToFull: () => commands.readMinutesToFull(),
+  // When Do Not Disturb ends by itself, for the Island's "Until 21:49".
+  quietUntil: {
+    read: () => commands.islandQuietUntil(),
+    listen: (listener) =>
+      events.islandQuietUntil.listen((event) => {
+        listener(event.payload);
+      }),
+  },
   // A timer the Island shows ran out: Kaleo's toast for it, posted once.
   sessionEnded,
   // A Scene that starts with a timer came on: the Island's page starts it.

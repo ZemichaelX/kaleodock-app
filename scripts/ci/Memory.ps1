@@ -152,3 +152,52 @@ function Get-MemorySample([string]$When, [int]$RootId, [double]$AtSeconds) {
     Write-Host "KALEO_MEMORY $($sample | ConvertTo-Json -Compress -Depth 3)"
     return $sample
 }
+
+# The same processes read every $EverySeconds from now until $UntilSeconds
+# after the start, beside whatever the script does meanwhile: it runs in a
+# thread of its own, so the use and the judged reading keep their moments.
+# Reported, never judged: it shows when Windows takes pages back, so whether
+# a reading stood on level ground or on a slope. $Rows is a reading of the
+# tree (Get-MemoryRows); a process that started later isn't in it.
+function Start-MemoryRow([object[]]$Rows, [Diagnostics.Stopwatch]$Clock, [int]$UntilSeconds, [int]$EverySeconds = 5) {
+    $roles = [ordered]@{}
+    foreach ($row in $Rows) { $roles[[string][int]$row.Pid] = $row.Role }
+    $next = [math]::Ceiling($Clock.Elapsed.TotalSeconds / $EverySeconds) * $EverySeconds
+    return Start-ThreadJob -ArgumentList $roles, $Clock, $next, $UntilSeconds, $EverySeconds -ScriptBlock {
+        param($roles, $clock, $next, $until, $every)
+        $ErrorActionPreference = 'Stop'
+        $only = ($roles.Keys | ForEach-Object { "IDProcess = $_" }) -join ' OR '
+        for (; $next -le $until; $next += $every) {
+            $wait = $next - $clock.Elapsed.TotalSeconds
+            # A slow read before this one: leave this one out, don't read twice at once.
+            if ($wait -le -$every) { continue }
+            if ($wait -gt 0) { Start-Sleep -Milliseconds ([int]($wait * 1000)) }
+            $at = $clock.Elapsed.TotalSeconds
+            $read = @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter $only -Property IDProcess, WorkingSetPrivate, PrivateBytes)
+            $free = (Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory).FreePhysicalMemory
+            $by = [ordered]@{}
+            foreach ($id in $roles.Keys) {
+                $process = $read | Where-Object { [string][int]$_.IDProcess -eq $id } | Select-Object -First 1
+                # Two renderers are two entries; a process that ended has none.
+                if ($process) { $by["$($roles[$id]) $id"] = [math]::Round($process.WorkingSetPrivate / 1MB, 1) }
+            }
+            [pscustomobject]@{
+                AtSeconds = [math]::Round($at, 1)
+                PrivateWsMB = [math]::Round(($read | Measure-Object WorkingSetPrivate -Sum).Sum / 1MB, 1)
+                CommitMB = [math]::Round(($read | Measure-Object PrivateBytes -Sum).Sum / 1MB, 1)
+                FreeRamMB = [math]::Round($free / 1KB)
+                ByProcess = $by
+            }
+        }
+    }
+}
+
+# Waits for the row to end, prints each reading and returns them. What went
+# wrong is printed, never thrown: nothing is judged by it.
+function Receive-MemoryRow([string]$When, $Job) {
+    $failed = @()
+    $readings = @(Receive-Job $Job -Wait -AutoRemoveJob -ErrorAction SilentlyContinue -ErrorVariable failed)
+    foreach ($reading in $readings) { Write-Host "KALEO_MEMORY_ROW $When $($reading | ConvertTo-Json -Compress)" }
+    if ($failed) { Write-Host "KALEO_MEMORY_ROW ${When} stopped after $($readings.Count) readings: $($failed[0])" }
+    return $readings
+}

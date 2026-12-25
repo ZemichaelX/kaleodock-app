@@ -89,7 +89,9 @@ pub fn view() -> Option<SettingsView> {
         glass: settings.glass.style.into(),
         tone: settings.glass.tone.into(),
         transparency: theme::transparency_on(),
+        energy_saver: kaleo_core::win::power::battery_saver(),
         version: env!("CARGO_PKG_VERSION").to_owned(),
+        commit: super::commit(),
     })
 }
 
@@ -110,7 +112,7 @@ pub fn tell() {
 }
 
 /// Windows' own settings changed, which the page also shows (light or dark
-/// apps, transparency effects): an open window is told.
+/// apps, transparency effects, energy saver): an open window is told.
 pub fn windows_changed() {
     if OPEN.with_borrow(|open| open.made.is_some()) {
         tauri::async_runtime::spawn_blocking(tell);

@@ -30,7 +30,7 @@ export function ScreenshotsWidget({ size, calendar, core, files: fixed, now: fix
         <Head icon="scan" title="Screenshots" />
         {files ? (
           <>
-            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win + PrtScn takes one." : "No screenshots yet. Win + PrtScn takes one and saves it in your Screenshots folder."}</span>
+            <span className="kd-w-label kl-say">{size === "S" ? "No screenshots yet. Win+PrtScn takes one." : "No screenshots yet. Win+PrtScn takes one and saves it in your Screenshots folder."}</span>
             <span className="kl-foot">
               <OpenApp core={core.apps} wanted="snip" />
             </span>

@@ -155,7 +155,6 @@ export function WindWidget(props: ForecastProps) {
       {...props}
       name="Wind"
       icon="wind"
-      iconSize={props.size === "M" ? 16 : 20}
       label={(city) => (props.size === "L" ? `Wind, ${city}` : "Wind")}
     >
       {(ready) => <Face size={props.size} ready={ready} />}

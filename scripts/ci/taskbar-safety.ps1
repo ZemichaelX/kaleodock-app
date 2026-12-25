@@ -202,7 +202,7 @@ function Assert-KeysGivenBack([long]$Since, [bool]$Clean) {
 
 # Install, the way a user would (per-user, no admin prompt).
 Write-Host "Installing $Installer"
-Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+$null = Install-Dock $Installer
 $dock = Find-InstalledDock
 $installDir = Split-Path $dock
 $script:Watchdog = Join-Path $installDir 'kaleo-watchdog.exe'
@@ -1713,7 +1713,7 @@ function Get-UninstallerCopies {
 # safety net and the watchdog it runs until it is seen: never take a
 # restore still under way for a running dock.
 Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program stay until the taskbar is seen' {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     $run = Start-Dock $dock
     Assert-Hidden
@@ -1764,11 +1764,11 @@ Record 'Uninstall with Explorer frozen for 15 s: the safety net and its program 
 }
 
 Record 'Uninstall with "Also remove my settings" removes everything' {
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert ((Find-InstalledDock) -eq $dock) 'reinstalled in the same place'
     # Installing over an installed copy is an update: accounts are kept.
     Set-TestAccount
-    Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
+    $null = Install-Dock $Installer
     Assert (Test-TestAccount) 'installing over the top should keep KaleoDock/ entries in Credential Manager'
     Test-UninstallWhileRunning '/S /DELETEAPPDATA'
     Assert (-not (Test-TestAccount)) 'uninstall should delete every KaleoDock/ entry in Credential Manager'

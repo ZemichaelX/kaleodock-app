@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -33,6 +33,7 @@ const app = (
   windows: [],
   packaged: false,
   located: true,
+  pinned: false,
   ...extra,
 });
 
@@ -41,6 +42,7 @@ const wordPad = app("WordPad", "start:wordpad");
 const terminal = app("Terminal", "dock:aumid:terminal", {
   packaged: true,
   located: false,
+  pinned: true,
   windows: [
     { id: "11", title: "PowerShell", minimized: false },
     { id: "12", title: "build", minimized: false },
@@ -276,6 +278,113 @@ describe("Start search", () => {
     expect(screen.getByRole("combobox").getAttribute("aria-expanded")).toBe(
       "false",
     );
+  });
+
+  it("pins an app from its right-click menu, in the dock's words, and stays open", async () => {
+    const { core } = await mounted();
+    await type("word");
+    expect(screen.queryByRole("menu")).toBeNull();
+    fireEvent.contextMenu(screen.getByRole("option", { name: "WordPad, App" }));
+    // The row it is for is the chosen one.
+    expect(
+      screen.getByRole("option", { name: "WordPad, App" }).getAttribute("aria-selected"),
+    ).toBe("true");
+    const menu = screen.getByRole("menu", { name: "WordPad" });
+    const pin = within(menu).getByRole("menuitem", { name: "Pin to dock" });
+    expect(document.activeElement).toBe(pin);
+    fireEvent.click(pin);
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "pin",
+      id: "start:wordpad",
+    });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(core.closePanel).not.toHaveBeenCalled();
+    // Typing goes to the field again.
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+  });
+
+  it("offers Unpin from dock for an app that is pinned", async () => {
+    const { core } = await mounted();
+    fireEvent.contextMenu(
+      screen.getByRole("option", { name: "Terminal, App, 2 windows" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Unpin from dock" }));
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "unpin",
+      id: "dock:aumid:terminal",
+    });
+  });
+
+  it("opens the chosen app's menu with the menu key, and Esc closes the menu first", async () => {
+    const { core } = await mounted();
+    await type("word");
+    const field = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.keyDown(field, { key: "ContextMenu" });
+    expect(screen.getByRole("menu", { name: "Microsoft Word" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("menuitem"), { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(core.closePanel).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(field);
+    // Shift+F10 is the same key for keyboards without one.
+    fireEvent.keyDown(field, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menuitem", { name: "Pin to dock" })).toBeTruthy();
+    // A press elsewhere closes it and chooses nothing.
+    fireEvent.pointerDown(field);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(core.choose).not.toHaveBeenCalled();
+    fireEvent.keyDown(field, { key: "Escape" });
+    expect(core.closePanel).toHaveBeenCalledWith(4);
+  });
+
+  it("a click elsewhere only closes the menu: it opens nothing (KD-287)", async () => {
+    const { core } = await mounted();
+    await type("word");
+    fireEvent.contextMenu(screen.getByRole("option", { name: "WordPad, App" }));
+    expect(screen.getByRole("menu")).toBeTruthy();
+    // A whole click on another app's row, as a hand makes it: the press,
+    // the release and the click that follows.
+    const other = screen.getByRole("option", { name: "Microsoft Word, App" });
+    fireEvent.pointerDown(other, { button: 0 });
+    fireEvent.mouseDown(other, { button: 0 });
+    fireEvent.pointerUp(other, { button: 0 });
+    fireEvent.mouseUp(other, { button: 0 });
+    fireEvent.click(other, { button: 0 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(core.choose).not.toHaveBeenCalled();
+    expect(core.closePanel).not.toHaveBeenCalled();
+    // The next click is an ordinary one again.
+    fireEvent.pointerDown(other, { button: 0 });
+    fireEvent.click(other, { button: 0 });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "start:word",
+    });
+  });
+
+  it("a press that closes the menu and never becomes a click leaves the next click alone", async () => {
+    const { core } = await mounted();
+    await type("word");
+    fireEvent.contextMenu(screen.getByRole("option", { name: "WordPad, App" }));
+    // Pressed on the field and let go somewhere else: no click follows.
+    fireEvent.pointerDown(screen.getByRole("combobox"), { button: 0 });
+    expect(screen.queryByRole("menu")).toBeNull();
+    const row = screen.getByRole("option", { name: "WordPad, App" });
+    fireEvent.pointerDown(row, { button: 0 });
+    fireEvent.click(row, { button: 0 });
+    expect(core.choose).toHaveBeenLastCalledWith({
+      kind: "open",
+      id: "start:wordpad",
+    });
+  });
+
+  it("has no menu for a window, a sum or a command", async () => {
+    await mounted();
+    await type("release");
+    fireEvent.contextMenu(screen.getByRole("option", { selected: true }));
+    expect(screen.queryByRole("menu")).toBeNull();
+    await type("12*(3+4)");
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "ContextMenu" });
+    expect(screen.queryByRole("menu")).toBeNull();
   });
 
   it("closes with Esc", async () => {
