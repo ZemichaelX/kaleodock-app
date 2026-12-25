@@ -4115,7 +4115,9 @@ function Test-Switcher {
     try {
         foreach ($tone in 'light', 'dark') {
             Set-Tone $tone
-            foreach ($percent in 100, $Zoom) {
+            # The many windows at 150% too, where the fewest rows fit.
+            $steps = if ($tone -eq 'dark') { @(100, $Zoom, 150) | Select-Object -Unique } else { @(100, $Zoom) }
+            foreach ($percent in $steps) {
                 Set-DisplayScale $percent
                 $script:prefix = "$percent-$tone-switcher"
                 Write-Host "== Alt+Tab switcher at $percent%, $tone"
@@ -4127,23 +4129,25 @@ function Test-Switcher {
                     Wait-Until -TimeoutMs 15000 -What "display scale $percent%" -Condition { [KaleoCi.Native]::GetDpiForWindow((Get-DockHwnd)) -eq $dpi } | Out-Null
                     Wait-Until -TimeoutMs 10000 -What "Kaleo's Alt+Tab on" -Condition { (Read-LogSince $at) -match "shortcuts: Kaleo's Alt\+Tab is on" } | Out-Null
                     Wait-Until -TimeoutMs 10000 -What 'tooltips ready' -Condition { (Read-LogSince $at) -match 'tooltips ready' } | Out-Null
-                    $notepads = 1..3 | ForEach-Object { Start-Process notepad -PassThru }
-                    [void](Wait-Button '^Notepad, 3 windows')
-                    try {
-                        Open-Switcher 'the default state'
-                        Save-Switcher 'a-default'
-                        Send-Text 'note'
-                        Save-Switcher 'b-filtering'
-                    } finally { Close-Switcher }
-                    try {
-                        Open-Switcher 'no match'
-                        Send-Text 'qwzx'
-                        Save-Switcher 'c-no-match'
-                    } finally { Close-Switcher }
-                    Test-SwitcherOver 'white' '#FFFFFF'
-                    Test-SwitcherOver 'black' '#000000'
-                    $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
-                    Test-SwitcherPictures ($percent / 100)
+                    if ($percent -in 100, $Zoom) {
+                        $notepads = 1..3 | ForEach-Object { Start-Process notepad -PassThru }
+                        [void](Wait-Button '^Notepad, 3 windows')
+                        try {
+                            Open-Switcher 'the default state'
+                            Save-Switcher 'a-default'
+                            Send-Text 'note'
+                            Save-Switcher 'b-filtering'
+                        } finally { Close-Switcher }
+                        try {
+                            Open-Switcher 'no match'
+                            Send-Text 'qwzx'
+                            Save-Switcher 'c-no-match'
+                        } finally { Close-Switcher }
+                        Test-SwitcherOver 'white' '#FFFFFF'
+                        Test-SwitcherOver 'black' '#000000'
+                        $notepads | Stop-Process -Force -ErrorAction SilentlyContinue
+                        Test-SwitcherPictures ($percent / 100)
+                    }
                     if ($tone -eq 'dark') { Test-SwitcherMany ($percent / 100) }
                 } catch {
                     Assert $false "$script:prefix $($_.Exception.Message)"
