@@ -53,6 +53,13 @@ type Notice = Problem | LicenseTrouble | "misread" | "notReleased";
 /** Shown as soon as a key has a character no key ever uses. */
 export const MISREAD = "Keys never use 0, 1, I, L, O or U.";
 
+/**
+ * With a key to check and the dock still on, held back by a full-screen app
+ * (KD-282): nothing "starts by itself" then.
+ */
+const STILL_ON =
+  "The dock stays until no app has the whole screen. If your key isn’t checked by then, your Windows taskbar comes back until it is.";
+
 /** The same words as the window's title and text, and as a note. */
 const CLOCK_WRONG = {
   title: "This PC’s clock is wrong",
@@ -85,6 +92,8 @@ const REVOKED = {
   text: `If you think that is wrong, write to us: ${SUPPORT}`,
   /** The key stays here and is asked about again. */
   back: "Once it is active again, Kaleo Dock starts by itself.",
+  /** With the dock still on, as in STILL_ON. */
+  held: "The dock stays until no app has the whole screen. Then your Windows taskbar comes back until the key is active again.",
 };
 const REFUNDED = {
   title: "Your license was refunded",
@@ -762,7 +771,15 @@ export function LicenseWindow({
       <>
         <Waiting
           title={off ? REVOKED.title : UNCONFIRMED.title}
-          text={off ? REVOKED.back : UNCONFIRMED.text}
+          text={
+            view.gated
+              ? off
+                ? REVOKED.back
+                : UNCONFIRMED.text
+              : off
+                ? REVOKED.held
+                : `Your key is still saved on this PC, and Kaleo Dock keeps asking the license server. ${STILL_ON}`
+          }
           keyHint={view.keyHint ?? null}
         />
         <p className="kd-lic-body">
@@ -806,23 +823,30 @@ export function LicenseWindow({
     // A saved key whose token can't be used: never "the trial is over", no
     // Buy, no retyping. The app checks the key and starts the dock by itself.
     state = "check";
+    const then = view.gated
+      ? "The dock starts by itself when it’s done."
+      : STILL_ON;
     content =
       view.trouble === "clockWrong" ? (
         <Waiting
           title={CLOCK_WRONG.title}
-          text={CLOCK_WRONG.text}
+          text={
+            view.gated
+              ? CLOCK_WRONG.text
+              : `Set the date and time, so Kaleo Dock can check your key. ${STILL_ON}`
+          }
           keyHint={view.keyHint ?? null}
         />
       ) : view.trouble === "offline" ? (
         <Waiting
           title="Connect once to check your license"
-          text="Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. The dock starts by itself when it’s done."
+          text={`Kaleo Dock hasn’t been online for a while. Connect to the internet once and check this PC’s date, so Kaleo Dock can check your key. ${then}`}
           keyHint={view.keyHint ?? null}
         />
       ) : (
         <Waiting
           title="Checking your license"
-          text="Kaleo Dock is checking your key with the license server. The dock starts by itself when it’s done."
+          text={`Kaleo Dock is checking your key with the license server. ${then}`}
           keyHint={view.keyHint ?? null}
         />
       );
